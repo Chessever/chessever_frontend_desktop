@@ -30,7 +30,7 @@ class DesktopWhatsNewHomePane extends StatelessWidget {
                 kIsWeb
                     ? 'Welcome to ChessEver on the web'
                     : isMacAppStore
-                    ? 'Welcome to ChessEver for Mac'
+                    ? 'Welcome to ChessEver'
                     : 'Welcome to ChessEver Desktop Beta',
                 style: const TextStyle(
                   color: kWhiteColor,

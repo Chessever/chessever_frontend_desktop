@@ -112,7 +112,6 @@ class DesktopWelcomeScreen extends HookConsumerWidget {
                               ? 'Signing in…'
                               : 'Opening browser…')
                           : 'Continue with Google',
-                  primary: true,
                   disabled: signingIn.value,
                   onTap: handleGoogleSignIn,
                 ),
@@ -123,7 +122,7 @@ class DesktopWelcomeScreen extends HookConsumerWidget {
                       signingIn.value
                           ? 'Opening Apple sign-in…'
                           : 'Continue with Apple',
-                  primary: false,
+                  iconColor: kWhiteColor,
                   disabled: signingIn.value,
                   onTap: handleAppleSignIn,
                 ),
@@ -170,16 +169,19 @@ class _AuthButton extends StatefulWidget {
   const _AuthButton({
     required this.iconAsset,
     required this.label,
-    required this.primary,
     required this.disabled,
     required this.onTap,
+    this.iconColor,
   });
 
   /// Path to a project SVG under `assets/svgs/` — the brand mark for the
   /// auth provider.
   final String iconAsset;
   final String label;
-  final bool primary;
+
+  /// Tint for a monochrome mark (Apple). Null keeps a multicolour mark
+  /// (Google) in its brand colours.
+  final Color? iconColor;
   final bool disabled;
   final VoidCallback? onTap;
 
@@ -224,7 +226,7 @@ class _AuthButtonState extends State<_AuthButton> {
                 child: child,
               ),
           child: FButton(
-            style: _welcomeAuthButtonStyle(primary: widget.primary),
+            style: _welcomeAuthButtonStyle(),
             onPress: widget.disabled ? null : widget.onTap,
             onHoverChange: widget.disabled ? null : _setHovered,
             onStateChange: widget.disabled ? null : _setStates,
@@ -237,7 +239,7 @@ class _AuthButtonState extends State<_AuthButton> {
                 DesktopIcon(
                   widget.iconAsset,
                   size: 20,
-                  color: widget.primary ? null : kWhiteColor,
+                  color: widget.iconColor,
                 ),
                 const SizedBox(width: 12),
                 Flexible(
@@ -252,41 +254,34 @@ class _AuthButtonState extends State<_AuthButton> {
   }
 }
 
-FBaseButtonStyle Function(FButtonStyle style) _welcomeAuthButtonStyle({
-  required bool primary,
-}) {
+// Apple and Google share one style so Sign in with Apple is never less
+// prominent than another provider (App Store Review Guideline 4.8 and the
+// Sign in with Apple Human Interface Guidelines).
+FBaseButtonStyle Function(FButtonStyle style) _welcomeAuthButtonStyle() {
   return FButtonStyle.ghost(
     (style) => style.copyWith(
       decoration: FWidgetStateMap({
         WidgetState.disabled: BoxDecoration(
-          color: (primary ? kPrimaryColor : kBlack3Color).withValues(
-            alpha: 0.40,
-          ),
+          color: kBlack3Color.withValues(alpha: 0.40),
           borderRadius: BorderRadius.circular(10),
-          border: primary ? null : Border.all(color: kDividerColor),
+          border: Border.all(color: kDividerColor),
         ),
         WidgetState.hovered | WidgetState.pressed: BoxDecoration(
-          color: primary ? kPrimaryColor : kBlack2Color,
+          color: kBlack2Color,
           borderRadius: BorderRadius.circular(10),
-          border:
-              primary
-                  ? Border.all(color: kLightYellowColor.withValues(alpha: 0.55))
-                  : Border.all(color: kWhiteColor.withValues(alpha: 0.22)),
+          border: Border.all(color: kWhiteColor.withValues(alpha: 0.22)),
           boxShadow: [
             BoxShadow(
-              color:
-                  primary
-                      ? kPrimaryColor.withValues(alpha: 0.18)
-                      : Colors.black.withValues(alpha: 0.22),
+              color: Colors.black.withValues(alpha: 0.22),
               blurRadius: 16,
               offset: const Offset(0, 5),
             ),
           ],
         ),
         WidgetState.any: BoxDecoration(
-          color: primary ? kPrimaryColor.withValues(alpha: 0.92) : kBlack3Color,
+          color: kBlack3Color,
           borderRadius: BorderRadius.circular(10),
-          border: primary ? null : Border.all(color: kDividerColor),
+          border: Border.all(color: kDividerColor),
         ),
       }),
       contentStyle:
@@ -295,16 +290,13 @@ FBaseButtonStyle Function(FButtonStyle style) _welcomeAuthButtonStyle({
             spacing: 12,
             textStyle: FWidgetStateMap({
               WidgetState.disabled: TextStyle(
-                color:
-                    primary
-                        ? kBackgroundColor.withValues(alpha: 0.48)
-                        : kWhiteColor.withValues(alpha: 0.38),
+                color: kWhiteColor.withValues(alpha: 0.38),
                 fontSize: 14,
                 fontWeight: FontWeight.w600,
                 height: 1,
               ),
-              WidgetState.any: TextStyle(
-                color: primary ? kBackgroundColor : kWhiteColor,
+              WidgetState.any: const TextStyle(
+                color: kWhiteColor,
                 fontSize: 14,
                 fontWeight: FontWeight.w600,
                 height: 1,

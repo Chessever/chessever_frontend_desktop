@@ -397,8 +397,9 @@ class _AccountSection extends ConsumerWidget {
               spacing: 8,
               runSpacing: 8,
               children: [
-                _PrimaryButton(
-                  icon: Icons.account_circle_rounded,
+                // Same weight as Apple: Sign in with Apple must be at least
+                // as prominent as any other provider (Guideline 4.8).
+                _SecondaryButton(
                   label: signingIn ? 'Signing in…' : 'Sign in with Google',
                   onTap: signingIn ? null : onGoogleSignIn,
                 ),

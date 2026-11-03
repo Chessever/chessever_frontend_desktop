@@ -252,7 +252,9 @@ class _GuestAccountBodyState extends ConsumerState<_GuestAccountBody> {
           const SizedBox(height: 20),
           DesktopDialogButton(
             label: 'Continue with Google',
-            tone: DesktopDialogButtonTone.primary,
+            // Same tone as Apple: Sign in with Apple must be at least as
+            // prominent as any other provider (Guideline 4.8).
+            tone: DesktopDialogButtonTone.secondary,
             fillWidth: true,
             prefix: const DesktopIcon(SvgAsset.googleColorIcon, size: 16),
             onPress:

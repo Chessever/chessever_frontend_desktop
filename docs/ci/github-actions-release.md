@@ -234,7 +234,11 @@ Final operator checklist and proof required before submitting the draft:
   screenshots were visually confirmed correct during remediation; the audit
   cannot re-verify their pixels or independently prove those review assertions.
 
-The production store provisioning profile is `WR4MCF5FY6`. Renew it when needed;
+The production store provisioning profile is `3XGBPXS7KL` ("ChessEver Mac App
+Store 2026-10-29"), fetched by ID in `desktop-app-store.yml`. It replaced
+`WR4MCF5FY6`, which is now invalid. Changing the App ID's capabilities or
+certificates invalidates a profile: regenerate it, then update the ID in the
+workflow and here. Renew it when needed;
 do not substitute the direct-download profile. Store certificates are separate
 from Developer ID certificates. The protected environment contains:
 
