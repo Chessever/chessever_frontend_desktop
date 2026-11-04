@@ -217,8 +217,13 @@ class CommunityLikesCount {
 
 /// Parses ranking rows. A game needs at least two likes in the window to
 /// qualify; rows without an id or a valid count are dropped, and a repeated
-/// id keeps its first count. The order (likes desc, id asc) is re-applied so
-/// the ranking stays deterministic whatever the transport does to it.
+/// id keeps its first count.
+///
+/// Rows keep the order the backend returned. The ranking breaks like ties by
+/// game id under the database collation, which does not match Dart's
+/// code-unit order (`igaj` before `igEU` before `MO8v`). Re-sorting here made
+/// the page end on a different game than the backend's, so the next page's
+/// cursor repeated games already shown.
 List<CommunityLikesCount> parseCommunityLikesRows(Object? data) {
   if (data is! List) return const [];
   final seen = <String>{};
@@ -231,11 +236,22 @@ List<CommunityLikesCount> parseCommunityLikesRows(Object? data) {
     if (!seen.add(id)) continue;
     out.add(CommunityLikesCount(gameId: id, likes: likes));
   }
-  out.sort((a, b) {
-    final byLikes = b.likes.compareTo(a.likes);
-    return byLikes != 0 ? byLikes : a.gameId.compareTo(b.gameId);
-  });
   return out;
+}
+
+/// The first page followed by the pages loaded after it, each game once.
+/// Likes can change between page reads and move a game across the cursor;
+/// the list must never hold a game twice, because each card is keyed by its
+/// game id.
+List<CommunityLikesEntry> mergeCommunityLikesPages(
+  List<CommunityLikesEntry> first,
+  List<CommunityLikesEntry> more,
+) {
+  final seen = <String>{};
+  return [
+    for (final entry in [...first, ...more])
+      if (seen.add(entry.game.gameId)) entry,
+  ];
 }
 
 int? _asInt(Object? v) {
