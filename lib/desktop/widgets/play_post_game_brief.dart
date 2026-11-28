@@ -170,11 +170,18 @@ class _PlayPostGameBriefState extends ConsumerState<PlayPostGameBrief> {
     if (judgements.judgedMoves < total || _reportFor == total) return;
     final whiteIsHuman = widget.state.humanSide == Side.white;
     final bot = widget.state.botIdentity.elo;
+    // The report's "white" is the side that moved first, so its game rating
+    // is anchored on that side's rating.
+    final humanFirst = playBriefIsHumanMove(
+      0,
+      widget.state.startingFen,
+      widget.state.humanSide,
+    );
     final report = ref
         .read(playLiveMoveJudgementsProvider(widget.tabId).notifier)
         .completeReport(
-          whiteRating: whiteIsHuman ? widget.humanRating : bot,
-          blackRating: whiteIsHuman ? bot : widget.humanRating,
+          whiteRating: humanFirst ? widget.humanRating : bot,
+          blackRating: humanFirst ? bot : widget.humanRating,
         );
     if (report == null) return;
     _reportFor = total;
@@ -213,6 +220,9 @@ class _PlayPostGameBriefState extends ConsumerState<PlayPostGameBrief> {
 
     final report = _report;
     double? accuracy;
+    double? botAccuracy;
+    int? gameRating;
+    int? botGameRating;
     if (report != null) {
       final humanFirst = playBriefIsHumanMove(
         0,
@@ -221,7 +231,17 @@ class _PlayPostGameBriefState extends ConsumerState<PlayPostGameBrief> {
       );
       // The report's "white" is the side that moved first.
       accuracy = humanFirst ? report.whiteAccuracy : report.blackAccuracy;
+      botAccuracy = humanFirst ? report.blackAccuracy : report.whiteAccuracy;
+      gameRating =
+          humanFirst
+              ? report.whiteEstimatedRating
+              : report.blackEstimatedRating;
+      botGameRating =
+          humanFirst
+              ? report.blackEstimatedRating
+              : report.whiteEstimatedRating;
     }
+    final botName = state.botIdentity.lastName;
     final tobyQuery = _tobyQuery;
     final toby =
         tobyQuery == null
@@ -299,18 +319,24 @@ class _PlayPostGameBriefState extends ConsumerState<PlayPostGameBrief> {
           child: _Figure(
             label: 'Accuracy',
             value: accuracy?.toStringAsFixed(1),
+            detail:
+                botAccuracy == null
+                    ? null
+                    : '$botName ${botAccuracy.toStringAsFixed(1)}',
             pending: reviewing,
             large: fill,
           ),
         ),
         Expanded(
           child: DesktopTooltip(
-            message: kTobyPerformanceDescription,
+            message:
+                'The rating your moves played at in this game, from how much '
+                'they lost against the engine, measured from your rating.',
             child: _Figure(
-              label: kTobyPerformanceLabel,
-              value: tobySide?.display,
-              pending:
-                  reviewing || toby?.status == TobyPerformanceStatus.loading,
+              label: 'Game rating',
+              value: gameRating?.toString(),
+              detail: botGameRating == null ? null : '$botName $botGameRating',
+              pending: reviewing,
               large: fill,
             ),
           ),
@@ -326,12 +352,29 @@ class _PlayPostGameBriefState extends ConsumerState<PlayPostGameBrief> {
       ],
     );
 
+    // Toby's reading of the same game, from the server: a quiet line under
+    // the figures once it comes, never a figure left waiting.
+    final tobyLoading =
+        !reviewing &&
+        report != null &&
+        toby?.status == TobyPerformanceStatus.loading;
+    final Widget? tobyLine =
+        tobySide != null
+            ? _TobyLine(
+              text: '$kTobyPerformanceLabel ${tobySide.display}',
+              muted: false,
+            )
+            : tobyLoading
+            ? const _TobyLine(text: 'Toby is reading your moves', muted: true)
+            : null;
+
     List<Widget> summaryFor({required bool large, required bool narrow}) {
       final gap = SizedBox(height: large ? 20 : 14);
       return [
         headerFor(large: large, stacked: narrow),
         gap,
         figures,
+        if (tobyLine != null) ...[SizedBox(height: large ? 12 : 10), tobyLine],
         gap,
         if (reviewing) ...[
           _ReviewProgress(done: judgements.judgedMoves, total: total),
@@ -591,12 +634,16 @@ class _Figure extends StatelessWidget {
     required this.label,
     required this.value,
     required this.pending,
+    this.detail,
     this.large = false,
   });
 
   final String label;
   final String? value;
   final bool pending;
+
+  /// The opponent's number beside the player's, under the label.
+  final String? detail;
   final bool large;
 
   @override
@@ -627,7 +674,50 @@ class _Figure extends StatelessWidget {
             fontWeight: FontWeight.w600,
           ),
         ),
+        if (detail case final detail?) ...[
+          const SizedBox(height: 2),
+          Text(
+            'vs $detail',
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(
+              color: kWhiteColor.withValues(alpha: 0.45),
+              fontSize: large ? 12 : 11,
+              fontWeight: FontWeight.w500,
+              fontFeatures: const [FontFeature.tabularFigures()],
+            ),
+          ),
+        ],
       ],
+    );
+  }
+}
+
+/// Toby's estimate under the figures, with its explanation on hover.
+class _TobyLine extends StatelessWidget {
+  const _TobyLine({required this.text, required this.muted});
+
+  final String text;
+  final bool muted;
+
+  @override
+  Widget build(BuildContext context) {
+    return Align(
+      alignment: Alignment.centerLeft,
+      child: DesktopTooltip(
+        message: kTobyPerformanceDescription,
+        child: Text(
+          text,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: TextStyle(
+            color: muted ? kSecondaryTextColor : kWhiteColor70,
+            fontSize: 12,
+            fontWeight: FontWeight.w600,
+            fontFeatures: const [FontFeature.tabularFigures()],
+          ),
+        ),
+      ),
     );
   }
 }

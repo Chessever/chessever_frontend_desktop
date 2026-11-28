@@ -25,6 +25,7 @@ import 'package:chessever/desktop/widgets/play_post_game_brief.dart';
 import 'package:chessever/desktop/auth/desktop_play_access.dart';
 import 'package:chessever/desktop/widgets/toby/toby_bar.dart';
 import 'package:chessever/desktop/services/play/play_live_move_classifier.dart';
+import 'package:chessever/desktop/services/engine/game_analysis_report.dart';
 import 'package:chessever/desktop/services/toby/toby_prediction.dart';
 import 'package:chessever/desktop/state/board_eval.dart';
 import 'package:chessever/desktop/state/play_live_move_judgements.dart';
@@ -1636,7 +1637,7 @@ class _BoardInteractiveState extends ConsumerState<_BoardInteractive> {
     // What the board draws is the help on screen (held back: none).
     final modules = ref.watch(playHelpShownProvider(widget.tabId));
     final classification =
-        moveIndex < 0 || !modules.moveMarks
+        moveIndex < 0 || !(modules.moveMarks || state.isGameOver)
             ? null
             : ref.watch(
               playLiveMoveJudgementsProvider(
@@ -1999,6 +2000,26 @@ NormalMove? _tryParseNormalMove(String uci) {
   }
 }
 
+/// The report's marks (!!, !, ?!, ?, ?? …) for the move list, keyed by
+/// mainline ply index, as every watching surface shows them. Empty when
+/// [shown] is false.
+@visibleForTesting
+Map<int, LichessMoveAnnotation> playMoveMarkAnnotations(
+  Map<int, GameMoveClassification> classes, {
+  bool shown = true,
+}) {
+  if (!shown) return const <int, LichessMoveAnnotation>{};
+  return <int, LichessMoveAnnotation>{
+    for (final entry in classes.entries)
+      entry.key: LichessMoveAnnotation(
+        type: annotationTypeForClassification(entry.value),
+        comment: '',
+        useClassificationIcon: true,
+        reportOwnsMoveQuality: true,
+      ),
+  };
+}
+
 /// The game, its moves and its controls, when no help needs the analysis
 /// rail ([PlayHelpModules.showsRail]); otherwise [_PlayAnalysisRail].
 class _GameSidePanel extends ConsumerWidget {
@@ -2028,6 +2049,13 @@ class _GameSidePanel extends ConsumerWidget {
             s.valueOrNull?.pieceAssets ?? const BoardSettingsNew().pieceAssets,
       ),
     );
+    final classes = ref.watch(
+      playLiveMoveJudgementsProvider(tabId).select((j) => j.classes),
+    );
+    // Marks while playing when the player asked for them; every move once
+    // the game is over, as the report.
+    final marksShown =
+        state.isGameOver || ref.watch(playHelpShownProvider(tabId)).moveMarks;
 
     // Once the game is over the result takes the whole panel, the moves
     // under it.
@@ -2052,6 +2080,7 @@ class _GameSidePanel extends ConsumerWidget {
                         onReviewPlyChanged(_playPlyForPointer(pointer)),
                 useFigurine: notationUseFigurine,
                 pieceAssets: notationPieceAssets,
+                lichessAnnotations: playMoveMarkAnnotations(classes),
               ),
             ),
           ),
@@ -2092,6 +2121,10 @@ class _GameSidePanel extends ConsumerWidget {
                             onReviewPlyChanged(_playPlyForPointer(pointer)),
                     useFigurine: notationUseFigurine,
                     pieceAssets: notationPieceAssets,
+                    lichessAnnotations: playMoveMarkAnnotations(
+                      classes,
+                      shown: marksShown,
+                    ),
                   ),
                 );
               },
@@ -2271,16 +2304,10 @@ class _PlayAnalysisRail extends ConsumerWidget {
         onJump: (pointer) => goToPly(_playPlyForPointer(pointer)),
         useFigurine: notationUseFigurine,
         pieceAssets: notationPieceAssets,
-        lichessAnnotations: <int, LichessMoveAnnotation>{
-          if (modules.moveMarks || state.isGameOver)
-            for (final entry in classes.entries)
-              entry.key: LichessMoveAnnotation(
-                type: annotationTypeForClassification(entry.value),
-                comment: '',
-                useClassificationIcon: true,
-                reportOwnsMoveQuality: true,
-              ),
-        },
+        lichessAnnotations: playMoveMarkAnnotations(
+          classes,
+          shown: modules.moveMarks || state.isGameOver,
+        ),
       ),
     );
 

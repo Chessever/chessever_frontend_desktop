@@ -664,6 +664,66 @@ void main() {
       await tester.pump(const Duration(seconds: 10));
       expect(repo.calls.length, count);
     });
+
+    testWidgets('a long game that keeps making progress outlasts the budget', (
+      tester,
+    ) async {
+      // Gamebase reads about two seconds a ply: an 80-ply Play game is
+      // still pending well past the no-progress budget.
+      const step = Duration(seconds: 10);
+      final finishAt =
+          (tobyPerformanceBudget.inSeconds * 2 / step.inSeconds).ceil();
+      final repo = _FakeGamebase(
+        (index) =>
+            index < finishAt
+                ? _reply(202, {
+                  'status': 'pending',
+                  'progress': {'done': index * 2, 'total': 80},
+                }, step)
+                : _reply(200, _body()),
+      );
+      final c = container(repo, GameAnalysisReportStore.memory());
+      final provider = tobyPerformanceProvider(_query(accountId: null));
+      c.listen(provider, (_, _) {});
+      for (var i = 0; i <= finishAt; i++) {
+        await tester.pump(step + const Duration(milliseconds: 300));
+      }
+      expect(c.read(provider).status, TobyPerformanceStatus.ready);
+    });
+
+    testWidgets('a 202 that never moves forward still gives up', (
+      tester,
+    ) async {
+      final repo = _FakeGamebase(
+        (_) => _reply(202, {
+          'status': 'pending',
+          'progress': {'done': 4, 'total': 80},
+        }, const Duration(seconds: 5)),
+      );
+      final c = container(repo, GameAnalysisReportStore.memory());
+      final provider = tobyPerformanceProvider(_query(accountId: null));
+      c.listen(provider, (_, _) {});
+      await tester.pump(tobyPerformanceBudget - const Duration(seconds: 1));
+      expect(c.read(provider).status, TobyPerformanceStatus.loading);
+      await tester.pump(const Duration(seconds: 2));
+      expect(c.read(provider).status, TobyPerformanceStatus.failed);
+    });
+
+    testWidgets('steady progress stops at the overall ceiling', (tester) async {
+      final repo = _FakeGamebase(
+        (index) => _reply(202, {
+          'status': 'pending',
+          'progress': {'done': index + 1, 'total': 100000},
+        }, const Duration(seconds: 5)),
+      );
+      final c = container(repo, GameAnalysisReportStore.memory());
+      final provider = tobyPerformanceProvider(_query(accountId: null));
+      c.listen(provider, (_, _) {});
+      await tester.pump(tobyPerformanceMaxWait - const Duration(seconds: 1));
+      expect(c.read(provider).status, TobyPerformanceStatus.loading);
+      await tester.pump(const Duration(seconds: 2));
+      expect(c.read(provider).status, TobyPerformanceStatus.failed);
+    });
   });
 
   group('report view', () {

@@ -3,10 +3,11 @@
 /// Where it comes from, in order: the analysis Worker's report JSON
 /// (`tobyPerformance`, kept in [tobyPerformanceMemory] when the report is
 /// parsed), the report store (saved beside the report), and otherwise
-/// Gamebase's `POST /api/toby-performance`, polled on 202 for up to
-/// [tobyPerformanceBudget]. The values sent with that request come from the
-/// report's own evaluations ([tobyPerformanceValues]), so Gamebase does not
-/// have to search the game again.
+/// Gamebase's `POST /api/toby-performance`, polled on 202 while it keeps
+/// making progress ([tobyPerformanceBudget] without any, at most
+/// [tobyPerformanceMaxWait] in all). The values sent with that request come
+/// from the report's own evaluations ([tobyPerformanceValues]), so Gamebase
+/// does not have to search the game again.
 ///
 /// An estimate depends on more than the moves: the ratings, cadence and
 /// venue Gamebase derives from the game facts, and the values sent. So every
@@ -46,9 +47,15 @@ const String kTobyPerformanceDescription =
 /// read again from Gamebase.
 const String kTobyPerformanceModel = 'toby2-level-v1';
 
-/// How long the report waits for an estimate, polls and retries included,
-/// before it gives up and settles the row on its placeholder.
+/// How long the report waits without progress, polls and retries included,
+/// before it gives up and settles the row on its placeholder. Gamebase reads
+/// a game at roughly two seconds a ply, so a long game takes minutes: every
+/// 202 whose `progress.done` moved forward starts this wait again.
 const Duration tobyPerformanceBudget = Duration(seconds: 120);
+
+/// The most the report waits for one estimate in all, however steadily
+/// Gamebase reports progress.
+const Duration tobyPerformanceMaxWait = Duration(minutes: 10);
 
 /// A mate in the values sent to Gamebase, in the mover's terms. Every score
 /// is clamped to it.
@@ -660,6 +667,7 @@ class TobyPerformanceNotifier
   Timer? _sleepTimer;
   Completer<void>? _sleepDone;
   Timer? _budget;
+  Timer? _ceiling;
 
   @override
   TobyPerformanceState build(TobyPerformanceQuery query) {
@@ -718,7 +726,14 @@ class TobyPerformanceNotifier
     bool live() => run == _run;
     final repository = ref.read(gamebaseRepositoryProvider);
     final body = arg.request.toBody();
-    _budget = Timer(tobyPerformanceBudget, () => _giveUp(run));
+    void armBudget() {
+      _budget?.cancel();
+      _budget = Timer(tobyPerformanceBudget, () => _giveUp(run));
+    }
+
+    armBudget();
+    _ceiling = Timer(tobyPerformanceMaxWait, () => _giveUp(run));
+    int? lastDone;
     var failures = 0;
     var recheckAccess = false;
     var recheckedAccess = false;
@@ -739,8 +754,14 @@ class TobyPerformanceNotifier
           _persist(performance);
           _finish(_settled(performance));
           return;
-        case TobyPerformancePending(:final wait):
+        case TobyPerformancePending(:final wait, :final done):
           failures = 0;
+          // Still reading the game, and further along than last time: the
+          // wait starts again, so a long game is not cut off mid-read.
+          if (done != null && done > (lastDone ?? 0)) {
+            lastDone = done;
+            armBudget();
+          }
           await _sleep(
             wait + Duration(milliseconds: _jitter.nextInt(_maxJitterMs + 1)),
           );
@@ -780,9 +801,15 @@ class TobyPerformanceNotifier
   }
 
   void _finish(TobyPerformanceState next) {
+    _cancelBudgets();
+    state = next;
+  }
+
+  void _cancelBudgets() {
     _budget?.cancel();
     _budget = null;
-    state = next;
+    _ceiling?.cancel();
+    _ceiling = null;
   }
 
   void _giveUp(int run) {
@@ -793,8 +820,7 @@ class TobyPerformanceNotifier
 
   void _halt() {
     _run++;
-    _budget?.cancel();
-    _budget = null;
+    _cancelBudgets();
     _inFlight?.cancel();
     _inFlight = null;
     _wake();
