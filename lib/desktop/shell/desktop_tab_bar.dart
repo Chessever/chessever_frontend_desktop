@@ -1150,7 +1150,15 @@ class _TabChipState extends ConsumerState<_TabChip>
             behavior: HitTestBehavior.opaque,
             onPointerDown: (event) {
               final btn = event.buttons;
-              if (btn & kPrimaryMouseButton != 0) {
+              if (btn & kPrimaryMouseButton != 0 &&
+                  _CloseButtonState.claims(event.pointer)) {
+                // A press on the close button closes the tab on release and
+                // must never select it first, not even for a frame.
+                _primaryDragStart = null;
+                _selectedByPress = false;
+                _pullTargetBoardId = null;
+                _pullWithinSplit = false;
+              } else if (btn & kPrimaryMouseButton != 0) {
                 _primaryDragStart = event.position;
                 _detachTriggered = false;
                 _pulledIntoSplit = false;
@@ -1939,6 +1947,17 @@ class _CloseButtonState extends State<_CloseButton>
   bool _hovered = false;
   bool _pressed = false;
 
+  /// The primary press currently held on an enabled close button. Pointer
+  /// events reach the deepest listener first, so the button records the
+  /// press before the owning chip's listener sees it and skips activation.
+  static int? _claimedPointer;
+
+  static bool claims(int pointer) => _claimedPointer == pointer;
+
+  static void _release(int pointer) {
+    if (_claimedPointer == pointer) _claimedPointer = null;
+  }
+
   // Translucent white pad so the hover affordance reads on any underlying
   // chip fill — `kBlack3Color` was fine on the active tab (#0C) but matched
   // the inactive chip fill exactly, making the hover invisible. Fades from
@@ -1951,59 +1970,68 @@ class _CloseButtonState extends State<_CloseButton>
     final enabled = widget.enabled;
     return Opacity(
       opacity: widget.opacity.clamp(0.0, 1.0),
-      child: ClickCursor(
-        enabled: enabled,
-        child: MouseRegion(
-          onEnter: (_) => setStateAfterPointerEvent(() => _hovered = true),
-          onExit:
-              (_) => setStateAfterPointerEvent(() {
-                _hovered = false;
-                _pressed = false;
-              }),
-          child: GestureDetector(
-            behavior: HitTestBehavior.opaque,
-            onTap: enabled ? widget.onTap : null,
-            onTapDown:
-                enabled
-                    ? (_) => setStateAfterPointerEvent(() => _pressed = true)
-                    : null,
-            onTapUp:
-                enabled
-                    ? (_) => setStateAfterPointerEvent(() => _pressed = false)
-                    : null,
-            onTapCancel:
-                enabled
-                    ? () => setStateAfterPointerEvent(() => _pressed = false)
-                    : null,
-            // Pad fill and glyph colour ride one hover spring; the scale
-            // nudge rides its own (tap while pressed) inside it.
-            child: SingleMotionBuilder(
-              value: _hovered ? 1.0 : 0.0,
-              motion: DesktopMotion.hover,
-              builder: (context, h, _) {
-                final t = h.clamp(0.0, 1.0);
-                return SingleMotionBuilder(
-                  value: _pressed ? 0.97 : (_hovered ? 1.02 : 1.0),
-                  motion: _pressed ? DesktopMotion.tap : DesktopMotion.hover,
-                  builder:
-                      (context, scale, child) =>
-                          MotionScale(scale: scale, child: child),
-                  child: Container(
-                    width: 22,
-                    height: 22,
-                    decoration: BoxDecoration(
-                      color: Color.lerp(_padRest, _padHover, t),
-                      borderRadius: BorderRadius.circular(4),
+      child: Listener(
+        onPointerDown: (event) {
+          if (enabled && event.buttons & kPrimaryMouseButton != 0) {
+            _claimedPointer = event.pointer;
+          }
+        },
+        onPointerUp: (event) => _release(event.pointer),
+        onPointerCancel: (event) => _release(event.pointer),
+        child: ClickCursor(
+          enabled: enabled,
+          child: MouseRegion(
+            onEnter: (_) => setStateAfterPointerEvent(() => _hovered = true),
+            onExit:
+                (_) => setStateAfterPointerEvent(() {
+                  _hovered = false;
+                  _pressed = false;
+                }),
+            child: GestureDetector(
+              behavior: HitTestBehavior.opaque,
+              onTap: enabled ? widget.onTap : null,
+              onTapDown:
+                  enabled
+                      ? (_) => setStateAfterPointerEvent(() => _pressed = true)
+                      : null,
+              onTapUp:
+                  enabled
+                      ? (_) => setStateAfterPointerEvent(() => _pressed = false)
+                      : null,
+              onTapCancel:
+                  enabled
+                      ? () => setStateAfterPointerEvent(() => _pressed = false)
+                      : null,
+              // Pad fill and glyph colour ride one hover spring; the scale
+              // nudge rides its own (tap while pressed) inside it.
+              child: SingleMotionBuilder(
+                value: _hovered ? 1.0 : 0.0,
+                motion: DesktopMotion.hover,
+                builder: (context, h, _) {
+                  final t = h.clamp(0.0, 1.0);
+                  return SingleMotionBuilder(
+                    value: _pressed ? 0.97 : (_hovered ? 1.02 : 1.0),
+                    motion: _pressed ? DesktopMotion.tap : DesktopMotion.hover,
+                    builder:
+                        (context, scale, child) =>
+                            MotionScale(scale: scale, child: child),
+                    child: Container(
+                      width: 22,
+                      height: 22,
+                      decoration: BoxDecoration(
+                        color: Color.lerp(_padRest, _padHover, t),
+                        borderRadius: BorderRadius.circular(4),
+                      ),
+                      alignment: Alignment.center,
+                      child: Icon(
+                        Icons.close_rounded,
+                        size: 14,
+                        color: Color.lerp(kWhiteColor70, kWhiteColor, t),
+                      ),
                     ),
-                    alignment: Alignment.center,
-                    child: Icon(
-                      Icons.close_rounded,
-                      size: 14,
-                      color: Color.lerp(kWhiteColor70, kWhiteColor, t),
-                    ),
-                  ),
-                );
-              },
+                  );
+                },
+              ),
             ),
           ),
         ),

@@ -1,3 +1,4 @@
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
@@ -226,6 +227,78 @@ void main() {
     expect(cacheOnlyCalls, greaterThan(0));
     expect(fallbackCalls, 0);
     expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('pressing a background tab close button never selects it', (
+    tester,
+  ) async {
+    late WidgetRef capturedRef;
+    await tester.pumpWidget(
+      ProviderScope(
+        child: MaterialApp(
+          home: Scaffold(
+            body: Column(
+              children: [
+                Consumer(
+                  builder: (context, ref, _) {
+                    capturedRef = ref;
+                    return const SizedBox.shrink();
+                  },
+                ),
+                const SizedBox(width: 600, height: 46, child: DesktopTabBar()),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+
+    final tabs = capturedRef.read(desktopTabsProvider.notifier);
+    tabs.open(TabKind.library, reuseExisting: false);
+    final otherTabId = capturedRef.read(desktopTabsProvider).activeId!;
+    openBoardGameTab(
+      capturedRef,
+      _args('game-close', whiteName: 'Magnus Carlsen', blackName: 'Nakamura'),
+      reuseExisting: false,
+    );
+    final gameTabId = capturedRef.read(desktopTabsProvider).activeId!;
+    expect(gameTabId, isNot(otherTabId));
+    tabs.activate(otherTabId);
+    await tester.pump(const Duration(milliseconds: 200));
+    expect(capturedRef.read(desktopTabsProvider).activeId, isNot(gameTabId));
+    final activeBefore = capturedRef.read(desktopTabsProvider).activeId;
+
+    final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+    addTearDown(mouse.removePointer);
+    await mouse.addPointer(location: tester.getCenter(find.text('Carlsen')));
+    await tester.pump(const Duration(milliseconds: 300));
+
+    final nakamuraRight = tester.getTopRight(find.text('Nakamura')).dx;
+    final closeIcon = find
+        .byIcon(Icons.close_rounded)
+        .evaluate()
+        .firstWhere(
+          (e) =>
+              (tester.getCenter(find.byWidget(e.widget)).dx - nakamuraRight)
+                  .abs() <
+              60,
+        );
+    final closeCenter = tester.getCenter(find.byWidget(closeIcon.widget));
+    await mouse.moveTo(closeCenter);
+    await tester.pump(const Duration(milliseconds: 100));
+
+    await mouse.down(closeCenter);
+    await tester.pump();
+    expect(capturedRef.read(desktopTabsProvider).activeId, activeBefore);
+
+    await mouse.up();
+    await tester.pump(const Duration(milliseconds: 200));
+    final after = capturedRef.read(desktopTabsProvider);
+    expect(after.tabs.any((t) => t.id == gameTabId), isFalse);
+    expect(after.activeId, activeBefore);
+
+    // Let the settings store's open timeout run out before teardown.
+    await tester.pump(const Duration(seconds: 5));
   });
 
   testWidgets('tab strip back and forward buttons navigate route history', (
