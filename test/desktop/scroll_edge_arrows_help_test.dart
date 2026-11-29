@@ -1,11 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:forui/forui.dart';
-import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
-import 'package:chessever/desktop/state/board_keyboard_shortcuts.dart';
-import 'package:chessever/desktop/widgets/play_help_modules_panel.dart';
 import 'package:chessever/desktop/widgets/scroll_edge_arrows.dart';
 
 Widget _app(Widget child, {double width = 320}) => FTheme(
@@ -94,39 +91,4 @@ void main() {
       expect(find.byIcon(Icons.keyboard_arrow_down_rounded), findsNothing);
     });
   });
-
-  testWidgets('the Live help list scrolls by arrow, with no scrollbar', (
-    tester,
-  ) async {
-    await tester.binding.setSurfaceSize(const Size(800, 900));
-    addTearDown(() => tester.binding.setSurfaceSize(null));
-    await tester.pumpWidget(
-      ProviderScope(
-        overrides: [
-          keyboardShortcutsProvider.overrideWith(_DefaultShortcuts.new),
-          playHelpSectionExpandedProvider.overrideWith((ref) => true),
-        ],
-        child: _app(const PlayHelpModulesSection(), width: 640),
-      ),
-    );
-    await tester.pumpAndSettle();
-    expect(find.byType(ScrollEdgeArrows), findsOneWidget);
-    expect(find.byType(Scrollbar), findsNothing);
-    final list = find.byType(PlayShrinkingScroller);
-    expect(tester.getSize(list).height, lessThanOrEqualTo(300));
-
-    final down = find.byIcon(Icons.keyboard_arrow_down_rounded);
-    expect(down, findsOneWidget);
-    final first = find.byType(FSwitch).first;
-    final before = tester.getTopLeft(first).dy;
-    await tester.tap(down);
-    await tester.pumpAndSettle();
-    expect(tester.getTopLeft(first).dy, lessThan(before));
-  });
-}
-
-class _DefaultShortcuts extends KeyboardShortcutsNotifier {
-  @override
-  Future<BoardShortcutMap> build() async =>
-      BoardShortcutMap(defaultBoardShortcuts());
 }

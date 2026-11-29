@@ -156,9 +156,10 @@ void main() {
     (tester) async {
       final container = await pumpPlay(tester);
       await _tap(tester, find.text('Tournaments'));
-      // Set up on the page like a single game, help switches included.
+      // Set up on the page like a single game. Help is chosen in the
+      // game's tool rail, not on the setup page.
       expect(find.text('Tournament'), findsOneWidget);
-      expect(find.text('Live help'), findsOneWidget);
+      expect(find.text('Live help'), findsNothing);
       expect(find.text('Start tournament'), findsOneWidget);
       expect(find.byType(DesktopPaywallView), findsNothing);
       expect(
@@ -265,12 +266,9 @@ void main() {
         final firstCard = tester.getTopLeft(find.text('Time control'));
         final startRight = tester.getRect(find.text('Play now'));
 
-        // Opening every help switch scrolls only its own column.
-        await _tap(tester, find.text('Live help'));
-        expect(find.text('Engine lines'), findsOneWidget);
-        expect(onScreen(find.text('Play now')), isTrue);
+        // Help is chosen in the game's tool rail: the setup has no switches.
+        expect(find.text('Live help'), findsNothing);
         expect(tester.getRect(find.text('Play now')), startRight);
-        expectNoMidPaneScrollbar();
 
         await tester.tap(find.text('Tournaments'));
         await tester.pump(const Duration(milliseconds: 300));

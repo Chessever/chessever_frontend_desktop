@@ -26,7 +26,6 @@ import 'package:chessever/desktop/widgets/desktop_segmented_tabs.dart';
 import 'package:chessever/desktop/widgets/motion_translate.dart';
 import 'package:chessever/desktop/widgets/play_achievement_badge.dart';
 import 'package:chessever/desktop/widgets/play_forui_styles.dart';
-import 'package:chessever/desktop/widgets/play_setup_help_card.dart';
 import 'package:chessever/desktop/widgets/play_setup_layout.dart';
 import 'package:chessever/desktop/widgets/play_strength_control.dart';
 import 'package:chessever/providers/board_settings_provider_new.dart';
@@ -607,9 +606,6 @@ class _PlaySetupScreen extends ConsumerWidget {
           title: 'Color',
           child: _ColorSection(config: config, notifier: notifier),
         ),
-        // Each kind of help on its own switch; all off plays the game as
-        // in competition. The same list opens from the game itself.
-        const PlaySetupHelpCard(),
       ],
       // The bot card is the tallest, so it gets the column the start bar
       // docks under; the clock, color and help balance it on the left.

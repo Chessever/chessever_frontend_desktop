@@ -425,7 +425,7 @@ class PlayHelpUsageNotifier extends StateNotifier<PlayHelpUsage> {
     if (mover != session.humanSide) return;
     // The position the move was played from was ply `index`.
     final helped = _helpChosen && state.revealedAt(index);
-    final threat = !helped && _ref.read(playThreatShownProvider(_tabId));
+    final threat = !helped && _ref.read(playThreatShownProvider);
     state = state.copyWith(
       humanMoves: state.humanMoves + 1,
       helpedMoves:

@@ -41,7 +41,6 @@ import 'package:chessever/desktop/widgets/desktop_tooltip.dart';
 import 'package:chessever/desktop/widgets/desktop_value_slider.dart';
 import 'package:chessever/desktop/widgets/motion_translate.dart';
 import 'package:chessever/desktop/widgets/play_forui_styles.dart';
-import 'package:chessever/desktop/widgets/play_setup_help_card.dart';
 import 'package:chessever/desktop/widgets/play_setup_layout.dart';
 import 'package:chessever/providers/board_settings_provider_new.dart';
 import 'package:chessever/theme/app_theme.dart';
@@ -2631,9 +2630,6 @@ class _TournamentSetupScreenState
               },
             ),
           ),
-          // The same switches as a single game, for the games the player
-          // plays in the event. They open from each game's panel as well.
-          const PlaySetupHelpCard(),
         ],
         right: [
           PlaySetupCard(

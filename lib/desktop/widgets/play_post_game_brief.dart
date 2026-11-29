@@ -153,8 +153,9 @@ class PlayPostGameBrief extends ConsumerStatefulWidget {
   ConsumerState<PlayPostGameBrief> createState() => _PlayPostGameBriefState();
 }
 
-/// What a filling brief always leaves for [PlayPostGameBrief.moves].
-const double _kBriefMovesMinHeight = 200;
+/// What a filling brief always leaves for [PlayPostGameBrief.moves]: the
+/// move list and the toolbar under it.
+const double _kBriefMovesMinHeight = 260;
 
 /// Below this width a filling brief sets the rating under the title and
 /// counts the marks in one compact run.

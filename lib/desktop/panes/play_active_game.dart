@@ -20,7 +20,7 @@ import 'package:chessever/desktop/state/board_keyboard_shortcuts.dart';
 import 'package:chessever/desktop/state/play_help_modules.dart';
 import 'package:chessever/desktop/state/play_help_style.dart';
 import 'package:chessever/desktop/widgets/arrow_move_eval_labels.dart';
-import 'package:chessever/desktop/widgets/play_help_modules_panel.dart';
+import 'package:chessever/desktop/widgets/play_tool_rail.dart';
 import 'package:chessever/desktop/widgets/play_post_game_brief.dart';
 import 'package:chessever/desktop/auth/desktop_play_access.dart';
 import 'package:chessever/desktop/widgets/toby/toby_bar.dart';
@@ -116,6 +116,14 @@ double _playBarsReservedWidth(({bool eval, bool toby}) bars) =>
     (bars.eval ? _playEvalBarReservedWidth : 0.0) +
     (bars.toby ? _playEvalBarReservedWidth : 0.0);
 
+/// The tool rail right of the board (and of Toby's bar).
+const _playToolRailGap = 14.0;
+const _playToolRailReservedWidth = kPlayToolRailWidth + _playToolRailGap;
+
+/// Everything beside the board square on its row: the bars and the rail.
+double _playBoardSideReservedWidth(({bool eval, bool toby}) bars) =>
+    _playBarsReservedWidth(bars) + _playToolRailReservedWidth;
+
 const _playSplitStorageKey = 'play_pane.active_game.v1';
 const _playBoardInitialWeight = 0.64;
 const _playPanelInitialWeight = 0.36;
@@ -199,7 +207,10 @@ class _PlayActiveGameViewState extends ConsumerState<PlayActiveGameView> {
     final bars = _playBars(ref.read(playHelpModulesProvider));
     _splitController.setSize(
       0,
-      clamped + _playBarsReservedWidth(bars) + (_playBoardPadding * 2) + 16,
+      clamped +
+          _playBoardSideReservedWidth(bars) +
+          (_playBoardPadding * 2) +
+          16,
     );
   }
 
@@ -265,9 +276,6 @@ class _PlayActiveGameViewState extends ConsumerState<PlayActiveGameView> {
 
     final orientation = _flipped ? state.humanSide.opposite : state.humanSide;
     void flipBoard() => setState(() => _flipped = !_flipped);
-    final showsRail = ref.watch(
-      playHelpModulesProvider.select((m) => m.showsRail),
-    );
 
     // The Board's threat key, as the player bound it (X by default).
     final threatChords = watchPlayShortcuts(
@@ -326,53 +334,31 @@ class _PlayActiveGameViewState extends ConsumerState<PlayActiveGameView> {
                 onBoardSizeReset: _resetBoardSize,
               ),
             ),
-            if (showsRail)
-              SplitChild(
-                // Wide enough for the engine header's controls, as on the
-                // watching board.
-                minSize: math.max(
-                  280,
-                  EnginePanel.headerMinWidth(
-                    context,
-                    trailing: false,
-                    pictureInPicture: false,
-                  ),
-                ),
-                initialWeight: _playPanelInitialWeight,
-                label: 'Analysis',
-                collapsedIcon: Icons.analytics_outlined,
-                child: _PlayAnalysisRail(
-                  state: state,
-                  tabId: widget.tabId,
-                  orientation: orientation,
-                  tobyPanel: _tobyPanel,
-                  analysisPanelKey: _analysisPanelKey,
-                  reviewPly: reviewPly,
-                  onReviewPlyChanged: goToPly,
-                  onFlipBoard: flipBoard,
-                ),
-              )
-            else
-              SplitChild(
-                minSize: 260,
-                initialWeight: _playPanelInitialWeight,
-                label: 'Game',
-                collapsedIcon: Icons.format_list_numbered_rounded,
-                child: Padding(
-                  padding: const EdgeInsets.fromLTRB(
-                    8,
-                    _playBoardPadding,
-                    _playBoardPadding,
-                    _playBoardPadding,
-                  ),
-                  child: _GameSidePanel(
-                    state: state,
-                    tabId: widget.tabId,
-                    reviewPly: reviewPly,
-                    onReviewPlyChanged: goToPly,
-                  ),
+            SplitChild(
+              // Wide enough for the engine header's controls, as on the
+              // watching board.
+              minSize: math.max(
+                280,
+                EnginePanel.headerMinWidth(
+                  context,
+                  trailing: false,
+                  pictureInPicture: false,
                 ),
               ),
+              initialWeight: _playPanelInitialWeight,
+              label: 'Moves',
+              collapsedIcon: Icons.format_list_numbered_rounded,
+              child: _PlayAnalysisRail(
+                state: state,
+                tabId: widget.tabId,
+                orientation: orientation,
+                tobyPanel: _tobyPanel,
+                analysisPanelKey: _analysisPanelKey,
+                reviewPly: reviewPly,
+                onReviewPlyChanged: goToPly,
+                onFlipBoard: flipBoard,
+              ),
+            ),
           ],
         ),
       ),
@@ -988,7 +974,7 @@ class _PlayBoardColumn extends ConsumerWidget {
     final bars = _watchPlayBars(ref);
     final shownBars = _playBars(ref.watch(playHelpShownProvider(tabId)));
     final showEvalBar = bars.eval;
-    final evalBarReserved = _playBarsReservedWidth(bars);
+    final evalBarReserved = _playBoardSideReservedWidth(bars);
     final review = _playReviewSnapshot(state, reviewPly);
 
     return Column(
@@ -1129,6 +1115,21 @@ class _PlayBoardColumn extends ConsumerWidget {
                           ),
                         ),
                       ],
+                      const SizedBox(width: _playToolRailGap),
+                      Padding(
+                        padding: const EdgeInsets.only(
+                          top: _playHeaderHeight + _playHeaderGap,
+                        ),
+                        child: PlayToolRail(
+                          tabId: tabId,
+                          height: boardSize,
+                          showThreat: !state.isGameOver,
+                          footer:
+                              state.isGameOver
+                                  ? const <Widget>[]
+                                  : _playGameRailActions(context, ref, tabId),
+                        ),
+                      ),
                     ],
                   ),
                 );
@@ -1295,125 +1296,106 @@ class _PlayerRow extends ConsumerWidget {
         (state.isGameOver && isHuman && score != null)
             ? finishedRating?.delta
             : null;
-    // Always on screen during a game, beside the player's own clock.
-    final showThreatButton = isHuman && !state.isGameOver;
-    return LayoutBuilder(
-      builder: (context, constraints) {
-        // A small board keeps the name readable: Peek and Hint drop their
-        // label.
-        final compactRow = constraints.maxWidth < 520;
-        return Row(
-          children: [
-            if (isHuman)
-              DesktopUserProfileButton(
-                size: 36,
-                tooltip: 'Open my player profile',
-                onPress: () => openCurrentUserProfileTab(ref),
-              )
-            else
-              SizedBox(
-                width: 42,
-                height: 42,
-                child: Center(
-                  child: SizedBox(
-                    width: 36,
-                    height: 24,
-                    child: ClipRRect(
-                      borderRadius: BorderRadius.circular(3),
-                      child:
-                          countryCode != null
-                              ? CountryFlag.fromCountryCode(countryCode)
-                              : Container(color: kBlack3Color),
-                    ),
-                  ),
+    return Row(
+      children: [
+        if (isHuman)
+          DesktopUserProfileButton(
+            size: 36,
+            tooltip: 'Open my player profile',
+            onPress: () => openCurrentUserProfileTab(ref),
+          )
+        else
+          SizedBox(
+            width: 42,
+            height: 42,
+            child: Center(
+              child: SizedBox(
+                width: 36,
+                height: 24,
+                child: ClipRRect(
+                  borderRadius: BorderRadius.circular(3),
+                  child:
+                      countryCode != null
+                          ? CountryFlag.fromCountryCode(countryCode)
+                          : Container(color: kBlack3Color),
                 ),
               ),
-            const SizedBox(width: 12),
-            // Expanded, not Flexible + Spacer: two flex-1 children split the free
-            // space in half, which parked the clock mid-row at a name-dependent
-            // offset. The name column takes all of it, so the clock is flush right.
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
+            ),
+          ),
+        const SizedBox(width: 12),
+        // Expanded, not Flexible + Spacer: two flex-1 children split the free
+        // space in half, which parked the clock mid-row at a name-dependent
+        // offset. The name column takes all of it, so the clock is flush right.
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Row(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      if (humanFed != null) ...[
-                        SizedBox(
-                          width: 20,
-                          height: 14,
-                          child: ClipRRect(
-                            borderRadius: BorderRadius.circular(2),
-                            child: CountryFlag.fromCountryCode(humanFed),
-                          ),
-                        ),
-                        const SizedBox(width: 7),
-                      ],
-                      Flexible(
-                        child: Text(
-                          label,
-                          overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(
-                            color: kWhiteColor,
-                            fontSize: 14,
-                            fontWeight: FontWeight.w700,
-                          ),
-                        ),
+                  if (humanFed != null) ...[
+                    SizedBox(
+                      width: 20,
+                      height: 14,
+                      child: ClipRRect(
+                        borderRadius: BorderRadius.circular(2),
+                        child: CountryFlag.fromCountryCode(humanFed),
                       ),
-                      if (eloDelta != null) ...[
-                        const SizedBox(width: 8),
-                        _EloDeltaPill(
-                          key: ValueKey(
-                            'elo-${side.name}-${state.endReason.name}-${state.history.length}',
-                          ),
-                          delta: eloDelta,
-                        ),
-                      ],
-                    ],
-                  ),
-                  const SizedBox(height: 1),
-                  Text(
-                    eloLabel,
-                    overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(
-                      color: kSecondaryTextColor,
-                      fontSize: 11,
-                      fontWeight: FontWeight.w600,
+                    ),
+                    const SizedBox(width: 7),
+                  ],
+                  Flexible(
+                    child: Text(
+                      label,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        color: kWhiteColor,
+                        fontSize: 14,
+                        fontWeight: FontWeight.w700,
+                      ),
                     ),
                   ),
+                  if (eloDelta != null) ...[
+                    const SizedBox(width: 8),
+                    _EloDeltaPill(
+                      key: ValueKey(
+                        'elo-${side.name}-${state.endReason.name}-${state.history.length}',
+                      ),
+                      delta: eloDelta,
+                    ),
+                  ],
                 ],
               ),
-            ),
-            const SizedBox(width: 12),
-            if (score != null) ...[
-              _PostGameBadge(
-                key: ValueKey(
-                  '${side.name}-${state.endReason.name}-${state.history.length}',
+              const SizedBox(height: 1),
+              Text(
+                eloLabel,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(
+                  color: kSecondaryTextColor,
+                  fontSize: 11,
+                  fontWeight: FontWeight.w600,
                 ),
-                score: score,
               ),
-              const SizedBox(width: 12),
             ],
-            // Beside the player's own clock, where their eyes already are.
-            if (showThreatButton) ...[
-              // Peek or Hint, when the help is held back.
-              if (playHelpIsHeldBack(ref, tabId)) ...[
-                PlayHelpTrigger(tabId: tabId, compact: compactRow),
-                const SizedBox(width: 8),
-              ],
-              _PlayThreatButton(tabId: tabId),
-              const SizedBox(width: 10),
-            ],
-            _ClockChip(
-              key: ValueKey('play-clock-${side.name}'),
-              millis: clockMs,
-              active: isActive,
+          ),
+        ),
+        const SizedBox(width: 12),
+        if (score != null) ...[
+          _PostGameBadge(
+            key: ValueKey(
+              '${side.name}-${state.endReason.name}-${state.history.length}',
             ),
-          ],
-        );
-      },
+            score: score,
+          ),
+          const SizedBox(width: 12),
+        ],
+        _ClockChip(
+          key: ValueKey('play-clock-${side.name}'),
+          millis: clockMs,
+          active: isActive,
+        ),
+      ],
     );
   }
 }
@@ -1694,7 +1676,7 @@ class _BoardInteractiveState extends ConsumerState<_BoardInteractive> {
     // question is what they must answer) and never in check, where a pass
     // is illegal. It replaces every other arrow, so nothing mixes with it.
     final threatShown =
-        ref.watch(playThreatShownProvider(widget.tabId)) &&
+        ref.watch(playThreatShownProvider) &&
         !state.isGameOver &&
         playThreatApplies(review.position, humanSide: state.humanSide);
     final threatArrows =
@@ -1908,37 +1890,10 @@ ISet<cg.Shape> _withTobyArrows(
 bool playThreatApplies(Position position, {required Side humanSide}) =>
     position.turn == humanSide && !position.isCheck && !position.isGameOver;
 
-/// Shows or hides the opponent's threat in the Play tab [tabId].
-void togglePlayThreat(WidgetRef ref, String tabId) {
-  final shown = ref.read(playThreatShownProvider(tabId).notifier);
-  shown.state = !shown.state;
-}
-
-/// The "Show threat" toggle beside the player's clock, always on screen
-/// during a game; the arrows appear on their own turns while it is pressed.
-class _PlayThreatButton extends ConsumerWidget {
-  const _PlayThreatButton({required this.tabId});
-
-  final String tabId;
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final shown = ref.watch(playThreatShownProvider(tabId));
-    return DesktopToolbarPillButton(
-      label: shown ? 'Hide threat' : 'Show threat',
-      icon: Icons.crisis_alert_rounded,
-      tone:
-          shown
-              ? DesktopToolbarPillTone.primary
-              : DesktopToolbarPillTone.neutral,
-      tooltip:
-          shown
-              ? 'Hide the threat arrows (X)'
-              : 'Mark what your opponent threatens on your turn (X)',
-      onPress: () => togglePlayThreat(ref, tabId),
-    );
-  }
-}
+/// Shows or hides the opponent's threat. The choice is saved, so the next
+/// game starts with it as the player left it.
+void togglePlayThreat(WidgetRef ref, String tabId) =>
+    ref.read(playThreatShownProvider.notifier).toggle();
 
 NormalMove? _lastQueuedPremove(List<String> premoves) {
   for (final uci in premoves.reversed) {
@@ -2018,193 +1973,6 @@ Map<int, LichessMoveAnnotation> playMoveMarkAnnotations(
         reportOwnsMoveQuality: true,
       ),
   };
-}
-
-/// The game, its moves and its controls, when no help needs the analysis
-/// rail ([PlayHelpModules.showsRail]); otherwise [_PlayAnalysisRail].
-class _GameSidePanel extends ConsumerWidget {
-  const _GameSidePanel({
-    required this.state,
-    required this.tabId,
-    required this.reviewPly,
-    required this.onReviewPlyChanged,
-  });
-
-  final PlaySessionState state;
-  final String tabId;
-  final int? reviewPly;
-  final ValueChanged<int> onReviewPlyChanged;
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final notationUseFigurine = ref.watch(
-      boardSettingsProviderNew.select(
-        (s) =>
-            s.valueOrNull?.useFigurine ?? const BoardSettingsNew().useFigurine,
-      ),
-    );
-    final notationPieceAssets = ref.watch(
-      boardSettingsProviderNew.select(
-        (s) =>
-            s.valueOrNull?.pieceAssets ?? const BoardSettingsNew().pieceAssets,
-      ),
-    );
-    final classes = ref.watch(
-      playLiveMoveJudgementsProvider(tabId).select((j) => j.classes),
-    );
-    // Marks while playing when the player asked for them; every move once
-    // the game is over, as the report.
-    final marksShown =
-        state.isGameOver || ref.watch(playHelpShownProvider(tabId)).moveMarks;
-
-    // Once the game is over the result takes the whole panel, the moves
-    // under it.
-    if (state.isGameOver) {
-      final game = _playNotationGame(state);
-      final activePly = reviewPly ?? game.mainline.length;
-      return Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Expanded(
-            child: _postGameBrief(
-              context,
-              ref,
-              state,
-              tabId,
-              movesLabel: 'Moves',
-              moves: NotationLadderView(
-                game: game,
-                activePointer: _playNotationPointerForPly(game, activePly),
-                onJump:
-                    (pointer) =>
-                        onReviewPlyChanged(_playPlyForPointer(pointer)),
-                useFigurine: notationUseFigurine,
-                pieceAssets: notationPieceAssets,
-                lichessAnnotations: playMoveMarkAnnotations(classes),
-              ),
-            ),
-          ),
-          const SizedBox(height: 12),
-          // The help switches stay, so the review can bring in the engine
-          // or the explorer.
-          PlayHelpModulesSection(tabId: tabId),
-        ],
-      );
-    }
-
-    return Container(
-      decoration: BoxDecoration(
-        color: kBlack2Color,
-        borderRadius: BorderRadius.circular(10),
-        border: Border.all(color: kDividerColor),
-      ),
-      padding: const EdgeInsets.all(16),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          _GameHeader(state: state),
-          const SizedBox(height: 12),
-          const Divider(height: 1, color: kDividerColor),
-          const SizedBox(height: 12),
-          Expanded(
-            child: Builder(
-              builder: (context) {
-                final game = _playNotationGame(state);
-                final activePly = reviewPly ?? game.mainline.length;
-                return ClipRRect(
-                  borderRadius: BorderRadius.circular(8),
-                  child: NotationLadderView(
-                    game: game,
-                    activePointer: _playNotationPointerForPly(game, activePly),
-                    onJump:
-                        (pointer) =>
-                            onReviewPlyChanged(_playPlyForPointer(pointer)),
-                    useFigurine: notationUseFigurine,
-                    pieceAssets: notationPieceAssets,
-                    lichessAnnotations: playMoveMarkAnnotations(
-                      classes,
-                      shown: marksShown,
-                    ),
-                  ),
-                );
-              },
-            ),
-          ),
-          const SizedBox(height: 12),
-          // The help switches, folded away until the player opens them.
-          PlayHelpModulesSection(tabId: tabId),
-          const SizedBox(height: 12),
-          if (state.premoves.isNotEmpty) ...[
-            _PremoveQueue(state: state, tabId: tabId),
-            const SizedBox(height: 12),
-          ],
-          _GameActions(state: state, tabId: tabId),
-        ],
-      ),
-    );
-  }
-}
-
-class _GameHeader extends StatelessWidget {
-  const _GameHeader({required this.state});
-
-  final PlaySessionState state;
-
-  @override
-  Widget build(BuildContext context) {
-    final cfg = state.config;
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Text(
-          '${cfg.engine.displayName} • '
-          '${playStrengthStartSummary(cfg.engine, cfg.elo)}',
-          style: const TextStyle(
-            color: kWhiteColor,
-            fontSize: 15,
-            fontWeight: FontWeight.w700,
-          ),
-        ),
-        const SizedBox(height: 4),
-        Text(
-          '${cfg.timeControlShorthand} • ${cfg.category.displayName}',
-          style: const TextStyle(color: kSecondaryTextColor, fontSize: 12),
-        ),
-        const SizedBox(height: 6),
-        Row(
-          children: [
-            Icon(
-              state.engineReady
-                  ? Icons.check_circle_outline
-                  : state.engineFailed
-                  ? Icons.error_outline
-                  : Icons.cached_outlined,
-              size: 14,
-              color:
-                  state.engineReady
-                      ? kGreenColor
-                      : state.engineFailed
-                      ? kRedColor
-                      : kSecondaryTextColor,
-            ),
-            const SizedBox(width: 4),
-            Text(
-              state.engineStatus,
-              style: const TextStyle(color: kSecondaryTextColor, fontSize: 12),
-            ),
-            if (state.engineThinking) ...[
-              const SizedBox(width: 6),
-              const SizedBox(
-                width: 10,
-                height: 10,
-                child: DesktopSpinner(strokeWidth: 1.5, color: kPrimaryColor),
-              ),
-            ],
-          ],
-        ),
-      ],
-    );
-  }
 }
 
 /// The right rail of a game in play: the same rail as the watching board.
@@ -2288,6 +2056,11 @@ class _PlayAnalysisRail extends ConsumerWidget {
         modules.tobyPredictions ||
         modules.arrows == PlayHelpArrows.toby;
     final heldBack = chosen.anyOn && modules != chosen && !paneRevealed;
+    final enginePaneChosen =
+        chosen.engineLines ||
+        chosen.tobyPredictions ||
+        chosen.arrows == PlayHelpArrows.toby ||
+        heldBack;
     final tobyTarget = _playTobyTarget(ref, state, review, tabId: tabId);
     final toby = WhatTobyThinks(
       target: tobyTarget,
@@ -2375,17 +2148,18 @@ class _PlayAnalysisRail extends ConsumerWidget {
           showExplorer: modules.explorer,
           // Stockfish and Toby share one pane, as on the watching board;
           // it also carries Toby's reading when only his arrows are on.
-          showEngine:
-              chosen.engineLines ||
-              chosen.tobyPredictions ||
-              chosen.arrows == PlayHelpArrows.toby ||
-              heldBack,
+          showEngine: enginePaneChosen,
           onRestoreEngine:
               () => ref
                   .read(playHelpModulesProvider.notifier)
                   .update((m) => m.copyWith(engineLines: true)),
+          // With none of its help chosen there is no pane at all, not even
+          // its header: the column is the moves, and the rail beside the
+          // board brings the engine in.
           enginePanel:
-              heldBack
+              !enginePaneChosen
+                  ? null
+                  : heldBack
                   ? PlayHelpCurtain(tabId: tabId)
                   : PlayHelpReveal(
                     child: EnginePanel(
@@ -2419,61 +2193,35 @@ class _PlayAnalysisRail extends ConsumerWidget {
 
     // Once the game is over the result leads the column; the moves and the
     // analysis (engine, explorer, flip, share) stay under it for review.
-    // The help switches stay, so the review can bring in the engine or
-    // the explorer.
+    // The tool rail beside the board still brings in the engine or the
+    // explorer.
     if (state.isGameOver) {
       return Padding(
         // The rail's own vertical insets: the panel keeps its width.
         padding: const EdgeInsets.symmetric(vertical: _playBoardPadding),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Expanded(
-              child: _postGameBrief(
-                context,
-                ref,
-                state,
-                tabId,
-                moves: analysisPanel,
-              ),
-            ),
-            const SizedBox(height: 12),
-            Padding(
-              padding: const EdgeInsets.fromLTRB(8, 0, _playBoardPadding, 0),
-              child: PlayHelpModulesSection(tabId: tabId),
-            ),
-          ],
-        ),
+        child: _postGameBrief(context, ref, state, tabId, moves: analysisPanel),
       );
     }
 
+    // The moves and whatever analysis the player switched on, as on the
+    // watching board. The tools and the game's actions are in the rail
+    // beside the board; only what is passing (the bot's engine starting,
+    // queued premoves) shows under the moves.
+    final passing = <Widget>[
+      if (!state.engineReady) _BotEngineStatus(state: state, tabId: tabId),
+      if (state.premoves.isNotEmpty) _PremoveQueue(state: state, tabId: tabId),
+    ];
     return Padding(
       padding: const EdgeInsets.only(bottom: _playBoardPadding),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           Expanded(child: analysisPanel),
-          Padding(
-            padding: const EdgeInsets.fromLTRB(8, 12, _playBoardPadding, 0),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                if (!state.engineReady) ...[
-                  _BotEngineStatus(state: state, tabId: tabId),
-                  const SizedBox(height: 12),
-                ],
-                // The help switches, folded away until the player opens them.
-                PlayHelpModulesSection(tabId: tabId),
-                const SizedBox(height: 12),
-                if (state.premoves.isNotEmpty) ...[
-                  _PremoveQueue(state: state, tabId: tabId),
-                  const SizedBox(height: 12),
-                ],
-                _GameActions(state: state, tabId: tabId),
-              ],
+          for (final item in passing)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(8, 12, _playBoardPadding, 0),
+              child: item,
             ),
-          ),
         ],
       ),
     );
@@ -2903,95 +2651,71 @@ FBaseButtonStyle Function(FButtonStyle style) _premoveClearButtonStyle() {
   );
 }
 
-class _GameActions extends ConsumerWidget {
-  const _GameActions({required this.state, required this.tabId});
+/// Resign and Abort, at the foot of the tool rail while the game is played.
+/// Each asks first.
+List<Widget> _playGameRailActions(
+  BuildContext context,
+  WidgetRef ref,
+  String tabId,
+) => [
+  PlayRailButton(
+    icon: Icons.flag_outlined,
+    tone: PlayRailTone.danger,
+    tooltip: 'Resign',
+    onPress:
+        () => _confirmPlayAction(
+          context,
+          title: 'Resign game?',
+          body: 'Your bot will be awarded the win. The game ends immediately.',
+          onConfirm:
+              () => ref.read(playSessionProviderFor(tabId).notifier).resign(),
+        ),
+  ),
+  PlayRailButton(
+    icon: Icons.close_rounded,
+    tooltip: 'Abort',
+    onPress:
+        () => _confirmPlayAction(
+          context,
+          title: 'Abort game?',
+          body: 'Cancel this game with no result. The clocks are discarded.',
+          onConfirm:
+              () => _leavePlaySession(ref, tabId, resetTournamentGame: true),
+        ),
+  ),
+];
 
-  final PlaySessionState state;
-  final String tabId;
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    return FTheme(
-      data: FThemes.zinc.dark,
-      child: Row(
-        children: [
-          Expanded(
-            child: FButton(
-              style: playDangerActionButtonStyle(),
-              prefix: const Icon(Icons.flag_outlined),
-              onPress:
-                  () => _confirmAndCall(
-                    context,
-                    title: 'Resign game?',
-                    body:
-                        'Your bot will be awarded the win. The game ends immediately.',
-                    onConfirm:
-                        () =>
-                            ref
-                                .read(playSessionProviderFor(tabId).notifier)
-                                .resign(),
-                  ),
-              child: const Text('Resign'),
-            ),
-          ),
-          const SizedBox(width: 8),
-          Expanded(
-            child: FButton(
+Future<void> _confirmPlayAction(
+  BuildContext context, {
+  required String title,
+  required String body,
+  required VoidCallback onConfirm,
+}) async {
+  final ok = await showFDialog<bool>(
+    context: context,
+    builder:
+        (ctx, _, animation) => FDialog(
+          animation: animation,
+          direction: Axis.horizontal,
+          title: Text(title),
+          body: Text(body),
+          actions: [
+            FButton(
               style: playSecondaryActionButtonStyle(),
               prefix: const Icon(Icons.close_rounded),
-              onPress:
-                  () => _confirmAndCall(
-                    context,
-                    title: 'Abort game?',
-                    body:
-                        'Cancel this game with no result. The clocks are discarded.',
-                    onConfirm:
-                        () => _leavePlaySession(
-                          ref,
-                          tabId,
-                          resetTournamentGame: true,
-                        ),
-                  ),
-              child: const Text('Abort'),
+              onPress: () => Navigator.of(ctx).pop(false),
+              child: const Text('Cancel'),
             ),
-          ),
-        ],
-      ),
-    );
-  }
-
-  Future<void> _confirmAndCall(
-    BuildContext context, {
-    required String title,
-    required String body,
-    required VoidCallback onConfirm,
-  }) async {
-    final ok = await showFDialog<bool>(
-      context: context,
-      builder:
-          (ctx, _, animation) => FDialog(
-            animation: animation,
-            direction: Axis.horizontal,
-            title: Text(title),
-            body: Text(body),
-            actions: [
-              FButton(
-                style: playSecondaryActionButtonStyle(),
-                prefix: const Icon(Icons.close_rounded),
-                onPress: () => Navigator.of(ctx).pop(false),
-                child: const Text('Cancel'),
-              ),
-              FButton(
-                style: playDangerActionButtonStyle(),
-                prefix: const Icon(Icons.warning_amber_rounded),
-                onPress: () => Navigator.of(ctx).pop(true),
-                child: const Text('Confirm'),
-              ),
-            ],
-          ),
-    );
-    if (ok == true) onConfirm();
-  }
+            FButton(
+              style: playDangerActionButtonStyle(),
+              prefix: const Icon(Icons.warning_amber_rounded),
+              onPress: () => Navigator.of(ctx).pop(true),
+              child: const Text('Confirm'),
+            ),
+          ],
+        ),
+  );
+  if (ok == true) onConfirm();
 }
 
 /// The brief beside the board once the game is over, with its three ways

@@ -365,3 +365,30 @@ class _EdgeArrow extends StatelessWidget {
     );
   }
 }
+
+/// A vertical scroller that is as tall as its [child] up to [maxHeight],
+/// then scrolls with no scrollbar: arrows at the ends say there is more
+/// ([ScrollEdgeArrows]). Short content never grows to [maxHeight].
+class PlayShrinkingScroller extends StatelessWidget {
+  const PlayShrinkingScroller({
+    required this.maxHeight,
+    required this.child,
+    super.key,
+  });
+
+  final double maxHeight;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    // Sized in one layout pass: the first frame is already the content's
+    // height (capped at [maxHeight]), never [maxHeight] first.
+    return ConstrainedBox(
+      constraints: BoxConstraints(maxHeight: maxHeight),
+      child: ScrollEdgeArrows(
+        shrinkWrap: true,
+        child: SingleChildScrollView(child: child),
+      ),
+    );
+  }
+}

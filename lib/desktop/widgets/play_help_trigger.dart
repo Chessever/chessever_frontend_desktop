@@ -185,13 +185,22 @@ bool _allShown(WidgetRef ref, String tabId) {
 /// help shows while it is held and a fill runs across it. Hints: a press
 /// spends one, the pips under the label empty one by one.
 class PlayHelpTrigger extends ConsumerStatefulWidget {
-  const PlayHelpTrigger({required this.tabId, this.compact = false, super.key});
+  const PlayHelpTrigger({
+    required this.tabId,
+    this.compact = false,
+    this.vertical = false,
+    super.key,
+  });
 
   final String tabId;
 
   /// A narrow row: the glyph (and the hint pips) only; the label moves to
   /// the tooltip.
   final bool compact;
+
+  /// A square for the game's tool rail: the glyph with the hint pips under
+  /// it, the peek fill rising from the bottom. The label is the tooltip.
+  final bool vertical;
 
   @override
   ConsumerState<PlayHelpTrigger> createState() => _PlayHelpTriggerState();
@@ -261,10 +270,36 @@ class _PlayHelpTriggerState extends ConsumerState<PlayHelpTrigger> {
             ? kWhiteColor
             : kWhiteColor70;
 
+    final vertical = widget.vertical;
+    final glyph = Icon(
+      peek
+          ? (active ? Icons.visibility_rounded : Icons.visibility_outlined)
+          : Icons.lightbulb_outline_rounded,
+      size: vertical ? 18 : 16,
+      color: fg,
+    );
+    final railBody = Column(
+      mainAxisAlignment: MainAxisAlignment.center,
+      children: [
+        glyph,
+        if (!peek) ...[
+          const SizedBox(height: 5),
+          _HintPips(
+            left: usage.hintsLeft,
+            total: usage.allowance,
+            color: enabled ? fg : kLightGreyColor,
+            dot: 5,
+            gap: 3,
+          ),
+        ],
+      ],
+    );
+
     final pill = AnimatedContainer(
       duration: const Duration(milliseconds: 140),
       curve: Curves.easeOutCubic,
-      height: 34,
+      width: vertical ? 40 : null,
+      height: vertical ? (peek ? 40 : 48) : 34,
       decoration: BoxDecoration(
         color:
             active
@@ -291,50 +326,57 @@ class _PlayHelpTriggerState extends ConsumerState<PlayHelpTrigger> {
                   curve: Curves.easeOutCubic,
                   builder:
                       (context, t, _) => FractionallySizedBox(
-                        alignment: Alignment.centerLeft,
-                        widthFactor: t,
+                        alignment:
+                            vertical
+                                ? Alignment.bottomCenter
+                                : Alignment.centerLeft,
+                        widthFactor: vertical ? 1 : t,
+                        heightFactor: vertical ? t : 1,
                         child: ColoredBox(
                           color: kPrimaryColor.withValues(alpha: 0.12),
                         ),
                       ),
                 ),
               ),
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 12),
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Icon(
-                    peek
-                        ? (active
-                            ? Icons.visibility_rounded
-                            : Icons.visibility_outlined)
-                        : Icons.lightbulb_outline_rounded,
-                    size: 16,
-                    color: fg,
-                  ),
-                  if (!widget.compact) ...[
-                    const SizedBox(width: 8),
-                    Text(
-                      label,
-                      style: TextStyle(
-                        color: fg,
-                        fontSize: 13,
-                        fontWeight: FontWeight.w600,
+            if (vertical)
+              Positioned.fill(child: railBody)
+            else
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 12),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(
+                      peek
+                          ? (active
+                              ? Icons.visibility_rounded
+                              : Icons.visibility_outlined)
+                          : Icons.lightbulb_outline_rounded,
+                      size: 16,
+                      color: fg,
+                    ),
+                    if (!widget.compact) ...[
+                      const SizedBox(width: 8),
+                      Text(
+                        label,
+                        style: TextStyle(
+                          color: fg,
+                          fontSize: 13,
+                          fontWeight: FontWeight.w600,
+                        ),
                       ),
-                    ),
+                    ],
+                    if (!peek) ...[
+                      const SizedBox(width: 9),
+                      _HintPips(
+                        left: usage.hintsLeft,
+                        total: usage.allowance,
+                        color: enabled ? fg : kLightGreyColor,
+                      ),
+                    ],
                   ],
-                  if (!peek) ...[
-                    const SizedBox(width: 9),
-                    _HintPips(
-                      left: usage.hintsLeft,
-                      total: usage.allowance,
-                      color: enabled ? fg : kLightGreyColor,
-                    ),
-                  ],
-                ],
+                ),
               ),
-            ),
           ],
         ),
       ),
@@ -377,11 +419,15 @@ class _HintPips extends StatelessWidget {
     required this.left,
     required this.total,
     required this.color,
+    this.dot = 6,
+    this.gap = 4,
   });
 
   final int left;
   final int total;
   final Color color;
+  final double dot;
+  final double gap;
 
   @override
   Widget build(BuildContext context) {
@@ -389,14 +435,14 @@ class _HintPips extends StatelessWidget {
       mainAxisSize: MainAxisSize.min,
       children: [
         for (var i = 0; i < total; i++) ...[
-          if (i > 0) const SizedBox(width: 4),
+          if (i > 0) SizedBox(width: gap),
           TweenAnimationBuilder<double>(
             tween: Tween<double>(end: i < left ? 1 : 0),
             duration: const Duration(milliseconds: 260),
             curve: Curves.easeOutBack,
             builder:
                 (context, t, _) => SizedBox.square(
-                  dimension: 6,
+                  dimension: dot,
                   child: DecoratedBox(
                     decoration: BoxDecoration(
                       shape: BoxShape.circle,
@@ -407,7 +453,7 @@ class _HintPips extends StatelessWidget {
                     ),
                     child: Center(
                       child: SizedBox.square(
-                        dimension: 6 * t.clamp(0.0, 1.2),
+                        dimension: dot * t.clamp(0.0, 1.2),
                         child: DecoratedBox(
                           decoration: BoxDecoration(
                             shape: BoxShape.circle,

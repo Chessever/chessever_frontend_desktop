@@ -35,6 +35,16 @@ final playLiveMoveJudgementsProvider = StateNotifierProvider.autoDispose.family<
   final classifier = PlayLiveMoveClassifier(
     openEvaluator: () async {
       if (!liveHelp) return null;
+      // The installer finds the bundled Stockfish asynchronously. A game
+      // against Maia or Leela may end before anything else asked for it:
+      // wait for that first look, or the report would read "no engine".
+      try {
+        await ref
+            .read(engineInstallProvider(BotEngineKind.stockfish).notifier)
+            .seeded
+            .timeout(const Duration(seconds: 10));
+      } catch (_) {}
+      if (disposed) return null;
       final path = _stockfishPath(ref, tabId);
       if (path == null) return null;
       final opened = await PlayLiveUciEvaluator.open(

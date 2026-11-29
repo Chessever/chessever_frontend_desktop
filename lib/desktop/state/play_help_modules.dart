@@ -58,20 +58,12 @@ class PlayHelpModules {
   final bool arrowEvals;
 
   /// Kept for saved choices written by older builds. The "Show threat"
-  /// button is now always beside the player's clock (and on X), so this
-  /// no longer gates anything; see [playThreatShownProvider].
+  /// button is always in the game's tool rail (and on X), so this no
+  /// longer gates anything; see [playThreatShownProvider].
   final bool threats;
 
   /// Arrows on the board: none, Stockfish's best lines, or Toby's guesses.
   final PlayHelpArrows arrows;
-
-  /// Whether the game shows the analysis rail instead of the plain move
-  /// list: something in it was chosen, or Toby's arrows need its reading.
-  bool get showsRail =>
-      engineLines ||
-      tobyPredictions ||
-      explorer ||
-      arrows == PlayHelpArrows.toby;
 
   /// Whether anything needs Stockfish searching the position on the board.
   bool get needsStockfish =>
@@ -370,24 +362,64 @@ class PlayHelpModulesNotifier extends Notifier<PlayHelpModules> {
   }
 }
 
+const _threatStorageKey = 'desktop.play.showThreat.v1';
+
+/// Whether the player asked to see the opponent's threat. Saved on this
+/// device, so the next game (in any tab, after a restart) starts as the
+/// player left it, like the help modules.
+final playThreatShownProvider = NotifierProvider<PlayThreatShownNotifier, bool>(
+  PlayThreatShownNotifier.new,
+);
+
+class PlayThreatShownNotifier extends Notifier<bool> {
+  bool _edited = false;
+  bool _disposed = false;
+  Future<void> _writes = Future<void>.value();
+
+  @override
+  bool build() {
+    ref.onDispose(() => _disposed = true);
+    unawaited(_restore());
+    return false;
+  }
+
+  Future<void> _restore() async {
+    try {
+      final preferences = await SharedPreferences.getInstance();
+      if (_disposed || _edited) return;
+      state = preferences.getBool(_threatStorageKey) ?? false;
+    } catch (error) {
+      debugPrint('Play threat choice could not be restored: $error');
+    }
+  }
+
+  void set(bool value) {
+    _edited = true;
+    if (value == state) return;
+    state = value;
+    _writes = _writes
+        .then((_) async {
+          final preferences = await SharedPreferences.getInstance();
+          await preferences.setBool(_threatStorageKey, value);
+        })
+        .catchError((Object error) {
+          debugPrint('Play threat choice could not be saved: $error');
+        });
+  }
+
+  void toggle() => set(!state);
+}
+
 /// Whether the game on screen is a Play game whose help needs Stockfish.
 /// The shared position search ([boardEvalProvider]) runs for it even when
 /// the Board's own analysis is off: Play's help is chosen separately.
-/// Whether the player has asked to see the opponent's threat in each Play
-/// tab. The button is always on screen during a game; it stays as the
-/// player left it for the next game in the same tab.
-final playThreatShownProvider = StateProvider.family<bool, String>(
-  (ref, tabId) => false,
-);
-
 final playStockfishDemandProvider = Provider<bool>((ref) {
   final activeId = ref.watch(desktopTabsProvider.select((t) => t.activeId));
   final modulesNeedIt = ref.watch(
     playHelpModulesProvider.select((m) => m.needsStockfish),
   );
   // The threat button searches only while the player has it pressed.
-  final threatShown =
-      activeId != null && ref.watch(playThreatShownProvider(activeId));
+  final threatShown = activeId != null && ref.watch(playThreatShownProvider);
   if (!modulesNeedIt && !threatShown) return false;
   return ref.watch(
     playSessionArgsByTabIdProvider.select((m) => m.containsKey(activeId)),

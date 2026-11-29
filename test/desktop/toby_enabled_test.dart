@@ -9,7 +9,7 @@ import 'package:chessever/desktop/state/board_keyboard_shortcuts.dart';
 import 'package:chessever/desktop/state/desktop_account_identity.dart';
 import 'package:chessever/desktop/state/play_help_modules.dart';
 import 'package:chessever/desktop/state/toby_enabled.dart';
-import 'package:chessever/desktop/widgets/play_help_modules_panel.dart';
+import 'package:chessever/desktop/widgets/play_tool_rail.dart';
 import 'package:chessever/providers/engine_settings_provider.dart';
 import 'package:chessever/repository/gamebase/gamebase_repository.dart';
 import 'package:dio/dio.dart';
@@ -342,7 +342,7 @@ void main() {
       );
     });
 
-    testWidgets('Play\'s help list offers no Toby switches or arrows', (
+    testWidgets('Play\'s tool rail offers no Toby tools or arrows', (
       tester,
     ) async {
       await tester.pumpWidget(
@@ -356,16 +356,23 @@ void main() {
             data: FThemes.zinc.dark,
             child: const MaterialApp(
               home: Scaffold(
-                body: SingleChildScrollView(child: PlayHelpModulesList()),
+                body: PlayToolRail(
+                  tabId: 'toby-off',
+                  height: 800,
+                  showThreat: false,
+                ),
               ),
             ),
           ),
         ),
       );
       await tester.pumpAndSettle();
-      expect(find.text('Toby Predicts'), findsNothing);
-      expect(find.text('Toby bar'), findsNothing);
-      expect(find.text('Toby'), findsNothing);
+      expect(find.byIcon(Icons.psychology_alt_rounded), findsNothing);
+      expect(find.byIcon(Icons.stacked_bar_chart_rounded), findsNothing);
+      expect(find.byIcon(Icons.moving_rounded), findsNothing);
+      // Stockfish's tools are all there.
+      expect(find.byIcon(Icons.subject_rounded), findsOneWidget);
+      expect(find.byIcon(Icons.north_east_rounded), findsOneWidget);
       await tester.pumpWidget(const SizedBox.shrink());
       await tester.pump(const Duration(seconds: 1));
     });

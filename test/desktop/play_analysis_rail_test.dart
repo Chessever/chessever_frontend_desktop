@@ -17,8 +17,8 @@ import 'package:chessever/desktop/widgets/notation_ladder_view.dart';
 import 'package:chessever/desktop/state/play_help_modules.dart';
 import 'package:chessever/desktop/state/play_help_style.dart';
 import 'package:chessever/desktop/widgets/play_help_trigger.dart';
-import 'package:chessever/desktop/widgets/play_help_modules_panel.dart';
 import 'package:chessever/desktop/widgets/play_post_game_brief.dart';
+import 'package:chessever/desktop/widgets/play_tool_rail.dart';
 import 'package:chessever/desktop/widgets/scroll_edge_arrows.dart';
 import 'package:chessever/revenue_cat_service/subscribe_state.dart';
 
@@ -123,11 +123,10 @@ void main() {
       expect(find.byType(EnginePanel), findsOneWidget);
       // Liked games are listed publicly; a game against a bot is private.
       expect(find.byType(DesktopBoardLikeButton), findsNothing);
-      // The modules stay one click away during the game, folded away.
-      expect(find.byType(PlayHelpModulesSection), findsOneWidget);
-      expect(find.byType(PlayHelpModulesList), findsNothing);
-      expect(find.text('Resign'), findsOneWidget);
-      expect(find.text('Abort'), findsOneWidget);
+      // The tools and the game's actions are in the rail beside the board.
+      expect(find.byType(PlayToolRail), findsOneWidget);
+      expect(find.byIcon(Icons.flag_outlined), findsOneWidget);
+      expect(find.byIcon(Icons.close_rounded), findsOneWidget);
     });
 
     testWidgets('the explorer alone opens the rail without the engine', (
@@ -198,16 +197,18 @@ void main() {
       );
       await tester.pump(const Duration(seconds: 5));
       expect(find.byType(PlayHelpCurtain), findsOneWidget);
-      Finder onTrigger(String text) => find.descendant(
-        of: find.byType(PlayHelpTrigger),
-        matching: find.text(text),
+      // The hint control sits in the tool rail beside the board.
+      expect(
+        find.descendant(
+          of: find.byType(PlayToolRail),
+          matching: find.byType(PlayHelpTrigger),
+        ),
+        findsOneWidget,
       );
-      expect(onTrigger('Hint'), findsOneWidget);
 
       await tester.tap(find.byType(PlayHelpTrigger));
       await tester.pump(const Duration(milliseconds: 400));
       expect(find.byType(EnginePanel), findsOneWidget);
-      expect(onTrigger('Hint shown'), findsOneWidget);
 
       final container = ProviderScope.containerOf(
         tester.element(find.byType(PlayActiveGameView)),
@@ -563,43 +564,59 @@ void main() {
       await tester.pumpWidget(_harness(const PlayHelpModules()));
       await tester.pump(const Duration(seconds: 5));
 
-      // Moves and game controls only: no engine, Toby or explorer.
-      expect(find.byType(NotationOpeningPanel), findsNothing);
+      // The moves, as on the watching board: no engine, Toby or explorer.
+      final rail = tester.widget<NotationOpeningPanel>(
+        find.byType(NotationOpeningPanel),
+      );
+      expect(rail.showEngine, isFalse);
+      expect(rail.showExplorer, isFalse);
       expect(find.byType(EnginePanel), findsNothing);
       expect(find.byType(NotationLadderView), findsOneWidget);
-      expect(find.byType(PlayHelpModulesSection), findsOneWidget);
-      expect(find.text('Resign'), findsOneWidget);
-      expect(find.text('Abort'), findsOneWidget);
 
-      // Folded until asked for, then every switch is there.
-      expect(find.byType(FSwitch), findsNothing);
-      await tester.tap(find.text('Live help'));
+      // Every tool is one icon in the rail, grey while off.
+      final buttons = tester.widgetList<PlayRailButton>(
+        find.byType(PlayRailButton),
+      );
+      final marks = buttons.singleWhere(
+        (b) => b.icon == Icons.priority_high_rounded,
+      );
+      expect(marks.active, isFalse);
+      final container = ProviderScope.containerOf(
+        tester.element(find.byType(PlayActiveGameView)),
+      );
+      await tester.tap(find.byIcon(Icons.priority_high_rounded));
       await tester.pump(const Duration(milliseconds: 400));
-      expect(find.byType(PlayHelpModulesList), findsOneWidget);
-      expect(find.byType(FSwitch), findsNWidgets(7));
-      await tester.tap(find.text('Live help'));
-      await tester.pump(const Duration(milliseconds: 400));
-      expect(find.byType(FSwitch), findsNothing);
+      expect(container.read(playHelpModulesProvider).moveMarks, isTrue);
+      expect(
+        tester
+            .widgetList<PlayRailButton>(find.byType(PlayRailButton))
+            .singleWhere((b) => b.icon == Icons.priority_high_rounded)
+            .active,
+        isTrue,
+      );
+      await _drainEngine(tester);
     });
   });
 
   group('show threat', () {
-    testWidgets('the button is beside the player\'s clock with no help on', (
+    testWidgets('the toggle is in the tool rail with no help on', (
       tester,
     ) async {
       await tester.binding.setSurfaceSize(const Size(1440, 900));
       addTearDown(() => tester.binding.setSurfaceSize(null));
       await tester.pumpWidget(_harness(const PlayHelpModules()));
       await tester.pump(const Duration(seconds: 5));
-      // Once, beside the player's own clock.
-      expect(find.text('Show threat'), findsOneWidget);
+      final threat = find.descendant(
+        of: find.byType(PlayToolRail),
+        matching: find.byIcon(Icons.crisis_alert_rounded),
+      );
+      expect(threat, findsOneWidget);
       final container = ProviderScope.containerOf(
         tester.element(find.byType(PlayActiveGameView)),
       );
-      await tester.tap(find.text('Show threat'));
+      await tester.tap(threat);
       await tester.pump(const Duration(milliseconds: 400));
-      expect(container.read(playThreatShownProvider(_tabId)), isTrue);
-      expect(find.text('Hide threat'), findsOneWidget);
+      expect(container.read(playThreatShownProvider), isTrue);
       // Drain the pill's motion before teardown.
       await tester.pumpWidget(const SizedBox.shrink());
       await tester.pump(const Duration(seconds: 1));
@@ -679,10 +696,11 @@ void main() {
       // Moves, engine, explorer, flip and share stay for the review.
       expect(find.byType(NotationOpeningPanel), findsOneWidget);
       expect(find.byType(NotationLadderView), findsOneWidget);
-      // The game's own controls are gone; the help switches stay, so the
-      // review can bring in more help.
-      expect(find.byType(PlayHelpModulesSection), findsOneWidget);
-      expect(find.text('Resign'), findsNothing);
+      // The game's own controls and the threat are gone; the help tools
+      // stay in the rail, so the review can bring in more help.
+      expect(find.byType(PlayToolRail), findsOneWidget);
+      expect(find.byIcon(Icons.flag_outlined), findsNothing);
+      expect(find.byIcon(Icons.crisis_alert_rounded), findsNothing);
       expectActionsOnScreen(tester, 900);
       // The result sits above the analysis, not under it.
       expect(
@@ -693,7 +711,7 @@ void main() {
       await _drainEngine(tester);
     });
 
-    testWidgets('takes the plain side panel, the moves under it', (
+    testWidgets('with no help on, the moves still sit under it', (
       tester,
     ) async {
       await tester.binding.setSurfaceSize(const Size(1440, 900));
@@ -708,10 +726,9 @@ void main() {
       await resign(tester);
 
       expect(find.text('You lost'), findsOneWidget);
-      expect(find.text('Moves'), findsOneWidget);
+      expect(find.byType(NotationOpeningPanel), findsOneWidget);
       expect(find.byType(NotationLadderView), findsOneWidget);
-      expect(find.byType(PlayHelpModulesSection), findsOneWidget);
-      expect(find.text('Resign'), findsNothing);
+      expect(find.byIcon(Icons.flag_outlined), findsNothing);
       expectActionsOnScreen(tester, 900);
       expect(tester.takeException(), isNull);
       await _drainEngine(tester);
