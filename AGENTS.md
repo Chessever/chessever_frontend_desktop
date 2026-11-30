@@ -482,6 +482,72 @@ Phone: `chessever-frontend` `knockout_match_detector.dart` and
 `games_tour_flattened_layout.dart`. Change one, change all three, each with
 its tests. Check against SCC XI (tour `fqCjSUpE`, round `60IswAYI`).
 
+## Consultation pairs
+
+A board side can be a pair playing one board together: London Chess Classic
+2026: Pro Biz Cup (tour `y4zMp0Kj`), a pro plus a business partner on every
+side. The feed gives one string per side (`GM Nihal Sarin & Etan IIfeld`)
+with no FIDE id, title, federation or rating. `tours.info.consultationPairs`
+names the members: `[{side, members: [{name, title?, fideId?, fed?, short?}]}]`.
+
+- **Additive only.** Every pair behaviour is gated on a valid map entry whose
+  `side` equals the side's name (trimmed, case-insensitive). No map, no
+  match or a malformed map renders and behaves exactly as before. Never split
+  a name on " & " by itself: `BOSNIA & HERZEGOVINA1` is a team.
+- **Identity does not change.** Standings rows, score card ids, favourites,
+  score lookups and hover matching keep the raw side string. A member's FIDE
+  id is display and per-member profile data only: it never becomes the side's
+  `fideId` (`PlayerCard.consultationPair`, `GameCardData.whitePair` /
+  `blackPair` carry the pair beside the side, never in place of it).
+- **The rule is one file shared byte for byte with the phone app:**
+  `lib/utils/consultation_pairs.dart` (pure Dart). Change one, copy it to
+  the other (`cmp` must report no difference), keep it format-stable under
+  both repos' language versions (no null-aware elements; this repo is on
+  3.7), and run each repo's tests. chessever.com reads the same map in
+  `src/broadcast/lib/consultation-pairs.ts`; in all three a FIDE id is a
+  positive safe integer (at most 2^53 - 1) and a string one is digits only.
+- **Data:** `consultationPairsForTourProvider` (`lib/desktop/state/`). Only
+  ChessEver broadcast rows read a tour: `consultationPairsTourIdFor` for a
+  `GamesTourModel`, `consultationPairsTourIdForSummary` for a rail row
+  (`TournamentGameSummary.gameSource`). Gamebase and TWIC rows (an event name
+  in `tourId`), local files and rows of unknown origin read nothing. A tour
+  row `TourRepository` already read in full answers from
+  `LoadedTourConsultationPairs` with no request; the rest of one frame's
+  tours go out as one `tours` request for the one JSON key. A success is kept
+  for the session; a failure is read again every 30 s while shown.
+  `watchConsultationPairs` watches only the parsed value, so a tour without
+  pairs never rebuilds its watchers.
+- **No per-member data by name, and none on the pair string.** The score
+  card decides whether its side is a pair before anything else and skips the
+  name backfill and the ratings-by-name lookup for a pair (and while the
+  event's pairs are still loading), so no member's FIDE id or rating can
+  attach itself to the side. Member profiles go by the member's FIDE id.
+- **Rendering** (`lib/desktop/widgets/consultation_pair_name.dart`): every
+  member with their own flag and title in the surface's existing styles,
+  joined by a quiet "&". Tight slots (wall, list and grid cards, event rail
+  rows, compact rail standings) show short names (`GM Sarin & Ilfeld`) and
+  clip the last member's name first. Roomy slots show full names: the Board
+  bar (each member a tap target that opens the pair's score card, as the bar
+  does), the score card header, the hover card and the standings identity
+  cell (one member a line), whose opponent rows name each member too. Game
+  tabs show members' flags and titles from the widths a plain side gains
+  them, shedding the flags and then the titles before a short name would
+  clip, down to the bare short label (`Sarin & Ilfeld`); drag chips and split
+  cells show the short label. Avatars are the first member's photo and
+  initials; the score card adds the second member's photo over its corner
+  and one profile button per member with a FIDE id, by that id.
+- **Known gaps (raw side string still shown):** a board tab's stored
+  `title` (window titles, recents), and rail rows restored into a popped-out
+  board window before the rail refreshes (the window payload does not carry
+  `gameSource`). Library, TWIC and Gamebase cards and the database drag chip
+  are not ChessEver broadcast rows, so they have no pairs to show.
+- The browser build runs the same code. Fixture and tests:
+  `test/fixtures/consultation_pairs_y4zMp0Kj.json` (verbatim),
+  `test/desktop/consultation_pairs_test.dart`,
+  `consultation_pairs_wiring_test.dart` (rail, tab, board, hover; archive rows
+  read no tour) and `consultation_pair_score_card_test.dart` (no lookup by
+  name).
+
 ## Forui
 
 On demand — read `docs/agents/forui.md` before working on this area. Gist: This repo pins `forui: ^0.16.0` (`pubspec.yaml`).

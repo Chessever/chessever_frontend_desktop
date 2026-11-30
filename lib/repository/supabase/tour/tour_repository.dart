@@ -1,4 +1,5 @@
 import 'package:chessever/repository/supabase/base_repository.dart';
+import 'package:chessever/repository/supabase/tour/loaded_tour_consultation_pairs.dart';
 import 'package:chessever/repository/supabase/tour/tour.dart';
 import 'package:flutter/foundation.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
@@ -21,6 +22,7 @@ class TourRepository extends BaseRepository {
           .eq('group_broadcast_id', groupId)
           .order('avg_elo', ascending: false);
 
+      LoadedTourConsultationPairs.recordRows(byGroupResponse);
       final byGroupTours =
           (byGroupResponse as List).map((json) => Tour.fromJson(json)).toList();
 
@@ -35,6 +37,7 @@ class TourRepository extends BaseRepository {
           .select()
           .eq('id', groupId);
 
+      LoadedTourConsultationPairs.recordRows(byIdResponse);
       final byIdTours =
           (byIdResponse as List).map((json) => Tour.fromJson(json)).toList();
       if (byIdTours.isEmpty) {
@@ -54,6 +57,7 @@ class TourRepository extends BaseRepository {
           .eq('group_broadcast_id', siblingGroupId)
           .order('avg_elo', ascending: false);
 
+      LoadedTourConsultationPairs.recordRows(siblingResponse);
       final siblingTours =
           (siblingResponse as List).map((json) => Tour.fromJson(json)).toList();
       return siblingTours.isNotEmpty ? siblingTours : byIdTours;
@@ -72,6 +76,7 @@ class TourRepository extends BaseRepository {
           .select()
           .inFilter('id', tourIds);
 
+      LoadedTourConsultationPairs.recordRows(response);
       return (response as List).map((json) => Tour.fromJson(json)).toList();
     });
   }
@@ -90,6 +95,7 @@ class TourRepository extends BaseRepository {
           .inFilter('group_broadcast_id', groupBroadcastIds)
           .order('avg_elo', ascending: false);
 
+      LoadedTourConsultationPairs.recordRows(response);
       final result = <String, List<Tour>>{};
       for (final json in response as List) {
         final tour = Tour.fromJson(json);

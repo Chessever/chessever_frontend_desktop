@@ -5,6 +5,7 @@ import 'package:chessever/repository/library/models/saved_analysis.dart';
 import 'package:chessever/screens/chessboard/analysis/chess_game.dart';
 import 'package:chessever/screens/tour_detail/games_tour/models/games_tour_model.dart';
 import 'package:chessever/screens/tour_detail/games_tour/utils/live_game_position_resolver.dart';
+import 'package:chessever/utils/consultation_pairs.dart';
 
 /// Generic, view-agnostic data for a single chess game card on the desktop.
 ///
@@ -42,6 +43,8 @@ class GameCardData {
     this.activePlayer,
     this.canResolveRemoteFen = false,
     this.matchPlayAnchorIsWhite,
+    this.whitePair,
+    this.blackPair,
   });
 
   /// Stable identifier — game id for tournament games, saved-analysis id for
@@ -103,6 +106,16 @@ class GameCardData {
   /// the card is laid out by colour as always.
   final bool? matchPlayAnchorIsWhite;
 
+  /// Consultation pairs (`tours.info.consultationPairs`): the side's
+  /// members, shown in place of the single name. Null for a plain player,
+  /// which renders exactly as before.
+  final ConsultationPair? whitePair;
+  final ConsultationPair? blackPair;
+
+  /// The pair on [isWhite]'s side, or null.
+  ConsultationPair? pairFor({required bool isWhite}) =>
+      isWhite ? whitePair : blackPair;
+
   GameCardData copyWith({
     String? whiteFederation,
     String? blackFederation,
@@ -140,6 +153,8 @@ class GameCardData {
       canResolveRemoteFen: canResolveRemoteFen,
       matchPlayAnchorIsWhite:
           matchPlayAnchorIsWhite ?? this.matchPlayAnchorIsWhite,
+      whitePair: whitePair,
+      blackPair: blackPair,
     );
   }
 
@@ -189,6 +204,8 @@ class GameCardData {
       lastMoveTime: game.lastMoveTime,
       activePlayer: game.activePlayer,
       canResolveRemoteFen: _isGamebasePreviewGame(game),
+      whitePair: game.whitePlayer.consultationPair,
+      blackPair: game.blackPlayer.consultationPair,
     );
   }
 

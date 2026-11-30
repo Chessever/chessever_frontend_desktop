@@ -111,6 +111,8 @@ import 'package:chessever/desktop/widgets/board_resize_handle.dart';
 import 'package:chessever/desktop/widgets/board_wheel_navigation.dart';
 import 'package:chessever/desktop/widgets/board_like_button.dart';
 import 'package:chessever/desktop/widgets/cursor_mode.dart';
+import 'package:chessever/desktop/widgets/consultation_pair_name.dart';
+import 'package:chessever/desktop/state/consultation_pairs_provider.dart';
 import 'package:chessever/desktop/widgets/desktop_chess_board.dart';
 import 'package:chessever/desktop/widgets/desktop_eval_bar.dart';
 import 'package:chessever/desktop/widgets/editable_aware_shortcut_activator.dart';
@@ -173,6 +175,7 @@ import 'package:fast_immutable_collections/fast_immutable_collections.dart'
 import 'package:chessever/theme/app_theme.dart';
 
 import 'package:chessever/utils/chess_title_utils.dart';
+import 'package:chessever/utils/consultation_pairs.dart';
 import 'package:chessever/widgets/backfilled_federation_flag.dart';
 import 'package:chessever/widgets/player_initials_avatar.dart';
 import 'package:chessever/web/text_download.dart';
@@ -10461,6 +10464,14 @@ class _BoardArea extends ConsumerWidget {
 
     final displayWhiteName = whiteName.isNotEmpty ? whiteName : 'White';
     final displayBlackName = blackName.isNotEmpty ? blackName : 'Black';
+    // Consultation pairs of a ChessEver broadcast game, matched on the side
+    // name the bar keeps as its identity. Every other board gets none.
+    final headerPairs = watchConsultationPairs(
+      ref,
+      consultationPairsTourIdFor(sourceGame),
+    );
+    final whitePair = headerPairs.lookup(whiteName);
+    final blackPair = headerPairs.lookup(blackName);
     final whiteClockDisplay = _firstClockDisplay(
       whiteClock,
       pgn('WhiteTimeDisplay'),
@@ -10541,6 +10552,7 @@ class _BoardArea extends ConsumerWidget {
               sourceGame: sourceGame,
               viewSource: viewSource,
               openAbove: false,
+              consultationPair: topIsWhite ? whitePair : blackPair,
             )
             : null;
     final bottomHeader =
@@ -10567,6 +10579,7 @@ class _BoardArea extends ConsumerWidget {
               sourceGame: sourceGame,
               viewSource: viewSource,
               openAbove: true,
+              consultationPair: bottomIsWhite ? whitePair : blackPair,
             )
             : null;
 
@@ -11520,6 +11533,7 @@ class DesktopBoardPlayerHeader extends HookConsumerWidget {
     this.sourceGame,
     this.viewSource = ChessboardView.tour,
     this.openAbove = false,
+    this.consultationPair,
   });
 
   final String name;
@@ -11527,6 +11541,12 @@ class DesktopBoardPlayerHeader extends HookConsumerWidget {
   final String title;
   final int rating;
   final int? fideId;
+
+  /// The side is a consultation pair (`tours.info.consultationPairs`): the
+  /// bar shows each member, with their own flag and title, in place of
+  /// [name]. [name] and [fideId] stay the side's identity, so every tap
+  /// still opens the pair's score card. Null renders the bar as always.
+  final ConsultationPair? consultationPair;
   final DesktopBoardPlayerResult? result;
   final bool isWhite;
   final bool isToMove;
@@ -11577,14 +11597,23 @@ class DesktopBoardPlayerHeader extends HookConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    final pair = consultationPair;
+    // A pair's avatar is its first member's photo or initials, never read
+    // off the side string.
+    final photoFideId =
+        pair == null ? fideId : pair.members.first.fideId ?? fideId;
     final photoUrl =
-        fideId == null
+        photoFideId == null
             ? null
             : ref
-                .watch(_desktopBoardPlayerPhotoProvider(fideId!))
+                .watch(_desktopBoardPlayerPhotoProvider(photoFideId))
                 .valueOrNull
                 ?.trim();
     final hasPhoto = photoUrl != null && photoUrl.isNotEmpty;
+    final avatarInitials =
+        pair == null
+            ? _playerHeaderInitials(name)
+            : pair.members.first.initials;
     final eventStanding = _resolveEventStanding(ref);
     final matchScore = _resolveMatchScore(eventStanding);
     final eventKey = boardArgs?.eventGamesKey;
@@ -11708,7 +11737,32 @@ class DesktopBoardPlayerHeader extends HookConsumerWidget {
             pointsText: matchScore,
             fideId: fideId,
             photoUrl: photoUrl,
+            consultationPair: pair,
           ),
+          // Each member is a tap target of its own, opening the pair's
+          // score card exactly as a tap on the bar does.
+          label:
+              pair == null
+                  ? null
+                  : DesktopConsultationPairName(
+                    key: const ValueKey<String>(
+                      'desktop-board-player-consultation-pair',
+                    ),
+                    pair: pair,
+                    full: true,
+                    style: const TextStyle(
+                      color: kWhiteColor,
+                      fontSize: 14,
+                      fontWeight: FontWeight.w600,
+                    ),
+                    titleStyle: const TextStyle(
+                      color: kPrimaryColor,
+                      fontSize: 14,
+                      fontWeight: FontWeight.w700,
+                    ),
+                    flag: const ConsultationPairFlagSize(width: 24, height: 17),
+                    onTapMember: (_) => _openPlayer(ref, name),
+                  ),
           games: hoverGames,
           eventTourIds: historyKey?.tourIds ?? const <String>[],
           rounds: hoverRounds,
@@ -11754,6 +11808,7 @@ class DesktopBoardPlayerHeader extends HookConsumerWidget {
         matchScore,
         fideId,
         photoUrl,
+        pair,
         hoverGames,
         hoverIsLoading,
         hoverRounds,
@@ -11800,7 +11855,7 @@ class DesktopBoardPlayerHeader extends HookConsumerWidget {
                         hasPhoto
                             ? PlayerInitialsAvatarCompact(
                               photoUrl: photoUrl,
-                              initials: _playerHeaderInitials(name),
+                              initials: avatarInitials,
                               size: 40,
                               borderRadius: 6,
                             )
@@ -11811,7 +11866,7 @@ class DesktopBoardPlayerHeader extends HookConsumerWidget {
                               ),
                               alignment: Alignment.center,
                               child: Text(
-                                _playerHeaderInitials(name),
+                                avatarInitials,
                                 style: TextStyle(
                                   color: kWhiteColor.withValues(alpha: 0.78),
                                   fontSize: 14,
@@ -11823,16 +11878,19 @@ class DesktopBoardPlayerHeader extends HookConsumerWidget {
                   ),
                   const SizedBox(width: 8),
                 ],
-                BackfilledFederationFlag(
-                  federation: federation,
-                  fideId: fideId,
-                  playerName: name,
-                  width: 24,
-                  height: 17,
-                  borderRadius: BorderRadius.circular(2),
-                ),
-                const SizedBox(width: 8),
-                if (resolvedTitle.isNotEmpty) ...[
+                // A pair's flags and titles sit with each member's name.
+                if (pair == null) ...[
+                  BackfilledFederationFlag(
+                    federation: federation,
+                    fideId: fideId,
+                    playerName: name,
+                    width: 24,
+                    height: 17,
+                    borderRadius: BorderRadius.circular(2),
+                  ),
+                  const SizedBox(width: 8),
+                ],
+                if (pair == null && resolvedTitle.isNotEmpty) ...[
                   Text(
                     resolvedTitle,
                     style: const TextStyle(

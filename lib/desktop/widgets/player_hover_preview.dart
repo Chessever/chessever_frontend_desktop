@@ -21,6 +21,9 @@ import 'package:chessever/theme/app_theme.dart';
 import 'package:chessever/widgets/backfilled_federation_flag.dart';
 import 'package:chessever/widgets/player_initials_avatar.dart';
 import 'package:chessever/desktop/widgets/desktop_spinner.dart';
+import 'package:chessever/desktop/widgets/consultation_pair_name.dart';
+import 'package:chessever/desktop/state/consultation_pairs_provider.dart';
+import 'package:chessever/utils/consultation_pairs.dart';
 
 const playerHoverIntentDelay = Duration(milliseconds: 260);
 const playerHoverGraceDelay = Duration(milliseconds: 450);
@@ -48,6 +51,7 @@ class PlayerHoverPreviewIdentity {
     this.pointsText,
     this.fideId,
     this.photoUrl,
+    this.consultationPair,
   });
 
   final String name;
@@ -58,6 +62,10 @@ class PlayerHoverPreviewIdentity {
   final String? pointsText;
   final int? fideId;
   final String? photoUrl;
+
+  /// Display only: the side is a consultation pair. [name] stays the side's
+  /// identity for game matching; the card shows the members instead of it.
+  final ConsultationPair? consultationPair;
 }
 
 /// Hover-intent preview anchored to a board player name.
@@ -87,6 +95,7 @@ class PlayerHoverPreview extends ConsumerStatefulWidget {
       fontSize: 13,
       fontWeight: FontWeight.w600,
     ),
+    this.label,
   });
 
   final PlayerHoverPreviewIdentity player;
@@ -110,6 +119,10 @@ class PlayerHoverPreview extends ConsumerStatefulWidget {
   final bool openAbove;
   final String contextKey;
   final TextStyle textStyle;
+
+  /// Shown in the trigger in place of the plain name (a consultation pair's
+  /// members). Null draws [PlayerHoverPreviewIdentity.name] as always.
+  final Widget? label;
 
   @override
   ConsumerState<PlayerHoverPreview> createState() => _PlayerHoverPreviewState();
@@ -306,6 +319,16 @@ class _PlayerHoverPreviewState extends ConsumerState<PlayerHoverPreview>
       official,
       tourIds: tourIds,
     );
+    // Consultation pairs of the ChessEver tours of the listed games, read
+    // only while the card is open, for the opponent rows.
+    final opponentPairs = <String, ConsultationPairs>{};
+    if (_active) {
+      for (final game in filteredGames) {
+        final id = consultationPairsTourIdForSummary(game);
+        if (id == null || opponentPairs.containsKey(id)) continue;
+        opponentPairs[id] = watchConsultationPairs(ref, id);
+      }
+    }
     final triggerAnchor =
         widget.openAbove ? Alignment.topLeft : Alignment.bottomLeft;
     final popoverAnchor =
@@ -343,6 +366,7 @@ class _PlayerHoverPreviewState extends ConsumerState<PlayerHoverPreview>
                         ? null
                         : () => _hideBeforeAction(widget.onOpenScoreCard!),
                 games: filteredGames,
+                opponentPairs: opponentPairs,
                 rounds: widget.rounds,
                 officialResults: missing,
                 isLoading: widget.isLoading,
@@ -392,12 +416,14 @@ class _PlayerHoverPreviewState extends ConsumerState<PlayerHoverPreview>
                         : Colors.transparent,
               ),
             ),
-            child: Text(
-              widget.player.name,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: widget.textStyle,
-            ),
+            child:
+                widget.label ??
+                Text(
+                  widget.player.name,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: widget.textStyle,
+                ),
           ),
         ),
       ),
@@ -508,10 +534,14 @@ class _PlayerPreviewCard extends StatelessWidget {
     this.onOpenScoreCard,
     required this.onOpenOpponent,
     required this.onOpenGame,
+    this.opponentPairs = const <String, ConsultationPairs>{},
   });
 
   final PlayerHoverPreviewIdentity player;
   final List<TournamentGameSummary> games;
+
+  /// Consultation pairs by ChessEver tour id, for the opponent rows.
+  final Map<String, ConsultationPairs> opponentPairs;
   final bool isLoading;
   final List<PlayerHoverRound> rounds;
   final ScrollController scrollController;
@@ -653,8 +683,17 @@ class _PlayerPreviewCard extends StatelessWidget {
                       final game = row as TournamentGameSummary;
                       final side = _playerSide(player, game)!;
                       final opponent = _opponentFor(game, side);
+                      final pairsTourId = consultationPairsTourIdForSummary(
+                        game,
+                      );
                       return _PreviewGameRow(
                         game: game,
+                        opponentPair:
+                            pairsTourId == null
+                                ? null
+                                : opponentPairs[pairsTourId]?.lookup(
+                                  opponent.name,
+                                ),
                         roundLabel: roundLabels[game.roundId],
                         roundName: roundNames[game.roundId],
                         opponent: opponent,
@@ -723,6 +762,7 @@ class _PlayerPreviewHeader extends StatelessWidget {
     final photoUrl = player.photoUrl?.trim();
     final ratingChange = player.ratingChange;
     final score = _scoreValue(player.pointsText);
+    final pair = player.consultationPair;
     return Padding(
       padding: const EdgeInsets.all(14),
       child: Row(
@@ -733,7 +773,10 @@ class _PlayerPreviewHeader extends StatelessWidget {
               onActivate: onOpenPlayer,
               child: PlayerInitialsAvatarCompact(
                 photoUrl: photoUrl?.isEmpty == true ? null : photoUrl,
-                initials: _initials(player.name),
+                initials:
+                    pair != null
+                        ? pair.members.first.initials
+                        : _initials(player.name),
                 size: 48,
                 borderRadius: 8,
               ),
@@ -744,53 +787,74 @@ class _PlayerPreviewHeader extends StatelessWidget {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Row(
-                  children: [
-                    BackfilledFederationFlag(
-                      federation: player.federation,
-                      fideId: player.fideId,
-                      playerName: player.name,
-                      width: 20,
-                      height: 14,
-                      borderRadius: BorderRadius.circular(2),
+                if (pair != null)
+                  // A consultation pair: one member a line, each with their
+                  // own flag and title; either name opens the pair's card.
+                  DesktopConsultationPairLines(
+                    key: const ValueKey<String>('player-hover-header-pair'),
+                    pair: pair,
+                    style: const TextStyle(
+                      color: kWhiteColor,
+                      fontSize: 15,
+                      fontWeight: FontWeight.w700,
                     ),
-                    const SizedBox(width: 7),
-                    if (player.title.trim().isNotEmpty) ...[
-                      Text(
-                        player.title.trim(),
-                        style: const TextStyle(
-                          color: kPrimaryColor,
-                          fontSize: 12,
-                          fontWeight: FontWeight.w800,
-                        ),
+                    titleStyle: const TextStyle(
+                      color: kPrimaryColor,
+                      fontSize: 12,
+                      fontWeight: FontWeight.w800,
+                    ),
+                    flag: const ConsultationPairFlagSize(width: 20, height: 14),
+                    onTapMember:
+                        onOpenPlayer == null ? null : (_) => onOpenPlayer!(),
+                  )
+                else
+                  Row(
+                    children: [
+                      BackfilledFederationFlag(
+                        federation: player.federation,
+                        fideId: player.fideId,
+                        playerName: player.name,
+                        width: 20,
+                        height: 14,
+                        borderRadius: BorderRadius.circular(2),
                       ),
-                      const SizedBox(width: 6),
-                    ],
-                    Expanded(
-                      child: Align(
-                        alignment: Alignment.centerLeft,
-                        child: ClickCursor(
-                          child: _PlayerHeaderAction(
-                            key: const ValueKey<String>(
-                              'player-hover-header-name',
-                            ),
-                            onActivate: onOpenPlayer,
-                            child: Text(
-                              player.name,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: const TextStyle(
-                                color: kWhiteColor,
-                                fontSize: 15,
-                                fontWeight: FontWeight.w700,
+                      const SizedBox(width: 7),
+                      if (player.title.trim().isNotEmpty) ...[
+                        Text(
+                          player.title.trim(),
+                          style: const TextStyle(
+                            color: kPrimaryColor,
+                            fontSize: 12,
+                            fontWeight: FontWeight.w800,
+                          ),
+                        ),
+                        const SizedBox(width: 6),
+                      ],
+                      Expanded(
+                        child: Align(
+                          alignment: Alignment.centerLeft,
+                          child: ClickCursor(
+                            child: _PlayerHeaderAction(
+                              key: const ValueKey<String>(
+                                'player-hover-header-name',
+                              ),
+                              onActivate: onOpenPlayer,
+                              child: Text(
+                                player.name,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(
+                                  color: kWhiteColor,
+                                  fontSize: 15,
+                                  fontWeight: FontWeight.w700,
+                                ),
                               ),
                             ),
                           ),
                         ),
                       ),
-                    ),
-                  ],
-                ),
+                    ],
+                  ),
                 if (player.rating > 0 || ratingChange != null) ...[
                   const SizedBox(height: 5),
                   Row(
@@ -857,10 +921,16 @@ class _PreviewGameRow extends StatelessWidget {
     required this.playerIsWhite,
     required this.onOpenOpponent,
     required this.onOpenGame,
+    this.opponentPair,
   });
 
   final TournamentGameSummary game;
   final PlayerHoverPreviewIdentity opponent;
+
+  /// The opponent side is a consultation pair: its members, each with their
+  /// own flag and title, replace the one name. Either member opens the
+  /// opponent as the name does.
+  final ConsultationPair? opponentPair;
   final String? roundLabel;
   final String? roundName;
   final bool playerIsWhite;
@@ -953,46 +1023,68 @@ class _PreviewGameRow extends StatelessWidget {
               ),
             ),
             const SizedBox(width: 10),
-            BackfilledFederationFlag(
-              federation: opponent.federation,
-              fideId: opponent.fideId,
-              playerName: opponent.name,
-              width: 20,
-              height: 14,
-              borderRadius: BorderRadius.circular(2),
-            ),
-            const SizedBox(width: 7),
-            if (opponent.title.trim().isNotEmpty) ...[
-              Text(
-                opponent.title,
-                style: const TextStyle(
-                  color: kPrimaryColor,
-                  fontSize: 11,
-                  fontWeight: FontWeight.w800,
+            if (opponentPair != null)
+              Flexible(
+                fit: FlexFit.loose,
+                child: DesktopConsultationPairName(
+                  key: ValueKey<String>('opponent-pair-${game.id}'),
+                  pair: opponentPair!,
+                  style: const TextStyle(
+                    color: kWhiteColor,
+                    fontSize: 12,
+                    fontWeight: FontWeight.w600,
+                  ),
+                  titleStyle: const TextStyle(
+                    color: kPrimaryColor,
+                    fontSize: 11,
+                    fontWeight: FontWeight.w800,
+                  ),
+                  flag: const ConsultationPairFlagSize(width: 20, height: 14),
+                  onTapMember: (_) => onOpenOpponent(),
                 ),
+              )
+            else ...[
+              BackfilledFederationFlag(
+                federation: opponent.federation,
+                fideId: opponent.fideId,
+                playerName: opponent.name,
+                width: 20,
+                height: 14,
+                borderRadius: BorderRadius.circular(2),
               ),
-              const SizedBox(width: 5),
-            ],
-            Flexible(
-              fit: FlexFit.loose,
-              child: ClickCursor(
-                child: GestureDetector(
-                  key: ValueKey<String>('opponent-name-${game.id}'),
-                  behavior: HitTestBehavior.opaque,
-                  onTap: onOpenOpponent,
-                  child: Text(
-                    opponent.name,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(
-                      color: kWhiteColor,
-                      fontSize: 12,
-                      fontWeight: FontWeight.w600,
+              const SizedBox(width: 7),
+              if (opponent.title.trim().isNotEmpty) ...[
+                Text(
+                  opponent.title,
+                  style: const TextStyle(
+                    color: kPrimaryColor,
+                    fontSize: 11,
+                    fontWeight: FontWeight.w800,
+                  ),
+                ),
+                const SizedBox(width: 5),
+              ],
+              Flexible(
+                fit: FlexFit.loose,
+                child: ClickCursor(
+                  child: GestureDetector(
+                    key: ValueKey<String>('opponent-name-${game.id}'),
+                    behavior: HitTestBehavior.opaque,
+                    onTap: onOpenOpponent,
+                    child: Text(
+                      opponent.name,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        color: kWhiteColor,
+                        fontSize: 12,
+                        fontWeight: FontWeight.w600,
+                      ),
                     ),
                   ),
                 ),
               ),
-            ),
+            ],
             if (opponent.rating > 0) ...[
               const SizedBox(width: 6),
               Text(

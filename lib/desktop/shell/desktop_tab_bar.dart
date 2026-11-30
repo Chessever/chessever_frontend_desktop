@@ -26,6 +26,8 @@ import 'package:chessever/desktop/state/board_split_view.dart';
 import 'package:chessever/desktop/state/board_tab_fen.dart';
 import 'package:chessever/desktop/state/board_tab_sound_mute.dart';
 import 'package:chessever/desktop/state/desktop_tabs.dart';
+import 'package:chessever/desktop/state/consultation_pairs_provider.dart';
+import 'package:chessever/desktop/widgets/consultation_pair_name.dart';
 import 'package:chessever/desktop/widgets/cursor_mode.dart';
 import 'package:chessever/desktop/widgets/board_unsaved_analysis_dialog.dart';
 import 'package:chessever/desktop/widgets/deferred_pointer_state.dart';
@@ -35,6 +37,7 @@ import 'package:chessever/desktop/widgets/desktop_user_profile_button.dart';
 import 'package:chessever/desktop/widgets/desktop_window_frame.dart';
 import 'package:chessever/desktop/widgets/game_tab_drag_payload.dart';
 import 'package:chessever/desktop/widgets/spring_tokens.dart';
+import 'package:chessever/utils/consultation_pairs.dart';
 import 'package:chessever/providers/engine_settings_provider.dart';
 import 'package:chessever/screens/chessboard/provider/current_eval_provider.dart';
 import 'package:chessever/screens/chessboard/widgets/evaluation_bar_widget.dart';
@@ -1488,17 +1491,57 @@ class _GameTabChipContent extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    // Only a ChessEver broadcast game can have consultation pairs; every
+    // other tab builds exactly as before, with no provider read.
+    final tourId = consultationPairsTourIdFor(args.sourceGame);
+    if (tourId == null) return _content(context, null, null);
+    return Consumer(
+      builder: (context, ref, _) {
+        final pairs = watchConsultationPairs(ref, tourId);
+        return _content(
+          context,
+          pairs.lookup(args.whiteName),
+          pairs.lookup(args.blackName),
+        );
+      },
+    );
+  }
+
+  /// A side that is a consultation pair shows each member in the plain
+  /// side's place: short names ("Sarin & Ilfeld") on a narrow tab, and from
+  /// the same widths a plain side gains them, each member's own flag, title
+  /// and full name.
+  Widget _content(
+    BuildContext context,
+    ConsultationPair? whitePair,
+    ConsultationPair? blackPair,
+  ) {
     final result = args.sourceGame?.gameStatus;
     final hasResult =
         result != null &&
         result != GameStatus.ongoing &&
         result != GameStatus.unknown;
-    final whiteHasTitle = args.whiteTitle.trim().isNotEmpty;
-    final blackHasTitle = args.blackTitle.trim().isNotEmpty;
+    bool pairHasTitle(ConsultationPair pair) =>
+        pair.members.any((member) => member.title != null);
+    bool pairHasFlag(ConsultationPair pair) => pair.members.any(
+      (member) => member.fed != null || (member.fideId ?? 0) > 0,
+    );
+    final whiteHasTitle =
+        whitePair == null
+            ? args.whiteTitle.trim().isNotEmpty
+            : pairHasTitle(whitePair);
+    final blackHasTitle =
+        blackPair == null
+            ? args.blackTitle.trim().isNotEmpty
+            : pairHasTitle(blackPair);
     final whiteHasFlag =
-        args.whiteFederation.isNotEmpty || (args.whiteFideId ?? 0) > 0;
+        whitePair == null
+            ? (args.whiteFederation.isNotEmpty || (args.whiteFideId ?? 0) > 0)
+            : pairHasFlag(whitePair);
     final blackHasFlag =
-        args.blackFederation.isNotEmpty || (args.blackFideId ?? 0) > 0;
+        blackPair == null
+            ? (args.blackFederation.isNotEmpty || (args.blackFideId ?? 0) > 0)
+            : pairHasFlag(blackPair);
 
     final nameStyle = TextStyle(
       color: fg,
@@ -1581,13 +1624,15 @@ class _GameTabChipContent extends StatelessWidget {
         }
 
         final whiteText =
-            useFullNames
+            whitePair?.shortLabel ??
+            (useFullNames
                 ? _fullName(args.whiteName)
-                : _lastName(args.whiteName);
+                : _lastName(args.whiteName));
         final blackText =
-            useFullNames
+            blackPair?.shortLabel ??
+            (useFullNames
                 ? _fullName(args.blackName)
-                : _lastName(args.blackName);
+                : _lastName(args.blackName));
 
         final centerSeparator =
             showResult
@@ -1596,55 +1641,114 @@ class _GameTabChipContent extends StatelessWidget {
                     ? Text('–', style: dividerStyle)
                     : const SizedBox(width: 4));
 
+        // A pair side: its members, each with the flag and title a plain
+        // side shows at this width. Where both members' short names would
+        // not stay whole, the flags go first, then the titles; with
+        // neither, the bare short label a narrow tab has always shown.
+        Widget pairSide(ConsultationPair pair, {required bool alignEnd}) {
+          final withFlags = showFlags && pairHasFlag(pair);
+          final withTitles = showTitles && pairHasTitle(pair);
+          const flagSize = ConsultationPairFlagSize(width: 18, height: 12);
+          return LayoutBuilder(
+            builder: (context, constraints) {
+              var flags = withFlags;
+              var titles = withTitles;
+              for (final (tryFlags, tryTitles) in <(bool, bool)>[
+                (withFlags, withTitles),
+                (false, withTitles),
+                (false, false),
+              ]) {
+                flags = tryFlags;
+                titles = tryTitles;
+                if (DesktopConsultationPairName.fitsShortNames(
+                  context,
+                  pair: pair,
+                  style: nameStyle,
+                  titleStyle: titles ? titleStyle : null,
+                  flag: flags ? flagSize : null,
+                  maxWidth: constraints.maxWidth,
+                )) {
+                  break;
+                }
+              }
+              if (!flags && !titles && !useFullNames) {
+                return Text(
+                  pair.shortLabel,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  softWrap: false,
+                  style: nameStyle,
+                );
+              }
+              return DesktopConsultationPairName(
+                pair: pair,
+                style: nameStyle,
+                titleStyle: titles ? titleStyle : null,
+                flag: flags ? flagSize : null,
+                full: useFullNames,
+                alignEnd: alignEnd,
+              );
+            },
+          );
+        }
+
         final whiteSide = <Widget>[
-          if (showFlags) ...[
-            BackfilledFederationFlag(
-              federation: args.whiteFederation,
-              fideId: args.whiteFideId,
-              width: 18,
-              height: 12,
-              borderRadius: BorderRadius.circular(2),
+          if (whitePair != null)
+            Flexible(child: pairSide(whitePair, alignEnd: true))
+          else ...[
+            if (showFlags && whitePair == null) ...[
+              BackfilledFederationFlag(
+                federation: args.whiteFederation,
+                fideId: args.whiteFideId,
+                width: 18,
+                height: 12,
+                borderRadius: BorderRadius.circular(2),
+              ),
+              const SizedBox(width: 6),
+            ],
+            if (showTitles && whiteHasTitle) ...[
+              Text(args.whiteTitle, style: titleStyle),
+              const SizedBox(width: 4),
+            ],
+            Flexible(
+              child: Text(
+                whiteText,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                softWrap: false,
+                style: nameStyle,
+              ),
             ),
-            const SizedBox(width: 6),
           ],
-          if (showTitles && whiteHasTitle) ...[
-            Text(args.whiteTitle, style: titleStyle),
-            const SizedBox(width: 4),
-          ],
-          Flexible(
-            child: Text(
-              whiteText,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              softWrap: false,
-              style: nameStyle,
-            ),
-          ),
         ];
 
         final blackSide = <Widget>[
-          if (showTitles && blackHasTitle) ...[
-            Text(args.blackTitle, style: titleStyle),
-            const SizedBox(width: 4),
-          ],
-          Flexible(
-            child: Text(
-              blackText,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              softWrap: false,
-              style: nameStyle,
+          if (blackPair != null)
+            Flexible(child: pairSide(blackPair, alignEnd: false))
+          else ...[
+            if (showTitles && blackHasTitle) ...[
+              Text(args.blackTitle, style: titleStyle),
+              const SizedBox(width: 4),
+            ],
+            Flexible(
+              child: Text(
+                blackText,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                softWrap: false,
+                style: nameStyle,
+              ),
             ),
-          ),
-          if (showFlags) ...[
-            const SizedBox(width: 6),
-            BackfilledFederationFlag(
-              federation: args.blackFederation,
-              fideId: args.blackFideId,
-              width: 18,
-              height: 12,
-              borderRadius: BorderRadius.circular(2),
-            ),
+            if (showFlags && blackPair == null) ...[
+              const SizedBox(width: 6),
+              BackfilledFederationFlag(
+                federation: args.blackFederation,
+                fideId: args.blackFideId,
+                width: 18,
+                height: 12,
+                borderRadius: BorderRadius.circular(2),
+              ),
+            ],
           ],
         ];
 
