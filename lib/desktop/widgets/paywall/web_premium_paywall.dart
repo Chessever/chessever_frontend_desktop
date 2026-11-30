@@ -400,15 +400,18 @@ class WebPremiumCheckoutButton extends StatelessWidget {
     super.key,
     required this.label,
     required this.onPress,
+    this.autofocus = false,
   });
   final String label;
   final VoidCallback? onPress;
+  final bool autofocus;
 
   @override
   Widget build(BuildContext context) => FTheme(
     data: FThemes.zinc.dark,
     child: FButton(
       onPress: onPress,
+      autofocus: autofocus,
       style: FButtonStyle.primary(
         (style) => style.copyWith(
           decoration: FWidgetStateMap({

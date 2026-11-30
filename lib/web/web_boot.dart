@@ -13,6 +13,7 @@ import 'package:sqflite_common_ffi_web/sqflite_ffi_web.dart';
 
 import 'package:chessever/desktop/auth/desktop_player_profile_access.dart';
 import 'package:chessever/desktop/desktop_app.dart';
+import 'package:chessever/desktop/services/billing/collection_checkout_return.dart';
 import 'package:chessever/desktop/services/converted_database_names.dart';
 import 'package:chessever/desktop/services/desktop_env.dart';
 import 'package:chessever/desktop/services/desktop_board_window_service.dart';
@@ -29,6 +30,7 @@ import 'package:chessever/providers/for_you_games_provider.dart';
 import 'package:chessever/repository/sqlite/app_database.dart';
 import 'package:chessever/utils/audio_player_service.dart';
 import 'package:chessever/utils/chessground_image_cache.dart';
+import 'package:chessever/web/collection_checkout_page.dart';
 import 'package:chessever/web/shims/local_sqlite_web.dart' show webSqliteWasmUri;
 import 'package:chessever/web/web_file_system.dart';
 import 'package:chessever/web/web_storage_notice.dart';
@@ -92,6 +94,11 @@ Future<void> _boot() async {
   // and history. Flutter's own strategy would add its sentinel entry and
   // answer Back by itself, fighting the entries WebUrlSync pushes.
   setUrlStrategy(null);
+  // A return from a collection's Stripe Checkout
+  // (/collections/<slug>?purchase=success&session_id=…). Read and strip it
+  // before anything routes the address, so WebUrlSync never pins those keys
+  // and a reload never replays them. The signed-in shell confirms it.
+  PendingCollectionCheckoutReturn.set(takeWebCollectionCheckoutReturn());
   // Right-click belongs to the app, as on desktop: the board draws arrows and
   // rows, cards and panes open their own menus. The browser's menu would
   // cover them, and while it is enabled text fields defer to it instead of

@@ -1015,7 +1015,7 @@ class _CollectionPreview extends ConsumerWidget {
       awaitingVerdict:
           detailAsync.isLoading &&
           !detailAsync.hasValue &&
-          collection.access == CollectionAccess.premium,
+          collection.mode != CollectionMode.free,
       splitStorageKey: 'collections_pane.preview.wide',
       emptyMessage: 'Open the collection to read about it.',
     );
@@ -1081,7 +1081,7 @@ class _CollectionGames extends ConsumerWidget {
       error: (error, _) {
         // The server kept the games from this account: the same preview a
         // collection known to be locked shows, never an error.
-        if (isCollectionPremiumGate(error)) {
+        if (isCollectionAccessGate(error)) {
           return CollectionLockedContents(collection: collection);
         }
         return CollectionLoadError(
@@ -1439,7 +1439,10 @@ class _CollectionWorkspace extends HookConsumerWidget {
                   : Icons.auto_stories_outlined,
           title: detail.title,
           subtitle: collectionFactsLine(detail),
-          badge: locked ? 'Premium' : collectionKindLabel(detail.kind),
+          badge:
+              locked
+                  ? (detail.isPaid ? 'Sold separately' : 'Premium')
+                  : collectionKindLabel(detail.kind),
           trailing: Row(
             mainAxisSize: MainAxisSize.min,
             children: [
@@ -1643,7 +1646,7 @@ class _CollectionPlayers extends StatelessWidget {
     return async.when(
       loading: () => const CollectionLoading(),
       error: (error, _) {
-        if (isCollectionPremiumGate(error)) {
+        if (isCollectionAccessGate(error)) {
           return CollectionLockedContents(collection: collection);
         }
         return CollectionLoadError(

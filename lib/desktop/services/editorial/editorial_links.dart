@@ -152,25 +152,53 @@ final desktopEditorialCollectionOpenerProvider =
         final reader = container.read(collectionsReaderProvider);
         final release = reader.holdFreshAccess(slug);
         try {
-          var collection = await reader.fetchCollection(slug);
-          if (!context.mounted) return;
-          if (collection.isPremium && collection.contentLocked != false) {
-            if (!await container.read(desktopEditorialPremiumRequestProvider)(
-                  context,
-                ) ||
-                !context.mounted) {
-              return;
-            }
+          Collection collection;
+          try {
             collection = await reader.fetchCollection(slug);
-            if (!context.mounted) return;
-            if (collection.contentLocked != false) {
+          } on CollectionsRequestException catch (e) {
+            if (!e.isNotSoldHere) rethrow;
+            if (context.mounted) {
               showDesktopToast(
                 context,
-                'This collection is still locked. Please try again.',
+                'This collection is not available here.',
                 error: true,
               );
-              return;
             }
+            return;
+          }
+          if (!context.mounted) return;
+          final owned = collectionIsOwned(
+            collection,
+            container.read(ownedCollectionIdsProvider).valueOrNull ??
+                const <String>{},
+          );
+          switch (collection.mode) {
+            case CollectionMode.free:
+              break;
+            case CollectionMode.paid:
+            case CollectionMode.paidDiscount:
+              // A paid collection opens on its storefront (cover, About,
+              // contents), which carries the buy action. Premium never
+              // opens it, so the membership request is never shown here.
+              break;
+            case CollectionMode.premium:
+              if (owned || collection.contentLocked == false) break;
+              if (!await container.read(desktopEditorialPremiumRequestProvider)(
+                    context,
+                  ) ||
+                  !context.mounted) {
+                return;
+              }
+              collection = await reader.fetchCollection(slug);
+              if (!context.mounted) return;
+              if (collection.contentLocked != false) {
+                showDesktopToast(
+                  context,
+                  'This collection is still locked. Please try again.',
+                  error: true,
+                );
+                return;
+              }
           }
           openCollectionWorkspaceTabFromContainer(
             container,

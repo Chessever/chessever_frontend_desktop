@@ -1,5 +1,9 @@
 import 'package:flutter/foundation.dart';
 
+import 'package:chessever/repository/gamebase/collections/collection_offer.dart';
+
+export 'package:chessever/repository/gamebase/collections/collection_offer.dart';
+
 /// Models for the gamebase Collections API (`/api/collections…`): curated
 /// sets of annotated games from a tournament, a book or an analysis.
 /// The ChessEver team uploads them in the chessever.com admin
@@ -113,6 +117,16 @@ class CollectionsRequestException implements Exception {
   /// The gate is the session: none was sent, or the server refused it.
   bool get isSignInGate => code == kCollectionLockAuthRequired;
 
+  /// The server kept a paid collection's games from a viewer who has not
+  /// bought it ("purchase_required"). A reason to show the buy dialog,
+  /// never an error, even for a row that carried no offer.
+  bool get isPurchaseGate => code == kCollectionLockPurchaseRequired;
+
+  /// A paid collection this app cannot show: no sales channel was named
+  /// ("update_required"), or this channel does not sell it ("not_sold_here").
+  bool get isNotSoldHere =>
+      code == kCollectionUpdateRequired || code == kCollectionNotSoldHere;
+
   /// The server could not reach the entitlement check just now. The viewer
   /// may well be entitled, so this is a retry, not a paywall.
   bool get isAccessCheckUnavailable => code == 'access_check_unavailable';
@@ -195,6 +209,9 @@ class Collection {
     this.note,
     this.linkId,
     this.matchedGameCount,
+    this.offer,
+    this.owned,
+    this.viewerPrice,
   }) : access =
            access ??
            (kind == CollectionKind.book
@@ -313,7 +330,44 @@ class Collection {
   /// Games studying the selected opening, on a for-opening result.
   final int? matchedGameCount;
 
-  bool get isPremium => access == CollectionAccess.premium;
+  /// How the collection is offered: its mode and prices. Null from a server
+  /// that does not send it, when [access] alone decides.
+  final CollectionOffer? offer;
+
+  /// Whether this viewer bought it, on a detail read. Null when the server
+  /// did not say, or could not check.
+  final bool? owned;
+
+  /// The price the server expects this viewer to pay, on a detail read of a
+  /// paid collection. A display hint; checkout decides.
+  final CollectionViewerPrice? viewerPrice;
+
+  /// Who reads it: the offer's mode, else the legacy [access].
+  CollectionMode get mode =>
+      offer?.mode ??
+      (access == CollectionAccess.free
+          ? CollectionMode.free
+          : CollectionMode.premium);
+
+  /// Sold on its own: a purchase opens it, Premium does not.
+  bool get isPaid => mode.isPaid;
+
+  /// The legacy Premium flag. A paid collection is not "Premium": Premium
+  /// never opens it.
+  bool get isPremium => mode == CollectionMode.premium;
+
+  /// The price this viewer pays: the Premium price when the server says
+  /// so, else the full price. Null for a collection that is not sold.
+  CollectionPrice? get priceForViewer {
+    final current = offer;
+    if (current == null || !current.mode.isPaid) return null;
+    if (current.mode == CollectionMode.paidDiscount &&
+        viewerPrice == CollectionViewerPrice.premium &&
+        current.premiumPrice != null) {
+      return current.premiumPrice;
+    }
+    return current.price;
+  }
 
   factory Collection.fromJson(Map<String, dynamic> json) {
     final id = _string(json['id']);
@@ -371,6 +425,9 @@ class Collection {
       note: _nullableString(json['note']),
       linkId: _nullableString(json['linkId']),
       matchedGameCount: _nullableInt(json['matchedGameCount']),
+      offer: CollectionOffer.tryParse(json['offer']),
+      owned: json['owned'] == null ? null : _bool(json['owned']),
+      viewerPrice: CollectionViewerPrice.tryParse(json['viewerPrice']),
     );
   }
 }

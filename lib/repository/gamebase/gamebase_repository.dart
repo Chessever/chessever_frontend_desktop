@@ -16,6 +16,7 @@ import 'package:chessever/repository/gamebase/search/gamebase_search_models_extr
 import 'package:chessever/repository/gamebase/memorial_player.dart';
 import 'package:chessever/repository/gamebase/collections/collection_search_query.dart';
 import 'package:chessever/repository/gamebase/collections/collections_models.dart';
+import 'package:chessever/repository/gamebase/collections/collection_offers_channel.dart';
 
 import 'explorer_query.dart';
 
@@ -820,8 +821,23 @@ class GamebaseRepository {
 
   // All client builds call the Supabase Edge Function proxy so the upstream
   // Gamebase API key stays server-side.
-  GamebaseRepository(this._dio, {String? baseUrl})
-    : _baseUrl = baseUrl ?? _resolveBaseUrl();
+  GamebaseRepository(
+    this._dio, {
+    String? baseUrl,
+    String? collectionOffersChannel,
+  }) : _baseUrl = baseUrl ?? _resolveBaseUrl(),
+       _collectionOffersChannel =
+           collectionOffersChannel ?? currentCollectionOffersChannel();
+
+  /// The sales channel named on every collections request (`offers=`), so
+  /// gamebase sends the `offer` object and leaves out what this build cannot
+  /// sell. See `collection_offers_channel.dart`.
+  final String _collectionOffersChannel;
+
+  /// Set once a gamebase older than 1.17.0 refused `offers` with a 400 and
+  /// the same read worked without it. Such a server sends no `offer`, so
+  /// every collection reads as before.
+  bool _offersUnknownToServer = false;
 
   /// Sentinel base URL used when nothing is configured. Requests against it
   /// fail rather than reaching a baked-in upstream key.
@@ -1567,6 +1583,7 @@ class GamebaseRepository {
       final response = await _dio.request(
         '$_baseUrl/api/collections/${Uri.encodeComponent(slug)}/${star ? 'star' : 'view'}',
         data: body,
+        queryParameters: _withOffers(null),
         options: Options(method: star ? 'PUT' : 'POST', headers: _headers),
       );
       return Map<String, dynamic>.from(
@@ -1683,6 +1700,7 @@ class GamebaseRepository {
   }) async {
     final response = await _dio.post(
       '$_baseUrl/api/collections/game-videos',
+      queryParameters: _withOffers(null),
       data: {
         if (gameId.isNotEmpty) 'gameId': gameId,
         if (pgn != null && pgn.isNotEmpty && pgn.length <= 250000) 'pgn': pgn,
@@ -1713,19 +1731,33 @@ class GamebaseRepository {
     bool fresh = false,
     String? bearer,
   }) async {
+    Future<Response<dynamic>> read(bool withOffers) => _dio.get(
+      '$_baseUrl$path',
+      queryParameters:
+          withOffers ? _withOffers(queryParameters) : queryParameters,
+      options: Options(
+        headers: {
+          ..._headers,
+          if (bearer != null) 'Authorization': 'Bearer $bearer',
+          if (fresh) ...{'Cache-Control': 'no-cache', 'Pragma': 'no-cache'},
+        },
+        listFormat: ListFormat.multi,
+      ),
+    );
     try {
-      final response = await _dio.get(
-        '$_baseUrl$path',
-        queryParameters: queryParameters,
-        options: Options(
-          headers: {
-            ..._headers,
-            if (bearer != null) 'Authorization': 'Bearer $bearer',
-            if (fresh) ...{'Cache-Control': 'no-cache', 'Pragma': 'no-cache'},
-          },
-          listFormat: ListFormat.multi,
-        ),
-      );
+      Response<dynamic> response;
+      final sendOffers = !_offersUnknownToServer;
+      try {
+        response = await read(sendOffers);
+      } on DioException catch (e) {
+        // A gamebase older than 1.17.0 validates some collection reads
+        // strictly (catalog authors and books, for-opening, catalog games,
+        // stories) and answers an unknown `offers` with a 400. Ask again
+        // without it, and stop sending it for this session once that works.
+        if (!sendOffers || e.response?.statusCode != 400) rethrow;
+        response = await read(false);
+        _offersUnknownToServer = true;
+      }
       return unwrapCollectionsEnvelope(
         response.data,
         statusCode: response.statusCode,
@@ -1738,6 +1770,12 @@ class GamebaseRepository {
       );
     }
   }
+
+  /// [queryParameters] with this build's sales channel added.
+  Map<String, dynamic>? _withOffers(Map<String, dynamic>? queryParameters) =>
+      _offersUnknownToServer
+          ? queryParameters
+          : {...?queryParameters, 'offers': _collectionOffersChannel};
 
   /// Throws what a refused collections request means, when its body says:
   /// Gamebase's own `{status: "error"}` envelope (a 404 slug, a 400 search,

@@ -13,10 +13,12 @@ import 'package:chessever/desktop/auth/desktop_access_admission.dart';
 import 'package:chessever/desktop/auth/desktop_past_event_access.dart';
 import 'package:chessever/desktop/panes/library_pane.dart'
     show libraryReadOnlyBoardArgs;
+import 'package:chessever/desktop/services/billing/collection_purchase_client.dart';
 import 'package:chessever/desktop/services/collections_reader.dart';
 import 'package:chessever/desktop/services/desktop_deep_link_router.dart';
 import 'package:chessever/desktop/state/active_board_game.dart';
 import 'package:chessever/desktop/state/desktop_tabs.dart';
+import 'package:chessever/desktop/widgets/collections/collection_purchase_dialog.dart';
 import 'package:chessever/desktop/widgets/collections/collection_text.dart';
 import 'package:chessever/desktop/widgets/desktop_paywall_dialog.dart';
 import 'package:chessever/desktop/widgets/desktop_toast.dart';
@@ -181,13 +183,15 @@ final collectionConfirmingProvider = StateProvider<Set<String>>(
 /// Re-reads [slug] until the server reports it open for this account, each
 /// read asking it to judge anew. True once it is open (the games and players
 /// are then re-read too); false when every wait passed and it is still
-/// locked.
+/// locked. Serves a Premium membership and a purchase alike: a paid
+/// collection counts as open only on the server's explicit verdict (or its
+/// "owned"), never on a missing one.
 ///
 /// Runs on the container, not on the pressed button's ref: the loop outlives
 /// the button, which the page swaps for a "Confirming" line on the first
 /// read, and it holds the collection itself so a page that scrolls away
 /// between two reads does not drop it.
-Future<bool> confirmCollectionPremium(
+Future<bool> confirmCollectionAccess(
   ProviderContainer container,
   String slug, {
   List<Duration> waits = kCollectionPremiumConfirmWaits,
@@ -206,7 +210,11 @@ Future<bool> confirmCollectionPremium(
         final detail = await container.read(
           collectionDetailProvider(slug).future,
         );
-        if (!(detail.contentLocked ?? false)) {
+        final open =
+            detail.isPaid
+                ? detail.contentLocked == false || detail.owned == true
+                : !(detail.contentLocked ?? false);
+        if (open) {
           container.invalidate(collectionGamesProvider(slug));
           container.invalidate(collectionPlayersProvider(slug));
           return true;
@@ -224,13 +232,30 @@ Future<bool> confirmCollectionPremium(
   }
 }
 
-/// The unlock press on a locked collection: the membership dialog, then the
-/// confirm loop once it reports Premium.
+/// The Premium confirm, as it was named before purchases. Same loop.
+Future<bool> confirmCollectionPremium(
+  ProviderContainer container,
+  String slug, {
+  List<Duration> waits = kCollectionPremiumConfirmWaits,
+}) => confirmCollectionAccess(container, slug, waits: waits);
+
+/// The unlock press on a locked collection, by how it is offered: a paid one
+/// opens the buy dialog (where this app sells; the Mac App Store edition
+/// never does), a Premium one the membership dialog and then the confirm
+/// loop once it reports Premium.
 Future<void> unlockCollection(
   BuildContext context,
   Collection collection,
 ) async {
   final container = ProviderScope.containerOf(context, listen: false);
+  if (collection.isPaid) {
+    if (!container.read(collectionPurchaseClientProvider).sells) {
+      showDesktopToast(context, 'This collection is not available here.');
+      return;
+    }
+    await showCollectionPurchaseDialog(context, collection);
+    return;
+  }
   final premium = await showDesktopPremiumPaywall(
     context,
     surface: switch (collection.kind) {
@@ -240,7 +265,7 @@ Future<void> unlockCollection(
     },
   );
   if (!premium || !context.mounted) return;
-  final opened = await confirmCollectionPremium(container, collection.slug);
+  final opened = await confirmCollectionAccess(container, collection.slug);
   if (opened || !context.mounted) return;
   showDesktopToast(
     context,

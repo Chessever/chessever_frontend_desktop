@@ -7,6 +7,7 @@ import 'package:flutter/services.dart';
 import 'package:forui/forui.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
+import 'package:chessever/desktop/services/billing/collection_purchase_client.dart';
 import 'package:chessever/desktop/services/collections_reader.dart';
 import 'package:chessever/desktop/services/desktop_share_actions.dart';
 import 'package:chessever/desktop/state/collections_catalog.dart';
@@ -809,6 +810,11 @@ class CollectionCatalogRow extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final locked = watchCollectionLocked(ref, collection);
+    final offerNote = collectionOfferNote(
+      collection,
+      owned: collectionIsOwned(collection, watchOwnedCollectionIds(ref)),
+      sells: ref.watch(collectionPurchaseClientProvider).sells,
+    );
     final views = collectionViewCount(ref, collection);
     final stars = collectionStarCount(ref, collection);
     final credit = collectionCredit(collection);
@@ -823,7 +829,8 @@ class CollectionCatalogRow extends ConsumerWidget {
         collection.title,
         if (credit != null) 'by $credit',
         games,
-        if (locked) 'Premium',
+        if (locked) collectionLockReason(collection),
+        if (offerNote != null) offerNote,
         if (collection.kind == CollectionKind.book) '$views views',
         if (stars > 0) '$stars stars',
         if (caption != null) caption,
@@ -845,6 +852,8 @@ class CollectionCatalogRow extends ConsumerWidget {
               caption: caption,
               selected: selected,
               locked: locked,
+              lockReason: collectionLockReason(collection),
+              offerNote: offerNote,
             ),
             author: LibraryCatalogMutedCell(credit ?? ''),
             games: LibraryCatalogMutedCell(games, textAlign: TextAlign.right),
@@ -903,12 +912,20 @@ class CollectionTitleLine extends StatelessWidget {
     this.caption,
     this.selected = false,
     this.locked = false,
+    this.lockReason = 'Premium collection',
+    this.offerNote,
   });
 
   final String title;
   final String? caption;
   final bool selected;
   final bool locked;
+
+  /// What the lock glyph says it stands for.
+  final String lockReason;
+
+  /// A paid collection's plain-text price, or "Owned".
+  final String? offerNote;
 
   @override
   Widget build(BuildContext context) {
@@ -919,11 +936,21 @@ class CollectionTitleLine extends StatelessWidget {
         children: [
           TextSpan(text: title),
           if (locked)
-            const WidgetSpan(
+            WidgetSpan(
               alignment: PlaceholderAlignment.middle,
               child: Padding(
-                padding: EdgeInsets.only(left: 7),
-                child: DesktopLockGlyph(reason: 'Premium collection', size: 12),
+                padding: const EdgeInsets.only(left: 7),
+                child: DesktopLockGlyph(reason: lockReason, size: 12),
+              ),
+            ),
+          if (offerNote case final String note)
+            TextSpan(
+              text: '   $note',
+              style: TextStyle(
+                color: note == 'Owned' ? kWhiteColor : kWhiteColor70,
+                fontSize: 11.5,
+                fontWeight: FontWeight.w600,
+                fontFeatures: const [FontFeature.tabularFigures()],
               ),
             ),
           if (note.isNotEmpty)

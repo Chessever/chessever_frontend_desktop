@@ -128,14 +128,13 @@ class SubscriptionNotifier extends StateNotifier<SubscriptionState> {
       if (customerInfo != null) {
         // Check entitlements from the already-fetched customerInfo
         final activeEntitlements = customerInfo.entitlements.active;
-        isSubscribed =
-            activeEntitlements.containsKey(
-              RevenueCatService.premiumEntitlement,
-            ) ||
-            activeEntitlements.isNotEmpty;
+        // Only the Premium entitlement is Premium. A purchase that carries
+        // no entitlement (a collection) or another one never counts.
+        final entitlement =
+            activeEntitlements[RevenueCatService.premiumEntitlement];
+        isSubscribed = entitlement != null;
 
-        if (activeEntitlements.isNotEmpty) {
-          final entitlement = activeEntitlements.values.first;
+        if (entitlement != null) {
           if (entitlement.expirationDate != null) {
             expirationDate = DateTime.tryParse(entitlement.expirationDate!);
           }
@@ -184,14 +183,13 @@ class SubscriptionNotifier extends StateNotifier<SubscriptionState> {
 
       if (customerInfo != null) {
         final activeEntitlements = customerInfo.entitlements.active;
-        isSubscribed =
-            activeEntitlements.containsKey(
-              RevenueCatService.premiumEntitlement,
-            ) ||
-            activeEntitlements.isNotEmpty;
+        // Only the Premium entitlement is Premium. A purchase that carries
+        // no entitlement (a collection) or another one never counts.
+        final entitlement =
+            activeEntitlements[RevenueCatService.premiumEntitlement];
+        isSubscribed = entitlement != null;
 
-        if (activeEntitlements.isNotEmpty) {
-          final entitlement = activeEntitlements.values.first;
+        if (entitlement != null) {
           if (entitlement.expirationDate != null) {
             expirationDate = DateTime.tryParse(entitlement.expirationDate!);
           }
@@ -234,17 +232,17 @@ class SubscriptionNotifier extends StateNotifier<SubscriptionState> {
 
   /// Update state from CustomerInfo (used by listener and sync)
   void _updateStateFromCustomerInfo(CustomerInfo customerInfo) {
-    final hasPremiumEntitlement = customerInfo.entitlements.active.containsKey(
-      RevenueCatService.premiumEntitlement,
-    );
-    final hasAnyEntitlement = customerInfo.entitlements.active.isNotEmpty;
-    final isSubscribed = hasPremiumEntitlement || hasAnyEntitlement;
+    // Only the Premium entitlement is Premium (CONTRACT §5): a purchase
+    // with no entitlement, or another entitlement, never counts.
+    final premium =
+        customerInfo.entitlements.active[RevenueCatService.premiumEntitlement];
+    final isSubscribed = premium != null;
 
     DateTime? expirationDate;
     bool willRenew = true;
     String? activeProductId;
-    if (customerInfo.entitlements.active.isNotEmpty) {
-      final entitlement = customerInfo.entitlements.active.values.first;
+    if (premium != null) {
+      final entitlement = premium;
       if (entitlement.expirationDate != null) {
         expirationDate = DateTime.tryParse(entitlement.expirationDate!);
       }

@@ -482,6 +482,37 @@ Phone: `chessever-frontend` `knockout_match_detector.dart` and
 `games_tour_flattened_layout.dart`. Change one, change all three, each with
 its tests. Check against SCC XI (tour `fqCjSUpE`, round `60IswAYI`).
 
+## Paid collections (Trello #1457)
+
+A collection is free, Premium, or sold on its own (`paid`, `paid_discount`).
+The binding contract is `chessever-frontend`
+`docs/collections-marketplace/CONTRACT.md` §5.
+
+- **Every collections read sends `offers=<channel>`**
+  (`collection_offers_channel.dart`, through `GamebaseRepository`): `stripe`
+  in the browser and the website downloads, `mac_app_store` in the Mac App
+  Store edition (`kIsWeb` first). Gamebase leaves paid collections out for
+  `mac_app_store`, and this app never shows a price or a buy action there
+  (`collectionChannelSells`). A row with no `offer` reads exactly as before.
+- **The lock** is `isCollectionLocked`: free is open; owned (the detail's
+  `owned`, or `user_collection_ownership` through
+  `ownedCollectionIdsProvider`) is open in every mode; a paid collection is
+  open only on the server's explicit `contentLocked: false`. Premium never
+  opens it, and a missing verdict stays locked.
+- **Buying** is `showCollectionPurchaseDialog` against the
+  `collection-purchase` edge function (`collection_purchase_client.dart`):
+  `checkout` returns a `https://checkout.stripe.com` page or nothing.
+  Desktop opens it in the browser (`return_to` `desktop`, or `desktop-dev`
+  for non-release builds), polls `confirm` every 3 s for up to 3 min while
+  the dialog is open, and takes `<urlScheme>://billing/collection-success`
+  and `/collection-cancel` (`desktop_main.dart`). The browser leaves in the
+  same tab and comes back to `/collections/<slug>?purchase=…`, read and
+  stripped in `web_boot.dart` before `WebUrlSync` starts.
+- **Only the server's `confirm` answer unlocks or celebrates.** A return
+  link carries a session id and nothing else that counts.
+- Premium is the `Chessever Subscription` entitlement only
+  (`subscribe_state.dart`); a collection purchase carries no entitlement.
+
 ## Forui
 
 On demand — read `docs/agents/forui.md` before working on this area. Gist: This repo pins `forui: ^0.16.0` (`pubspec.yaml`).

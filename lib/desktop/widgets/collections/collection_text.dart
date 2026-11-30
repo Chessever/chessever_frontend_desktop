@@ -48,8 +48,13 @@ String collectionKindLabel(CollectionKind kind) => switch (kind) {
   CollectionKind.analysis => 'Analysis',
 };
 
-/// What the unlock button of a locked collection says.
+/// What the unlock button of a locked collection says. A paid collection
+/// names the price this viewer pays ("Buy for \$29.99").
 String collectionUnlockLabel(Collection collection) {
+  if (collection.isPaid) {
+    final price = collection.priceForViewer;
+    return price == null ? 'Buy this collection' : 'Buy for ${price.label}';
+  }
   final count = collection.gameCount;
   if (collection.kind == CollectionKind.book) {
     if (count <= 0) return 'Read this collection';
@@ -60,6 +65,39 @@ String collectionUnlockLabel(Collection collection) {
   if (count == 1) return 'Replay the game';
   return 'Replay all $count games';
 }
+
+/// The plain-text offer note a catalog row and the About page show for a
+/// paid collection: "Owned" once bought, else its price. Null for a free or
+/// Premium collection, and wherever this app does not sell ([sells] false):
+/// the Mac App Store edition never shows a price.
+String? collectionOfferNote(
+  Collection collection, {
+  required bool owned,
+  required bool sells,
+}) {
+  if (!collection.isPaid) return null;
+  if (owned) return 'Owned';
+  if (!sells) return null;
+  return collection.priceForViewer?.label;
+}
+
+/// The About page's line for a paid collection: "Owned", or
+/// "Sold separately, \$29.99".
+String? collectionAboutOfferLine(
+  Collection collection, {
+  required bool owned,
+  required bool sells,
+}) {
+  if (!collection.isPaid) return null;
+  if (owned) return 'Owned';
+  if (!sells) return null;
+  final price = collection.priceForViewer;
+  return price == null ? 'Sold separately' : 'Sold separately, ${price.label}';
+}
+
+/// What the lock glyph says it stands for.
+String collectionLockReason(Collection collection) =>
+    collection.isPaid ? 'Sold separately' : 'Premium collection';
 
 /// "Simon & Schuster · 1969", or whichever of the two is known.
 String? collectionEdition(Collection collection) {
