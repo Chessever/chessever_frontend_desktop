@@ -504,12 +504,24 @@ names the members: `[{side, members: [{name, title?, fideId?, fed?, short?}]}]`.
   the other (`cmp` must report no difference), keep it format-stable under
   both repos' language versions (no null-aware elements; this repo is on
   3.7), and run each repo's tests. chessever.com reads the same map in
-  `src/broadcast/lib/consultation-pairs.ts`; a string FIDE id is digits only
-  in all three.
-- **Data:** `consultationPairsForTourProvider` (`lib/desktop/state/`) reads the
-  one JSON key of a ChessEver broadcast tour (`consultationPairsTourIdFor`:
-  Gamebase, TWIC and local rows read nothing), keeps a successful read for
-  the session and retries a failure. No per-member data is fetched by name.
+  `src/broadcast/lib/consultation-pairs.ts`; in all three a FIDE id is a
+  positive safe integer (at most 2^53 - 1) and a string one is digits only.
+- **Data:** `consultationPairsForTourProvider` (`lib/desktop/state/`). Only
+  ChessEver broadcast rows read a tour: `consultationPairsTourIdFor` for a
+  `GamesTourModel`, `consultationPairsTourIdForSummary` for a rail row
+  (`TournamentGameSummary.gameSource`). Gamebase and TWIC rows (an event name
+  in `tourId`), local files and rows of unknown origin read nothing. A tour
+  row `TourRepository` already read in full answers from
+  `LoadedTourConsultationPairs` with no request; the rest of one frame's
+  tours go out as one `tours` request for the one JSON key. A success is kept
+  for the session; a failure is read again every 30 s while shown.
+  `watchConsultationPairs` watches only the parsed value, so a tour without
+  pairs never rebuilds its watchers.
+- **No per-member data by name, and none on the pair string.** The score
+  card decides whether its side is a pair before anything else and skips the
+  name backfill and the ratings-by-name lookup for a pair (and while the
+  event's pairs are still loading), so no member's FIDE id or rating can
+  attach itself to the side. Member profiles go by the member's FIDE id.
 - **Rendering** (`lib/desktop/widgets/consultation_pair_name.dart`): every
   member with their own flag and title in the surface's existing styles,
   joined by a quiet "&". Tight slots (wall, list and grid cards, event rail
@@ -517,13 +529,24 @@ names the members: `[{side, members: [{name, title?, fideId?, fed?, short?}]}]`.
   clip the last member's name first. Roomy slots show full names: the Board
   bar (each member a tap target that opens the pair's score card, as the bar
   does), the score card header, the hover card and the standings identity
-  cell (one member a line). Tab titles and drag chips show the short label
-  (`Sarin & Ilfeld`). Avatars are the first member's photo and initials; the
-  score card adds the second member's photo over its corner and one profile
-  button per member with a FIDE id, by that id.
+  cell (one member a line), whose opponent rows name each member too. Game
+  tabs show members' flags and titles from the widths a plain side gains
+  them, shedding the flags and then the titles before a short name would
+  clip, down to the bare short label (`Sarin & Ilfeld`); drag chips and split
+  cells show the short label. Avatars are the first member's photo and
+  initials; the score card adds the second member's photo over its corner
+  and one profile button per member with a FIDE id, by that id.
+- **Known gaps (raw side string still shown):** a board tab's stored
+  `title` (window titles, recents), and rail rows restored into a popped-out
+  board window before the rail refreshes (the window payload does not carry
+  `gameSource`). Library, TWIC and Gamebase cards and the database drag chip
+  are not ChessEver broadcast rows, so they have no pairs to show.
 - The browser build runs the same code. Fixture and tests:
   `test/fixtures/consultation_pairs_y4zMp0Kj.json` (verbatim),
-  `test/desktop/consultation_pairs_test.dart`.
+  `test/desktop/consultation_pairs_test.dart`,
+  `consultation_pairs_wiring_test.dart` (rail, tab, board, hover; archive rows
+  read no tour) and `consultation_pair_score_card_test.dart` (no lookup by
+  name).
 
 ## Forui
 

@@ -1,7 +1,8 @@
 // Consultation pairs (`tours.info.consultationPairs`): one rule, four copies.
 //
-// Pure Dart on purpose (no Flutter import), so chessever_frontend_desktop can
-// carry a byte-identical copy at the same path. The web copy is
+// Pure Dart on purpose (no Flutter import), so chessever_frontend_desktop
+// carries the same file at the same path (written for language version 3.7,
+// so no null-aware elements). The web copy is
 // chessever_web_frontend `src/broadcast/lib/consultation-pairs.ts`. Change
 // one, change all, each with the London Chess Classic 2026 Pro Biz Cup
 // fixture (tour `y4zMp0Kj`) in its tests.
@@ -233,8 +234,12 @@ String? _text(Object? value) {
 
 final RegExp _digits = RegExp(r'^\d+$');
 
-/// A positive integer from a JSON number or a string of digits only, as the
-/// web copy reads it ("401307" yes; "4e5", "12.0", "+5" no).
+/// The largest integer a JSON number holds exactly (2^53 - 1), the web copy's
+/// `Number.isSafeInteger` bound.
+const int _maxSafeInteger = 9007199254740991;
+
+/// A positive safe integer from a JSON number or a string of digits only, as
+/// the web copy reads it ("401307" yes; "4e5", "12.0", "+5", 1e20 no).
 int? _positiveInt(Object? value) {
   num? number;
   if (value is num) {
@@ -243,6 +248,7 @@ int? _positiveInt(Object? value) {
     number = int.tryParse(value.trim());
   }
   if (number == null || !number.isFinite) return null;
-  if (number != number.truncateToDouble() || number <= 0) return null;
+  if (number <= 0 || number > _maxSafeInteger) return null;
+  if (number != number.truncateToDouble()) return null;
   return number.toInt();
 }

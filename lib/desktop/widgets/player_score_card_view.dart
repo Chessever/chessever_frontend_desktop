@@ -835,15 +835,6 @@ class _PlayerScoreCardViewState extends ConsumerState<PlayerScoreCardView>
   @override
   Widget build(BuildContext context) {
     final selected = widget.player;
-    final hydratedAsync = ref.watch(backfilledStandingPlayerProvider(selected));
-    final player = hydratedAsync.valueOrNull ?? selected;
-
-    final ratingsAsync = ref.watch(
-      allRatingsProvider(
-        AllRatingsRequest(fideId: player.fideId, playerName: player.name),
-      ),
-    );
-
     final tabContext = widget.tabContext;
     // A Favorites score card intentionally has no event context. Ignore a
     // stale broadcast snapshot in that case rather than loading one unrelated
@@ -868,6 +859,40 @@ class _PlayerScoreCardViewState extends ConsumerState<PlayerScoreCardView>
             ? ref.watch(scoreCardPlayerProfileDataSourceProvider)
             : tabContext.profileDataSource;
 
+    // A consultation pair's card, decided before anything is read by name:
+    // the side keeps its name as the card's identity and the members are
+    // shown, each with their own profile. The pair string is never searched
+    // as a player (no backfill, no ratings by name), so no member's FIDE id
+    // or rating can attach itself to the side.
+    final (:pair, :pending) =
+        hasEventContext
+            ? _watchConsultationPair(
+              selected.name,
+              gamesContext: gamesContext,
+              selectedBroadcastId: selectedBroadcast?.id,
+            )
+            : (pair: null, pending: false);
+    final PlayerStandingModel player;
+    final AsyncValue<AllRatingsResult> ratingsAsync;
+    if (pair != null) {
+      player = selected;
+      ratingsAsync = const AsyncValue.data(AllRatingsResult());
+    } else if (pending) {
+      // Until the event's pairs are known, nothing is read by this name.
+      player = selected;
+      ratingsAsync = const AsyncValue.loading();
+    } else {
+      final hydratedAsync = ref.watch(
+        backfilledStandingPlayerProvider(selected),
+      );
+      player = hydratedAsync.valueOrNull ?? selected;
+      ratingsAsync = ref.watch(
+        allRatingsProvider(
+          AllRatingsRequest(fideId: player.fideId, playerName: player.name),
+        ),
+      );
+    }
+
     final games = _resolveGames(
       ref: ref,
       player: player,
@@ -880,16 +905,6 @@ class _PlayerScoreCardViewState extends ConsumerState<PlayerScoreCardView>
       selectedBroadcast?.name ?? '',
       games.games,
     );
-    // A consultation pair's card: the side keeps its name as the card's
-    // identity; the members are shown, each with their own profile.
-    final pair =
-        hasEventContext
-            ? watchConsultationPairs(
-              ref,
-              _consultationPairsTourId([...?gamesContext, ...games.games]),
-            ).lookup(player.name)
-            : null;
-
     final filtered = _filterAndSort(
       ref: ref,
       games: games.games,
@@ -1045,6 +1060,48 @@ class _PlayerScoreCardViewState extends ConsumerState<PlayerScoreCardView>
         ],
       ),
     );
+  }
+
+  /// The consultation pair named [sideName] in any ChessEver tour this card
+  /// reads its games from: every tour of [gamesContext] (a combined event
+  /// carries several) and, for a card opened inside an event, every tour of
+  /// that event. [pair] is null when the side is a single player; [pending]
+  /// is true while a tour's pairs are still being read for the first time.
+  ({ConsultationPair? pair, bool pending}) _watchConsultationPair(
+    String sideName, {
+    required List<GamesTourModel>? gamesContext,
+    required String? selectedBroadcastId,
+  }) {
+    final tourIds = <String>{};
+    for (final game in gamesContext ?? const <GamesTourModel>[]) {
+      final id = consultationPairsTourIdFor(game);
+      if (id != null) tourIds.add(id);
+    }
+    if (selectedBroadcastId != null) {
+      // [_resolveGames] watches the same event for this card's games.
+      final detail = ref.watch(tourDetailScreenProvider).valueOrNull;
+      final detailBroadcastId =
+          detail?.aboutTourModel.groupBroadcastId?.trim() ?? '';
+      if (detail != null &&
+          (detailBroadcastId.isEmpty ||
+              detailBroadcastId == selectedBroadcastId)) {
+        for (final model in detail.tours) {
+          final id = model.tour.id.trim();
+          if (id.isNotEmpty) tourIds.add(id);
+        }
+      }
+    }
+    var pending = false;
+    for (final id in tourIds) {
+      final pairs = watchConsultationPairsOrNull(ref, id);
+      if (pairs == null) {
+        pending = true;
+        continue;
+      }
+      final pair = pairs.lookup(sideName);
+      if (pair != null) return (pair: pair, pending: false);
+    }
+    return (pair: null, pending: pending);
   }
 
   // ---------------------------------------------------------------------
@@ -2842,14 +2899,4 @@ class _ResultBadge extends StatelessWidget {
       ),
     );
   }
-}
-
-/// The tour whose consultation pairs apply to a score card: the first
-/// ChessEver broadcast game in its context.
-String? _consultationPairsTourId(Iterable<GamesTourModel> games) {
-  for (final game in games) {
-    final id = consultationPairsTourIdFor(game);
-    if (id != null) return id;
-  }
-  return null;
 }

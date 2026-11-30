@@ -73,6 +73,14 @@ void _expectOnlyHarnessOverflow(Object? error) {
 }
 
 void main() {
+  /// The names the card asked the by-name backfill and ratings lookups for.
+  final backfilled = <String>[];
+  final rated = <String>[];
+  setUp(() {
+    backfilled.clear();
+    rated.clear();
+  });
+
   Future<ProviderContainer> pump(WidgetTester tester, {Object? pairs}) async {
     tester.view.physicalSize = const Size(1600, 1400);
     tester.view.devicePixelRatio = 1;
@@ -80,12 +88,16 @@ void main() {
     addTearDown(tester.view.resetDevicePixelRatio);
     final container = ProviderContainer(
       overrides: [
-        backfilledStandingPlayerProvider.overrideWith(
-          (ref, player) async => player,
-        ),
-        allRatingsProvider.overrideWith(
-          (ref, request) async => const AllRatingsResult(),
-        ),
+        // The real lookups search by name: a pair string contains "Nihal
+        // Sarin", so a hit would hand the side Sarin's FIDE id and ratings.
+        backfilledStandingPlayerProvider.overrideWith((ref, player) async {
+          backfilled.add(player.name);
+          return player.copyWith(fideId: 25092340, title: 'GM');
+        }),
+        allRatingsProvider.overrideWith((ref, request) async {
+          rated.add(request.playerName);
+          return const AllRatingsResult(standard: 2700);
+        }),
         eventPlayerGamesProvider.overrideWith(_History.new),
         tourRepositoryProvider.overrideWithValue(_Tours()),
         gameRepositoryProvider.overrideWithValue(_Games()),
@@ -163,6 +175,11 @@ void main() {
     expect(labels, containsAll(<String>['GM Nihal Sarin', 'Etan Ilfeld']));
     expect(labels, isNot(contains('Open profile')));
     expect(labels, isNot(contains('Open player profile')));
+    // The pair string is never looked up as a player, so no member's FIDE id
+    // or rating can attach itself to the side.
+    expect(backfilled, isEmpty);
+    expect(rated, isEmpty);
+    expect(find.text('2700'), findsNothing);
 
     await tester.tap(
       find.byKey(const ValueKey('score-card-member-profile-2803470')),
@@ -194,5 +211,8 @@ void main() {
       labels,
       containsAll(<String>['Open profile', 'Open player profile']),
     );
+    // Without the key the card looks the side up as it always has.
+    expect(backfilled, contains(_side));
+    expect(rated, isNotEmpty);
   });
 }

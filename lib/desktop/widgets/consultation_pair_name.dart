@@ -72,6 +72,54 @@ class DesktopConsultationPairName extends StatelessWidget {
 
   final ValueChanged<ConsultationPairMember>? onTapMember;
 
+  /// Whether [pair] fits [maxWidth] with every member's short name whole,
+  /// drawn with these [style], [titleStyle] and [flag]. For a slot that
+  /// sheds flags, then titles, before it clips a name.
+  static bool fitsShortNames(
+    BuildContext context, {
+    required ConsultationPair pair,
+    required TextStyle style,
+    TextStyle? titleStyle,
+    ConsultationPairFlagSize? flag,
+    required double maxWidth,
+  }) {
+    if (!maxWidth.isFinite) return true;
+    final base = DefaultTextStyle.of(context).style;
+    final drawn = base.merge(style);
+    final drawnTitle = titleStyle == null ? null : base.merge(titleStyle);
+    final joinerStyle = drawn.copyWith(
+      color: (drawn.color ?? const Color(0xFFFFFFFF)).withValues(alpha: 0.55),
+      fontWeight: FontWeight.w500,
+    );
+    final direction = Directionality.of(context);
+    final scaler = MediaQuery.textScalerOf(context);
+    double measure(String text, TextStyle textStyle) {
+      if (text.isEmpty) return 0;
+      final painter = TextPainter(
+        text: TextSpan(text: text, style: textStyle),
+        maxLines: 1,
+        textDirection: direction,
+        textScaler: scaler,
+      )..layout();
+      final width = painter.width;
+      painter.dispose();
+      return width.ceilToDouble();
+    }
+
+    var total = 0.0;
+    for (var i = 0; i < pair.members.length; i++) {
+      final member = pair.members[i];
+      if (flag != null) total += flag.width + _kFlagGap;
+      final title = member.title;
+      if (drawnTitle != null && title != null) {
+        total += measure(title, drawnTitle) + _kTitleGap;
+      }
+      if (i > 0) total += measure('&', joinerStyle) + _kJoinerGap * 2;
+      total += measure(member.shortName, drawn);
+    }
+    return total <= maxWidth;
+  }
+
   @override
   Widget build(BuildContext context) {
     final drawn = DefaultTextStyle.of(context).style.merge(style);

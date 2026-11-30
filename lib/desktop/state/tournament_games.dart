@@ -68,6 +68,7 @@ class TournamentGameSummary {
     this.whiteTeam = '',
     this.blackTeam = '',
     this.localPgnSource,
+    this.gameSource,
   });
 
   factory TournamentGameSummary.fromGamesTourModel(
@@ -133,6 +134,7 @@ class TournamentGameSummary {
       hasStarted: game.hasStarted,
       whiteTeam: game.whitePlayer.team?.trim() ?? '',
       blackTeam: game.blackPlayer.team?.trim() ?? '',
+      gameSource: game.source,
     );
   }
 
@@ -193,6 +195,7 @@ class TournamentGameSummary {
       hasStarted: game.lastMove?.trim().isNotEmpty == true,
       whiteTeam: white?.team.trim() ?? '',
       blackTeam: black?.team.trim() ?? '',
+      gameSource: GameSource.supabase,
     );
   }
 
@@ -263,6 +266,12 @@ class TournamentGameSummary {
   /// Null for cloud, Gamebase, and detached-preview entries.
   final TournamentGameLocalPgnSource? localPgnSource;
 
+  /// Where the row came from, when its builder knows: a ChessEver broadcast
+  /// row ([GameSource.supabase]) has a real `tours` id in [tourId]; TWIC and
+  /// Gamebase rows carry an event name there. Null when unknown (local,
+  /// library and restored rows), which reads as "not a ChessEver tour".
+  final GameSource? gameSource;
+
   TournamentGameSummary copyWith({
     String? name,
     String? whitePlayer,
@@ -290,6 +299,7 @@ class TournamentGameSummary {
     GameStatus? status,
     bool? hasStarted,
     TournamentGameLocalPgnSource? localPgnSource,
+    GameSource? gameSource,
   }) {
     return TournamentGameSummary(
       id: id,
@@ -328,6 +338,7 @@ class TournamentGameSummary {
       whiteTeam: whiteTeam ?? this.whiteTeam,
       blackTeam: blackTeam ?? this.blackTeam,
       localPgnSource: localPgnSource ?? this.localPgnSource,
+      gameSource: gameSource ?? this.gameSource,
     );
   }
 }
@@ -452,6 +463,7 @@ TournamentGameSummary tournamentSummaryWithArbitratedLiveGame({
     whiteTeam: liveGame.whitePlayer.team?.trim() ?? '',
     blackTeam: liveGame.blackPlayer.team?.trim() ?? '',
     localPgnSource: structuralSummary.localPgnSource,
+    gameSource: structuralSummary.gameSource,
   );
 }
 

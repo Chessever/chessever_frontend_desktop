@@ -15,6 +15,8 @@ import 'package:chessever/desktop/state/active_board_game.dart';
 import 'package:chessever/desktop/state/board_focus_mode.dart';
 import 'package:chessever/desktop/state/board_split_view.dart';
 import 'package:chessever/desktop/state/board_tab_fen.dart';
+import 'package:chessever/desktop/state/consultation_pairs_provider.dart';
+import 'package:chessever/utils/consultation_pairs.dart';
 import 'package:chessever/providers/board_settings_provider_new.dart';
 import 'package:chessever/utils/pgn_clock_utils.dart';
 import 'package:chessever/desktop/state/desktop_tabs.dart';
@@ -424,13 +426,23 @@ class _WatchedBoardState extends ConsumerState<_WatchedBoard> {
     final preview = ref.watch(
       boardTabWatchPreviewProvider.select((byTab) => byTab[id]),
     );
+    // A side that is a consultation pair names its members: full labels in
+    // the spoken label, short ones in the pairing line. A board outside a
+    // ChessEver broadcast reads nothing.
+    final pairsTourId = consultationPairsTourIdFor(args?.sourceGame);
+    final pairs =
+        pairsTourId == null
+            ? ConsultationPairs.none
+            : watchConsultationPairs(ref, pairsTourId);
+    final whitePair = pairs.lookup(args?.whiteName);
+    final blackPair = pairs.lookup(args?.blackName);
     final label =
         args != null && args.whiteName.isNotEmpty && args.blackName.isNotEmpty
-            ? '${args.whiteName} vs ${args.blackName}'
+            ? '${whitePair?.fullLabel ?? args.whiteName} vs ${blackPair?.fullLabel ?? args.blackName}'
             : title;
     final pairing =
         args != null && args.whiteName.isNotEmpty && args.blackName.isNotEmpty
-            ? '${desktopCompactPlayerNameParts(args.whiteName).lastName} – ${desktopCompactPlayerNameParts(args.blackName).lastName}'
+            ? '${whitePair?.shortLabel ?? desktopCompactPlayerNameParts(args.whiteName).lastName} – ${blackPair?.shortLabel ?? desktopCompactPlayerNameParts(args.blackName).lastName}'
             : title;
     final drag = BoardTabDragPayload(tabId: id, label: label, fromWall: true);
     final clocks = [

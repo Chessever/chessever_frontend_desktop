@@ -4304,6 +4304,7 @@ TournamentGameSummary _mergeFreshEventGameSummary(
     whiteTeam: fresh.whiteTeam.isNotEmpty ? fresh.whiteTeam : current.whiteTeam,
     blackTeam: fresh.blackTeam.isNotEmpty ? fresh.blackTeam : current.blackTeam,
     localPgnSource: fresh.localPgnSource ?? current.localPgnSource,
+    gameSource: fresh.gameSource ?? current.gameSource,
   );
 }
 
@@ -5372,10 +5373,10 @@ class _EventGameMatchupCell extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final displayed = _watchArbitratedEventSummary(ref, game, liveBatchKey);
     // Consultation pairs (`tours.info.consultationPairs`) of the game's tour.
-    final pairs =
-        displayed.localPgnSource == null
-            ? watchConsultationPairs(ref, displayed.tourId)
-            : ConsultationPairs.none;
+    final pairs = watchConsultationPairs(
+      ref,
+      consultationPairsTourIdForSummary(displayed),
+    );
     final isLive = _isActualLiveGame(
       status: displayed.status,
       hasStarted: displayed.hasStarted,
@@ -7035,10 +7036,10 @@ class _DatabaseGameRowState extends State<_DatabaseGameRow> {
 /// The drag chip label of an event row; a consultation pair side shows its
 /// members' short names when the row has already loaded them.
 String _eventGameDragLabel(BuildContext context, TournamentGameSummary game) {
-  final pairs =
-      game.localPgnSource == null
-          ? loadedConsultationPairs(context, game.tourId)
-          : ConsultationPairs.none;
+  final pairs = loadedConsultationPairs(
+    context,
+    consultationPairsTourIdForSummary(game),
+  );
   return gameDragLabel(
     game.whitePlayer,
     game.blackPlayer,
