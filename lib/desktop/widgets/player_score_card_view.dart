@@ -29,6 +29,7 @@ import 'package:chessever/desktop/widgets/cursor_mode.dart';
 import 'package:chessever/desktop/widgets/desktop_context_menu.dart';
 import 'package:chessever/desktop/widgets/desktop_header_action_button.dart';
 import 'package:chessever/desktop/widgets/desktop_toast.dart';
+import 'package:chessever/desktop/widgets/desktop_tooltip.dart';
 import 'package:chessever/desktop/widgets/motion_card.dart';
 import 'package:chessever/desktop/widgets/new_tab_modifier.dart';
 import 'package:chessever/desktop/widgets/spring_scroll_physics.dart';
@@ -41,6 +42,7 @@ import 'package:chessever/providers/live_stream_lifecycle_provider.dart';
 import 'package:chessever/providers/player_backfill_provider.dart';
 import 'package:chessever/repository/supabase/game/game_repository.dart';
 import 'package:chessever/repository/supabase/game/games.dart';
+import 'package:chessever/repository/supabase/group_broadcast/group_broadcast.dart';
 import 'package:chessever/screens/chessboard/provider/chess_board_screen_provider_new.dart';
 import 'package:chessever/screens/player_profile/player_profile_data_source.dart';
 import 'package:chessever/screens/standings/player_standing_model.dart';
@@ -48,6 +50,8 @@ import 'package:chessever/screens/standings/providers/player_ratings_provider.da
     show AllRatingsRequest, AllRatingsResult, allRatingsProvider;
 import 'package:chessever/screens/standings/providers/player_utils_provider.dart';
 import 'package:chessever/screens/standings/providers/twic_scorecard_event_games_provider.dart';
+import 'package:chessever/screens/standings/utils/fide_rating_change.dart'
+    show scorecardRatingPools;
 import 'package:chessever/screens/standings/score_card_screen.dart'
     show
         scoreCardGamesContextProvider,
@@ -62,6 +66,7 @@ import 'package:chessever/screens/tour_detail/provider/tour_detail_screen_provid
 import 'package:chessever/services/fide_photo_service.dart';
 import 'package:chessever/theme/app_theme.dart';
 
+import 'package:chessever/utils/fide_time_control_pool.dart';
 import 'package:chessever/utils/location_service_provider.dart';
 import 'package:chessever/utils/png_asset.dart';
 
@@ -440,87 +445,27 @@ class _PlayerScoreCardViewState extends ConsumerState<PlayerScoreCardView>
     super.dispose();
   }
 
-  // ---------------------------------------------------------------------
-  // Elo math (preserved verbatim from the mobile screen — see
-  // lib/screens/standings/score_card_screen.dart for original docs).
-  // ---------------------------------------------------------------------
-
-  double? _extractRatingFromPGN(String? pgn, bool isWhite) {
-    if (pgn == null || pgn.isEmpty) return null;
-    final patterns =
-        isWhite
-            ? [
-              RegExp(r'\[WhiteElo "(\d+(?:\.\d+)?)"\]'),
-              RegExp(r'\[WhiteElo (\d+(?:\.\d+)?)\]'),
-              RegExp(r'WhiteElo\s+(\d+(?:\.\d+)?)'),
-            ]
-            : [
-              RegExp(r'\[BlackElo "(\d+(?:\.\d+)?)"\]'),
-              RegExp(r'\[BlackElo (\d+(?:\.\d+)?)\]'),
-              RegExp(r'BlackElo\s+(\d+(?:\.\d+)?)'),
-            ];
-    for (final p in patterns) {
-      final m = p.firstMatch(pgn);
-      if (m != null && m.group(1) != null) {
-        final r = double.tryParse(m.group(1)!);
-        if (r != null && r > 0) return r;
-      }
-    }
-    return null;
-  }
-
-  double _ratingForSide(GamesTourModel game, bool isWhite) {
-    final card = isWhite ? game.whitePlayer : game.blackPlayer;
-    if (card.rating > 0) return card.rating.toDouble();
-    final pgn = _extractRatingFromPGN(game.pgn, isWhite);
-    if (pgn != null && pgn > 0) return pgn;
-    return 1500.0;
-  }
-
-  // FIDE per-time-control K. Falls back to a sane heuristic when chess_players
-  // doesn't carry an authoritative K for the event's time control.
-  int _heuristicK(double rating, {String? title, String? timeControl}) {
-    final tc = timeControl?.toLowerCase();
-    if (tc == 'rapid' || tc == 'blitz') return 20;
-    if (rating >= 2400) return 10;
-    if (title != null) {
-      final t = title.toUpperCase();
-      if (t == 'GM' || t == 'IM') return 10;
-    }
-    return 20;
-  }
-
-  double _eloChange(
-    double playerRating,
-    double opponentRating,
-    GameStatus status,
-    bool isWhite,
-    GamesTourModel game, {
-    int? fideK,
-    double? playerRatingOverride,
-  }) {
-    double actual;
-    switch (status) {
-      case GameStatus.whiteWins:
-        actual = isWhite ? 1.0 : 0.0;
-        break;
-      case GameStatus.blackWins:
-        actual = isWhite ? 0.0 : 1.0;
-        break;
-      case GameStatus.draw:
-        actual = 0.5;
-        break;
-      default:
-        return 0;
-    }
-    final effective = playerRatingOverride ?? playerRating;
-    final diff = (opponentRating - effective).clamp(-400.0, 400.0);
-    final expected = 1 / (1 + math.pow(10, diff / 400.0));
-    final title = isWhite ? game.whitePlayer.title : game.blackPlayer.title;
-    final k =
-        fideK ??
-        _heuristicK(effective, title: title, timeControl: game.timeControl);
-    return k * (actual - expected);
+  /// The list of the card's selected section, for a card whose rows have no
+  /// game to ask (official results the broadcast never relayed).
+  String _sectionRatingPool(GroupBroadcast? broadcast) {
+    if (broadcast == null) return 'standard';
+    // Such a card already watches this for its rows (see [_resolveGames]).
+    final detail = ref.watch(tourDetailScreenProvider).valueOrNull;
+    final tourId = detail?.aboutTourModel.id;
+    final tour =
+        detail?.tours
+            .where((model) => model.tour.id == tourId)
+            .firstOrNull
+            ?.tour;
+    return normalizeFidePool(
+          resolveTourFidePool(
+            declared: tour?.info.fideTc,
+            clockText: tour?.info.tc,
+            eventLabel: broadcast.timeControl,
+            sectionName: tour?.name,
+          ),
+        ) ??
+        'standard';
   }
 
   String _resultGlyph(GamesTourModel game, bool isWhite) {
@@ -940,21 +885,35 @@ class _PlayerScoreCardViewState extends ConsumerState<PlayerScoreCardView>
       officialResults: official,
       sortByRound: hasEventContext,
     );
-    final timeControl = filtered.firstOrNull?.timeControl ?? 'standard';
-    final kFactor =
-        ratingsAsync.valueOrNull?.getK(timeControl)?.toDouble() ??
-        (timeControl == 'rapid' || timeControl == 'blitz'
-            ? 20.0
-            : player.score >= 2400 ||
-                player.title == 'GM' ||
-                player.title == 'IM'
-            ? 10.0
-            : 20.0);
+    // Each row is rated on its own FIDE list: the game's section decides it
+    // (ratingPoolForGame), never the event's one label for every section.
+    final ratings = ratingsAsync.valueOrNull;
+    // Only a card with no game at all has to ask its section instead.
+    final onlyOfficialRows =
+        results.isNotEmpty && results.every((row) => row.game == null);
+    final ratingPools = scoreCardRatingPools(
+      results,
+      fallbackPool:
+          onlyOfficialRows ? _sectionRatingPool(selectedBroadcast) : 'standard',
+    );
     final metrics = calculateScorecardMetrics(
       playerRating: player.score.toDouble(),
-      kFactor: kFactor,
-      games: results.map((entry) => entry.metricGame),
+      kFactor: null,
+      games: scoreCardMetricGames(
+        results,
+        pools: ratingPools,
+        playerRating: player.score.toDouble(),
+        kFactorFor:
+            (pool, rating) => scoreCardKFactor(
+              pool: pool,
+              publishedK: ratings?.getK(pool),
+              rating: rating,
+              title: player.title,
+            ),
+      ),
     );
+    final ratingPoolsInUse =
+        hasEventContext ? ratingPools.toSet() : const <String>{};
     List<GamesTourModel> boardRailGamesFor(GamesTourModel selectedGame) {
       return selectPlayerScoreCardBoardRailGames<GamesTourModel>(
         displayedGames: filtered,
@@ -989,10 +948,9 @@ class _PlayerScoreCardViewState extends ConsumerState<PlayerScoreCardView>
                   games: filtered,
                   results: results,
                   metrics: metrics,
-                  ratings: ratingsAsync.valueOrNull,
+                  ratings: ratings,
+                  ratingPoolsInUse: ratingPoolsInUse,
                   onOpenProfile: () => _openProfile(player),
-                  ratingForSide: _ratingForSide,
-                  eloChange: _eloChange,
                 ),
                 const VerticalDivider(
                   width: 1,
@@ -1013,9 +971,6 @@ class _PlayerScoreCardViewState extends ConsumerState<PlayerScoreCardView>
                     onSelect: (i) => setState(() => _selectedIndex = i),
                     roundLabel: _roundLabel,
                     resultGlyph: _resultGlyph,
-                    ratingForSide: _ratingForSide,
-                    eloChange: _eloChange,
-                    ratings: ratingsAsync.valueOrNull,
                     onOpen:
                         (g, isWhite) => _openGameTab(
                           g,
@@ -1608,9 +1563,8 @@ class _LeftIdentityColumn extends StatelessWidget {
     required this.hasEventContext,
     required this.games,
     required this.ratings,
+    required this.ratingPoolsInUse,
     required this.onOpenProfile,
-    required this.ratingForSide,
-    required this.eloChange,
   });
 
   final PlayerStandingModel player;
@@ -1620,18 +1574,22 @@ class _LeftIdentityColumn extends StatelessWidget {
   final bool hasEventContext;
   final List<GamesTourModel> games;
   final AllRatingsResult? ratings;
+
+  /// The FIDE lists this event's games are rated on, read from each game's
+  /// own section. Their tiles are marked: the estimates below count from
+  /// those ratings, whatever the event is labelled.
+  final Set<String> ratingPoolsInUse;
   final VoidCallback onOpenProfile;
-  final double Function(GamesTourModel game, bool isWhite) ratingForSide;
-  final double Function(
-    double playerRating,
-    double opponentRating,
-    GameStatus status,
-    bool isWhite,
-    GamesTourModel game, {
-    int? fideK,
-    double? playerRatingOverride,
-  })
-  eloChange;
+
+  Widget _ratingTile(String pool, String asset) => _RatingTile(
+    label: scorecardRatingPools[pool]!,
+    asset: asset,
+    value: ratings?.getRating(pool),
+    loading: ratingsAsync.isLoading,
+    inUse: ratingPoolsInUse.contains(pool),
+    sharesEvent: ratingPoolsInUse.length > 1,
+    onTap: onOpenProfile,
+  );
 
   @override
   Widget build(BuildContext context) {
@@ -1677,34 +1635,12 @@ class _LeftIdentityColumn extends StatelessWidget {
               Row(
                 children: [
                   Expanded(
-                    child: _RatingTile(
-                      label: 'Classical',
-                      asset: PngAsset.classicalIcon,
-                      value: ratings?.getRating('standard'),
-                      loading: ratingsAsync.isLoading,
-                      onTap: onOpenProfile,
-                    ),
+                    child: _ratingTile('standard', PngAsset.classicalIcon),
                   ),
                   const SizedBox(width: 6),
-                  Expanded(
-                    child: _RatingTile(
-                      label: 'Rapid',
-                      asset: PngAsset.rapidIcon,
-                      value: ratings?.getRating('rapid'),
-                      loading: ratingsAsync.isLoading,
-                      onTap: onOpenProfile,
-                    ),
-                  ),
+                  Expanded(child: _ratingTile('rapid', PngAsset.rapidIcon)),
                   const SizedBox(width: 6),
-                  Expanded(
-                    child: _RatingTile(
-                      label: 'Blitz',
-                      asset: PngAsset.blitzIcon,
-                      value: ratings?.getRating('blitz'),
-                      loading: ratingsAsync.isLoading,
-                      onTap: onOpenProfile,
-                    ),
-                  ),
+                  Expanded(child: _ratingTile('blitz', PngAsset.blitzIcon)),
                 ],
               ),
               const SizedBox(height: 14),
@@ -1739,9 +1675,24 @@ class _LeftIdentityColumn extends StatelessWidget {
       games: completed.length,
       scoreText: player.matchScore,
       ratingDiff: metrics.ratingChange,
+      // Games on more than one list have no single estimate: one line each.
+      lists:
+          metrics.byPool.length > 1
+              ? [
+                for (final MapEntry(key: pool, value: list)
+                    in metrics.byPool.entries)
+                  (
+                    label: scorecardRatingPools[pool] ?? pool,
+                    performance: list.performanceRating,
+                    ratingDiff: list.ratingChange,
+                  ),
+              ]
+              : const [],
     );
   }
 }
+
+typedef _ListEstimate = ({String label, int? performance, int? ratingDiff});
 
 class _PerformanceData {
   const _PerformanceData({
@@ -1750,12 +1701,17 @@ class _PerformanceData {
     required this.score,
     required this.games,
     required this.ratingDiff,
+    this.lists = const [],
   });
   final int? performance;
   final double score;
   final int games;
   final int? ratingDiff;
   final String? scoreText;
+
+  /// The two estimates of each rating list, when the card's games are on
+  /// more than one. Empty for the usual card of one list.
+  final List<_ListEstimate> lists;
 }
 
 String _initialsFor(String name) {
@@ -1818,6 +1774,8 @@ class _RatingTile extends StatefulWidget {
     required this.value,
     required this.loading,
     required this.onTap,
+    this.inUse = false,
+    this.sharesEvent = false,
   });
 
   final String label;
@@ -1825,6 +1783,11 @@ class _RatingTile extends StatefulWidget {
   final int? value;
   final bool loading;
   final VoidCallback onTap;
+
+  /// The list this event's games are rated on, or one of them when the
+  /// event has games on more than one ([sharesEvent]).
+  final bool inUse;
+  final bool sharesEvent;
 
   @override
   State<_RatingTile> createState() => _RatingTileState();
@@ -1836,7 +1799,27 @@ class _RatingTileState extends State<_RatingTile> {
 
   @override
   Widget build(BuildContext context) {
-    return ClickCursor(
+    // A list in use wears the sidebar's selected state: a primary tint on
+    // the fill and the edge, and the label in the accent.
+    final inUse = widget.inUse;
+    final restFill =
+        inUse
+            ? Color.alphaBlend(
+              kPrimaryColor.withValues(alpha: 0.10),
+              kBlack2Color,
+            )
+            : kBlack2Color;
+    final hoverFill =
+        inUse
+            ? Color.alphaBlend(
+              kPrimaryColor.withValues(alpha: 0.16),
+              kBlack3Color,
+            )
+            : kBlack3Color;
+    final restEdge =
+        inUse ? kPrimaryColor.withValues(alpha: 0.35) : kDividerColor;
+    final hoverEdge = kPrimaryColor.withValues(alpha: inUse ? 0.55 : 0.4);
+    final tile = ClickCursor(
       child: MouseRegion(
         onEnter: (_) => setState(() => _hover = true),
         onExit:
@@ -1870,15 +1853,10 @@ class _RatingTileState extends State<_RatingTile> {
                   ),
                   height: 92,
                   decoration: BoxDecoration(
-                    color: Color.lerp(kBlack2Color, kBlack3Color, t),
+                    color: Color.lerp(restFill, hoverFill, t),
                     borderRadius: BorderRadius.circular(8),
                     border: Border.all(
-                      color:
-                          Color.lerp(
-                            kDividerColor,
-                            kPrimaryColor.withValues(alpha: 0.4),
-                            t,
-                          )!,
+                      color: Color.lerp(restEdge, hoverEdge, t)!,
                     ),
                   ),
                   child: content,
@@ -1900,8 +1878,8 @@ class _RatingTileState extends State<_RatingTile> {
                 const SizedBox(height: 6),
                 Text(
                   widget.label,
-                  style: const TextStyle(
-                    color: kLightGreyColor,
+                  style: TextStyle(
+                    color: inUse ? kPrimaryColor : kLightGreyColor,
                     fontSize: 10,
                     fontWeight: FontWeight.w600,
                     letterSpacing: 0.4,
@@ -1923,6 +1901,45 @@ class _RatingTileState extends State<_RatingTile> {
         ),
       ),
     );
+    if (!inUse) return tile;
+    return _PlainTooltip(
+      message:
+          widget.sharesEvent
+              ? 'Some games of this event are rated on the '
+                  '${widget.label} list.'
+              : 'This event is rated on the ${widget.label} list.',
+      child: tile,
+    );
+  }
+}
+
+/// A tooltip that leaves its child's type as it found it.
+///
+/// [DesktopTooltip] puts its child under forui's theme, whose default text
+/// style has another font and line height than the card's. Around one tile
+/// of three, or one word of a row, that would show.
+class _PlainTooltip extends StatelessWidget {
+  const _PlainTooltip({required this.message, required this.child});
+
+  final String message;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    final ambient = DefaultTextStyle.of(context);
+    return DesktopTooltip(
+      message: message,
+      child: DefaultTextStyle(
+        style: ambient.style,
+        textAlign: ambient.textAlign,
+        softWrap: ambient.softWrap,
+        overflow: ambient.overflow,
+        maxLines: ambient.maxLines,
+        textWidthBasis: ambient.textWidthBasis,
+        textHeightBehavior: ambient.textHeightBehavior,
+        child: child,
+      ),
+    );
   }
 }
 
@@ -1934,6 +1951,22 @@ class _PerformanceCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final lists = perf?.lists ?? const <_ListEstimate>[];
+    if (lists.isNotEmpty) {
+      return Container(
+        padding: const EdgeInsets.all(14),
+        decoration: BoxDecoration(
+          color: kBlack2Color,
+          borderRadius: BorderRadius.circular(10),
+          border: Border.all(color: kDividerColor),
+        ),
+        child: _ListEstimates(
+          lists: lists,
+          score:
+              perf!.scoreText ?? '${_fmtScore(perf!.score)} / ${perf!.games}',
+        ),
+      );
+    }
     return Container(
       padding: const EdgeInsets.all(14),
       decoration: BoxDecoration(
@@ -1979,6 +2012,112 @@ class _PerformanceCard extends StatelessWidget {
   String _fmtScore(double s) {
     if (s == s.truncate()) return s.truncate().toString();
     return s.toString();
+  }
+}
+
+String _signedChange(int? change) =>
+    change == null ? '–' : (change >= 0 ? '+$change' : '$change');
+
+Color _changeColor(int? change) =>
+    change == null ? kWhiteColor : (change >= 0 ? kGreenColor : kRedColor);
+
+const _perfLabelStyle = TextStyle(
+  color: kLightGreyColor,
+  fontSize: 9,
+  fontWeight: FontWeight.w700,
+  letterSpacing: 0.6,
+);
+
+/// The estimates of a card whose games are on more than one rating list: a
+/// row for each list under the same two headings, and the event's score
+/// above them. A rating change belongs to one rating, so there is no total.
+class _ListEstimates extends StatelessWidget {
+  const _ListEstimates({required this.lists, required this.score});
+
+  final List<_ListEstimate> lists;
+  final String score;
+
+  @override
+  Widget build(BuildContext context) {
+    const rowGap = EdgeInsets.only(top: 6);
+    Widget number(String text, Color color) => Padding(
+      padding: rowGap,
+      child: Align(
+        alignment: Alignment.centerRight,
+        child: Text(
+          text,
+          style: TextStyle(
+            color: color,
+            fontSize: 14,
+            fontWeight: FontWeight.w800,
+            fontFeatures: const [FontFeature.tabularFigures()],
+          ),
+        ),
+      ),
+    );
+    Widget heading(String text) => Align(
+      alignment: Alignment.centerRight,
+      child: Text(text.toUpperCase(), style: _perfLabelStyle),
+    );
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Row(
+          children: [
+            const Text('SCORE', style: _perfLabelStyle),
+            const Spacer(),
+            Text(
+              score,
+              style: const TextStyle(
+                color: kWhiteColor,
+                fontSize: 14,
+                fontWeight: FontWeight.w800,
+                fontFeatures: [FontFeature.tabularFigures()],
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: 12),
+        Table(
+          columnWidths: const {
+            0: FlexColumnWidth(1.3),
+            1: FlexColumnWidth(),
+            2: FlexColumnWidth(),
+          },
+          defaultVerticalAlignment: TableCellVerticalAlignment.middle,
+          children: [
+            TableRow(
+              children: [
+                const SizedBox.shrink(),
+                heading('Est. perf.'),
+                heading('Est. Elo Δ'),
+              ],
+            ),
+            for (final list in lists)
+              TableRow(
+                children: [
+                  Padding(
+                    padding: rowGap,
+                    child: Text(
+                      list.label,
+                      style: const TextStyle(
+                        color: kWhiteColor70,
+                        fontSize: 12,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ),
+                  number(list.performance?.toString() ?? '–', kWhiteColor),
+                  number(
+                    _signedChange(list.ratingDiff),
+                    _changeColor(list.ratingDiff),
+                  ),
+                ],
+              ),
+          ],
+        ),
+      ],
+    );
   }
 }
 
@@ -2041,9 +2180,6 @@ class _GamesPanel extends ConsumerWidget {
     required this.onSelect,
     required this.roundLabel,
     required this.resultGlyph,
-    required this.ratingForSide,
-    required this.eloChange,
-    required this.ratings,
     required this.onOpen,
     required this.onOpenBackground,
     required this.onContext,
@@ -2060,18 +2196,6 @@ class _GamesPanel extends ConsumerWidget {
   final ValueChanged<int> onSelect;
   final String? Function(GamesTourModel game) roundLabel;
   final String Function(GamesTourModel game, bool isWhite) resultGlyph;
-  final double Function(GamesTourModel game, bool isWhite) ratingForSide;
-  final double Function(
-    double playerRating,
-    double opponentRating,
-    GameStatus status,
-    bool isWhite,
-    GamesTourModel game, {
-    int? fideK,
-    double? playerRatingOverride,
-  })
-  eloChange;
-  final AllRatingsResult? ratings;
   final void Function(GamesTourModel game, bool isWhite) onOpen;
   final void Function(GamesTourModel game, bool isWhite) onOpenBackground;
   final void Function(Offset pos, GamesTourModel game, bool isWhite) onContext;
@@ -2216,7 +2340,8 @@ class _GamesPanel extends ConsumerWidget {
             roundLabel: hasEventContext ? roundLabel(g) : null,
             opponentRatingChange: change?.toDouble(),
             opponentOverride: entry.opponent,
-            result: '${resultGlyph(g, isWhite)}${entry.nonPlayed ? ' NP' : ''}',
+            result: resultGlyph(g, isWhite),
+            nonPlayed: entry.nonPlayed,
             selected: index == selectedIndex,
             onTap: () {
               onSelect(index);
@@ -2291,6 +2416,7 @@ class _GameRow extends StatefulWidget {
     required this.roundLabel,
     required this.opponentRatingChange,
     required this.result,
+    this.nonPlayed = false,
     required this.selected,
     required this.onTap,
     required this.onMiddleClick,
@@ -2306,6 +2432,10 @@ class _GameRow extends StatefulWidget {
   final String? roundLabel;
   final double? opponentRatingChange;
   final String result;
+
+  /// A forfeit or walkover: it scores in the event and has no rating change.
+  /// Said where the change would stand, so the result badge keeps its glyph.
+  final bool nonPlayed;
   final bool selected;
   final VoidCallback onTap;
   final VoidCallback onMiddleClick;
@@ -2467,6 +2597,21 @@ class _GameRowState extends State<_GameRow> {
                               fontFeatures: const [
                                 FontFeature.tabularFigures(),
                               ],
+                            ),
+                          ),
+                        ] else if (widget.nonPlayed) ...[
+                          const SizedBox(width: 6),
+                          const _PlainTooltip(
+                            message:
+                                'Not played. It scores in the event and is '
+                                'not rated.',
+                            child: Text(
+                              'NP',
+                              style: TextStyle(
+                                color: kLightGreyColor,
+                                fontSize: 11,
+                                fontWeight: FontWeight.w700,
+                              ),
                             ),
                           ),
                         ],

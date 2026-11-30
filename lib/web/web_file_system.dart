@@ -82,11 +82,15 @@ class WebFileSystem {
       fs._mkdirs(dir);
     }
     IOOverrides.global = _WebIOOverrides();
-    web.document.addEventListener(
+    // Captured on window, registered at startup: with a picture-in-picture
+    // window open the page's "hidden" is stopped on its way to document
+    // (browser_picture_in_picture_web.dart), and files must still be saved.
+    web.window.addEventListener(
       'visibilitychange',
       ((web.Event _) {
         if (web.document.visibilityState == 'hidden') fs._flushNow();
       }).toJS,
+      web.AddEventListenerOptions(capture: true),
     );
   }
 

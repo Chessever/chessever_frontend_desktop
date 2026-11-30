@@ -2,15 +2,48 @@ import 'dart:math' as math;
 
 /// One scored entry from a real game or an official result. Null points are
 /// unfinished/unavailable; non-played entries must set rated to false.
+///
+/// A card can hold games of more than one FIDE rating list (classical games
+/// and a rapid playoff, a rapid and a blitz section). Each entry therefore
+/// names its own list and carries the rating and K it is counted with; an
+/// entry that names none follows the card's.
 class ScorecardMetricGame {
   const ScorecardMetricGame({
     required this.points,
     required this.opponentRating,
     this.rated = true,
+    this.pool,
+    this.playerRating,
+    this.kFactor,
   });
   final double? points;
   final double? opponentRating;
   final bool rated;
+
+  /// `standard`, `rapid` or `blitz`: the list this game is rated on.
+  final String? pool;
+
+  /// The player's rating and K on that list. Null: the card's.
+  final double? playerRating;
+  final double? kFactor;
+}
+
+/// The estimates of one rating list on a card.
+class ScorecardPoolMetrics {
+  const ScorecardPoolMetrics({
+    required this.games,
+    required this.score,
+    required this.performanceRating,
+    required this.ratingChange,
+  });
+
+  /// Rated games on this list, and the points scored in them.
+  final int games;
+  final double score;
+  final int? performanceRating;
+
+  /// Null when any of the list's games has no change to add.
+  final int? ratingChange;
 }
 
 class ScorecardMetricResult {
@@ -18,34 +51,54 @@ class ScorecardMetricResult {
     required this.performanceRating,
     required this.ratingChange,
     required List<int?> gameRatingChanges,
-  }) : gameRatingChanges = List.unmodifiable(gameRatingChanges);
+    List<double?> rawGameRatingChanges = const [],
+    Map<String, ScorecardPoolMetrics> byPool = const {},
+  }) : gameRatingChanges = List.unmodifiable(gameRatingChanges),
+       rawGameRatingChanges = List.unmodifiable(rawGameRatingChanges),
+       byPool = Map.unmodifiable(byPool);
+
+  /// The card's two estimates. Null when its rated games are on more than
+  /// one list: a rating change is a change to one rating, and a performance
+  /// is measured against the ratings of one list. Read [byPool] then.
   final int? performanceRating;
   final int? ratingChange;
   final List<int?> gameRatingChanges;
+
+  /// [gameRatingChanges] before rounding, for totals and for checks against
+  /// a published figure.
+  final List<double?> rawGameRatingChanges;
+
+  /// The estimates of each list, in the order the lists first appear. The
+  /// key is the entry's [ScorecardMetricGame.pool], or '' when it named none.
+  final Map<String, ScorecardPoolMetrics> byPool;
 }
 
 // JavaScript Math.round uses ties towards +infinity (unlike Dart.round).
 int _roundLikeWeb(double value) => (value + .5).floor();
 
+bool _usable(double? value) => value != null && value.isFinite && value > 0;
+
+class _PoolTally {
+  var opponentRatings = 0.0;
+  var score = 0.0;
+  var games = 0;
+  var rawRatingChange = 0.0;
+  var ratedChanges = 0;
+}
+
 /// Estimates only: the source's linear performance approximation, not a
 /// federation's published performance/rating or its exact rating tables.
+///
+/// [playerRating] and [kFactor] are the card's, used by every entry that
+/// carries none of its own.
 ScorecardMetricResult calculateScorecardMetrics({
   required double? playerRating,
   required double? kFactor,
   required Iterable<ScorecardMetricGame> games,
 }) {
-  var totalOpponentRating = 0.0;
-  var totalScore = 0.0;
-  var validGames = 0;
-  var rawRatingChange = 0.0;
-  final canCalculateRating =
-      playerRating != null &&
-      playerRating.isFinite &&
-      playerRating > 0 &&
-      kFactor != null &&
-      kFactor.isFinite &&
-      kFactor > 0;
+  final tallies = <String, _PoolTally>{};
   final changes = <int?>[];
+  final rawChanges = <double?>[];
   for (final game in games) {
     final score = game.points;
     final rating = game.opponentRating;
@@ -56,40 +109,59 @@ ScorecardMetricResult calculateScorecardMetrics({
         !rating.isFinite ||
         rating <= 0) {
       changes.add(null);
+      rawChanges.add(null);
       continue;
     }
-    totalOpponentRating += rating;
-    totalScore += score;
-    validGames++;
-    if (!canCalculateRating) {
+    final tally = tallies.putIfAbsent(game.pool ?? '', _PoolTally.new);
+    tally.opponentRatings += rating;
+    tally.score += score;
+    tally.games++;
+    final ownRating = game.playerRating ?? playerRating;
+    final k = game.kFactor ?? kFactor;
+    if (!_usable(ownRating) || !_usable(k)) {
       changes.add(null);
+      rawChanges.add(null);
       continue;
     }
-    final difference = (rating - playerRating).clamp(-400, 400);
+    final difference = (rating - ownRating!).clamp(-400, 400);
     final expected = 1 / (1 + math.pow(10, difference / 400));
-    final change = kFactor * (score - expected);
-    rawRatingChange += change;
+    final change = k! * (score - expected);
+    tally.rawRatingChange += change;
+    tally.ratedChanges++;
     changes.add(_roundLikeWeb(change));
+    rawChanges.add(change);
   }
-  int? performance;
-  if (validGames > 0) {
-    final percentage = totalScore / validGames;
-    final delta =
-        percentage >= 1
-            ? 800
-            : percentage <= 0
-            ? -800
-            : 400 * (2 * percentage - 1);
-    performance = _roundLikeWeb(totalOpponentRating / validGames + delta);
-  }
+  final byPool = <String, ScorecardPoolMetrics>{
+    for (final MapEntry(key: pool, value: tally) in tallies.entries)
+      pool: ScorecardPoolMetrics(
+        games: tally.games,
+        score: tally.score,
+        performanceRating: _performance(tally),
+        ratingChange:
+            tally.ratedChanges == tally.games
+                ? _roundLikeWeb(tally.rawRatingChange)
+                : null,
+      ),
+  };
+  final only = byPool.length == 1 ? byPool.values.single : null;
   return ScorecardMetricResult(
-    performanceRating: performance,
-    ratingChange:
-        canCalculateRating && validGames > 0
-            ? _roundLikeWeb(rawRatingChange)
-            : null,
+    performanceRating: only?.performanceRating,
+    ratingChange: only?.ratingChange,
     gameRatingChanges: changes,
+    rawGameRatingChanges: rawChanges,
+    byPool: byPool,
   );
+}
+
+int _performance(_PoolTally tally) {
+  final percentage = tally.score / tally.games;
+  final delta =
+      percentage >= 1
+          ? 800
+          : percentage <= 0
+          ? -800
+          : 400 * (2 * percentage - 1);
+  return _roundLikeWeb(tally.opponentRatings / tally.games + delta);
 }
 
 /// Adapt one player's official results; callers must not pass the whole roster.

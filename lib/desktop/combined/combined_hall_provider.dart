@@ -173,7 +173,12 @@ bool _sameListGame(Games a, Games b) {
       a.pgn != b.pgn ||
       a.eco != b.eco ||
       a.openingName != b.openingName ||
+      // What a game's rating list is read from: the event's label, and the
+      // section's clock, label and name.
+      a.timeControl != b.timeControl ||
       a.timeControlText != b.timeControlText ||
+      a.fideTimeControl != b.fideTimeControl ||
+      a.sectionName != b.sectionName ||
       a.roundStartsAt != b.roundStartsAt ||
       a.gameDay != b.gameDay ||
       a.dateStart != b.dateStart) {

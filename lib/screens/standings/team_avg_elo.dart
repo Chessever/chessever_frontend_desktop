@@ -4,7 +4,9 @@ import 'package:chessever/repository/supabase/supabase.dart';
 import 'package:chessever/screens/standings/player_standing_model.dart';
 import 'package:chessever/screens/standings/team_standing_model.dart';
 import 'package:chessever/screens/tour_detail/provider/tour_detail_mode_provider.dart';
+import 'package:chessever/screens/tour_detail/provider/tour_detail_screen_provider.dart';
 import 'package:chessever/screens/tour_detail/team_tour/team_tour_screen_provider.dart';
+import 'package:chessever/utils/fide_time_control_pool.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
 /// Chunk size for the `chess_players` FIDE batch. Matches the standings FIDE
@@ -36,6 +38,25 @@ String normalizeEventTimeControlBucket(String? raw) {
   if (lower == 'blitz' || lower == 'bullet') return 'blitz';
   if (lower == 'rapid') return 'rapid';
   return 'standard';
+}
+
+/// The FIDE list a team's average is taken from: the section's own clock and
+/// label first ([resolveTourFidePool]), the event's label only when the
+/// section says nothing. The Croatian Team Championship 2026 is classical
+/// under an event labelled rapid, which averaged rapid ratings.
+String teamRatingPool({
+  String? declared,
+  String? clockText,
+  String? eventTimeControl,
+  String? sectionName,
+}) {
+  final label = eventTimeControl?.trim() ?? '';
+  return resolveTourFidePool(
+    declared: declared,
+    clockText: clockText,
+    eventLabel: label.isEmpty ? null : normalizeEventTimeControlBucket(label),
+    sectionName: sectionName,
+  );
 }
 
 /// Mean of strictly positive Elo values, rounded to the nearest integer.
@@ -82,7 +103,7 @@ int? _ratingFromChessPlayerRow(
 
 /// Average Elo of a team's roster for the event's time control.
 ///
-/// 1. Resolve TC bucket from [selectedBroadcastModelProvider.timeControl]
+/// 1. Resolve the rating list of the team's section ([teamRatingPool])
 /// 2. Batch-load `chess_players` ratings (standard / rapid / blitz) by FIDE id
 /// 3. Per player: TC rating from FIDE → else standings score
 /// 4. Mean of positive ratings
@@ -109,7 +130,31 @@ final teamAvgEloProvider = FutureProvider.autoDispose.family<int?, String>((
 
   final fallback = teamAverageEloFromStandings(team);
   final broadcastTc = ref.watch(selectedBroadcastModelProvider)?.timeControl;
-  final bucket = normalizeEventTimeControlBucket(broadcastTc);
+  // The section the team card describes. A record, so a reload of the same
+  // event does not refetch the ratings.
+  final section = ref.watch(
+    tourDetailScreenProvider.select((state) {
+      final detail = state.valueOrNull;
+      if (detail == null) return null;
+      final tourId = detail.aboutTourModel.id;
+      for (final tour in detail.tours) {
+        if (tour.tour.id == tourId) {
+          return (
+            declared: tour.tour.info.fideTc,
+            clock: tour.tour.info.tc,
+            name: tour.tour.name,
+          );
+        }
+      }
+      return null;
+    }),
+  );
+  final bucket = teamRatingPool(
+    declared: section?.declared,
+    clockText: section?.clock,
+    eventTimeControl: broadcastTc,
+    sectionName: section?.name,
+  );
 
   final fideIds = <int>[
     for (final p in team.players)

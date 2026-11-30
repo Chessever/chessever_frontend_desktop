@@ -553,7 +553,8 @@ class TourInfo {
   factory TourInfo.fromJson(Map<String, dynamic> json) {
     return TourInfo(
       tc: json['tc'] as String?,
-      fideTc: json['fideTc'] as String?,
+      // Lichess writes `fideTC`; rows from before 2026 carry `fideTc`.
+      fideTc: _asText(json['fideTC']) ?? _asText(json['fideTc']),
       format: json['format'] as String?,
       players: json['players'] as String?,
       website: json['website'] as String?,
@@ -573,6 +574,8 @@ class TourInfo {
       matchPlayBracket: _asStringKeyMap(json['matchPlayBracket']),
     );
   }
+
+  static String? _asText(dynamic value) => value is String ? value : null;
 
   static Map<String, dynamic>? _asStringKeyMap(dynamic value) {
     if (value is Map<String, dynamic>) return value;

@@ -2,12 +2,14 @@ import 'package:chessever/screens/standings/player_standing_sections_provider.da
 import 'dart:async';
 import 'dart:math' as math;
 
+import 'package:chessever/repository/supabase/game/game_repository.dart';
 import 'package:chessever/repository/supabase/game/games.dart';
 import 'package:chessever/repository/supabase/supabase.dart';
 import 'package:chessever/repository/supabase/tour/tour_repository.dart';
 import 'package:chessever/repository/local_storage/favorite/favourate_standings_player_services.dart';
 import 'package:chessever/repository/supabase/tour/tour.dart';
 import 'package:chessever/screens/standings/player_standing_model.dart';
+import 'package:chessever/screens/standings/utils/fide_rating_change.dart';
 import 'package:chessever/screens/group_event/model/tour_detail_view_model.dart';
 import 'package:chessever/screens/tour_detail/games_tour/models/games_tour_model.dart';
 import 'package:chessever/screens/tour_detail/games_tour/providers/games_tour_provider.dart';
@@ -19,6 +21,10 @@ import 'package:flutter/foundation.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
 const Duration kStandingsFideEnrichmentTimeout = Duration(seconds: 2);
+
+/// Most list rows the standings read again to tell a forfeit from a played
+/// game. The busiest section of the last 90 days had 223 such rows.
+const int kStandingsUnplayedCheckLimit = 300;
 
 @visibleForTesting
 bool shouldFetchStandingsFideEnrichment({
@@ -757,6 +763,11 @@ String _standingsGamesSignature(AsyncValue<List<Games>> gamesAsync) {
           game.status ?? '',
           game.boardNr ?? '',
           game.timeControl ?? '',
+          // The rating list is read from the section's clock, label and
+          // name too.
+          game.timeControlText ?? '',
+          game.fideTimeControl ?? '',
+          game.sectionName ?? '',
           playersSignature,
         ].join('|');
       })
@@ -941,7 +952,9 @@ class PlayerTourScreenNotifier
     return _standingCategoryBaseName(name);
   }
 
-  Future<Map<int, _FideEloRow>> _fetchFideEloBatch(List<int> fideIds) async {
+  Future<Map<int, StandingsFideElo>> _fetchFideEloBatch(
+    List<int> fideIds,
+  ) async {
     if (fideIds.isEmpty) return const {};
     try {
       final supabase = ref.read(supabaseProvider);
@@ -953,11 +966,11 @@ class PlayerTourScreenNotifier
           .inFilter('fideid', fideIds)
           .timeout(kStandingsFideEnrichmentTimeout);
 
-      final map = <int, _FideEloRow>{};
+      final map = <int, StandingsFideElo>{};
       for (final row in rows) {
         final id = row['fideid'];
         if (id is! int) continue;
-        map[id] = _FideEloRow(
+        map[id] = StandingsFideElo(
           standard: row['rating'] as int?,
           rapid: row['rapid_rating'] as int?,
           blitz: row['blitz_rating'] as int?,
@@ -1070,13 +1083,24 @@ class PlayerTourScreenNotifier
         if (id != null && id > 0) fideIds.add(id);
       }
     }
+    // A forfeit scores in the event and is not rated. Only players whose
+    // source publishes no rating change are estimated here, so only their
+    // doubtful rows are read again, beside the ratings below.
+    final freshUnplayedRowsRead = _freshRowsForUnplayedCheck([
+      for (final player in players)
+        if (player.ratingDiff == null)
+          ...?gamesByPlayerKey[_canonicalName(player.name)]?.map(
+            (ref) => ref.game,
+          ),
+    ]);
     final fideEloByFideId =
         shouldFetchStandingsFideEnrichment(
               loadedGameCount: gamesTourModels.length,
               fideIdCount: fideIds.length,
             )
             ? await _fetchFideEloBatch(fideIds.toList())
-            : const <int, _FideEloRow>{};
+            : const <int, StandingsFideElo>{};
+    final freshUnplayedRows = await freshUnplayedRowsRead;
 
     // Enrich player data and compute match results
     final enrichedPlayers = <TournamentPlayer>[];
@@ -1109,8 +1133,6 @@ class PlayerTourScreenNotifier
 
       var calculatedScore = 0.0;
       var gamesPlayed = 0;
-      var totalRatingDiff = 0.0;
-      var hasCalculatedRatingDiff = false;
 
       for (final gameRef in playerGames) {
         final status = gameRef.game.gameStatus;
@@ -1131,54 +1153,6 @@ class PlayerTourScreenNotifier
             break;
           default:
             break;
-        }
-
-        final playerRating =
-            _getPlayerRating(
-              gameRef.game,
-              playerCard: gameRef.playerCard,
-              isWhite: gameRef.isWhite,
-            ) ??
-            _positive(updatedPlayer.rating)?.toDouble();
-        final opponentCard =
-            gameRef.isWhite
-                ? gameRef.game.blackPlayer
-                : gameRef.game.whitePlayer;
-        final opponentRating = _getPlayerRating(
-          gameRef.game,
-          playerCard: opponentCard,
-          isWhite: !gameRef.isWhite,
-        );
-
-        if (playerRating != null && opponentRating != null) {
-          final tc = gameRef.game.timeControl;
-          final playerFide =
-              updatedPlayer.fideId != null
-                  ? fideEloByFideId[updatedPlayer.fideId!]
-                  : null;
-          final opponentFideId = opponentCard.fideId;
-          final opponentFide =
-              opponentFideId != null ? fideEloByFideId[opponentFideId] : null;
-
-          // Prefer FIDE per-time-control rating + K from chess_players.
-          // A 2405 standard player can have rapid_k=10 while our old heuristic
-          // hardcoded K=20 for rapid — causing 2x the real rating change.
-          final fideK = tc != null ? playerFide?.getK(tc) : null;
-          final fidePlayerRating =
-              tc != null ? playerFide?.getRating(tc)?.toDouble() : null;
-          final fideOpponentRating =
-              tc != null ? opponentFide?.getRating(tc)?.toDouble() : null;
-
-          totalRatingDiff += _calculateFideRatingChange(
-            fidePlayerRating ?? playerRating,
-            fideOpponentRating ?? opponentRating,
-            status,
-            gameRef.isWhite,
-            title: gameRef.playerCard.title,
-            timeControl: tc,
-            fideK: fideK,
-          );
-          hasCalculatedRatingDiff = true;
         }
       }
 
@@ -1221,7 +1195,20 @@ class PlayerTourScreenNotifier
           played: resolvedScore.played,
           ratingDiff:
               updatedPlayer.ratingDiff ??
-              (hasCalculatedRatingDiff ? totalRatingDiff.round() : null),
+              standingsFallbackRatingDiff(
+                games: [
+                  for (final gameRef in playerGames)
+                    (game: gameRef.game, isWhite: gameRef.isWhite),
+                ],
+                playerFideId: updatedPlayer.fideId,
+                rosterRating: updatedPlayer.rating,
+                fideEloByFideId: fideEloByFideId,
+                isUnplayed:
+                    (game) => isUnplayedListGame(
+                      game,
+                      fresh: freshUnplayedRows[game.gameId],
+                    ),
+              ),
         ),
       );
     }
@@ -1351,113 +1338,244 @@ class PlayerTourScreenNotifier
 
   int? _positive(int? value) => (value != null && value > 0) ? value : null;
 
-  double? _extractRatingFromPGN(String? pgn, bool isWhite) {
-    if (pgn == null || pgn.isEmpty) return null;
+  /// Rows already read again for the unplayed check, by game id.
+  final Map<String, GamesTourModel> _unplayedCheckRows = {};
 
-    final patterns =
-        isWhite
-            ? [
-              RegExp(r'\[WhiteElo "(\d+(?:\.\d+)?)"\]'),
-              RegExp(r'\[WhiteElo (\d+(?:\.\d+)?)\]'),
-              RegExp(r'WhiteElo\s+(\d+(?:\.\d+)?)'),
-            ]
-            : [
-              RegExp(r'\[BlackElo "(\d+(?:\.\d+)?)"\]'),
-              RegExp(r'\[BlackElo (\d+(?:\.\d+)?)\]'),
-              RegExp(r'BlackElo\s+(\d+(?:\.\d+)?)'),
-            ];
-
-    for (final pattern in patterns) {
-      final match = pattern.firstMatch(pgn);
-      if (match != null && match.group(1) != null) {
-        final rating = double.tryParse(match.group(1)!);
-        if (rating != null && rating > 0) {
-          return rating;
+  /// The doubtful rows of [games], read again with their PGN.
+  ///
+  /// A list row with a result and no reply to White's first move (or no
+  /// move at all) may be a forfeit, an unrelayed board, or a row still
+  /// holding the position it was loaded with ([unplayedCheckNeedsFreshRow]).
+  /// Only the server's row with its PGN can say. The phone loads the PGN of
+  /// these rows with its list; here they are few and are read when a rating
+  /// change needs them. A read that fails leaves them rated, as before.
+  /// Never throws.
+  Future<Map<String, GamesTourModel>> _freshRowsForUnplayedCheck(
+    Iterable<GamesTourModel> games,
+  ) async {
+    final doubtful = <String, GamesTourModel>{};
+    for (final game in games) {
+      if (!unplayedCheckNeedsFreshRow(game)) continue;
+      // A read is kept while the list still shows the result it was read for.
+      if (_unplayedCheckRows[game.gameId]?.gameStatus == game.gameStatus) {
+        continue;
+      }
+      doubtful[game.gameId] = game;
+      if (doubtful.length >= kStandingsUnplayedCheckLimit) break;
+    }
+    if (doubtful.isNotEmpty) {
+      try {
+        final rows = await ref
+            .read(gameRepositoryProvider)
+            .getGamesForUnplayedCheck(doubtful.keys.toList(growable: false))
+            .timeout(kStandingsFideEnrichmentTimeout);
+        if (_unplayedCheckRows.length > 4 * kStandingsUnplayedCheckLimit) {
+          _unplayedCheckRows.clear();
         }
+        for (final row in rows) {
+          final game = doubtful[row.id];
+          if (game == null) continue;
+          _unplayedCheckRows[row.id] = gameWithUnplayedCheckRow(game, row);
+        }
+      } catch (e) {
+        debugPrint('Error reading games for the unplayed check: $e');
       }
     }
-    return null;
+    return _unplayedCheckRows;
   }
+}
 
-  double? _getPlayerRating(
-    GamesTourModel game, {
-    required PlayerCard playerCard,
-    required bool isWhite,
-  }) {
-    if (playerCard.rating > 0) {
-      return playerCard.rating.toDouble();
-    }
+/// [game] with the status, position and PGN the server holds for it now.
+@visibleForTesting
+GamesTourModel gameWithUnplayedCheckRow(
+  GamesTourModel game,
+  UnplayedCheckRow row,
+) {
+  final fen = row.fen?.trim() ?? '';
+  final lastMove = row.lastMove?.trim() ?? '';
+  final pgn = row.pgn ?? '';
+  return game.copyWith(
+    gameStatus: GameStatus.fromString(row.status),
+    isDoubleForfeit: row.status?.trim() == '0-0',
+    fen: fen,
+    clearFen: fen.isEmpty,
+    lastMove: lastMove,
+    clearLastMove: lastMove.isEmpty,
+    pgn: pgn,
+    clearPgn: pgn.trim().isEmpty,
+  );
+}
 
-    final pgnRating = _extractRatingFromPGN(game.pgn, isWhite);
-    if (pgnRating != null && pgnRating > 0) {
-      return pgnRating;
-    }
+/// A player's rating change over an event from the list's own games: the
+/// fallback when the source publishes none.
+///
+/// Each game is rated on its own FIDE list ([ratingPoolForGame]), which
+/// picks the K and the rating. The event's label is one value for every
+/// section, and put a classical section on the rapid list. A game Black never
+/// moved in scores in the event and is not rated ([isUnplayed]). Games on
+/// more than one list have no single change, so the answer is null then, as
+/// it is when no game could be rated.
+@visibleForTesting
+int? standingsFallbackRatingDiff({
+  required Iterable<({GamesTourModel game, bool isWhite})> games,
+  required int? playerFideId,
+  required int? rosterRating,
+  required Map<int, StandingsFideElo> fideEloByFideId,
+  required bool Function(GamesTourModel game) isUnplayed,
+}) {
+  var total = 0.0;
+  var rated = false;
+  final pools = <String>{};
+  final playerFide =
+      playerFideId == null ? null : fideEloByFideId[playerFideId];
+  for (final (:game, :isWhite) in games) {
+    final status = game.gameStatus;
+    if (status == GameStatus.ongoing || status == GameStatus.unknown) continue;
+    final pool = normalizedRatingPool(ratingPoolForGame(game));
+    pools.add(pool);
+    if (isUnplayed(game)) continue;
 
-    return null;
+    final playerCard = isWhite ? game.whitePlayer : game.blackPlayer;
+    final opponentCard = isWhite ? game.blackPlayer : game.whitePlayer;
+    final playerRating =
+        _getPlayerRating(game, playerCard: playerCard, isWhite: isWhite) ??
+        (rosterRating != null && rosterRating > 0
+            ? rosterRating.toDouble()
+            : null);
+    final opponentRating = _getPlayerRating(
+      game,
+      playerCard: opponentCard,
+      isWhite: !isWhite,
+    );
+    if (playerRating == null || opponentRating == null) continue;
+
+    final opponentFideId = opponentCard.fideId;
+    final opponentFide =
+        opponentFideId != null ? fideEloByFideId[opponentFideId] : null;
+    // Prefer FIDE per-time-control rating + K from chess_players.
+    // A 2405 standard player can have rapid_k=10 while our old heuristic
+    // hardcoded K=20 for rapid: twice the real rating change.
+    total += _calculateFideRatingChange(
+      playerFide?.getRating(pool)?.toDouble() ?? playerRating,
+      opponentFide?.getRating(pool)?.toDouble() ?? opponentRating,
+      status,
+      isWhite,
+      title: playerCard.title,
+      timeControl: pool,
+      fideK: playerFide?.getK(pool),
+    );
+    rated = true;
   }
+  return rated && pools.length == 1 ? total.round() : null;
+}
 
-  // Heuristic K-factor fallback used only when FIDE's per-time-control K is
-  // unavailable. FIDE's authoritative K (sticky 2400 → 10, U18 < 2300 → 40,
-  // default 20) lives in `chess_players.{k,rapid_k,blitz_k}` and must be
-  // preferred; see [_calculateFideRatingChange].
-  int _heuristicKFactor(double rating, {String? title, String? timeControl}) {
-    final tc = timeControl?.toLowerCase();
-    if (tc == 'rapid' || tc == 'blitz') {
-      return 20;
-    }
+double? _extractRatingFromPGN(String? pgn, bool isWhite) {
+  if (pgn == null || pgn.isEmpty) return null;
 
-    if (rating >= 2400) {
-      return 10;
-    }
+  final patterns =
+      isWhite
+          ? [
+            RegExp(r'\[WhiteElo "(\d+(?:\.\d+)?)"\]'),
+            RegExp(r'\[WhiteElo (\d+(?:\.\d+)?)\]'),
+            RegExp(r'WhiteElo\s+(\d+(?:\.\d+)?)'),
+          ]
+          : [
+            RegExp(r'\[BlackElo "(\d+(?:\.\d+)?)"\]'),
+            RegExp(r'\[BlackElo (\d+(?:\.\d+)?)\]'),
+            RegExp(r'BlackElo\s+(\d+(?:\.\d+)?)'),
+          ];
 
-    if (title != null) {
-      final t = title.toUpperCase();
-      if (t == 'GM' || t == 'IM') {
-        return 10;
+  for (final pattern in patterns) {
+    final match = pattern.firstMatch(pgn);
+    if (match != null && match.group(1) != null) {
+      final rating = double.tryParse(match.group(1)!);
+      if (rating != null && rating > 0) {
+        return rating;
       }
     }
+  }
+  return null;
+}
 
+double? _getPlayerRating(
+  GamesTourModel game, {
+  required PlayerCard playerCard,
+  required bool isWhite,
+}) {
+  if (playerCard.rating > 0) {
+    return playerCard.rating.toDouble();
+  }
+
+  final pgnRating = _extractRatingFromPGN(game.pgn, isWhite);
+  if (pgnRating != null && pgnRating > 0) {
+    return pgnRating;
+  }
+
+  return null;
+}
+
+// Heuristic K-factor fallback used only when FIDE's per-time-control K is
+// unavailable. FIDE's authoritative K (sticky 2400 → 10, U18 < 2300 → 40,
+// default 20) lives in `chess_players.{k,rapid_k,blitz_k}` and must be
+// preferred; see [_calculateFideRatingChange].
+int _heuristicKFactor(double rating, {String? title, String? timeControl}) {
+  final tc = timeControl?.toLowerCase();
+  if (tc == 'rapid' || tc == 'blitz') {
     return 20;
   }
 
-  double _calculateFideRatingChange(
-    double playerRating,
-    double opponentRating,
-    GameStatus gameStatus,
-    bool isWhite, {
-    String? title,
-    String? timeControl,
-    int? fideK,
-  }) {
-    double actualScore;
-
-    switch (gameStatus) {
-      case GameStatus.whiteWins:
-        actualScore = isWhite ? 1.0 : 0.0;
-        break;
-      case GameStatus.blackWins:
-        actualScore = isWhite ? 0.0 : 1.0;
-        break;
-      case GameStatus.draw:
-        actualScore = 0.5;
-        break;
-      default:
-        return 0.0;
-    }
-
-    final ratingDiff = (opponentRating - playerRating).clamp(-400.0, 400.0);
-    final expectedScore = 1 / (1 + math.pow(10, ratingDiff / 400.0));
-    final kFactor =
-        fideK ??
-        _heuristicKFactor(playerRating, title: title, timeControl: timeControl);
-    return kFactor * (actualScore - expectedScore);
+  if (rating >= 2400) {
+    return 10;
   }
+
+  if (title != null) {
+    final t = title.toUpperCase();
+    if (t == 'GM' || t == 'IM') {
+      return 10;
+    }
+  }
+
+  return 20;
+}
+
+double _calculateFideRatingChange(
+  double playerRating,
+  double opponentRating,
+  GameStatus gameStatus,
+  bool isWhite, {
+  String? title,
+  String? timeControl,
+  int? fideK,
+}) {
+  double actualScore;
+
+  switch (gameStatus) {
+    case GameStatus.whiteWins:
+      actualScore = isWhite ? 1.0 : 0.0;
+      break;
+    case GameStatus.blackWins:
+      actualScore = isWhite ? 0.0 : 1.0;
+      break;
+    case GameStatus.draw:
+      actualScore = 0.5;
+      break;
+    default:
+      return 0.0;
+  }
+
+  final ratingDiff = (opponentRating - playerRating).clamp(-400.0, 400.0);
+  final expectedScore = 1 / (1 + math.pow(10, ratingDiff / 400.0));
+  final kFactor =
+      fideK ??
+      _heuristicKFactor(playerRating, title: title, timeControl: timeControl);
+  return kFactor * (actualScore - expectedScore);
 }
 
 /// One player's FIDE per-time-control ratings + K-factors, as stored in
 /// `chess_players`. Source of truth for Elo change calculations.
-class _FideEloRow {
-  const _FideEloRow({
+@visibleForTesting
+class StandingsFideElo {
+  const StandingsFideElo({
     this.standard,
     this.rapid,
     this.blitz,

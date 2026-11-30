@@ -156,6 +156,9 @@ class CommunityLikesRepository {
   }
 }
 
+@visibleForTesting
+String get rankedGameColumnsForTesting => _rankedGameColumns;
+
 /// The broadcast columns a ranked card draws, PGN and search terms left out.
 const String _rankedGameColumns = '''
           id,
@@ -186,6 +189,9 @@ const String _rankedGameColumns = '''
             name,
             avg_elo,
             tc:info->>tc,
+            fide_tc:info->>fideTC,
+            fide_tc_legacy:info->>fideTc,
+            section_name:name,
             group_broadcasts!tours_group_broadcast_id_fkey(
               name,
               max_avg_elo,

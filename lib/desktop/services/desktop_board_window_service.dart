@@ -11,6 +11,7 @@ import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:chessever/desktop/services/desktop_board_window_payload.dart';
 import 'package:chessever/desktop/services/desktop_share_actions.dart';
 import 'package:chessever/desktop/services/desktop_picture_in_picture_channel.dart';
+import 'package:chessever/desktop/services/web_picture_in_picture.dart';
 import 'package:chessever/desktop/state/active_board_game.dart';
 import 'package:chessever/desktop/state/active_player.dart';
 import 'package:chessever/desktop/state/active_tournament.dart';
@@ -281,6 +282,11 @@ class DesktopBoardWindowService {
   Future<void> _showOrReplacePictureInPicture(
     DesktopBoardWindowPayload payload,
   ) async {
+    if (kIsWeb) {
+      // The browser's PiP window; see WebPictureInPicture.
+      await WebPictureInPicture.instance.showOrReplace(payload);
+      return;
+    }
     if (!(hostIsMacOS || hostIsWindows || hostIsLinux)) {
       throw UnsupportedError('Board windows are only available on desktop');
     }
@@ -302,6 +308,10 @@ class DesktopBoardWindowService {
   }
 
   Future<void> _hidePictureInPicture() async {
+    if (kIsWeb) {
+      await WebPictureInPicture.instance.close();
+      return;
+    }
     if (!(hostIsMacOS || hostIsWindows || hostIsLinux)) {
       return;
     }

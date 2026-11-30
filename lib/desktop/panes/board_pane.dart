@@ -53,6 +53,7 @@ import 'package:chessever/desktop/services/desktop_game_library_saver.dart';
 import 'package:chessever/desktop/services/desktop_board_window_payload.dart';
 import 'package:chessever/desktop/services/desktop_board_window_service.dart';
 import 'package:chessever/desktop/services/desktop_picture_in_picture_channel.dart';
+import 'package:chessever/desktop/services/web_picture_in_picture.dart';
 import 'package:chessever/desktop/services/desktop_share_actions.dart';
 import 'package:chessever/desktop/services/desktop_window.dart';
 import 'package:chessever/desktop/services/engine/game_analysis_report.dart';
@@ -3169,10 +3170,13 @@ class _BoardPaneContent extends HookConsumerWidget {
         pointer.value.first == mainlineLen - 1;
     final isLiveGame =
         chessGame.value.metadata[ChessGame.metadataIsLiveKey] == true;
-    // The engine header's picture-in-picture control. A browser cannot float
-    // a second window over the desktop the way the desktop app does.
+    // The engine header's picture-in-picture control. In the browser it
+    // needs Document Picture-in-Picture (Chrome, Edge); elsewhere it stays
+    // hidden, as there is no window to float.
+    final pictureInPictureAvailable =
+        !kIsWeb || WebPictureInPicture.instance.isAvailable;
     final offersPictureInPicture =
-        !kIsWeb &&
+        pictureInPictureAvailable &&
         boardArgs != null &&
         (isLiveGame || currentGameIsInPictureInPicture);
     final isLiveAtTip = isLiveGame && isAtMainlineTip;
@@ -4697,7 +4701,12 @@ class _BoardPaneContent extends HookConsumerWidget {
         await dismissCurrentPictureInPictureWindow(notifyMainWindow: false);
       } catch (_) {
         if (context.mounted) {
-          showToast('Couldn’t return to the main window.', error: true);
+          showToast(
+            kIsWeb
+                ? 'Couldn’t return to the ChessEver tab.'
+                : 'Couldn’t return to the main window.',
+            error: true,
+          );
         }
       }
     }
@@ -6223,13 +6232,12 @@ class _BoardPaneContent extends HookConsumerWidget {
                 ref.read(boardFocusModeProvider.notifier).state =
                     !boardFocusMode,
         onOpenPictureInPicture:
-            pictureInPictureMode ||
-                    boardArgs == null ||
-                    (!isLiveGame && !currentGameIsInPictureInPicture)
+            pictureInPictureMode || !offersPictureInPicture
                 ? null
                 : () => unawaited(openPictureInPictureAction()),
         showPictureInPictureAction:
             !pictureInPictureMode &&
+            pictureInPictureAvailable &&
             (isLiveGame || currentGameIsInPictureInPicture),
         pictureInPictureSelected: currentGameIsInPictureInPicture,
         onAttachVideo:
@@ -9713,7 +9721,7 @@ class _PictureInPictureBoardOverlayState
                                     onPress: widget.onPreviousGame,
                                   ),
                                   _PictureInPictureOverlayButton(
-                                    tooltip: 'Return to main window',
+                                    tooltip: _pictureInPictureReturnLabel,
                                     icon: Icons.fullscreen_rounded,
                                     emphasized: true,
                                     onPress: widget.onRestoreMainWindow,
@@ -9763,33 +9771,21 @@ class _PictureInPictureTopController extends StatelessWidget {
         children: [
           const SizedBox(width: 4),
           _PictureInPictureTopBarButton(
-            tooltip: 'Return to main window',
+            tooltip: _pictureInPictureReturnLabel,
             icon: Icons.fullscreen_rounded,
             onPress: onRestoreMainWindow,
           ),
           Expanded(
             child: SizedBox.expand(
-              child: Semantics(
-                label: 'Drag picture in picture window',
-                child: DragToMoveArea(
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 8),
-                    child: const Align(
-                      alignment: Alignment.centerLeft,
-                      child: Text(
-                        'ChessEver',
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
-                          color: kWhiteColor,
-                          fontSize: 12,
-                          fontWeight: FontWeight.w600,
-                        ),
+              // The browser's PiP window is moved by its own title bar;
+              // window_manager has no window to drag there.
+              child:
+                  kIsWeb
+                      ? _pictureInPictureTitle
+                      : Semantics(
+                        label: 'Drag picture in picture window',
+                        child: DragToMoveArea(child: _pictureInPictureTitle),
                       ),
-                    ),
-                  ),
-                ),
-              ),
             ),
           ),
           _PictureInPictureTopBarButton(
@@ -9803,6 +9799,27 @@ class _PictureInPictureTopController extends StatelessWidget {
     );
   }
 }
+
+/// The browser's PiP window returns to the page's tab, not a window.
+const String _pictureInPictureReturnLabel =
+    kIsWeb ? 'Return to the ChessEver tab' : 'Return to main window';
+
+const Widget _pictureInPictureTitle = Padding(
+  padding: EdgeInsets.symmetric(horizontal: 8),
+  child: Align(
+    alignment: Alignment.centerLeft,
+    child: Text(
+      'ChessEver',
+      maxLines: 1,
+      overflow: TextOverflow.ellipsis,
+      style: TextStyle(
+        color: kWhiteColor,
+        fontSize: 12,
+        fontWeight: FontWeight.w600,
+      ),
+    ),
+  ),
+);
 
 class _PictureInPictureTopBarButton extends StatelessWidget {
   const _PictureInPictureTopBarButton({

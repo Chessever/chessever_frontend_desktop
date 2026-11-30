@@ -105,6 +105,9 @@ const String _gameSummarySelectColumns = '''
             name,
             avg_elo,
             tc:info->>tc,
+            fide_tc:info->>fideTC,
+            fide_tc_legacy:info->>fideTc,
+            section_name:name,
             group_broadcasts!tours_group_broadcast_id_fkey(
               name,
               max_avg_elo,
@@ -143,8 +146,37 @@ const String _eventRailGameSelectColumns = '''
           opening_name
         ''';
 
+/// One game as [GameRepository.getGamesForUnplayedCheck] reads it.
+typedef UnplayedCheckRow =
+    ({String id, String? status, String? fen, String? lastMove, String? pgn});
+
+@visibleForTesting
+const String unplayedCheckSelectColumns = 'id,status,fen,last_move,pgn';
+
+/// Ids per `in` filter of that read: eight-letter ids, well inside URL limits.
+const int kUnplayedCheckInFilterChunkSize = 150;
+
+/// The row a board opens with: every game column, and what its section says
+/// about its rating list beside the clock text.
+const String _gameWithPgnSelectColumns =
+    '*,tours!games_tour_id_fkey('
+    'tc:info->>tc,'
+    'fide_tc:info->>fideTC,'
+    'fide_tc_legacy:info->>fideTc,'
+    'section_name:name)';
+
 @visibleForTesting
 String get eventRailGameSelectColumnsForTesting => _eventRailGameSelectColumns;
+
+/// Every select that embeds `tours`, for the test that each one asks for the
+/// section's FIDE label and name beside its clock.
+@visibleForTesting
+Map<String, String> get tourEmbeddingGameSelectsForTesting => {
+  'summary': _gameSummarySelectColumns,
+  'list': _gameListSelectColumns,
+  'smartEventDay': _smartEventDaySelectColumns,
+  'gameWithPgn': _gameWithPgnSelectColumns,
+};
 
 @visibleForTesting
 const List<String> eventRailTourOrderColumnsForTesting = <String>[
@@ -261,6 +293,9 @@ const String _smartEventDaySelectColumns = '''
             name,
             avg_elo,
             tc:info->>tc,
+            fide_tc:info->>fideTC,
+            fide_tc_legacy:info->>fideTc,
+            section_name:name,
             group_broadcasts!tours_group_broadcast_id_fkey(
               id,
               name,
@@ -880,12 +915,46 @@ class GameRepository extends BaseRepository {
     return mergeEventPlayerGameQueryResults(byFide: byFide, byName: byName);
   }
 
+  /// The status, position and PGN of a few games as the server has them now.
+  ///
+  /// A tournament list row carries no PGN and keeps the position it was
+  /// loaded with when only its result is patched in, so it cannot tell a
+  /// forfeit from a played game (`isUnplayedGame`). The standings read the
+  /// few rows that look like one again before leaving a game unrated.
+  Future<List<UnplayedCheckRow>> getGamesForUnplayedCheck(
+    List<String> gameIds,
+  ) async {
+    final ids = gameIds.toSet().toList(growable: false);
+    if (ids.isEmpty) return const <UnplayedCheckRow>[];
+    return handleApiCall(() async {
+      final rows = <UnplayedCheckRow>[];
+      for (final chunk in _chunks(ids, kUnplayedCheckInFilterChunkSize)) {
+        final response = await supabase
+            .from('games')
+            .select(unplayedCheckSelectColumns)
+            .inFilter('id', chunk);
+        for (final row in response as List) {
+          final id = row['id'];
+          if (id is! String) continue;
+          rows.add((
+            id: id,
+            status: row['status'] as String?,
+            fen: row['fen'] as String?,
+            lastMove: row['last_move'] as String?,
+            pgn: row['pgn'] as String?,
+          ));
+        }
+      }
+      return rows;
+    });
+  }
+
   Future<Games> getGameWithPGN(String gameId) async {
     return handleApiCall(() async {
       final response =
           await supabase
               .from('games')
-              .select('*,tours!games_tour_id_fkey(tc:info->>tc)')
+              .select(_gameWithPgnSelectColumns)
               .eq('id', gameId)
               .single();
 

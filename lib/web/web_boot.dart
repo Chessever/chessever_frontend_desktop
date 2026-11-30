@@ -15,11 +15,15 @@ import 'package:chessever/desktop/auth/desktop_player_profile_access.dart';
 import 'package:chessever/desktop/desktop_app.dart';
 import 'package:chessever/desktop/services/converted_database_names.dart';
 import 'package:chessever/desktop/services/desktop_env.dart';
+import 'package:chessever/desktop/services/desktop_board_window_service.dart';
 import 'package:chessever/desktop/services/desktop_push_isolation.dart';
 import 'package:chessever/desktop/services/desktop_sentry_filter.dart';
 import 'package:chessever/desktop/services/desktop_subscription_stub.dart';
 import 'package:chessever/desktop/services/desktop_supabase_init.dart';
 import 'package:chessever/desktop/services/error_reporter.dart';
+import 'package:chessever/desktop/services/web_picture_in_picture.dart';
+import 'package:chessever/desktop/state/desktop_window_role.dart';
+import 'package:chessever/desktop/web_picture_in_picture_host.dart';
 import 'package:chessever/providers/board_settings_provider_new.dart';
 import 'package:chessever/providers/for_you_games_provider.dart';
 import 'package:chessever/repository/sqlite/app_database.dart';
@@ -136,15 +140,39 @@ Future<void> _boot() async {
     }
   }
 
-  final container = ProviderContainer(
-    overrides: [
-      desktopSubscriptionOverride,
-      desktopPlayerProfileGamesOverride,
-      forYouGamesPerEventLimitProvider.overrideWithValue(
-        kDesktopForYouGamesPerEvent,
-      ),
-      ...desktopPushIsolationOverrides,
-    ],
+  List<Override> webOverrides() => [
+    desktopSubscriptionOverride,
+    desktopPlayerProfileGamesOverride,
+    forYouGamesPerEventLimitProvider.overrideWithValue(
+      kDesktopForYouGamesPerEvent,
+    ),
+    ...desktopPushIsolationOverrides,
+  ];
+  final container = ProviderContainer(overrides: webOverrides());
+
+  // Picture in picture: the browser's PiP window draws a board with its own
+  // providers, as the desktop PiP window does with its own engine.
+  WebPictureInPicture.instance.configure(
+    mainContainer: container,
+    createContainer:
+        () => ProviderContainer(
+          overrides: [
+            ...webOverrides(),
+            // Board windows never prompt about the account.
+            desktopWindowRoleProvider.overrideWithValue(
+              DesktopWindowRole.detached,
+            ),
+          ],
+        ),
+    onHidden:
+        () =>
+            container
+                .read(desktopBoardWindowServiceProvider)
+                .markPictureInPictureHidden(),
+    onGameChanged:
+        (gameId) => container
+            .read(desktopBoardWindowServiceProvider)
+            .markPictureInPictureVisible(gameId),
   );
 
   // Board settings come from SQLite and preload the saved piece set; that
@@ -171,7 +199,12 @@ Future<void> _boot() async {
 
   print('[web] running app (${elapsed()})');
   runApp(
-    UncontrolledProviderScope(container: container, child: const DesktopApp()),
+    WebPictureInPictureHost(
+      child: UncontrolledProviderScope(
+        container: container,
+        child: const DesktopApp(),
+      ),
+    ),
   );
   WebFrameStats.startIfEnabled();
   // Board sounds are a few small files; fetch them once the shell has drawn.

@@ -1,5 +1,11 @@
+import 'package:chessever/screens/standings/utils/fide_rating_change.dart';
 import 'package:chessever/screens/tour_detail/games_tour/models/games_tour_model.dart';
 import 'package:chessever/services/official_round_results.dart';
+
+// A row's list is asked on every build of the card, and reading it scans
+// the game's PGN for a TimeControl tag. The model is immutable, so the
+// answer is kept with it.
+final _ratingPoolOfGame = Expando<String>('scoreCardRatingPool');
 
 /// Presentation data, not a game. A null game must never reach a Board opener.
 class PlayerScoreCardResult {
@@ -24,8 +30,41 @@ class PlayerScoreCardResult {
       );
   String? get roundLabel =>
       roundNumber == null ? game?.roundSlug : 'R$roundNumber';
-  bool get nonPlayed =>
-      (game?.isDoubleForfeit ?? false) || (official?.nonPlayed ?? false);
+
+  /// A result nobody played for: a published non-played result, a double
+  /// forfeit, or a game Black never moved in. It scores in the event and is
+  /// no game for a rating list, so it has no rating change and stays out of
+  /// the performance.
+  ///
+  /// A row that cannot say (a list row with no PGN, [isUnplayedListGame]) is
+  /// taken as played, as before: the card's own rows carry their PGN.
+  bool get nonPlayed {
+    if (official?.nonPlayed ?? false) return true;
+    final current = game;
+    if (current == null) return false;
+    return isUnplayedListGame(current);
+  }
+
+  /// The FIDE list this row's game is rated on (`standard`, `rapid` or
+  /// `blitz`), read from the game's own section and never from the event's
+  /// label alone. Null for an official result with no game.
+  String? get ratingPool {
+    final current = game;
+    if (current == null) return null;
+    return _ratingPoolOfGame[current] ??= normalizedRatingPool(
+      ratingPoolForGame(current),
+    );
+  }
+
+  /// The rating the broadcast published for the card's player in this game.
+  int? get playerRating {
+    final current = game;
+    if (current == null) return null;
+    final rating =
+        (playerIsWhite ? current.whitePlayer : current.blackPlayer).rating;
+    return rating > 0 ? rating : null;
+  }
+
   double? get points {
     final current = game;
     if (current == null) return official!.points;
@@ -73,6 +112,72 @@ class PlayerScoreCardResult {
     opponentRating: opponent.rating.toDouble(),
     rated: !nonPlayed,
   );
+}
+
+/// The K a game is counted with on [pool]: FIDE's published K for that list
+/// (`chess_players.k`, `rapid_k`, `blitz_k`), else the card's estimate.
+double scoreCardKFactor({
+  required String pool,
+  required int? publishedK,
+  required double? rating,
+  required String? title,
+}) {
+  if (publishedK != null && publishedK > 0) return publishedK.toDouble();
+  if (pool == 'rapid' || pool == 'blitz') return 20;
+  final titled = title == 'GM' || title == 'IM';
+  return (rating ?? 0) >= 2400 || titled ? 10 : 20;
+}
+
+/// The list each row of a card is rated on. A row with a game says so
+/// itself; an official result with no game takes the list of its own
+/// section's games, else of the card's first game, else [fallbackPool].
+List<String> scoreCardRatingPools(
+  List<PlayerScoreCardResult> results, {
+  String fallbackPool = 'standard',
+}) {
+  final own = [for (final row in results) row.ratingPool];
+  final byTour = <String, String>{};
+  String? first;
+  for (final (index, row) in results.indexed) {
+    final pool = own[index];
+    final game = row.game;
+    if (pool == null || game == null) continue;
+    first ??= pool;
+    byTour.putIfAbsent(game.tourId, () => pool);
+  }
+  return [
+    for (final (index, row) in results.indexed)
+      own[index] ?? byTour[row.official?.tourId] ?? first ?? fallbackPool,
+  ];
+}
+
+/// A card's rows as metric entries, each on its own rating list.
+///
+/// [pools] is [scoreCardRatingPools] for the same rows. [kFactorFor] gives
+/// the player's K on a list for the rating in use (`chess_players.k`,
+/// `rapid_k`, `blitz_k`, else the fallback). The rating is the one the
+/// broadcast published with the game, else [playerRating].
+List<ScorecardMetricGame> scoreCardMetricGames(
+  List<PlayerScoreCardResult> results, {
+  required List<String> pools,
+  required double? playerRating,
+  required double? Function(String pool, double? rating) kFactorFor,
+}) {
+  assert(pools.length == results.length);
+  return [
+    for (final (index, row) in results.indexed)
+      () {
+        final rating = row.playerRating?.toDouble() ?? playerRating;
+        return ScorecardMetricGame(
+          points: row.points,
+          opponentRating: row.opponent.rating.toDouble(),
+          rated: !row.nonPlayed,
+          pool: pools[index],
+          playerRating: rating,
+          kFactor: kFactorFor(pools[index], rating),
+        );
+      }(),
+  ];
 }
 
 bool _samePlayer(

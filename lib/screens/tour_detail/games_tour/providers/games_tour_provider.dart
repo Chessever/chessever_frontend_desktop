@@ -447,7 +447,19 @@ class GamesTourNotifier extends StateNotifier<AsyncValue<List<Games>>> {
         current.name != fresh.name ||
         !listEquals(current.search, fresh.search) ||
         current.boardNr != fresh.boardNr ||
-        current.dateStart != fresh.dateStart;
+        current.dateStart != fresh.dateStart ||
+        _sectionRatingInputsChanged(current, fresh);
+  }
+
+  /// What a game's rating list is read from. A row kept from the disk cache
+  /// of an older build has no section label; the server's row brings it.
+  bool _sectionRatingInputsChanged(Games current, Games fresh) {
+    bool brings(String? held, String? incoming) =>
+        incoming != null && incoming != held;
+    return brings(current.timeControl, fresh.timeControl) ||
+        brings(current.timeControlText, fresh.timeControlText) ||
+        brings(current.fideTimeControl, fresh.fideTimeControl) ||
+        brings(current.sectionName, fresh.sectionName);
   }
 
   Games _mergeSafetyNetSnapshot(Games current, Games fresh) {
@@ -459,6 +471,10 @@ class GamesTourNotifier extends StateNotifier<AsyncValue<List<Games>>> {
       boardNr: fresh.boardNr,
       dateStart: fresh.dateStart,
       status: fresh.status ?? current.status,
+      timeControl: fresh.timeControl,
+      timeControlText: fresh.timeControlText,
+      fideTimeControl: fresh.fideTimeControl,
+      sectionName: fresh.sectionName,
     );
   }
 

@@ -389,6 +389,55 @@ downloads them. Manual PGN and Combined sources stay local.
 
 Play data on Supabase: docs/play_supabase_schema.md is the contract; change it with the code.
 
+## Rating changes: the game's own section decides the FIDE list
+
+A rating change needs the FIDE list a game belongs to (`standard`, `rapid`,
+`blitz`): it picks the K-factor and the rating. The event's label
+(`group_broadcasts.time_control`) is one value for every section of an event
+and is never used alone for rating math. The rule, its order and its known
+limits are the mobile app's: read "Rating changes: the section decides the
+list, never the event label alone" in `chessever-frontend` `AGENTS.md` before
+changing anything here.
+
+- **The resolver is one file shared byte for byte with the mobile app:**
+  `lib/utils/fide_time_control_pool.dart` in both repos (`cmp` must report no
+  difference). Change one, copy it to the other, and run
+  `test/utils/fide_time_control_pool_test.dart` in both; only the test's
+  package import differs.
+- The game-level rule is `lib/screens/standings/utils/fide_rating_change.dart`
+  (`ratingPoolForGame`, `isUnplayedGame`), ported line for line from the same
+  path on the phone. Nothing else may decide a game's list.
+- A game carries what its section says: `fideTimeControl` and `sectionName`
+  beside `timeControlText`, on `Games` (JSON and disk cache included) and on
+  `GamesTourModel`. Every select that embeds `tours` asks for
+  `fide_tc:info->>fideTC`, `fide_tc_legacy:info->>fideTc` and
+  `section_name:name` (`test/repository/supabase/game_section_select_test.dart`).
+- Unlike on the phone, the two fields are part of `GamesTourModel ==`, as the
+  clock text, tour name and event name already were here: a row cached by an
+  older build must not pass for the network row that replaces it. The checks
+  over `Games` rows name them too: `_sameListGame` (Combined), the Games
+  tab's change check, `standingsGamesSignature` and the list's safety refresh.
+- **Score card** (`player_score_card_view.dart`, through `scoreCardRatingPools`
+  and `scoreCardMetricGames` into `calculateScorecardMetrics`): each row is
+  rated on its own list, with that list's K and the rating published with the
+  game. A card on more than one list shows an estimate for each list and no
+  total, and the tile of a list in use is marked.
+- **Standings and team average:** `standingsFallbackRatingDiff` (the event
+  change shown when the source publishes none) and `teamRatingPool`.
+- **A game Black never moved in scores in the event and is not rated.** The
+  score card's rows carry their PGN, so they are read as on the phone. The
+  tournament list loads no PGN and its safety refresh patches a result into a
+  row that keeps the position it was loaded with, so a list row is never
+  called a forfeit on its position alone (`isUnplayedListGame`). The standings
+  read those few rows again (`getGamesForUnplayedCheck`); a row that cannot be
+  read is rated, as before.
+- Est. perf. is still the linear estimate this card shares with chessever.com,
+  not FIDE's table, so it differs from the phone by a few points.
+- The browser build runs the same code. Fixture and tests:
+  `test/desktop/player_score_card_rating_list_test.dart` (Kuru, Croatian Team
+  Championship 2026: nine games, total -3 where the label gave +11),
+  `test/standings/`, `test/games_fide_time_control_test.dart`.
+
 ## Match-play knockouts
 
 A knockout round where one player pair has 2+ games inside one source round.
