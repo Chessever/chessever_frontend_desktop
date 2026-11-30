@@ -11,6 +11,8 @@ import 'package:chessever/desktop/services/play/play_models.dart';
 import 'package:chessever/desktop/state/play_session.dart';
 import 'package:chessever/desktop/widgets/board_move_badge.dart';
 import 'package:chessever/desktop/widgets/board_like_button.dart';
+import 'package:chessever/desktop/widgets/desktop_chess_board.dart';
+import 'package:chessever/screens/chessboard/analysis/chess_game.dart';
 import 'package:chessever/desktop/widgets/engine_panel.dart';
 import 'package:chessever/desktop/widgets/notation_opening_panel.dart';
 import 'package:chessever/desktop/widgets/notation_ladder_view.dart';
@@ -755,6 +757,57 @@ void main() {
         greaterThanOrEqualTo(150),
       );
       expectActionsOnScreen(tester, 620);
+      expect(tester.takeException(), isNull);
+      await _drainEngine(tester);
+    });
+
+    testWidgets('the board takes moves from the end and from earlier moves', (
+      tester,
+    ) async {
+      await tester.binding.setSurfaceSize(const Size(1440, 900));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+      await tester.pumpWidget(
+        _harness(
+          const PlayHelpModules(),
+          startingMovesUci: const ['e2e4', 'e7e5'],
+        ),
+      );
+      await tester.pump(const Duration(seconds: 5));
+      await resign(tester);
+      final container = ProviderScope.containerOf(
+        tester.element(find.byType(PlayActiveGameView)),
+      );
+
+      DesktopChessBoard board() =>
+          tester.widget<DesktopChessBoard>(find.byType(DesktopChessBoard));
+      ChessGame moves() =>
+          tester
+              .widget<NotationLadderView>(find.byType(NotationLadderView))
+              .game;
+
+      // Either side moves on the finished game's board.
+      expect(board().playerSide, ChessgroundPlayerSide.both);
+
+      // From the final position: a line after the game's last move.
+      board().onMove(Move.parse('g1f3')!);
+      await tester.pump();
+      expect(moves().mainline.map((m) => m.uci), ['e2e4', 'e7e5']);
+      expect(moves().mainline.last.variations?.single.single.uci, 'g1f3');
+      expect(board().fen, startsWith('rnbqkbnr/pppp1ppp/8/4p3/4P3/5N2/'));
+
+      // Back to the start position and a different first move.
+      await tester.sendKeyEvent(LogicalKeyboardKey.home);
+      await tester.pump();
+      board().onMove(Move.parse('d2d4')!);
+      await tester.pump();
+      expect(moves().mainline.map((m) => m.uci), ['e2e4', 'e7e5']);
+      expect(moves().mainline.first.variations?.single.single.uci, 'd2d4');
+
+      // The game itself is untouched.
+      expect(container.read(playSessionProviderFor(_tabId)).history, [
+        'e2e4',
+        'e7e5',
+      ]);
       expect(tester.takeException(), isNull);
       await _drainEngine(tester);
     });

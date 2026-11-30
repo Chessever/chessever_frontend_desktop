@@ -5,6 +5,7 @@ import 'package:chessground/chessground.dart' as cg;
 import 'package:country_flags/country_flags.dart';
 import 'package:dartchess/dartchess.dart';
 import 'package:fast_immutable_collections/fast_immutable_collections.dart';
+import 'package:flutter/foundation.dart' show listEquals;
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -45,6 +46,7 @@ import 'package:chessever/screens/chessboard/game_review/classification_style.da
 import 'package:chessever/services/lichess_move_annotations_service.dart';
 import 'package:chessever/desktop/services/play/engine_installer.dart';
 import 'package:chessever/desktop/services/play/play_achievements.dart';
+import 'package:chessever/desktop/services/play/play_analysis_cursor.dart';
 import 'package:chessever/desktop/services/play/play_elo.dart';
 import 'package:chessever/desktop/services/play/play_game_analysis.dart';
 import 'package:chessever/desktop/services/play/play_models.dart';
@@ -157,6 +159,13 @@ class _PlayActiveGameViewState extends ConsumerState<PlayActiveGameView> {
   final _analysisPanelKey = GlobalKey(debugLabel: 'play.analysisPanel');
   int? _reviewPly;
   int? _lastHistoryLength;
+
+  /// The finished game as the reader analyses it: where the board is and
+  /// the lines played from it. Only while this same game is over.
+  PlayAnalysisCursor? _analysis;
+  List<String>? _analysisHistory;
+  String? _analysisStartingFen;
+  bool _atLiveTip = true;
   double? _boardSizePreference;
   int? _lastPersistedBoardSize;
 
@@ -254,24 +263,43 @@ class _PlayActiveGameViewState extends ConsumerState<PlayActiveGameView> {
     }
     _lastHistoryLength = totalPlies;
     final reviewPly = _effectiveReviewPly(_reviewPly, totalPlies);
+    final analysis = _analysisFor(state, reviewPly);
     final currentPly = reviewPly ?? totalPlies;
-    _syncHelpAtLiveTip(reviewPly == null);
+    _syncHelpAtLiveTip(
+      analysis == null ? reviewPly == null : analysis.gamePly == totalPlies,
+    );
 
     void goToPly(int ply) => _setReviewPly(ply, totalPlies);
     void goFirst() {
-      if (currentPly > 0) goToPly(0);
+      if (analysis != null) {
+        _moveAnalysis(analysis.jumpTo(const <int>[]));
+      } else if (currentPly > 0) {
+        goToPly(0);
+      }
     }
 
     void goPrevious() {
-      if (currentPly > 0) goToPly(currentPly - 1);
+      if (analysis != null) {
+        _moveAnalysis(analysis.previous());
+      } else if (currentPly > 0) {
+        goToPly(currentPly - 1);
+      }
     }
 
     void goNext() {
-      if (currentPly < totalPlies) goToPly(currentPly + 1);
+      if (analysis != null) {
+        _moveAnalysis(analysis.next(), sound: true);
+      } else if (currentPly < totalPlies) {
+        goToPly(currentPly + 1);
+      }
     }
 
     void goLast() {
-      if (currentPly < totalPlies) goToPly(totalPlies);
+      if (analysis != null) {
+        _moveAnalysis(analysis.lineEnd());
+      } else if (currentPly < totalPlies) {
+        goToPly(totalPlies);
+      }
     }
 
     final orientation = _flipped ? state.humanSide.opposite : state.humanSide;
@@ -327,6 +355,8 @@ class _PlayActiveGameViewState extends ConsumerState<PlayActiveGameView> {
                 tobyPanel: _tobyPanel,
                 reviewPly: reviewPly,
                 onReviewPlyChanged: goToPly,
+                analysis: analysis,
+                onAnalysisChanged: _moveAnalysis,
                 onFlipBoard: flipBoard,
                 boardSizePreference: _boardSizePreference,
                 onBoardSizeChanged: _setBoardSize,
@@ -356,6 +386,8 @@ class _PlayActiveGameViewState extends ConsumerState<PlayActiveGameView> {
                 analysisPanelKey: _analysisPanelKey,
                 reviewPly: reviewPly,
                 onReviewPlyChanged: goToPly,
+                analysis: analysis,
+                onAnalysisChanged: _moveAnalysis,
                 onFlipBoard: flipBoard,
               ),
             ),
@@ -367,6 +399,12 @@ class _PlayActiveGameViewState extends ConsumerState<PlayActiveGameView> {
 
   void _setReviewPly(int ply, int totalPlies) {
     final clamped = _clampPly(ply, totalPlies);
+    final analysis = _analysis;
+    if (analysis != null) {
+      // Over the board and the move list a ply is a move of the game.
+      _moveAnalysis(PlayAnalysisCursor.atPly(analysis.game, clamped));
+      return;
+    }
     setState(() {
       _reviewPly = clamped >= totalPlies ? null : clamped;
     });
@@ -374,19 +412,62 @@ class _PlayActiveGameViewState extends ConsumerState<PlayActiveGameView> {
         _reviewPly == null;
   }
 
+  /// The finished game's analysis, started where the reader was reviewing
+  /// it. Gone while a game is in play, and for a new game on this tab.
+  PlayAnalysisCursor? _analysisFor(PlaySessionState state, int? reviewPly) {
+    if (!state.isGameOver) {
+      _analysis = null;
+      _analysisHistory = null;
+      _analysisStartingFen = null;
+      return null;
+    }
+    final current = _analysis;
+    if (current != null &&
+        _analysisStartingFen == state.startingFen &&
+        (identical(_analysisHistory, state.history) ||
+            listEquals(_analysisHistory, state.history))) {
+      _analysisHistory = state.history;
+      return current;
+    }
+    final started = PlayAnalysisCursor.atPly(
+      _playNotationGame(state),
+      reviewPly ?? state.history.length,
+    );
+    _analysis = started;
+    _analysisHistory = state.history;
+    _analysisStartingFen = state.startingFen;
+    return started;
+  }
+
+  /// Puts the board at [next], when there is somewhere to go.
+  void _moveAnalysis(PlayAnalysisCursor? next, {bool sound = false}) {
+    if (next == null || !mounted) return;
+    setState(() => _analysis = next);
+    final history = ref.read(playSessionProviderFor(widget.tabId)).history;
+    ref.read(playHelpAtLiveTipProvider(widget.tabId).notifier).state =
+        next.gamePly == history.length;
+    final san = next.move?.san;
+    if (!sound || san == null) return;
+    final settings = ref.read(boardSettingsProviderNew).valueOrNull;
+    if (shouldPlayTabSound(
+      tabId: widget.tabId,
+      activeTabId: ref.read(desktopTabsProvider).activeId,
+      globallyEnabled: settings?.soundEnabled ?? true,
+    )) {
+      AudioPlayerService.instance.playSfxForSan(san);
+    }
+  }
+
   /// Keeps [playHelpAtLiveTipProvider] in step when the review resets
   /// during a build (a new game, a take-back). A provider cannot change
   /// mid-build, so it changes after the frame.
   void _syncHelpAtLiveTip(bool atTip) {
+    _atLiveTip = atTip;
     if (ref.read(playHelpAtLiveTipProvider(widget.tabId)) == atTip) return;
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
       ref.read(playHelpAtLiveTipProvider(widget.tabId).notifier).state =
-          _effectiveReviewPly(
-            _reviewPly,
-            ref.read(playSessionProviderFor(widget.tabId)).history.length,
-          ) ==
-          null;
+          _atLiveTip;
     });
   }
 }
@@ -932,6 +1013,8 @@ class _PlayBoardColumn extends ConsumerWidget {
     required this.tobyPanel,
     required this.reviewPly,
     required this.onReviewPlyChanged,
+    required this.analysis,
+    required this.onAnalysisChanged,
     required this.onFlipBoard,
     required this.boardSizePreference,
     required this.onBoardSizeChanged,
@@ -947,6 +1030,10 @@ class _PlayBoardColumn extends ConsumerWidget {
   final TobyPanelController tobyPanel;
   final int? reviewPly;
   final ValueChanged<int> onReviewPlyChanged;
+
+  /// The finished game's analysis; null while the game is in play.
+  final PlayAnalysisCursor? analysis;
+  final void Function(PlayAnalysisCursor? next, {bool sound}) onAnalysisChanged;
   final VoidCallback onFlipBoard;
   final double? boardSizePreference;
   final ValueChanged<double> onBoardSizeChanged;
@@ -975,7 +1062,8 @@ class _PlayBoardColumn extends ConsumerWidget {
     final shownBars = _playBars(ref.watch(playHelpShownProvider(tabId)));
     final showEvalBar = bars.eval;
     final evalBarReserved = _playBoardSideReservedWidth(bars);
-    final review = _playReviewSnapshot(state, reviewPly);
+    final analysis = this.analysis;
+    final review = _playShownSnapshot(state, reviewPly, analysis);
 
     return Column(
       children: [
@@ -1049,6 +1137,8 @@ class _PlayBoardColumn extends ConsumerWidget {
                                     tobyPanel: tobyPanel,
                                     reviewPly: reviewPly,
                                     onReviewPlyChanged: onReviewPlyChanged,
+                                    analysis: analysis,
+                                    onAnalysisChanged: onAnalysisChanged,
                                   ),
                                 ),
                                 const SizedBox(height: _playHeaderGap),
@@ -1137,7 +1227,18 @@ class _PlayBoardColumn extends ConsumerWidget {
             ),
           ),
         ),
-        if (showMoveNavigation)
+        if (showMoveNavigation && analysis != null)
+          MoveNavigationBar(
+            canGoBack: analysis.canGoBack,
+            canGoForward: analysis.canGoForward,
+            onFirst: () => onAnalysisChanged(analysis.jumpTo(const <int>[])),
+            onPrevious: () => onAnalysisChanged(analysis.previous()),
+            onNext: () => onAnalysisChanged(analysis.next(), sound: true),
+            onLast: () => onAnalysisChanged(analysis.lineEnd()),
+            onFlipBoard: onFlipBoard,
+            moveLabel: playAnalysisMoveLabel(analysis),
+          )
+        else if (showMoveNavigation)
           MoveNavigationBar(
             canGoBack: currentPly > 0,
             canGoForward: currentPly < totalPlies,
@@ -1179,7 +1280,7 @@ TobyTarget _playTobyTarget(
     request:
         () => TobyRequest(
           startFen: state.startingFen,
-          moves: List<String>.unmodifiable(state.history.take(review.ply)),
+          moves: review.moveUcis,
           whiteRating: whiteIsHuman ? humanRating : state.botIdentity.elo,
           blackRating: whiteIsHuman ? state.botIdentity.elo : humanRating,
           timeControl:
@@ -1591,6 +1692,8 @@ class _BoardInteractive extends ConsumerStatefulWidget {
     required this.tobyPanel,
     required this.reviewPly,
     required this.onReviewPlyChanged,
+    required this.analysis,
+    required this.onAnalysisChanged,
   });
 
   final PlaySessionState state;
@@ -1599,6 +1702,8 @@ class _BoardInteractive extends ConsumerStatefulWidget {
   final TobyPanelController tobyPanel;
   final int? reviewPly;
   final ValueChanged<int> onReviewPlyChanged;
+  final PlayAnalysisCursor? analysis;
+  final void Function(PlayAnalysisCursor? next, {bool sound}) onAnalysisChanged;
 
   @override
   ConsumerState<_BoardInteractive> createState() => _BoardInteractiveState();
@@ -1612,10 +1717,11 @@ class _BoardInteractiveState extends ConsumerState<_BoardInteractive> {
     final state = widget.state;
     final notifier = ref.read(playSessionProviderFor(widget.tabId).notifier);
     final orientation = widget.orientation;
-    final review = _playReviewSnapshot(state, widget.reviewPly);
+    final analysis = widget.analysis;
+    final review = _playShownSnapshot(state, widget.reviewPly, analysis);
     // The report's mark for the move that made the position on the board,
-    // once the live classifier has judged it.
-    final moveIndex = review.ply - 1;
+    // once the live classifier has judged it. A line's moves have none.
+    final moveIndex = (review.gamePly ?? 0) - 1;
     // What the board draws is the help on screen (held back: none).
     final modules = ref.watch(playHelpShownProvider(widget.tabId));
     final classification =
@@ -1630,13 +1736,25 @@ class _BoardInteractiveState extends ConsumerState<_BoardInteractive> {
         classification == null
             ? null
             : boardMoveBadgeSquare(review.position, review.lastMove);
-    final isLiveTip = review.isLiveTip;
+    // Premoves and the game's own moves belong to the live position of a
+    // game in play. Once it is over the board is the reader's to analyse:
+    // either side moves from any position, as on the Board.
+    final isLiveTip = review.isLiveTip && !state.isGameOver;
+    final analysing = state.isGameOver && analysis != null;
     final playerSide =
-        state.isGameOver || !isLiveTip
+        analysing
+            ? cg.PlayerSide.both
+            : state.isGameOver || !isLiveTip
             ? cg.PlayerSide.none
             : (state.humanSide == Side.white
                 ? cg.PlayerSide.white
                 : cg.PlayerSide.black);
+    void playAnalysisMove(String uci) {
+      final current = widget.analysis;
+      if (current == null) return;
+      widget.onAnalysisChanged(current.play(uci), sound: true);
+    }
+
     final annotations = ref.watch(boardAnnotationsProvider(widget.tabId));
     // Position-keyed ink, exactly like the watching board: drawings live
     // under the game position that was displayed when drawn — never the
@@ -1774,7 +1892,8 @@ class _BoardInteractiveState extends ConsumerState<_BoardInteractive> {
                                     }
                                   }
                                   : null,
-                          promotionMove: isLiveTip ? _promotionPending : null,
+                          promotionMove:
+                              isLiveTip || analysing ? _promotionPending : null,
                           onPromotionSelection: (role) {
                             final pending = _promotionPending;
                             if (pending == null) return;
@@ -1784,6 +1903,10 @@ class _BoardInteractiveState extends ConsumerState<_BoardInteractive> {
                             }
                             final promoted = pending.withPromotion(role);
                             setState(() => _promotionPending = null);
+                            if (analysing) {
+                              playAnalysisMove(promoted.uci);
+                              return;
+                            }
                             notifier.playHumanMove(promoted.uci);
                           },
                           // One arrow source at a time: Stockfish's lines
@@ -1809,6 +1932,16 @@ class _BoardInteractiveState extends ConsumerState<_BoardInteractive> {
                                   ),
                           isCheck: review.position.isCheck,
                           onMove: (move, {viaDragAndDrop}) {
+                            if (analysing) {
+                              if (move is! NormalMove) return;
+                              if (move.promotion == null &&
+                                  _isPromotingPawnMove(review.position, move)) {
+                                setState(() => _promotionPending = move);
+                                return;
+                              }
+                              playAnalysisMove(move.uci);
+                              return;
+                            }
                             if (!isLiveTip) {
                               widget.onReviewPlyChanged(state.history.length);
                               return;
@@ -1894,6 +2027,14 @@ bool playThreatApplies(Position position, {required Side humanSide}) =>
 /// game starts with it as the player left it.
 void togglePlayThreat(WidgetRef ref, String tabId) =>
     ref.read(playThreatShownProvider.notifier).toggle();
+
+/// A pawn reaching its last rank: the move needs a promotion piece.
+bool _isPromotingPawnMove(Position position, NormalMove move) {
+  final piece = position.board.pieceAt(move.from);
+  return piece != null &&
+      piece.role == Role.pawn &&
+      (move.to.rank == Rank.eighth || move.to.rank == Rank.first);
+}
 
 NormalMove? _lastQueuedPremove(List<String> premoves) {
   for (final uci in premoves.reversed) {
@@ -1991,6 +2132,8 @@ class _PlayAnalysisRail extends ConsumerWidget {
     required this.analysisPanelKey,
     required this.reviewPly,
     required this.onReviewPlyChanged,
+    required this.analysis,
+    required this.onAnalysisChanged,
     required this.onFlipBoard,
   });
 
@@ -2001,16 +2144,23 @@ class _PlayAnalysisRail extends ConsumerWidget {
   final GlobalKey analysisPanelKey;
   final int? reviewPly;
   final ValueChanged<int> onReviewPlyChanged;
+
+  /// The finished game's analysis; null while the game is in play.
+  final PlayAnalysisCursor? analysis;
+  final void Function(PlayAnalysisCursor? next, {bool sound}) onAnalysisChanged;
   final VoidCallback onFlipBoard;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    final analysis = this.analysis;
     final game = _playNotationGame(state);
     final total = game.mainline.length;
-    final currentPly = reviewPly ?? total;
-    final review = _playReviewSnapshot(state, reviewPly);
+    final review = _playShownSnapshot(state, reviewPly, analysis);
+    // On a line the reader played the game's ply is where the line left.
+    final currentPly =
+        analysis?.gamePly ?? analysis?.branchPly ?? reviewPly ?? total;
     final position = review.position;
-    final lineUcis = List<String>.unmodifiable(state.history.take(review.ply));
+    final lineUcis = review.moveUcis;
     final notationUseFigurine = ref.watch(
       boardSettingsProviderNew.select(
         (s) =>
@@ -2036,7 +2186,12 @@ class _PlayAnalysisRail extends ConsumerWidget {
 
     // A move chosen from the explorer or Toby's rows is played only on the
     // player's turn at the live position, like a move made on the board.
+    // Once the game is over it is played on the board being analysed.
     void playUci(String uci) {
+      if (analysis != null) {
+        onAnalysisChanged(analysis.play(uci), sound: true);
+        return;
+      }
       if (!review.isLiveTip || state.isGameOver || !state.isHumanToMove) {
         return;
       }
@@ -2072,9 +2227,17 @@ class _PlayAnalysisRail extends ConsumerWidget {
     final notation = ClipRRect(
       borderRadius: BorderRadius.circular(8),
       child: NotationLadderView(
-        game: game,
-        activePointer: _playNotationPointerForPly(game, currentPly),
-        onJump: (pointer) => goToPly(_playPlyForPointer(pointer)),
+        game: review.game,
+        activePointer: review.pointer,
+        onJump:
+            (pointer) =>
+                analysis != null
+                    ? onAnalysisChanged(analysis.jumpTo(pointer))
+                    : goToPly(_playPlyForPointer(pointer)),
+        onDeleteVariation:
+            analysis == null
+                ? null
+                : (head) => onAnalysisChanged(analysis.deleteLine(head)),
         useFigurine: notationUseFigurine,
         pieceAssets: notationPieceAssets,
         lichessAnnotations: playMoveMarkAnnotations(
@@ -2104,19 +2267,49 @@ class _PlayAnalysisRail extends ConsumerWidget {
           lineUcis: lineUcis,
           onPlayUciMove: playUci,
           onNotationStep: (delta) {
+            if (analysis != null) {
+              final next = delta < 0 ? analysis.previous() : analysis.next();
+              if (next == null) return false;
+              onAnalysisChanged(next, sound: delta > 0);
+              return true;
+            }
             final next = currentPly + delta;
             if (next < 0 || next > total) return false;
             goToPly(next);
             return true;
           },
-          onNotationJumpToHead: () => goToPly(0),
-          onNotationJumpToTip: () => goToPly(total),
-          canGoBack: currentPly > 0,
-          canGoForward: currentPly < total,
-          onFirstMove: () => goToPly(0),
-          onPreviousMove: () => goToPly(currentPly - 1),
-          onNextMove: () => goToPly(currentPly + 1),
-          onLastMove: () => goToPly(total),
+          onNotationJumpToHead:
+              () =>
+                  analysis != null
+                      ? onAnalysisChanged(analysis.jumpTo(const <int>[]))
+                      : goToPly(0),
+          onNotationJumpToTip:
+              () =>
+                  analysis != null
+                      ? onAnalysisChanged(analysis.lineEnd())
+                      : goToPly(total),
+          canGoBack: analysis?.canGoBack ?? currentPly > 0,
+          canGoForward: analysis?.canGoForward ?? currentPly < total,
+          onFirstMove:
+              () =>
+                  analysis != null
+                      ? onAnalysisChanged(analysis.jumpTo(const <int>[]))
+                      : goToPly(0),
+          onPreviousMove:
+              () =>
+                  analysis != null
+                      ? onAnalysisChanged(analysis.previous())
+                      : goToPly(currentPly - 1),
+          onNextMove:
+              () =>
+                  analysis != null
+                      ? onAnalysisChanged(analysis.next(), sound: true)
+                      : goToPly(currentPly + 1),
+          onLastMove:
+              () =>
+                  analysis != null
+                      ? onAnalysisChanged(analysis.lineEnd())
+                      : goToPly(total),
           // Moves are marked as they are played, so the whole-game report
           // waits for the finished game on its Board tab.
           showReport: false,
@@ -2126,7 +2319,6 @@ class _PlayAnalysisRail extends ConsumerWidget {
                 () => unawaited(
                   _sharePlayPosition(
                     context,
-                    game: game,
                     headers: headers,
                     review: review,
                     flipped: orientation == Side.black,
@@ -2258,18 +2450,17 @@ Map<String, String> _playRailHeaders(
 /// through the watching board's share dialog.
 Future<void> _sharePlayPosition(
   BuildContext context, {
-  required ChessGame game,
   required Map<String, String> headers,
   required _PlayReviewSnapshot review,
   required bool flipped,
 }) {
   return showBoardShareDialog(
     context,
-    chessGame: game,
+    chessGame: review.game,
     headers: headers,
     position: review.position,
     lastMove: review.lastMove,
-    pointer: review.ply <= 0 ? const <int>[] : <int>[review.ply - 1],
+    pointer: review.pointer,
     flipped: flipped,
   );
 }
@@ -2500,19 +2691,75 @@ String _playMoveLabel(ChessGame game, int ply) {
   return '$marker${move.san} · $clamped / $total';
 }
 
+/// The move-nav label for the finished game's analysis: the game's count on
+/// its own moves, and the line's move while the board is in a line.
+@visibleForTesting
+String playAnalysisMoveLabel(PlayAnalysisCursor analysis) {
+  final gamePly = analysis.gamePly;
+  if (gamePly != null) return _playMoveLabel(analysis.game, gamePly);
+  final move = analysis.move;
+  if (move == null) return _playMoveLabel(analysis.game, 0);
+  final marker =
+      move.turn == ChessColor.white ? '${move.num}. ' : '${move.num}... ';
+  return '$marker${move.san} · line';
+}
+
 class _PlayReviewSnapshot {
   const _PlayReviewSnapshot({
     required this.position,
     required this.lastMove,
     required this.ply,
     required this.isLiveTip,
+    required this.moveUcis,
+    required this.game,
+    required this.pointer,
+    this.gamePly,
   });
 
   final Position position;
   final NormalMove? lastMove;
+
+  /// Moves from the start to the board.
   final int ply;
   final bool isLiveTip;
+
+  /// The moves from the start to the board, through a line when the board
+  /// is in one.
+  final List<String> moveUcis;
+
+  /// The move list the board belongs to, and the board's place in it.
+  final ChessGame game;
+  final ChessMovePointer pointer;
+
+  /// The game's ply on the board; null while the board is in a line.
+  final int? gamePly;
 }
+
+/// What the board shows: the finished game's analysis when there is one,
+/// else the game at [reviewPly].
+_PlayReviewSnapshot _playShownSnapshot(
+  PlaySessionState state,
+  int? reviewPly,
+  PlayAnalysisCursor? analysis,
+) {
+  if (analysis == null) return _playReviewSnapshot(state, reviewPly);
+  return _playAnalysisSnapshotCache[analysis] ??= () {
+    final moveUcis = analysis.moveUcis;
+    return _PlayReviewSnapshot(
+      position: analysis.position,
+      lastMove: analysis.lastMove,
+      ply: moveUcis.length,
+      isLiveTip: analysis.gamePly == state.history.length,
+      moveUcis: moveUcis,
+      game: analysis.game,
+      pointer: analysis.pointer,
+      gamePly: analysis.gamePly,
+    );
+  }();
+}
+
+final Expando<_PlayReviewSnapshot> _playAnalysisSnapshotCache =
+    Expando<_PlayReviewSnapshot>('playAnalysisSnapshot');
 
 _PlayReviewSnapshot _playReviewSnapshot(
   PlaySessionState state,
@@ -2532,12 +2779,17 @@ _PlayReviewSnapshot _buildPlayReviewSnapshot(
   final totalPlies = state.history.length;
   final targetPly =
       reviewPly == null ? totalPlies : _clampPly(reviewPly, totalPlies);
+  final game = _playNotationGame(state);
   if (targetPly >= totalPlies) {
     return _PlayReviewSnapshot(
       position: state.position,
       lastMove: state.lastMove,
       ply: totalPlies,
       isLiveTip: true,
+      moveUcis: List<String>.unmodifiable(state.history),
+      game: game,
+      pointer: _playNotationPointerForPly(game, totalPlies),
+      gamePly: totalPlies,
     );
   }
 
@@ -2557,6 +2809,10 @@ _PlayReviewSnapshot _buildPlayReviewSnapshot(
     lastMove: lastMove,
     ply: replayed,
     isLiveTip: false,
+    moveUcis: List<String>.unmodifiable(state.history.take(replayed)),
+    game: game,
+    pointer: _playNotationPointerForPly(game, replayed),
+    gamePly: replayed,
   );
 }
 
