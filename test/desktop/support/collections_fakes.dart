@@ -339,6 +339,10 @@ class FakeCollectionsReader implements CollectionsReader {
           location: 'Argentina',
         ),
       ],
+      // The viewer's copy and save verdicts, as the detail carries them.
+      copyRules: base.copyRules,
+      canCopy: base.canCopy,
+      canSave: base.canSave,
     );
   }
 

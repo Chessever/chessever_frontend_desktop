@@ -115,6 +115,8 @@ class BoardTabGameArgs {
     this.librarySaveOrigin,
     this.retainedSeedIdentity,
     this.accessContext,
+    this.allowGameCopy,
+    this.allowGameSave,
   }) : _timeControlText = timeControlText;
 
   /// Supabase game id, when this tab is bound to a tournament game. Null
@@ -268,6 +270,29 @@ class BoardTabGameArgs {
   /// payloads, detached windows and restored state. Null on args built before
   /// provenance existed; [admissionContext] then infers it conservatively.
   final DesktopAccessContext? accessContext;
+
+  /// Whether the board offers copying this game out (Copy PGN, Save PGN to
+  /// file, the PGN in Share, copying rail games). Null: the board's own
+  /// default, which allows it everywhere but a game read from a published
+  /// collection. A collection caller passes the server's `canCopy`
+  /// (CONTRACT §8). A client affordance; the server decides who reads the
+  /// PGN.
+  final bool? allowGameCopy;
+
+  /// Whether the board offers keeping this game (Like, Save to library).
+  /// Null keeps the board's own default, as for [allowGameCopy]; a
+  /// collection caller passes the server's `canSave`.
+  final bool? allowGameSave;
+
+  /// Whether the board offers copying this game out: [allowGameCopy], else
+  /// everywhere but a game read from a published collection.
+  bool get offersGameCopy =>
+      allowGameCopy ?? !(accessContext?.isCollectionContent ?? false);
+
+  /// Whether the board offers keeping this game: [allowGameSave], else
+  /// everywhere but a game read from a published collection.
+  bool get offersGameSave =>
+      allowGameSave ?? !(accessContext?.isCollectionContent ?? false);
 
   /// The request opening this board makes: [accessContext] (or the
   /// conservative inference for legacy args) as an `openContent` action, with
@@ -428,6 +453,8 @@ class BoardTabGameArgs {
     Object? retainedSeedIdentity,
     bool clearRetainedSeedIdentity = false,
     DesktopAccessContext? accessContext,
+    bool? allowGameCopy,
+    bool? allowGameSave,
   }) {
     return BoardTabGameArgs(
       gameId: gameId ?? this.gameId,
@@ -495,6 +522,9 @@ class BoardTabGameArgs {
       // Provenance is never dropped by a copy; a rail step that changes
       // source passes a new context explicitly.
       accessContext: accessContext ?? this.accessContext,
+      // The collection's verdicts travel with its provenance.
+      allowGameCopy: allowGameCopy ?? this.allowGameCopy,
+      allowGameSave: allowGameSave ?? this.allowGameSave,
     );
   }
 }

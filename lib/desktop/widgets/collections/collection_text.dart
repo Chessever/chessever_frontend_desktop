@@ -49,10 +49,12 @@ String collectionKindLabel(CollectionKind kind) => switch (kind) {
 };
 
 /// What the unlock button of a locked collection says. A paid collection
-/// names the price this viewer pays ("Buy for \$29.99").
-String collectionUnlockLabel(Collection collection) {
+/// names the price this viewer pays ("Buy for \$29.99"), except where the
+/// app shows no dollar price ([usdPrices] false, the Mac App Store edition,
+/// whose price comes from the store in the buy dialog).
+String collectionUnlockLabel(Collection collection, {bool usdPrices = true}) {
   if (collection.isPaid) {
-    final price = collection.priceForViewer;
+    final price = usdPrices ? collection.priceForViewer : null;
     return price == null ? 'Buy this collection' : 'Buy for ${price.label}';
   }
   final count = collection.gameCount;
@@ -68,16 +70,19 @@ String collectionUnlockLabel(Collection collection) {
 
 /// The plain-text offer note a catalog row and the About page show for a
 /// paid collection: "Owned" once bought, else its price. Null for a free or
-/// Premium collection, and wherever this app does not sell ([sells] false):
-/// the Mac App Store edition never shows a price.
+/// Premium collection, and wherever this app does not sell ([sells] false).
+/// Where the app sells but shows no dollar price ([usdPrices] false, the
+/// Mac App Store edition) it says "Sold separately".
 String? collectionOfferNote(
   Collection collection, {
   required bool owned,
   required bool sells,
+  bool usdPrices = true,
 }) {
   if (!collection.isPaid) return null;
   if (owned) return 'Owned';
   if (!sells) return null;
+  if (!usdPrices) return 'Sold separately';
   return collection.priceForViewer?.label;
 }
 
@@ -87,11 +92,12 @@ String? collectionAboutOfferLine(
   Collection collection, {
   required bool owned,
   required bool sells,
+  bool usdPrices = true,
 }) {
   if (!collection.isPaid) return null;
   if (owned) return 'Owned';
   if (!sells) return null;
-  final price = collection.priceForViewer;
+  final price = usdPrices ? collection.priceForViewer : null;
   return price == null ? 'Sold separately' : 'Sold separately, ${price.label}';
 }
 

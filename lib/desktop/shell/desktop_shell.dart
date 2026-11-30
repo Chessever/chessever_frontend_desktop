@@ -4,6 +4,7 @@ import 'package:chessever/desktop/panes/inbox_pane.dart';
 import 'dart:async';
 import 'package:chessever/desktop/auth/web_pgn_access.dart';
 
+import 'package:chessever/desktop/services/billing/store_collection_purchase.dart';
 import 'package:chessever/desktop/services/desktop_global_search_intent.dart';
 import 'package:chessever/desktop/auth/desktop_explorer_access.dart';
 import 'package:chessever/desktop/shell/browser_safe_shortcuts.dart';
@@ -116,6 +117,9 @@ class DesktopShell extends HookConsumerWidget {
     ref.watch(playTournamentCloudSyncProvider);
     // Play games, ratings, profile and rewards uploaded and merged per account.
     ref.watch(playCloudSyncProvider);
+    // Mac App Store edition only: a collection purchase the server has not
+    // credited yet is claimed once per account, a few seconds after start.
+    ref.watch(storeCollectionPurchaseRecoveryProvider);
     // A game against a bot starts without the Botvinnik chat beside it,
     // however it was started (setup, rematch, tournament, Play from here).
     // The player can still open it during the game.

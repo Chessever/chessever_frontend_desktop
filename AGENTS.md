@@ -492,8 +492,8 @@ The binding contract is `chessever-frontend`
   (`collection_offers_channel.dart`, through `GamebaseRepository`): `stripe`
   in the browser and the website downloads, `mac_app_store` in the Mac App
   Store edition (`kIsWeb` first). Gamebase leaves paid collections out for
-  `mac_app_store`, and this app never shows a price or a buy action there
-  (`collectionChannelSells`). A row with no `offer` reads exactly as before.
+  `mac_app_store` until that channel is in its `COLLECTION_SALES_CHANNELS`
+  (CONTRACT §9). A row with no `offer` reads exactly as before.
 - **The lock** is `isCollectionLocked`: free is open; owned (the detail's
   `owned`, or `user_collection_ownership` through
   `ownedCollectionIdsProvider`) is open in every mode; a paid collection is
@@ -512,6 +512,29 @@ The binding contract is `chessever-frontend`
   link carries a session id and nothing else that counts.
 - Premium is the `Chessever Subscription` entitlement only
   (`subscribe_state.dart`); a collection purchase carries no entitlement.
+- **Mac App Store edition (CONTRACT §9)** buys through Apple, never Stripe:
+  the same dialog frame (`StoreCollectionPurchaseView`), the store's
+  `priceString` only (no dollar figure anywhere in that edition:
+  `collectionChannelShowsUsd`), and the phone's path in
+  `store_collection_purchase.dart`: `status`, `intent` (channel
+  `mac_app_store`), the `mac_col_…` product bought by `StoreProduct` through
+  `MacAppStoreBilling.purchaseCollection` (never the Premium `purchase`),
+  the persisted pair (`CollectionPurchaseLedger`), `claim` at 1, 2, 4, 8,
+  16 s, then the celebration. The shell runs
+  `storeCollectionPurchaseRecoveryProvider` once per permanent account, and
+  it asks the server only for a persisted pair or an unconfirmed `mac_col_`
+  transaction. It reads the RevenueCat SDK only when this Mac has bought a
+  collection for the account or the SDK is already set up that session
+  (`CollectionStore.sdkReady`): reading it configures RevenueCat, which a
+  plain Mac App Store start never does. `checkout` and `confirm` throw
+  there; `intent`, `claim` and `reconcile` throw everywhere else.
+- **Copy and save rules (CONTRACT §8).** A collection detail carries
+  `canCopy` and `canSave`; only an explicit `true` allows.
+  `openCollectionGame` puts them on the board args (`allowGameCopy`,
+  `allowGameSave`), which travel through copies, the collection's own rail
+  and detached windows. The board reads `offersGameCopy` (Copy PGN, Save PGN
+  to file, the PGN in Share, rail copy) and `offersGameSave` (Like, Save to
+  library). Null keeps the old rule: everything but a collection game.
 
 ## Forui
 

@@ -1135,6 +1135,12 @@ class _CollectionGames extends ConsumerWidget {
                 row: row,
                 displayed: displayed,
                 initialFen: initialFen,
+                // Only a gamebase that sends the rules (1.18.0+) decides;
+                // an older one keeps the board's own rule.
+                canCopy:
+                    collection.copyRules == null ? null : collection.canCopy,
+                canSave:
+                    collection.copyRules == null ? null : collection.canSave,
               ),
         );
       },

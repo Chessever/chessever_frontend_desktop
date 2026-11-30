@@ -6,6 +6,9 @@ import 'package:chessever/desktop/desktop_app.dart'
     show desktopRootNavigatorKey;
 import 'package:chessever/desktop/services/billing/collection_checkout_return.dart';
 import 'package:chessever/desktop/services/billing/collection_purchase_client.dart';
+import 'package:chessever/desktop/services/billing/collection_purchase_ledger.dart';
+import 'package:chessever/desktop/services/billing/collection_store.dart';
+import 'package:chessever/desktop/services/billing/store_collection_purchase.dart';
 import 'package:chessever/desktop/services/collections_reader.dart';
 import 'package:chessever/desktop/widgets/collections/collection_celebration.dart';
 import 'package:chessever/desktop/widgets/collections/collection_purchase_dialog.dart';
@@ -19,6 +22,7 @@ import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
+import 'support/collection_store_fakes.dart';
 import 'support/collections_fakes.dart';
 
 const _sessionId = 'cs_test_a1B2c3D4e5F6g7H8';
@@ -72,6 +76,9 @@ class _Function {
   /// How long each confirm takes to answer, in call order (none: at once).
   final List<Duration> confirmDelays = [];
 
+  /// Store channel (CONTRACT §9): claim answers in order, then granted.
+  final List<http.Response> claims = [];
+
   Future<http.Response> handle(http.Request request) async {
     final body = jsonDecode(request.body) as Map<String, dynamic>;
     calls.add(body);
@@ -106,6 +113,27 @@ class _Function {
           }),
           200,
         );
+      case 'intent':
+        return http.Response(
+          jsonEncode({'intent_id': 'intent-1', 'product_id': 'mac_col_2999'}),
+          200,
+        );
+      case 'claim':
+        return claims.isNotEmpty
+            ? claims.removeAt(0)
+            : http.Response(
+              jsonEncode({
+                'granted': true,
+                'collection': {
+                  'id': 'id-tal',
+                  'slug': 'tal-games',
+                  'title': 'The Life and Games of Mikhail Tal',
+                },
+              }),
+              200,
+            );
+      case 'reconcile':
+        return http.Response(jsonEncode({'granted': [], 'credits': 0}), 200);
     }
     return http.Response('{}', 400);
   }
@@ -129,6 +157,8 @@ void main() {
     bool leavesPage = false,
     Collection? book,
     GlobalKey<NavigatorState>? navigatorKey,
+    CollectionStore? store,
+    CollectionPurchaseLedger? ledger,
   }) async {
     tester.view.physicalSize = const Size(1440, 1000);
     tester.view.devicePixelRatio = 1;
@@ -141,7 +171,17 @@ void main() {
             activeSession: ({required forceRefresh}) async => _session(),
             baseUrl: 'https://example.invalid/functions/v1',
             channel: channel,
+            sleep: (_) async {},
           ),
+        ),
+        collectionStoreProvider.overrideWithValue(
+          store ?? FakeCollectionStore(),
+        ),
+        collectionPurchaseLedgerProvider.overrideWithValue(
+          ledger ??
+              CollectionPurchaseLedger(
+                storage: MemoryCollectionPurchaseStorage(),
+              ),
         ),
         collectionCheckoutLauncherProvider.overrideWithValue((uri) async {
           launched.add(uri);
@@ -226,6 +266,33 @@ void main() {
       contains(const FontFeature.tabularFigures()),
     );
     expect(function.actions, ['status']);
+  });
+
+  testWidgets('website and browser keep the Stripe dialog, not the store', (
+    tester,
+  ) async {
+    final store = FakeCollectionStore();
+    for (final leavesPage in [false, true]) {
+      await pump(
+        tester,
+        leavesPage: leavesPage,
+        store: store,
+        child: (_) => opener(_paid(), (_) {}),
+      );
+      await tester.tap(find.text('open'));
+      await tester.pumpAndSettle();
+      expect(find.byType(CollectionPurchaseView), findsOneWidget);
+      expect(find.byType(StoreCollectionPurchaseView), findsNothing);
+      expect(find.text(r'Buy for $29.99'), findsOneWidget);
+      expect(
+        find.text('Prices in USD. Checkout may show your currency.'),
+        findsOneWidget,
+      );
+      Navigator.of(tester.element(find.byType(CollectionPurchaseView))).pop();
+      await tester.pumpAndSettle();
+    }
+    expect(store.loaded, isEmpty);
+    expect(function.actions, isNot(contains('intent')));
   });
 
   testWidgets('paid_discount, not Premium: the Premium price and a link', (
@@ -446,27 +513,229 @@ void main() {
     await tester.pump(const Duration(seconds: 1));
   });
 
-  testWidgets('Mac App Store: no dialog, no price, no buy', (tester) async {
-    CollectionPurchaseOutcome? outcome;
-    await pump(
-      tester,
-      channel: 'mac_app_store',
-      child:
-          (_) => Column(
-            children: [
-              opener(_paid(), (o) => outcome = o),
-              CollectionUnlockButton(collection: _paid()),
-            ],
+  group('Mac App Store edition (CONTRACT §9)', () {
+    const masStatus = {
+      'mode': 'paid',
+      'owned': false,
+      'sales_open': true,
+      'premium_eligible': false,
+      'viewer_price': 'full',
+      'product_id': 'mac_col_2999',
+      'usd_cents': 2999,
+      'full': {'product_id': 'mac_col_2999', 'usd_cents': 2999},
+      'premium': null,
+      'credit': null,
+      'collection': {
+        'id': 'id-tal',
+        'slug': 'tal-games',
+        'title': 'The Life and Games of Mikhail Tal',
+      },
+    };
+
+    void expectNoWebOrStripe(WidgetTester tester) {
+      for (final word in [r'$', 'USD', 'Stripe', 'Checkout', 'checkout']) {
+        expect(find.textContaining(word), findsNothing, reason: word);
+      }
+      for (final word in ['browser', 'web']) {
+        expect(
+          find.byWidgetPredicate(
+            (w) =>
+                w is Text &&
+                (w.data ?? '').toLowerCase().contains(word) &&
+                w.data != 'On your phone, desktop and the web.',
           ),
-    );
-    expect(find.textContaining(r'$'), findsNothing);
-    expect(find.textContaining('Buy'), findsNothing);
-    expect(find.text('Not available in this edition.'), findsOneWidget);
-    await tester.tap(find.text('open'));
-    await tester.pumpAndSettle();
-    expect(outcome, CollectionPurchaseOutcome.dismissed);
-    expect(find.textContaining(r'$'), findsNothing);
-    expect(function.calls, isEmpty);
+          findsNothing,
+          reason: word,
+        );
+      }
+    }
+
+    testWidgets('the store price, one action, no Stripe and no dollars', (
+      tester,
+    ) async {
+      function.status = Map<String, dynamic>.of(masStatus);
+      final store = FakeCollectionStore();
+      await pump(
+        tester,
+        channel: 'mac_app_store',
+        store: store,
+        child:
+            (_) => Column(
+              children: [
+                opener(_paid(), (_) {}),
+                CollectionUnlockButton(collection: _paid()),
+              ],
+            ),
+      );
+      // The unlock button names no dollar price in this edition.
+      expect(find.text('Buy this collection'), findsOneWidget);
+      expect(find.textContaining(r'$'), findsNothing);
+
+      await tester.tap(find.text('open'));
+      await tester.pumpAndSettle();
+      expect(find.byType(StoreCollectionPurchaseView), findsOneWidget);
+      expect(find.byType(CollectionPurchaseView), findsNothing);
+      expect(find.text('€29,99'), findsOneWidget);
+      expect(find.text('Buy for €29,99'), findsOneWidget);
+      expect(find.text('Yours to keep, on every device.'), findsOneWidget);
+      final price = tester.widget<Text>(
+        find.byKey(const ValueKey('collection-purchase-price')),
+      );
+      expect(price.style!.fontSize, 46);
+      expectNoWebOrStripe(tester);
+      expect(store.loaded, ['mac_col_2999']);
+      expect(function.actions, ['status']);
+      expect(function.calls.single['channel'], 'mac_app_store');
+    });
+
+    testWidgets('paid_discount: the store prices of both products', (
+      tester,
+    ) async {
+      function.status = {
+        ...masStatus,
+        'mode': 'paid_discount',
+        'premium': {'product_id': 'mac_col_1999', 'usd_cents': 1999},
+      };
+      await pump(
+        tester,
+        channel: 'mac_app_store',
+        child: (_) => opener(_paid(mode: 'paid_discount'), (_) {}),
+      );
+      await tester.tap(find.text('open'));
+      await tester.pumpAndSettle();
+      expect(find.text('€29,99'), findsOneWidget);
+      expect(find.text('€19,99 with Premium.'), findsOneWidget);
+      expect(find.text('See Premium'), findsOneWidget);
+      expectNoWebOrStripe(tester);
+    });
+
+    testWidgets('buy: intent, the mac_ product, claim 202 then granted', (
+      tester,
+    ) async {
+      function.status = Map<String, dynamic>.of(masStatus);
+      function.claims.add(http.Response('{"pending":true}', 202));
+      final store = FakeCollectionStore();
+      final ledger = CollectionPurchaseLedger(
+        storage: MemoryCollectionPurchaseStorage(),
+      );
+      CollectionPurchaseOutcome? outcome;
+      await pump(
+        tester,
+        channel: 'mac_app_store',
+        store: store,
+        ledger: ledger,
+        child: (_) => opener(_paid(), (o) => outcome = o),
+      );
+      await tester.tap(find.text('open'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Buy for €29,99'));
+      await tester.pumpAndSettle();
+
+      expect(function.actions, ['status', 'intent', 'claim', 'claim']);
+      expect(function.calls[1]['channel'], 'mac_app_store');
+      expect(function.calls[2]['intent_id'], 'intent-1');
+      expect(function.calls[2]['transaction_id'], 'txn-1');
+      expect(store.purchased, ['mac_col_2999']);
+      expect(await ledger.unclaimed('member-fixture'), isEmpty);
+      expect(launched, isEmpty, reason: 'no Checkout page in this edition');
+      expect(find.text("It's yours."), findsOneWidget);
+      await tester.tap(find.text('Open the collection'));
+      await tester.pumpAndSettle();
+      expect(outcome, CollectionPurchaseOutcome.purchased);
+    });
+
+    testWidgets('a pending payment says so and keeps the dialog open', (
+      tester,
+    ) async {
+      function.status = Map<String, dynamic>.of(masStatus);
+      final store =
+          FakeCollectionStore()..outcomes.add(const CollectionStorePending());
+      await pump(
+        tester,
+        channel: 'mac_app_store',
+        store: store,
+        child: (_) => opener(_paid(), (_) {}),
+      );
+      await tester.tap(find.text('open'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Buy for €29,99'));
+      await tester.pumpAndSettle();
+      expect(
+        find.text(
+          'Your payment is pending. It unlocks when the store approves it.',
+        ),
+        findsOneWidget,
+      );
+      expect(find.text("It's yours."), findsNothing);
+      expect(function.actions, isNot(contains('claim')));
+    });
+
+    testWidgets('already purchased in the store: reconcile, then granted', (
+      tester,
+    ) async {
+      function.status = Map<String, dynamic>.of(masStatus);
+      final store =
+          FakeCollectionStore()
+            ..outcomes.add(const CollectionStoreAlreadyPurchased());
+      await pump(
+        tester,
+        channel: 'mac_app_store',
+        store: store,
+        child: (_) => opener(_paid(), (_) {}),
+      );
+      await tester.tap(find.text('open'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Buy for €29,99'));
+      await tester.pumpAndSettle();
+      expect(store.syncs, 1);
+      expect(function.actions, containsAllInOrder(['intent', 'reconcile']));
+      // Nothing reconciled: one more try, which buys and claims.
+      expect(store.purchased.length, 2);
+      expect(find.text("It's yours."), findsOneWidget);
+      await tester.tap(find.text('Open the collection'));
+      await tester.pumpAndSettle();
+    });
+
+    testWidgets('a Checkout return link is ignored in this edition', (
+      tester,
+    ) async {
+      final container = await pump(
+        tester,
+        channel: 'mac_app_store',
+        child: (_) => const SizedBox.shrink(),
+      );
+      await resumeCollectionCheckoutReturn(
+        container,
+        const CollectionCheckoutReturn.success(_sessionId),
+      );
+      await resumeCollectionCheckoutReturn(
+        container,
+        const CollectionCheckoutReturn.canceled(),
+      );
+      await tester.pump();
+      expect(function.calls, isEmpty);
+      expect(find.textContaining('Checkout'), findsNothing);
+    });
+
+    testWidgets('a store with no price offers a retry, never dollars', (
+      tester,
+    ) async {
+      function.status = Map<String, dynamic>.of(masStatus);
+      await pump(
+        tester,
+        channel: 'mac_app_store',
+        store: FakeCollectionStore(prices: {}),
+        child: (_) => opener(_paid(), (_) {}),
+      );
+      await tester.tap(find.text('open'));
+      await tester.pumpAndSettle();
+      expect(find.text('Try again'), findsOneWidget);
+      expect(
+        find.text("The App Store didn't return a price. Please try again."),
+        findsOneWidget,
+      );
+      expectNoWebOrStripe(tester);
+    });
   });
 
   testWidgets('the unlock button sells where the app sells', (tester) async {

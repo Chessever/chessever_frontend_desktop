@@ -26,7 +26,8 @@ import 'package:chessever/repository/library/models/saved_analysis.dart';
 import 'package:chessever/screens/library/utils/saved_analysis_converters.dart';
 
 /// The provenance a board tab carries for a game opened from a collection.
-/// It is what keeps the game from being copied, saved or exported there.
+/// It is what keeps the game from being copied, saved or exported there,
+/// unless the collection lets this reader (CONTRACT §8).
 const DesktopAccessContext collectionAccessContext = DesktopAccessContext(
   feature: DesktopFeature.collection,
   action: DesktopAction.openContent,
@@ -113,6 +114,12 @@ String openCollectionTab(WidgetRef ref, Collection collection) =>
 /// Puts [row] on the board. [displayed] is the list the reader was looking
 /// at, in its order: the board's previous and next walk exactly that. The
 /// board replays each game's text as it was published.
+///
+/// [canCopy] and [canSave] are the server's verdicts for this reader
+/// (`Collection.canCopy`, `Collection.canSave`, CONTRACT §8). Null (a
+/// gamebase before 1.18.0, which sends no rules) keeps the board's rule from
+/// before the copy and save rules: no Copy PGN, export, Share PGN or Save to
+/// library on a collection game, and Like as the game's source allows.
 Future<void> openCollectionGame(
   WidgetRef ref, {
   required String collectionTitle,
@@ -120,6 +127,8 @@ Future<void> openCollectionGame(
   required SavedAnalysis row,
   required List<SavedAnalysis> displayed,
   String? initialFen,
+  bool? canCopy,
+  bool? canSave,
 }) async {
   final container = ProviderScope.containerOf(ref.context, listen: false);
   final sourceGame = savedAnalysisToCardGame(row);
@@ -158,6 +167,8 @@ Future<void> openCollectionGame(
           container.read(desktopPastEventAccessEnabledProvider)
               ? sourceGame
               : null,
+      allowGameCopy: canCopy,
+      allowGameSave: canSave,
     ),
     reuseExisting: false,
   );
@@ -240,8 +251,8 @@ Future<bool> confirmCollectionPremium(
 }) => confirmCollectionAccess(container, slug, waits: waits);
 
 /// The unlock press on a locked collection, by how it is offered: a paid one
-/// opens the buy dialog (where this app sells; the Mac App Store edition
-/// never does), a Premium one the membership dialog and then the confirm
+/// opens the buy dialog (Stripe, or Apple in the Mac App Store edition,
+/// CONTRACT §9), a Premium one the membership dialog and then the confirm
 /// loop once it reports Premium.
 Future<void> unlockCollection(
   BuildContext context,

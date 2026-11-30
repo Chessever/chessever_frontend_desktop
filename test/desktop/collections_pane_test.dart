@@ -12,6 +12,7 @@ import 'package:chessever/desktop/state/active_board_game.dart';
 import 'package:chessever/desktop/state/collections_catalog.dart';
 import 'package:chessever/desktop/state/desktop_tabs.dart';
 import 'package:chessever/desktop/widgets/collections/collection_actions.dart';
+import 'package:chessever/repository/gamebase/collections/collection_copy_rules.dart';
 import 'package:chessever/desktop/widgets/collections/collection_catalog_row.dart';
 import 'package:chessever/desktop/widgets/collections/collection_reading_views.dart';
 import 'package:chessever/desktop/widgets/desktop_header_action_button.dart';
@@ -1026,6 +1027,53 @@ void main() {
       expect(args.accessContext?.isCollectionContent, isTrue);
       // Not the reader's record: Save has nothing to write back to.
       expect(args.librarySaveOrigin, isNull);
+    });
+
+    testWidgets('the board offers no copy and no save by default', (
+      tester,
+    ) async {
+      final container = await _pump(
+        tester,
+        const CollectionWorkspacePane(tabId: 't1'),
+        reader: FakeCollectionsReader(),
+        overrides: opened('my-60-memorable-games', 'My 60 Memorable Games'),
+      );
+      await _doubleTap(tester, find.text('Larsen, Bent').first);
+      final args =
+          container.read(boardTabGameArgsByTabIdProvider).values.single;
+      // A gamebase before 1.18.0 sends no rules: the board keeps its own
+      // rule (no copy, no save, Like as the game's source allows).
+      expect(args.allowGameCopy, isNull);
+      expect(args.allowGameSave, isNull);
+      expect(args.offersGameCopy, isFalse);
+      expect(args.offersGameSave, isFalse);
+    });
+
+    testWidgets('the board takes the server\'s copy and save verdicts', (
+      tester,
+    ) async {
+      const book = Collection(
+        id: 'c1',
+        slug: 'my-60-memorable-games',
+        kind: CollectionKind.book,
+        title: 'My 60 Memorable Games',
+        gameCount: 3,
+        access: CollectionAccess.free,
+        copyRules: CollectionCopyRules.defaults,
+        canCopy: true,
+      );
+      final container = await _pump(
+        tester,
+        const CollectionWorkspacePane(tabId: 't1'),
+        reader: FakeCollectionsReader(books: const [book]),
+        overrides: opened('my-60-memorable-games', 'My 60 Memorable Games'),
+      );
+      await _doubleTap(tester, find.text('Larsen, Bent').first);
+      final args =
+          container.read(boardTabGameArgsByTabIdProvider).values.single;
+      expect(args.accessContext?.isCollectionContent, isTrue);
+      expect(args.offersGameCopy, isTrue);
+      expect(args.offersGameSave, isFalse);
     });
     testWidgets('the preview steps the game from its own move controls', (
       tester,

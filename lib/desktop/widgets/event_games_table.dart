@@ -3228,7 +3228,8 @@ Future<int> _copyEventGameSummariesAsPgn({
     showDesktopToast(context, 'Nothing to copy.', error: true);
     return 0;
   }
-  if (activeArgs?.accessContext?.isCollectionContent ?? false) {
+  if ((activeArgs?.accessContext?.isCollectionContent ?? false) &&
+      activeArgs?.allowGameCopy != true) {
     showDesktopToast(context, "Games in a collection can't be copied.");
     return 0;
   }
@@ -5813,10 +5814,13 @@ bool admitEventRailContentAction(
   final args = activeArgs;
   if (args == null) return true;
   final source = args.sourceAccessContext;
-  // A published collection's games are read on the board and never taken
-  // from it: copying one, or inserting one into another game, is refused for
-  // every reader. Not a purchase prompt: nothing unlocks it.
-  if (source.isCollectionContent) return false;
+  // A published collection's games are read on the board and taken from it
+  // only where the collection lets this reader copy them (the server's
+  // canCopy, CONTRACT §8). Inserting one into another game is refused for
+  // every reader. Not a purchase prompt: the reader already reads them.
+  if (source.isCollectionContent) {
+    return action == DesktopAction.copy && args.allowGameCopy == true;
+  }
   for (final game in games) {
     if (game.localPgnSource != null) continue;
     final request = retargetMiniatureAccessContext(
@@ -6382,6 +6386,16 @@ Future<void> _openEventGame({
       gameListSelectedId: openGame.id,
       librarySaveOrigin: localPgnSaveOrigin,
       accessContext: railAccess,
+      // A collection's next game keeps the collection's copy and save
+      // verdicts (CONTRACT §8); any other source starts from the default.
+      allowGameCopy:
+          railAccess?.isCollectionContent ?? false
+              ? activeArgs?.allowGameCopy
+              : null,
+      allowGameSave:
+          railAccess?.isCollectionContent ?? false
+              ? activeArgs?.allowGameSave
+              : null,
     );
 
     if (inNewWindow) {

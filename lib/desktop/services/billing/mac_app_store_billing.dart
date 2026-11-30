@@ -5,6 +5,8 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 
 import 'package:chessever/desktop/services/billing/desktop_billing_service.dart';
 import 'package:chessever/desktop/services/mac_app_store.dart';
+import 'package:chessever/repository/gamebase/collections/collection_offer.dart'
+    show isMacCollectionProductId;
 
 /// Apple purchases use the same account identifier and entitlement as mobile.
 /// The SDK key is public; store credentials remain in RevenueCat.
@@ -81,6 +83,56 @@ class MacAppStoreBilling {
 
   Future<CustomerInfo> restore() =>
       _forAccount(Purchases.restorePurchases, requirePermanentAccount: true);
+
+  /// Whether the SDK has been configured for an account in this session.
+  bool get isConfigured => _configured;
+
+  /// The store's listing of one collection product (`mac_col_…`), with its
+  /// localized price. Null when the store does not list it.
+  Future<StoreProduct?> collectionProduct(String productId) =>
+      _forAccount(() async {
+        final products = await Purchases.getProducts(
+          [productId],
+          productCategory: ProductCategory.nonSubscription,
+        ).timeout(const Duration(seconds: 10));
+        for (final product in products) {
+          if (product.identifier == productId) return product;
+        }
+        return null;
+      });
+
+  /// Buys one collection product. Never through the Premium [purchase]
+  /// path: a collection product is a consumable on no entitlement, so
+  /// success is the store transaction and the server's ledger grants it.
+  Future<StoreTransaction> purchaseCollection(StoreProduct product) =>
+      _forAccount(
+        () async =>
+            (await Purchases.purchase(
+              PurchaseParams.storeProduct(product),
+            )).storeTransaction,
+        requirePermanentAccount: true,
+      );
+
+  /// Hands unfinished store transactions to RevenueCat. Only when a
+  /// collection purchase is refused as already purchased, and only for the
+  /// signed-in permanent account.
+  Future<void> syncCollectionPurchases() =>
+      _forAccount(Purchases.syncPurchases, requirePermanentAccount: true);
+
+  /// This account's Mac App Store collection transactions, by id, from the
+  /// SDK's customer info.
+  Future<Set<String>> collectionTransactionIds() => _forAccount(() async {
+    final info = await Purchases.getCustomerInfo();
+    return collectionTransactionIdsFrom(info);
+  });
+
+  /// The `mac_col_…` transaction ids in [info].
+  static Set<String> collectionTransactionIdsFrom(CustomerInfo info) => {
+    for (final t in info.nonSubscriptionTransactions)
+      if (isMacCollectionProductId(t.productIdentifier) &&
+          t.transactionIdentifier.isNotEmpty)
+        t.transactionIdentifier,
+  };
 
   /// Reconcile the just-completed store transaction with the shared authority.
   /// The endpoint already refreshes RevenueCat for inactive/store accounts.

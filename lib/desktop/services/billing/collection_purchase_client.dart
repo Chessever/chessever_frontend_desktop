@@ -1,16 +1,19 @@
-/// Buying one collection through Stripe Checkout, for the website downloads
-/// and app.chessever.com (Trello #1457, CONTRACT §3.2 and §5).
+/// Buying one collection: through Stripe Checkout on the website downloads
+/// and app.chessever.com (Trello #1457, CONTRACT §3.2 and §5), and through
+/// Apple in-app purchase in the Mac App Store edition (§9).
 ///
 /// Talks to the `collection-purchase` edge function with this account's
 /// bearer, the way [DesktopBillingService] talks to `stripe-checkout`. The
 /// function decides the price, builds the return URLs and grants the
-/// purchase; this client only asks, opens Checkout, and confirms.
+/// purchase; this client only asks, opens Checkout (or hands the store's
+/// transaction over), and confirms. Stripe actions never run in the Mac App
+/// Store edition, and store actions never run anywhere else.
 library;
 
 import 'dart:async';
 import 'dart:convert';
 
-import 'package:flutter/foundation.dart' show immutable;
+import 'package:flutter/foundation.dart' show debugPrint, immutable;
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:http/http.dart' as http;
 import 'package:supabase_flutter/supabase_flutter.dart';
@@ -125,6 +128,7 @@ class CollectionPurchaseStatus {
     this.full,
     this.premium,
     this.collection,
+    this.credit,
   });
 
   final CollectionMode? mode;
@@ -138,6 +142,13 @@ class CollectionPurchaseStatus {
   final CollectionPurchaseQuote? full;
   final CollectionPurchaseQuote? premium;
   final CollectionPurchaseTarget? collection;
+
+  /// An earlier store purchase of this product the server has not spent
+  /// yet: `intent` then grants without a store charge.
+  final CollectionPurchaseCredit? credit;
+
+  /// Sold on its own (a paid mode).
+  bool get isForSale => mode?.isPaid ?? false;
 
   factory CollectionPurchaseStatus.fromJson(Map<String, dynamic> json) =>
       CollectionPurchaseStatus(
@@ -153,8 +164,99 @@ class CollectionPurchaseStatus {
         full: CollectionPurchaseQuote.tryParse(json['full']),
         premium: CollectionPurchaseQuote.tryParse(json['premium']),
         collection: CollectionPurchaseTarget.tryParse(json['collection']),
+        credit: CollectionPurchaseCredit.tryParse(json['credit']),
       );
 }
+
+/// The `credit` of a `status` answer.
+@immutable
+class CollectionPurchaseCredit {
+  const CollectionPurchaseCredit({
+    required this.purchaseId,
+    required this.productId,
+  });
+
+  final String purchaseId;
+  final String productId;
+
+  static CollectionPurchaseCredit? tryParse(Object? raw) {
+    if (raw is! Map) return null;
+    final id = raw['purchase_id']?.toString().trim() ?? '';
+    if (id.isEmpty) return null;
+    return CollectionPurchaseCredit(
+      purchaseId: id,
+      productId: raw['product_id']?.toString().trim() ?? '',
+    );
+  }
+}
+
+/// `{action:"intent"}`'s answer (store channels).
+sealed class CollectionPurchaseIntent {
+  const CollectionPurchaseIntent();
+}
+
+/// Buy [productId] in the store, then claim it with [intentId].
+final class CollectionIntentCreated extends CollectionPurchaseIntent {
+  const CollectionIntentCreated({
+    required this.intentId,
+    required this.productId,
+  });
+
+  final String intentId;
+  final String productId;
+}
+
+/// Granted without a store charge, from a purchase credit.
+final class CollectionIntentGranted extends CollectionPurchaseIntent {
+  const CollectionIntentGranted({required this.via, this.collection});
+
+  final String via;
+  final CollectionPurchaseTarget? collection;
+}
+
+/// `{action:"claim"}`'s answer.
+sealed class CollectionClaimResult {
+  const CollectionClaimResult();
+}
+
+/// The server recorded the store transaction: the collection is the
+/// reader's.
+final class CollectionClaimGranted extends CollectionClaimResult {
+  const CollectionClaimGranted(this.collection);
+
+  final CollectionPurchaseTarget? collection;
+}
+
+/// The store has not reported the transaction yet (HTTP 202).
+final class CollectionClaimPending extends CollectionClaimResult {
+  const CollectionClaimPending();
+}
+
+/// `{action:"reconcile"}`'s answer.
+@immutable
+class CollectionReconcileResult {
+  const CollectionReconcileResult({
+    required this.granted,
+    required this.credits,
+  });
+
+  final List<CollectionPurchaseTarget> granted;
+  final int credits;
+
+  bool grants(String slugOrId) => granted.any(
+    (c) => c.slug == slugOrId || (c.id.isNotEmpty && c.id == slugOrId),
+  );
+}
+
+/// The claim's waits between tries while the store reports the purchase:
+/// 1, 2, 4, 8 and 16 seconds (CONTRACT §4, step 6; §9 follows the phone).
+const List<Duration> kCollectionClaimBackoff = [
+  Duration(seconds: 1),
+  Duration(seconds: 2),
+  Duration(seconds: 4),
+  Duration(seconds: 8),
+  Duration(seconds: 16),
+];
 
 /// `{action:"checkout"}`: the Stripe page to open.
 @immutable
@@ -243,6 +345,17 @@ class CollectionPurchaseException implements Exception {
   bool get notForSale => code == 'not_for_sale';
   bool get signInRequired => code == 'sign_in_required';
 
+  /// No answer, or one a retry may change (a server error, a rate limit).
+  bool get isTransient {
+    final s = statusCode;
+    return code == 'network' ||
+        s == null ||
+        s == 0 ||
+        s == 408 ||
+        s == 429 ||
+        s >= 500;
+  }
+
   /// What the reader is told.
   String get userMessage => switch (code) {
     'already_owned' => 'You already own this collection.',
@@ -258,8 +371,10 @@ class CollectionPurchaseException implements Exception {
       'CollectionPurchaseException($code${statusCode == null ? '' : ', HTTP $statusCode'})';
 }
 
-/// Calls `collection-purchase`. Never used in the Mac App Store edition,
-/// which sells nothing in v1: every call throws there.
+/// Calls `collection-purchase`. Stripe actions (`checkout`, `confirm`) run
+/// only on the Stripe channel and store actions (`intent`, `claim`,
+/// `reconcile`) only in the Mac App Store edition; anything else throws
+/// before a request leaves.
 class CollectionPurchaseClient {
   CollectionPurchaseClient({
     http.Client? client,
@@ -267,11 +382,13 @@ class CollectionPurchaseClient {
     String? baseUrl,
     String? channel,
     Duration timeout = const Duration(seconds: 20),
+    Future<void> Function(Duration)? sleep,
   }) : _http = client ?? http.Client(),
        _activeSessionOverride = activeSession,
        _baseUrlOverride = baseUrl,
        _channel = channel ?? currentCollectionOffersChannel(),
-       _timeout = timeout;
+       _timeout = timeout,
+       _sleep = sleep ?? Future<void>.delayed;
 
   final http.Client _http;
   final Future<Session?> Function({required bool forceRefresh})?
@@ -279,12 +396,24 @@ class CollectionPurchaseClient {
   final String? _baseUrlOverride;
   final String _channel;
   final Duration _timeout;
+  final Future<void> Function(Duration) _sleep;
 
-  /// The channel this build buys through (`stripe` here).
+  /// The channel this build buys through: `stripe`, or `mac_app_store` in
+  /// the Mac App Store edition.
   String get channel => _channel;
 
   /// Whether this build may sell at all.
   bool get sells => collectionChannelSells(_channel);
+
+  /// Whether this build pays through Apple in-app purchase.
+  bool get usesStore => collectionChannelUsesStore(_channel);
+
+  /// Whether this build pays through Stripe Checkout.
+  bool get sellsThroughStripe => collectionChannelUsesStripe(_channel);
+
+  /// Whether this build may show the ladder's dollar price outside the buy
+  /// dialog. The store edition shows only the store's price.
+  bool get showsUsdPrices => collectionChannelShowsUsd(_channel);
 
   String get _baseUrl {
     final override = _baseUrlOverride;
@@ -326,6 +455,7 @@ class CollectionPurchaseClient {
     String collection, {
     required String returnTo,
   }) async {
+    _requireStripe();
     if (returnTo != kCollectionReturnDesktop &&
         returnTo != kCollectionReturnDesktopDev &&
         returnTo != kCollectionReturnWeb) {
@@ -348,6 +478,7 @@ class CollectionPurchaseClient {
   /// Asks the server what became of a Checkout Session. The server checks
   /// that the session belongs to this account and records a paid one.
   Future<CollectionPurchaseConfirmation> confirm(String sessionId) async {
+    _requireStripe();
     if (!isCollectionCheckoutSessionId(sessionId)) {
       throw const CollectionPurchaseException('invalid_session');
     }
@@ -359,7 +490,115 @@ class CollectionPurchaseClient {
     return parsed;
   }
 
+  /// Opens a store purchase for [collection] (CONTRACT §3.2 `intent`, the
+  /// channel this build sells on). A matching purchase credit is granted at
+  /// once instead.
+  Future<CollectionPurchaseIntent> intent(String collection) async {
+    _requireStore();
+    final body = await _post({
+      'action': 'intent',
+      'collection': collection,
+      'channel': _channel,
+    }, forceRefresh: true);
+    if (body['granted'] == true) {
+      final via = body['via']?.toString().trim() ?? '';
+      return CollectionIntentGranted(
+        via: via.isEmpty ? 'credit' : via,
+        collection: CollectionPurchaseTarget.tryParse(body['collection']),
+      );
+    }
+    final intentId = body['intent_id']?.toString().trim() ?? '';
+    final productId = body['product_id']?.toString().trim() ?? '';
+    if (intentId.isEmpty || productId.isEmpty) {
+      throw const CollectionPurchaseException('invalid_intent');
+    }
+    return CollectionIntentCreated(
+      intentId: intentId,
+      productId: collectionStoreProductId(_channel, productId),
+    );
+  }
+
+  /// One claim of the store's [transactionId] for [intentId].
+  Future<CollectionClaimResult> claim(
+    String intentId,
+    String transactionId,
+  ) async {
+    _requireStore();
+    final reply = await _send({
+      'action': 'claim',
+      'intent_id': intentId,
+      'transaction_id': transactionId,
+    });
+    final body = reply.body;
+    if (reply.status == 202 || body['pending'] == true) {
+      return const CollectionClaimPending();
+    }
+    if (body['granted'] == true) {
+      return CollectionClaimGranted(
+        CollectionPurchaseTarget.tryParse(body['collection']),
+      );
+    }
+    return const CollectionClaimPending();
+  }
+
+  /// [claim] until it is granted, waiting [backoff] between tries while it
+  /// is pending or unanswered. Pending once the waits are spent; a refusal
+  /// for good is thrown at once.
+  Future<CollectionClaimResult> claimWithRetry(
+    String intentId,
+    String transactionId, {
+    List<Duration> backoff = kCollectionClaimBackoff,
+  }) async {
+    for (var attempt = 0; attempt <= backoff.length; attempt++) {
+      if (attempt > 0) await _sleep(backoff[attempt - 1]);
+      try {
+        final result = await claim(intentId, transactionId);
+        if (result is CollectionClaimGranted) return result;
+      } on CollectionPurchaseException catch (e) {
+        if (!e.isTransient) rethrow;
+      } catch (e) {
+        // No answer (offline, a timeout): one more wait.
+        debugPrint('[Collections] claim unanswered: $e');
+      }
+    }
+    // The pair stays persisted for the next start.
+    return const CollectionClaimPending();
+  }
+
+  /// Matches this account's store purchases the server has not recorded.
+  Future<CollectionReconcileResult> reconcile() async {
+    _requireStore();
+    final body = await _post({'action': 'reconcile', 'channel': _channel});
+    final granted = body['granted'];
+    return CollectionReconcileResult(
+      granted: [
+        if (granted is List)
+          for (final item in granted)
+            if (CollectionPurchaseTarget.tryParse(item) case final target?)
+              target,
+      ],
+      credits: _int(body['credits']) ?? 0,
+    );
+  }
+
+  void _requireStripe() {
+    if (!collectionChannelUsesStripe(_channel)) {
+      throw const CollectionPurchaseException('not_sold_here');
+    }
+  }
+
+  void _requireStore() {
+    if (!collectionChannelUsesStore(_channel)) {
+      throw const CollectionPurchaseException('not_sold_here');
+    }
+  }
+
   Future<Map<String, dynamic>> _post(
+    Map<String, Object?> payload, {
+    bool forceRefresh = false,
+  }) async => (await _send(payload, forceRefresh: forceRefresh)).body;
+
+  Future<({int status, Map<String, dynamic> body})> _send(
     Map<String, Object?> payload, {
     bool forceRefresh = false,
   }) async {
@@ -407,7 +646,10 @@ class CollectionPurchaseClient {
         statusCode: response.statusCode,
       );
     }
-    return Map<String, dynamic>.from(decoded);
+    return (
+      status: response.statusCode,
+      body: Map<String, dynamic>.from(decoded),
+    );
   }
 }
 

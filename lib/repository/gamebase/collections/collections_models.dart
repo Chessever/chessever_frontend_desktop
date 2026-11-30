@@ -1,7 +1,9 @@
 import 'package:flutter/foundation.dart';
 
+import 'package:chessever/repository/gamebase/collections/collection_copy_rules.dart';
 import 'package:chessever/repository/gamebase/collections/collection_offer.dart';
 
+export 'package:chessever/repository/gamebase/collections/collection_copy_rules.dart';
 export 'package:chessever/repository/gamebase/collections/collection_offer.dart';
 
 /// Models for the gamebase Collections API (`/api/collections…`): curated
@@ -212,6 +214,9 @@ class Collection {
     this.offer,
     this.owned,
     this.viewerPrice,
+    this.copyRules,
+    this.canCopy = false,
+    this.canSave = false,
   }) : access =
            access ??
            (kind == CollectionKind.book
@@ -356,6 +361,20 @@ class Collection {
   /// never opens it.
   bool get isPremium => mode == CollectionMode.premium;
 
+  /// Who may copy and who may save this collection's games, on a detail
+  /// read (CONTRACT §8). Null from a server that does not send them. Shown
+  /// only; the app acts on [canCopy] and [canSave].
+  final CollectionCopyRules? copyRules;
+
+  /// Whether this viewer may copy the games (Copy PGN, share or export the
+  /// PGN). Only the server's explicit `true` allows; false, null and a
+  /// missing field keep it off, as before the rules.
+  final bool canCopy;
+
+  /// Whether this viewer may save the games (like, save to Library). Same
+  /// reading as [canCopy].
+  final bool canSave;
+
   /// The price this viewer pays: the Premium price when the server says
   /// so, else the full price. Null for a collection that is not sold.
   CollectionPrice? get priceForViewer {
@@ -428,6 +447,9 @@ class Collection {
       offer: CollectionOffer.tryParse(json['offer']),
       owned: json['owned'] == null ? null : _bool(json['owned']),
       viewerPrice: CollectionViewerPrice.tryParse(json['viewerPrice']),
+      copyRules: CollectionCopyRules.tryParse(json['copyRules']),
+      canCopy: collectionViewerVerdict(json['canCopy']),
+      canSave: collectionViewerVerdict(json['canSave']),
     );
   }
 }

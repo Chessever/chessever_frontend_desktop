@@ -150,7 +150,10 @@ class CollectionUnlockButton extends ConsumerWidget {
         );
       }
       return DesktopDialogButton(
-        label: collectionUnlockLabel(collection),
+        label: collectionUnlockLabel(
+          collection,
+          usdPrices: ref.watch(collectionPurchaseClientProvider).showsUsdPrices,
+        ),
         tone: DesktopDialogButtonTone.primary,
         onPress: () => unawaited(unlockCollection(context, collection)),
       );
@@ -365,10 +368,12 @@ class CollectionAboutView extends ConsumerWidget {
       if (playerCount != null && playerCount! > 0)
         playerCount == 1 ? '1 player' : '$playerCount players',
     ].join(' · ');
+    final purchases = ref.watch(collectionPurchaseClientProvider);
     final offerLine = collectionAboutOfferLine(
       collection,
       owned: collectionIsOwned(collection, watchOwnedCollectionIds(ref)),
-      sells: ref.watch(collectionPurchaseClientProvider).sells,
+      sells: purchases.sells,
+      usdPrices: purchases.showsUsdPrices,
     );
     final summary = switch (collection.kind) {
       CollectionKind.event => 'Selected games from ${collection.title}.',

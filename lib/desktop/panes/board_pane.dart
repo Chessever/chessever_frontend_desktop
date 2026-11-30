@@ -3642,13 +3642,27 @@ class _BoardPaneContent extends HookConsumerWidget {
     }
 
     // A game read from a published collection is the author's work: it is
-    // replayed and analysed here, and never copied or saved out of the app.
-    // Same rule as the phone, and it holds for every reader.
-    final collectionGame =
-        boardArgs?.accessContext?.isCollectionContent ?? false;
-    bool refuseCollectionExport() {
-      if (!collectionGame) return false;
-      showToast("Games in a collection can't be copied or saved.");
+    // replayed and analysed here, and copied or saved out of the app only
+    // where the collection allows this reader (CONTRACT §8: the opener
+    // passes the server's canCopy and canSave). Without a verdict nothing
+    // leaves, the rule from before the copy and save rules.
+    final allowGameCopy = boardArgs?.offersGameCopy ?? true;
+    final allowGameSave = boardArgs?.offersGameSave ?? true;
+    String refusedExportMessage() =>
+        !allowGameCopy && !allowGameSave
+            ? "Games in a collection can't be copied or saved."
+            : !allowGameCopy
+            ? "Games in this collection can't be copied."
+            : "Games in this collection can't be saved.";
+    bool refuseCollectionCopy() {
+      if (allowGameCopy) return false;
+      showToast(refusedExportMessage());
+      return true;
+    }
+
+    bool refuseCollectionSave() {
+      if (allowGameSave) return false;
+      showToast(refusedExportMessage());
       return true;
     }
 
@@ -3897,7 +3911,7 @@ class _BoardPaneContent extends HookConsumerWidget {
     }
 
     Future<void> copyPgnAction() async {
-      if (refuseCollectionExport()) return;
+      if (refuseCollectionCopy()) return;
       if (!await ensureWebPgnAccess(context, importing: false)) return;
       if (!gameHasMainline()) {
         showToast('No PGN to copy yet — load a game first.');
@@ -4171,12 +4185,13 @@ class _BoardPaneContent extends HookConsumerWidget {
     }
 
     Future<void> saveGameToLibraryAction() async {
-      if (refuseCollectionExport()) return;
+      if (refuseCollectionSave()) return;
       await runBoardSave(saveGameToLibraryActionImpl);
     }
 
     Future<void> savePgnAction() async {
-      if (refuseCollectionExport()) return;
+      // A PGN file is a copy of the game.
+      if (refuseCollectionCopy()) return;
       await runBoardSave(savePgnActionImpl);
     }
 
@@ -4313,10 +4328,10 @@ class _BoardPaneContent extends HookConsumerWidget {
       }
       final activation = reportActivation.value;
       final cutGeneration = cutEditGeneration.value;
-      List<(String, String)> movePath(ChessGame source) =>
-          _pathFromPointer(source, target)
-              .map((m) => (m.uci, m.fen))
-              .toList(growable: false);
+      List<(String, String)> movePath(ChessGame source) => _pathFromPointer(
+        source,
+        target,
+      ).map((m) => (m.uci, m.fen)).toList(growable: false);
       final path = movePath(game);
       final initial = _editableCommentForPlacement(move, before);
       final next = await showMoveCommentEditor(
@@ -4813,7 +4828,9 @@ class _BoardPaneContent extends HookConsumerWidget {
       );
       suppressUserNagUndoSnapshot.value = true;
       try {
-        ref.read(userMoveNagsProvider.notifier).restoreTab(editsTabId, nextNags);
+        ref
+            .read(userMoveNagsProvider.notifier)
+            .restoreTab(editsTabId, nextNags);
       } finally {
         suppressUserNagUndoSnapshot.value = false;
       }
@@ -4971,7 +4988,7 @@ class _BoardPaneContent extends HookConsumerWidget {
           showEvalBar: shareShowsEval,
           liveBoardPngBytes: liveBoardPngBytes,
           shareUrl: shareUrl,
-          allowPgnCopy: !collectionGame,
+          allowPgnCopy: allowGameCopy,
           whiteFideId:
               boardArgs?.sourceGame?.whitePlayer.fideId ??
               boardArgs?.whiteFideId,
@@ -5234,20 +5251,24 @@ class _BoardPaneContent extends HookConsumerWidget {
         );
         return;
       }
-      final targetPath = request.keepCurrentPosition
-          ? activePath.map((move) => move.uci).toList(growable: false)
-          : insertion.landingPath;
+      final targetPath =
+          request.keepCurrentPosition
+              ? activePath.map((move) => move.uci).toList(growable: false)
+              : insertion.landingPath;
       // Insertion can renumber/reparent variations. Resolve the original line
       // by its played moves, not just its old notation coordinates.
-      final landing = request.keepCurrentPosition &&
-              _isPointerValid(insertion.game, activePointer) &&
-              _uciPathsEqual(
-                _pathFromPointer(insertion.game, activePointer)
-                    .map((move) => move.uci).toList(growable: false),
-                targetPath,
-              )
-          ? activePointer
-          : _pointerForUciPath(insertion.game, targetPath);
+      final landing =
+          request.keepCurrentPosition &&
+                  _isPointerValid(insertion.game, activePointer) &&
+                  _uciPathsEqual(
+                    _pathFromPointer(
+                      insertion.game,
+                      activePointer,
+                    ).map((move) => move.uci).toList(growable: false),
+                    targetPath,
+                  )
+              ? activePointer
+              : _pointerForUciPath(insertion.game, targetPath);
       if (landing == null) {
         showToast('Could not insert the complete game.', error: true);
         return;
@@ -6178,8 +6199,8 @@ class _BoardPaneContent extends HookConsumerWidget {
         onClearMoveQualityAnnotation: clearMoveQualityAnnotation,
         onClearAllCommentary: clearAllNotationCommentary,
         onSetMoveComment: setMoveComment,
-        onEditPositionedComment: (target, before) =>
-            editMoveComment(target, before: before),
+        onEditPositionedComment:
+            (target, before) => editMoveComment(target, before: before),
         onClearMoveTextComments: clearMoveTextComments,
         beforeMoveCommentShortcutLabel: shortcutLabelFor(
           BoardActionKey.commentBeforeMove,
@@ -6282,8 +6303,9 @@ class _BoardPaneContent extends HookConsumerWidget {
                   }
                 }
                 : null,
-        canCopyOrSavePgn:
-            chessGame.value.mainline.isNotEmpty && !collectionGame,
+        canCopyOrSavePgn: chessGame.value.mainline.isNotEmpty && allowGameCopy,
+        canSaveGameToLibrary:
+            chessGame.value.mainline.isNotEmpty && allowGameSave,
         boardFocusMode: boardFocusMode,
         showBoardFocusAction: !pictureInPictureMode,
         onPlayFromHere: openPlayFromHereDialog,
@@ -6293,8 +6315,13 @@ class _BoardPaneContent extends HookConsumerWidget {
     final boardLikeGame = useMemoized(() => _boardLikeGameForTab(boardArgs), [
       boardArgs,
     ]);
+    // A like keeps the game, so a collection whose server verdict refuses
+    // this reader saving shows none (CONTRACT §8). With no verdict the Like
+    // follows the game's source, as before the copy and save rules.
     final boardLikeAction =
-        boardFocusMode || boardLikeGame == null
+        boardFocusMode ||
+                boardLikeGame == null ||
+                boardArgs?.allowGameSave == false
             ? null
             : DesktopBoardLikeButton(
               key: ValueKey('board-like:${boardLikeGame.likeId}'),
@@ -6652,7 +6679,7 @@ class _BoardPaneContent extends HookConsumerWidget {
                           child: ValueListenableBuilder<int>(
                             valueListenable: explorerPreviewLineStep,
                             child: NotationExportScope(
-                              allowPgnCopy: !collectionGame,
+                              allowPgnCopy: allowGameCopy,
                               child: buildNotationLadder(
                                 scrollController: notationScrollController,
                                 activePointer: pointer.value,
@@ -7944,7 +7971,9 @@ _reconcileCanonicalVariationLists({
     final currentBefore = _editableCommentForPlacement(currentMove, true);
     if (currentBefore != previousBefore) {
       reconciledMove = _withEditableComment(
-        reconciledMove, currentBefore, before: true,
+        reconciledMove,
+        currentBefore,
+        before: true,
       );
       hasLocalEdits = true;
     }
@@ -8734,12 +8763,15 @@ ChessMove _withEditableComment(
     }
     final directives = <String>[
       for (final existing in move.startingComments ?? const <String>[])
-        for (final directive in _pgnDirectiveRegex.allMatches(existing)) directive[0]!,
+        for (final directive in _pgnDirectiveRegex.allMatches(existing))
+          directive[0]!,
     ];
-    return move.copyWith(startingComments: [
-      ...directives,
-      if (nextComment.isNotEmpty) nextComment,
-    ]);
+    return move.copyWith(
+      startingComments: [
+        ...directives,
+        if (nextComment.isNotEmpty) nextComment,
+      ],
+    );
   }
   final directives = <String>[];
   for (final existing in move.comments ?? const <String>[]) {
@@ -12137,6 +12169,9 @@ class DesktopBoardPlayerHeader extends HookConsumerWidget {
           librarySaveOrigin: localPgnSaveOrigin,
           // Source provenance only: the next rail game is a fresh request.
           accessContext: args.sourceAccessContext,
+          // The same source, so the same copy and save verdicts.
+          allowGameCopy: args.allowGameCopy,
+          allowGameSave: args.allowGameSave,
         ),
         focus: true,
         reuseExisting: false,
@@ -13708,11 +13743,11 @@ ChessMovePointer? _pointerForFenInVariations(
           return <int>[...prefix, i, v, j];
         }
       }
-      final nested = _pointerForFenInVariations(
-        variation,
-        <int>[...prefix, i, v],
-        targetKey,
-      );
+      final nested = _pointerForFenInVariations(variation, <int>[
+        ...prefix,
+        i,
+        v,
+      ], targetKey);
       if (nested != null) return nested;
     }
   }

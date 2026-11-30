@@ -205,9 +205,12 @@ void main() {
     expect(requests, isEmpty);
   });
 
-  test('the Mac App Store edition never calls the function', () async {
+  test('the Mac App Store edition never calls Stripe', () async {
     final store = client(channel: 'mac_app_store');
-    expect(store.sells, isFalse);
+    // It sells through Apple (CONTRACT §9), never through Checkout.
+    expect(store.sells, isTrue);
+    expect(store.usesStore, isTrue);
+    expect(store.showsUsdPrices, isFalse);
     await expectLater(
       store.checkout('tal-games', returnTo: 'desktop'),
       throwsA(isA<CollectionPurchaseException>()),

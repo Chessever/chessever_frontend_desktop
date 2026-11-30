@@ -180,8 +180,16 @@ void main() {
         'stripe',
       );
       expect(collectionChannelSells('stripe'), isTrue);
-      expect(collectionChannelSells('mac_app_store'), isFalse);
+      // CONTRACT §9: the Mac App Store edition sells through Apple. Gamebase
+      // keeps paid collections out of it until the channel is opened.
+      expect(collectionChannelSells('mac_app_store'), isTrue);
       expect(collectionChannelSells('app_store'), isFalse);
+      expect(collectionChannelUsesStripe('stripe'), isTrue);
+      expect(collectionChannelUsesStripe('mac_app_store'), isFalse);
+      expect(collectionChannelUsesStore('mac_app_store'), isTrue);
+      expect(collectionChannelUsesStore('stripe'), isFalse);
+      expect(collectionChannelShowsUsd('stripe'), isTrue);
+      expect(collectionChannelShowsUsd('mac_app_store'), isFalse);
     });
 
     test('every collections read names the channel', () async {
@@ -287,6 +295,34 @@ void main() {
       final premium = Collection.fromJson(_row());
       expect(collectionOfferNote(premium, owned: false, sells: true), isNull);
       expect(collectionLockReason(premium), 'Premium collection');
+    });
+
+    test('the Mac App Store edition writes no dollar price anywhere', () {
+      // CONTRACT §9: its price is the store's, read in the buy dialog.
+      final paid = Collection.fromJson(
+        _row(offer: _paidOffer, viewerPrice: 'full'),
+      );
+      expect(
+        collectionUnlockLabel(paid, usdPrices: false),
+        'Buy this collection',
+      );
+      expect(
+        collectionOfferNote(paid, owned: false, sells: true, usdPrices: false),
+        'Sold separately',
+      );
+      expect(
+        collectionAboutOfferLine(
+          paid,
+          owned: false,
+          sells: true,
+          usdPrices: false,
+        ),
+        'Sold separately',
+      );
+      expect(
+        collectionOfferNote(paid, owned: true, sells: true, usdPrices: false),
+        'Owned',
+      );
     });
 
     test('where the app does not sell, no price is ever written', () {

@@ -29,7 +29,10 @@ void main() {
       pane.indexOf('Future<void> saveGameToLibraryAction()'),
       pane.indexOf('Future<void> savePgnAction()'),
     );
-    expect(saveEntry, contains('if (refuseCollectionExport()) return;'));
+    // A collection game is saved only where the collection allows this
+    // reader (CONTRACT §8); the refusal is the save half of the old export
+    // refusal.
+    expect(saveEntry, contains('if (refuseCollectionSave()) return;'));
     expect(saveEntry, contains('runBoardSave(saveGameToLibraryActionImpl)'));
   });
 

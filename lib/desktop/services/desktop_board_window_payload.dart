@@ -255,6 +255,10 @@ Map<String, Object?> _argsToJson(BoardTabGameArgs args) => <String, Object?>{
   // before freemium; the decoder then leaves it null and the board infers it
   // conservatively from the args shape.
   if (args.accessContext != null) 'accessContext': args.accessContext!.toJson(),
+  // A collection's copy and save verdicts (CONTRACT §8). Absent means the
+  // board's default, as on payloads from builds before them.
+  if (args.allowGameCopy != null) 'allowGameCopy': args.allowGameCopy,
+  if (args.allowGameSave != null) 'allowGameSave': args.allowGameSave,
 };
 
 BoardTabGameArgs _argsFromJson(Map<String, Object?> json) {
@@ -301,8 +305,12 @@ BoardTabGameArgs _argsFromJson(Map<String, Object?> json) {
     gameListSelectedId: _nullableString(json['gameListSelectedId']),
     librarySaveOrigin: _librarySaveOriginFromJson(json['librarySaveOrigin']),
     accessContext: _accessContextFromJson(json['accessContext']),
+    allowGameCopy: _nullableBool(json['allowGameCopy']),
+    allowGameSave: _nullableBool(json['allowGameSave']),
   );
 }
+
+bool? _nullableBool(Object? value) => value is bool ? value : null;
 
 DesktopAccessContext? _accessContextFromJson(Object? value) {
   if (value is! Map) return null;

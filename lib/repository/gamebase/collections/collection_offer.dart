@@ -172,11 +172,53 @@ String collectionOffersChannelFor({
   return kCollectionOffersStripe;
 }
 
-/// Whether this app can take a payment for a collection on [channel]. Only
-/// the Stripe channel sells here; every other one never shows a price or a
-/// buy action (Apple 3.1.1 and 3.1.3(b) in the Mac App Store edition).
+/// Whether this app can take a payment for a collection on [channel]:
+/// Stripe Checkout on the website downloads and app.chessever.com, Apple
+/// in-app purchase in the Mac App Store edition (CONTRACT §9). Gamebase
+/// shows the Mac App Store edition a paid collection only once
+/// `mac_app_store` is in its `COLLECTION_SALES_CHANNELS`, so until then
+/// nothing there has a price or a buy action.
 bool collectionChannelSells(String channel) =>
+    channel == kCollectionOffersStripe ||
+    channel == kCollectionOffersMacAppStore;
+
+/// Whether [channel] pays through Stripe Checkout (`checkout`, `confirm`).
+bool collectionChannelUsesStripe(String channel) =>
     channel == kCollectionOffersStripe;
+
+/// Whether [channel] pays through a store's in-app purchase (`intent`,
+/// `claim`, `reconcile`). The Mac App Store edition is the only one here.
+bool collectionChannelUsesStore(String channel) =>
+    channel == kCollectionOffersMacAppStore;
+
+/// Whether this app may show the ladder's US dollar price on [channel]. A
+/// store edition shows only the store's own localized price, read from the
+/// store in the buy dialog (Apple 3.1.1): never a dollar figure in the
+/// catalog, the About page or a button.
+bool collectionChannelShowsUsd(String channel) =>
+    channel == kCollectionOffersStripe;
+
+/// The ladder's Mac App Store product id: `mac_` plus the `col_` id
+/// (CONTRACT §9, `tierMacProductId`).
+const String kCollectionMacProductPrefix = 'mac_';
+const String kCollectionProductPrefix = 'col_';
+
+/// The product a store edition buys for the ladder [productId]. The
+/// purchase function already answers `mac_col_…` for `mac_app_store`; a
+/// bare `col_…` id is mapped, and any other id is left alone.
+String collectionStoreProductId(String channel, String productId) {
+  if (channel != kCollectionOffersMacAppStore) return productId;
+  if (productId.startsWith(kCollectionProductPrefix)) {
+    return '$kCollectionMacProductPrefix$productId';
+  }
+  return productId;
+}
+
+/// Whether [productId] is a collection product on the Mac App Store
+/// (`mac_col_…`).
+bool isMacCollectionProductId(String productId) => productId.startsWith(
+  '$kCollectionMacProductPrefix$kCollectionProductPrefix',
+);
 
 /// "$9.99", "$399.99": US dollars, always with cents.
 String formatCollectionUsd(int cents) {

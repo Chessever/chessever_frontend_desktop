@@ -2,8 +2,9 @@
 /// CONTRACT §5): one price, one action, Stripe Checkout, then the server's
 /// confirm. Shown in the same frame as the Premium paywall.
 ///
-/// The Mac App Store edition never opens this: it sells nothing in v1 and
-/// never shows a price.
+/// The Mac App Store edition shows the same frame with Apple in-app
+/// purchase instead ([StoreCollectionPurchaseView], CONTRACT §9): the
+/// store's price, no Stripe, no browser.
 library;
 
 import 'dart:async';
@@ -16,6 +17,7 @@ import 'package:chessever/desktop/desktop_app.dart'
     show desktopRootNavigatorKey;
 import 'package:chessever/desktop/services/billing/collection_checkout_return.dart';
 import 'package:chessever/desktop/services/billing/collection_purchase_client.dart';
+import 'package:chessever/desktop/services/billing/store_collection_purchase.dart';
 import 'package:chessever/desktop/services/collections_reader.dart';
 import 'package:chessever/desktop/services/desktop_build_identity.dart';
 import 'package:chessever/desktop/widgets/collections/collection_actions.dart';
@@ -35,6 +37,8 @@ import 'package:chessever/services/analytics/analytics_service.dart';
 import 'package:chessever/theme/app_theme.dart';
 import 'package:chessever/web/collection_checkout_page.dart';
 import 'package:chessever/widgets/auth/auth_upgrade_sheet.dart';
+
+part 'store_collection_purchase_view.dart';
 
 /// Opens a Checkout URL: the system browser on desktop, this tab on the web.
 typedef CollectionCheckoutLauncher = Future<bool> Function(Uri checkout);
@@ -108,7 +112,16 @@ Future<CollectionPurchaseOutcome> showCollectionPurchaseDialog(
       side: const BorderSide(color: kDividerColor),
     ),
     builder:
-        (_) => CollectionPurchaseView(collection: collection, surface: surface),
+        (_) =>
+            client.usesStore
+                ? StoreCollectionPurchaseView(
+                  collection: collection,
+                  surface: surface,
+                )
+                : CollectionPurchaseView(
+                  collection: collection,
+                  surface: surface,
+                ),
   );
   switch (result) {
     case _Granted(:final confirmation):
@@ -117,6 +130,8 @@ Future<CollectionPurchaseOutcome> showCollectionPurchaseDialog(
         confirmation,
         fallback: collection,
         context: context.mounted ? context : null,
+        // The store flow has recorded the purchase already.
+        recordPurchase: !client.usesStore,
       );
       return CollectionPurchaseOutcome.purchased;
     case _AlreadyOwned():
@@ -150,26 +165,31 @@ class _LeftPage extends _DialogResult {
 /// After the server confirmed: refresh what the account owns, re-read the
 /// collection fresh, and celebrate. Only ever called with a granted
 /// [confirmation]; the URL a reader came back on never gets here.
+/// [recordPurchase] false skips the Stripe purchase event, for a store
+/// purchase its flow recorded.
 Future<void> finishCollectionPurchase(
   ProviderContainer container,
   CollectionPurchaseConfirmation confirmation, {
   Collection? fallback,
   BuildContext? context,
+  bool recordPurchase = true,
 }) async {
   if (!confirmation.granted) return;
   final target = confirmation.collection;
   final slug = target?.slug ?? fallback?.slug;
   final title = target?.title ?? fallback?.title ?? 'Your collection';
-  AnalyticsService.instance.trackEventDetached(
-    'Collection Purchased',
-    properties: {
-      if (slug != null) 'collection_slug': slug,
-      'provider': 'stripe',
-      if (confirmation.amountMinor != null)
-        'amount_minor': confirmation.amountMinor,
-      if (confirmation.currency != null) 'currency': confirmation.currency,
-    },
-  );
+  if (recordPurchase) {
+    AnalyticsService.instance.trackEventDetached(
+      'Collection Purchased',
+      properties: {
+        if (slug != null) 'collection_slug': slug,
+        'provider': 'stripe',
+        if (confirmation.amountMinor != null)
+          'amount_minor': confirmation.amountMinor,
+        if (confirmation.currency != null) 'currency': confirmation.currency,
+      },
+    );
+  }
   container.invalidate(ownedCollectionIdsProvider);
   if (slug != null) unawaited(confirmCollectionAccess(container, slug));
   final shown =
@@ -206,6 +226,11 @@ Future<void> resumeCollectionCheckoutReturn(
   ProviderContainer container,
   CollectionCheckoutReturn link,
 ) async {
+  // A Checkout return means nothing where the app does not pay through
+  // Stripe (the Mac App Store edition): no toast, no confirm.
+  if (!container.read(collectionPurchaseClientProvider).sellsThroughStripe) {
+    return;
+  }
   if (!link.succeeded) {
     final context = desktopRootNavigatorKey.currentContext;
     if (context != null && context.mounted) {

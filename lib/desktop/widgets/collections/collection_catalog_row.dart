@@ -810,10 +810,12 @@ class CollectionCatalogRow extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final locked = watchCollectionLocked(ref, collection);
+    final purchases = ref.watch(collectionPurchaseClientProvider);
     final offerNote = collectionOfferNote(
       collection,
       owned: collectionIsOwned(collection, watchOwnedCollectionIds(ref)),
-      sells: ref.watch(collectionPurchaseClientProvider).sells,
+      sells: purchases.sells,
+      usdPrices: purchases.showsUsdPrices,
     );
     final views = collectionViewCount(ref, collection);
     final stars = collectionStarCount(ref, collection);
