@@ -9,6 +9,7 @@ import 'package:chessever/screens/chessboard/analysis/chess_game_navigator.dart'
 import 'package:chessever/services/lichess_move_annotations_service.dart';
 import 'package:chessever/theme/app_theme.dart';
 import 'package:dartchess/dartchess.dart';
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/gestures.dart'
     show PointerDeviceKind, kSecondaryMouseButton;
 import 'package:flutter/material.dart';
@@ -1113,11 +1114,39 @@ void main() {
     expect(find.text('!, ?, ...'), findsNothing);
     expect(find.text('+-, =, ...'), findsNothing);
     expect(find.text('Special annotations'), findsNothing);
-    expect(find.text('!!'), findsOneWidget);
     expect(find.text('+-'), findsOneWidget);
     expect(find.text('N'), findsOneWidget);
 
-    await tester.tap(find.text('!!'));
+    final brilliant = find.byKey(const ValueKey('notation-nag-3'));
+    if (kIsWeb) {
+      const qualityAssets = {
+        1: 'good',
+        2: 'mistake',
+        3: 'brilliant',
+        4: 'blunder',
+        5: 'speculative',
+        6: 'inaccuracy',
+        7: 'forced_move',
+        242: 'best',
+        243: 'missed_win',
+        247: 'book',
+      };
+      for (final MapEntry(key: nag, value: name) in qualityAssets.entries) {
+        final icon = find.descendant(
+          of: find.byKey(ValueKey('notation-nag-$nag')),
+          matching: find.byType(SvgPicture),
+        );
+        expect(
+          (tester.widget<SvgPicture>(icon).bytesLoader as SvgAssetLoader)
+              .assetName,
+          'assets/svgs/$name.svg',
+        );
+      }
+    } else {
+      expect(find.text('!!'), findsOneWidget);
+    }
+
+    await tester.tap(brilliant);
     await tester.pumpAndSettle();
     expect(qualityCalls, [3]);
 

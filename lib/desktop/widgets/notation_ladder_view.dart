@@ -2,7 +2,7 @@ import 'package:chessever/desktop/widgets/desktop_scroll_controller.dart';
 import 'package:chessever/desktop/auth/web_pgn_access.dart';
 import 'package:chessground/chessground.dart' show PieceAssets;
 import 'package:flutter/foundation.dart'
-    show ValueListenable, listEquals, mapEquals, setEquals;
+    show ValueListenable, kIsWeb, listEquals, mapEquals, setEquals;
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart' show RenderAbstractViewport;
 import 'package:flutter/services.dart';
@@ -1428,6 +1428,17 @@ class _LadderNagPaletteCellState extends State<_LadderNagPaletteCell>
   Widget build(BuildContext context) {
     final display = getNagDisplay(widget.item.nag);
     final classificationType = widget.item.classificationType;
+    final iconAsset =
+        classificationType != null
+            ? moveAnnotationIconAsset(classificationType)
+            : kIsWeb && widget.item.kind == _LadderNagKind.quality
+            ? manualQualityIconAsset(widget.item.symbol)
+            : null;
+    final tooltip =
+        widget.item.tooltip ??
+        (display == null
+            ? widget.item.symbol
+            : _nagMenuLabel(widget.item.nag, display));
     final enabled =
         widget.enabled && (display != null || classificationType != null);
     final active = widget.active;
@@ -1461,7 +1472,7 @@ class _LadderNagPaletteCellState extends State<_LadderNagPaletteCell>
         border: Border.all(color: border),
       ),
       child:
-          classificationType == null
+          iconAsset == null
               // The glyph colour eases with the fill above instead of
               // snapping while the background is still fading.
               ? TweenAnimationBuilder<Color?>(
@@ -1488,17 +1499,20 @@ class _LadderNagPaletteCellState extends State<_LadderNagPaletteCell>
               : Padding(
                 padding: const EdgeInsets.all(2),
                 child: SvgPicture.asset(
-                  moveAnnotationIconAsset(classificationType),
+                  iconAsset,
                   fit: BoxFit.contain,
+                  semanticsLabel: kIsWeb ? tooltip : null,
+                  colorFilter:
+                      kIsWeb && !enabled
+                          ? const ColorFilter.mode(
+                            Colors.white38,
+                            BlendMode.modulate,
+                          )
+                          : null,
                 ),
               ),
     );
 
-    final tooltip =
-        widget.item.tooltip ??
-        (display == null
-            ? widget.item.symbol
-            : _nagMenuLabel(widget.item.nag, display));
     final wrapped = DesktopTooltip(message: tooltip, child: cell);
     if (!enabled) return wrapped;
 

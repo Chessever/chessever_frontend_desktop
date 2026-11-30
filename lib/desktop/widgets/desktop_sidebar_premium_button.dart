@@ -1,10 +1,13 @@
 import 'dart:math' as math;
 
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:forui/forui.dart';
 
 import 'package:chessever/desktop/widgets/desktop_tooltip.dart';
 import 'package:chessever/theme/app_theme.dart';
+import 'package:chessever/web/browser_tab.dart';
+import 'package:chessever/web/web_black_friday_offer.dart';
 
 class DesktopSidebarPremiumButton extends StatelessWidget {
   const DesktopSidebarPremiumButton({
@@ -33,6 +36,13 @@ class DesktopSidebarPremiumButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    if (kIsWeb) return WebBlackFridayOffer(builder: _buildButton);
+    return _buildButton(false);
+  }
+
+  Widget _buildButton(bool showOffer) {
+    final label = showOffer ? 'Black Friday · 40% off' : 'Get Premium';
+    final press = showOffer && onPress != null ? _openOffer : onPress;
     // Padding is derived from the box so the glyph stays centred at every
     // sidebar density.
     final button =
@@ -46,10 +56,10 @@ class DesktopSidebarPremiumButton extends StatelessWidget {
                     (expandedHeight - _expandedIconSize) / 2,
                   ),
                 ),
-                onPress: onPress,
+                onPress: press,
                 mainAxisSize: MainAxisSize.max,
                 prefix: const Icon(Icons.workspace_premium_rounded),
-                child: const Text('Get Premium'),
+                child: Text(label),
               ),
             )
             : SizedBox(
@@ -62,7 +72,7 @@ class DesktopSidebarPremiumButton extends StatelessWidget {
                     (collapsedSize - _collapsedIconSize) / 2,
                   ),
                 ),
-                onPress: onPress,
+                onPress: press,
                 child: const Icon(Icons.workspace_premium_rounded),
               ),
             );
@@ -75,11 +85,25 @@ class DesktopSidebarPremiumButton extends StatelessWidget {
           vertical: verticalPadding,
         ),
         child: DesktopTooltip(
-          message: expanded ? '' : 'Get Premium',
-          child: button,
+          message:
+              showOffer
+                  ? '40% off your first monthly or annual payment with code BFC'
+                  : (expanded ? '' : 'Get Premium'),
+          child:
+              showOffer && !expanded
+                  ? Semantics(label: label, child: button)
+                  : button,
         ),
       ),
     );
+  }
+
+  void _openOffer() {
+    if (DateTime.now().isBefore(WebBlackFridayOffer.endsAt)) {
+      openInBrowserTab('https://chessever.com/premium');
+    } else {
+      onPress?.call();
+    }
   }
 }
 

@@ -61,6 +61,7 @@ rm -rf build/web/assets/assets/engine
 #     fetch(), which an `as="fetch" crossorigin` preload matches exactly.
 python3 - <<'PY'
 import json
+import shutil
 from pathlib import Path
 from urllib.parse import quote
 
@@ -83,6 +84,16 @@ for family in manifest:
 if len(dropped) != len(unused_inter):
     raise SystemExit(f'Expected to drop {sorted(unused_inter)} from forui Inter, '
                      f'dropped {dropped}; check FontManifest.json')
+
+# Bundle the notation glyphs that Inter lacks without shipping them on desktop.
+for family, filename in (('Noto Sans Math', 'NotoSansMath-Notation.ttf'),
+                         ('Noto Sans Symbols 2', 'NotoSansSymbols2-Notation.ttf')):
+    notation_font = f'notation-fonts/{filename}'
+    font_target = web / 'assets' / notation_font
+    font_target.parent.mkdir(parents=True, exist_ok=True)
+    shutil.move(web / notation_font, font_target)
+    manifest.append({'family': family, 'fonts': [{'asset': notation_font}]})
+
 manifest_path.write_text(json.dumps(manifest, separators=(',', ':')))
 for asset in dropped:
     (web / 'assets' / asset).unlink(missing_ok=True)
