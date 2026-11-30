@@ -1975,9 +1975,17 @@ class _BoardPaneContent extends HookConsumerWidget {
         gameId: gameId,
         pgnResult: finalizedMetadata['Result'],
       );
+      // Where the game ended, when the tab says the moves after it are the
+      // reader's analysis; only for the PGN the tab was opened with.
+      final argsEndingPly =
+          tabArgs != null && tabArgs.pgn.trim() == trimmed
+              ? tabArgs.gameEndingPlyIndex
+              : null;
       final freshGame = parsed
           .copyWith(metadata: finalizedMetadata)
-          .rememberGameEndingPlyIndex(parsed.mainline.length - 1);
+          .rememberGameEndingPlyIndex(
+            argsEndingPly ?? parsed.mainline.length - 1,
+          );
       if (cutBroadcastGameId.value != null &&
           gameId != cutBroadcastGameId.value) {
         cutBroadcastGameId.value = null;
@@ -13680,8 +13688,42 @@ ChessMovePointer? _pointerForInitialFen(ChessGame game, String? initialFen) {
   for (var i = 0; i < game.mainline.length; i++) {
     if (_fenPositionKey(game.mainline[i].fen) == targetKey) return <int>[i];
   }
+  // Not on the game's moves: a line played from them (a finished Play game
+  // opened on its analysis board lands where the reader was).
+  return _pointerForFenInVariations(game.mainline, const <int>[], targetKey);
+}
+
+ChessMovePointer? _pointerForFenInVariations(
+  ChessLine line,
+  ChessMovePointer prefix,
+  String targetKey,
+) {
+  for (var i = 0; i < line.length; i++) {
+    final variations = line[i].variations;
+    if (variations == null) continue;
+    for (var v = 0; v < variations.length; v++) {
+      final variation = variations[v];
+      for (var j = 0; j < variation.length; j++) {
+        if (_fenPositionKey(variation[j].fen) == targetKey) {
+          return <int>[...prefix, i, v, j];
+        }
+      }
+      final nested = _pointerForFenInVariations(
+        variation,
+        <int>[...prefix, i, v],
+        targetKey,
+      );
+      if (nested != null) return nested;
+    }
+  }
   return null;
 }
+
+@visibleForTesting
+ChessMovePointer? boardPointerForInitialFenForTesting(
+  ChessGame game,
+  String? initialFen,
+) => _pointerForInitialFen(game, initialFen);
 
 /// Best-effort parse of the live clock string into seconds for inheriting
 /// onto a "Play from here" session. Accepts `h:mm:ss`, `m:ss`, or seconds.

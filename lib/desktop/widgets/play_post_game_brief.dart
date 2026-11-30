@@ -122,6 +122,7 @@ class PlayPostGameBrief extends ConsumerStatefulWidget {
     required this.onPlayAgain,
     required this.onRematch,
     required this.onOpenReport,
+    this.onOpenAnalysisBoard,
     this.fill = false,
     this.moves,
     this.movesLabel,
@@ -136,6 +137,10 @@ class PlayPostGameBrief extends ConsumerStatefulWidget {
   final VoidCallback onPlayAgain;
   final VoidCallback onRematch;
   final VoidCallback onOpenReport;
+
+  /// Opens the game, with the lines played on it, on an analysis board in a
+  /// tab of its own. No button without it.
+  final VoidCallback? onOpenAnalysisBoard;
 
   /// Takes the whole height it is given: the result set large at the top,
   /// [moves] under it, and the actions pinned to the bottom edge.
@@ -160,6 +165,9 @@ const double _kBriefMovesMinHeight = 260;
 /// Below this width a filling brief sets the rating under the title and
 /// counts the marks in one compact run.
 const double _kBriefNarrowWidth = 340;
+
+/// From this width the brief's three quieter actions share one line.
+const double _kBriefActionsOneRowWidth = 440;
 
 class _PlayPostGameBriefState extends ConsumerState<PlayPostGameBrief> {
   GameAnalysisReport? _report;
@@ -386,8 +394,57 @@ class _PlayPostGameBriefState extends ConsumerState<PlayPostGameBrief> {
       ];
     }
 
-    // One clear primary action; the two quieter ways on sit under it as
-    // text buttons, each a real focusable forui button.
+    // One clear primary action; the quieter ways on sit under it as text
+    // buttons, each a real focusable forui button.
+    Widget quiet({
+      required String label,
+      required String tooltip,
+      required IconData icon,
+      required VoidCallback onPress,
+    }) => DesktopTooltip(
+      message: tooltip,
+      child: FButton(
+        style: FButtonStyle.ghost(),
+        prefix: Icon(icon),
+        onPress: onPress,
+        // Flexible, so a narrow column ellipsizes the label instead of
+        // pushing it past the button's edge.
+        child: Flexible(
+          child: Text(label, maxLines: 1, overflow: TextOverflow.ellipsis),
+        ),
+      ),
+    );
+    final newGame = quiet(
+      label: 'New game',
+      tooltip: 'Back to the game setup',
+      icon: Icons.tune_rounded,
+      onPress: widget.onPlayAgain,
+    );
+    final fullReport = quiet(
+      label: 'Full report',
+      tooltip: 'Open the game on the Board with its full report',
+      icon: Icons.analytics_outlined,
+      onPress: widget.onOpenReport,
+    );
+    final onOpenAnalysisBoard = widget.onOpenAnalysisBoard;
+    final analysisBoard =
+        onOpenAnalysisBoard == null
+            ? null
+            : quiet(
+              label: 'Analysis board',
+              tooltip:
+                  'Keep working on this game and its lines in a new Board tab',
+              icon: Icons.open_in_new_rounded,
+              onPress: onOpenAnalysisBoard,
+            );
+    Widget row(List<Widget> buttons) => Row(
+      children: [
+        for (var i = 0; i < buttons.length; i++) ...[
+          if (i > 0) const SizedBox(width: 6),
+          Expanded(child: buttons[i]),
+        ],
+      ],
+    );
     final actions = Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       mainAxisSize: MainAxisSize.min,
@@ -399,49 +456,26 @@ class _PlayPostGameBriefState extends ConsumerState<PlayPostGameBrief> {
           child: const Text('Rematch'),
         ),
         const SizedBox(height: 6),
-        Row(
-          children: [
-            Expanded(
-              child: DesktopTooltip(
-                message: 'Back to the game setup',
-                child: FButton(
-                  style: FButtonStyle.ghost(),
-                  prefix: const Icon(Icons.tune_rounded),
-                  onPress: widget.onPlayAgain,
-                  // Flexible, so a narrow column ellipsizes the label instead
-                  // of pushing it past the button's edge.
-                  child: const Flexible(
-                    child: Text(
-                      'New game',
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                  ),
-                ),
-              ),
-            ),
-            const SizedBox(width: 6),
-            Expanded(
-              child: DesktopTooltip(
-                message: 'Open the game on the Board with its full report',
-                child: FButton(
-                  style: FButtonStyle.ghost(),
-                  prefix: const Icon(Icons.analytics_outlined),
-                  onPress: widget.onOpenReport,
-                  // Flexible, so a narrow column ellipsizes the label instead
-                  // of pushing it past the button's edge.
-                  child: const Flexible(
-                    child: Text(
-                      'Full report',
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                  ),
-                ),
-              ),
-            ),
-          ],
-        ),
+        if (analysisBoard == null)
+          row([newGame, fullReport])
+        else
+          // Three fit on one line in a wide column; a narrow one gives the
+          // analysis board a line of its own rather than cut every label.
+          LayoutBuilder(
+            builder:
+                (context, constraints) =>
+                    constraints.maxWidth >= _kBriefActionsOneRowWidth
+                        ? row([newGame, analysisBoard, fullReport])
+                        : Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            analysisBoard,
+                            const SizedBox(height: 6),
+                            row([newGame, fullReport]),
+                          ],
+                        ),
+          ),
       ],
     );
 

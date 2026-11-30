@@ -5,7 +5,11 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:forui/forui.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
+import 'package:chessever/desktop/panes/board_pane.dart'
+    show boardPointerForInitialFenForTesting;
 import 'package:chessever/desktop/panes/play_active_game.dart';
+import 'package:chessever/desktop/state/active_board_game.dart';
+import 'package:chessever/screens/chessboard/analysis/chess_game_navigator.dart';
 import 'package:chessever/desktop/services/play/bot_identity.dart';
 import 'package:chessever/desktop/services/play/play_models.dart';
 import 'package:chessever/desktop/state/play_session.dart';
@@ -808,6 +812,73 @@ void main() {
         'e2e4',
         'e7e5',
       ]);
+      expect(tester.takeException(), isNull);
+      await _drainEngine(tester);
+    });
+
+    testWidgets('Analysis board opens the game and its lines in a new tab', (
+      tester,
+    ) async {
+      await tester.binding.setSurfaceSize(const Size(1440, 900));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+      await tester.pumpWidget(
+        _harness(
+          const PlayHelpModules(),
+          startingMovesUci: const ['e2e4', 'e7e5'],
+        ),
+      );
+      await tester.pump(const Duration(seconds: 5));
+      await resign(tester);
+      final container = ProviderScope.containerOf(
+        tester.element(find.byType(PlayActiveGameView)),
+      );
+
+      // A line from the end of the game, two moves deep.
+      DesktopChessBoard board() =>
+          tester.widget<DesktopChessBoard>(find.byType(DesktopChessBoard));
+      board().onMove(Move.parse('g1f3')!);
+      await tester.pump();
+      board().onMove(Move.parse('b8c6')!);
+      await tester.pump();
+
+      // And a different first move, from the start.
+      await tester.sendKeyEvent(LogicalKeyboardKey.home);
+      await tester.pump();
+      board().onMove(Move.parse('d2d4')!);
+      await tester.pump();
+
+      await tester.tap(find.text('Analysis board'));
+      await tester.pump();
+
+      final opened = container.read(boardTabGameArgsByTabIdProvider).values;
+      expect(opened, hasLength(1));
+      final args = opened.single;
+      final game = ChessGame.fromPgn('analysis', args.pgn);
+      // Past the game's end the line continues it, as moves played there on
+      // the Board do; the result stays on the game's own last move.
+      expect(game.mainline.map((m) => m.uci), ['e2e4', 'e7e5', 'g1f3', 'b8c6']);
+      expect(args.gameEndingPlyIndex, 1);
+      // A line from an earlier move stays a variation.
+      expect(game.mainline.first.variations?.single.map((m) => m.uci), [
+        'd2d4',
+      ]);
+      // The Board opens on the position the reader was looking at.
+      final pointer = boardPointerForInitialFenForTesting(
+        game,
+        args.initialFen,
+      );
+      expect(pointer, isNotNull);
+      expect(
+        ChessGameNavigatorState(
+          game: game,
+          movePointer: pointer!,
+        ).fullMovePath.map((m) => m.uci),
+        ['d2d4'],
+      );
+
+      // The Play tab keeps its finished game and its board.
+      expect(container.read(playSessionArgsByTabIdProvider), contains(_tabId));
+      expect(find.byType(PlayPostGameBrief), findsOneWidget);
       expect(tester.takeException(), isNull);
       await _drainEngine(tester);
     });

@@ -810,6 +810,25 @@ void _openFinishedPlayGameBoard(
   _clearPlaySession(container, tabId);
 }
 
+/// Opens the finished game, with the lines the reader played on it, in a
+/// Board tab of its own beside this one. The Play tab stays as it is.
+void _openPlayAnalysisBoard(
+  ProviderContainer container,
+  PlaySessionState state,
+  PlaySessionArgs? args,
+  PlayAnalysisCursor? analysis,
+) {
+  final boardArgs = _finishedPlayBoardArgs(
+    state,
+    args,
+    userDisplayName:
+        container.read(playProfileRepositoryProvider).currentDisplayName,
+    userCountryCode: container.read(playUserCountryCodeProvider),
+    analysis: analysis,
+  );
+  openBoardGameTabFromContainer(container, boardArgs, reuseExisting: false);
+}
+
 void _clearPlaySession(ProviderContainer container, String tabId) {
   _forgetFinishedGame(container, tabId);
   container.read(playSessionArgsByTabIdProvider.notifier).update((m) {
@@ -828,6 +847,7 @@ BoardTabGameArgs _finishedPlayBoardArgs(
   PlaySessionArgs? args, {
   required String userDisplayName,
   String? userCountryCode,
+  PlayAnalysisCursor? analysis,
 }) {
   final humanFed = userCountryCode ?? '';
   final tournamentContext = args?.tournamentContext;
@@ -836,7 +856,9 @@ BoardTabGameArgs _finishedPlayBoardArgs(
   final whiteName = humanIsWhite ? userDisplayName : bot.fullName;
   final blackName = humanIsWhite ? bot.fullName : userDisplayName;
   final result = _playResultForOutcome(state.outcome);
-  final game = _playNotationGame(state).copyWith(
+  // With the reader's analysis, its lines go too, and the Board opens on
+  // the position they were looking at.
+  final game = (analysis?.game ?? _playNotationGame(state)).copyWith(
     gameId: tournamentContext?.gameId ?? 'play-finished',
     metadata: <String, dynamic>{
       'Event':
@@ -905,8 +927,11 @@ BoardTabGameArgs _finishedPlayBoardArgs(
     whiteRating: whiteRating,
     blackRating: blackRating,
     initialBoardFlipped: state.humanSide == Side.black,
-    initialFen: state.position.fen,
-    fenSeed: state.position.fen,
+    initialFen: analysis?.position.fen ?? state.position.fen,
+    // Lines played past the game's end are moves after it on the Board, as
+    // if played there; the result stays on the game's own last move.
+    gameEndingPlyIndex: state.history.isEmpty ? null : state.history.length - 1,
+    fenSeed: analysis?.position.fen ?? state.position.fen,
     tournamentTitle: tournamentContext?.tournamentTitle ?? '',
     gameListSelectedId: tournamentContext?.gameId,
   );
@@ -925,12 +950,14 @@ BoardTabGameArgs debugFinishedPlayBoardArgs(
   PlaySessionArgs? args, {
   required String userDisplayName,
   String? userCountryCode,
+  PlayAnalysisCursor? analysis,
 }) {
   return _finishedPlayBoardArgs(
     state,
     args,
     userDisplayName: userDisplayName,
     userCountryCode: userCountryCode,
+    analysis: analysis,
   );
 }
 
@@ -2391,7 +2418,14 @@ class _PlayAnalysisRail extends ConsumerWidget {
       return Padding(
         // The rail's own vertical insets: the panel keeps its width.
         padding: const EdgeInsets.symmetric(vertical: _playBoardPadding),
-        child: _postGameBrief(context, ref, state, tabId, moves: analysisPanel),
+        child: _postGameBrief(
+          context,
+          ref,
+          state,
+          tabId,
+          moves: analysisPanel,
+          analysis: analysis,
+        ),
       );
     }
 
@@ -2974,9 +3008,10 @@ Future<void> _confirmPlayAction(
   if (ok == true) onConfirm();
 }
 
-/// The brief beside the board once the game is over, with its three ways
-/// on: the same game again with colours swapped, back to the setup, or the
-/// full report on the Board.
+/// The brief beside the board once the game is over, with its ways on: the
+/// same game again with colours swapped, back to the setup, the game and
+/// its lines on an analysis board of their own, or the full report on the
+/// Board.
 Widget _postGameBrief(
   BuildContext context,
   WidgetRef ref,
@@ -2984,6 +3019,7 @@ Widget _postGameBrief(
   String tabId, {
   Widget? moves,
   String? movesLabel,
+  PlayAnalysisCursor? analysis,
 }) {
   final profile = ref.watch(playUserProfileProvider).valueOrNull;
   final finished = ref.watch(playFinishedRatingProvider(tabId));
@@ -2996,6 +3032,13 @@ Widget _postGameBrief(
     movesLabel: movesLabel,
     onPlayAgain: () => _leavePlaySession(ref, tabId),
     onRematch: () => _rematch(ref, state, tabId),
+    onOpenAnalysisBoard:
+        () => _openPlayAnalysisBoard(
+          ProviderScope.containerOf(context, listen: false),
+          state,
+          ref.read(playSessionArgsByTabIdProvider)[tabId],
+          analysis,
+        ),
     onOpenReport:
         () => _openFinishedPlayGameBoard(
           ProviderScope.containerOf(context, listen: false),

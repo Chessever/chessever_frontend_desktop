@@ -22,6 +22,7 @@ void main() {
       initialBoardFlipped: true,
       fenSeed: 'fen-seed',
       initialFen: 'initial-fen',
+      gameEndingPlyIndex: 41,
       viewSource: ChessboardView.favScorecard,
       gameListSelectedId: 'selected-1',
       eventBroadcastId: 'parent-event',
@@ -73,6 +74,7 @@ void main() {
     expect(decoded.args?.initialBoardFlipped, isTrue);
     expect(decoded.args?.fenSeed, 'fen-seed');
     expect(decoded.args?.initialFen, 'initial-fen');
+    expect(decoded.args?.gameEndingPlyIndex, 41);
     expect(decoded.args?.viewSource, ChessboardView.favScorecard);
     expect(decoded.args?.gameListSelectedId, 'selected-1');
     expect(decoded.args?.eventBroadcastId, 'parent-event');
@@ -110,6 +112,18 @@ void main() {
       BoardTabGamesContinuationKind.twicDatabase,
     );
     expect(decoded.pictureInPicture, isFalse);
+  });
+
+  test('the game-ending ply stays with its own PGN only', () {
+    const args = BoardTabGameArgs(
+      pgn: '1. e4 e5 2. Nf3 *',
+      label: 'Play',
+      whiteName: 'A',
+      blackName: 'B',
+      gameEndingPlyIndex: 1,
+    );
+    expect(args.copyWith(label: 'Renamed').gameEndingPlyIndex, 1);
+    expect(args.copyWith(pgn: '1. d4 *').gameEndingPlyIndex, isNull);
   });
 
   test('picture-in-picture payload round-trips its compact window mode', () {
@@ -360,6 +374,7 @@ BoardTabGameArgs _args({
   bool initialBoardFlipped = false,
   String? fenSeed,
   String? initialFen,
+  int? gameEndingPlyIndex,
   ChessboardView viewSource = ChessboardView.tour,
   String? gameListSelectedId,
   String? eventBroadcastId,
@@ -389,6 +404,7 @@ BoardTabGameArgs _args({
     initialBoardFlipped: initialBoardFlipped,
     fenSeed: fenSeed,
     initialFen: initialFen,
+    gameEndingPlyIndex: gameEndingPlyIndex,
     viewSource: viewSource,
     gameListSelectedId: gameListSelectedId,
     eventBroadcastId: eventBroadcastId,

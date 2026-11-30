@@ -89,6 +89,7 @@ class BoardTabGameArgs {
     this.initialBoardFlipped = false,
     this.fenSeed,
     this.initialFen,
+    this.gameEndingPlyIndex,
     this.sourceGame,
     String? timeControlText,
     this.viewSource = ChessboardView.tour,
@@ -151,6 +152,13 @@ class BoardTabGameArgs {
   /// loaded. Used by Opening Explorer / position-game rows so opening a
   /// game lands on the explored position instead of the PGN root.
   final String? initialFen;
+
+  /// The mainline index of the move that ended the game, when moves after
+  /// it in [pgn] are the reader's analysis rather than the game (a finished
+  /// Play game opened with the lines played past its end). A PGN cannot say
+  /// where the game ended, so the Board would show the result at the end of
+  /// the analysis. Null: the PGN's last mainline move ended it.
+  final int? gameEndingPlyIndex;
 
   /// Original tournament/live game row that opened this board tab.
   ///
@@ -392,6 +400,7 @@ class BoardTabGameArgs {
     String? fenSeed,
     bool clearFenSeed = false,
     String? initialFen,
+    int? gameEndingPlyIndex,
     GamesTourModel? sourceGame,
     String? timeControlText,
     ChessboardView? viewSource,
@@ -437,6 +446,10 @@ class BoardTabGameArgs {
       initialBoardFlipped: initialBoardFlipped ?? this.initialBoardFlipped,
       fenSeed: clearFenSeed ? null : fenSeed ?? this.fenSeed,
       initialFen: initialFen ?? this.initialFen,
+      // Belongs to this PGN only: a replaced game must not inherit it.
+      gameEndingPlyIndex:
+          gameEndingPlyIndex ??
+          (pgn == null || pgn == this.pgn ? this.gameEndingPlyIndex : null),
       sourceGame: sourceGame ?? this.sourceGame,
       // A same-tab replacement must never inherit the previous game's control.
       timeControlText:
