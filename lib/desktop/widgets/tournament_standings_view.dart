@@ -20,6 +20,10 @@ import 'package:chessever/desktop/panes/tournament_detail_pane.dart'
 import 'package:chessever/desktop/state/active_player.dart';
 import 'package:chessever/desktop/state/active_tournament.dart';
 import 'package:chessever/desktop/state/desktop_tabs.dart';
+import 'package:chessever/desktop/state/consultation_pairs_provider.dart';
+import 'package:chessever/desktop/widgets/consultation_pair_name.dart';
+import 'package:chessever/utils/consultation_pairs.dart';
+import 'package:chessever/widgets/backfilled_federation_flag.dart';
 import 'package:chessever/desktop/widgets/cursor_mode.dart';
 import 'package:chessever/desktop/widgets/desktop_search_field.dart';
 import 'package:chessever/desktop/widgets/desktop_tooltip.dart';
@@ -559,6 +563,7 @@ class TournamentStandingsView extends HookConsumerWidget {
               )
               : ref.watch(tournamentRosterStandingsProvider(tourId));
       return _CompactTournamentStandings(
+        consultationPairs: watchConsultationPairs(ref, tourId),
         standings: compactStandings,
         photoResolver:
             photoResolver ??
@@ -587,6 +592,20 @@ class TournamentStandingsView extends HookConsumerWidget {
           for (final tourId in standingsScope?.tourIds ?? const <String>{})
             tourId: ref.watch(tournamentRosterStandingsProvider(tourId)),
         };
+    // Consultation pairs of the tours in this table, matched on the row's
+    // name; the row keeps that name as its identity.
+    final consultationPairSets = [
+      for (final tourId in standingsScope?.tourIds ?? const <String>{})
+        watchConsultationPairs(ref, tourId),
+    ];
+    ConsultationPair? consultationPairFor(String name) {
+      for (final pairs in consultationPairSets) {
+        final pair = pairs.lookup(name);
+        if (pair != null) return pair;
+      }
+      return null;
+    }
+
     final detail = ref.watch(tourDetailScreenProvider).valueOrNull;
     final selectedTourId = detail?.aboutTourModel.id ?? '';
     // Do not borrow a different tab/section's knockout classification. Combined
@@ -786,6 +805,7 @@ class TournamentStandingsView extends HookConsumerWidget {
                       onOpenGame:
                           (game) =>
                               _openGame(ref, game, scopedGames, openGeneration),
+                      consultationPair: consultationPairFor(p.name),
                     );
                   },
                 ),
@@ -925,9 +945,11 @@ class _CompactTournamentStandings extends StatelessWidget {
     required this.standings,
     required this.photoResolver,
     required this.onOpenScoreCard,
+    this.consultationPairs = ConsultationPairs.none,
   });
 
   final AsyncValue<List<PlayerStandingModel>> standings;
+  final ConsultationPairs consultationPairs;
   final StandingsPhotoResolver photoResolver;
   final ValueChanged<PlayerStandingModel> onOpenScoreCard;
 
@@ -960,6 +982,7 @@ class _CompactTournamentStandings extends StatelessWidget {
                 rank: player.overallRank ?? index + 1,
                 photoResolver: photoResolver,
                 onOpen: () => onOpenScoreCard(player),
+                consultationPair: consultationPairs.lookup(player.name),
               );
             },
           ),
@@ -997,12 +1020,17 @@ class _CompactStandingRow extends StatefulWidget {
     required this.rank,
     required this.photoResolver,
     required this.onOpen,
+    this.consultationPair,
   });
 
   final PlayerStandingModel player;
   final int rank;
   final StandingsPhotoResolver photoResolver;
   final VoidCallback onOpen;
+
+  /// The row is a consultation pair: its members on the one line, each with
+  /// their own flag and title. Null renders the row as always.
+  final ConsultationPair? consultationPair;
 
   @override
   State<_CompactStandingRow> createState() => _CompactStandingRowState();
@@ -1019,10 +1047,11 @@ class _CompactStandingRowState extends State<_CompactStandingRow> {
     final rating = player.score > 0 ? player.score.toString() : '';
     final points = _standingsPoints(player.matchScore);
     final active = _hovered || _focused;
+    final pair = widget.consultationPair;
 
     return Semantics(
       button: true,
-      label: 'Open ${player.name} score card',
+      label: 'Open ${pair?.fullLabel ?? player.name} score card',
       child: Focus(
         onFocusChange: (focused) => setState(() => _focused = focused),
         onKeyEvent: (node, event) {
@@ -1069,45 +1098,68 @@ class _CompactStandingRowState extends State<_CompactStandingRow> {
                       player: player,
                       photoResolver: widget.photoResolver,
                       size: 28,
+                      pairMember: pair?.members.first,
                     ),
                     const SizedBox(width: 7),
-                    SizedBox(
-                      width: 18,
-                      height: 12,
-                      child:
-                          player.countryCode.trim().isEmpty
-                              ? const SizedBox.shrink()
-                              : FederationFlag(
-                                federation: player.countryCode,
-                                width: 18,
-                                height: 12,
-                                borderRadius: BorderRadius.circular(2),
-                              ),
-                    ),
-                    const SizedBox(width: 6),
-                    if ((player.title ?? '').isNotEmpty) ...[
-                      Text(
-                        player.title!,
-                        style: const TextStyle(
-                          color: kPrimaryColor,
-                          fontSize: 11.5,
-                          fontWeight: FontWeight.w700,
+                    if (pair != null)
+                      Expanded(
+                        child: DesktopConsultationPairName(
+                          pair: pair,
+                          style: const TextStyle(
+                            color: kWhiteColor,
+                            fontSize: 12.5,
+                            fontWeight: FontWeight.w600,
+                          ),
+                          titleStyle: const TextStyle(
+                            color: kPrimaryColor,
+                            fontSize: 11.5,
+                            fontWeight: FontWeight.w700,
+                          ),
+                          flag: const ConsultationPairFlagSize(
+                            width: 18,
+                            height: 12,
+                          ),
+                        ),
+                      )
+                    else ...[
+                      SizedBox(
+                        width: 18,
+                        height: 12,
+                        child:
+                            player.countryCode.trim().isEmpty
+                                ? const SizedBox.shrink()
+                                : FederationFlag(
+                                  federation: player.countryCode,
+                                  width: 18,
+                                  height: 12,
+                                  borderRadius: BorderRadius.circular(2),
+                                ),
+                      ),
+                      const SizedBox(width: 6),
+                      if ((player.title ?? '').isNotEmpty) ...[
+                        Text(
+                          player.title!,
+                          style: const TextStyle(
+                            color: kPrimaryColor,
+                            fontSize: 11.5,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                        const SizedBox(width: 5),
+                      ],
+                      Expanded(
+                        child: Text(
+                          player.name,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                            color: kWhiteColor,
+                            fontSize: 12.5,
+                            fontWeight: FontWeight.w600,
+                          ),
                         ),
                       ),
-                      const SizedBox(width: 5),
                     ],
-                    Expanded(
-                      child: Text(
-                        player.name,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(
-                          color: kWhiteColor,
-                          fontSize: 12.5,
-                          fontWeight: FontWeight.w600,
-                        ),
-                      ),
-                    ),
                     if (rating.isNotEmpty) ...[
                       const SizedBox(width: 6),
                       Text(
@@ -1320,11 +1372,17 @@ class _StandingsPlayerRow extends StatelessWidget {
     required this.photoResolver,
     required this.onOpenScoreCard,
     required this.onOpenGame,
+    this.consultationPair,
   });
 
   final PlayerStandingModel player;
   final int rank;
   final String flagFederation;
+
+  /// The row is a consultation pair: one member a line, each with their own
+  /// flag and title, and either name opens the pair's score card. Null
+  /// renders the row as always.
+  final ConsultationPair? consultationPair;
   final TournamentStandingsRoundTable rounds;
   final List<PublishedTiebreak> tiebreaks;
   final _StandingsIdentityColumns identity;
@@ -1378,49 +1436,57 @@ class _StandingsPlayerRow extends StatelessWidget {
                 key: Key('standings-player-avatar-$playerKey'),
                 player: player,
                 photoResolver: photoResolver,
+                pairMember: consultationPair?.members.first,
               ),
             ),
           ),
           SizedBox(
             width: _StandingsLayout.playerWidth,
-            child: Row(
-              children: [
-                SizedBox(
-                  key: Key('standings-flag-$playerKey'),
-                  width: 26,
-                  height: 17,
-                  child:
-                      flagFederation.isEmpty
-                          ? const SizedBox.shrink()
-                          : FederationFlag(
-                            federation: flagFederation,
-                            width: 26,
-                            height: 17,
-                            borderRadius: BorderRadius.circular(2),
+            child:
+                consultationPair != null
+                    ? _StandingsPairIdentity(
+                      key: Key('standings-pair-$playerKey'),
+                      pair: consultationPair!,
+                      onOpenScoreCard: onOpenScoreCard,
+                    )
+                    : Row(
+                      children: [
+                        SizedBox(
+                          key: Key('standings-flag-$playerKey'),
+                          width: 26,
+                          height: 17,
+                          child:
+                              flagFederation.isEmpty
+                                  ? const SizedBox.shrink()
+                                  : FederationFlag(
+                                    federation: flagFederation,
+                                    width: 26,
+                                    height: 17,
+                                    borderRadius: BorderRadius.circular(2),
+                                  ),
+                        ),
+                        const SizedBox(width: 8),
+                        if ((player.title ?? '').isNotEmpty) ...[
+                          Text(
+                            player.title!,
+                            key: Key('standings-title-$playerKey'),
+                            style: const TextStyle(
+                              color: kPrimaryColor,
+                              fontSize: 14,
+                              fontWeight: FontWeight.w700,
+                            ),
                           ),
-                ),
-                const SizedBox(width: 8),
-                if ((player.title ?? '').isNotEmpty) ...[
-                  Text(
-                    player.title!,
-                    key: Key('standings-title-$playerKey'),
-                    style: const TextStyle(
-                      color: kPrimaryColor,
-                      fontSize: 14,
-                      fontWeight: FontWeight.w700,
+                          const SizedBox(width: 6),
+                        ],
+                        Expanded(
+                          child: _PlayerNameLink(
+                            playerName: player.name,
+                            onTap: onOpenScoreCard,
+                          ),
+                        ),
+                        const SizedBox(width: 10),
+                      ],
                     ),
-                  ),
-                  const SizedBox(width: 6),
-                ],
-                Expanded(
-                  child: _PlayerNameLink(
-                    playerName: player.name,
-                    onTap: onOpenScoreCard,
-                  ),
-                ),
-                const SizedBox(width: 10),
-              ],
-            ),
           ),
           SizedBox(
             width: _StandingsLayout.ratingWidth,
@@ -1513,16 +1579,26 @@ class _StandingsPlayerAvatar extends StatelessWidget {
     required this.player,
     required this.photoResolver,
     this.size = 40,
+    this.pairMember,
   });
 
   final PlayerStandingModel player;
   final StandingsPhotoResolver photoResolver;
   final double size;
 
+  /// A consultation pair's row shows its first member: that member's photo
+  /// and initials, never initials read off the pair's name.
+  final ConsultationPairMember? pairMember;
+
   @override
   Widget build(BuildContext context) {
-    final initials = getPlayerInitials(player.name);
-    final fideId = player.fideId?.toString();
+    final member = pairMember;
+    final initials =
+        member != null
+            ? member.initials
+            : getPlayerInitials(player.name);
+    final fideId =
+        member != null ? member.fideId?.toString() : player.fideId?.toString();
     return FutureBuilder<String?>(
       future: photoResolver(fideId),
       builder: (context, snapshot) {
@@ -1834,11 +1910,80 @@ String _standingWidgetKey(PlayerStandingModel player) {
   return player.fideId?.toString() ?? _normalizeStandingName(player.name);
 }
 
+/// A consultation pair in the standings identity cell: one member a line,
+/// each with their own flag and title in the row's styles. Each name is a
+/// link to the pair's score card, as the single name is for a player.
+class _StandingsPairIdentity extends StatelessWidget {
+  const _StandingsPairIdentity({
+    super.key,
+    required this.pair,
+    required this.onOpenScoreCard,
+  });
+
+  final ConsultationPair pair;
+  final VoidCallback onOpenScoreCard;
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        for (final (index, member) in pair.members.indexed) ...[
+          if (index > 0) const SizedBox(height: 2),
+          Row(
+            children: [
+              SizedBox(
+                width: 26,
+                height: 17,
+                child: BackfilledFederationFlag(
+                  federation: member.fed ?? '',
+                  fideId: member.fideId,
+                  width: 26,
+                  height: 17,
+                  borderRadius: BorderRadius.circular(2),
+                ),
+              ),
+              const SizedBox(width: 8),
+              if (member.title != null) ...[
+                Text(
+                  member.title!,
+                  style: const TextStyle(
+                    color: kPrimaryColor,
+                    fontSize: 14,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+                const SizedBox(width: 6),
+              ],
+              Expanded(
+                child: _PlayerNameLink(
+                  playerName: member.name,
+                  semanticLabel: 'Open ${pair.fullLabel} score card',
+                  onTap: onOpenScoreCard,
+                ),
+              ),
+              const SizedBox(width: 10),
+            ],
+          ),
+        ],
+      ],
+    );
+  }
+}
+
 class _PlayerNameLink extends StatefulWidget {
-  const _PlayerNameLink({required this.playerName, required this.onTap});
+  const _PlayerNameLink({
+    required this.playerName,
+    required this.onTap,
+    this.semanticLabel,
+  });
 
   final String playerName;
   final VoidCallback onTap;
+
+  /// Screen-reader text; defaults to opening [playerName]'s score card.
+  final String? semanticLabel;
 
   @override
   State<_PlayerNameLink> createState() => _PlayerNameLinkState();
@@ -1857,7 +2002,7 @@ class _PlayerNameLinkState extends State<_PlayerNameLink> {
 
     return Semantics(
       button: true,
-      label: 'Open ${widget.playerName} score card',
+      label: widget.semanticLabel ?? 'Open ${widget.playerName} score card',
       child: Focus(
         onFocusChange: (focused) => setState(() => _focused = focused),
         onKeyEvent: (node, event) {

@@ -482,6 +482,49 @@ Phone: `chessever-frontend` `knockout_match_detector.dart` and
 `games_tour_flattened_layout.dart`. Change one, change all three, each with
 its tests. Check against SCC XI (tour `fqCjSUpE`, round `60IswAYI`).
 
+## Consultation pairs
+
+A board side can be a pair playing one board together: London Chess Classic
+2026: Pro Biz Cup (tour `y4zMp0Kj`), a pro plus a business partner on every
+side. The feed gives one string per side (`GM Nihal Sarin & Etan IIfeld`)
+with no FIDE id, title, federation or rating. `tours.info.consultationPairs`
+names the members: `[{side, members: [{name, title?, fideId?, fed?, short?}]}]`.
+
+- **Additive only.** Every pair behaviour is gated on a valid map entry whose
+  `side` equals the side's name (trimmed, case-insensitive). No map, no
+  match or a malformed map renders and behaves exactly as before. Never split
+  a name on " & " by itself: `BOSNIA & HERZEGOVINA1` is a team.
+- **Identity does not change.** Standings rows, score card ids, favourites,
+  score lookups and hover matching keep the raw side string. A member's FIDE
+  id is display and per-member profile data only: it never becomes the side's
+  `fideId` (`PlayerCard.consultationPair`, `GameCardData.whitePair` /
+  `blackPair` carry the pair beside the side, never in place of it).
+- **The rule is one file shared byte for byte with the phone app:**
+  `lib/utils/consultation_pairs.dart` (pure Dart). Change one, copy it to
+  the other (`cmp` must report no difference), keep it format-stable under
+  both repos' language versions (no null-aware elements; this repo is on
+  3.7), and run each repo's tests. chessever.com reads the same map in
+  `src/broadcast/lib/consultation-pairs.ts`; a string FIDE id is digits only
+  in all three.
+- **Data:** `consultationPairsForTourProvider` (`lib/desktop/state/`) reads the
+  one JSON key of a ChessEver broadcast tour (`consultationPairsTourIdFor`:
+  Gamebase, TWIC and local rows read nothing), keeps a successful read for
+  the session and retries a failure. No per-member data is fetched by name.
+- **Rendering** (`lib/desktop/widgets/consultation_pair_name.dart`): every
+  member with their own flag and title in the surface's existing styles,
+  joined by a quiet "&". Tight slots (wall, list and grid cards, event rail
+  rows, compact rail standings) show short names (`GM Sarin & Ilfeld`) and
+  clip the last member's name first. Roomy slots show full names: the Board
+  bar (each member a tap target that opens the pair's score card, as the bar
+  does), the score card header, the hover card and the standings identity
+  cell (one member a line). Tab titles and drag chips show the short label
+  (`Sarin & Ilfeld`). Avatars are the first member's photo and initials; the
+  score card adds the second member's photo over its corner and one profile
+  button per member with a FIDE id, by that id.
+- The browser build runs the same code. Fixture and tests:
+  `test/fixtures/consultation_pairs_y4zMp0Kj.json` (verbatim),
+  `test/desktop/consultation_pairs_test.dart`.
+
 ## Forui
 
 On demand — read `docs/agents/forui.md` before working on this area. Gist: This repo pins `forui: ^0.16.0` (`pubspec.yaml`).

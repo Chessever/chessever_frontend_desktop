@@ -1,4 +1,5 @@
 import 'package:chessever/repository/supabase/game/games.dart';
+import 'package:chessever/utils/consultation_pairs.dart';
 import 'package:chessever/utils/pgn_clock_utils.dart';
 import 'package:dartchess/dartchess.dart';
 
@@ -760,6 +761,11 @@ class PlayerCard {
   /// sorting and name-based side matching keep using.
   final String? canonicalName;
 
+  /// The consultation pair this side is (`tours.info.consultationPairs`),
+  /// or null for a plain player. Display only: [name] stays the side's
+  /// identity, and the members' FIDE ids never become [fideId].
+  final ConsultationPair? consultationPair;
+
   PlayerCard({
     required this.name,
     required this.federation,
@@ -771,6 +777,7 @@ class PlayerCard {
     this.gamebasePlayerId,
     this.customPoints,
     this.canonicalName,
+    this.consultationPair,
   });
 
   factory PlayerCard.fromPlayer(Player player) {
@@ -816,6 +823,25 @@ class PlayerCard {
       customPoints:
           clearCustomPoints ? null : customPoints ?? this.customPoints,
       canonicalName: canonicalName ?? this.canonicalName,
+      consultationPair: consultationPair,
+    );
+  }
+
+  /// This card with [pair] as its [consultationPair] (null clears it).
+  PlayerCard withConsultationPair(ConsultationPair? pair) {
+    if (pair == consultationPair) return this;
+    return PlayerCard(
+      name: name,
+      federation: federation,
+      title: title,
+      rating: rating,
+      countryCode: countryCode,
+      fideId: fideId,
+      team: team,
+      gamebasePlayerId: gamebasePlayerId,
+      customPoints: customPoints,
+      canonicalName: canonicalName,
+      consultationPair: pair,
     );
   }
 
@@ -841,7 +867,8 @@ class PlayerCard {
         other.team == team &&
         other.gamebasePlayerId == gamebasePlayerId &&
         other.customPoints == customPoints &&
-        other.canonicalName == canonicalName;
+        other.canonicalName == canonicalName &&
+        other.consultationPair == consultationPair;
   }
 
   @override
@@ -857,6 +884,8 @@ class PlayerCard {
       gamebasePlayerId,
       customPoints,
       canonicalName,
+      // [consultationPair] is left out on purpose: equal cards still hash
+      // equal, and every plain card keeps the hash it always had.
     );
   }
 }

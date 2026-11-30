@@ -311,12 +311,21 @@ class DesktopPlainPlayerTitle extends StatelessWidget {
       maxLines: 1,
       overflow: TextOverflow.fade,
       softWrap: false,
-      style: TextStyle(
-        color: color,
-        fontSize: compact ? 9.5 : 10.5,
-        fontWeight: FontWeight.w800,
-        letterSpacing: 0.2,
-      ),
+      style: desktopPlainPlayerTitleStyle(compact: compact, color: color),
     );
   }
+}
+
+/// The text style of [DesktopPlainPlayerTitle], for a title drawn inline
+/// (each member of a consultation pair).
+TextStyle desktopPlainPlayerTitleStyle({
+  bool compact = false,
+  Color color = kPrimaryColor,
+}) {
+  return TextStyle(
+    color: color,
+    fontSize: compact ? 9.5 : 10.5,
+    fontWeight: FontWeight.w800,
+    letterSpacing: 0.2,
+  );
 }

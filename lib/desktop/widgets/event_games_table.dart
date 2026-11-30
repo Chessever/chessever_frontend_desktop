@@ -1,3 +1,6 @@
+import 'package:chessever/desktop/state/consultation_pairs_provider.dart';
+import 'package:chessever/desktop/widgets/consultation_pair_name.dart';
+import 'package:chessever/utils/consultation_pairs.dart';
 import 'package:chessever/desktop/state/board_split_view.dart';
 import 'package:chessever/desktop/widgets/game_drag_source.dart';
 import 'package:chessever/desktop/widgets/game_tab_drag_payload.dart';
@@ -5368,6 +5371,11 @@ class _EventGameMatchupCell extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final displayed = _watchArbitratedEventSummary(ref, game, liveBatchKey);
+    // Consultation pairs (`tours.info.consultationPairs`) of the game's tour.
+    final pairs =
+        displayed.localPgnSource == null
+            ? watchConsultationPairs(ref, displayed.tourId)
+            : ConsultationPairs.none;
     final isLive = _isActualLiveGame(
       status: displayed.status,
       hasStarted: displayed.hasStarted,
@@ -5398,6 +5406,9 @@ class _EventGameMatchupCell extends ConsumerWidget {
                 selected: selected,
                 clockActive: isLive && whiteToMove == topIsWhite,
                 showColorMark: showColorMarks,
+                pair: pairs.lookup(
+                  topIsWhite ? displayed.whitePlayer : displayed.blackPlayer,
+                ),
               ),
               const SizedBox(height: 2),
               _EventGamePlayerLine(
@@ -5406,6 +5417,9 @@ class _EventGameMatchupCell extends ConsumerWidget {
                 selected: selected,
                 clockActive: isLive && whiteToMove == !topIsWhite,
                 showColorMark: showColorMarks,
+                pair: pairs.lookup(
+                  topIsWhite ? displayed.blackPlayer : displayed.whitePlayer,
+                ),
               ),
             ],
           ),
@@ -5422,12 +5436,16 @@ class _EventGamePlayerLine extends StatelessWidget {
     required this.selected,
     required this.clockActive,
     this.showColorMark = false,
+    this.pair,
   });
 
   final TournamentGameSummary game;
   final bool isWhite;
   final bool selected;
   final bool clockActive;
+
+  /// This line's side is a consultation pair; null for a plain player.
+  final ConsultationPair? pair;
 
   /// Match-play rows keep each player on one line, so the line names its
   /// colour with a small White / Black square instead.
@@ -5467,6 +5485,7 @@ class _EventGamePlayerLine extends StatelessWidget {
             title: isWhite ? game.whiteTitle : game.blackTitle,
             rating: isWhite ? game.whiteRating : game.blackRating,
             selected: selected,
+            pair: pair,
           ),
         ),
         const SizedBox(width: 8),
@@ -7013,6 +7032,21 @@ class _DatabaseGameRowState extends State<_DatabaseGameRow> {
 
 /// Per-round compact matchup block. Each game is one stacked White/Black row;
 /// the outer ListView in [EventGamesTable] owns vertical scrolling.
+/// The drag chip label of an event row; a consultation pair side shows its
+/// members' short names when the row has already loaded them.
+String _eventGameDragLabel(BuildContext context, TournamentGameSummary game) {
+  final pairs =
+      game.localPgnSource == null
+          ? loadedConsultationPairs(context, game.tourId)
+          : ConsultationPairs.none;
+  return gameDragLabel(
+    game.whitePlayer,
+    game.blackPlayer,
+    whitePair: pairs.lookup(game.whitePlayer),
+    blackPair: pairs.lookup(game.blackPlayer),
+  );
+}
+
 class _EventRoundTable extends StatelessWidget {
   const _EventRoundTable({
     required this.games,
@@ -7127,7 +7161,7 @@ class _EventRoundTable extends StatelessWidget {
             rowDragPayload:
                 (game) => GameTabDragPayload(
                   id: game.id,
-                  label: gameDragLabel(game.whitePlayer, game.blackPlayer),
+                  label: _eventGameDragLabel(context, game),
                   spawn:
                       (_, {required focus}) =>
                           onOpenGame(game, inNewTab: true, focus: focus),
@@ -8177,6 +8211,7 @@ class _PlayerCell extends StatelessWidget {
     required this.title,
     required this.rating,
     required this.selected,
+    this.pair,
   });
 
   final String? databaseSide;
@@ -8187,6 +8222,10 @@ class _PlayerCell extends StatelessWidget {
   final int rating;
   final bool selected;
 
+  /// A consultation pair: its members, each with their own flag and title,
+  /// replace the one name. Null renders the cell as always.
+  final ConsultationPair? pair;
+
   @override
   Widget build(BuildContext context) {
     final playerName =
@@ -8196,6 +8235,18 @@ class _PlayerCell extends StatelessWidget {
     if (playerName.isEmpty) return const SizedBox.shrink();
     final titleText = title.trim();
     final ratingText = rating > 0 ? rating.toString() : '';
+    final pair = this.pair;
+    final nameStyle = TextStyle(
+      color: selected ? kWhiteColor : kWhiteColor70,
+      fontSize: 12.5,
+      fontWeight: selected ? FontWeight.w700 : FontWeight.w600,
+    );
+    const titleStyle = TextStyle(
+      color: kPrimaryColor,
+      fontSize: 10.5,
+      fontWeight: FontWeight.w800,
+      letterSpacing: 0.2,
+    );
 
     return LayoutBuilder(
       builder: (context, constraints) {
@@ -8208,41 +8259,43 @@ class _PlayerCell extends StatelessWidget {
         return Row(
           mainAxisSize: MainAxisSize.min,
           children: [
-            BackfilledFederationFlag(
-              federation: federation,
-              fideId: fideId,
-              width: 16,
-              height: 11,
-              borderRadius: BorderRadius.circular(2),
-            ),
-            const SizedBox(width: 4),
-            if (titleText.isNotEmpty) ...[
-              Text(
-                titleText,
-                maxLines: 1,
-                overflow: TextOverflow.fade,
-                softWrap: false,
-                style: const TextStyle(
-                  color: kPrimaryColor,
-                  fontSize: 10.5,
-                  fontWeight: FontWeight.w800,
-                  letterSpacing: 0.2,
+            if (pair != null)
+              Flexible(
+                child: DesktopConsultationPairName(
+                  pair: pair,
+                  style: nameStyle,
+                  titleStyle: titleStyle,
+                  flag: const ConsultationPairFlagSize(width: 16, height: 11),
+                ),
+              )
+            else ...[
+              BackfilledFederationFlag(
+                federation: federation,
+                fideId: fideId,
+                width: 16,
+                height: 11,
+                borderRadius: BorderRadius.circular(2),
+              ),
+              const SizedBox(width: 4),
+              if (titleText.isNotEmpty) ...[
+                Text(
+                  titleText,
+                  maxLines: 1,
+                  overflow: TextOverflow.fade,
+                  softWrap: false,
+                  style: titleStyle,
+                ),
+                const SizedBox(width: 3),
+              ],
+              Flexible(
+                child: Text(
+                  playerName,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: nameStyle,
                 ),
               ),
-              const SizedBox(width: 3),
             ],
-            Flexible(
-              child: Text(
-                playerName,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: TextStyle(
-                  color: selected ? kWhiteColor : kWhiteColor70,
-                  fontSize: 12.5,
-                  fontWeight: selected ? FontWeight.w700 : FontWeight.w600,
-                ),
-              ),
-            ),
             if (showRating) ...[
               const SizedBox(width: 4),
               Text(

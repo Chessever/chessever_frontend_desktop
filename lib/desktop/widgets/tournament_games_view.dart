@@ -1,3 +1,4 @@
+import 'package:chessever/desktop/state/consultation_pairs_provider.dart';
 import 'package:chessever/desktop/combined/combined_group_expansion.dart';
 import 'package:chessever/desktop/combined/combined_group_header.dart';
 import 'package:chessever/desktop/combined/combined_hall_provider.dart';
@@ -3604,8 +3605,14 @@ class LiveDesktopGameCard extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     if (readOnlyPresentation) {
+      final pairs = watchConsultationPairs(
+        ref,
+        consultationPairsTourIdFor(game),
+      );
       return DesktopGameCard(
-        data: GameCardData.fromGamesTourModel(game),
+        data: GameCardData.fromGamesTourModel(
+          withConsultationPairs(game, pairs),
+        ),
         onTap: null,
         layout: layout,
         selected: selected,
@@ -3641,7 +3648,15 @@ class LiveDesktopGameCard extends ConsumerWidget {
             ? forYouEventBroadcastIdFromScopeId(effectiveLiveBatchKey?.scopeId)
             : null;
     final shouldStream = ref.watch(shouldStreamProvider);
-    var data = GameCardData.fromGamesTourModel(displayGame);
+    // Consultation pairs are attached for display only: [displayGame], which
+    // opens the tab, keeps the plain sides.
+    final pairs = watchConsultationPairs(
+      ref,
+      consultationPairsTourIdFor(displayGame),
+    );
+    var data = GameCardData.fromGamesTourModel(
+      withConsultationPairs(displayGame, pairs),
+    );
     if (matchPlayAnchorIsWhite case final anchorIsWhite?) {
       data = data.copyWith(matchPlayAnchorIsWhite: anchorIsWhite);
     }
@@ -3803,6 +3818,8 @@ Object _liveCardSignature({
     data.activePlayer,
     data.canResolveRemoteFen,
     data.matchPlayAnchorIsWhite,
+    data.whitePair,
+    data.blackPair,
     selected,
     allowStockfishFallback,
     layout,

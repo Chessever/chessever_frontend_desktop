@@ -26,6 +26,7 @@ import 'package:chessever/desktop/state/board_split_view.dart';
 import 'package:chessever/desktop/state/board_tab_fen.dart';
 import 'package:chessever/desktop/state/board_tab_sound_mute.dart';
 import 'package:chessever/desktop/state/desktop_tabs.dart';
+import 'package:chessever/desktop/state/consultation_pairs_provider.dart';
 import 'package:chessever/desktop/widgets/cursor_mode.dart';
 import 'package:chessever/desktop/widgets/board_unsaved_analysis_dialog.dart';
 import 'package:chessever/desktop/widgets/deferred_pointer_state.dart';
@@ -35,6 +36,7 @@ import 'package:chessever/desktop/widgets/desktop_user_profile_button.dart';
 import 'package:chessever/desktop/widgets/desktop_window_frame.dart';
 import 'package:chessever/desktop/widgets/game_tab_drag_payload.dart';
 import 'package:chessever/desktop/widgets/spring_tokens.dart';
+import 'package:chessever/utils/consultation_pairs.dart';
 import 'package:chessever/providers/engine_settings_provider.dart';
 import 'package:chessever/screens/chessboard/provider/current_eval_provider.dart';
 import 'package:chessever/screens/chessboard/widgets/evaluation_bar_widget.dart';
@@ -1488,17 +1490,44 @@ class _GameTabChipContent extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    // Only a ChessEver broadcast game can have consultation pairs; every
+    // other tab builds exactly as before, with no provider read.
+    final tourId = consultationPairsTourIdFor(args.sourceGame);
+    if (tourId == null) return _content(context, null, null);
+    return Consumer(
+      builder: (context, ref, _) {
+        final pairs = watchConsultationPairs(ref, tourId);
+        return _content(
+          context,
+          pairs.lookup(args.whiteName),
+          pairs.lookup(args.blackName),
+        );
+      },
+    );
+  }
+
+  /// A side that is a consultation pair shows its members' short names
+  /// ("Sarin & Ilfeld") at every width, without an edge flag or title.
+  Widget _content(
+    BuildContext context,
+    ConsultationPair? whitePair,
+    ConsultationPair? blackPair,
+  ) {
     final result = args.sourceGame?.gameStatus;
     final hasResult =
         result != null &&
         result != GameStatus.ongoing &&
         result != GameStatus.unknown;
-    final whiteHasTitle = args.whiteTitle.trim().isNotEmpty;
-    final blackHasTitle = args.blackTitle.trim().isNotEmpty;
+    final whiteHasTitle =
+        whitePair == null && args.whiteTitle.trim().isNotEmpty;
+    final blackHasTitle =
+        blackPair == null && args.blackTitle.trim().isNotEmpty;
     final whiteHasFlag =
-        args.whiteFederation.isNotEmpty || (args.whiteFideId ?? 0) > 0;
+        whitePair == null &&
+        (args.whiteFederation.isNotEmpty || (args.whiteFideId ?? 0) > 0);
     final blackHasFlag =
-        args.blackFederation.isNotEmpty || (args.blackFideId ?? 0) > 0;
+        blackPair == null &&
+        (args.blackFederation.isNotEmpty || (args.blackFideId ?? 0) > 0);
 
     final nameStyle = TextStyle(
       color: fg,
@@ -1581,13 +1610,15 @@ class _GameTabChipContent extends StatelessWidget {
         }
 
         final whiteText =
-            useFullNames
+            whitePair?.shortLabel ??
+            (useFullNames
                 ? _fullName(args.whiteName)
-                : _lastName(args.whiteName);
+                : _lastName(args.whiteName));
         final blackText =
-            useFullNames
+            blackPair?.shortLabel ??
+            (useFullNames
                 ? _fullName(args.blackName)
-                : _lastName(args.blackName);
+                : _lastName(args.blackName));
 
         final centerSeparator =
             showResult
@@ -1597,7 +1628,7 @@ class _GameTabChipContent extends StatelessWidget {
                     : const SizedBox(width: 4));
 
         final whiteSide = <Widget>[
-          if (showFlags) ...[
+          if (showFlags && whitePair == null) ...[
             BackfilledFederationFlag(
               federation: args.whiteFederation,
               fideId: args.whiteFideId,
@@ -1636,7 +1667,7 @@ class _GameTabChipContent extends StatelessWidget {
               style: nameStyle,
             ),
           ),
-          if (showFlags) ...[
+          if (showFlags && blackPair == null) ...[
             const SizedBox(width: 6),
             BackfilledFederationFlag(
               federation: args.blackFederation,

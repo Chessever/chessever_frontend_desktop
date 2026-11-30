@@ -7,6 +7,7 @@ import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
+import 'package:chessever/desktop/widgets/consultation_pair_name.dart';
 import 'package:chessever/desktop/widgets/desktop_compact_player_identity.dart';
 import 'package:chessever/desktop/widgets/table_display_value.dart';
 import 'package:chessever/desktop/widgets/cursor_mode.dart';
@@ -331,7 +332,8 @@ class _GameDragFeedback extends StatelessWidget {
     final label =
         data.whiteName.isEmpty && data.blackName.isEmpty
             ? data.title
-            : '${_shortName(data.whiteName)} vs ${_shortName(data.blackName)}';
+            : '${data.whitePair?.shortLabel ?? _shortName(data.whiteName)} vs '
+                '${data.blackPair?.shortLabel ?? _shortName(data.blackName)}';
     return Material(
       color: Colors.transparent,
       child: Container(
@@ -603,6 +605,14 @@ class _CleanPlayerRow extends StatelessWidget {
     final title = isWhite ? data.whiteTitle : data.blackTitle;
     final result = _resultFor(data, isWhite: isWhite);
     const nameColor = kWhiteColor;
+    const nameStyle = TextStyle(
+      color: nameColor,
+      fontSize: 13.5,
+      fontWeight: FontWeight.w700,
+      letterSpacing: 0.05,
+      height: 1.15,
+    );
+    final pair = data.pairFor(isWhite: isWhite);
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 5),
       child: Row(
@@ -611,30 +621,34 @@ class _CleanPlayerRow extends StatelessWidget {
             MatchPlayColorMark(isWhite: isWhite),
             const SizedBox(width: 6),
           ],
-          BackfilledFederationFlag(
-            federation: fed,
-            fideId: fideId,
-            width: 18,
-            height: 12,
-            borderRadius: BorderRadius.circular(2),
-          ),
-          if (title.isNotEmpty) ...[
-            const SizedBox(width: 6),
-            DesktopPlainPlayerTitle(title: title, compact: true),
-          ],
-          const SizedBox(width: 8),
-          Expanded(
-            child: DesktopCompactPlayerNameText(
-              name: name,
-              style: const TextStyle(
-                color: nameColor,
-                fontSize: 13.5,
-                fontWeight: FontWeight.w700,
-                letterSpacing: 0.05,
-                height: 1.15,
+          if (pair != null)
+            // A consultation pair: every member with their own flag and
+            // title, the last member's name the one that gives way.
+            Expanded(
+              child: DesktopConsultationPairName(
+                pair: pair,
+                style: nameStyle,
+                titleStyle: desktopPlainPlayerTitleStyle(compact: true),
+                flag: const ConsultationPairFlagSize(width: 18, height: 12),
               ),
+            )
+          else ...[
+            BackfilledFederationFlag(
+              federation: fed,
+              fideId: fideId,
+              width: 18,
+              height: 12,
+              borderRadius: BorderRadius.circular(2),
             ),
-          ),
+            if (title.isNotEmpty) ...[
+              const SizedBox(width: 6),
+              DesktopPlainPlayerTitle(title: title, compact: true),
+            ],
+            const SizedBox(width: 8),
+            Expanded(
+              child: DesktopCompactPlayerNameText(name: name, style: nameStyle),
+            ),
+          ],
           if (rating > 0) ...[
             const SizedBox(width: 8),
             Text(
@@ -696,16 +710,36 @@ class _CleanFaceOffBlock extends StatelessWidget {
     final textAlign = leading ? TextAlign.start : TextAlign.end;
     final mainAlign = leading ? MainAxisAlignment.start : MainAxisAlignment.end;
     final showColorMark = data.matchPlayAnchorIsWhite != null;
+    final pair = data.pairFor(isWhite: isWhite);
 
     final meta = <Widget>[
-      BackfilledFederationFlag(
-        federation: fed,
-        fideId: fideId,
-        width: 16,
-        height: 11,
-        borderRadius: BorderRadius.circular(2),
-      ),
-      if (title.isNotEmpty) ...[
+      if (pair != null)
+        // Each member's flag, in the order the names above read; the titles
+        // sit with the names.
+        Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            for (final (index, member) in pair.members.indexed) ...[
+              if (index > 0) const SizedBox(width: 4),
+              BackfilledFederationFlag(
+                federation: member.fed ?? '',
+                fideId: member.fideId,
+                width: 16,
+                height: 11,
+                borderRadius: BorderRadius.circular(2),
+              ),
+            ],
+          ],
+        )
+      else
+        BackfilledFederationFlag(
+          federation: fed,
+          fideId: fideId,
+          width: 16,
+          height: 11,
+          borderRadius: BorderRadius.circular(2),
+        ),
+      if (pair == null && title.isNotEmpty) ...[
         const SizedBox(width: 5),
         DesktopPlainPlayerTitle(
           title: title,
@@ -728,17 +762,29 @@ class _CleanFaceOffBlock extends StatelessWidget {
       ],
     ];
 
-    final nameText = DesktopCompactPlayerNameText(
-      name: name,
-      textAlign: textAlign,
-      style: const TextStyle(
-        color: nameColor,
-        fontSize: 14,
-        fontWeight: FontWeight.w700,
-        letterSpacing: 0.05,
-        height: 1.15,
-      ),
+    const nameStyle = TextStyle(
+      color: nameColor,
+      fontSize: 14,
+      fontWeight: FontWeight.w700,
+      letterSpacing: 0.05,
+      height: 1.15,
     );
+    final Widget nameText =
+        pair != null
+            ? DesktopConsultationPairName(
+              pair: pair,
+              style: nameStyle,
+              titleStyle: desktopPlainPlayerTitleStyle(
+                compact: true,
+                color: locked ? kWhiteColor70 : kPrimaryColor,
+              ),
+              alignEnd: !leading,
+            )
+            : DesktopCompactPlayerNameText(
+              name: name,
+              textAlign: textAlign,
+              style: nameStyle,
+            );
     return Column(
       crossAxisAlignment: alignment,
       mainAxisAlignment: MainAxisAlignment.center,
@@ -1726,6 +1772,13 @@ class _PlayerRow extends StatelessWidget {
         ((isWhite && data.activePlayer == Side.white) ||
             (!isWhite && data.activePlayer == Side.black));
     final isClockRunning = isOngoing && isOnMove && data.lastMoveTime != null;
+    final pair = data.pairFor(isWhite: isWhite);
+    final nameStyle = TextStyle(
+      color: kWhiteColor,
+      fontSize: compact ? 11.5 : 14,
+      fontWeight: FontWeight.w600,
+      letterSpacing: 0.05,
+    );
 
     return Row(
       children: [
@@ -1733,21 +1786,23 @@ class _PlayerRow extends StatelessWidget {
           MatchPlayColorMark(isWhite: isWhite),
           const SizedBox(width: 6),
         ],
-        BackfilledFederationFlag(
-          federation: fed,
-          fideId: fideId,
-          width: compact ? 16 : 22,
-          height: compact ? 11 : 15,
-          borderRadius: BorderRadius.circular(3),
-        ),
-        const SizedBox(width: 8),
-        if (title.isNotEmpty) ...[
-          DesktopPlainPlayerTitle(
-            title: title,
-            compact: compact,
-            color: locked ? kWhiteColor70 : kPrimaryColor,
+        if (pair == null) ...[
+          BackfilledFederationFlag(
+            federation: fed,
+            fideId: fideId,
+            width: compact ? 16 : 22,
+            height: compact ? 11 : 15,
+            borderRadius: BorderRadius.circular(3),
           ),
-          const SizedBox(width: 6),
+          const SizedBox(width: 8),
+          if (title.isNotEmpty) ...[
+            DesktopPlainPlayerTitle(
+              title: title,
+              compact: compact,
+              color: locked ? kWhiteColor70 : kPrimaryColor,
+            ),
+            const SizedBox(width: 6),
+          ],
         ],
         Expanded(
           child: Row(
@@ -1755,19 +1810,31 @@ class _PlayerRow extends StatelessWidget {
               // Board cards have room for the source's full player name.
               // Only the name yields when a narrow card needs space for the
               // adjacent recorded rating and the trailing clock/result.
+              // A consultation pair shows every member, each with their own
+              // flag and title; the last member's name gives way first.
               Flexible(
-                child: Text(
-                  displayName.isEmpty ? 'Unknown' : displayName,
-                  maxLines: 1,
-                  softWrap: false,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    color: kWhiteColor,
-                    fontSize: compact ? 11.5 : 14,
-                    fontWeight: FontWeight.w600,
-                    letterSpacing: 0.05,
-                  ),
-                ),
+                child:
+                    pair != null
+                        ? DesktopConsultationPairName(
+                          pair: pair,
+                          style: nameStyle,
+                          titleStyle: desktopPlainPlayerTitleStyle(
+                            compact: compact,
+                            color: locked ? kWhiteColor70 : kPrimaryColor,
+                          ),
+                          flag: ConsultationPairFlagSize(
+                            width: compact ? 16 : 22,
+                            height: compact ? 11 : 15,
+                            radius: 3,
+                          ),
+                        )
+                        : Text(
+                          displayName.isEmpty ? 'Unknown' : displayName,
+                          maxLines: 1,
+                          softWrap: false,
+                          overflow: TextOverflow.ellipsis,
+                          style: nameStyle,
+                        ),
               ),
               if (rating > 0) ...[
                 const SizedBox(width: 4),
