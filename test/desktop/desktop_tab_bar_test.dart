@@ -301,6 +301,120 @@ void main() {
     await tester.pump(const Duration(seconds: 5));
   });
 
+  for (final mixed in [false, true]) {
+    testWidgets('repeated clicks on one spot keep closing tabs '
+        '(${mixed ? 'game and regular tabs' : 'regular tabs'})', (
+      tester,
+    ) async {
+      final ref = await _pumpTabBar(tester, width: 900);
+      final tabs = ref.read(desktopTabsProvider.notifier);
+      for (var i = 0; i < 6; i++) {
+        if (mixed && i.isOdd) {
+          openBoardGameTab(ref, _args('game-$i'), reuseExisting: false);
+        } else {
+          tabs.open(TabKind.library, reuseExisting: false);
+        }
+      }
+      await tester.pump(const Duration(milliseconds: 200));
+
+      final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+      addTearDown(mouse.removePointer);
+      // The close button of the first closable tab.
+      final spot = _closeButtonCenters(tester).first;
+      await mouse.addPointer(location: spot);
+      await tester.pump(const Duration(milliseconds: 300));
+
+      for (var left = 5; left >= 1; left--) {
+        await mouse.down(spot);
+        await mouse.up();
+        await _settleHover(tester);
+        expect(_closableCount(ref), left);
+        expect(
+          _closeButtonCenters(tester).any((c) => (c - spot).distance < 0.5),
+          isTrue,
+          reason: 'a close button sits under the cursor ($left tabs left)',
+        );
+      }
+
+      // Leaving the strip lets the tabs take their usual widths again.
+      await mouse.moveTo(const Offset(450, 300));
+      await tester.pump(const Duration(milliseconds: 300));
+      expect(
+        _closeButtonCenters(tester).any((c) => (c - spot).distance < 0.5),
+        isFalse,
+      );
+      await tester.pump(const Duration(seconds: 5));
+    });
+  }
+
+  testWidgets(
+    'closing the rightmost tab brings the next one under the cursor',
+    (tester) async {
+      final ref = await _pumpTabBar(tester, width: 900);
+      final tabs = ref.read(desktopTabsProvider.notifier);
+      for (var i = 0; i < 6; i++) {
+        tabs.open(TabKind.library, reuseExisting: false);
+      }
+      await tester.pump(const Duration(milliseconds: 200));
+
+      final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+      addTearDown(mouse.removePointer);
+      final spot = _closeButtonCenters(tester).last;
+      await mouse.addPointer(location: spot);
+      await tester.pump(const Duration(milliseconds: 300));
+
+      for (var left = 5; left >= 1; left--) {
+        await mouse.down(spot);
+        await mouse.up();
+        await _settleHover(tester);
+        expect(_closableCount(ref), left);
+        expect(
+          _closeButtonCenters(tester).any((c) => (c - spot).distance < 0.5),
+          isTrue,
+          reason: 'a close button sits under the cursor ($left tabs left)',
+        );
+      }
+      await tester.pump(const Duration(seconds: 5));
+    },
+  );
+
+  for (final rightmost in [false, true]) {
+    testWidgets('a scrolled strip keeps a close button under the cursor '
+        '(${rightmost ? 'rightmost tab' : 'middle tab'})', (tester) async {
+      final ref = await _pumpTabBar(tester, width: 520);
+      final tabs = ref.read(desktopTabsProvider.notifier);
+      for (var i = 0; i < 10; i++) {
+        tabs.open(TabKind.library, reuseExisting: false);
+      }
+      // The last tab opened is active, so the strip scrolls to its end.
+      await tester.pump(const Duration(milliseconds: 200));
+      await tester.pump();
+
+      final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+      addTearDown(mouse.removePointer);
+      final visible =
+          _closeButtonCenters(
+            tester,
+          ).where((c) => c.dx > 20 && c.dx < 500).toList();
+      final spot = rightmost ? visible.last : visible[visible.length - 3];
+      await mouse.addPointer(location: spot);
+      await _settleHover(tester);
+
+      for (var left = 9; left >= 5; left--) {
+        await mouse.down(spot);
+        await mouse.up();
+        await _settleHover(tester);
+        expect(_closableCount(ref), left);
+        expect(
+          _closeButtonCenters(tester).any((c) => (c - spot).distance < 0.5),
+          isTrue,
+          reason: 'a close button sits under the cursor ($left tabs left)',
+        );
+      }
+      await tester.pump(const Duration(seconds: 5));
+    });
+  }
+
   testWidgets('tab strip back and forward buttons navigate route history', (
     tester,
   ) async {
@@ -440,4 +554,49 @@ Future<CloudEval> _cloudEval(int cp) async {
     pvs: [Pv(moves: 'e7e5', cp: cp)],
     requestedMultiPv: 1,
   );
+}
+
+Future<WidgetRef> _pumpTabBar(
+  WidgetTester tester, {
+  required double width,
+}) async {
+  late WidgetRef capturedRef;
+  await tester.pumpWidget(
+    ProviderScope(
+      child: MaterialApp(
+        home: Scaffold(
+          body: Column(
+            children: [
+              Consumer(
+                builder: (context, ref, _) {
+                  capturedRef = ref;
+                  return const SizedBox.shrink();
+                },
+              ),
+              SizedBox(width: width, height: 46, child: const DesktopTabBar()),
+            ],
+          ),
+        ),
+      ),
+    ),
+  );
+  return capturedRef;
+}
+
+/// Centers of every chip's close button, left to right.
+List<Offset> _closeButtonCenters(WidgetTester tester) =>
+    find.byIcon(Icons.close_rounded).evaluate().map((e) {
+        final box = e.renderObject! as RenderBox;
+        return box.localToGlobal(box.size.center(Offset.zero));
+      }).toList()
+      ..sort((a, b) => a.dx.compareTo(b.dx));
+
+int _closableCount(WidgetRef ref) =>
+    ref.read(desktopTabsProvider).tabs.where((t) => t.closable).length;
+
+/// The chip under a still mouse learns it is hovered one frame after the
+/// layout that moved it there, and shows its close button the frame after.
+Future<void> _settleHover(WidgetTester tester) async {
+  await tester.pump(const Duration(milliseconds: 300));
+  await tester.pump();
 }
