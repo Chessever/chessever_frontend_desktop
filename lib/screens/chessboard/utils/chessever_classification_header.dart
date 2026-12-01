@@ -129,6 +129,10 @@ const String kChesseverMarkerTag = 'ce';
 /// app: the copy boundary drops it (`pgn_external_compat.dart`).
 const int kChesseverUserQualityOverrideNag = 248;
 
+/// The standard PGN null annotation (`$0`): explicitly no quality symbol,
+/// distinct from an unmarked move on which the Board may show a suggestion.
+const int kPgnNullAnnotationNag = 0;
+
 final RegExp _chesseverMarkerDirective = RegExp(
   r'\[%\s*ce\s+([^\]]+?)\s*\]',
   caseSensitive: false,

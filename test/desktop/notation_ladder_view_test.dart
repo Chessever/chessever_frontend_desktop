@@ -1204,6 +1204,60 @@ void main() {
     },
   );
 
+  for (final layout in NotationLayoutMode.values) {
+    testWidgets('clear move symbol works for a fetched-only mark in $layout', (
+      tester,
+    ) async {
+      final controller = ValueNotifier(layout);
+      addTearDown(controller.dispose);
+      final clearedPointers = <ChessMovePointer>[];
+      const incoming = <int, LichessMoveAnnotation>{
+        1: LichessMoveAnnotation(
+          type: LichessMoveAnnotationType.inaccuracy,
+          comment: 'Inaccuracy. Rc8 was best.',
+        ),
+      };
+      var game = ChessGame.fromPgn(
+        'clear-fetched',
+        '[SetUp "1"]\n[FEN "r5k1/pp2p1bp/1nq3p1/n2b4/3pNB2/P2B1Q2/1PP2PPP/2KR3R w - - 7 21"]\n\n21. Qe2 Nac4 *',
+      );
+      Widget view() => StatefulBuilder(
+        builder: (context, setState) => _host(
+          game: game,
+          onJump: (_) {},
+          activePointer: const [1],
+          width: 760,
+          layoutModeController: controller,
+          lichessAnnotations: incoming,
+          onClearMoveQualityAnnotation: (pointer) {
+            clearedPointers.add(pointer);
+            setState(() {
+              game = clearBoardMoveQualityAnnotationAtPointer(game, pointer);
+            });
+          },
+        ),
+      );
+      final move = find.text('Nac4', findRichText: true);
+      Future<void> openMenu() async {
+        await tester.tapAt(tester.getCenter(move), buttons: kSecondaryMouseButton);
+        await tester.pumpAndSettle();
+      }
+
+      await tester.pumpWidget(view());
+      expect(find.byType(SvgPicture), findsOneWidget);
+      await openMenu();
+      expect(find.text('Clear move symbol'), findsOneWidget);
+      await tester.tap(find.text('Clear move symbol'));
+      await tester.pumpAndSettle();
+      expect(clearedPointers, [const <int>[1]]);
+
+      expect(game.mainline[1].nags, const [0]);
+      expect(find.byType(SvgPicture), findsNothing);
+      await openMenu();
+      expect(find.text('Clear move symbol'), findsNothing);
+    });
+  }
+
   testWidgets('clear move symbol reaches imported mainline quality NAGs', (
     tester,
   ) async {

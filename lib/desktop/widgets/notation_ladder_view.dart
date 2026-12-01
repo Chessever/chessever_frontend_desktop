@@ -3893,10 +3893,15 @@ class _LadderChipState extends State<_LadderChip>
         cutGame != null && canCutBoardPreviousMoves(cutGame, cutPointer);
     final clearStoredQuality =
         notationState?.widget.onClearMoveQualityAnnotation;
+    final hasClearableQuality =
+        widget.hasStoredQualityNag ||
+        widget.nags.any(_isMoveQualityNag) ||
+        (!widget.nags.contains(kPgnNullAnnotationNag) &&
+            widget.annotation?.useClassificationIcon == true);
     final canClearQuality =
         (widget.userHasQualityNag &&
             (canSetQuality || clearStoredQuality != null)) ||
-        (widget.hasStoredQualityNag && clearStoredQuality != null);
+        (hasClearableQuality && clearStoredQuality != null);
     final canAnnotate = canQualityAnnotate || canClearQuality;
     final canClearAllCommentary =
         notationState?.widget.onClearAllCommentary != null;
@@ -4153,6 +4158,7 @@ class _LadderChipState extends State<_LadderChip>
     final reportBadgeVisible =
         !annotationsHidden &&
         !widget.userHasQualityNag &&
+        !widget.nags.contains(kPgnNullAnnotationNag) &&
         widget.annotation?.useClassificationIcon == true;
     final manualQualityBadge =
         classificationType == null &&
@@ -4961,9 +4967,11 @@ List<int> _mergedMainlineNagsFor({
   final lichess = lichessAnnotations[ply];
   final user = userNags[ply] ?? const <int>[];
   final userHasQuality = user.any(_isMoveQualityNag);
+  final explicitlyBlank = baseNags.contains(kPgnNullAnnotationNag);
   final baseHasUserQualityOverride =
-      baseNags.contains(kChesseverUserQualityOverrideNag) &&
-      baseNags.any(_isMoveQualityNag);
+      explicitlyBlank ||
+      (baseNags.contains(kChesseverUserQualityOverrideNag) &&
+          baseNags.any(_isMoveQualityNag));
   final reportOwnsMoveQuality =
       !userHasQuality &&
       !baseHasUserQualityOverride &&
@@ -4986,7 +4994,7 @@ List<int> _mergedMainlineNagsFor({
     baseNags.where(
       (nag) =>
           nag != kChesseverUserQualityOverrideNag &&
-          (!(reportOwnsMoveQuality || userHasQuality) ||
+          (!(reportOwnsMoveQuality || userHasQuality || explicitlyBlank) ||
               !_isMoveQualityNag(nag)),
     ),
   );

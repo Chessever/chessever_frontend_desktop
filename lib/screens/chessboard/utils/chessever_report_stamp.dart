@@ -89,10 +89,15 @@ String chesseverReportStampFor(ChessGame game) =>
     '$kChesseverReportStampVersion '
     '${sha256.convert(utf8.encode(chesseverReportStampPayload(game)))}';
 
-/// Whether any mainline move carries a verdict the user set
-/// ([kChesseverUserQualityOverrideNag]).
+/// Whether any mainline move carries a verdict the user set or cleared.
 bool hasChesseverUserVerdict(ChessGame game) => game.mainline.any(
-  (move) => move.nags?.contains(kChesseverUserQualityOverrideNag) ?? false,
+  (move) =>
+      move.nags?.any(
+        (nag) =>
+            nag == kChesseverUserQualityOverrideNag ||
+            nag == kPgnNullAnnotationNag,
+      ) ??
+      false,
 );
 
 /// Whether [game] carries a ChessEver report exactly as our analysis wrote it.

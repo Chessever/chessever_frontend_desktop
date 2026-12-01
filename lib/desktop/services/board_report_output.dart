@@ -55,7 +55,8 @@ ChessGame mergeUserMainlineNags(ChessGame game, Map<int, List<int>> userNags) {
                 !overlay.contains(nag) &&
                 !(overlayHasQuality &&
                     (isQuality(nag) ||
-                        nag == kChesseverUserQualityOverrideNag)),
+                        nag == kChesseverUserQualityOverrideNag ||
+                        nag == kPgnNullAnnotationNag)),
           ),
           if (overlayHasQuality) kChesseverUserQualityOverrideNag,
         ];
@@ -83,7 +84,8 @@ List<int>? _rebaseNags(
   bool quality(int nag) =>
       (nag >= 1 && nag <= 7) ||
       isChesseverClassificationNag(nag) ||
-      nag == kChesseverUserQualityOverrideNag;
+      nag == kChesseverUserQualityOverrideNag ||
+      nag == kPgnNullAnnotationNag;
   final old = before ?? const <int>[];
   final now = current ?? const <int>[];
   final committed = saved ?? const <int>[];

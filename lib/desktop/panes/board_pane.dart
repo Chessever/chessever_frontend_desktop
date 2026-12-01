@@ -62,6 +62,7 @@ import 'package:chessever/desktop/services/local_pgn_performance_log.dart';
 import 'package:chessever/screens/chessboard/game_review/classification_style.dart';
 import 'package:chessever/screens/chessboard/utils/chessever_annotation.dart'
     hide mergeGameReportAnnotationsForGif;
+import 'package:chessever/screens/chessboard/utils/chessever_report_stamp.dart';
 import 'package:chessever/desktop/services/local_library_game_updater.dart';
 import 'package:chessever/desktop/state/active_board_game.dart';
 import 'package:chessever/desktop/services/board_cut_previous_moves.dart';
@@ -4238,14 +4239,14 @@ class _BoardPaneContent extends HookConsumerWidget {
       dirtySinceLoad.value = true;
     }
 
-    /// Clears a quality symbol stored in imported PGN data, together with its
-    /// matching Chess.com analysis-effect marker. Mainline user overlays are
-    /// part of the same user gesture, so one undo restores both representations.
+    /// Clears the selected quality symbol, recording an explicit blank on the
+    /// mainline so a fetched or generated judgment cannot replace it. One undo
+    /// restores both the PGN and any user overlay.
     void clearMoveQualityAnnotation(ChessMovePointer target) {
       if (target.isEmpty) return;
 
       final currentGame = chessGame.value;
-      final nextGame = _clearImportedMoveQualityAnnotationAtPointer(
+      final nextGame = clearBoardMoveQualityAnnotationAtPointer(
         currentGame,
         target,
       );
@@ -4260,7 +4261,9 @@ class _BoardPaneContent extends HookConsumerWidget {
 
       pushUndoSnapshot(userNags: clearsUserQuality ? currentUserNags : null);
       final undoDepthAfterSnapshot = undoStack.value.length;
-      if (clearsStoredQuality) chessGame.value = nextGame;
+      if (clearsStoredQuality) {
+        chessGame.value = withoutChesseverReportStamp(nextGame);
+      }
 
       if (clearsUserQuality) {
         ref
@@ -7134,6 +7137,7 @@ resolveBoardMoveAssessment({
   final user = userNags.toList(growable: false);
   final userHasQuality = user.any(_isQualityNag);
   final pgn = pgnNags.toList(growable: false);
+  final explicitlyBlank = pgn.contains(kPgnNullAnnotationNag);
   final pgnHasUserQualityOverride =
       pgn.contains(kChesseverUserQualityOverrideNag) && pgn.any(_isQualityNag);
   // Generated analysis supersedes source quality marks, but a later explicit
@@ -7141,6 +7145,7 @@ resolveBoardMoveAssessment({
   final reportOwnsMoveQuality =
       !userHasQuality &&
       !pgnHasUserQualityOverride &&
+      !explicitlyBlank &&
       (moveAnnotation?.reportOwnsMoveQuality == true ||
           moveAnnotation?.useClassificationIcon == true);
   if (isOnMainline &&
@@ -7159,7 +7164,8 @@ resolveBoardMoveAssessment({
     ...pgn.where(
       (nag) =>
           nag != kChesseverUserQualityOverrideNag &&
-          (!reportOwnsMoveQuality || !_isQualityNag(nag)) &&
+          nag != kPgnNullAnnotationNag &&
+          (!(reportOwnsMoveQuality || explicitlyBlank) || !_isQualityNag(nag)) &&
           !visibleUserNags.contains(nag) &&
           !(_isQualityNag(nag) && userHasQuality),
     ),
@@ -7181,7 +7187,10 @@ resolveBoardMoveAssessment({
     return (annotation: null, glyph: getNagDisplay(primary));
   }
   return (
-    annotation: isOnMainline && !reportOwnsMoveQuality ? moveAnnotation : null,
+    annotation:
+        isOnMainline && !reportOwnsMoveQuality && !explicitlyBlank
+            ? moveAnnotation
+            : null,
     glyph: null,
   );
 }
@@ -7708,6 +7717,7 @@ _reconcileCanonicalBroadcastLocalAnnotations({
   final reconciledNags = <int, List<int>>{};
   var hasLocalComment = false;
   var hasLocalVariation = false;
+  var hasLocalClearedQuality = false;
   var matchedCanonicalPlies = 0;
   final commonLength = math.min(
     previousGame.mainline.length,
@@ -7722,6 +7732,18 @@ _reconcileCanonicalBroadcastLocalAnnotations({
       break;
     }
     matchedCanonicalPlies++;
+
+    // A local clear is an explicit blank, not permission to reuse a new
+    // broadcast verdict. Only carry it across a proven matching move prefix.
+    if (currentMove.nags?.contains(kPgnNullAnnotationNag) == true &&
+        previousMove.nags?.contains(kPgnNullAnnotationNag) != true) {
+      reconciledGame = _setMoveNagsAtPointer(
+        reconciledGame,
+        <int>[ply],
+        _withoutMoveQuality(freshMove.nags ?? const [], explicitlyBlank: true),
+      );
+      hasLocalClearedQuality = true;
+    }
 
     final previousComment = _firstEditableComment(previousMove.comments);
     final currentComment = _firstEditableComment(currentMove.comments);
@@ -7869,10 +7891,14 @@ _reconcileCanonicalBroadcastLocalAnnotations({
   }
 
   return (
-    game: reconciledGame,
+    game: hasLocalClearedQuality
+        ? withoutChesseverReportStamp(reconciledGame)
+        : reconciledGame,
     userNags: Map<int, List<int>>.unmodifiable(reconciledNags),
-    hasLocalEdits:
-        hasLocalComment || hasLocalVariation || reconciledNags.isNotEmpty,
+    hasLocalEdits: hasLocalComment ||
+        hasLocalVariation ||
+        hasLocalClearedQuality ||
+        reconciledNags.isNotEmpty,
   );
 }
 
@@ -8193,6 +8219,7 @@ ChessGame _mergeNonEmptyBroadcastUpdate(
 
 ChessMove _mergeMatchingBroadcastMove(ChessMove oldMove, ChessMove freshMove) {
   assert(oldMove.uci == freshMove.uci);
+  final mergedNags = _unionBroadcastValues(freshMove.nags, oldMove.nags);
   return ChessMove(
     num: freshMove.num,
     fen: freshMove.fen,
@@ -8205,7 +8232,9 @@ ChessMove _mergeMatchingBroadcastMove(ChessMove oldMove, ChessMove freshMove) {
     // Engine analysis is local user work when the broadcast supplies no eval.
     eval: freshMove.eval ?? oldMove.eval,
     comments: _unionBroadcastValues(freshMove.comments, oldMove.comments),
-    nags: _unionBroadcastValues(freshMove.nags, oldMove.nags),
+    nags: mergedNags?.contains(kPgnNullAnnotationNag) == true
+        ? _withoutMoveQuality(mergedNags!, explicitlyBlank: true)
+        : mergedNags,
     variations: _mergeBroadcastVariations(
       oldVariations: oldMove.variations,
       freshVariations: freshMove.variations,
@@ -8606,14 +8635,18 @@ ChessGame _setMoveNagsAtPointer(
   );
 }
 
-ChessGame _clearImportedMoveQualityAnnotationAtPointer(
+@visibleForTesting
+ChessGame clearBoardMoveQualityAnnotationAtPointer(
   ChessGame game,
   ChessMovePointer pointer,
 ) {
   return _updateMoveAtPointer(
     game,
     pointer,
-    clearImportedMoveQualityAnnotation,
+    (move) => clearImportedMoveQualityAnnotation(
+      move,
+      suppressGeneratedQuality: pointer.length == 1,
+    ),
   );
 }
 
@@ -8624,16 +8657,21 @@ ChessGame _clearImportedMoveQualityAnnotationAtPointer(
 /// unrelated PGN directives remain untouched. This is intentionally separate
 /// from the transient per-tab user-NAG overlay.
 @visibleForTesting
-ChessMove clearImportedMoveQualityAnnotation(ChessMove move) {
+ChessMove clearImportedMoveQualityAnnotation(
+  ChessMove move, {
+  bool suppressGeneratedQuality = false,
+}) {
   final existingNags = move.nags ?? const <int>[];
   final clearedQualityNags = existingNags.where(_isQualityNag).toSet();
-  if (clearedQualityNags.isEmpty) return move;
+  if (clearedQualityNags.isEmpty &&
+      (!suppressGeneratedQuality || existingNags.contains(kPgnNullAnnotationNag))) {
+    return move;
+  }
 
-  final nextNags = existingNags
-      .where(
-        (nag) => !_isQualityNag(nag) && nag != kChesseverUserQualityOverrideNag,
-      )
-      .toList(growable: false);
+  final nextNags = _withoutMoveQuality(
+    existingNags,
+    explicitlyBlank: suppressGeneratedQuality,
+  );
   final nextComments = <String>[];
   var commentsChanged = false;
   for (final comment in move.comments ?? const <String>[]) {
@@ -8654,6 +8692,18 @@ ChessMove clearImportedMoveQualityAnnotation(ChessMove move) {
     comments: commentsChanged ? List<String>.unmodifiable(nextComments) : null,
   );
 }
+
+List<int> _withoutMoveQuality(
+  Iterable<int> nags, {
+  required bool explicitlyBlank,
+}) => [
+  for (final nag in nags)
+    if (!_isQualityNag(nag) &&
+        nag != kChesseverUserQualityOverrideNag &&
+        nag != kPgnNullAnnotationNag)
+      nag,
+  if (explicitlyBlank) kPgnNullAnnotationNag,
+];
 
 String _stripMatchingPersistentAnalysisEffects(
   String comment,
