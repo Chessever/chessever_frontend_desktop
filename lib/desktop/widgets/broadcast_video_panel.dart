@@ -95,8 +95,7 @@ class _BroadcastVideoPanelState extends ConsumerState<BroadcastVideoPanel> {
   bool _toolbarMenuOpen = false;
 
   /// The embed document failed to arrive or did not carry a player (site
-  /// unreachable, route missing): show the external link instead of a
-  /// broken frame.
+  /// unreachable, route missing): show a fallback for the broken frame.
   bool _frameFailed = false;
   bool _analysisRequested = false;
 
@@ -321,7 +320,7 @@ class _BroadcastVideoPanelState extends ConsumerState<BroadcastVideoPanel> {
   }
 
   /// No WebView2 runtime is a failed frame like any other: the rail offers
-  /// the retry and the external link instead of crashing.
+  /// a retry instead of crashing.
   Future<void> _loadEmbed(Uri url) async {
     try {
       await _ensureController().loadRequest(url);
@@ -512,8 +511,8 @@ class _BroadcastVideoPanelState extends ConsumerState<BroadcastVideoPanel> {
   }
 
   /// The embed document is a bare player; a Next "not found" or error page
-  /// (route not deployed, site down) has no frame at all. Fall back to the
-  /// external link rather than showing that page in the rail.
+  /// (route not deployed, site down) has no frame at all and should be
+  /// hidden from the rail.
   Future<void> _verifyEmbedDocument() async {
     final controller = _controller;
     final expectedUrl = _loadedEmbedUrl;
@@ -962,9 +961,8 @@ class _BroadcastVideoPanelState extends ConsumerState<BroadcastVideoPanel> {
   /// [WebViewWidget] at one tree position, with no [GlobalKey] because it
   /// never moves. A rail too narrow for the provider, or a load that
   /// delivered no frame, hides it in place (an [Offstage] flag flip, not a
-  /// reparent) and shows the external row beneath it. Nothing here may
-  /// unmount or relocate the webview to "park" it: detaching the platform
-  /// view is what restarts the broadcast on every tab but the first.
+  /// reparent) and shows a fallback. Detaching the platform view restarts
+  /// the broadcast on every tab but the first.
   Widget _playerSlot(
     BroadcastVideoStream? stream,
     BroadcastVideoSourceRef? source, {
@@ -1011,39 +1009,6 @@ class _BroadcastVideoPanelState extends ConsumerState<BroadcastVideoPanel> {
         // URL yet. The loaded page of a kept player is left untouched.
         final embedUrl = hidePlayer || !mayLoad ? null : embedPage;
         if (embedUrl != null) _scheduleEmbedLoad(embedUrl);
-        Widget? row;
-        void openExternal() {
-          final url = stream?.url;
-          if (url != null) unawaited(launchDesktopWebUrl(Uri.parse(url)));
-        }
-
-        if (_frameFailed && provider != null) {
-          row = _OpenExternallyRow(
-            message: 'The player could not load here.',
-            provider: provider,
-            onOpenExternal: openExternal,
-            onRetry: _retryEmbed,
-          );
-        } else if (tooNarrow) {
-          row = _OpenExternallyRow(
-            message: 'Open ${provider.displayName} to watch at this width.',
-            provider: provider,
-            onOpenExternal: openExternal,
-          );
-        } else if (stream != null &&
-            source == null &&
-            provider != null &&
-            !_hasPreservedPlayer) {
-          // The API attaches the resolving scope to every non-empty list;
-          // without it there is no site document to frame the player
-          // through.
-          row = _OpenExternallyRow(
-            message:
-                'This stream can only be watched on ${provider.displayName}.',
-            provider: provider,
-            onOpenExternal: openExternal,
-          );
-        }
         // 16:9 for the rail width, never below the provider's minimum player
         // height, and capped so the notation below keeps a usable share of
         // the rail on short windows.
@@ -1071,7 +1036,12 @@ class _BroadcastVideoPanelState extends ConsumerState<BroadcastVideoPanel> {
                 ),
               ),
             ),
-            if (row != null) row,
+            if (hidePlayer && stream != null)
+              _VideoPlayerFallback(
+                stream: stream,
+                tooNarrow: tooNarrow,
+                onRetry: _frameFailed ? _retryEmbed : null,
+              ),
           ],
         );
       },
@@ -1079,21 +1049,35 @@ class _BroadcastVideoPanelState extends ConsumerState<BroadcastVideoPanel> {
   }
 }
 
-class _OpenExternallyRow extends StatelessWidget {
-  const _OpenExternallyRow({
-    required this.message,
-    required this.provider,
-    required this.onOpenExternal,
+class _VideoPlayerFallback extends StatelessWidget {
+  const _VideoPlayerFallback({
+    required this.stream,
+    required this.tooNarrow,
     this.onRetry,
   });
 
-  final String message;
-  final BroadcastVideoProvider provider;
-  final VoidCallback onOpenExternal;
+  final BroadcastVideoStream stream;
+  final bool tooNarrow;
   final VoidCallback? onRetry;
 
   @override
   Widget build(BuildContext context) {
+    final provider = stream.provider;
+    final offersExternalLink = provider != BroadcastVideoProvider.youtube;
+    final String message;
+    if (onRetry != null) {
+      message = 'The player could not load here.';
+    } else if (tooNarrow) {
+      message =
+          offersExternalLink
+              ? 'Open ${provider.displayName} to watch at this width.'
+              : 'Widen the panel to watch this video.';
+    } else {
+      message =
+          offersExternalLink
+              ? 'This stream can only be watched on ${provider.displayName}.'
+              : 'This video is unavailable here.';
+    }
     return Padding(
       padding: const EdgeInsets.fromLTRB(10, 8, 10, 10),
       child: Row(
@@ -1104,21 +1088,23 @@ class _OpenExternallyRow extends StatelessWidget {
               style: const TextStyle(fontSize: 11.5, color: kWhiteColor70),
             ),
           ),
-          if (onRetry != null) ...[
+          if (onRetry != null)
             DesktopToolbarPillButton(
               label: 'Retry',
               icon: Icons.refresh_rounded,
               height: 28,
               onPress: onRetry,
             ),
-            const SizedBox(width: 6),
+          if (offersExternalLink) ...[
+            if (onRetry != null) const SizedBox(width: 6),
+            DesktopToolbarPillButton(
+              label: 'Open ${provider.displayName}',
+              icon: Icons.open_in_new_rounded,
+              height: 28,
+              onPress:
+                  () => unawaited(launchDesktopWebUrl(Uri.parse(stream.url))),
+            ),
           ],
-          DesktopToolbarPillButton(
-            label: 'Open ${provider.displayName}',
-            icon: Icons.open_in_new_rounded,
-            height: 28,
-            onPress: onOpenExternal,
-          ),
         ],
       ),
     );

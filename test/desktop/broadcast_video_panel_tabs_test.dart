@@ -8,6 +8,7 @@ import 'package:chessever/desktop/services/broadcast_video_streams.dart';
 import 'package:chessever/desktop/state/broadcast_video_streams_provider.dart';
 import 'package:chessever/desktop/widgets/broadcast_video_panel.dart';
 import 'package:chessever/widgets/persistent_tab_state.dart';
+import 'package:country_flags/country_flags.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
@@ -97,6 +98,74 @@ void main() {
     await tester.pumpWidget(const SizedBox());
     await tester.pump(const Duration(milliseconds: 1));
   }
+
+  testWidgets('analysis-only panels show flags and play without a link row', (
+    tester,
+  ) async {
+    addTearDown(() => disposeTree(tester));
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          gameVideoSourcesProvider.overrideWith(
+            (ref, key) async => [
+              for (final (name, id) in [
+                ('A Chess', 'abcdefghijk'),
+                ('B Chess', 'bcdefghijkl'),
+              ])
+                {
+                  'id': 'analysis-$id',
+                  'label': name,
+                  'provider': 'youtube',
+                  'sourceId': id,
+                  'url': 'https://www.youtube.com/watch?v=$id',
+                  'kind': 'analysis',
+                  'authorName': name,
+                  'language': 'tr',
+                },
+            ],
+          ),
+        ],
+        child: MaterialApp(
+          theme: ThemeData.dark().copyWith(platform: TargetPlatform.android),
+          home: const Scaffold(
+            body: SizedBox(
+              width: 500,
+              child: BroadcastVideoPanel(
+                tourId: '',
+                roundId: '',
+                gameId: 'recap-game',
+                tournamentStorageId: 'recap-event',
+                completed: true,
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    await _pumpUntilLoads(tester, 1);
+
+    final flags = find.byType(CountryFlag);
+    expect(flags, findsNWidgets(2));
+    final loads = _FakeWebViewPlatform.controllers.single.loads;
+    expect(loads.single.path, '/embed/analysis-video');
+    expect(loads.single.queryParameters['url'], contains('abcdefghijk'));
+    expect(find.byType(WebViewWidget), findsOneWidget);
+    expect(find.text('Open YouTube'), findsNothing);
+    expect(find.textContaining('can only be watched'), findsNothing);
+
+    await tester.tap(
+      find.byKey(
+        const ValueKey(
+          'desktop-broadcast-video-language-stream:analysis-bcdefghijkl',
+        ),
+      ),
+    );
+    await tester.pump(const Duration(milliseconds: 100));
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(loads.last.queryParameters['url'], contains('bcdefghijkl'));
+    expect(find.byType(WebViewWidget), findsOneWidget);
+    expect(find.text('Open YouTube'), findsNothing);
+  });
 
   testWidgets('Combined plays the selected game original-group video', (
     tester,
@@ -408,9 +477,10 @@ void main() {
         of: find.byKey(
           const ValueKey<String>('desktop-broadcast-video-toggle'),
         ),
-        matching: find.byIcon(Icons.videocam_off_rounded),
+        matching: find.byIcon(Icons.videocam_rounded),
       ),
       findsOneWidget,
+      reason: 'showing the player restores the camera icon',
     );
     addTearDown(() => disposeTree(tester));
   });

@@ -1,5 +1,4 @@
 import 'package:chessever/desktop/widgets/desktop_scroll_controller.dart';
-import 'package:chessever/widgets/player_initials_avatar.dart';
 import 'dart:async';
 import 'dart:math' as math;
 
@@ -519,23 +518,6 @@ class _StreamMark extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final stream = group.streams.first;
-    if (stream.isAnalysis) {
-      return PlayerInitialsAvatar(
-        photoUrl: stream.authorAvatarUrl,
-        initials:
-            stream.authorName!
-                .trim()
-                .split(RegExp(r'\s+'))
-                .where((s) => s.isNotEmpty)
-                .take(2)
-                .map((s) => s.characters.first)
-                .join()
-                .toUpperCase(),
-        size: 22,
-        isCircular: true,
-      );
-    }
     switch (group.kind) {
       case BroadcastToolbarVideoKind.fide:
         return ClipOval(

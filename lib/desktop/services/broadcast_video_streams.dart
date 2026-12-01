@@ -702,6 +702,42 @@ const List<_KnownLanguage> _knownLanguages = <_KnownLanguage>[
     label: 'Arabic',
     countryCode: 'SA',
   ),
+  _KnownLanguage(
+    codes: ['az'],
+    names: ['azerbaijani', 'azeri', 'azərbaycan dili'],
+    label: 'Azerbaijani',
+    countryCode: 'AZ',
+  ),
+  _KnownLanguage(
+    codes: ['bn'],
+    names: ['bengali', 'bangla', 'বাংলা'],
+    label: 'Bengali',
+    countryCode: 'BD',
+  ),
+  _KnownLanguage(
+    codes: ['el'],
+    names: ['greek', 'ελληνικά'],
+    label: 'Greek',
+    countryCode: 'GR',
+  ),
+  _KnownLanguage(
+    codes: ['nl'],
+    names: ['dutch', 'nederlands', 'flemish'],
+    label: 'Dutch',
+    countryCode: 'NL',
+  ),
+  _KnownLanguage(
+    codes: ['ro'],
+    names: ['romanian', 'română'],
+    label: 'Romanian',
+    countryCode: 'RO',
+  ),
+  _KnownLanguage(
+    codes: ['ta'],
+    names: ['tamil', 'தமிழ்'],
+    label: 'Tamil',
+    countryCode: 'IN',
+  ),
 ];
 
 _KnownLanguage? _knownLanguageFromCode(String code) {
@@ -740,34 +776,35 @@ bool _containsWord(String haystack, String needle) {
 }
 
 BroadcastStreamLanguage broadcastStreamLanguage(BroadcastVideoStream stream) {
+  // The editor's language takes precedence over the provider's metadata.
+  final taggedLanguage =
+      _knownLanguageFromCode(stream.language ?? '') ??
+      _knownLanguageFromCode(stream.publication?.language ?? '');
   if (stream.isAnalysis) {
+    // Keep a separate control for each video and default to English as on
+    // mobile when the analysis has no recognized language or flag.
     return BroadcastStreamLanguage(
       code: 'analysis-${stream.id}',
       label: stream.authorName!,
-      countryCode: null,
+      countryCode:
+          taggedLanguage?.countryCode ??
+          (broadcastCountryName(stream.countryCode) == null
+              ? 'GB'
+              : stream.countryCode),
     );
   }
   const unknown = BroadcastStreamLanguage(
     code: 'und',
     label: 'Language unknown',
   );
-  // Editor-set stream.language first (mobile inferredLanguage / web
-  // primaryLanguage), then YouTube publication.language. Title words are
-  // only a fallback when neither tag is recognised.
-  for (final explicit in <String?>[
-    stream.language,
-    stream.publication?.language,
-  ]) {
-    if (explicit == null || explicit.isEmpty) continue;
-    final match = _knownLanguageFromCode(explicit);
-    if (match != null) {
-      return BroadcastStreamLanguage(
-        code: match.codes.first,
-        label: match.label,
-        countryCode: match.countryCode,
-      );
-    }
+  if (taggedLanguage != null) {
+    return BroadcastStreamLanguage(
+      code: taggedLanguage.codes.first,
+      label: taggedLanguage.label,
+      countryCode: taggedLanguage.countryCode,
+    );
   }
+  // Only consider title words when neither tag is recognized.
   final text = <String>[
     stream.publication?.title ?? '',
     stream.publication?.description ?? '',
