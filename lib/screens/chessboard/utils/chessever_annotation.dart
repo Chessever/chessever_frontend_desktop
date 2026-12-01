@@ -20,6 +20,7 @@ export 'package:chessever/screens/chessboard/utils/chessever_classification_head
         kExternalNagForChesseverCode,
         kChesseverMarkerTag,
         kChesseverUserQualityOverrideNag,
+        kPgnNullAnnotationNag,
         isChesseverClassificationCode,
         chesseverMoveKey,
         chesseverNextMoveKey,
@@ -436,9 +437,12 @@ ChessGame mergeGameReportAnnotationsForExport(
         ];
 
         final existingNags = move.nags ?? const <int>[];
+        final explicitlyBlank = existingNags.contains(kPgnNullAnnotationNag);
         final hasUserQualityOverride =
+            !explicitlyBlank &&
             existingNags.contains(kChesseverUserQualityOverrideNag) &&
             existingNags.any((nag) => nag >= 1 && nag <= 7);
+        final mayWriteReportQuality = !explicitlyBlank && !hasUserQualityOverride;
         final classic = classicGlyphForClassification(
           reportMove.classification,
         );
@@ -455,12 +459,12 @@ ChessGame mergeGameReportAnnotationsForExport(
                   !isChesseverClassificationNag(nag),
             )
             .toList(growable: true);
-        if (!hasUserQualityOverride &&
+        if (mayWriteReportQuality &&
             reportNag != null &&
             !nags.contains(reportNag)) {
           nags.add(reportNag);
         }
-        if (!hasUserQualityOverride &&
+        if (mayWriteReportQuality &&
             chesseverNag != null &&
             !nags.contains(chesseverNag)) {
           nags.add(chesseverNag);

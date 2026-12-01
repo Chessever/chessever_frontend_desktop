@@ -5,6 +5,7 @@ import 'package:chessever/screens/chessboard/notation/notation_tree.dart'
     show exportGameToPgn;
 import 'package:chessever/screens/chessboard/utils/chessever_annotation.dart'
     hide mergeGameReportAnnotationsForGif;
+import 'package:chessever/screens/chessboard/utils/pgn_external_compat.dart';
 import 'package:chessever/services/lichess_move_annotations_service.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -30,6 +31,94 @@ void main() {
       'Keep this prose after it.',
       '[%clk 0:01:20][%c_effect c3;square;c3;type;Inaccuracy;persistent;true][%c_effect d4;square;d4;type;Book;persistent;true]',
     ]);
+  });
+
+  test('explicitly blank quality survives report, save, and external copy', () {
+    final original = ChessGame.fromPgn(
+      'q6Dz7E8d',
+      r'''[SetUp "1"]
+[FEN "r5k1/pp2p1bp/1nq3p1/n2b4/3pNB2/P2B1Q2/1PP2PPP/2KR3R w - - 7 21"]
+[LichessId "q6Dz7E8d"]
+[LichessRoundId "b0ACq4LF"]
+
+21. Qe2 $2 Nac4 $16 {Keep this prose. [%clk 0:32:16] [%cal Ga5c4]} (21... Rc8 $1) *''',
+    );
+    final cleared = clearBoardMoveQualityAnnotationAtPointer(
+      original,
+      const [1],
+    );
+    expect(original.mainline[1].nags, const [16]);
+    expect(cleared.mainline[1].nags, const [16, 0]);
+    expect(clearBoardMoveQualityAnnotationAtPointer(cleared, const [1]), same(cleared));
+    const lichess = LichessMoveAnnotation(
+      type: LichessMoveAnnotationType.inaccuracy,
+      comment: 'Inaccuracy. Rc8 was best.',
+    );
+    const report = GameReportMove(
+      ply: 2,
+      san: 'Nac4',
+      uci: 'a5c4',
+      isWhite: false,
+      classification: GameMoveClassification.inaccuracy,
+      evaluation: GameReportLine(moves: ['a5c4'], depth: 20, centipawns: -55),
+    );
+    final rerun = mergeGameReportAnnotationsForGif(cleared, const [report]);
+    final saved = exportGameToPgn(rerun);
+    for (final pgn in [saved, toExternalCompatiblePgn(saved)]) {
+      final reopened = ChessGame.fromPgn('reopened', pgn);
+      final move = reopened.mainline[1];
+      expect(move.nags, const [16, 0]);
+      expect(reopened.mainline.first.nags, const [2]);
+      expect(move.eval, '-0.55');
+      expect(move.clockTime, isNotNull);
+      expect(move.comments!.join(' '), contains('Keep this prose.'));
+      expect(move.comments!.join(' '), contains('[%cal Ga5c4]'));
+      expect(pgn, contains(r'Rc8 $1'));
+      expect(reopened.metadata['LichessId'], 'q6Dz7E8d');
+      for (final annotation in [
+        lichess,
+        const LichessMoveAnnotation(
+          type: LichessMoveAnnotationType.inaccuracy,
+          comment: '',
+          useClassificationIcon: true,
+          reportOwnsMoveQuality: true,
+        ),
+      ]) {
+        final resolved = resolveBoardMoveAssessment(
+          isOnMainline: true,
+          userNags: const [],
+          pgnNags: move.nags!,
+          moveAnnotation: annotation,
+        );
+        expect(resolved.annotation, isNull);
+        expect(resolved.glyph?.symbol, '±');
+      }
+      final markedAgain = mergeUserMainlineNagsForGif(reopened, const {
+        1: [1],
+      });
+      expect(markedAgain.mainline[1].nags, const [1, 16, 248]);
+    }
+  });
+
+  test('broadcast refresh cannot put a source symbol back on a cleared move', () {
+    final opening = ChessGame.fromPgn('broadcast', r'1. e4 e5 $16 *');
+    final cleared = clearBoardMoveQualityAnnotationAtPointer(opening, const [1]);
+    final refresh = ChessGame.fromPgn('broadcast', r'1. e4 e5 $6 $16 $146 *');
+    final reconciled = reconcileCanonicalBroadcastLocalAnnotationsForTesting(
+      previousBroadcastPgn: exportGameToPgn(opening),
+      currentGame: cleared,
+      freshGame: refresh,
+      userNags: const {},
+    );
+    final merged = mergeBroadcastUpdateForTesting(
+      cleared,
+      refresh,
+      preserveExistingAnalysis: true,
+    );
+    for (final game in [reconciled.game, merged]) {
+      expect(game.mainline[1].nags, unorderedEquals([16, 146, 0]));
+    }
+    expect(refresh.mainline[1].nags, [6, 16, 146]);
   });
 
   test('GIF export merges user evaluation NAGs into the mainline', () {
