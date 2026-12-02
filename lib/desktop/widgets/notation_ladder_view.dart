@@ -17,6 +17,7 @@ import 'package:chessever/desktop/widgets/desktop_dialog_button.dart';
 import 'package:chessever/desktop/widgets/deferred_pointer_state.dart';
 import 'package:chessever/desktop/widgets/desktop_modal.dart';
 import 'package:chessever/desktop/widgets/desktop_tooltip.dart';
+import 'package:chessever/desktop/utils/live_move_quality.dart';
 import 'package:chessever/desktop/utils/notation_vertical_navigation.dart';
 import 'package:chessever/desktop/utils/notation_variation_placement.dart';
 import 'package:chessever/desktop/utils/notation_move_timing.dart';
@@ -260,6 +261,7 @@ class NotationLadderView extends StatefulWidget {
     required this.activePointer,
     required this.onJump,
     this.showActiveHighlight = true,
+    this.serverMoveQualityOnly = false,
     this.lichessAnnotations = const <int, LichessMoveAnnotation>{},
     this.userNags = const <int, List<int>>{},
     this.onSetUserQualityNag,
@@ -326,6 +328,12 @@ class NotationLadderView extends StatefulWidget {
   final ChessMovePointer activePointer;
   final ValueChanged<ChessMovePointer> onJump;
   final bool showActiveHighlight;
+
+  /// Whether [game] is a broadcast game whose mainline moves show only the
+  /// server report's classes (and the reader's own NAGs): stored standard
+  /// verdicts are hidden there as on a live game ([liveMainlineDisplayNags]),
+  /// after the game ends too. A live game ([isLiveBoardGame]) always is.
+  final bool serverMoveQualityOnly;
 
   /// Lichess analysis annotations keyed by zero-based mainline half-move
   /// index (`0` == move #1 white, `1` == move #1 black, ...). Only consulted
@@ -445,6 +453,39 @@ class _NotationLadderViewState extends State<NotationLadderView> {
   /// Ladder pair rows from the previous build, as [_inlineMoveCache].
   final Map<String, (_RowSignature, Widget)> _rowCache = {};
 
+  /// One key per move path for the inline paragraph's moves.
+  ///
+  /// The paragraph's moves are `WidgetSpan` children, which Flutter matches by
+  /// position only. A live report can insert a span in the middle (a missed
+  /// win's line, a comment), and every later move would then be rebuilt as a
+  /// different move. A key that belongs to the path makes Flutter move the
+  /// existing move instead, so a live write only updates moves in place.
+  final Map<String, GlobalKey> _moveSlotKeys = <String, GlobalKey>{};
+
+  GlobalKey _moveSlotKey(String pointerId) => _moveSlotKeys.putIfAbsent(
+    pointerId,
+    () => GlobalKey(debugLabel: 'notation-move $pointerId'),
+  );
+
+  /// The game the notation last drew, by what names it; see
+  /// [_notationGameIdentity].
+  String? _gameIdentity;
+
+  /// Whether every mainline move keeps room for a classification badge.
+  ///
+  /// A live game's report lands 1–3 s after each move and can re-judge earlier
+  /// moves, so badges appear, change and disappear while the game is watched.
+  /// A badge that took width as it came would move every later move in the
+  /// paragraph. Reserving its slot on every mainline move of a live game keeps
+  /// each move the same width whatever the report says. It stays reserved for
+  /// the rest of this game's life on screen, so the game ending does not
+  /// reflow the notation either.
+  bool _reserveClassificationSlots = false;
+
+  /// Whether stored standard verdicts are hidden on mainline moves (a live or
+  /// other broadcast game); see [liveMainlineDisplayNags].
+  bool _liveQualityOnly = false;
+
   /// The highlighted move, for [_InlineMoveSlot]s: a ply step re-renders the
   /// two slots whose highlight changed instead of the paragraph holding them.
   /// Stable key of the highlighted [_InlineMoveSlot], the scroll target.
@@ -529,6 +570,7 @@ class _NotationLadderViewState extends State<NotationLadderView> {
         old.game.startingFen != widget.game.startingFen) {
       _inlineMoveCache.clear();
       _rowCache.clear();
+      _moveSlotKeys.clear();
       _activeSlotKey = null;
     }
   }
@@ -752,12 +794,31 @@ class _NotationLadderViewState extends State<NotationLadderView> {
       widget.game.metadata['Result'] as String?,
     );
 
-    // Drop manual collapse state when the tree shape changes.
+    final identity = _notationGameIdentity(widget.game);
+    final sameGame = identity == _gameIdentity;
+    if (!sameGame) {
+      _gameIdentity = identity;
+      _moveSlotKeys.clear();
+      _reserveClassificationSlots = false;
+    }
+    final isLive = isLiveBoardGame(widget.game);
+    _liveQualityOnly = isLive || widget.serverMoveQualityOnly;
+    _reserveClassificationSlots = _reserveClassificationSlots || isLive;
+
+    // Drop manual collapse state when the tree shape changes. A live move
+    // only extends the tree; what the reader folded stays folded.
     final signature = _treeSignature(mainline);
-    if (signature != _lastTreeSignature) {
+    final previousSignature = _lastTreeSignature;
+    if (signature != previousSignature) {
       _lastTreeSignature = signature;
-      _collapsed.clear();
-      _expanded.clear();
+      final extendsTree =
+          sameGame &&
+          previousSignature != null &&
+          signature.startsWith(previousSignature);
+      if (!extendsTree) {
+        _collapsed.clear();
+        _expanded.clear();
+      }
     }
     if (!identical(_indexedMainline, mainline) ||
         _indexedStartingFen != widget.game.startingFen ||
@@ -1626,10 +1687,26 @@ class _LineBlock extends StatelessWidget {
     final owner = context.findAncestorStateOfType<_NotationLadderViewState>();
     final annotationsHidden = owner?._annotationsHidden ?? false;
     final mainlineRoot = depth == 0 && isMainlineRoot;
+    final reserveSlot =
+        mainlineRoot && (owner?._reserveClassificationSlots ?? false);
+    final liveQualityOnly = mainlineRoot && (owner?._liveQualityOnly ?? false);
+    List<int> storedNags(ChessMove? move) {
+      final nags = move?.nags ?? const <int>[];
+      return liveQualityOnly ? liveMainlineDisplayNags(nags) : nags;
+    }
+
+    // Every child is keyed by the move path it belongs to, so a live write
+    // that adds or drops a comment or a line updates the rows in place
+    // instead of rebuilding every row below it.
     if (mainlineRoot && !annotationsHidden) {
       final roots = _cleanPgnComments(owner?.widget.game.rootComments);
       if (roots.isNotEmpty) {
-        children.add(_MoveComments(depth: 0, comments: roots));
+        children.add(
+          KeyedSubtree(
+            key: const ValueKey<String>('root-comments'),
+            child: _MoveComments(depth: 0, comments: roots),
+          ),
+        );
       }
     }
     var i = 0;
@@ -1680,7 +1757,7 @@ class _LineBlock extends StatelessWidget {
           (depth == 0 && isMainlineRoot && whitePointer != null)
               ? _mergedMainlineNagsFor(
                 ply: whitePointer.last,
-                baseNags: whiteMove?.nags ?? const [],
+                baseNags: storedNags(whiteMove),
                 lichessAnnotations: lichessAnnotations,
                 userNags: userNags,
               )
@@ -1701,7 +1778,7 @@ class _LineBlock extends StatelessWidget {
           (depth == 0 && isMainlineRoot && blackPointer != null)
               ? _mergedMainlineNagsFor(
                 ply: blackPointer.last,
-                baseNags: blackMove?.nags ?? const [],
+                baseNags: storedNags(blackMove),
                 lichessAnnotations: lichessAnnotations,
                 userNags: userNags,
               )
@@ -1828,6 +1905,7 @@ class _LineBlock extends StatelessWidget {
           useFigurine: useFigurine,
           pieceAssets: pieceAssets,
           result: result,
+          reserveClassificationSlot: reserveSlot,
         );
       }
 
@@ -1836,6 +1914,10 @@ class _LineBlock extends StatelessWidget {
         if (blackKey != null) blackKey,
       ];
       final rowCacheKey = 'pair:${rowKeys.join('|')}';
+      // A pair row is named by its first move, so the row that gains its
+      // black move on a live write is the same row.
+      final rowKey = ValueKey<String>('row:${rowKeys.first}');
+      final pathKey = rowKeys.first;
       final rowSignature = _RowSignature(<Object?>[
         moveNumber,
         showLeadingEllipsis,
@@ -1862,6 +1944,7 @@ class _LineBlock extends StatelessWidget {
         pieceAssets,
         result,
         owner?._annotationsHidden ?? false,
+        reserveSlot,
       ]);
       final cachedRow = cacheable ? owner!._rowCache[rowCacheKey] : null;
       final Widget row;
@@ -1869,6 +1952,7 @@ class _LineBlock extends StatelessWidget {
         row = cachedRow.$2;
       } else if (cacheable) {
         row = _InlineMoveSlot(
+          key: rowKey,
           pointerKeys: rowKeys,
           active: owner!._activeInlineMove,
           onActiveChanged: owner._setActiveSlot,
@@ -1881,14 +1965,19 @@ class _LineBlock extends StatelessWidget {
       } else {
         final activeNow =
             whiteIsActive ? whiteKey : (blackIsActive ? blackKey : null);
-        row = buildRow(activeNow, activeKey);
+        row = KeyedSubtree(key: rowKey, child: buildRow(activeNow, activeKey));
       }
       if (!annotationsHidden) {
         final before = _cleanPgnComments(
           (whiteMove ?? blackMove)?.startingComments,
         );
         if (before.isNotEmpty) {
-          pairChildren.add(_MoveComments(depth: depth, comments: before));
+          pairChildren.add(
+            KeyedSubtree(
+              key: ValueKey<String>('before:$pathKey'),
+              child: _MoveComments(depth: depth, comments: before),
+            ),
+          );
         }
       }
       pairChildren.add(row);
@@ -1896,22 +1985,34 @@ class _LineBlock extends StatelessWidget {
 
       void appendMoveComments(
         ChessMove? move,
+        String? moveKey,
         LichessMoveAnnotation? annotation,
       ) {
-        if (move == null || annotationsHidden) return;
+        if (move == null || moveKey == null || annotationsHidden) return;
         final sourceLabel = _sourceLabelFromComments(move.comments);
         if (sourceLabel != null) {
           pairChildren.add(
-            _MoveSourceMetadata(depth: depth, sourceLabel: sourceLabel),
+            KeyedSubtree(
+              key: ValueKey<String>('source:$moveKey'),
+              child: _MoveSourceMetadata(
+                depth: depth,
+                sourceLabel: sourceLabel,
+              ),
+            ),
           );
         }
         final comments = _notationMoveComments(move, annotation);
         if (comments.isEmpty) return;
-        pairChildren.add(_MoveComments(depth: depth, comments: comments));
+        pairChildren.add(
+          KeyedSubtree(
+            key: ValueKey<String>('comments:$moveKey'),
+            child: _MoveComments(depth: depth, comments: comments),
+          ),
+        );
       }
 
-      appendMoveComments(whiteMove, whiteAnnotation);
-      appendMoveComments(blackMove, blackAnnotation);
+      appendMoveComments(whiteMove, whiteKey, whiteAnnotation);
+      appendMoveComments(blackMove, blackKey, blackAnnotation);
 
       // Display after the replaced move, but retain the original owner and
       // pointer for clicks, editing, collapse state and saved PGN identity.
@@ -1947,6 +2048,7 @@ class _LineBlock extends StatelessWidget {
           // label — just a tiny `[+]/[−]` toggle, dimmer color, depth indent.
           pairChildren.add(
             Padding(
+              key: ValueKey<String>('variation:$variationHeadId'),
               padding: const EdgeInsets.fromLTRB(20, 0, 8, 1),
               child: _InlineVariationBlock(
                 variationLine: variationLine,
@@ -2016,7 +2118,12 @@ class _LineBlock extends StatelessWidget {
         gameResult != null &&
         !resultShown &&
         line.isNotEmpty) {
-      children.add(_LadderResultLine(result: gameResult!));
+      children.add(
+        KeyedSubtree(
+          key: const ValueKey<String>('result'),
+          child: _LadderResultLine(result: gameResult!),
+        ),
+      );
     }
 
     return Column(
@@ -2481,6 +2588,10 @@ class _InlineNotationBlock extends StatelessWidget {
     final spans = <InlineSpan>[];
     final owner = context.findAncestorStateOfType<_NotationLadderViewState>();
     final annotationsHidden = owner?._annotationsHidden ?? false;
+    final mainlineRoot = depth == 0 && isMainlineRoot;
+    final reserveSlot =
+        mainlineRoot && (owner?._reserveClassificationSlots ?? false);
+    final liveQualityOnly = mainlineRoot && (owner?._liveQualityOnly ?? false);
 
     final commentColor = depth == 0 ? kCommentaryGreen : kCommentaryGreenDim;
     final commentStyle = TextStyle(
@@ -2522,7 +2633,10 @@ class _InlineNotationBlock extends StatelessWidget {
           isMainlineMove
               ? _mergedMainlineNagsFor(
                 ply: pointer.last,
-                baseNags: move.nags ?? const <int>[],
+                baseNags:
+                    liveQualityOnly
+                        ? liveMainlineDisplayNags(move.nags ?? const <int>[])
+                        : move.nags ?? const <int>[],
                 lichessAnnotations: lichessAnnotations,
                 userNags: userNags,
               )
@@ -2622,6 +2736,7 @@ class _InlineNotationBlock extends StatelessWidget {
         pieceAssets: pieceAssets,
         // Chips read this from the view's state, not from an inherited widget.
         annotationsHidden: annotationsHidden,
+        reserveClassificationSlot: reserveSlot,
       );
       final cacheKey = NotationPointer.encode(pointer);
       final cached = cacheable ? owner!._inlineMoveCache[cacheKey] : null;
@@ -2659,13 +2774,15 @@ class _InlineNotationBlock extends StatelessWidget {
               variationHeadPointer: variationHeadPointer,
               useFigurine: useFigurine,
               pieceAssets: pieceAssets,
+              reserveClassificationSlot: reserveSlot,
             ),
           ),
         );
         if (cacheable) {
           spanChild = _InlineMoveSlot(
+            key: owner!._moveSlotKey(cacheKey),
             pointerKeys: [cacheKey],
-            active: owner!._activeInlineMove,
+            active: owner._activeInlineMove,
             onActiveChanged: owner._setActiveSlot,
             builder: (selectedKey, key) => buildMove(selectedKey != null, key),
           );
@@ -3221,7 +3338,11 @@ class _InlineMove extends StatelessWidget {
     required this.useFigurine,
     required this.pieceAssets,
     this.isVariationHead = false,
+    this.reserveClassificationSlot = false,
   });
+
+  /// See [_LadderChip.reserveClassificationSlot].
+  final bool reserveClassificationSlot;
 
   final String prefix;
   final ChessMove move;
@@ -3332,6 +3453,7 @@ class _InlineMove extends StatelessWidget {
             compact: true,
             variationHead: isVariationHead,
             mainlineDominant: depth == 0,
+            reserveClassificationSlot: reserveClassificationSlot,
           ),
         ],
       ),
@@ -3559,7 +3681,11 @@ class _PairRow extends StatelessWidget {
     required this.useFigurine,
     required this.pieceAssets,
     this.result,
+    this.reserveClassificationSlot = false,
   });
+
+  /// See [_LadderChip.reserveClassificationSlot].
+  final bool reserveClassificationSlot;
 
   final int moveNumber;
   final bool showLeadingEllipsis;
@@ -3711,6 +3837,7 @@ class _PairRow extends StatelessWidget {
                                 : () => onTrimContinuation!(whitePointer!),
                         useFigurine: useFigurine,
                         pieceAssets: pieceAssets,
+                        reserveClassificationSlot: reserveClassificationSlot,
                       ),
             ),
             const SizedBox(width: 6),
@@ -3777,6 +3904,7 @@ class _PairRow extends StatelessWidget {
                                 : () => onTrimContinuation!(blackPointer!),
                         useFigurine: useFigurine,
                         pieceAssets: pieceAssets,
+                        reserveClassificationSlot: reserveClassificationSlot,
                       ),
             ),
           ],
@@ -3815,7 +3943,15 @@ class _LadderChip extends StatefulWidget {
     this.clockSeconds,
     this.variationHead = false,
     this.mainlineDominant = false,
+    this.reserveClassificationSlot = false,
   });
+
+  /// Keeps the classification badge's slot whether or not a badge is in it.
+  ///
+  /// Set on every mainline move of a live game, whose report can add, change
+  /// or drop a badge on any move after each new move. The move keeps one
+  /// width either way, so the notation around it never shifts.
+  final bool reserveClassificationSlot;
 
   final ChessMovePointer pointer;
   final String san;
@@ -4265,23 +4401,33 @@ class _LadderChipState extends State<_LadderChip>
         elapsedLabel == null && timing?.isPeriodTransition != true
             ? widget.clockText
             : null;
+    final Widget? classificationBadge =
+        classificationType != null
+            ? _NotationClassificationIcon(
+              annotation: LichessMoveAnnotation(
+                type: classificationType,
+                comment: '',
+                useClassificationIcon: true,
+              ),
+            )
+            : reportBadgeVisible
+            ? _NotationClassificationIcon(annotation: widget.annotation!)
+            : manualQualityBadge != null
+            ? _NotationClassificationIcon.manual(manualQualityBadge)
+            : null;
     final children = <Widget>[
       if (widget.compact) sanText else Flexible(child: sanText),
-      if (classificationType != null) ...[
+      if (widget.reserveClassificationSlot) ...[
         const SizedBox(width: 4),
-        _NotationClassificationIcon(
-          annotation: LichessMoveAnnotation(
-            type: classificationType,
-            comment: '',
-            useClassificationIcon: true,
-          ),
+        SizedBox(
+          key: const ValueKey<String>('notation-classification-slot'),
+          width: _kNotationClassificationIconSize,
+          height: _kNotationClassificationIconSize,
+          child: classificationBadge,
         ),
-      ] else if (reportBadgeVisible) ...[
+      ] else if (classificationBadge != null) ...[
         const SizedBox(width: 4),
-        _NotationClassificationIcon(annotation: widget.annotation!),
-      ] else if (manualQualityBadge != null) ...[
-        const SizedBox(width: 4),
-        _NotationClassificationIcon.manual(manualQualityBadge),
+        classificationBadge,
       ],
       if (hasPositionArrows) ...[
         const SizedBox(width: 4),
@@ -4383,8 +4529,8 @@ class _NotationClassificationIcon extends StatelessWidget {
               ? manualQualityIconLabel(manual!.symbol)
               : _annotationLabel(type),
       child: SizedBox(
-        width: 17,
-        height: 17,
+        width: _kNotationClassificationIconSize,
+        height: _kNotationClassificationIconSize,
         child: SvgPicture.asset(
           type == null
               ? manualQualityIconAsset(manual!.symbol)!
@@ -4395,6 +4541,9 @@ class _NotationClassificationIcon extends StatelessWidget {
     );
   }
 }
+
+/// The classification badge's side, and the slot a live move keeps for it.
+const double _kNotationClassificationIconSize = 17;
 
 String _annotationLabel(LichessMoveAnnotationType type) => switch (type) {
   LichessMoveAnnotationType.brilliant => 'Brilliant',
@@ -5129,6 +5278,20 @@ List<InlineSpan> _buildDesktopFigurineSpans({
   return spans;
 }
 
+/// What names a game for the notation's per-game state: a live write of the
+/// same game keeps it, opening another game in the same view does not.
+String _notationGameIdentity(ChessGame game) {
+  String tag(String key) => game.metadata[key]?.toString().trim() ?? '';
+  return [
+    game.gameId,
+    game.startingFen,
+    tag('Event'),
+    tag('Round'),
+    tag('White'),
+    tag('Black'),
+  ].join('\u0000');
+}
+
 /// Encode a stable signature of the tree's *shape* — used to drop manual
 /// collapse state when the underlying game changes (PGN reloaded, new
 /// variations grown, etc). Walks every variation so any insertion or
@@ -5466,8 +5629,10 @@ class _InlineMoveSignature {
     required this.useFigurine,
     required this.pieceAssets,
     required this.annotationsHidden,
+    required this.reserveClassificationSlot,
   });
 
+  final bool reserveClassificationSlot;
   final String prefix;
   final ChessMove move;
   final bool selected;
@@ -5508,6 +5673,7 @@ class _InlineMoveSignature {
       userHasQualityNag == other.userHasQualityNag &&
       useFigurine == other.useFigurine &&
       annotationsHidden == other.annotationsHidden &&
+      reserveClassificationSlot == other.reserveClassificationSlot &&
       listEquals(nags, other.nags) &&
       listEquals(callbacks, other.callbacks) &&
       _sameAnnotation(annotation, other.annotation) &&
@@ -5540,6 +5706,7 @@ class _ActiveInlineMove {
 /// again; the slot rebuilds only when its own highlight changes.
 class _InlineMoveSlot extends StatefulWidget {
   const _InlineMoveSlot({
+    super.key,
     required this.pointerKeys,
     required this.active,
     required this.onActiveChanged,

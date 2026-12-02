@@ -91,6 +91,8 @@ class EnginePanel extends ConsumerStatefulWidget {
     this.isForegroundTab = true,
     this.autoAnalysisAllowed = true,
     this.reportSourceAccessible = true,
+    this.reportServerOnly = false,
+    this.reportLiveGame = false,
     this.reportController,
     this.reportCoordinator,
     this.pvSanFormatter,
@@ -157,6 +159,16 @@ class EnginePanel extends ConsumerStatefulWidget {
   /// Provenance gating supplies false; the request is then refused before any
   /// claim or engine work.
   final bool reportSourceAccessible;
+
+  /// The game is a broadcast game, judged by ChessEver's server alone: the
+  /// report shown is the one the server wrote into the game's PGN, and no
+  /// report is ever run for it, on this device or on demand
+  /// ([GameReportRequestCoordinator]).
+  final bool reportServerOnly;
+
+  /// The broadcast game is live (its accepted row status, not only its PGN
+  /// `Result`): there is no report until it ends. Implies [reportServerOnly].
+  final bool reportLiveGame;
 
   /// Toggles the current game in the compact always-on-top board window.
   /// It remains available after that game finishes while the same PiP is
@@ -499,7 +511,10 @@ class _EnginePanelState extends ConsumerState<EnginePanel> {
         isCurrent: ownsRequest,
         game: game,
         gameFinished:
-            game != null && gameReportHasFinalResult(game, widget.headers),
+            game != null &&
+            !widget.reportLiveGame &&
+            gameReportHasFinalResult(game, widget.headers),
+        serverReportOnly: widget.reportServerOnly || widget.reportLiveGame,
         sourceAccessible: widget.reportSourceAccessible,
         whiteRating: _headerRating('WhiteElo'),
         blackRating: _headerRating('BlackElo'),
@@ -688,6 +703,8 @@ class _EnginePanelState extends ConsumerState<EnginePanel> {
       onCancel: _reportController.cancel,
       onJumpToPly: widget.onJumpToPly,
       requestNotice: _requestNotice,
+      serverReportOnly: widget.reportServerOnly || widget.reportLiveGame,
+      liveGame: widget.reportLiveGame,
     );
     // Built once per panel build, outside the engine-tick builder below, so a
     // Stockfish update reuses this exact widget and never rebuilds Toby.
@@ -1435,9 +1452,18 @@ class GameReportView extends StatefulWidget {
     this.progressController,
     this.requestNotice,
     this.tobyPerformance,
+    this.serverReportOnly = false,
+    this.liveGame = false,
   });
 
   final GameReportState state;
+
+  /// A broadcast game: the report is ChessEver's own, read from the game,
+  /// never analysed here, so the start message says so.
+  final bool serverReportOnly;
+
+  /// A live broadcast game: no report until it ends, and no way to start one.
+  final bool liveGame;
 
   /// Toby's estimate for the completed report. Null hides the Toby rating
   /// row, as does an unavailable estimate; loading shows a placeholder.
@@ -1488,6 +1514,16 @@ class _GameReportViewState extends State<GameReportView> {
       );
     }
 
+    if (widget.liveGame) {
+      return const _ReportMessage(
+        icon: Icons.sensors_rounded,
+        title: 'Report opens when the game ends',
+        body:
+            "While the game is live, each move shows only ChessEver's own "
+            'mark, once it is final. Nothing is analysed on this device.',
+      );
+    }
+
     final notice = widget.requestNotice;
     final status = widget.state.status;
     if (notice != null &&
@@ -1497,10 +1533,22 @@ class _GameReportViewState extends State<GameReportView> {
     }
 
     return switch (widget.state.status) {
-      GameReportStatus.idle => _ReportStart(
-        moveCount: game.mainline.length,
-        onAnalyze: widget.onAnalyze,
-      ),
+      GameReportStatus.idle =>
+        widget.serverReportOnly
+            ? _ReportMessage(
+              icon: Icons.query_stats_rounded,
+              title: "ChessEver's report",
+              body:
+                  "A broadcast game shows the report ChessEver's analysis "
+                  'stored with it, the same marks as its moves. Nothing is '
+                  'analysed on this device.',
+              actionLabel: 'Open Report',
+              onAction: widget.onAnalyze,
+            )
+            : _ReportStart(
+              moveCount: game.mainline.length,
+              onAnalyze: widget.onAnalyze,
+            ),
       GameReportStatus.running => _runningProgress(),
       GameReportStatus.cancelled => _ReportMessage(
         icon: Icons.cancel_outlined,
