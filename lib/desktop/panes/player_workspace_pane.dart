@@ -352,6 +352,26 @@ class PlayerWorkspacePane extends HookConsumerWidget {
             ? _PlayerWorkspaceTab.overview
             : _PlayerWorkspaceTab.accounts;
     final tab = useState(initialProfileTab());
+    final attachment =
+        activeTabId == null
+            ? null
+            : ref.watch(linkedPrepSectionProvider(activeTabId));
+    useEffect(() {
+      if (attachment == null || activeTabId == null) return null;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!context.mounted ||
+            ref.read(linkedPrepSectionProvider(activeTabId)) != attachment) {
+          return;
+        }
+        tab.value = switch (attachment) {
+          LinkedPrepSection.about => _PlayerWorkspaceTab.overview,
+          LinkedPrepSection.games => _PlayerWorkspaceTab.games,
+          LinkedPrepSection.buildTree => _PlayerWorkspaceTab.buildTree,
+        };
+        ref.read(linkedPrepSectionProvider(activeTabId).notifier).state = null;
+      });
+      return null;
+    }, [activeTabId, attachment]);
     final gamesFilter = useState(LocalChessGameFilter());
     final gamesSourcePath = useState<String?>(null);
     final gamesFilterNonce = useState(0);

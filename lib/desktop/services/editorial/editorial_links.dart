@@ -2,19 +2,12 @@ import 'package:flutter/widgets.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
 import 'package:chessever/desktop/services/collections_reader.dart';
-import 'package:chessever/desktop/services/desktop_deep_link_router.dart';
+import 'package:chessever/desktop/services/desktop_attachment_location.dart';
+import 'package:chessever/desktop/services/desktop_web_navigation.dart';
 import 'package:chessever/desktop/services/desktop_web_link_launcher.dart';
-import 'package:chessever/desktop/shell/desktop_pane.dart';
-import 'package:chessever/desktop/shell/desktop_pane_navigation.dart';
-import 'package:chessever/desktop/state/library_destination.dart';
-import 'package:chessever/desktop/state/desktop_smart_games.dart';
-import 'package:chessever/desktop/state/desktop_tabs.dart';
-import 'package:chessever/screens/premium_games/providers/premium_games_provider.dart';
 import 'package:chessever/desktop/widgets/collections/collection_actions.dart';
 import 'package:chessever/desktop/widgets/desktop_paywall_dialog.dart';
 import 'package:chessever/desktop/widgets/desktop_toast.dart';
-import 'package:chessever/desktop/widgets/library/my_likes/my_likes_view.dart'
-    show kMyLikesDestinationId;
 
 Uri? editorialLink(String? value) {
   final text = value?.trim() ?? '';
@@ -23,6 +16,12 @@ Uri? editorialLink(String? value) {
         ? 'https://chessever.com$text'
         : text,
   );
+  if (uri != null &&
+      (uri.scheme == 'com.chessever.app' ||
+          uri.scheme.startsWith('chessever')) &&
+      desktopAttachmentLocation(uri) != null) {
+    return uri;
+  }
   return uri != null &&
           (uri.scheme == 'https' || uri.scheme == 'http') &&
           uri.host.isNotEmpty &&
@@ -51,34 +50,11 @@ Uri? editorialImage(String? value) {
       : null;
 }
 
-bool _internal(Uri uri) =>
-    uri.scheme == 'https' &&
-    uri.port == 443 &&
-    uri.userInfo.isEmpty &&
-    isChesseverWebUri(uri);
+bool _internal(Uri uri) => isDesktopAttachmentOrigin(uri);
 
-String _pagePath(Uri uri) => uri.path
-    .replaceFirst(RegExp(r'^/app(?=/)'), '')
-    .replaceAll(RegExp(r'/+$'), '');
-
-DesktopPane? desktopEditorialPaneForUri(Uri uri) =>
-    !_internal(uri)
-        ? null
-        : switch (_pagePath(uri)) {
-          '/inbox' => DesktopPane.inbox,
-          '/board' => DesktopPane.board,
-          '/play' => DesktopPane.play,
-          '/library' || '/my-likes' => DesktopPane.library,
-          '/prep' || '/my-prep' => DesktopPane.players,
-          '/events' => DesktopPane.tournaments,
-          '/collections' => DesktopPane.collections,
-          '/calendar' => DesktopPane.calendar,
-          '/rankings' => DesktopPane.rankings,
-          '/favorites' => DesktopPane.favorites,
-          '/countrymen' => DesktopPane.countrymen,
-          '/settings' => DesktopPane.settings,
-          _ => null,
-        };
+String? _pagePath(Uri uri) => desktopAttachmentLocation(
+  uri,
+)?.location.path.replaceFirst(RegExp(r'^/app(?=/)'), '');
 
 /// Reports and Play are Premium; public hubs retain their content guards.
 bool desktopEditorialPageRequiresPremium(Uri uri) =>
@@ -97,44 +73,13 @@ final desktopEditorialPremiumRequestProvider =
 final desktopEditorialNavigationProvider = Provider<DesktopEditorialLinkOpener>(
   (ref) => (context, uri) async {
     final container = ProviderScope.containerOf(context, listen: false);
-    if (_internal(uri) && _pagePath(uri) == '/miniatures') {
-      final types = container.read(desktopSmartGamesTypeByTabIdProvider);
-      final tabs = container.read(desktopTabsProvider.notifier);
-      for (final tab in container.read(desktopTabsProvider).tabs) {
-        if (tab.kind == TabKind.smartGames &&
-            types[tab.id] == PremiumGamesType.miniatures) {
-          tabs.activate(tab.id);
-          return;
-        }
-      }
-      final id = tabs.open(
-        TabKind.smartGames,
-        title: 'Miniatures',
-        reuseExisting: false,
-      );
-      container
-          .read(desktopSmartGamesTypeByTabIdProvider.notifier)
-          .update((types) => {...types, id: PremiumGamesType.miniatures});
+    if (desktopAttachmentLocation(uri) != null) {
+      await openDesktopAttachment(uri, container);
       return;
     }
-    final pane = desktopEditorialPaneForUri(uri);
-    if (pane != null) {
-      if (_pagePath(uri) == '/my-likes') {
-        final request = container.read(
-          libraryDestinationRequestProvider.notifier,
-        );
-        request.state = ((request.state?.$1 ?? 0) + 1, kMyLikesDestinationId);
-      }
-      openDesktopPaneFromContainer(container, pane);
-      return;
-    }
-    if (_internal(uri) &&
-        await DesktopDeepLinkRouter.instance.handle(uri, container)) {
-      return;
-    }
-    // Desktop has no News/Discovery reader. Keep the complete web destination.
-    final browserUri = _internal(uri) ? uri.replace(path: _pagePath(uri)) : uri;
-    if (!await launchDesktopWebUrl(browserUri) && context.mounted) {
+    if ((uri.scheme != 'https' && uri.scheme != 'http' ||
+            !await launchDesktopWebUrl(uri)) &&
+        context.mounted) {
       showDesktopToast(
         context,
         "Couldn't open the link. Please try again.",
@@ -148,7 +93,7 @@ final desktopEditorialCollectionOpenerProvider =
     Provider<DesktopEditorialLinkOpener>(
       (ref) => (context, uri) async {
         final container = ProviderScope.containerOf(context, listen: false);
-        final slug = uri.pathSegments.last;
+        final slug = uri.pathSegments.lastWhere((part) => part.isNotEmpty);
         final reader = container.read(collectionsReaderProvider);
         final release = reader.holdFreshAccess(slug);
         try {
@@ -200,11 +145,20 @@ final desktopEditorialCollectionOpenerProvider =
                 return;
               }
           }
-          openCollectionWorkspaceTabFromContainer(
+          final tabId = openCollectionWorkspaceTabFromContainer(
             container,
             slug: collection.slug,
             title: collection.title,
           );
+          final section =
+              CollectionWorkspaceSection.values
+                  .where((s) => s.name == uri.queryParameters['tab'])
+                  .firstOrNull;
+          if (section != null) {
+            container
+                .read(collectionWorkspaceSectionProvider(tabId).notifier)
+                .state = section;
+          }
         } finally {
           release();
         }
@@ -233,7 +187,8 @@ final desktopEditorialLinkOpenerProvider = Provider<DesktopEditorialLinkOpener>(
         }
         if (!context.mounted) return;
         final path =
-            _pagePath(uri).split('/').where((s) => s.isNotEmpty).toList();
+            _pagePath(uri)?.split('/').where((s) => s.isNotEmpty).toList() ??
+            const [];
         if (_internal(uri) && path.length == 2 && path.first == 'collections') {
           await container.read(desktopEditorialCollectionOpenerProvider)(
             context,

@@ -1,3 +1,34 @@
+import 'dart:async';
+
+import 'package:chessever/desktop/desktop_app.dart'
+    show desktopRootNavigatorKey;
+import 'package:chessever/desktop/widgets/desktop_toast.dart';
+import 'package:flutter/widgets.dart' show WidgetsBinding;
+import 'package:chessever/repository/gamebase/gamebase_repository.dart'
+    show MiniatureGamesFilter;
+import 'package:chessever/chat/botvinnik_provider.dart';
+import 'package:chessever/chat/chat_api.dart';
+import 'package:chessever/desktop/state/board_focus_mode.dart';
+import 'package:chessever/desktop/state/player_workspace.dart';
+import 'package:chessever/desktop/panes/collections_pane.dart';
+import 'package:chessever/desktop/services/collections_reader.dart';
+import 'package:country_picker/country_picker.dart';
+import 'package:chessever/utils/country_utils.dart';
+import 'package:chessever/providers/country_dropdown_provider.dart';
+import 'package:chessever/screens/countrymen/provider/countrymen_mode_provider.dart';
+import 'package:chessever/desktop/services/likes/community_likes_link.dart';
+import 'package:chessever/desktop/services/desktop_attachment_location.dart';
+import 'package:chessever/desktop/services/desktop_web_link_launcher.dart';
+import 'package:chessever/desktop/state/botvinnik_dock.dart';
+import 'package:chessever/desktop/state/library_destination.dart';
+import 'package:chessever/desktop/services/editorial/inbox_provider.dart';
+import 'package:chessever/desktop/widgets/library/my_likes/my_likes_view.dart'
+    show kMyLikesDestinationId;
+import 'package:chessever/desktop/shell/desktop_pane.dart';
+import 'package:chessever/desktop/shell/desktop_pane_navigation.dart';
+import 'package:chessever/screens/favorites/provider/favorites_mode_provider.dart';
+import 'package:chessever/desktop/services/desktop_explorer_link.dart';
+import 'package:chessever/desktop/widgets/collections/collection_actions.dart';
 import 'package:chessever/desktop/state/combined_tournament.dart';
 import 'package:chessever/desktop/state/community_likes_providers.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
@@ -20,12 +51,113 @@ import 'package:chessever/screens/group_event/group_event_screen.dart';
 import 'package:chessever/screens/premium_games/providers/premium_games_provider.dart';
 import 'package:chessever/screens/tour_detail/games_tour/providers/games_app_bar_provider.dart';
 
+/// Cold-launch OS links can arrive before sign-in restoration and before a
+/// navigator exists. Drain in order once the main shell has rendered. Both
+/// command-line arguments and app_links can deliver the same launch.
+final desktopAttachmentDeliveryProvider = Provider<DesktopAttachmentDelivery>(
+  (ref) => DesktopAttachmentDelivery(
+    (uri) => openDesktopAttachment(uri, ref.container),
+  ),
+);
+
+class DesktopAttachmentDelivery {
+  DesktopAttachmentDelivery(this._open);
+  final Future<bool> Function(Uri) _open;
+  final _ready = Completer<void>();
+  Future<void> _tail = Future.value();
+  Uri? _previous;
+  DateTime? _previousAt;
+
+  void ready() {
+    if (!_ready.isCompleted) _ready.complete();
+  }
+
+  Future<void> deliver(Uri uri) {
+    final now = DateTime.now();
+    if (_previous == uri &&
+        now.difference(_previousAt!) < const Duration(seconds: 2)) {
+      return _tail;
+    }
+    _previous = uri;
+    _previousAt = now;
+    final next = _tail.then((_) async {
+      await _ready.future;
+      await _open(uri);
+    });
+    // One failed open must not strand the next valid attachment.
+    _tail = next.catchError((Object _, StackTrace _) {});
+    return next;
+  }
+}
+
 /// Resolves incoming browser URLs without depending on browser APIs, so the
 /// same route contract can be exercised by native unit tests.
 Future<bool> openDesktopWebLocation(
   Uri current,
+  ProviderContainer container, {
+  Future<bool> Function(Uri) openWebsite = launchDesktopAttachmentWebsite,
+}) async {
+  // Browser history can carry a relative URL, or the deployment's own host.
+  // Only interpret its path here. External ingress validates the origin below.
+  final attachment = desktopAttachmentLocation(
+    Uri.https('app.chessever.com', '/').resolveUri(
+      Uri(path: current.path, query: current.hasQuery ? current.query : null),
+    ),
+  );
+  // The unprefixed calendar address is a retired browser workspace bookmark.
+  if (attachment != null && current.pathSegments.firstOrNull != 'calendar') {
+    return _openLocation(attachment, container, true, openWebsite);
+  }
+  return _openWorkspaceLocation(current, container, browserNavigation: true);
+}
+
+/// Single entry point for OS delivery, launch arguments and Inbox attachments.
+Future<bool> openDesktopAttachment(
+  Uri uri,
+  ProviderContainer container, {
+  bool browserNavigation = false,
+  Future<bool> Function(Uri) openWebsite = launchDesktopAttachmentWebsite,
+}) async {
+  final link = desktopAttachmentLocation(uri);
+  if (link == null) return false;
+  return _openLocation(link, container, browserNavigation, openWebsite);
+}
+
+Future<bool> _openLocation(
+  DesktopAttachment link,
   ProviderContainer container,
+  bool browserNavigation,
+  Future<bool> Function(Uri) openWebsite,
 ) async {
+  try {
+    final opened =
+        link.website
+            ? await openWebsite(link.location)
+            : await _openWorkspaceLocation(
+              link.location,
+              container,
+              browserNavigation: browserNavigation,
+            );
+    if (opened) return true;
+  } on Exception {
+    // The linked row, backing service or browser may be unavailable.
+  }
+  final context = desktopRootNavigatorKey.currentContext;
+  if (context != null && context.mounted) {
+    showDesktopToast(
+      context,
+      "Couldn't open the link. Please try again.",
+      error: true,
+    );
+  }
+  return false;
+}
+
+Future<bool> _openWorkspaceLocation(
+  Uri current,
+  ProviderContainer container, {
+  required bool browserNavigation,
+}) async {
   final segments = current.pathSegments;
   if (segments.isNotEmpty && segments.first == 'calendar') {
     container.read(desktopTabsProvider.notifier).showHome();
@@ -35,7 +167,150 @@ Future<bool> openDesktopWebLocation(
     container.read(desktopHelpRequestedProvider.notifier).state = true;
     return true;
   }
-  if (current.path == '/app/likes' || current.path == '/likes') {
+  final path = current.path;
+  if (segments.length == 2 && segments.first == 'smart-events') {
+    final preset = desktopLinkedSmartPreset(segments[1]);
+    if (preset == null) return false;
+    final tabId = container.read(desktopSmartEventOpenerProvider).open(preset);
+    container.read(desktopSmartEventViewProvider(tabId).notifier).state =
+        DesktopSmartEventView.values
+            .where((view) => view.name == current.queryParameters['tab'])
+            .firstOrNull ??
+        DesktopSmartEventView.games;
+    return true;
+  }
+  if (segments.length == 2 && segments.first == 'my-prep') {
+    final workspace = container.read(playerWorkspaceProvider.notifier);
+    await workspace.rosterReady;
+    final player =
+        container
+            .read(playerWorkspaceProvider)
+            .players
+            .where((p) => p.id == segments[1])
+            .firstOrNull;
+    if (player == null) return false;
+    final tabId = openPlayerWorkspaceTabFromContainer(container, player);
+    container
+        .read(linkedPrepSectionProvider(tabId).notifier)
+        .state = switch (current.queryParameters['tab']) {
+      'games' => LinkedPrepSection.games,
+      'build-tree' => LinkedPrepSection.buildTree,
+      _ => LinkedPrepSection.about,
+    };
+    return true;
+  }
+  if (segments.length == 2 && segments.first == 'collection-authors') {
+    final id = segments[1];
+    final reader = container.read(collectionsReaderProvider);
+    final page = await reader
+        .searchAuthors(CollectionSearchQuery(authorId: id), 0)
+        .timeout(const Duration(seconds: 12));
+    final author = page.items.where((item) => item.id == id).firstOrNull;
+    if (author == null) return false;
+    container.read(collectionsCatalogRequestProvider.notifier).state = null;
+    container.read(collectionsAuthorRequestProvider.notifier).state = author;
+    container.read(desktopTabsProvider.notifier).open(TabKind.collections);
+    return true;
+  }
+  if (path == '/search') {
+    container.read(desktopSearchRequestedProvider.notifier).state = true;
+    return true;
+  }
+  if (path == '/botvinnik') {
+    if (!ChatApi.buildEnabled ||
+        !await container.read(botvinnikEnabledProvider.future)) {
+      return false;
+    }
+    container.read(boardFocusModeProvider.notifier).state = false;
+    container.read(botvinnikDockProvider.notifier).open();
+    return true;
+  }
+  if (path == '/collections') {
+    container.read(collectionsAuthorRequestProvider.notifier).state = null;
+    container.read(collectionsCatalogRequestProvider.notifier).state =
+        current.queryParameters['tab'] ?? 'collections';
+  }
+  if (path == '/players') {
+    final tabs = container.read(desktopTabsProvider.notifier);
+    for (final tab in container.read(desktopTabsProvider).tabs) {
+      if (tab.kind == TabKind.players &&
+          playerWorkspacePlayerIdFromTab(tab) == null) {
+        tabs.activate(tab.id);
+        return true;
+      }
+    }
+    tabs.open(TabKind.players, reuseExisting: false);
+    return true;
+  }
+  if (path == '/my-likes' || desktopWebListKind(current) == TabKind.library) {
+    final request = container.read(libraryDestinationRequestProvider.notifier);
+    request.state = (
+      (request.state?.$1 ?? 0) + 1,
+      path == '/my-likes' ? kMyLikesDestinationId : null,
+    );
+    container.read(desktopTabsProvider.notifier).open(TabKind.library);
+    return true;
+  }
+  if (path == '/app/inbox' ||
+      (segments.length == 3 &&
+          segments[0] == 'app' &&
+          segments[1] == 'inbox')) {
+    final id = container.read(desktopTabsProvider.notifier).open(TabKind.inbox);
+    final owner =
+        segments.length == 3 ? container.read(inboxProvider).ownerId : null;
+    container.read(desktopInboxSelectionProvider(id).notifier).state =
+        segments.length == 3 ? (owner, segments.last) : null;
+    return true;
+  }
+  if (segments.firstOrNull == 'countrymen') {
+    final code = current.queryParameters['country'];
+    if (code != null) {
+      final country = CountryService().findByCode(
+        CountryUtils.toIso2Code(code.toUpperCase()),
+      );
+      if (country == null) return false;
+      container.read(temporaryCountryProvider.notifier).state = country;
+    }
+    final hold = container.listen(selectedCountrymenModeProvider, (_, _) {});
+    unawaited(WidgetsBinding.instance.endOfFrame.then((_) => hold.close()));
+    container
+        .read(selectedCountrymenModeProvider.notifier)
+        .state = switch (segments.elementAtOrNull(1)) {
+      'events' => CountrymenScreenMode.events,
+      'rankings' => CountrymenScreenMode.players,
+      _ => CountrymenScreenMode.games,
+    };
+    container.read(desktopTabsProvider.notifier).open(TabKind.countrymen);
+    return true;
+  }
+  if (path == '/favorites/games' || path == '/favorites/list') {
+    final hold = container.listen(selectedFavoritesModeProvider, (_, _) {});
+    unawaited(WidgetsBinding.instance.endOfFrame.then((_) => hold.close()));
+    container.read(selectedFavoritesModeProvider.notifier).state =
+        path.endsWith('/games')
+            ? FavoritesScreenMode.games
+            : FavoritesScreenMode.favorites;
+    container.read(desktopTabsProvider.notifier).open(TabKind.favorites);
+    return true;
+  }
+  if (path == '/app/likes/players' || path == '/app/likes/games') {
+    openCommunityLikesLink(
+      CommunityLikesLink(
+        section:
+            path.endsWith('/players')
+                ? CommunityLikesSection.players
+                : CommunityLikesSection.games,
+      ),
+      container,
+    );
+    return true;
+  }
+  if (path == '/explorer' ||
+      path == '/positions' ||
+      segments.firstOrNull == 'openings') {
+    return openDesktopExplorerLink(current, container);
+  }
+  if (path == '/app/likes' || path == '/likes' || path == '/app/likes/about') {
     container.read(desktopTabsProvider.notifier).open(TabKind.likes);
     container.read(communityLikesSectionProvider.notifier).state =
         CommunityLikesSection.about;
@@ -81,7 +356,19 @@ Future<bool> openDesktopWebLocation(
   }
 
   if (kind != null) {
-    final id = container.read(desktopTabsProvider.notifier).open(kind);
+    final tabs = container.read(desktopTabsProvider.notifier);
+    final String id;
+    if ((kind == TabKind.board && fen == null && ply == null && !flipped) ||
+        kind == TabKind.play) {
+      openDesktopPaneFromContainer(
+        container,
+        kind == TabKind.board ? DesktopPane.board : DesktopPane.play,
+      );
+      id = container.read(desktopTabsProvider).activeId!;
+    } else {
+      // Opening a shared position must preserve an existing game or scratch board.
+      id = tabs.open(kind, reuseExisting: kind != TabKind.board);
+    }
     if (kind == TabKind.board) {
       if (fen != null) {
         container
@@ -181,12 +468,46 @@ Future<bool> openDesktopWebLocation(
   if (segments.length >= 2 &&
       segments[0] == 'app' &&
       segments[1] == 'miniatures') {
-    final id = container
-        .read(desktopTabsProvider.notifier)
-        .open(TabKind.smartGames);
+    final date = current.queryParameters['date'];
+    if (date != null &&
+        (!RegExp(r'^\d{4}-\d{2}-\d{2}$').hasMatch(date) ||
+            DateTime.tryParse(date)?.toIso8601String().split('T').first !=
+                date ||
+            segments.elementAtOrNull(2) != 'games')) {
+      return false;
+    }
+    final tabs = container.read(desktopTabsProvider.notifier);
+    final types = container.read(desktopSmartGamesTypeByTabIdProvider);
+    final existing =
+        container
+            .read(desktopTabsProvider)
+            .tabs
+            .where(
+              (tab) =>
+                  tab.kind == TabKind.smartGames &&
+                  types[tab.id] == PremiumGamesType.miniatures,
+            )
+            .firstOrNull;
+    final id =
+        existing?.id ??
+        tabs.open(
+          TabKind.smartGames,
+          title: 'Miniatures',
+          reuseExisting: false,
+        );
+    if (existing != null) tabs.activate(id);
     container
         .read(desktopSmartGamesTypeByTabIdProvider.notifier)
         .update((types) => {...types, id: PremiumGamesType.miniatures});
+    final filter = container.read(miniatureGamesFilterProvider);
+    if (date != null || filter.dateFrom != null || filter.dateTo != null) {
+      final next = MiniatureGamesFilter(dateFrom: date, dateTo: date);
+      // The pane may be open already and its notifier may already own a page.
+      final notifier = container.read(
+        premiumGamesProvider(PremiumGamesType.miniatures).notifier,
+      );
+      unawaited(notifier.applyMiniatureFilter(next));
+    }
     final section =
         DesktopMiniaturesSection.values
             .where(
@@ -213,16 +534,32 @@ Future<bool> openDesktopWebLocation(
     host: 'chessever.com',
     port: null,
   );
-  if (!isDesktopRoutableWebDeepLink(website)) return false;
+  if (parseDesktopIncomingLink(website) == null) return false;
+  String? openedTabId;
   final opened = await DesktopDeepLinkRouter.instance.handle(
     website,
     container,
-    browserNavigation: true,
+    browserNavigation: browserNavigation,
+    onContentOpened: (tabId) => openedTabId = tabId,
   );
+  if (opened && segments.length == 2 && segments.first == 'collections') {
+    final tab = container.read(desktopTabsProvider).active;
+    final section =
+        CollectionWorkspaceSection.values
+            .where((s) => s.name == current.queryParameters['tab'])
+            .firstOrNull;
+    if (tab?.kind == TabKind.collectionWorkspace &&
+        section != null &&
+        container.read(collectionWorkspaceArgsByTabIdProvider)[tab!.id]?.slug ==
+            segments[1]) {
+      container
+          .read(collectionWorkspaceSectionProvider(tab.id).notifier)
+          .state = section;
+    }
+  }
   if (opened && segments.isNotEmpty && segments.first == 'games') {
-    final id = container.read(desktopTabsProvider).activeId;
-    if (id != null &&
-        container.read(desktopTabsProvider).active?.kind == TabKind.board) {
+    final id = openedTabId;
+    if (id != null && container.read(desktopTabsProvider).activeId == id) {
       requestPosition(id);
       if (current.queryParameters['combined'] == '1') {
         final args = container.read(boardTabGameArgsByTabIdProvider)[id];
@@ -261,8 +598,10 @@ Future<bool> openDesktopWebLocation(
       }
     }
   }
-  if (opened && segments.isNotEmpty && segments[0] == 'broadcast') {
-    final id = container.read(desktopTabsProvider).activeId;
+  if (openedTabId != null &&
+      segments.isNotEmpty &&
+      segments[0] == 'broadcast') {
+    final id = openedTabId;
     final event = container.read(tournamentByTabIdProvider)[id];
     if (event != null) {
       await container
@@ -270,9 +609,11 @@ Future<bool> openDesktopWebLocation(
           .select(event.id, current.queryParameters['combined'] == '1');
     }
     final segment =
-        TournamentDetailSegment.values
-            .where((s) => s.name == current.queryParameters['tab'])
-            .firstOrNull;
+        current.queryParameters['tab'] == 'players'
+            ? TournamentDetailSegment.standings
+            : TournamentDetailSegment.values
+                .where((s) => s.name == current.queryParameters['tab'])
+                .firstOrNull;
     if (id != null && segment != null) {
       container
           .read(tournamentDetailSegmentByTabIdProvider(id).notifier)

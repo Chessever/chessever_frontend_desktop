@@ -8,6 +8,9 @@ const int _maxRouteHistoryEntries = 50;
 /// Stable identity for the landing view; never inserted into the tab strip.
 const desktopHomeTabId = 'tournaments-default';
 
+/// Opens the same global search as the shell's keyboard shortcut.
+final desktopSearchRequestedProvider = StateProvider<bool>((ref) => false);
+
 /// Explicit manual help intent, consumed by the shell's dialog host.
 final desktopHelpRequestedProvider = StateProvider<bool>((ref) => false);
 

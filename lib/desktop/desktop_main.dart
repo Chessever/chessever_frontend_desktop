@@ -1,3 +1,4 @@
+import 'package:chessever/desktop/services/desktop_web_navigation.dart';
 // Release-mode startup logging is intentional here — these are the only
 // signals users see when something goes wrong before the window appears.
 // ignore_for_file: avoid_print
@@ -515,9 +516,14 @@ Future<void> _desktopBoot({
         }
         return;
       }
-      unawaited(DesktopDeepLinkRouter.instance.handle(uri, container));
+      unawaited(container.read(desktopAttachmentDeliveryProvider).deliver(uri));
     },
   );
+  DesktopFileOpenService.instance.listenForForwardedLinks((uri) async {
+    await windowManager.show();
+    await windowManager.focus();
+    await container.read(desktopAttachmentDeliveryProvider).deliver(uri);
+  });
   for (final uri in desktopDeepLinkUrisFromArguments(initialArguments)) {
     AnalyticsService.instance.trackEventDetached(
       'Desktop Launch Deep Link Detected',
@@ -527,7 +533,7 @@ Future<void> _desktopBoot({
         'path_segment_count': uri.pathSegments.length,
       },
     );
-    unawaited(DesktopDeepLinkRouter.instance.handle(uri, container));
+    unawaited(container.read(desktopAttachmentDeliveryProvider).deliver(uri));
   }
 
   runApp(

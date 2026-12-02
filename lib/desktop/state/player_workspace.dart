@@ -99,6 +99,11 @@ final playerWorkspaceRepositoryProvider = Provider<PlayerWorkspaceRepository>(
   ),
 );
 
+enum LinkedPrepSection { about, games, buildTree }
+
+final linkedPrepSectionProvider =
+    StateProvider.family<LinkedPrepSection?, String>((_, _) => null);
+
 /// The player each Players tab should reveal, keyed by [DesktopTab.id].
 ///
 /// The workspace's persisted selection remains the operation target, while
@@ -133,9 +138,23 @@ String openPlayerWorkspaceTab(
   bool focus = true,
   bool reuseExisting = true,
 }) {
-  final tabs = ref.read(desktopTabsProvider);
-  final playerByTab = ref.read(playerWorkspacePlayerByTabIdProvider);
-  final tabsNotifier = ref.read(desktopTabsProvider.notifier);
+  return openPlayerWorkspaceTabFromContainer(
+    ProviderScope.containerOf(ref.context, listen: false),
+    player,
+    focus: focus,
+    reuseExisting: reuseExisting,
+  );
+}
+
+String openPlayerWorkspaceTabFromContainer(
+  ProviderContainer container,
+  PlayerWorkspacePlayer player, {
+  bool focus = true,
+  bool reuseExisting = true,
+}) {
+  final tabs = container.read(desktopTabsProvider);
+  final playerByTab = container.read(playerWorkspacePlayerByTabIdProvider);
+  final tabsNotifier = container.read(desktopTabsProvider.notifier);
 
   String? existingTabId;
   if (reuseExisting) {
@@ -171,7 +190,7 @@ String openPlayerWorkspaceTab(
     );
   }
 
-  ref
+  container
       .read(playerWorkspacePlayerByTabIdProvider.notifier)
       .update((current) => <String, String>{...current, tabId: player.id});
   return tabId;

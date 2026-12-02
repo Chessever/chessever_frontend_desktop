@@ -33,7 +33,9 @@ class InboxPane extends ConsumerStatefulWidget {
 }
 
 class _InboxPaneState extends ConsumerState<InboxPane> {
-  (String?, String)? _selected;
+  StateProvider<(String?, String)?> get _selection =>
+      desktopInboxSelectionProvider(widget.tabId ?? 'inbox');
+  (String?, String)? get _selected => ref.read(_selection);
   (String?, String, DateTime)? _rendered;
 
   @override
@@ -48,7 +50,20 @@ class _InboxPaneState extends ConsumerState<InboxPane> {
   Widget build(BuildContext context) {
     final state = ref.watch(inboxProvider);
     final controller = ref.read(inboxProvider.notifier);
-    final selected = _selected?.$1 == state.ownerId ? _selected?.$2 : null;
+    final selection = ref.watch(_selection);
+    final pending =
+        selection != null && selection.$1 == null && state.ownerId != null;
+    final selected =
+        pending || selection?.$1 == state.ownerId ? selection?.$2 : null;
+    if (pending) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted &&
+            ref.read(_selection) == selection &&
+            ref.read(inboxProvider).ownerId == state.ownerId) {
+          ref.read(_selection.notifier).state = (state.ownerId, selection.$2);
+        }
+      });
+    }
     final message = selected == null ? null : state.message(selected);
     final active =
         widget.tabId == null ||
@@ -97,7 +112,8 @@ class _InboxPaneState extends ConsumerState<InboxPane> {
                         DesktopDialogButton(
                           label: 'Inbox',
                           icon: Icons.arrow_back,
-                          onPress: () => setState(() => _selected = null),
+                          onPress:
+                              () => ref.read(_selection.notifier).state = null,
                         ),
                         const SizedBox(width: 16),
                       ],
@@ -187,6 +203,11 @@ class _InboxPaneState extends ConsumerState<InboxPane> {
   }
 
   Widget _reader(InboxState state, InboxMessage? message, String? selected) {
+    if (message == null &&
+        selected != null &&
+        (state.loading || state.refreshing)) {
+      return const Center(child: DesktopSpinner());
+    }
     if (message == null) {
       return _InboxEmpty(
         title:
@@ -219,10 +240,7 @@ class _InboxPaneState extends ConsumerState<InboxPane> {
             ? const Center(
               child: SizedBox.square(
                 dimension: 18,
-                child: DesktopSpinner(
-                  strokeWidth: 2,
-                  color: kPrimaryColor,
-                ),
+                child: DesktopSpinner(strokeWidth: 2, color: kPrimaryColor),
               ),
             )
             : state.messages.isEmpty
@@ -243,7 +261,10 @@ class _InboxPaneState extends ConsumerState<InboxPane> {
                     selected: message.id == selected,
                     onOpen:
                         () => setState(() {
-                          _selected = (state.ownerId, message.id);
+                          ref.read(_selection.notifier).state = (
+                            state.ownerId,
+                            message.id,
+                          );
                           _rendered = null;
                         }),
                   );

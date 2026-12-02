@@ -5,6 +5,7 @@ import 'dart:io';
 import 'package:flutter/services.dart';
 import 'package:flutter/foundation.dart';
 
+import 'package:chessever/desktop/services/desktop_attachment_location.dart';
 import 'package:chessever/desktop/services/local_chess_file_access.dart';
 import 'package:chessever/desktop/services/local_chess_file_scanner.dart';
 import 'package:chessever/utils/host_platform.dart';
@@ -23,6 +24,17 @@ class DesktopFileOpenService {
   static const String _newInstanceFlag = '--new-instance';
 
   final _controller = StreamController<List<String>>.broadcast();
+  final _uris = StreamController<Uri>.broadcast();
+  final _pendingUris = <Uri>[];
+
+  /// Subscribing and replaying are synchronous: an OS delivery made during
+  /// startup survives until the primary window's navigation is ready.
+  void listenForForwardedLinks(void Function(Uri) onLink) {
+    _uris.stream.listen(onLink);
+    _pendingUris.forEach(onLink);
+    _pendingUris.clear();
+  }
+
   final _pendingSingleInstancePaths = <String>[];
   bool _started = false;
   ServerSocket? _singleInstanceServer;
@@ -36,7 +48,8 @@ class DesktopFileOpenService {
     if (initialArguments.contains(_newInstanceFlag)) return false;
 
     final paths = await chessPathsFromArguments(initialArguments);
-    if (paths.isEmpty) {
+    final links = _attachmentArguments(initialArguments);
+    if (paths.isEmpty && links.isEmpty) {
       await _startSingleInstanceServer();
       return false;
     }
@@ -47,7 +60,7 @@ class DesktopFileOpenService {
         _singleInstancePort,
         timeout: const Duration(milliseconds: 250),
       );
-      socket.write(singleInstancePayloadForPaths(paths));
+      socket.write(singleInstancePayloadForPaths(paths, links: links));
       await socket.flush();
       await socket.close();
       return true;
@@ -77,6 +90,13 @@ class DesktopFileOpenService {
     unawaited(() async {
       try {
         final payload = await utf8.decoder.bind(socket).join();
+        for (final uri in attachmentLinksFromSingleInstancePayload(payload)) {
+          if (_uris.hasListener) {
+            _uris.add(uri);
+          } else {
+            _pendingUris.add(uri);
+          }
+        }
         _emitForwardedPaths(await chessPathsFromSingleInstancePayload(payload));
       } finally {
         await socket.close();
@@ -152,12 +172,40 @@ class DesktopFileOpenService {
   static Future<bool> hasForwardableSingleInstancePayload(
     Iterable<String> initialArguments,
   ) async {
-    return (await chessPathsFromArguments(initialArguments)).isNotEmpty;
+    return _attachmentArguments(initialArguments).isNotEmpty ||
+        (await chessPathsFromArguments(initialArguments)).isNotEmpty;
+  }
+
+  static List<Uri> _attachmentArguments(Iterable<String> arguments) => [
+    for (final arg in arguments)
+      if (Uri.tryParse(arg) case final Uri uri)
+        if (desktopAttachmentLocation(uri) != null) uri,
+  ];
+
+  @visibleForTesting
+  static List<Uri> attachmentLinksFromSingleInstancePayload(String payload) {
+    try {
+      final decoded = jsonDecode(payload);
+      if (decoded is Map && decoded['links'] is List) {
+        return _attachmentArguments(
+          (decoded['links'] as List).whereType<String>(),
+        );
+      }
+    } on FormatException {
+      // Ignore malformed handoffs the same way as the file receiver does.
+    }
+    return const [];
   }
 
   @visibleForTesting
-  static String singleInstancePayloadForPaths(List<String> paths) {
-    return '${jsonEncode(<String, Object>{'paths': paths})}\n';
+  static String singleInstancePayloadForPaths(
+    List<String> paths, {
+    List<Uri> links = const [],
+  }) {
+    return '${jsonEncode(<String, Object>{
+      'paths': paths,
+      if (links.isNotEmpty) 'links': [for (final link in links) link.toString()],
+    })}\n';
   }
 
   @visibleForTesting

@@ -47,6 +47,13 @@ class CollectionWorkspaceArgs {
   final String title;
 }
 
+enum CollectionWorkspaceSection { about, games, players }
+
+final collectionWorkspaceSectionProvider =
+    StateProvider.family<CollectionWorkspaceSection?, String>(
+      (ref, tabId) => null,
+    );
+
 final collectionWorkspaceArgsByTabIdProvider =
     StateProvider<Map<String, CollectionWorkspaceArgs>>(
       (_) => const <String, CollectionWorkspaceArgs>{},

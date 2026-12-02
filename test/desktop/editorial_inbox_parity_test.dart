@@ -10,6 +10,7 @@ import 'package:chessever/desktop/panes/inbox_pane.dart';
 import 'package:chessever/desktop/services/editorial/editorial_links.dart';
 import 'package:chessever/desktop/services/editorial/inbox_message.dart';
 import 'package:chessever/desktop/services/editorial/inbox_provider.dart';
+import 'package:chessever/desktop/services/desktop_attachment_location.dart';
 import 'package:chessever/desktop/shell/desktop_main_routes.dart';
 import 'package:chessever/desktop/shell/desktop_pane.dart';
 import 'package:chessever/desktop/state/desktop_tabs.dart';
@@ -124,21 +125,24 @@ void main() {
   );
 
   test(
-    'native mobile aliases and numbered shortcuts retain their destinations',
+    'mobile aliases, numbered shortcuts and access rules retain their destinations',
     () {
+      expect(desktopMainRouteShortcutNumber(DesktopPane.inbox), isNull);
+      expect(desktopMainRouteShortcutNumber(DesktopPane.collections), isNull);
+      expect(desktopMainRouteShortcutNumber(DesktopPane.play), 5);
       for (final entry
           in {
-            'inbox': DesktopPane.inbox,
-            'library': DesktopPane.library,
-            'my-prep': DesktopPane.players,
-            'my-likes': DesktopPane.library,
-            'collections': DesktopPane.collections,
+            'inbox': '/app/inbox',
+            'library': '/library',
+            'my-prep': '/players',
+            'my-likes': '/my-likes',
+            'collections': '/collections',
           }.entries) {
         for (final prefix in ['', '/app']) {
           expect(
-            desktopEditorialPaneForUri(
+            desktopAttachmentLocation(
               Uri.parse('https://chessever.com$prefix/${entry.key}/'),
-            ),
+            )?.location.path,
             entry.value,
           );
         }
@@ -149,9 +153,6 @@ void main() {
         ),
         true,
       );
-      expect(desktopMainRouteShortcutNumber(DesktopPane.inbox), null);
-      expect(desktopMainRouteShortcutNumber(DesktopPane.collections), 0);
-      expect(desktopMainRouteShortcutNumber(DesktopPane.play), 9);
       expect(
         desktopEditorialPageRequiresPremium(
           Uri.parse('https://chessever.com/app/reports'),
@@ -167,15 +168,13 @@ void main() {
         );
       }
       expect(
-        desktopEditorialPaneForUri(
+        desktopAttachmentLocation(
           Uri.parse('https://chessever.com.evil.test/inbox'),
         ),
         null,
       );
       expect(
-        desktopEditorialPaneForUri(
-          Uri.parse('https://chessever.com:444/inbox'),
-        ),
+        desktopAttachmentLocation(Uri.parse('https://chessever.com:444/inbox')),
         null,
       );
     },

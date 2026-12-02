@@ -217,17 +217,6 @@ class LibraryPane extends HookConsumerWidget {
     final selectedFolderId = useState<String?>(null);
     final selectedLocalPath = useState<String?>(null);
     final localFullViewPath = useState<String?>(null);
-    final requestedDestination = ref.watch(libraryDestinationRequestProvider);
-    useEffect(() {
-      if (requestedDestination != null) {
-        libraryHomeSelected.value = false;
-        selectedFolderId.value = requestedDestination.$2;
-        currentLibraryFolderId.value = null;
-        selectedLocalPath.value = null;
-      }
-      return null;
-    }, [requestedDestination]);
-
     // Default Library landing is still the user's database home, with TWIC
     // selected for the bottom reference-style preview until they pick another
     // cloud database tile.
@@ -411,6 +400,27 @@ class LibraryPane extends HookConsumerWidget {
         ref.read(libraryImportBufferProvider.notifier).clear();
       }
     }
+
+    final requestedDestination = ref.watch(libraryDestinationRequestProvider);
+    useEffect(() {
+      if (requestedDestination == null) return null;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!context.mounted ||
+            ref.read(libraryDestinationRequestProvider) !=
+                requestedDestination) {
+          return;
+        }
+        navigateToLibraryFolder(null);
+        if (requestedDestination.$2 == null) {
+          libraryHomeRevision.value++;
+        } else {
+          libraryHomeSelected.value = false;
+          selectedFolderId.value = requestedDestination.$2;
+        }
+        ref.read(libraryDestinationRequestProvider.notifier).state = null;
+      });
+      return null;
+    }, [requestedDestination]);
 
     Future<void> importLocalPgnFiles() async {
       if (!await ensureWebPgnAccess(context, importing: true) ||

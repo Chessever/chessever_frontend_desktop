@@ -1,3 +1,5 @@
+import 'package:chessever/screens/group_event/widget/filter_popup/filter_popup_state.dart'
+    show kFilterMinElo, kFilterMaxElo;
 import 'package:flutter/foundation.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
@@ -23,6 +25,42 @@ final desktopMiniaturesSectionByTabIdProvider =
     StateProvider.family<DesktopMiniaturesSection, String>(
       (_, _) => DesktopMiniaturesSection.games,
     );
+
+enum DesktopSmartEventView { about, games, events }
+
+final desktopSmartEventViewProvider =
+    StateProvider.family<DesktopSmartEventView, String>(
+      (_, _) => DesktopSmartEventView.games,
+    );
+
+/// Same rating floors and time-control filters as the phone's Smart Events picker.
+SmartEventRequest? desktopLinkedSmartPreset(String id) {
+  const levels = {
+    'super-gm': ('Super GM', 2700),
+    'gm': ('GM', 2500),
+    'im': ('IM', 2400),
+    'fm': ('FM', 2300),
+    'cm': ('CM', 2200),
+  };
+  const formats = {'classical': 'standard', 'rapid': 'rapid', 'blitz': 'blitz'};
+  final level = levels[id];
+  final format = formats[id];
+  if (level == null && format == null) return null;
+  final label = level?.$1 ?? '${id[0].toUpperCase()}${id.substring(1)}';
+  return SmartEventRequest(
+    source: SmartEventSource.forYou,
+    tierLabel: label,
+    titleSuffix: 'Games',
+    minElo: level?.$2 ?? kFilterMinElo.round(),
+    maxElo: kFilterMaxElo.round(),
+    formatsAndStates: {if (format != null) format},
+    events: const [],
+    caption:
+        level == null ? 'Every $id game' : 'Every game averaging ${level.$2}+',
+    countSingular: 'event',
+    countPlural: 'events',
+  );
+}
 
 /// What a criteria-driven smart-event tab is showing.
 ///

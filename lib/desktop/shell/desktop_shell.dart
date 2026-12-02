@@ -1,3 +1,5 @@
+import 'package:chessever/desktop/services/desktop_web_navigation.dart'
+    show desktopAttachmentDeliveryProvider;
 import 'package:chessever/desktop/state/prep_profiles_cloud.dart';
 import 'package:chessever/desktop/state/desktop_web_board_position.dart';
 import 'package:chessever/desktop/panes/inbox_pane.dart';
@@ -111,6 +113,14 @@ class DesktopShell extends HookConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    useEffect(() {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (context.mounted) {
+          ref.read(desktopAttachmentDeliveryProvider).ready();
+        }
+      });
+      return null;
+    }, const []);
     // Prep profiles in step with the reader's phone (main window only).
     ref.watch(prepCloudSyncProvider);
     // Played Play-mode events uploaded and merged per account.
@@ -189,6 +199,7 @@ class DesktopShell extends HookConsumerWidget {
       return () => disposed = true;
     }, const []);
 
+    final searchRequested = ref.watch(desktopSearchRequestedProvider);
     final helpRequested = ref.watch(desktopHelpRequestedProvider);
     final helpDialogOpen = useRef(false);
     useEffect(() {
@@ -462,6 +473,17 @@ class DesktopShell extends HookConsumerWidget {
                 }
               },
             );
+          }
+
+          if (searchRequested) {
+            WidgetsBinding.instance.addPostFrameCallback((_) {
+              if (!context.mounted ||
+                  !ref.read(desktopSearchRequestedProvider)) {
+                return;
+              }
+              ref.read(desktopSearchRequestedProvider.notifier).state = false;
+              unawaited(openCommandPalette());
+            });
           }
 
           Future<void> closeActiveTabWithUnsavedAnalysisGuard() async {

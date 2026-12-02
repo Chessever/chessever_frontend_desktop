@@ -1,3 +1,4 @@
+import 'package:chessever/desktop/services/editorial/inbox_provider.dart';
 import 'package:chessever/desktop/state/combined_tournament.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
@@ -213,12 +214,21 @@ final desktopWebLocationProvider = Provider<String>((ref) {
       final event = team?.selectedBroadcast;
       if (team == null || event == null) return '/broadcast';
       return '${_pathOf(buildDesktopEventShareUrl(id: event.id, title: event.name))}/team/${Uri.encodeComponent(team.teamName)}';
+    case TabKind.inbox:
+      final selected = ref.watch(desktopInboxSelectionProvider(tab.id));
+      final owner = ref.watch(inboxProvider.select((s) => s.ownerId));
+      return selected == null || selected.$1 != owner
+          ? '/app/inbox'
+          : '/app/inbox/${Uri.encodeComponent(selected.$2)}';
     case TabKind.collectionWorkspace:
       final collection =
           ref.watch(collectionWorkspaceArgsByTabIdProvider)[tab.id];
-      return collection == null
-          ? '/collections'
-          : '/collections/${Uri.encodeComponent(collection.slug)}';
+      if (collection == null) return '/collections';
+      final section = ref.watch(collectionWorkspaceSectionProvider(tab.id));
+      return Uri(
+        pathSegments: ['', 'collections', collection.slug],
+        queryParameters: section == null ? null : {'tab': section.name},
+      ).toString();
     case TabKind.databaseWorkspace:
       final database = ref.watch(databaseWorkspaceArgsByTabIdProvider)[tab.id];
       if (database == null) return '/databases';
@@ -293,6 +303,14 @@ void Function() captureDesktopWebPage(ProviderContainer container) {
     playerScoreCardContextByTabIdProvider,
   );
   final teams = container.read(teamScoreCardByTabIdProvider);
+  final collectionSection =
+      tab?.kind == TabKind.collectionWorkspace
+          ? container.read(collectionWorkspaceSectionProvider(tab!.id))
+          : null;
+  final inboxSelection =
+      tab?.kind == TabKind.inbox
+          ? container.read(desktopInboxSelectionProvider(tab!.id))
+          : null;
   final collections = container.read(collectionWorkspaceArgsByTabIdProvider);
   final databases = container.read(databaseWorkspaceArgsByTabIdProvider);
   final smartTypes = container.read(desktopSmartGamesTypeByTabIdProvider);
@@ -364,6 +382,15 @@ void Function() captureDesktopWebPage(ProviderContainer container) {
     restore(playerScoreCardByTabIdProvider, scorecards);
     restore(playerScoreCardContextByTabIdProvider, scorecardContexts);
     restore(teamScoreCardByTabIdProvider, teams);
+    if (tab.kind == TabKind.inbox) {
+      container.read(desktopInboxSelectionProvider(tab.id).notifier).state =
+          inboxSelection;
+    }
+    if (tab.kind == TabKind.collectionWorkspace) {
+      container
+          .read(collectionWorkspaceSectionProvider(tab.id).notifier)
+          .state = collectionSection;
+    }
     restore(collectionWorkspaceArgsByTabIdProvider, collections);
     restore(databaseWorkspaceArgsByTabIdProvider, databases);
     restore(desktopSmartGamesTypeByTabIdProvider, smartTypes);

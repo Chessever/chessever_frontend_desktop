@@ -54,8 +54,6 @@ class DesktopSmartGamesTabContent extends ConsumerWidget {
   }
 }
 
-enum DesktopSmartEventView { about, games, events }
-
 /// A criteria-driven smart event as a desktop pane.
 ///
 /// About, Games and Events are three readings of ONE query, watched once at
@@ -84,7 +82,7 @@ class _DesktopSmartEventPaneState extends ConsumerState<DesktopSmartEventPane> {
 
   Timer? _searchDebounce;
   String _search = '';
-  DesktopSmartEventView _view = DesktopSmartEventView.games;
+
   SmartAggregateEvent? _lastLoaded;
   bool _saving = false;
 
@@ -217,6 +215,7 @@ class _DesktopSmartEventPaneState extends ConsumerState<DesktopSmartEventPane> {
 
   @override
   Widget build(BuildContext context) {
+    final view = ref.watch(desktopSmartEventViewProvider(widget.tabId));
     final tabState = ref.watch(
       desktopSmartEventTabStateByTabIdProvider.select(
         (states) => states[widget.tabId],
@@ -345,8 +344,16 @@ class _DesktopSmartEventPaneState extends ConsumerState<DesktopSmartEventPane> {
                       label: 'Events',
                     ),
                   ],
-                  selected: _view,
-                  onChanged: (view) => setState(() => _view = view),
+                  selected: view,
+                  onChanged:
+                      (next) =>
+                          ref
+                              .read(
+                                desktopSmartEventViewProvider(
+                                  widget.tabId,
+                                ).notifier,
+                              )
+                              .state = next,
                 ),
                 const Spacer(),
                 Flexible(
@@ -377,7 +384,7 @@ class _DesktopSmartEventPaneState extends ConsumerState<DesktopSmartEventPane> {
                 shown == null
                     ? _buildFirstLoad(async, query)
                     : IndexedStack(
-                      index: _view.index,
+                      index: view.index,
                       children: [
                         _SmartEventAboutView(
                           request: request,

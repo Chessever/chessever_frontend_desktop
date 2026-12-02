@@ -60,6 +60,10 @@ final collectionsAuthorRequestProvider = StateProvider<CollectionAuthor?>(
   (_) => null,
 );
 
+/// Selecting a catalog link resets any author/book filter left by a previous visit
+/// and makes the corresponding part of the split workspace visible.
+final collectionsCatalogRequestProvider = StateProvider<String?>((_) => null);
+
 /// Opens Collections on [author]'s collections.
 void showCollectionsByAuthor(BuildContext context, CollectionAuthor author) {
   final container = ProviderScope.containerOf(context, listen: false);
@@ -185,18 +189,33 @@ class CollectionsPane extends HookConsumerWidget {
     final author = useState<CollectionAuthor?>(null);
     final selectedSlug = useState<String?>(null);
     final splitController = useMemoized(ResizableSplitViewController.new);
+    final catalogPanels = useMemoized(ResizableSplitViewController.new);
 
-    // An author asked for from an opened collection's credit.
-    final requested = ref.watch(collectionsAuthorRequestProvider);
+    // A public link or an opened collection's author credit always shows the
+    // requested catalog, even if a previous search or collapsed pane hid it.
+    final requestedAuthor = ref.watch(collectionsAuthorRequestProvider);
+    final requestedCatalog = ref.watch(collectionsCatalogRequestProvider);
     useEffect(() {
-      if (requested == null) return null;
-      Future.microtask(() {
-        author.value = requested;
+      if (requestedAuthor == null && requestedCatalog == null) return null;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!context.mounted ||
+            ref.read(collectionsAuthorRequestProvider) != requestedAuthor ||
+            ref.read(collectionsCatalogRequestProvider) != requestedCatalog) {
+          return;
+        }
+        author.value = requestedAuthor;
         selectedSlug.value = null;
+        searchController.clear();
+        typed.value = '';
+        filter.value = GameFilter();
+        if (requestedCatalog == 'authors') splitController.restore(0);
+        catalogPanels.restore(0);
+        catalogPanels.restore(1);
         ref.read(collectionsAuthorRequestProvider.notifier).state = null;
+        ref.read(collectionsCatalogRequestProvider.notifier).state = null;
       });
       return null;
-    }, [requested]);
+    }, [requestedAuthor, requestedCatalog]);
 
     // A credit only knows the author's name and id. The catalog's own entry
     // has the photo, the description and the counts.
@@ -352,6 +371,7 @@ class CollectionsPane extends HookConsumerWidget {
                     child: ResizableSplitView(
                       axis: Axis.vertical,
                       storageKey: 'collections_pane.home_split',
+                      controller: catalogPanels,
                       children: [
                         SplitChild(
                           // Room for the column header and four rows; at
@@ -1279,8 +1299,6 @@ class _AuthorAbout extends StatelessWidget {
 // ---------------------------------------------------------------------------
 // An opened collection
 
-enum _CollectionTab { about, games, players }
-
 /// One collection in its own tab: the Library's database workspace header and
 /// toolbar over About, Games and Players.
 class CollectionWorkspacePane extends HookConsumerWidget {
@@ -1304,14 +1322,23 @@ class CollectionWorkspacePane extends HookConsumerWidget {
       data: FThemes.zinc.dark,
       child: Container(
         color: kBackgroundColor,
-        child: _CollectionWorkspace(key: ValueKey(args.slug), args: args),
+        child: _CollectionWorkspace(
+          key: ValueKey(args.slug),
+          args: args,
+          tabId: tabId,
+        ),
       ),
     );
   }
 }
 
 class _CollectionWorkspace extends HookConsumerWidget {
-  const _CollectionWorkspace({super.key, required this.args});
+  const _CollectionWorkspace({
+    super.key,
+    required this.args,
+    required this.tabId,
+  });
+  final String tabId;
 
   final CollectionWorkspaceArgs args;
 
@@ -1324,7 +1351,10 @@ class _CollectionWorkspace extends HookConsumerWidget {
     final typed = useState('');
     final text = _useDebounced(typed.value, const Duration(milliseconds: 200));
     final filter = useState(GameFilter());
-    final tab = useState<_CollectionTab?>(null);
+    final tab = ref.watch(collectionWorkspaceSectionProvider(tabId));
+    void selectTab(CollectionWorkspaceSection section) =>
+        ref.read(collectionWorkspaceSectionProvider(tabId).notifier).state =
+            section;
     final player = useState<CollectionPlayer?>(null);
     final sectionId = useState<String?>(null);
 
@@ -1371,7 +1401,10 @@ class _CollectionWorkspace extends HookConsumerWidget {
     final locked = watchCollectionLocked(ref, detail);
     // A locked collection opens on what it can show; an open one on its games.
     final shownTab =
-        tab.value ?? (locked ? _CollectionTab.about : _CollectionTab.games);
+        tab ??
+        (locked
+            ? CollectionWorkspaceSection.about
+            : CollectionWorkspaceSection.games);
     final playersAsync =
         locked ? null : ref.watch(collectionPlayersProvider(slug));
     final players = playersAsync?.valueOrNull;
@@ -1423,17 +1456,20 @@ class _CollectionWorkspace extends HookConsumerWidget {
       );
     }
 
-    Widget pill(_CollectionTab value, String label, IconData icon) =>
-        DesktopToolbarPillButton(
-          label: label,
-          icon: icon,
-          height: desktopToolbarControlHeight,
-          tone:
-              shownTab == value
-                  ? DesktopToolbarPillTone.primary
-                  : DesktopToolbarPillTone.neutral,
-          onPress: () => tab.value = value,
-        );
+    Widget pill(
+      CollectionWorkspaceSection value,
+      String label,
+      IconData icon,
+    ) => DesktopToolbarPillButton(
+      label: label,
+      icon: icon,
+      height: desktopToolbarControlHeight,
+      tone:
+          shownTab == value
+              ? DesktopToolbarPillTone.primary
+              : DesktopToolbarPillTone.neutral,
+      onPress: () => selectTab(value),
+    );
 
     final views = collectionViewCount(ref, detail);
 
@@ -1488,11 +1524,23 @@ class _CollectionWorkspace extends HookConsumerWidget {
           trailing: Row(
             mainAxisSize: MainAxisSize.min,
             children: [
-              pill(_CollectionTab.about, 'About', Icons.info_outline_rounded),
+              pill(
+                CollectionWorkspaceSection.about,
+                'About',
+                Icons.info_outline_rounded,
+              ),
               const SizedBox(width: 4),
-              pill(_CollectionTab.games, 'Games', Icons.table_rows_outlined),
+              pill(
+                CollectionWorkspaceSection.games,
+                'Games',
+                Icons.table_rows_outlined,
+              ),
               const SizedBox(width: 4),
-              pill(_CollectionTab.players, 'Players', Icons.groups_outlined),
+              pill(
+                CollectionWorkspaceSection.players,
+                'Players',
+                Icons.groups_outlined,
+              ),
               const SizedBox(width: 12),
               DesktopGameFilterButton(
                 filter: filter.value,
@@ -1502,7 +1550,7 @@ class _CollectionWorkspace extends HookConsumerWidget {
             ],
           ),
         ),
-        if (shownTab == _CollectionTab.games &&
+        if (shownTab == CollectionWorkspaceSection.games &&
             !locked &&
             (sections.isNotEmpty || player.value != null))
           _GamesScopeBar(
@@ -1517,13 +1565,13 @@ class _CollectionWorkspace extends HookConsumerWidget {
         const FDivider(),
         Expanded(
           child: switch (shownTab) {
-            _CollectionTab.about => CollectionAboutView(
+            CollectionWorkspaceSection.about => CollectionAboutView(
               collection: detail,
               locked: locked,
               playerCount: players?.length,
               onShowAuthor: showAuthor,
             ),
-            _CollectionTab.games => _CollectionGames(
+            CollectionWorkspaceSection.games => _CollectionGames(
               collection: detail,
               splitStorageKey: 'collections_pane.workspace.wide',
               emptyMessage: 'Its games will appear here once it has some.',
@@ -1531,14 +1579,14 @@ class _CollectionWorkspace extends HookConsumerWidget {
               player: player.value,
               section: section,
             ),
-            _CollectionTab.players => _CollectionPlayers(
+            CollectionWorkspaceSection.players => _CollectionPlayers(
               collection: detail,
               locked: locked,
               players: playersAsync,
               filterText: text,
               onShowGames: (picked) {
                 player.value = picked;
-                tab.value = _CollectionTab.games;
+                selectTab(CollectionWorkspaceSection.games);
               },
               onRetry: () => ref.invalidate(collectionPlayersProvider(slug)),
             ),
