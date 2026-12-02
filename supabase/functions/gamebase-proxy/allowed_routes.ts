@@ -98,6 +98,11 @@ const allowedRoutes: AllowedRoute[] = [
   { method: "POST", pattern: /^\/api\/collections\/game-videos$/, viewer: true },
   { method: "POST", pattern: /^\/api\/collections\/videos$/, member: true },
   { method: "POST", pattern: /^\/api\/collections\/videos\/eligibility$/, member: true },
+  {
+    method: "POST",
+    pattern: /^\/api\/collections\/videos\/search$/,
+    member: true,
+  },
   { method: "PUT", pattern: /^\/api\/collections\/videos\/[a-f0-9-]{36}$/, member: true },
   { method: "GET", pattern: /^\/api\/collections\/videos\/mine$/, member: true },
   { method: "PUT", pattern: /^\/api\/collections\/video-authors\/follow$/, member: true },

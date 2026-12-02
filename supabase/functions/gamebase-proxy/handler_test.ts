@@ -96,6 +96,40 @@ Deno.test("next move relays Retry-After and keeps cache hits private", async () 
   equal((await response.json()).reason, "queued");
 });
 
+Deno.test("video search forwards the member and keeps the answer private", async () => {
+  const searchUrl =
+    "https://edge.test/functions/v1/gamebase-proxy/api/collections/videos/search";
+  const body = JSON.stringify({ q: "Gukesh Sindarov" });
+  let calls = 0;
+  const handle = proxy((url, init) => {
+    calls++;
+    equal(url, "https://upstream.test/api/collections/videos/search");
+    equal(init.method, "POST");
+    const headers = new Headers(init.headers);
+    equal(headers.get("authorization"), userToken);
+    equal(headers.get("x-api-key"), "server");
+    equal(init.body, body);
+    return Promise.resolve(new Response("{}"));
+  });
+
+  const signedOut = await handle(new Request(searchUrl, {
+    method: "POST",
+    headers: { apikey: "public" },
+    body,
+  }));
+  equal(signedOut.status, 401);
+  equal(calls, 0);
+
+  const member = await handle(new Request(searchUrl, {
+    method: "POST",
+    headers: { apikey: "public", authorization: userToken },
+    body,
+  }));
+  equal(member.status, 200);
+  equal(member.headers.get("cache-control"), "private, no-store");
+  equal(calls, 1);
+});
+
 Deno.test("a caller hanging up during a long poll aborts the upstream request", async () => {
   const held = heldUpstream();
   const caller = new AbortController();

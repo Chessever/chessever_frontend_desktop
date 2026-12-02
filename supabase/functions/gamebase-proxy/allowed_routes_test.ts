@@ -274,7 +274,7 @@ Deno.test("mobile opening metadata stays anonymous and published games carry the
   );
 });
 
-Deno.test("game analysis videos: members submit and check, review stays closed", () => {
+Deno.test("game analysis videos: members search, submit and check, review stays closed", () => {
   assertEquals(
     matchGamebaseProxyRoute("POST", "/api/collections/game-videos")?.viewer,
     true,
@@ -285,6 +285,7 @@ Deno.test("game analysis videos: members submit and check, review stays closed",
       ["PUT", "/api/collections/video-authors/follow"],
       ["POST", "/api/collections/videos"],
       ["POST", "/api/collections/videos/eligibility"],
+      ["POST", "/api/collections/videos/search"],
       ["PUT", "/api/collections/videos/0b6c6c1e-2f4a-4b7e-9d1a-3c5e7f9a1b2c"],
     ] as const
   ) {
@@ -297,6 +298,8 @@ Deno.test("game analysis videos: members submit and check, review stays closed",
         "/api/collections/videos/0b6c6c1e-2f4a-4b7e-9d1a-3c5e7f9a1b2c",
       ],
       ["PUT", "/api/collections/videos/not-a-uuid"],
+      ["GET", "/api/collections/videos/search"],
+      ["POST", "/api/collections/videos/search/other"],
       ["PATCH", "/api/superadmin/game-videos/x"],
       ["GET", "/api/superadmin/game-videos"],
       ["POST", "/api/superadmin/game-videos"],
