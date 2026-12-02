@@ -62,6 +62,8 @@ import 'package:chessever/desktop/services/local_pgn_performance_log.dart';
 import 'package:chessever/screens/chessboard/game_review/classification_style.dart';
 import 'package:chessever/screens/chessboard/utils/chessever_annotation.dart'
     hide mergeGameReportAnnotationsForGif;
+import 'package:chessever/screens/chessboard/utils/chessever_report_stamp.dart'
+    show kChesseverReportStampTag;
 import 'package:chessever/desktop/services/local_library_game_updater.dart';
 import 'package:chessever/desktop/state/active_board_game.dart';
 import 'package:chessever/desktop/services/board_cut_previous_moves.dart';
@@ -1635,7 +1637,10 @@ class _BoardPaneContent extends HookConsumerWidget {
       );
       putRecovery(
         recovery.followBroadcast(
-          game: reconciled.game,
+          game: carryForwardLiveReportAnnotations(
+            previous: recovery.game,
+            incoming: reconciled.game,
+          ),
           userNags: reconciled.userNags,
           broadcastPgn: pgn,
         ),
@@ -2056,7 +2061,7 @@ class _BoardPaneContent extends HookConsumerWidget {
                 userNags: currentUserNags,
               )
               : null;
-      final game =
+      final reconciledGame =
           clearedAnalysisActive && oldGame.startingFen == freshGame.startingFen
               ? restoreClearedBoardAnalysis(
                 checkpoint: oldGame,
@@ -2071,6 +2076,15 @@ class _BoardPaneContent extends HookConsumerWidget {
                 preserveExistingAnalysis: true,
               )
               : freshGame;
+      // A bare feed write between two report rewrites keeps the badges and
+      // evals already on these moves (see carryForwardLiveReportAnnotations).
+      final game =
+          isCanonicalBroadcastSource && !clearedAnalysisActive
+              ? carryForwardLiveReportAnnotations(
+                previous: oldGame,
+                incoming: reconciledGame,
+              )
+              : reconciledGame;
 
       final keepLocalEdits =
           localAnnotations?.hasLocalEdits ??
@@ -8262,6 +8276,68 @@ ChessMove _mergeMatchingBroadcastMove(ChessMove oldMove, ChessMove freshMove) {
   );
 }
 
+/// Keeps a live game's ChessEver report on screen between feed writes.
+///
+/// A live row alternates: the broadcast ingester writes the moves bare (clocks
+/// only), then the analysis service rewrites the same moves with a
+/// `$240`–`$247` class, its `$1`–`$6` verdict and `[%eval]` on every move and a
+/// [kChesseverReportStampTag] header. Replacing the tree with each bare write
+/// would wipe every badge until the next report lands a few seconds later.
+///
+/// So while [incoming] carries no report stamp, each mainline move that still
+/// sits on the same UCI path as [previous] keeps the class (and its paired
+/// verdict) and the eval it had, unless the incoming move brings its own.
+/// Moves after the first divergence get nothing. A stamped [incoming] is a
+/// report and replaces everything, so a re-analysis can change or drop a class.
+@visibleForTesting
+ChessGame carryForwardLiveReportAnnotations({
+  required ChessGame previous,
+  required ChessGame incoming,
+}) {
+  if (previous.mainline.isEmpty || incoming.mainline.isEmpty) return incoming;
+  if (_fenPositionKey(previous.startingFen) !=
+      _fenPositionKey(incoming.startingFen)) {
+    return incoming;
+  }
+  final stamp = incoming.metadata[kChesseverReportStampTag]?.toString().trim();
+  if (stamp != null && stamp.isNotEmpty) return incoming;
+
+  List<ChessMove>? carried;
+  final upper = math.min(previous.mainline.length, incoming.mainline.length);
+  for (var i = 0; i < upper; i++) {
+    final oldMove = previous.mainline[i];
+    final freshMove = incoming.mainline[i];
+    if (oldMove.uci != freshMove.uci) break;
+
+    final freshNags = <int>[...?freshMove.nags];
+    final oldNags = <int>[...?oldMove.nags];
+    final oldClasses = oldNags.where(isChesseverClassificationNag).toList();
+    final carryClass =
+        oldClasses.isNotEmpty && !freshNags.any(isChesseverClassificationNag);
+    final carryEval = freshMove.eval == null && oldMove.eval != null;
+    if (!carryClass && !carryEval) continue;
+
+    var nags = freshMove.nags;
+    if (carryClass) {
+      final freshHasVerdict = freshNags.any(moveVerdictNags.contains);
+      nags = List<int>.unmodifiable(<int>[
+        ...freshNags,
+        if (!freshHasVerdict)
+          ...oldNags.where(
+            (nag) => moveVerdictNags.contains(nag) && !freshNags.contains(nag),
+          ),
+        ...oldClasses.where((nag) => !freshNags.contains(nag)),
+      ]);
+    }
+    carried ??= List<ChessMove>.of(incoming.mainline);
+    carried[i] = freshMove.copyWith(
+      nags: nags,
+      eval: carryEval ? oldMove.eval : freshMove.eval,
+    );
+  }
+  return carried == null ? incoming : incoming.copyWith(mainline: carried);
+}
+
 List<T>? _unionBroadcastValues<T>(List<T>? fresh, List<T>? old) {
   if (fresh == null && old == null) return null;
   final merged = <T>[];
@@ -8369,7 +8445,14 @@ bool doesGameTreeMatchBroadcastPgn({
     broadcastPgn,
   );
   if (canonical == null) return false;
-  return _broadcastLinesMatch(game.mainline, canonical.mainline);
+  // Report classes carried across a bare feed write are not local edits.
+  return _broadcastLinesMatch(
+    game.mainline,
+    carryForwardLiveReportAnnotations(
+      previous: game,
+      incoming: canonical,
+    ).mainline,
+  );
 }
 
 // A live move reaches doesGameTreeMatchBroadcastPgn two to four times with
