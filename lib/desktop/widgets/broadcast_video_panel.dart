@@ -29,7 +29,7 @@ import 'package:chessever/theme/app_theme.dart';
 import 'package:chessever/utils/host_platform.dart';
 import 'package:chessever/web/broadcast_video_frame.dart';
 
-/// Live-stream panel for the top of the Board pane's right rail.
+/// Inline stream picker and player for the Board workspace.
 ///
 /// Parity port of the web broadcast Board screen's `VideoStreams`: the
 /// editor-curated Twitch / YouTube / Kick list for the game's round (or
@@ -53,6 +53,7 @@ class BroadcastVideoPanel extends ConsumerStatefulWidget {
     required this.tournamentStorageId,
     this.roundId,
     this.active = true,
+    this.maxPlayerHeight,
   });
 
   /// Tournament that owns the game on the board.
@@ -66,6 +67,9 @@ class BroadcastVideoPanel extends ConsumerStatefulWidget {
   /// short grace so a switch-back keeps the same webview; after that they
   /// blank it so a hidden tab cannot keep a stream (and its audio) playing.
   final bool active;
+
+  /// Optional cap when there are other panels below the player.
+  final double? maxPlayerHeight;
 
   /// Round of the game on the board, when known. The API resolves stream
   /// inheritance round → tour → group, so the panel asks for the narrowest
@@ -671,27 +675,34 @@ class _BroadcastVideoPanelState extends ConsumerState<BroadcastVideoPanel> {
   }
 
   void _togglePin(String streamId) {
+    unawaited(
+      ref
+          .read(broadcastVideoPinsProvider(widget.tournamentStorageId).notifier)
+          .toggle(streamId),
+    );
+  }
+
+  Iterable<Map<String, dynamic>> get _authorSources =>
+      ref
+          .read(
+            gameVideoSourcesProvider((
+              gameId: _analysisRequested ? widget.gameId : '',
+              pgn: _analysisRequested ? widget.gamePgn : null,
+            )),
+          )
+          .valueOrNull ??
+      const <Map<String, dynamic>>[];
+
+  void _toggleAuthorFollow(String streamId) {
     final raw =
-        ref
-            .read(
-              gameVideoSourcesProvider((
-                gameId: widget.gameId,
-                pgn: widget.gamePgn,
-              )),
-            )
-            .valueOrNull
-            ?.where((s) => s['id'] == streamId)
-            .firstOrNull;
-    if (raw?['authorId'] is String) {
+        _authorSources.where((stream) => stream['id'] == streamId).firstOrNull;
+    if (raw?['authorId'] case final String authorId) {
       unawaited(
         ref
             .read(gamebaseRepositoryProvider)
-            .followGameVideoAuthor(
-              raw!['authorId'] as String,
-              raw['followed'] != true,
-            )
+            .followGameVideoAuthor(authorId, raw?['followed'] != true)
             .then((_) {
-              ref.invalidate(gameVideoSourcesProvider);
+              if (mounted) ref.invalidate(gameVideoSourcesProvider);
             })
             .catchError((Object _) {
               if (mounted) {
@@ -703,13 +714,7 @@ class _BroadcastVideoPanelState extends ConsumerState<BroadcastVideoPanel> {
               }
             }),
       );
-      return;
     }
-    unawaited(
-      ref
-          .read(broadcastVideoPinsProvider(widget.tournamentStorageId).notifier)
-          .toggle(streamId),
-    );
   }
 
   List<BroadcastVideoStream> _desktopStreams(
@@ -918,6 +923,14 @@ class _BroadcastVideoPanelState extends ConsumerState<BroadcastVideoPanel> {
       onSelect: _selectStream,
       onToggle: _toggleVisible,
       onPin: _togglePin,
+      followedAuthors: {
+        for (final source in _authorSources)
+          if (source['id'] case final String id
+              when source['authorId'] is String)
+            id: source['followed'] == true,
+      },
+      onFollowAuthor: _toggleAuthorFollow,
+      openMenusBelow: widget.maxPlayerHeight != null,
       onMenuVisibilityChanged: _onToolbarMenuVisibilityChanged,
     );
   }
@@ -994,6 +1007,9 @@ class _BroadcastVideoPanelState extends ConsumerState<BroadcastVideoPanel> {
       builder: (context, constraints) {
         final tooNarrow =
             provider != null && constraints.maxWidth < provider.minWidth;
+        final minHeight = provider?.minHeight ?? 200.0;
+        final heightBudget = widget.maxPlayerHeight;
+        final tooShort = heightBudget != null && heightBudget < minHeight;
         // Hide (never unmount) when the rail cannot show this provider's
         // player, when the last load delivered no frame, or when there is
         // neither a URL nor a kept page to show. A kept player whose scope
@@ -1001,6 +1017,7 @@ class _BroadcastVideoPanelState extends ConsumerState<BroadcastVideoPanel> {
         // the stream the spectator was watching.
         final hidePlayer =
             tooNarrow ||
+            tooShort ||
             _frameFailed ||
             (embedPage == null && !_hasPreservedPlayer);
         // Only a visible slot on the foreground surface may load: a hidden
@@ -1012,10 +1029,10 @@ class _BroadcastVideoPanelState extends ConsumerState<BroadcastVideoPanel> {
         // 16:9 for the rail width, never below the provider's minimum player
         // height, and capped so the notation below keeps a usable share of
         // the rail on short windows.
-        final minHeight = provider?.minHeight ?? 200.0;
+        final maxHeight = math.max(minHeight, heightBudget ?? 340.0);
         final height =
             (constraints.maxWidth * 9 / 16)
-                .clamp(minHeight, math.max(340.0, minHeight))
+                .clamp(minHeight, maxHeight)
                 .toDouble();
         return Column(
           mainAxisSize: MainAxisSize.min,
@@ -1040,6 +1057,7 @@ class _BroadcastVideoPanelState extends ConsumerState<BroadcastVideoPanel> {
               _VideoPlayerFallback(
                 stream: stream,
                 tooNarrow: tooNarrow,
+                tooShort: tooShort,
                 onRetry: _frameFailed ? _retryEmbed : null,
               ),
           ],
@@ -1053,11 +1071,13 @@ class _VideoPlayerFallback extends StatelessWidget {
   const _VideoPlayerFallback({
     required this.stream,
     required this.tooNarrow,
+    required this.tooShort,
     this.onRetry,
   });
 
   final BroadcastVideoStream stream;
   final bool tooNarrow;
+  final bool tooShort;
   final VoidCallback? onRetry;
 
   @override
@@ -1067,6 +1087,8 @@ class _VideoPlayerFallback extends StatelessWidget {
     final String message;
     if (onRetry != null) {
       message = 'The player could not load here.';
+    } else if (tooShort) {
+      message = 'Make the window taller to watch the stream here.';
     } else if (tooNarrow) {
       message =
           offersExternalLink

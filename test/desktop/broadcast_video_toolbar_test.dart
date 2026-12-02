@@ -1,4 +1,5 @@
 import 'package:chessever/desktop/services/broadcast_video_streams.dart';
+import 'package:flutter/gestures.dart';
 import 'package:chessever/desktop/widgets/broadcast_video_toolbar.dart';
 import 'package:chessever/theme/app_theme.dart';
 import 'package:country_flags/country_flags.dart';
@@ -67,6 +68,12 @@ void main() {
           ),
     );
     expect(flags, findsNWidgets(2));
+    expect(find.byIcon(Icons.videocam_rounded), findsOneWidget);
+    expect(find.byIcon(Icons.open_in_new_rounded), findsNothing);
+    expect(
+      find.byKey(const ValueKey('desktop-broadcast-video-next')),
+      findsNothing,
+    );
 
     await tester.tap(flags.at(0));
     await tester.pump();
@@ -81,15 +88,85 @@ void main() {
     await tester.pump(const Duration(seconds: 5));
   });
 
-  testWidgets('opening and closing a stream menu is reported to the panel', (
+  testWidgets(
+    'top-docked stream menu opens below the flags and reports to the player',
+    (tester) async {
+      final menuStates = <bool>[];
+      final selections = <String>[];
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: Align(
+              alignment: Alignment.topLeft,
+              child: SizedBox(
+                width: 180,
+                child: BroadcastVideoToolbar(
+                  streams: <BroadcastVideoStream>[
+                    stream(
+                      id: 'en1',
+                      label: 'Board · English',
+                      countryCode: 'GB',
+                    ),
+                    stream(
+                      id: 'en2',
+                      label: 'Studio · English',
+                      countryCode: 'GB',
+                    ),
+                    stream(
+                      id: 'es1',
+                      label: 'Canal · Spanish',
+                      countryCode: 'ES',
+                    ),
+                  ],
+                  selectedId: 'en1',
+                  visible: true,
+                  pins: const <String>[],
+                  onSelect: (picked) => selections.add(picked.id),
+                  onToggle: () {},
+                  onPin: (_) {},
+                  onMenuVisibilityChanged: menuStates.add,
+                  openMenusBelow: true,
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pump();
+
+      // The badge opens the English menu. The report must arrive before the
+      // entrance animation ends: the web player stops taking clicks at once.
+      await tester.tap(find.text('2'));
+      await tester.pump();
+      expect(menuStates, <bool>[true]);
+
+      await tester.pump(const Duration(milliseconds: 300));
+      expect(
+        tester.getRect(find.text('Studio')).top,
+        greaterThan(tester.getRect(find.byType(BroadcastVideoToolbar)).bottom),
+      );
+      await tester.tap(find.text('Studio'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+      expect(selections, <String>['en2']);
+      expect(menuStates.last, isFalse);
+
+      // Let the hover tooltip's delay timer run out before teardown.
+      await tester.pump(const Duration(seconds: 5));
+    },
+  );
+
+  testWidgets('right-clicking a grouped channel pins that exact stream', (
     tester,
   ) async {
     final menuStates = <bool>[];
+    final pins = <String>[];
     final selections = <String>[];
     await tester.pumpWidget(
       MaterialApp(
         home: Scaffold(
-          body: Center(
+          body: Align(
+            alignment: Alignment.topLeft,
             child: SizedBox(
               width: 180,
               child: BroadcastVideoToolbar(
@@ -115,8 +192,9 @@ void main() {
                 pins: const <String>[],
                 onSelect: (picked) => selections.add(picked.id),
                 onToggle: () {},
-                onPin: (_) {},
+                onPin: pins.add,
                 onMenuVisibilityChanged: menuStates.add,
+                openMenusBelow: true,
               ),
             ),
           ),
@@ -132,10 +210,22 @@ void main() {
     expect(menuStates, <bool>[true]);
 
     await tester.pump(const Duration(milliseconds: 300));
-    await tester.tap(find.text('Studio'));
-    await tester.pump();
-    await tester.pump(const Duration(milliseconds: 300));
-    expect(selections, <String>['en2']);
+    expect(
+      tester.getRect(find.text('Studio')).top,
+      greaterThan(tester.getRect(find.byType(BroadcastVideoToolbar)).bottom),
+    );
+    await tester.tap(
+      find.text('Studio'),
+      buttons: kSecondaryMouseButton,
+      kind: PointerDeviceKind.mouse,
+    );
+    await tester.pumpAndSettle();
+    expect(pins, isEmpty);
+    expect(menuStates, [true]);
+    await tester.tap(find.text('Pin'));
+    await tester.pumpAndSettle();
+    expect(pins, ['en2']);
+    expect(selections, isEmpty);
     expect(menuStates.last, isFalse);
 
     // Let the hover tooltip's delay timer run out before teardown.
@@ -239,7 +329,162 @@ void main() {
     expect(find.text('2'), findsOneWidget);
   });
 
-  testWidgets('video camera leads the rail and the pin menu is gone', (
+  testWidgets('overflow arrows reach and select the last pinned stream', (
+    tester,
+  ) async {
+    final channels = [
+      for (final code in [
+        'GB',
+        'TR',
+        'ES',
+        'RU',
+        'IN',
+        'FR',
+        'BR',
+        'PL',
+        'DE',
+        'IT',
+      ])
+        stream(id: code, label: 'Stream $code', countryCode: code),
+    ];
+    final selections = <String>[];
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: Align(
+            alignment: Alignment.topLeft,
+            child: SizedBox(
+              width: 400,
+              child: BroadcastVideoToolbar(
+                streams: channels,
+                selectedId: 'GB',
+                visible: true,
+                pins: channels.map((channel) => channel.id).toList(),
+                onSelect: (channel) => selections.add(channel.id),
+                onToggle: () {},
+                onPin: (_) {},
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    expect(find.byIcon(Icons.videocam_rounded), findsOneWidget);
+    final next = find.byKey(const ValueKey('desktop-broadcast-video-next'));
+    final previous = find.byKey(
+      const ValueKey('desktop-broadcast-video-previous'),
+    );
+    final first = find.byKey(
+      const ValueKey('desktop-broadcast-video-language-stream:GB'),
+    );
+    final last = find.byKey(
+      const ValueKey('desktop-broadcast-video-language-stream:IT'),
+    );
+    expect(first.hitTestable(), findsOneWidget);
+    expect(last.hitTestable(), findsNothing);
+    expect(next.hitTestable(), findsOneWidget);
+    await tester.tap(next);
+    await tester.pumpAndSettle();
+    expect(last.hitTestable(), findsOneWidget);
+    await tester.tap(last);
+    expect(selections, ['IT']);
+    await tester.tap(previous);
+    await tester.pumpAndSettle();
+    expect(first.hitTestable(), findsOneWidget);
+  });
+
+  testWidgets(
+    'right-click offers Pin and reveals the new pin at the far left',
+    (tester) async {
+      final channels = [
+        for (final code in [
+          'GB',
+          'TR',
+          'ES',
+          'RU',
+          'IN',
+          'FR',
+          'BR',
+          'PL',
+          'DE',
+          'IT',
+        ])
+          stream(id: code, label: 'Stream $code', countryCode: code),
+      ];
+      var pins = ['GB'];
+      final calls = <String>[];
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: StatefulBuilder(
+              builder:
+                  (context, setState) => Align(
+                    alignment: Alignment.topLeft,
+                    child: SizedBox(
+                      width: 400,
+                      child: BroadcastVideoToolbar(
+                        streams: channels,
+                        pins: pins,
+                        selectedId: 'GB',
+                        visible: true,
+                        onSelect:
+                            (_) => fail('Pinning must not select the stream'),
+                        onToggle: () {},
+                        onPin:
+                            (id) => setState(() {
+                              calls.add(id);
+                              pins =
+                                  pins.contains(id)
+                                      ? pins.where((p) => p != id).toList()
+                                      : [id, ...pins];
+                            }),
+                      ),
+                    ),
+                  ),
+            ),
+          ),
+        ),
+      );
+      await tester.pump();
+      final next = find.byKey(const ValueKey('desktop-broadcast-video-next'));
+      final gb = find.byKey(
+        const ValueKey('desktop-broadcast-video-language-stream:GB'),
+      );
+      final it = find.byKey(
+        const ValueKey('desktop-broadcast-video-language-stream:IT'),
+      );
+      for (var i = 0; i < 2 && it.hitTestable().evaluate().isEmpty; i++) {
+        await tester.tap(next);
+        await tester.pumpAndSettle();
+      }
+      expect(it.hitTestable(), findsOneWidget);
+      await tester.tap(
+        it,
+        buttons: kSecondaryMouseButton,
+        kind: PointerDeviceKind.mouse,
+      );
+      await tester.pumpAndSettle();
+      expect(calls, isEmpty);
+      await tester.tap(find.text('Pin'));
+      await tester.pumpAndSettle();
+      expect(calls, ['IT']);
+      expect(it.hitTestable(), findsOneWidget);
+      expect(tester.getCenter(it).dx, lessThan(tester.getCenter(gb).dx));
+      await tester.tap(
+        it,
+        buttons: kSecondaryMouseButton,
+        kind: PointerDeviceKind.mouse,
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Unpin'));
+      await tester.pumpAndSettle();
+      expect(calls, ['IT', 'IT']);
+      expect(gb.hitTestable(), findsOneWidget);
+      await tester.pump(const Duration(seconds: 5));
+    },
+  );
+
+  testWidgets('video camera leads the rail with no permanent pin button', (
     tester,
   ) async {
     await tester.pumpWidget(
@@ -343,20 +588,21 @@ void main() {
     );
     await tester.pump();
 
-    final decorations = tester
-        .widgetList<DecoratedBox>(
-          find.descendant(
-            of: find.byKey(
-              const ValueKey<String>(
-                'desktop-broadcast-video-language-stream:en1',
+    final decorations =
+        tester
+            .widgetList<DecoratedBox>(
+              find.descendant(
+                of: find.byKey(
+                  const ValueKey<String>(
+                    'desktop-broadcast-video-language-stream:en1',
+                  ),
+                ),
+                matching: find.byType(DecoratedBox),
               ),
-            ),
-            matching: find.byType(DecoratedBox),
-          ),
-        )
-        .map((box) => box.decoration)
-        .whereType<BoxDecoration>()
-        .toList();
+            )
+            .map((box) => box.decoration)
+            .whereType<BoxDecoration>()
+            .toList();
     final primaryRings =
         decorations
             .where(

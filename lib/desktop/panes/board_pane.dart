@@ -100,6 +100,7 @@ import 'package:chessever/screens/chessboard/notation/notation_tree.dart'
 import 'package:chessever/screens/chessboard/utils/pgn_external_compat.dart';
 import 'package:chessever/screens/chessboard/provider/game_pgn_stream_provider.dart';
 
+import 'package:chessever/desktop/widgets/broadcast_video_dock.dart';
 import 'package:chessever/desktop/widgets/broadcast_video_panel.dart';
 import 'package:chessever/desktop/services/play/play_from_here.dart';
 import 'package:chessever/desktop/widgets/board_context_menu.dart';
@@ -905,6 +906,8 @@ class _BoardPaneSplitView extends StatelessWidget {
     required this.children,
     required this.analysisToolbarWidth,
     required this.boardColumnFitWidth,
+    required this.buildBroadcastVideo,
+    required this.canDockBroadcastVideo,
     this.inRoundWall = false,
     this.stackedFlag,
   });
@@ -912,6 +915,8 @@ class _BoardPaneSplitView extends StatelessWidget {
   final ResizableSplitViewController controller;
   final String? storageKey;
   final List<SplitChild> children;
+  final Widget Function(double? maxPlayerHeight) buildBroadcastVideo;
+  final bool canDockBroadcastVideo;
 
   /// The main board stacks above notation when the Round Wall is visible.
   final bool inRoundWall;
@@ -935,6 +940,17 @@ class _BoardPaneSplitView extends StatelessWidget {
 
     return LayoutBuilder(
       builder: (context, constraints) {
+        final stack = shouldStackBoardPane(constraints.maxWidth);
+        Widget dock(Widget content) => BroadcastVideoDock(
+          inGamesRail:
+              canDockBroadcastVideo &&
+              !stack &&
+              !inRoundWall &&
+              children.first.label == 'Games',
+          railHeight: constraints.maxHeight,
+          buildPlayer: buildBroadcastVideo,
+          child: content,
+        );
         if (inRoundWall) {
           stackedFlag?.value = true;
           final main = [
@@ -951,56 +967,61 @@ class _BoardPaneSplitView extends StatelessWidget {
                       Expanded(flex: 29, child: main.last.child),
                     ],
                   );
-          if (children.first.label != 'Games') return stage;
-          return ResizableSplitView(
-            key: const ValueKey('round-wall-main'),
-            axis: Axis.horizontal,
-            controller: controller,
-            storageKey: storageKey == null ? null : '$storageKey.round-wall',
-            children: [
-              children.first,
-              SplitChild(
-                minSize: 180,
-                initialWeight: .76,
-                label: 'Board',
-                dismissible: false,
-                child: stage,
-              ),
-            ],
+          if (children.first.label != 'Games') return dock(stage);
+          return dock(
+            ResizableSplitView(
+              key: const ValueKey('round-wall-main'),
+              axis: Axis.horizontal,
+              controller: controller,
+              storageKey: storageKey == null ? null : '$storageKey.round-wall',
+              children: [
+                children.first,
+                SplitChild(
+                  minSize: 180,
+                  initialWeight: .76,
+                  label: 'Board',
+                  dismissible: false,
+                  child: stage,
+                ),
+              ],
+            ),
           );
         }
         // Too narrow for the panes side by side (their minimums alone are
         // ~660 px), as in a phone-width browser window: stack the board over
         // the notation and engine, and leave the games list out.
-        final stack = shouldStackBoardPane(constraints.maxWidth);
         stackedFlag?.value = stack;
         if (stack) {
           final stacked = [
             for (final child in children)
               if (child.label != 'Games') child,
           ];
-          if (stacked.length == 1) return stacked.single.child;
-          return ResizableSplitView(
-            key: const ValueKey('board-pane-stacked'),
-            axis: Axis.vertical,
-            controller: controller,
-            storageKey: storageKey == null ? null : '$storageKey.stacked',
-            children: stacked,
+          if (stacked.length == 1) return dock(stacked.single.child);
+          return dock(
+            ResizableSplitView(
+              key: const ValueKey('board-pane-stacked'),
+              axis: Axis.vertical,
+              controller: controller,
+              storageKey: storageKey == null ? null : '$storageKey.stacked',
+              children: stacked,
+            ),
           );
         }
-        return ListenableBuilder(
-          listenable: Listenable.merge([
-            analysisToolbarWidth,
-            boardColumnFitWidth,
-          ]),
-          builder:
-              (context, _) => ResizableSplitView(
-                key: const ValueKey('board-pane-horizontal'),
-                axis: Axis.horizontal,
-                controller: controller,
-                storageKey: storageKey,
-                children: _sizedToContent(children),
-              ),
+        return dock(
+          ListenableBuilder(
+            listenable: Listenable.merge([
+              analysisToolbarWidth,
+              boardColumnFitWidth,
+            ]),
+            builder:
+                (context, _) => ResizableSplitView(
+                  key: const ValueKey('board-pane-horizontal'),
+                  axis: Axis.horizontal,
+                  controller: controller,
+                  storageKey: storageKey,
+                  children: _sizedToContent(children),
+                ),
+          ),
         );
       },
     );
@@ -6365,7 +6386,9 @@ class _BoardPaneContent extends HookConsumerWidget {
     final broadcastTourId = (broadcastSourceGame?.tourId ?? '').trim();
     final broadcastRoundId = (broadcastSourceGame?.roundId ?? '').trim();
     final broadcastEventId = (boardArgs?.eventBroadcastId ?? '').trim();
-    final broadcastVideoPanel = BroadcastVideoPanel(
+    final isBroadcastBoard =
+        broadcastEventId.isNotEmpty || broadcastTourId.isNotEmpty;
+    Widget buildBroadcastVideo(double? maxPlayerHeight) => BroadcastVideoPanel(
       key: ValueKey<String>(
         'broadcast-video:${activeTabId ?? ''}:$broadcastTourId:$broadcastRoundId',
       ),
@@ -6392,6 +6415,7 @@ class _BoardPaneContent extends HookConsumerWidget {
                   : broadcastTourId)
               : broadcastEventId,
       active: isForegroundSurface,
+      maxPlayerHeight: maxPlayerHeight,
     );
 
     final boardSplitIndex = showGameRail ? 1 : 0;
@@ -6430,6 +6454,8 @@ class _BoardPaneContent extends HookConsumerWidget {
             controller: mainSplitController,
             analysisToolbarWidth: analysisToolbarWidth,
             boardColumnFitWidth: boardColumnFitWidth,
+            buildBroadcastVideo: buildBroadcastVideo,
+            canDockBroadcastVideo: isBroadcastBoard && showGameRail,
             // Storage key flips between contextual and scratch modes so the
             // split view keeps independent persisted widths. Event and
             // database/library tabs both carry a left games rail; scratch
@@ -6447,16 +6473,13 @@ class _BoardPaneContent extends HookConsumerWidget {
               // In-context games rail. Event tabs group by round; database
               // and library tabs use the source list that opened the board.
               if (showGameRail)
-                SplitChild(
-                  minSize: inRoundWall ? 144 : 220,
-                  maxSize: 520,
+                boardGamesRailSplitChild(
+                  games: gamesRail,
                   initialWeight:
                       inRoundWall ? .24 : boardPaneContextInitialWeights[0],
-                  label: 'Games',
-                  collapsedIcon: Icons.view_list_rounded,
-                  dismissible: true,
-                  initialCollapsed: gameRailInitialCollapsed,
-                  child: gamesRail,
+                  initiallyCollapsed: gameRailInitialCollapsed,
+                  inRoundWall: inRoundWall,
+                  hasDockedVideo: isBroadcastBoard && !inRoundWall,
                 ),
               SplitChild(
                 minSize: pictureInPictureMode ? 0 : 380,
@@ -6670,7 +6693,7 @@ class _BoardPaneContent extends HookConsumerWidget {
                     key: rightRailAnalysisKey,
                     child: Column(
                       children: [
-                        broadcastVideoPanel,
+                        const BroadcastVideoDockSlot(inGamesRail: false),
                         Expanded(
                           // Notation is the pass-through child: an autoplay step
                           // rebuilds the explorer, games table and engine panel,
@@ -6715,6 +6738,12 @@ class _BoardPaneContent extends HookConsumerWidget {
                               );
                               return NotationOpeningPanel(
                                 tabId: activeTabId,
+                                explorerOpenByDefault:
+                                    boardExplorerScope == null &&
+                                    isForegroundTab &&
+                                    !inRoundWall && !boardFocusMode &&
+                                    !boardPaneStacked.value &&
+                                    MediaQuery.sizeOf(context).width >= 1000,
                                 explorerScope: boardExplorerScope,
                                 localOpeningTreeIndex:
                                     boardArgs?.localOpeningTreeIndex,

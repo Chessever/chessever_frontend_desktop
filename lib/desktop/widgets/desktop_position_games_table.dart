@@ -216,6 +216,7 @@ class DesktopPositionGamesTable extends ConsumerStatefulWidget {
     this.externalScrollController,
     this.controller,
     this.referenceLayout = false,
+    this.compactRows = false,
     this.onFocusRowIndex,
     this.onPreviewContinuation,
     this.onActivateContinuationStep,
@@ -283,6 +284,9 @@ class DesktopPositionGamesTable extends ConsumerStatefulWidget {
   /// Explorer split. The column schema stays shared with the standalone
   /// Games tab; this only tightens player cells and row metrics.
   final bool referenceLayout;
+
+  /// Denser single-line rows for the Board Explorer split only.
+  final bool compactRows;
 
   /// When `true`, the games table renders without its own vertical scroll
   /// view — the host scroll view owns scrolling. Used by the combined
@@ -420,7 +424,9 @@ class _DesktopPositionGamesTableState
       !widget.useFixedRowAlignment &&
       widget.externalScrollController == null;
 
-  double get _lazyRowExtent => 12 + MediaQuery.textScalerOf(context).scale(22);
+  double get _lazyRowExtent =>
+      (widget.compactRows ? 6 : 12) +
+      MediaQuery.textScalerOf(context).scale(22);
 
   // Shared by the header and every visible row. Long metadata uses the
   // existing ellipsis treatment; the user can still resize every column.
@@ -441,13 +447,23 @@ class _DesktopPositionGamesTableState
     'mode': 70,
   };
 
+  static final _compactLazyColumnWidths =
+      Map<String, double>.unmodifiable(<String, double>{
+        ..._lazyColumnWidths,
+        'white': 98,
+        'whiteElo': 54,
+        'black': 98,
+        'blackElo': 54,
+        // Leave room for the full label and its active sort arrow.
+        'year': 64,
+      });
+
   Map<String, double> get _scaledLazyColumnWidths {
+    final widths =
+        widget.compactRows ? _compactLazyColumnWidths : _lazyColumnWidths;
     final scale = MediaQuery.textScalerOf(context).scale(12) / 12;
-    if (scale == 1) return _lazyColumnWidths;
-    return {
-      for (final entry in _lazyColumnWidths.entries)
-        entry.key: entry.value * scale,
-    };
+    if (scale == 1) return widths;
+    return {for (final entry in widths.entries) entry.key: entry.value * scale};
   }
 
   @override
@@ -2129,7 +2145,8 @@ class _DesktopPositionGamesTableState
       scrollController: _scroll,
       horizontalScrollController: _horizontalScroll,
       useFixedRowAlignment: widget.useFixedRowAlignment,
-      rowMinHeight: widget.referenceLayout ? 30 : 32,
+      rowMinHeight:
+          widget.compactRows ? 28 : (widget.referenceLayout ? 30 : 32),
       headerHeight: 24,
       padding:
           widget.referenceLayout
@@ -2357,7 +2374,8 @@ class _DesktopPositionGamesTableState
         ),
       AdaptiveColumn<Map<String, dynamic>>(
         id: 'whiteElo',
-        label: 'ELO W',
+        label: widget.compactRows ? 'ELO' : 'ELO W',
+        tooltip: widget.compactRows ? 'White rating' : null,
         sortField: GamebaseSortField.whiteElo,
         headerAlignment: Alignment.centerRight,
         cellAlignment: Alignment.centerRight,
@@ -2365,7 +2383,8 @@ class _DesktopPositionGamesTableState
       ),
       AdaptiveColumn<Map<String, dynamic>>(
         id: 'blackElo',
-        label: 'ELO B',
+        label: widget.compactRows ? 'ELO' : 'ELO B',
+        tooltip: widget.compactRows ? 'Black rating' : null,
         sortField: GamebaseSortField.blackElo,
         headerAlignment: Alignment.centerRight,
         cellAlignment: Alignment.centerRight,

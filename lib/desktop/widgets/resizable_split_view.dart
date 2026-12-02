@@ -137,7 +137,9 @@ class ResizableSplitView extends StatefulWidget {
     this.collapsedRailThickness = 48,
     this.storageKey,
     this.controller,
-  }) : assert(children.length >= 2, 'Need at least two split children');
+    this.defaultFirstPaneSize,
+  }) : assert(children.length >= 2, 'Need at least two split children'),
+       assert(defaultFirstPaneSize == null || children.length == 2);
 
   final Axis axis;
   final List<SplitChild> children;
@@ -153,6 +155,10 @@ class ResizableSplitView extends StatefulWidget {
   /// child widgets trigger their own dismissal (e.g. an "X" button inside a
   /// rail) without needing to surface state up.
   final ResizableSplitViewController? controller;
+
+  /// Preferred first-pane extent for a two-pane split, given the space after
+  /// the gutter. Recomputed until a real resize or saved weights take over.
+  final double Function(double available)? defaultFirstPaneSize;
 
   @override
   State<ResizableSplitView> createState() => _ResizableSplitViewState();
@@ -197,6 +203,7 @@ class ResizableSplitViewController {
 
 class _ResizableSplitViewState extends State<ResizableSplitView> {
   late List<double> _weights;
+  bool _hasCustomWeights = false;
   late Set<int> _collapsed;
   Timer? _saveDebounce;
   bool _animateLayout = false;
@@ -286,6 +293,7 @@ class _ResizableSplitViewState extends State<ResizableSplitView> {
       widget.controller?._attach(this);
     }
     if (oldWidget.children.length != widget.children.length) {
+      _hasCustomWeights = false;
       _weights = _normalize(
         widget.children.map((c) => c.initialWeight).toList(growable: false),
       );
@@ -306,6 +314,7 @@ class _ResizableSplitViewState extends State<ResizableSplitView> {
     }
     if (oldWidget.storageKey != widget.storageKey &&
         widget.storageKey != null) {
+      _hasCustomWeights = false;
       // Storage key swap (e.g. focus-mode toggle) means a different saved
       // layout is now authoritative. Re-load so the new key's weights and
       // collapse state apply. _restore silently ignores length mismatches,
@@ -429,6 +438,7 @@ class _ResizableSplitViewState extends State<ResizableSplitView> {
     setState(() {
       _animateLayout = false;
       _weights = newWeights;
+      _hasCustomWeights = true;
     });
     if (persist) _scheduleSave();
   }
@@ -459,9 +469,14 @@ class _ResizableSplitViewState extends State<ResizableSplitView> {
                 .where((i) => widget.children[i].dismissible)
                 .toSet();
       }
-      if (!mounted) return;
+      if (!mounted || widget.storageKey != key) return;
+      // A drag made before the asynchronous preference read wins.
+      if (widget.defaultFirstPaneSize != null && _hasCustomWeights) return;
       setState(() {
-        if (restoredWeights != null) _weights = restoredWeights;
+        if (restoredWeights != null) {
+          _weights = restoredWeights;
+          _hasCustomWeights = true;
+        }
         _collapsed = restoredCollapsed;
         // A saved layout is a starting point, not a drag: it still grows a
         // pane to its comfortable size when the window has room.
@@ -485,7 +500,8 @@ class _ResizableSplitViewState extends State<ResizableSplitView> {
         await prefs.setString(
           'split_view::$key',
           jsonEncode({
-            'weights': _weights,
+            if (widget.defaultFirstPaneSize == null || _hasCustomWeights)
+              'weights': _weights,
             'collapsed': _collapsed.toList()..sort(),
           }),
         );
@@ -684,8 +700,16 @@ class _ResizableSplitViewState extends State<ResizableSplitView> {
     final sizes = <int, double>{for (final i in visible) i: 0};
     final locked = <int, bool>{for (final i in visible) i: false};
 
+    final defaultSize = widget.defaultFirstPaneSize;
+    final List<double> weights;
+    if (!_hasCustomWeights && defaultSize != null && visible.length == 2) {
+      final first = defaultSize(available).clamp(0.0, available).toDouble();
+      weights = [first, available - first];
+    } else {
+      weights = _weights;
+    }
     var remaining = available;
-    var remainingWeight = visible.fold<double>(0, (a, i) => a + _weights[i]);
+    var remainingWeight = visible.fold<double>(0, (a, i) => a + weights[i]);
 
     var didLock = true;
     while (didLock) {
@@ -695,7 +719,7 @@ class _ResizableSplitViewState extends State<ResizableSplitView> {
         final share =
             remainingWeight <= 0
                 ? 0.0
-                : _weights[i] / remainingWeight * remaining;
+                : weights[i] / remainingWeight * remaining;
         final c = widget.children[i];
         final clampedMin = share < c.minSize;
         final clampedMax = c.maxSize != null && share > c.maxSize!;
@@ -703,7 +727,7 @@ class _ResizableSplitViewState extends State<ResizableSplitView> {
           sizes[i] = clampedMin ? c.minSize : c.maxSize!;
           locked[i] = true;
           remaining -= sizes[i]!;
-          remainingWeight -= _weights[i];
+          remainingWeight -= weights[i];
           didLock = true;
         }
       }
@@ -711,9 +735,7 @@ class _ResizableSplitViewState extends State<ResizableSplitView> {
     for (final i in visible) {
       if (locked[i] == true) continue;
       sizes[i] =
-          remainingWeight <= 0
-              ? 0.0
-              : _weights[i] / remainingWeight * remaining;
+          remainingWeight <= 0 ? 0.0 : weights[i] / remainingWeight * remaining;
     }
     if (_comfortableSizingActive(visible, available)) {
       _growTowardComfortableSizes(sizes, visible);
@@ -861,6 +883,7 @@ class _ResizableSplitViewState extends State<ResizableSplitView> {
         (oldRight - actualDelta).clamp(rightMin, rightMax).toDouble();
     final settledDelta = oldRight - newRight;
     final finalLeft = oldLeft + settledDelta;
+    if (widget.defaultFirstPaneSize != null && settledDelta == 0) return;
 
     sizes[leftIdx] = finalLeft;
     sizes[rightIdx] = newRight;
@@ -891,6 +914,7 @@ class _ResizableSplitViewState extends State<ResizableSplitView> {
     setState(() {
       _animateLayout = false;
       _weights = newWeights;
+      _hasCustomWeights = true;
     });
   }
 

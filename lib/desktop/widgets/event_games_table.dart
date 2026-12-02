@@ -75,6 +75,8 @@ import 'package:chessever/screens/tour_detail/games_tour/models/games_tour_model
 import 'package:chessever/screens/tour_detail/games_tour/providers/games_tour_provider.dart';
 import 'package:chessever/screens/tour_detail/games_tour/utils/live_game_position_resolver.dart';
 import 'package:chessever/screens/tour_detail/games_tour/widgets/game_card_wrapper/live_game_card_provider.dart';
+import 'package:chessever/desktop/widgets/desktop_search_field.dart';
+import 'package:chessever/desktop/widgets/event_rail_search.dart';
 import 'package:chessever/theme/app_theme.dart';
 import 'package:chessever/widgets/backfilled_federation_flag.dart';
 import 'package:chessever/widgets/atomic_countdown_text.dart';
@@ -549,6 +551,35 @@ class _EventGamesTableState extends ConsumerState<EventGamesTable>
 
   final ScrollController _scrollController = DesktopScrollController();
   final FocusNode _railFocusNode = FocusNode(debugLabel: 'event-games-rail');
+  final _searchController = TextEditingController();
+  final _searchFocus = FocusNode(debugLabel: 'event-rail-search');
+  EventRailSearch _search = EventRailSearch('');
+  Timer? _searchPageTimer;
+  Object? _searchPageScope;
+
+  void _scheduleSearchPage(Object? scope, Future<void> Function()? load) {
+    if (scope != _searchPageScope || load == null) {
+      _searchPageTimer?.cancel();
+      _searchPageTimer = null;
+      _searchPageScope = scope;
+    }
+    if (load == null || _searchPageTimer != null) return;
+    _searchPageTimer = Timer(const Duration(milliseconds: 220), () {
+      _searchPageTimer = null;
+      if (!mounted || _searchPageScope != scope) return;
+      unawaited(load());
+    });
+  }
+
+  void _updateSearch(String query) {
+    _scheduleSearchPage(null, null);
+    setState(() {
+      _search = EventRailSearch(query);
+      _lastScrollSignature = null;
+    });
+    if (_scrollController.hasClients) _scrollController.jumpTo(0);
+  }
+
   final Map<String, GlobalKey> _rowKeys = <String, GlobalKey>{};
   final Map<String, int> _continuationVisibleLimits = <String, int>{};
   String? _lastScrollSignature;
@@ -655,6 +686,9 @@ class _EventGamesTableState extends ConsumerState<EventGamesTable>
     _scrollController.removeListener(_onScroll);
     _scrollController.dispose();
     _railFocusNode.dispose();
+    _searchPageTimer?.cancel();
+    _searchController.dispose();
+    _searchFocus.dispose();
     super.dispose();
   }
 
@@ -671,7 +705,7 @@ class _EventGamesTableState extends ConsumerState<EventGamesTable>
     // Revealing rows we already hold is a pure render concern, so it must not
     // sit behind the streaming/foreground gates that guard network fetches.
     _maybeGrowEventRailWindow();
-    unawaited(_maybeLoadMoreEventRailGames());
+    if (_search.isEmpty) unawaited(_maybeLoadMoreEventRailGames());
   }
 
   void _maybeGrowEventRailWindow() {
@@ -2124,13 +2158,29 @@ class _EventGamesTableState extends ConsumerState<EventGamesTable>
     } else {
       _matchPlayFollow = null;
     }
+    final searchingGames =
+        isEventRail &&
+        eventView == _BoardEventRailView.games &&
+        !_search.isEmpty;
+    final pageGames =
+        searchingGames
+            ? allOrderedGames
+                .where(
+                  (game) =>
+                      _search.matches(game.whitePlayer) ||
+                      _search.matches(game.blackPlayer) ||
+                      _search.matches(game.whiteTeam) ||
+                      _search.matches(game.blackTeam),
+                )
+                .toList(growable: false)
+            : allOrderedGames;
     final eventPage =
         resolved.kind == _GameListKind.event
             ? _eventRailWindowFor(
               scope:
                   '$activeTabId:${eventRailProviderKey?.eventKey.tourId.trim() ?? eventTourId ?? resolved.title}',
-              games: allOrderedGames,
-              selectedGameId: activeSelectedGameId,
+              games: pageGames,
+              selectedGameId: searchingGames ? null : activeSelectedGameId,
             )
             : null;
     // A Board rail is intentionally page-bounded. Grouping every row and
@@ -2143,6 +2193,12 @@ class _EventGamesTableState extends ConsumerState<EventGamesTable>
     final roundGroups =
         eventPage == null
             ? allRoundGroups
+            : searchingGames
+            ? _roundGroupsInWindow(
+              allRoundGroups,
+              eventPage.games,
+              matchesOnly: true,
+            )
             : combinedEventRail
             ? _roundGroupsInWindow(allRoundGroups, eventPage.games)
             : _withFullRailMatchPlayGroups(
@@ -2179,7 +2235,7 @@ class _EventGamesTableState extends ConsumerState<EventGamesTable>
     final expandedRoundScope =
         '$activeTabId:${eventRailProviderKey?.eventKey.tourId.trim() ?? eventTourId ?? resolved.title}';
     final matchupExpansionState =
-        isEventRail
+        isEventRail && !searchingGames
             ? ref.watch(_eventRailMatchupExpansionProvider(expandedRoundScope))
             : (collapseNewMatchups: false, exceptions: const <String>{});
     final storedExpandedRoundIds =
@@ -2208,7 +2264,7 @@ class _EventGamesTableState extends ConsumerState<EventGamesTable>
       for (final group in roundGroups)
         group.id:
             isEventRail
-                ? expandedRoundIds.contains(group.id)
+                ? searchingGames || expandedRoundIds.contains(group.id)
                 : ref.watch(
                   _eventRoundExpandedProvider(expansionKeys[group.id]!),
                 ),
@@ -2288,7 +2344,7 @@ class _EventGamesTableState extends ConsumerState<EventGamesTable>
         selectedGameId: activeSelectionId,
         signature: scrollSignature,
       );
-    } else {
+    } else if (!searchingGames) {
       _scheduleSelectedScroll(
         selectedGameId: activeSelectionId,
         signature: scrollSignature,
@@ -2329,6 +2385,47 @@ class _EventGamesTableState extends ConsumerState<EventGamesTable>
         (continuationKey != null && _continuationLoadErrorKey == continuationKey
             ? _continuationLoadError
             : null);
+    final searchHasMore =
+        searchingGames && continuationSnapshot?.hasMore == true;
+    final searchLoadFailed =
+        searchingGames &&
+        (continuationLoadError != null || eventRailAsync?.hasError == true);
+    final canSearchPages =
+        isForegroundTab &&
+        _appLifecycleAllowsStreaming &&
+        (eventRailProviderKey == null || shouldStreamVisibleRail);
+    final Future<void> Function()? loadSearchPage =
+        !canSearchPages
+            ? null
+            : eventRailProviderKey != null && _eventRailWasActivated
+            ? () async {
+              final provider = eventRailGamesProvider(eventRailProviderKey);
+              if (ref.read(provider).hasError) {
+                ref.invalidate(provider);
+              } else {
+                await ref.read(provider.notifier).loadMore();
+              }
+            }
+            : activeContinuation != null
+            ? () => _maybeLoadMoreContinuedGames(force: true)
+            : null;
+    _scheduleSearchPage(
+      (eventRailProviderKey, continuationKey),
+      searchHasMore &&
+              !searchLoadFailed &&
+              !isLoadingMoreContinuation &&
+              eventRailValue?.isLoadingMore != true
+          ? loadSearchPage
+          : null,
+    );
+    final searchStatus =
+        searchLoadFailed
+            ? "Couldn't search all games."
+            : searchHasMore || (searchingGames && resolved.isLoading)
+            ? loadSearchPage != null || resolved.isLoading
+                ? 'Searching remaining rounds…'
+                : 'Some games are not loaded.'
+            : null;
     final countGames =
         resolved.kind == _GameListKind.event ? allOrderedGames : orderedGames;
     final countText = _railCountText(
@@ -2345,16 +2442,19 @@ class _EventGamesTableState extends ConsumerState<EventGamesTable>
     return Focus(
       focusNode: _railFocusNode,
       onKeyEvent:
-          (_, event) => _handleRailKeyEvent(
-            event,
-            orderedGames,
-            kind: resolved.kind,
-            liveBatchKeyByGameId: liveBatchKeyByGameId,
-            eventGames: railActivationGames,
-            tournamentTitle: resolved.title,
-            selectedGameId: selectedGameId,
-            activeArgs: effectiveArgs,
-          ),
+          (_, event) =>
+              _searchFocus.hasFocus
+                  ? KeyEventResult.ignored
+                  : _handleRailKeyEvent(
+                    event,
+                    orderedGames,
+                    kind: resolved.kind,
+                    liveBatchKeyByGameId: liveBatchKeyByGameId,
+                    eventGames: railActivationGames,
+                    tournamentTitle: resolved.title,
+                    selectedGameId: selectedGameId,
+                    activeArgs: effectiveArgs,
+                  ),
       child: Listener(
         behavior: HitTestBehavior.translucent,
         onPointerDown: (_) => _railFocusNode.requestFocus(),
@@ -2480,6 +2580,35 @@ class _EventGamesTableState extends ConsumerState<EventGamesTable>
                   ],
                 ),
               ),
+              if (isEventRail)
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(8, 2, 8, 2),
+                  child: DesktopSearchField(
+                    key: const ValueKey('event-rail-search'),
+                    controller: _searchController,
+                    focusNode: _searchFocus,
+                    hintText: 'Search players or teams…',
+                    onChanged: _updateSearch,
+                    onClear: () {
+                      _searchController.clear();
+                      _updateSearch('');
+                    },
+                  ),
+                ),
+              if (searchStatus != null)
+                Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 8),
+                  child: Row(
+                    children: [
+                      Expanded(child: EventRailSearchMessage(searchStatus)),
+                      if (searchLoadFailed && loadSearchPage != null)
+                        TextButton(
+                          onPressed: () => unawaited(loadSearchPage()),
+                          child: const Text('Retry'),
+                        ),
+                    ],
+                  ),
+                ),
               Expanded(
                 child:
                     eventView == _BoardEventRailView.standings
@@ -2488,11 +2617,13 @@ class _EventGamesTableState extends ConsumerState<EventGamesTable>
                               tabId: activeTabId,
                               tournamentId: standingsTourId,
                               tournamentTitle: resolved.title,
+                              eventSearch: _search,
                             )
                             : TournamentStandingsView(
                               tabId: activeTabId,
                               tournamentId: standingsTourId,
                               tournamentTitle: resolved.title,
+                              eventSearch: _search,
                               compact: true,
                             )
                         : resolved.kind == _GameListKind.database
@@ -2548,7 +2679,12 @@ class _EventGamesTableState extends ConsumerState<EventGamesTable>
                               ),
                           ],
                         )
+                        : searchingGames && pageGames.isEmpty
+                        ? searchStatus == null
+                            ? const EventRailSearchMessage('No matching games.')
+                            : const SizedBox.shrink()
                         : _buildRoundGroupsList(
+                          searching: searchingGames,
                           roundGroups: roundGroups,
                           expansionKeys: expansionKeys,
                           expandedByGroup: expandedByGroup,
@@ -2822,6 +2958,7 @@ class _EventGamesTableState extends ConsumerState<EventGamesTable>
   /// the rows the viewport actually mounts. Trailing pagination/loading
   /// affordances are appended after the round sections.
   Widget _buildRoundGroupsList({
+    required bool searching,
     required List<_EventRoundGroup> roundGroups,
     required Map<String, _EventRoundExpansionKey> expansionKeys,
     required Map<String, bool> expandedByGroup,
@@ -2922,7 +3059,10 @@ class _EventGamesTableState extends ConsumerState<EventGamesTable>
               expanded: expanded,
               allMatchupsExpanded: allMatchupsExpanded,
               onToggleAllMatchups:
-                  isEventRail && groupIndex == 0 && allMatchupIds.isNotEmpty
+                  isEventRail &&
+                          !searching &&
+                          groupIndex == 0 &&
+                          allMatchupIds.isNotEmpty
                       ? () {
                         ref
                             .read(
@@ -2954,28 +3094,39 @@ class _EventGamesTableState extends ConsumerState<EventGamesTable>
                   isEventRail && groupIndex > 0
                       ? 1 + (allMatchupIds.isNotEmpty ? 1 : 0)
                       : 0,
-              onToggle: () {
-                if (isEventRail) {
-                  final nextExpandedRoundIds = <String>{...expandedRoundIds};
-                  if (expanded) {
-                    nextExpandedRoundIds.remove(group.id);
-                  } else {
-                    nextExpandedRoundIds.add(group.id);
-                    _revealCombinedRound(group.id, eventGames);
-                  }
-                  ref
-                      .read(
-                        _eventRailExpandedRoundsProvider(
-                          expandedRoundScope,
-                        ).notifier,
-                      )
-                      .state = Set<String>.unmodifiable(nextExpandedRoundIds);
-                  return;
-                }
-                ref
-                    .read(_eventRoundExpandedProvider(expansionKey).notifier)
-                    .state = !expanded;
-              },
+              onToggle:
+                  searching
+                      ? null
+                      : () {
+                        if (isEventRail) {
+                          final nextExpandedRoundIds = <String>{
+                            ...expandedRoundIds,
+                          };
+                          if (expanded) {
+                            nextExpandedRoundIds.remove(group.id);
+                          } else {
+                            nextExpandedRoundIds.add(group.id);
+                            _revealCombinedRound(group.id, eventGames);
+                          }
+                          ref
+                              .read(
+                                _eventRailExpandedRoundsProvider(
+                                  expandedRoundScope,
+                                ).notifier,
+                              )
+                              .state = Set<String>.unmodifiable(
+                            nextExpandedRoundIds,
+                          );
+                          return;
+                        }
+                        ref
+                            .read(
+                              _eventRoundExpandedProvider(
+                                expansionKey,
+                              ).notifier,
+                            )
+                            .state = !expanded;
+                      },
             ),
       );
       if (expanded) {
@@ -3126,7 +3277,8 @@ class _EventGamesTableState extends ConsumerState<EventGamesTable>
       entry(id: 'rail-gap-${group.id}', build: () => const SizedBox(height: 8));
     }
 
-    if ((activeContinuation != null || hasEventRailPagination) &&
+    if (!searching &&
+        (activeContinuation != null || hasEventRailPagination) &&
         (isLoadingMoreContinuation ||
             continuationHasMore ||
             continuationLoadError != null)) {
@@ -4465,35 +4617,39 @@ class _EventRoundGroup {
 /// complete collection; only rows and live subscriptions remain page-bounded.
 List<_EventRoundGroup> _roundGroupsInWindow(
   List<_EventRoundGroup> groups,
-  List<TournamentGameSummary> window,
-) {
+  List<TournamentGameSummary> window, {
+  bool matchesOnly = false,
+}) {
   final ids = {for (final game in window) game.id};
   List<TournamentGameSummary> visible(List<TournamentGameSummary> games) =>
       games.where((game) => ids.contains(game.id)).toList(growable: false);
   return [
     for (final group in groups)
-      _EventRoundGroup(
-        id: group.id,
-        title: group.title,
-        status: group.status,
-        startsAt: group.startsAt,
-        games: visible(group.games),
-        pairingOnly: group.pairingOnly,
-        catalogOnly: group.catalogOnly,
-        segments:
-            group.segments == null
-                ? null
-                : [
-                  for (final segment in group.segments!)
-                    _EventRoundSegment(
-                      id: segment.id,
-                      title: segment.title,
-                      score: segment.score,
-                      games: visible(segment.games),
-                      matchPlayAnchors: segment.matchPlayAnchors,
-                    ),
-                ],
-      ),
+      if (!matchesOnly || group.games.any((game) => ids.contains(game.id)))
+        _EventRoundGroup(
+          id: group.id,
+          title: group.title,
+          status: group.status,
+          startsAt: group.startsAt,
+          games: visible(group.games),
+          pairingOnly: group.pairingOnly,
+          catalogOnly: group.catalogOnly,
+          segments:
+              group.segments == null
+                  ? null
+                  : [
+                    for (final segment in group.segments!)
+                      if (!matchesOnly ||
+                          segment.games.any((game) => ids.contains(game.id)))
+                        _EventRoundSegment(
+                          id: segment.id,
+                          title: segment.title,
+                          score: segment.score,
+                          games: visible(segment.games),
+                          matchPlayAnchors: segment.matchPlayAnchors,
+                        ),
+                  ],
+        ),
   ];
 }
 
@@ -7436,7 +7592,7 @@ class _EventRoundHeaderItem extends StatelessWidget {
   /// Empty control slots, so this row's date lines up with the first row's,
   /// which carries the rail's controls.
   final int reservedControlSlots;
-  final VoidCallback onToggle;
+  final VoidCallback? onToggle;
 
   @override
   Widget build(BuildContext context) {
@@ -7780,7 +7936,7 @@ class _EventRoundHeader extends StatefulWidget {
   /// Empty control slots, so this row's date lines up with the first row's,
   /// which carries the rail's controls.
   final int reservedControlSlots;
-  final VoidCallback onToggle;
+  final VoidCallback? onToggle;
 
   @override
   State<_EventRoundHeader> createState() => _EventRoundHeaderState();

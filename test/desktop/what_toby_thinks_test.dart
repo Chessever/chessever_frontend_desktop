@@ -207,6 +207,7 @@ Future<_Harness> _pump(
   required bool premium,
   bool toby = false,
   bool guest = false,
+  bool compactPredictions = false,
   double width = _wide,
   double height = 560,
   FutureOr<GamebaseTobyReply> Function(_Call call, int index)? answer,
@@ -297,7 +298,10 @@ Future<_Harness> _pump(
                   child: SizedBox(
                     width: width,
                     height: height,
-                    child: _Pane(harness: harness),
+                    child: _Pane(
+                      harness: harness,
+                      compactPredictions: compactPredictions,
+                    ),
                   ),
                 ),
               ),
@@ -317,9 +321,10 @@ Future<_Harness> _pump(
 final _targetNotifier = ValueNotifier<TobyTarget>(_target());
 
 class _Pane extends ConsumerWidget {
-  const _Pane({required this.harness});
+  const _Pane({required this.harness, required this.compactPredictions});
 
   final _Harness harness;
+  final bool compactPredictions;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -354,6 +359,7 @@ class _Pane extends ConsumerWidget {
                           controller: harness.controller,
                           onPlayUci: harness.played.add,
                           bookAccess: harness.bookAccess,
+                          compactPredictions: compactPredictions,
                         ),
                   )
                   : const Text('Stockfish lines'),
@@ -785,6 +791,44 @@ void main() {
         findsOneWidget,
       );
     });
+
+    testWidgets(
+      'compact Toby rows keep percentages without idle background fill',
+      (tester) async {
+        final h = await _pump(
+          tester,
+          premium: true,
+          toby: true,
+          compactPredictions: true,
+        );
+        await _settle(tester);
+        final chance = find.text('71.0%');
+        expect(chance, findsOneWidget);
+        expect(find.text('20.0%'), findsOneWidget);
+        final row = _painted(tester, '_TobyRowPainter').first;
+        expect(
+          row,
+          isNot(
+            paints..rect(
+              rect: Rect.fromLTWH(
+                0,
+                0,
+                (row.size.width * .71).roundToDouble(),
+                row.size.height,
+              ),
+            ),
+          ),
+        );
+        final gesture = await _hover(tester, chance);
+        await tester.pump(const Duration(milliseconds: 350));
+        expect(row, paints..rrect(color: kBlack3Color));
+        await tester.tap(chance);
+        await gesture.moveTo(const Offset(890, 690));
+        await tester.pumpAndSettle();
+        expect(h.controller.pinnedUci(_positionKey), 'g1f3');
+        expect(row, paints..rrect(color: kBlack3Color));
+      },
+    );
 
     testWidgets('rows read like Stockfish rows: the chance in the score '
         'column, teal and bold, the move after it, each row filled to its '

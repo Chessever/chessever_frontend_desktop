@@ -21,10 +21,12 @@ class ExplorerFiltersPopoverButton extends ConsumerStatefulWidget {
   const ExplorerFiltersPopoverButton({
     super.key,
     this.compact = false,
+    this.boardToolbar = false,
     this.scopedPlayer,
   });
 
   final bool compact;
+  final bool boardToolbar;
   final GamebasePlayer? scopedPlayer;
 
   @override
@@ -42,6 +44,70 @@ class _ExplorerFiltersPopoverButtonState
   void dispose() {
     _controller.dispose();
     super.dispose();
+  }
+
+  Widget _boardToolbarTrigger(int activeCount) {
+    final tooltip =
+        activeCount > 0 ? 'Filters · $activeCount active' : 'Filters';
+    return DesktopTooltip(
+      message: tooltip,
+      child: FTappable(
+        onPress: _controller.toggle,
+        semanticsLabel: tooltip,
+        builder: (context, states, _) {
+          final focused = states.contains(WidgetState.focused);
+          final hovered = states.contains(WidgetState.hovered);
+          return AnimatedContainer(
+            duration: const Duration(milliseconds: 120),
+            width: 40,
+            height: 40,
+            alignment: Alignment.center,
+            decoration: BoxDecoration(
+              color: Colors.transparent,
+              borderRadius: BorderRadius.circular(7),
+              border: focused ? Border.all(color: kPrimaryColor) : null,
+            ),
+            child: Stack(
+              alignment: Alignment.center,
+              children: [
+                Icon(
+                  Icons.tune_rounded,
+                  size: 21,
+                  color:
+                      activeCount > 0
+                          ? kPrimaryColor
+                          : hovered || focused
+                          ? kWhiteColor
+                          : kWhiteColor70,
+                ),
+                if (activeCount > 0)
+                  Positioned(
+                    top: 3,
+                    right: 2,
+                    child: DecoratedBox(
+                      decoration: BoxDecoration(
+                        color: kPrimaryColor,
+                        borderRadius: BorderRadius.circular(8),
+                      ),
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 3),
+                        child: Text(
+                          '$activeCount',
+                          style: const TextStyle(
+                            fontSize: 9,
+                            fontWeight: FontWeight.w800,
+                            color: kBackgroundColor,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+              ],
+            ),
+          );
+        },
+      ),
+    );
   }
 
   @override
@@ -72,86 +138,96 @@ class _ExplorerFiltersPopoverButtonState
                 ),
               ),
             ),
-        child: DesktopTooltip(
-          message: hasActive ? 'Filters · $activeCount active' : 'Filters',
-          child: ClickCursor(
-            child: MouseRegion(
-              onEnter: (_) => setState(() => _hovered = true),
-              onExit: (_) => setState(() => _hovered = false),
-              child: GestureDetector(
-                behavior: HitTestBehavior.opaque,
-                onTap: _controller.toggle,
-                child: AnimatedContainer(
-                  duration: const Duration(milliseconds: 120),
-                  curve: Curves.easeOutCubic,
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 10,
-                    vertical: 6,
-                  ),
-                  decoration: BoxDecoration(
-                    color:
-                        hasActive
-                            ? kPrimaryColor.withValues(alpha: 0.12)
-                            : (_hovered ? kBlack3Color : Colors.transparent),
-                    borderRadius: BorderRadius.circular(6),
-                    border: Border.all(
-                      color:
-                          hasActive
-                              ? kPrimaryColor.withValues(alpha: 0.45)
-                              : (_hovered
-                                  ? kWhiteColor.withValues(alpha: 0.18)
-                                  : kDividerColor),
-                    ),
-                  ),
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Icon(
-                        Icons.tune_rounded,
-                        size: widget.compact ? 20 : 13,
-                        color: hasActive ? kPrimaryColor : kWhiteColor70,
-                      ),
-                      if (!widget.compact) ...[
-                        const SizedBox(width: 6),
-                        Text(
-                          'Filters',
-                          style: TextStyle(
-                            color: hasActive ? kWhiteColor : kWhiteColor70,
-                            fontSize: 11,
-                            fontWeight: FontWeight.w700,
-                            letterSpacing: 0.3,
-                          ),
-                        ),
-                      ],
-                      if (hasActive) ...[
-                        const SizedBox(width: 6),
-                        Container(
+        child:
+            widget.boardToolbar
+                ? _boardToolbarTrigger(activeCount)
+                : DesktopTooltip(
+                  message:
+                      hasActive ? 'Filters · $activeCount active' : 'Filters',
+                  child: ClickCursor(
+                    child: MouseRegion(
+                      onEnter: (_) => setState(() => _hovered = true),
+                      onExit: (_) => setState(() => _hovered = false),
+                      child: GestureDetector(
+                        behavior: HitTestBehavior.opaque,
+                        onTap: _controller.toggle,
+                        child: AnimatedContainer(
+                          duration: const Duration(milliseconds: 120),
+                          curve: Curves.easeOutCubic,
                           padding: const EdgeInsets.symmetric(
-                            horizontal: 5,
-                            vertical: 1,
+                            horizontal: 10,
+                            vertical: 6,
                           ),
                           decoration: BoxDecoration(
-                            color: kPrimaryColor,
-                            borderRadius: BorderRadius.circular(8),
-                          ),
-                          child: Text(
-                            '$activeCount',
-                            style: const TextStyle(
-                              color: kBackgroundColor,
-                              fontSize: 10,
-                              fontWeight: FontWeight.w800,
-                              fontFeatures: [FontFeature.tabularFigures()],
+                            color:
+                                hasActive
+                                    ? kPrimaryColor.withValues(alpha: 0.12)
+                                    : (_hovered
+                                        ? kBlack3Color
+                                        : Colors.transparent),
+                            borderRadius: BorderRadius.circular(6),
+                            border: Border.all(
+                              color:
+                                  hasActive
+                                      ? kPrimaryColor.withValues(alpha: 0.45)
+                                      : (_hovered
+                                          ? kWhiteColor.withValues(alpha: 0.18)
+                                          : kDividerColor),
                             ),
                           ),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Icon(
+                                Icons.tune_rounded,
+                                size: widget.compact ? 20 : 13,
+                                color:
+                                    hasActive ? kPrimaryColor : kWhiteColor70,
+                              ),
+                              if (!widget.compact) ...[
+                                const SizedBox(width: 6),
+                                Text(
+                                  'Filters',
+                                  style: TextStyle(
+                                    color:
+                                        hasActive ? kWhiteColor : kWhiteColor70,
+                                    fontSize: 11,
+                                    fontWeight: FontWeight.w700,
+                                    letterSpacing: 0.3,
+                                  ),
+                                ),
+                              ],
+                              if (hasActive) ...[
+                                const SizedBox(width: 6),
+                                Container(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 5,
+                                    vertical: 1,
+                                  ),
+                                  decoration: BoxDecoration(
+                                    color: kPrimaryColor,
+                                    borderRadius: BorderRadius.circular(8),
+                                  ),
+                                  child: Text(
+                                    '$activeCount',
+                                    style: const TextStyle(
+                                      color: kBackgroundColor,
+                                      fontSize: 10,
+                                      fontWeight: FontWeight.w800,
+                                      fontFeatures: [
+                                        FontFeature.tabularFigures(),
+                                      ],
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ],
+                          ),
                         ),
-                      ],
-                    ],
+                      ),
+                    ),
                   ),
                 ),
-              ),
-            ),
-          ),
-        ),
       ),
     );
   }

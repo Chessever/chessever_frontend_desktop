@@ -1355,7 +1355,6 @@ class _EngineLinesSurfaceState extends State<_EngineLinesSurface> {
       return old;
     }
     return _rows[index] = _PvLine(
-      rank: index + 1,
       pv: pv,
       fen: widget.fen,
       onPlayUci: widget.onPlayUci == null ? null : _play,
@@ -2515,7 +2514,6 @@ Widget enginePvLineForTesting({
   bool interactive = true,
   Future<List<String>> Function(Map<String, String>)? formatSan,
 }) => _PvLine(
-  rank: 1,
   pv: pv,
   fen: fen,
   onPlayUci: onPlayUci,
@@ -2526,7 +2524,6 @@ Widget enginePvLineForTesting({
 
 class _PvLine extends StatefulWidget {
   const _PvLine({
-    required this.rank,
     this.interactive = true,
     required this.pv,
     required this.fen,
@@ -2536,7 +2533,6 @@ class _PvLine extends StatefulWidget {
     this.formattedSan,
   });
 
-  final int rank;
   final BoardPv pv;
   final bool interactive;
   final String fen;
@@ -2824,14 +2820,7 @@ class _PvLineState extends State<_PvLine> {
           return Container(
             padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
             decoration: BoxDecoration(
-              color:
-                  widget.rank == 1
-                      ? Color.lerp(
-                        kBlack3Color,
-                        kBlack2Color.withValues(alpha: 0.6),
-                        h,
-                      )
-                      : kBlack3Color.withValues(alpha: kBlack3Color.a * h),
+              color: kBlack3Color.withValues(alpha: kBlack3Color.a * h),
               borderRadius: BorderRadius.circular(4),
               border: Border.all(
                 color: kPrimaryColor.withValues(alpha: 0.4 * h),

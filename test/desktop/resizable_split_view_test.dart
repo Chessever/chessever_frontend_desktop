@@ -2,8 +2,77 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:chessever/desktop/widgets/resizable_split_view.dart';
+import 'package:chessever/desktop/widgets/broadcast_video_dock.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 void main() {
+  testWidgets('broadcast rail drags past 520 and restores its saved width', (
+    tester,
+  ) async {
+    SharedPreferences.setMockInitialValues({});
+    tester.view.physicalSize = const Size(1650, 900);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    const games = ValueKey('resize-video-games');
+    const board = ValueKey('resize-video-board');
+    const analysis = ValueKey('resize-video-analysis');
+    Widget workspace() => MaterialApp(
+      home: Scaffold(
+        body: ResizableSplitView(
+          axis: Axis.horizontal,
+          storageKey: 'test-video-resize',
+          children: [
+            boardGamesRailSplitChild(
+              games: const SizedBox(key: games),
+              initialWeight: .23,
+              initiallyCollapsed: false,
+              inRoundWall: false,
+              hasDockedVideo: true,
+            ),
+            const SplitChild(
+              label: 'Board',
+              minSize: 380,
+              initialWeight: .49,
+              child: SizedBox(key: board),
+            ),
+            const SplitChild(
+              label: 'Analysis',
+              minSize: 280,
+              initialWeight: .28,
+              child: SizedBox(key: analysis),
+            ),
+          ],
+        ),
+      ),
+    );
+    await tester.pumpWidget(workspace());
+    await tester.pumpAndSettle();
+    final oldAnalysis = tester.getSize(find.byKey(analysis)).width;
+    final gutter = tester.getTopRight(find.byKey(games)) + const Offset(4, 100);
+    await tester.timedDragFrom(
+      gutter,
+      const Offset(700, 0),
+      const Duration(milliseconds: 350),
+    );
+    await tester.pumpAndSettle();
+    final wider = tester.getSize(find.byKey(games)).width;
+    expect(wider, greaterThan(700));
+    expect(tester.getSize(find.byKey(board)).width, greaterThanOrEqualTo(380));
+    expect(tester.getSize(find.byKey(analysis)).width, closeTo(oldAnalysis, 1));
+    await tester.pump(const Duration(seconds: 2));
+    await tester.pumpWidget(const SizedBox());
+    await tester.pump();
+    await tester.pumpWidget(workspace());
+    await tester.pumpAndSettle();
+    expect(tester.getSize(find.byKey(games)).width, closeTo(wider, 1));
+    tester.view.physicalSize = const Size(1050, 900);
+    await tester.pumpAndSettle();
+    expect(tester.getSize(find.byKey(board)).width, greaterThanOrEqualTo(380));
+    expect(
+      tester.getSize(find.byKey(analysis)).width,
+      greaterThanOrEqualTo(280),
+    );
+  });
   testWidgets('collapsed rail restore invokes child restore hook', (
     tester,
   ) async {

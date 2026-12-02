@@ -113,6 +113,15 @@ class _LocalOpeningTreeMoveQuery {
 }
 
 class DesktopOpeningExplorer extends ConsumerWidget {
+  // The Board split sizes its default viewport using the same extents as the
+  // scrollable move table (one-pixel separators and two-pixel end padding).
+  static const double compactHeaderHeight = 24;
+  static const double compactRowHeight = 27;
+  static const double compactRowStride = compactRowHeight + 1;
+
+  static double compactHeightForRows(int count) =>
+      compactHeaderHeight + 3 + compactRowStride * count;
+
   const DesktopOpeningExplorer({
     super.key,
     required this.onMove,
@@ -599,8 +608,11 @@ class _ExplorerBodyState extends ConsumerState<_ExplorerBody> {
     if (!_scrollController.hasClients) return;
     final position = _scrollController.position;
     final viewport = position.viewportDimension;
-    final target =
-        (index * _approxRowHeight) - viewport / 2 + _approxRowHeight / 2;
+    final rowStride =
+        widget.compactColumns
+            ? DesktopOpeningExplorer.compactRowStride
+            : _approxRowHeight;
+    final target = index * rowStride - viewport / 2 + rowStride / 2;
     final clamped = target.clamp(0.0, position.maxScrollExtent);
     _scrollController.animateTo(
       clamped,
@@ -921,8 +933,8 @@ class _ColumnDims {
           gap: gap,
           horizontalPad: horizontalPad,
           showResultBar: true,
-          headerHeight: 24,
-          rowMinHeight: 30,
+          headerHeight: DesktopOpeningExplorer.compactHeaderHeight,
+          rowMinHeight: DesktopOpeningExplorer.compactRowHeight,
         );
       }
       const horizontalPad = 8.0;
@@ -941,8 +953,8 @@ class _ColumnDims {
         gap: gap,
         horizontalPad: horizontalPad,
         showResultBar: true,
-        headerHeight: 24,
-        rowMinHeight: 30,
+        headerHeight: DesktopOpeningExplorer.compactHeaderHeight,
+        rowMinHeight: DesktopOpeningExplorer.compactRowHeight,
       );
     }
     if (width >= 660) {
@@ -1622,7 +1634,11 @@ class _MoveRowState extends ConsumerState<_MoveRow> {
               ),
               padding: EdgeInsets.symmetric(
                 horizontal: dims.horizontalPad,
-                vertical: 6,
+                vertical:
+                    dims.rowMinHeight == DesktopOpeningExplorer.compactRowHeight
+                        // The 22 px games button must fit the 27 px row.
+                        ? 2.5
+                        : 6,
               ),
               child: Row(
                 children: [

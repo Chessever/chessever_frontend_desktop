@@ -36,6 +36,7 @@ import 'package:chessever/screens/standings/score_card_screen.dart'
 import 'package:chessever/screens/tour_detail/games_tour/models/games_tour_model.dart';
 import 'package:chessever/screens/tour_detail/games_tour/providers/knockout_tournament_state_provider.dart';
 import 'package:chessever/screens/tour_detail/player_tour/player_tour_screen_provider.dart';
+import 'package:chessever/desktop/widgets/event_rail_search.dart';
 import 'package:chessever/theme/app_theme.dart';
 import 'package:chessever/utils/location_service_provider.dart';
 import 'package:chessever/widgets/federation_flag.dart';
@@ -538,6 +539,7 @@ class TournamentStandingsView extends HookConsumerWidget {
     this.photoResolver,
     this.gameOpener,
     this.compact = false,
+    this.eventSearch,
   });
 
   final String tabId;
@@ -546,6 +548,7 @@ class TournamentStandingsView extends HookConsumerWidget {
   final StandingsPhotoResolver? photoResolver;
   final StandingsGameOpener? gameOpener;
   final bool compact;
+  final EventRailSearch? eventSearch;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -560,6 +563,7 @@ class TournamentStandingsView extends HookConsumerWidget {
               : ref.watch(tournamentRosterStandingsProvider(tourId));
       return _CompactTournamentStandings(
         standings: compactStandings,
+        search: eventSearch,
         photoResolver:
             photoResolver ??
             (fideId) => FidePhotoService.getPhotoUrlOrNull(fideId),
@@ -923,11 +927,13 @@ List<PlayerStandingModel> _mergeOfficialRosterRows(
 class _CompactTournamentStandings extends StatelessWidget {
   const _CompactTournamentStandings({
     required this.standings,
+    required this.search,
     required this.photoResolver,
     required this.onOpenScoreCard,
   });
 
   final AsyncValue<List<PlayerStandingModel>> standings;
+  final EventRailSearch? search;
   final StandingsPhotoResolver photoResolver;
   final ValueChanged<PlayerStandingModel> onOpenScoreCard;
 
@@ -938,16 +944,27 @@ class _CompactTournamentStandings extends StatelessWidget {
       skipLoadingOnReload: true,
       data: (players) {
         if (players.isEmpty) return const _Empty();
+        final filter = search;
+        final rows = [
+          for (final (index, player) in players.indexed)
+            if (filter == null ||
+                filter.matches(player.name) ||
+                filter.matches(player.team))
+              (player: player, rank: player.overallRank ?? index + 1),
+        ];
+        if (rows.isEmpty) {
+          return const EventRailSearchMessage('No matching players.');
+        }
         return DesktopScrollHost(
           child: ListView.separated(
             key: const PageStorageKey<String>('event-rail-standings'),
             physics: const DesktopScrollPhysics(),
             padding: const EdgeInsets.fromLTRB(8, 2, 8, 10),
-            itemCount: players.length,
+            itemCount: rows.length,
             separatorBuilder:
                 (_, __) => const Divider(color: kDividerColor, height: 1),
             itemBuilder: (context, index) {
-              final player = players[index];
+              final (:player, :rank) = rows[index];
               return _CompactStandingRow(
                 // Stable per-player identity, mirroring the web rail's
                 // `key={row.playerId}` (CompactStandingsList.tsx:130), so a
@@ -957,7 +974,7 @@ class _CompactTournamentStandings extends StatelessWidget {
                   'event-standing-${player.fideId ?? player.name}',
                 ),
                 player: player,
-                rank: player.overallRank ?? index + 1,
+                rank: rank,
                 photoResolver: photoResolver,
                 onOpen: () => onOpenScoreCard(player),
               );
