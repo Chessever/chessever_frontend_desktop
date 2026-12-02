@@ -13,7 +13,8 @@ import 'package:chessever/repository/gamebase/collections/collection_copy_rules.
 /// [pgn] (one game) as its headers and main line only: no comments
 /// (command comments such as `[%clk]` and `[%eval]` included), no
 /// variations, no NAGs. The headers are kept as written, `Result` among
-/// them, and the movetext ends in the result.
+/// them, and the movetext ends in the result, except ChessEver's own
+/// analysis headers ([_analysisHeaderKeys]), as on the phone.
 String movesOnlyPgn(String pgn) {
   final parsed = PgnGame.parsePgn(pgn, initHeaders: PgnGame.emptyHeaders);
   final root = PgnNode<PgnNodeData>();
@@ -23,7 +24,8 @@ String movesOnlyPgn(String pgn) {
     tail.children.add(child);
     tail = child;
   }
-  final headers = Map<String, String>.of(parsed.headers);
+  final headers = Map<String, String>.of(parsed.headers)
+    ..removeWhere((key, _) => _analysisHeaderKeys.contains(key.toLowerCase()));
   if (!headers.containsKey('Result')) {
     // dartchess reads a decisive termination into `Result` but not a draw.
     final termination = _termination.firstMatch(pgn.replaceAll(_comment, ' '));
@@ -35,6 +37,14 @@ String movesOnlyPgn(String pgn) {
     comments: const <String>[],
   ).makePgn();
 }
+
+/// Headers that carry ChessEver's analysis of the game (its Game Report and
+/// move classes), not facts about it. The phone's `movesOnlyPgn` drops the
+/// same two.
+const _analysisHeaderKeys = <String>{
+  'chesseverreport',
+  'chesseverclassification',
+};
 
 final RegExp _comment = RegExp(r'\{[^}]*\}|;[^\r\n]*');
 final RegExp _termination = RegExp(r'(1-0|0-1|1/2-1/2|\*)\s*$');

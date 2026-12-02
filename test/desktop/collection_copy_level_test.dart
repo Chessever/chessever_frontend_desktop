@@ -52,6 +52,16 @@ c5 \$2 (1... e5 2. Nf3 {the old way} Nc6) 2. Nf3!? d6 ; a line comment
       }
     });
 
+    test("drops ChessEver's analysis headers, as the phone does", () {
+      final out = movesOnlyPgn(
+        '[White "A"]\n[ChessEverReport "v1:abc"]\n'
+        '[ChessEverClassification "best,good"]\n\n1. e4 e5 *',
+      );
+      expect(out, contains('[White "A"]'));
+      expect(out, isNot(contains('ChessEver')));
+      expect(out, contains('1. e4 e5 *'));
+    });
+
     test('keeps the result, a draw with no Result header included', () {
       expect(
         movesOnlyPgn('1. d4 {x} d5 1/2-1/2'),
