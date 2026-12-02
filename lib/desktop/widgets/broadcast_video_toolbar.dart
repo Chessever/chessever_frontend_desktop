@@ -292,6 +292,9 @@ class _BroadcastVideoToolbarState extends State<BroadcastVideoToolbar> {
                                   onSelect: widget.onSelect,
                                   onToggle: widget.onToggle,
                                   onChannelMenu: _openChannelMenu,
+                                  onPin: widget.onPin,
+                                  followedAuthors: widget.followedAuthors,
+                                  onFollowAuthor: widget.onFollowAuthor,
                                   openMenuBelow: widget.openMenusBelow,
                                   onMenuVisibilityChanged:
                                       _reportMenuVisibility,
@@ -431,6 +434,9 @@ class _LanguageGroupButton extends StatefulWidget {
     required this.onSelect,
     required this.onToggle,
     required this.onChannelMenu,
+    required this.onPin,
+    required this.followedAuthors,
+    required this.onFollowAuthor,
     required this.openMenuBelow,
     this.onMenuVisibilityChanged,
   });
@@ -444,6 +450,9 @@ class _LanguageGroupButton extends StatefulWidget {
   /// so the highlighted circle closes the video it opened.
   final VoidCallback onToggle;
   final _OpenChannelMenu onChannelMenu;
+  final ValueChanged<String> onPin;
+  final Map<String, bool> followedAuthors;
+  final ValueChanged<String>? onFollowAuthor;
   final bool openMenuBelow;
   final ValueChanged<bool>? onMenuVisibilityChanged;
 
@@ -644,10 +653,18 @@ class _LanguageGroupButtonState extends State<_LanguageGroupButton>
                   _closeMenu();
                   widget.onSelect(stream);
                 },
-                onContextMenu: (position, stream) {
-                  widget.onChannelMenu(position, stream);
+                onPin: (id) {
                   _closeMenu();
+                  widget.onPin(id);
                 },
+                followedAuthors: widget.followedAuthors,
+                onFollowAuthor:
+                    widget.onFollowAuthor == null
+                        ? null
+                        : (id) {
+                          _closeMenu();
+                          widget.onFollowAuthor?.call(id);
+                        },
               ),
             ),
         child: trigger,
@@ -909,21 +926,33 @@ class _StreamCountBadge extends StatelessWidget {
   }
 }
 
-class _GroupStreamMenu extends StatelessWidget {
+class _GroupStreamMenu extends StatefulWidget {
   const _GroupStreamMenu({
     required this.group,
     required this.selectedId,
     required this.onSelect,
-    required this.onContextMenu,
+    required this.onPin,
+    required this.followedAuthors,
+    required this.onFollowAuthor,
   });
 
   final BroadcastToolbarVideoGroup group;
   final String selectedId;
   final ValueChanged<BroadcastVideoStream> onSelect;
-  final void Function(Offset, BroadcastVideoStream) onContextMenu;
+  final ValueChanged<String> onPin;
+  final Map<String, bool> followedAuthors;
+  final ValueChanged<String>? onFollowAuthor;
+
+  @override
+  State<_GroupStreamMenu> createState() => _GroupStreamMenuState();
+}
+
+class _GroupStreamMenuState extends State<_GroupStreamMenu> {
+  String? _actionStream;
 
   @override
   Widget build(BuildContext context) {
+    final group = widget.group;
     final heading =
         group.kind == BroadcastToolbarVideoKind.cameras
             ? 'Cameras'
@@ -932,20 +961,101 @@ class _GroupStreamMenu extends StatelessWidget {
       width: 260,
       children: [
         _MenuHeader(label: '$heading · ${group.streams.length}'),
-        for (final stream in group.streams)
-          GestureDetector(
-            behavior: HitTestBehavior.opaque,
-            onSecondaryTapUp:
-                (details) => onContextMenu(details.globalPosition, stream),
-            child: _MenuRow(
-              label: broadcastToolbarStreamName(stream),
-              selected: stream.id == selectedId,
-              onTap: () => onSelect(stream),
-            ),
-          ),
+        for (final stream in group.streams) _row(stream),
       ],
     );
   }
+
+  Widget _row(BroadcastVideoStream stream) {
+    final name = broadcastToolbarStreamName(stream);
+    final showActions = _actionStream == stream.id;
+    final followed = widget.followedAuthors[stream.id];
+    // A pinned stream leaves this list and is unpinned from its own flag.
+    // Keep secondary-click actions inside the same popover above the player.
+    return GestureDetector(
+      key: ValueKey(stream.id),
+      behavior: HitTestBehavior.opaque,
+      onSecondaryTapUp: (_) => setState(() => _actionStream = stream.id),
+      child: Row(
+        children: [
+          Expanded(
+            child: _MenuRow(
+              label: name,
+              selected: stream.id == widget.selectedId,
+              onTap: () => widget.onSelect(stream),
+            ),
+          ),
+          if (showActions && followed != null && widget.onFollowAuthor != null)
+            _GroupStreamAction(
+              label: followed ? 'Unfollow author' : 'Follow author',
+              onPress: () => widget.onFollowAuthor!(stream.id),
+              child: Icon(
+                followed
+                    ? Icons.person_remove_outlined
+                    : Icons.person_add_outlined,
+                size: 15,
+              ),
+            ),
+          _GroupStreamAction(
+            label: 'Pin $name',
+            onPress: () => widget.onPin(stream.id),
+            child:
+                showActions
+                    ? const Text(
+                      'Pin',
+                      style: TextStyle(fontSize: 14, color: kPrimaryColor),
+                    )
+                    : const Icon(
+                      Icons.push_pin_outlined,
+                      size: 14,
+                      color: kLightGreyColor,
+                    ),
+          ),
+          const SizedBox(width: 4),
+        ],
+      ),
+    );
+  }
+}
+
+class _GroupStreamAction extends StatelessWidget {
+  const _GroupStreamAction({
+    required this.label,
+    required this.onPress,
+    required this.child,
+  });
+
+  final String label;
+  final VoidCallback onPress;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) => FTheme(
+    data: FThemes.zinc.dark,
+    child: DesktopTooltip(
+      message: label,
+      child: FTappable(
+        style: _withoutForuiBounce,
+        onPress: onPress,
+        semanticsLabel: label,
+        builder:
+            (context, states, _) => AnimatedContainer(
+              duration: const Duration(milliseconds: 120),
+              constraints: const BoxConstraints(minWidth: 36, minHeight: 40),
+              padding: const EdgeInsets.symmetric(horizontal: 8),
+              decoration: BoxDecoration(
+                borderRadius: BorderRadius.circular(6),
+                color:
+                    states.contains(WidgetState.hovered) ||
+                            states.contains(WidgetState.focused)
+                        ? kPrimaryColor.withValues(alpha: 0.12)
+                        : Colors.transparent,
+              ),
+              child: Center(child: child),
+            ),
+      ),
+    ),
+  );
 }
 
 class _MenuSurface extends StatelessWidget {
