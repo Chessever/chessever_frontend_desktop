@@ -1,3 +1,4 @@
+import 'package:chessever/desktop/widgets/desktop_tooltip.dart';
 import 'package:chessever/desktop/services/broadcast_video_streams.dart';
 import 'package:flutter/gestures.dart';
 import 'package:chessever/desktop/widgets/broadcast_video_toolbar.dart';
@@ -221,6 +222,8 @@ void main() {
     );
     await tester.pumpAndSettle();
     expect(pins, isEmpty);
+    expect(find.text('English · 2').hitTestable(), findsOneWidget);
+    expect(find.text('Studio').hitTestable(), findsOneWidget);
     expect(menuStates, [true]);
     await tester.tap(find.text('Pin'));
     await tester.pumpAndSettle();
@@ -230,6 +233,67 @@ void main() {
 
     // Let the hover tooltip's delay timer run out before teardown.
     await tester.pump(const Duration(seconds: 5));
+  });
+
+  testWidgets('pinning from the list moves only that channel to its own flag', (
+    tester,
+  ) async {
+    final pins = <String>[];
+    final streams = [
+      stream(id: 'en1', label: 'Board · English', countryCode: 'GB'),
+      stream(id: 'en2', label: 'Studio · English', countryCode: 'GB'),
+      stream(id: 'en3', label: 'Guest · English', countryCode: 'GB'),
+      stream(id: 'es1', label: 'Canal · Spanish', countryCode: 'ES'),
+    ];
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: Align(
+            alignment: Alignment.topLeft,
+            child: SizedBox(
+              width: 230,
+              child: StatefulBuilder(
+                builder:
+                    (context, setState) => BroadcastVideoToolbar(
+                      streams: streams,
+                      selectedId: 'en1',
+                      visible: true,
+                      pins: List.of(pins),
+                      onSelect: (_) => fail('Pinning must not switch video'),
+                      onToggle: () => fail('Pinning must not hide video'),
+                      onPin: (id) => setState(() => pins.insert(0, id)),
+                      openMenusBelow: true,
+                    ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.tap(find.text('3'));
+    await tester.pumpAndSettle();
+    await tester.tap(
+      find.byWidgetPredicate(
+        (widget) => widget is DesktopTooltip && widget.message == 'Pin Studio',
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(pins, ['en2']);
+    expect(find.text('English · 3'), findsNothing);
+    final pinFlag = find.byKey(
+      const ValueKey('desktop-broadcast-video-language-stream:en2'),
+    );
+    expect(pinFlag.hitTestable(), findsOneWidget);
+    expect(
+      tester.getCenter(pinFlag).dx,
+      lessThan(tester.getCenter(find.text('2')).dx),
+    );
+    await tester.tap(find.text('2'));
+    await tester.pumpAndSettle();
+    expect(find.text('English · 2'), findsOneWidget);
+    expect(find.text('Studio'), findsNothing);
+    expect(find.text('Board'), findsOneWidget);
+    expect(find.text('Guest'), findsOneWidget);
   });
 
   testWidgets('language marks are circular cover-cropped flags', (
