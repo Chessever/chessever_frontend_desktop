@@ -1,5 +1,6 @@
 import 'package:chessever/screens/chessboard/analysis/chess_game.dart';
 import 'package:chessever/screens/chessboard/notation/notation_pointer.dart';
+import 'package:chessever/utils/pgn_time_control.dart';
 import 'package:dartchess/dartchess.dart' show Chess;
 
 /// Presentation data only. Never replaces a stored clock or PGN comment.
@@ -8,11 +9,13 @@ class NotationMoveTiming {
     this.elapsed,
     this.remaining,
     this.isRecorded = false,
+    this.isPeriodTransition = false,
   });
 
   final Duration? elapsed;
   final Duration? remaining;
   final bool isRecorded;
+  final bool isPeriodTransition;
 
   String? get label => elapsed == null ? null : formatNotationElapsed(elapsed!);
 
@@ -35,8 +38,9 @@ class NotationMoveTimingIndex {
       _moves[NotationPointer.encode(pointer)];
 
   factory NotationMoveTimingIndex.fromGame(ChessGame game) {
+    final control = game.metadata['TimeControl']?.toString();
     final periods = _storedTimeControl(
-      game.metadata['TimeControl']?.toString(),
+      explicitIncrementStartTimeControl(control) ?? control,
     );
     final moves = <String, NotationMoveTiming>{};
     final initialBase =
@@ -61,29 +65,47 @@ class NotationMoveTimingIndex {
         final clock = _remainingClock(move);
         final remaining = clock.value;
         final recorded = _recordedElapsed(move.comments);
+        final phase = _timingPhaseAt(periods, move.num);
+        final isPeriodTransition =
+            phase != null && (phase.boundaryBonus > 0 || phase.afterBoundary);
         Duration? elapsed;
+        var bonusCredited = false;
         final nullMove = move.uci == '0000' || move.san == '--';
         if (!nullMove && ply >= 0) {
-          if (recorded.seen) {
-            elapsed = recorded.value;
-          } else {
-            final previous = before.reading(move.turn);
-            final increment = _incrementAt(periods, move.num);
-            if (clock.reliable &&
-                remaining != null &&
-                previous != null &&
-                previous.moveNumber == move.num - 1 &&
-                increment != null) {
-              final candidate =
-                  previous.clock + Duration(seconds: increment) - remaining;
-              if (!candidate.isNegative) elapsed = candidate;
+          final previous = before.reading(move.turn);
+          Duration? inferred;
+          if (clock.reliable &&
+              remaining != null &&
+              previous != null &&
+              previous.moveNumber == move.num - 1 &&
+              phase != null) {
+            final delta =
+                previous.clock + Duration(seconds: phase.increment) - remaining;
+            if (phase.boundaryBonus > 0) {
+              // Only apply the bonus if the new reading is impossible without
+              // it, and still physically possible with it. Remember the proof
+              // for this player's next move on this branch only.
+              final withBonus = delta + Duration(seconds: phase.boundaryBonus);
+              if (phase.entersFinalPeriod &&
+                  (!phase.afterBoundary || previous.bonusCredited) &&
+                  delta.isNegative &&
+                  !withBonus.isNegative &&
+                  remaining >= Duration(seconds: phase.boundaryBonus)) {
+                inferred = withBonus;
+                bonusCredited = true;
+              }
+            } else if ((!phase.afterBoundary || previous.bonusCredited) &&
+                !delta.isNegative) {
+              inferred = delta;
             }
           }
+          elapsed = recorded.seen ? recorded.value : inferred;
         }
         moves[NotationPointer.encode(pointer)] = NotationMoveTiming(
           elapsed: elapsed,
           remaining: remaining,
           isRecorded: !nullMove && recorded.seen && elapsed != null,
+          isPeriodTransition: isPeriodTransition,
         );
         final after =
             nullMove || ply < 0
@@ -92,6 +114,7 @@ class NotationMoveTimingIndex {
                   move,
                   clock.reliable ? remaining : null,
                   ply + 1,
+                  bonusCredited: bonusCredited,
                 );
         final variations = move.variations ?? const <ChessLine>[];
         for (var v = 0; v < variations.length; v++) {
@@ -118,9 +141,14 @@ class NotationMoveTimingIndex {
 }
 
 class _ClockReading {
-  const _ClockReading(this.moveNumber, this.clock);
+  const _ClockReading(
+    this.moveNumber,
+    this.clock, {
+    this.bonusCredited = false,
+  });
   final int moveNumber;
   final Duration clock;
+  final bool bonusCredited;
 }
 
 class _ClockHistory {
@@ -132,9 +160,17 @@ class _ClockHistory {
   _ClockReading? reading(ChessColor color) =>
       color == ChessColor.white ? white : black;
 
-  _ClockHistory after(ChessMove move, Duration? clock, int nextPly) {
+  _ClockHistory after(
+    ChessMove move,
+    Duration? clock,
+    int nextPly, {
+    required bool bonusCredited,
+  }) {
     // A missing clock clears this player's reading; never bridge a gap.
-    final next = clock == null ? null : _ClockReading(move.num, clock);
+    final next =
+        clock == null
+            ? null
+            : _ClockReading(move.num, clock, bonusCredited: bonusCredited);
     return _ClockHistory(
       nextPly: nextPly,
       white: move.turn == ChessColor.white ? next : white,
@@ -270,34 +306,35 @@ List<_TimingPeriod> _storedTimeControl(String? value) {
   return result;
 }
 
-int? _incrementAt(List<_TimingPeriod> periods, int moveNumber) {
-  if (periods.isEmpty || moveNumber < 1) return null;
+({
+  int increment,
+  int boundaryBonus,
+  bool afterBoundary,
+  bool entersFinalPeriod,
+})?
+_timingPhaseAt(List<_TimingPeriod> periods, int moveNumber) {
+  if (moveNumber < 1) return null;
   var passed = 0;
   for (var i = 0; i < periods.length; i++) {
     final period = periods[i];
     final count = period.moves;
-    if (count == null) {
-      // Broadcasters may credit a new period on the boundary move or the
-      // following one. Omit both rather than fabricate a huge elapsed time.
-      if (passed > 0 && moveNumber == passed + 1) return null;
-      return period.increment;
+    final last = i == periods.length - 1;
+    final offset = moveNumber - passed - 1;
+    if (count == null || offset < count || last) {
+      final relative = count == null ? offset : offset % count;
+      return (
+        increment: period.increment,
+        entersFinalPeriod:
+            i == periods.length - 2 && periods[i + 1].moves == null,
+        boundaryBonus:
+            count != null && relative == count - 1
+                ? (last ? period.seconds : periods[i + 1].seconds)
+                : 0,
+        afterBoundary:
+            relative == 0 && (passed > 0 || offset > 0) && period.seconds > 0,
+      );
     }
-    if (i == periods.length - 1) {
-      final relative = (moveNumber - passed - 1) % count + 1;
-      if (relative == count ||
-          ((passed > 0 || moveNumber > count) && relative == 1)) {
-        return null;
-      }
-      return period.increment;
-    }
-    final end = passed + count;
-    if (moveNumber <= end) {
-      if (moveNumber == end || (passed > 0 && moveNumber == passed + 1)) {
-        return null;
-      }
-      return period.increment;
-    }
-    passed = end;
+    passed += count;
   }
   return null;
 }

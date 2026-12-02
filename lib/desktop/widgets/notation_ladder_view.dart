@@ -4260,8 +4260,11 @@ class _LadderChipState extends State<_LadderChip>
     final transpositionCount = transpositionPointers?.length ?? 0;
 
     // Timing is presentation-only; stored remaining clocks stay unchanged.
-    // Elapsed time leads; the remaining clock shows only when it is unknown.
-    final clockText = elapsedLabel == null ? widget.clockText : null;
+    // Do not switch units halfway through a game when bonus timing is unclear.
+    final clockText =
+        elapsedLabel == null && timing?.isPeriodTransition != true
+            ? widget.clockText
+            : null;
     final children = <Widget>[
       if (widget.compact) sanText else Flexible(child: sanText),
       if (classificationType != null) ...[
