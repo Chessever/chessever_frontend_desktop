@@ -93,6 +93,8 @@ import 'package:chessever/desktop/state/pgn_intake.dart';
 import 'package:chessever/desktop/state/tournament_games.dart';
 import 'package:chessever/desktop/state/player_hover_rounds.dart';
 import 'package:chessever/desktop/state/user_move_nags.dart';
+import 'package:chessever/desktop/utils/live_move_quality.dart'
+    show liveMainlineDisplayNags;
 import 'package:chessever/desktop/utils/mainline_annotation_index.dart';
 import 'package:chessever/desktop/utils/notation_vertical_navigation.dart';
 import 'package:chessever/repository/gamebase/collections/collection_copy_pgn.dart';
@@ -5481,7 +5483,11 @@ class _BoardPaneContent extends HookConsumerWidget {
       ),
       [chessGame.value],
     );
+    // A live game never takes Lichess's judgements: its moves are judged by
+    // the live report the feed writes into the PGN. The accepted row status
+    // decides "live"; the PGN's `Result` alone can trail it by a delivery.
     final isResultLive =
+        isLiveGame ||
         (headers['Result'] ?? '').trim() == '*' ||
         (headers['Result'] ?? '').isEmpty;
     final lichessGameId = _extractLichessGameId(headers);
@@ -5599,7 +5605,12 @@ class _BoardPaneContent extends HookConsumerWidget {
       final resolved = resolveBoardMoveAssessment(
         isOnMainline: isOnMainline,
         userNags: userNagsForPly,
-        pgnNags: currentPly.nags,
+        // Same rule as the notation: a live mainline move shows its live
+        // report's class, never a bare standard verdict.
+        pgnNags:
+            isOnMainline && isLiveGame
+                ? liveMainlineDisplayNags(currentPly.nags)
+                : currentPly.nags,
         moveAnnotation:
             annotationIndex == null ? null : moveAnnotations[annotationIndex],
       );
@@ -8311,7 +8322,8 @@ ChessMove _mergeMatchingBroadcastMove(ChessMove oldMove, ChessMove freshMove) {
 ///
 /// So while [incoming] carries no report stamp, each mainline move that still
 /// sits on the same UCI path as [previous] keeps the class (and its paired
-/// verdict) and the eval it had, unless the incoming move brings its own.
+/// verdict, replacing any bare verdict on the incoming move) and the eval it
+/// had, unless the incoming move brings a class or an eval of its own.
 /// Moves after the first divergence get nothing. A stamped [incoming] is a
 /// report and replaces everything, so a re-analysis can change or drop a class.
 @visibleForTesting
@@ -8344,14 +8356,13 @@ ChessGame carryForwardLiveReportAnnotations({
 
     var nags = freshMove.nags;
     if (carryClass) {
-      final freshHasVerdict = freshNags.any(moveVerdictNags.contains);
+      // The class and its verdict travel as one pair. A bare verdict on the
+      // feed's write (a broadcaster's `$6`) must not end up beside a class it
+      // does not belong to, or the move would carry two judgements.
       nags = List<int>.unmodifiable(<int>[
-        ...freshNags,
-        if (!freshHasVerdict)
-          ...oldNags.where(
-            (nag) => moveVerdictNags.contains(nag) && !freshNags.contains(nag),
-          ),
-        ...oldClasses.where((nag) => !freshNags.contains(nag)),
+        ...freshNags.where((nag) => !moveVerdictNags.contains(nag)),
+        ...oldNags.where(moveVerdictNags.contains),
+        ...oldClasses,
       ]);
     }
     carried ??= List<ChessMove>.of(incoming.mainline);
