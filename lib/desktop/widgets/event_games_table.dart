@@ -57,6 +57,8 @@ import 'package:chessever/desktop/widgets/tournament_standings_view.dart';
 import 'package:chessever/screens/tour_detail/games_tour/providers/knockout_tournament_state_provider.dart';
 import 'package:chessever/desktop/widgets/table_display_value.dart';
 import 'package:chessever/desktop/widgets/database_game_label.dart';
+import 'package:chessever/repository/gamebase/collections/collection_copy_pgn.dart';
+import 'package:chessever/repository/gamebase/collections/collection_copy_rules.dart';
 import 'package:chessever/repository/gamebase/gamebase_repository.dart';
 import 'package:chessever/repository/supabase/game/games.dart';
 import 'package:chessever/repository/supabase/game/game_repository.dart';
@@ -3400,9 +3402,22 @@ Future<int> _copyEventGameSummariesAsPgn({
 
   final pgns = <String>[];
   var skipped = 0;
+  var withheld = 0;
   Object? localReadError;
   final container = ProviderScope.containerOf(context, listen: false);
+  final fromCollection =
+      activeArgs?.accessContext?.isCollectionContent ?? false;
   for (final game in games) {
+    // Each collection game carries what its own copy level lets out
+    // (CONTRACT §10): nothing at `none`, the moves only at `moves`.
+    final level =
+        fromCollection
+            ? activeArgs!.copyLevelForGame(game.id)
+            : CollectionCopyLevel.full;
+    if (level == CollectionCopyLevel.none) {
+      withheld += 1;
+      continue;
+    }
     try {
       final pgn = await resolveEventGameSummaryPgn(
         container,
@@ -3410,7 +3425,7 @@ Future<int> _copyEventGameSummariesAsPgn({
         activeArgs: activeArgs,
       );
       if (pgn != null && pgnHasMoves(pgn)) {
-        pgns.add(pgn.trim());
+        pgns.add(collectionCopyPgn(pgn.trim(), level).trim());
       } else {
         skipped += 1;
       }
@@ -3424,9 +3439,13 @@ Future<int> _copyEventGameSummariesAsPgn({
   if (pgns.isEmpty) {
     showDesktopToast(
       context,
-      localReadError == null
-          ? 'No PGN with moves to copy.'
-          : localPgnOpenErrorMessage(localReadError),
+      localReadError != null
+          ? localPgnOpenErrorMessage(localReadError)
+          : withheld > 0 && skipped == 0
+          ? withheld == 1
+              ? "This game can't be copied."
+              : "These games can't be copied."
+          : 'No PGN with moves to copy.',
       error: true,
     );
     return 0;
@@ -3437,10 +3456,14 @@ Future<int> _copyEventGameSummariesAsPgn({
   );
   if (!context.mounted) return pgns.length;
   final count = pgns.length;
-  final suffix = skipped > 0 ? ' ($skipped skipped without moves)' : '';
+  final suffix = [
+    if (skipped > 0) '$skipped skipped without moves',
+    if (withheld > 0) "$withheld that can't be copied left out",
+  ].join(', ');
   showDesktopToast(
     context,
-    'Copied $count ${count == 1 ? 'game' : 'games'} as PGN$suffix.',
+    'Copied $count ${count == 1 ? 'game' : 'games'} as PGN'
+    '${suffix.isEmpty ? '' : ' ($suffix)'}.',
   );
   return count;
 }
@@ -6552,6 +6575,12 @@ Future<void> _openEventGame({
           railAccess?.isCollectionContent ?? false
               ? activeArgs?.allowGameSave
               : null,
+      // And each game's own copy level (CONTRACT §10), by game id.
+      gameCopyLevels:
+          (railAccess?.isCollectionContent ?? false
+              ? activeArgs?.gameCopyLevels
+              : null) ??
+          const <String, CollectionCopyLevel>{},
     );
 
     if (inNewWindow) {

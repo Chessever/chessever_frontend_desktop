@@ -535,6 +535,17 @@ The binding contract is `chessever-frontend`
   and detached windows. The board reads `offersGameCopy` (Copy PGN, Save PGN
   to file, the PGN in Share, rail copy) and `offersGameSave` (Like, Save to
   library). Null keeps the old rule: everything but a collection game.
+- **What a copy holds (CONTRACT §10).** Each game's copy level (`full`,
+  `moves`, `none`) is the card's `copy`, else `copyRules.analysis`, else
+  `full`; `openCollectionGame` puts them all on the board args by game id
+  (`gameCopyLevels`), so the rail and detached windows read each game's
+  own. `none` turns `offersGameCopy` and `offersGameSave` off. At `moves`,
+  everything leaving the board (Copy PGN, notation Copy PGN, Share, Save
+  PGN to file, Save to library, Like, rail copy) goes through
+  `collectionCopyPgn` / `movesOnlyPgn`
+  (`lib/repository/gamebase/collections/collection_copy_pgn.dart`); the
+  board keeps the full analysis. Desktop reads games with `include=pgn`
+  and never the `/pgn` route, so `X-Collection-Copy` is not read here.
 
 ## Forui
 

@@ -1141,6 +1141,8 @@ class _CollectionGames extends ConsumerWidget {
                     collection.copyRules == null ? null : collection.canCopy,
                 canSave:
                     collection.copyRules == null ? null : collection.canSave,
+                // What each game's copy carries (CONTRACT §10), per game.
+                collectionCopyLevel: collection.copyRules?.analysis,
               ),
         );
       },

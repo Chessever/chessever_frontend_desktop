@@ -93,6 +93,8 @@ import 'package:chessever/desktop/state/player_hover_rounds.dart';
 import 'package:chessever/desktop/state/user_move_nags.dart';
 import 'package:chessever/desktop/utils/mainline_annotation_index.dart';
 import 'package:chessever/desktop/utils/notation_vertical_navigation.dart';
+import 'package:chessever/repository/gamebase/collections/collection_copy_pgn.dart';
+import 'package:chessever/repository/gamebase/collections/collection_copy_rules.dart';
 import 'package:chessever/screens/chessboard/analysis/chess_game.dart';
 import 'package:chessever/screens/chessboard/analysis/chess_game_navigator.dart';
 import 'package:chessever/screens/chessboard/notation/notation_tree.dart'
@@ -3669,8 +3671,16 @@ class _BoardPaneContent extends HookConsumerWidget {
     // leaves, the rule from before the copy and save rules.
     final allowGameCopy = boardArgs?.offersGameCopy ?? true;
     final allowGameSave = boardArgs?.offersGameSave ?? true;
+    // What a copy of this game carries (CONTRACT §10), read for the game on
+    // the board: at `moves`, everything that leaves it (Copy PGN, share,
+    // the file, the Library copy, the like) is the moves-only PGN. The
+    // board itself keeps showing the full analysis.
+    final gameCopyLevel = boardArgs?.gameCopyLevel ?? CollectionCopyLevel.full;
+    String pgnLeavingBoard(String pgn) => collectionCopyPgn(pgn, gameCopyLevel);
     String refusedExportMessage() =>
-        !allowGameCopy && !allowGameSave
+        gameCopyLevel == CollectionCopyLevel.none
+            ? "This game can't be copied or saved."
+            : !allowGameCopy && !allowGameSave
             ? "Games in a collection can't be copied or saved."
             : !allowGameCopy
             ? "Games in this collection can't be copied."
@@ -3959,7 +3969,7 @@ class _BoardPaneContent extends HookConsumerWidget {
         // ChessEver class travels in the private `[ChessEverClassification …]`
         // header tag, which our own import restores and no other app renders.
         await Clipboard.setData(
-          ClipboardData(text: toExternalCompatiblePgn(pgn)),
+          ClipboardData(text: toExternalCompatiblePgn(pgnLeavingBoard(pgn))),
         );
         showToast('PGN copied to clipboard');
       } catch (e) {
@@ -4039,7 +4049,8 @@ class _BoardPaneContent extends HookConsumerWidget {
               () => resolveDesktopChessGameForLibrary(ref, source!),
         );
         if (!context.mounted || !saveCompletion.ownsActivation()) return;
-        final pgn = exportGameToPgn(outputGame);
+        final boardPgn = exportGameToPgn(outputGame);
+        final pgn = pgnLeavingBoard(boardPgn);
         final headers = pgnHeaders.value;
         final snapshot = ChessGame.fromPgn(
           activeGameId ??
@@ -4100,7 +4111,13 @@ class _BoardPaneContent extends HookConsumerWidget {
         if (!context.mounted || outcome == null || !outcome.didSave) return;
         final committedGame = outcome.committedGame;
         if (committedGame != null) {
-          saveCompletion.commit(exportGameToPgn(committedGame));
+          // A moves-only copy is what was saved, not what the board shows:
+          // the board keeps its analysis and counts it as saved.
+          saveCompletion.commit(
+            gameCopyLevel == CollectionCopyLevel.full
+                ? exportGameToPgn(committedGame)
+                : boardPgn,
+          );
         }
         final localUpdateTarget = outcome.localUpdateTarget;
         final cloudUpdateTarget = outcome.cloudUpdateTarget;
@@ -4168,12 +4185,13 @@ class _BoardPaneContent extends HookConsumerWidget {
         final exportSnapshot = hydrateGameForUserOutput(chessGame.value);
         final edited = await showPgnAttributionDialog(context, exportSnapshot);
         if (edited == null || !saveCompletion.ownsActivation()) return;
-        final pgn = exportGameToPgn(edited);
+        final boardPgn = exportGameToPgn(edited);
+        final pgn = pgnLeavingBoard(boardPgn);
         final headers = pgnHeaders.value;
         final defaultName = _suggestPgnFileName(headers);
         if (kIsWeb) {
           downloadTextFile(defaultName, pgn);
-          saveCompletion.commit(pgn);
+          saveCompletion.commit(boardPgn);
           showToast('Downloaded $defaultName');
           return;
         }
@@ -4187,7 +4205,7 @@ class _BoardPaneContent extends HookConsumerWidget {
         final withExt =
             path.toLowerCase().endsWith('.pgn') ? path : '$path.pgn';
         await io.File(withExt).writeAsString(pgn, flush: true);
-        saveCompletion.commit(pgn);
+        saveCompletion.commit(boardPgn);
         // Guard the toast — the await above pumped the event loop
         // and the pane could have unmounted before the file write
         // completed (tab closed, navigation, etc.).
@@ -5010,6 +5028,7 @@ class _BoardPaneContent extends HookConsumerWidget {
           liveBoardPngBytes: liveBoardPngBytes,
           shareUrl: shareUrl,
           allowPgnCopy: allowGameCopy,
+          copyLevel: gameCopyLevel,
           whiteFideId:
               boardArgs?.sourceGame?.whitePlayer.fideId ??
               boardArgs?.whiteFideId,
@@ -6703,6 +6722,7 @@ class _BoardPaneContent extends HookConsumerWidget {
                             valueListenable: explorerPreviewLineStep,
                             child: NotationExportScope(
                               allowPgnCopy: allowGameCopy,
+                              copyLevel: gameCopyLevel,
                               child: buildNotationLadder(
                                 scrollController: notationScrollController,
                                 activePointer: pointer.value,
@@ -10038,6 +10058,19 @@ bool _isPromotionPawnMove(Position position, NormalMove move) {
 
 GamesTourModel? _boardLikeGameForTab(BoardTabGameArgs? args) {
   final sourceGame = args?.sourceGame;
+  if (args != null &&
+      sourceGame != null &&
+      (args.accessContext?.isCollectionContent ?? false)) {
+    // A collection game is liked as its copy level lets it out (CONTRACT
+    // §10): the published PGN, or its moves only. Never looked up by id.
+    final level = args.gameCopyLevel;
+    if (level == CollectionCopyLevel.none || !pgnHasMoves(args.pgn)) {
+      return null;
+    }
+    return desktopLikeableBoardGame(
+      sourceGame.copyWith(pgn: collectionCopyPgn(args.pgn, level)),
+    );
+  }
   if (args == null ||
       args.accessContext?.origin != DesktopDiscoveryOrigin.miniatures) {
     return desktopLikeableBoardGame(sourceGame);
@@ -12201,6 +12234,7 @@ class DesktopBoardPlayerHeader extends HookConsumerWidget {
           // The same source, so the same copy and save verdicts.
           allowGameCopy: args.allowGameCopy,
           allowGameSave: args.allowGameSave,
+          gameCopyLevels: args.gameCopyLevels,
         ),
         focus: true,
         reuseExisting: false,

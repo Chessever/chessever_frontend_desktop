@@ -120,6 +120,11 @@ String openCollectionTab(WidgetRef ref, Collection collection) =>
 /// gamebase before 1.18.0, which sends no rules) keeps the board's rule from
 /// before the copy and save rules: no Copy PGN, export, Share PGN or Save to
 /// library on a collection game, and Like as the game's source allows.
+///
+/// [collectionCopyLevel] is the collection's `copyRules.analysis`. Each game
+/// of [games] gets its own copy level (its card's `copy`, else that, else
+/// `full`, CONTRACT §10), carried by game id, so stepping to another game
+/// never applies this one's answer.
 Future<void> openCollectionGame(
   WidgetRef ref, {
   required String collectionTitle,
@@ -129,6 +134,7 @@ Future<void> openCollectionGame(
   String? initialFen,
   bool? canCopy,
   bool? canSave,
+  CollectionCopyLevel? collectionCopyLevel,
 }) async {
   final container = ProviderScope.containerOf(ref.context, listen: false);
   final sourceGame = savedAnalysisToCardGame(row);
@@ -169,10 +175,24 @@ Future<void> openCollectionGame(
               : null,
       allowGameCopy: canCopy,
       allowGameSave: canSave,
+      gameCopyLevels: collectionGameCopyLevels(
+        games,
+        collection: collectionCopyLevel,
+      ),
     ),
     reuseExisting: false,
   );
 }
+
+/// Each game's copy level by game id (CONTRACT §10): the card's `copy`,
+/// else [collection] (the collection's `analysis`), else `full`.
+Map<String, CollectionCopyLevel> collectionGameCopyLevels(
+  Iterable<CollectionGame> games, {
+  CollectionCopyLevel? collection,
+}) => {
+  for (final game in games)
+    if (game.id.isNotEmpty) game.id: game.card.copyLevelIn(collection),
+};
 
 /// How long each re-read waits for a purchase to reach the server. About
 /// thirty-five seconds in all, as the phone app gives it.

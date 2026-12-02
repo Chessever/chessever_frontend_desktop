@@ -72,6 +72,8 @@ void main() {
       expect(c.copyRules!.toJson(), {
         'copy': {'free': true, 'premium': true, 'buyers': true},
         'save': {'free': false, 'premium': true, 'buyers': false},
+        // CONTRACT §10: a collection without a level copies everything.
+        'analysis': 'full',
       });
     });
 

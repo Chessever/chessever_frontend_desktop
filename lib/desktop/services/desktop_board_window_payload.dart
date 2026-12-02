@@ -18,6 +18,7 @@ import 'package:chessever/desktop/state/active_board_game.dart';
 import 'package:chessever/desktop/state/desktop_tabs.dart';
 import 'package:chessever/desktop/state/tab_kind_restore.dart';
 import 'package:chessever/desktop/state/tournament_games.dart';
+import 'package:chessever/repository/gamebase/collections/collection_copy_rules.dart';
 import 'package:chessever/screens/chessboard/provider/chess_board_screen_provider_new.dart';
 import 'package:chessever/screens/player_profile/player_profile_data_source.dart';
 import 'package:chessever/screens/player_profile/provider/player_profile_provider.dart';
@@ -259,6 +260,13 @@ Map<String, Object?> _argsToJson(BoardTabGameArgs args) => <String, Object?>{
   // board's default, as on payloads from builds before them.
   if (args.allowGameCopy != null) 'allowGameCopy': args.allowGameCopy,
   if (args.allowGameSave != null) 'allowGameSave': args.allowGameSave,
+  // Each game's copy level (CONTRACT §10), so a detached window keeps every
+  // game's own answer. Absent: every game is `full`.
+  if (args.gameCopyLevels.isNotEmpty)
+    'gameCopyLevels': {
+      for (final entry in args.gameCopyLevels.entries)
+        entry.key: entry.value.wireName,
+    },
 };
 
 BoardTabGameArgs _argsFromJson(Map<String, Object?> json) {
@@ -307,10 +315,21 @@ BoardTabGameArgs _argsFromJson(Map<String, Object?> json) {
     accessContext: _accessContextFromJson(json['accessContext']),
     allowGameCopy: _nullableBool(json['allowGameCopy']),
     allowGameSave: _nullableBool(json['allowGameSave']),
+    gameCopyLevels: _gameCopyLevelsFromJson(json['gameCopyLevels']),
   );
 }
 
 bool? _nullableBool(Object? value) => value is bool ? value : null;
+
+Map<String, CollectionCopyLevel> _gameCopyLevelsFromJson(Object? value) {
+  if (value is! Map) return const <String, CollectionCopyLevel>{};
+  final levels = <String, CollectionCopyLevel>{};
+  value.forEach((key, raw) {
+    final level = CollectionCopyLevel.tryParse(raw);
+    if (key is String && key.isNotEmpty && level != null) levels[key] = level;
+  });
+  return levels;
+}
 
 DesktopAccessContext? _accessContextFromJson(Object? value) {
   if (value is! Map) return null;

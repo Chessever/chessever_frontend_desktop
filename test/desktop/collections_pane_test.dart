@@ -12,7 +12,6 @@ import 'package:chessever/desktop/state/active_board_game.dart';
 import 'package:chessever/desktop/state/collections_catalog.dart';
 import 'package:chessever/desktop/state/desktop_tabs.dart';
 import 'package:chessever/desktop/widgets/collections/collection_actions.dart';
-import 'package:chessever/repository/gamebase/collections/collection_copy_rules.dart';
 import 'package:chessever/desktop/widgets/collections/collection_catalog_row.dart';
 import 'package:chessever/desktop/widgets/collections/collection_reading_views.dart';
 import 'package:chessever/desktop/widgets/desktop_header_action_button.dart';
@@ -1074,6 +1073,58 @@ void main() {
       expect(args.accessContext?.isCollectionContent, isTrue);
       expect(args.offersGameCopy, isTrue);
       expect(args.offersGameSave, isFalse);
+    });
+
+    testWidgets('each game keeps its own copy level (CONTRACT §10)', (
+      tester,
+    ) async {
+      const book = Collection(
+        id: 'c1',
+        slug: 'my-60-memorable-games',
+        kind: CollectionKind.book,
+        title: 'My 60 Memorable Games',
+        gameCount: 3,
+        access: CollectionAccess.free,
+        copyRules: CollectionCopyRules(
+          copy: CollectionActionGroups.buyersOnly,
+          save: CollectionActionGroups.buyersOnly,
+          analysis: CollectionCopyLevel.moves,
+        ),
+        canCopy: true,
+        canSave: true,
+      );
+      final reader = FakeCollectionsReader(books: const [book])
+        ..gameCopy = const {
+          'g1': CollectionCopyLevel.none,
+          'g2': CollectionCopyLevel.full,
+        };
+      final container = await _pump(
+        tester,
+        const CollectionWorkspacePane(tabId: 't1'),
+        reader: reader,
+        overrides: opened('my-60-memorable-games', 'My 60 Memorable Games'),
+      );
+      await _doubleTap(tester, find.text('Larsen, Bent').first);
+      final args =
+          container.read(boardTabGameArgsByTabIdProvider).values.single;
+      // g0 has no answer of its own: the book's "moves only".
+      expect(args.gameListSelectedId, 'g0');
+      expect(args.gameCopyLevels, {
+        'g0': CollectionCopyLevel.moves,
+        'g1': CollectionCopyLevel.none,
+        'g2': CollectionCopyLevel.full,
+      });
+      expect(args.gameCopyLevel, CollectionCopyLevel.moves);
+      expect(args.offersGameCopy, isTrue);
+      expect(args.offersGameSave, isTrue);
+      // Stepping to another game reads that game's level.
+      final held = args.copyWith(gameListSelectedId: 'g1');
+      expect(held.offersGameCopy, isFalse);
+      expect(held.offersGameSave, isFalse);
+      expect(
+        args.copyWith(gameListSelectedId: 'g2').gameCopyLevel,
+        CollectionCopyLevel.full,
+      );
     });
     testWidgets('the preview steps the game from its own move controls', (
       tester,

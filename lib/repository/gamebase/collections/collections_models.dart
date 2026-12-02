@@ -878,6 +878,7 @@ class CollectionGameCard {
     this.pgn,
     this.collectionSlug,
     this.collectionTitle,
+    this.copy,
   });
 
   final String id;
@@ -916,6 +917,16 @@ class CollectionGameCard {
   final String? pgn;
   final String? collectionSlug;
   final String? collectionTitle;
+
+  /// This game's copy level as the server resolved it (CONTRACT §10.1).
+  /// Null from a server that does not send it, or for an unknown value: the
+  /// collection's `analysis` then decides ([copyLevelIn]).
+  final CollectionCopyLevel? copy;
+
+  /// The effective copy level of this game in a collection whose own level
+  /// is [collection]: [copy], else [collection], else `full`.
+  CollectionCopyLevel copyLevelIn(CollectionCopyLevel? collection) =>
+      copy ?? collection ?? CollectionCopyLevel.full;
 
   /// Whether [playerKey] (a [CollectionPlayer.key]) played this game.
   bool involves(String playerKey) =>
@@ -960,6 +971,7 @@ class CollectionGameCard {
       pgn: pgn is String && pgn.trim().isNotEmpty ? pgn : null,
       collectionSlug: _nullableString(json['collectionSlug']),
       collectionTitle: _nullableString(json['collectionTitle']),
+      copy: CollectionCopyLevel.tryParse(json['copy']),
     );
   }
 }

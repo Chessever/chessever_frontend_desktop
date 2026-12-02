@@ -22,6 +22,8 @@ import 'package:chessever/desktop/utils/notation_variation_placement.dart';
 import 'package:chessever/desktop/utils/notation_move_timing.dart';
 import 'package:chessever/desktop/widgets/spring_scroll_physics.dart';
 import 'package:chessever/desktop/services/board_cut_previous_moves.dart';
+import 'package:chessever/repository/gamebase/collections/collection_copy_pgn.dart';
+import 'package:chessever/repository/gamebase/collections/collection_copy_rules.dart';
 import 'package:chessever/screens/chessboard/analysis/chess_game.dart';
 import 'package:chessever/screens/chessboard/analysis/chess_game_navigator.dart';
 import 'package:chessever/screens/chessboard/notation/notation_pointer.dart';
@@ -215,10 +217,15 @@ class NotationExportScope extends InheritedWidget {
   const NotationExportScope({
     super.key,
     required this.allowPgnCopy,
+    this.copyLevel = CollectionCopyLevel.full,
     required super.child,
   });
 
   final bool allowPgnCopy;
+
+  /// What "Copy PGN" carries for a collection game (CONTRACT §10): at
+  /// `moves`, the headers and main line only.
+  final CollectionCopyLevel copyLevel;
 
   static bool allowsPgnCopy(BuildContext context) =>
       context
@@ -226,9 +233,14 @@ class NotationExportScope extends InheritedWidget {
           ?.allowPgnCopy ??
       true;
 
+  static CollectionCopyLevel copyLevelOf(BuildContext context) =>
+      context.getInheritedWidgetOfExactType<NotationExportScope>()?.copyLevel ??
+      CollectionCopyLevel.full;
+
   @override
   bool updateShouldNotify(NotationExportScope oldWidget) =>
-      oldWidget.allowPgnCopy != allowPgnCopy;
+      oldWidget.allowPgnCopy != allowPgnCopy ||
+      oldWidget.copyLevel != copyLevel;
 }
 
 /// Vertical ladder rendering of a [ChessGame] tree with arbitrary-depth
@@ -356,7 +368,7 @@ class NotationLadderView extends StatefulWidget {
   final void Function(ChessMovePointer pointer, String? comment)?
   onSetMoveComment;
   final Future<void> Function(ChessMovePointer pointer, bool before)?
-      onEditPositionedComment;
+  onEditPositionedComment;
   final ValueChanged<ChessMovePointer>? onClearMoveTextComments;
   final String? beforeMoveCommentShortcutLabel;
   final String? afterMoveCommentShortcutLabel;
@@ -589,9 +601,13 @@ class _NotationLadderViewState extends State<NotationLadderView> {
 
   Future<void> _copyPgnToClipboard() async {
     if (!await ensureWebPgnAccess(context, importing: false)) return;
+    if (!mounted) return;
+    final level = NotationExportScope.copyLevelOf(context);
     await Clipboard.setData(
       ClipboardData(
-        text: toExternalCompatiblePgn(exportGameToPgn(widget.game)),
+        text: toExternalCompatiblePgn(
+          collectionCopyPgn(exportGameToPgn(widget.game), level),
+        ),
       ),
     );
   }
@@ -3883,14 +3899,16 @@ class _LadderChipState extends State<_LadderChip>
         DesktopContextMenuItem<Object>(
           value: _LadderAction.editComment,
           icon: Icons.add_comment_outlined,
-          label: (widget.commentText ?? '').trim().isEmpty
-              ? 'Add comment'
-              : 'Edit comment',
+          label:
+              (widget.commentText ?? '').trim().isEmpty
+                  ? 'Add comment'
+                  : 'Edit comment',
         ),
     ];
     final canCutPrevious =
         notationState?.widget.onCutPreviousMoves != null &&
-        cutGame != null && canCutBoardPreviousMoves(cutGame, cutPointer);
+        cutGame != null &&
+        canCutBoardPreviousMoves(cutGame, cutPointer);
     final clearStoredQuality =
         notationState?.widget.onClearMoveQualityAnnotation;
     final canClearQuality =
@@ -4077,7 +4095,8 @@ class _LadderChipState extends State<_LadderChip>
         notationState?._toggleAllAnnotationsFromMenu();
       case _LadderAction.editCommentBefore:
       case _LadderAction.editComment:
-        if (!context.mounted || !identical(notationState?.widget.game, cutGame)) {
+        if (!context.mounted ||
+            !identical(notationState?.widget.game, cutGame)) {
           return;
         }
         if (positionedEditor != null) {
