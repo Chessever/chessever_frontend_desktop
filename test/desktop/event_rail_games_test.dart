@@ -95,6 +95,91 @@ void main() {
     });
   });
 
+  testWidgets('event sidebar search loads a match beyond the backend page', (
+    tester,
+  ) async {
+    final firstPage = [
+      for (var board = 1; board <= kEventRailGamesPageSize; board++)
+        _game(
+          id: 'opening-$board',
+          roundId: 'round-2',
+          boardNumber: board,
+          roundName: 'Round 2',
+        ),
+    ];
+    final older = _game(
+      id: 'target',
+      roundId: 'round-1',
+      boardNumber: 1,
+      roundName: 'Round 1',
+    );
+    final repository = _FakeGameRepository(
+      firstTourPage: firstPage,
+      selectedRoundPage: firstPage,
+      selectedGame: firstPage.first,
+      totalCount: firstPage.length + 1,
+      tourPagesByOffset: {
+        kEventRailGamesPageSize: [older],
+      },
+    );
+    final args = BoardTabGameArgs(
+      gameId: firstPage.first.id,
+      pgn: '1. e4 e5 *',
+      label: 'Search event',
+      whiteName: 'White opening-1',
+      blackName: 'Black opening-1',
+      tournamentTitle: 'Search event',
+      eventGames: [TournamentGameSummary.fromGame(firstPage.first)],
+      eventGamesKey: BoardTabEventGamesKey(
+        tourId: 'tour-1',
+        selectedGameId: firstPage.first.id,
+        selectedRoundId: 'round-2',
+        selectedBoardNumber: 1,
+      ),
+      gameListSelectedId: firstPage.first.id,
+    );
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          currentBroadcastGames,
+          gameRepositoryProvider.overrideWithValue(repository),
+          gamesTourProvider.overrideWith((ref, id) => _IdleGames()),
+          desktopTabsProvider.overrideWith((ref) => realTabFixture()),
+          boardTabGameArgsByTabIdProvider.overrideWith(
+            (ref) => {'fixture-board': args},
+          ),
+          gameUpdatesBatchStreamProvider.overrideWith(
+            (ref, key) => const Stream<Map<String, LiveGameUpdate>>.empty(),
+          ),
+        ],
+        child: const MaterialApp(
+          home: Scaffold(
+            body: SizedBox(
+              width: 400,
+              child: EventGamesTable(tabId: 'fixture-board'),
+            ),
+          ),
+        ),
+      ),
+    );
+    for (var i = 0; i < 5; i++) {
+      await tester.pump();
+    }
+    expect(repository.tourPageCalls.map((call) => call.offset), [0]);
+    await tester.enterText(find.byType(EditableText), 'target');
+    await tester.pump();
+    expect(find.text('No matching games.'), findsNothing);
+    for (var i = 0; i < 6; i++) {
+      await tester.pump(const Duration(milliseconds: 300));
+    }
+    expect(find.text('White target'), findsOneWidget);
+    expect(repository.tourPageCalls.map((call) => call.offset), [
+      0,
+      kEventRailGamesPageSize,
+    ]);
+    await tester.pumpWidget(const SizedBox());
+  });
+
   testWidgets('a selected Source rail does not start the Event session', (
     tester,
   ) async {

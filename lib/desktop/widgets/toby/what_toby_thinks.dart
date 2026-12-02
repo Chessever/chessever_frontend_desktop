@@ -4,9 +4,8 @@
 /// The pane's header carries two text tabs ([TobyViewTabs]), "Stockfish" and
 /// "Toby Predicts", where the engine's name used to stand. Choosing Toby
 /// puts [WhatTobyThinks] in the list area in place of Stockfish's lines,
-/// drawn as Stockfish rows: the chance where the score sits, the move
-/// where the line starts, and each row's own surface filled to the move's
-/// chance, so the list reads as Toby's whole distribution at a glance. Over
+/// drawn as Stockfish-style rows. The expanded view also paints probability
+/// bars; compact Board rows show the percentages without a resting fill. Over
 /// the rows sit the inputs Toby read with (they open the what-if menu) and
 /// the position's verdict; under them, every other move and Toby's
 /// attribution. The view mounts only while its tab is shown, so Toby asks
@@ -1000,6 +999,7 @@ class _WhatTobyThinksState extends ConsumerState<WhatTobyThinks> {
                           classification: classes[listed[i].uci],
                           muted: !reading.isFinal,
                           showBar: showBars,
+                          showProbabilityFill: !widget.compactPredictions,
                           highlighted:
                               listed[i].uci == hovered ||
                               listed[i].uci == focused,
@@ -1233,10 +1233,8 @@ String _wholePercent(double probability) =>
 /// One candidate, as a Stockfish row: the chance in the score column, then
 /// the move with Toby's first instinct when it differs by five points or
 /// more, and the outcome bar at the end. The move carries the report's mark
-/// for its [classification], as in the move list. The row's own surface
-/// fills to its chance; the hover fill and the pin's edge compose over it.
-/// The chance and the fill take the class's colour, as its arrow on the
-/// board does.
+/// for its [classification], as in the move list. The expanded variant
+/// includes a probability fill. Hover/focus and pin feedback are separate.
 class _TobyRow extends StatelessWidget {
   const _TobyRow({
     super.key,
@@ -1245,6 +1243,7 @@ class _TobyRow extends StatelessWidget {
     required this.classification,
     required this.muted,
     required this.showBar,
+    required this.showProbabilityFill,
     required this.highlighted,
     required this.pinned,
     required this.onActivate,
@@ -1260,6 +1259,7 @@ class _TobyRow extends StatelessWidget {
 
   /// Whether the pane is wide enough for the outcome bar.
   final bool showBar;
+  final bool showProbabilityFill;
   final bool highlighted;
   final bool pinned;
   final VoidCallback onActivate;
@@ -1342,7 +1342,7 @@ class _TobyRow extends StatelessWidget {
         builder:
             (context, value, child) => CustomPaint(
               painter: _TobyRowPainter(
-                chance: candidate.probability,
+                chance: showProbabilityFill ? candidate.probability : 0,
                 fill: _rowFillHue(
                   classification,
                 ).withValues(alpha: muted ? _kNetworkFillAlpha : _kFillAlpha),

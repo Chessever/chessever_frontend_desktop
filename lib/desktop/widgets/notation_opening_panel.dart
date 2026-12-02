@@ -39,6 +39,7 @@ import 'package:chessever/screens/gamebase/models/move_aggregate.dart';
 import 'package:chessever/screens/gamebase/providers/gamebase_providers.dart';
 import 'package:chessever/theme/app_theme.dart';
 import 'package:chessever/utils/host_platform.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 /// Per-board-tab active page index for the right-rail Notation / Explorer /
 /// Games tab strip. Survives board-tab switches so the user returns to the
@@ -47,6 +48,46 @@ import 'package:chessever/utils/host_platform.dart';
 final rightRailActivePageProvider = StateProvider.family<int, String>(
   (ref, _) => 0,
 );
+
+// Separate from the keyboard's active page and the persisted splitter sizes.
+final _boardExplorerVisibilityProvider =
+    NotifierProvider<_BoardExplorerVisibility, bool?>(
+      _BoardExplorerVisibility.new,
+    );
+
+class _BoardExplorerVisibility extends Notifier<bool?> {
+  static const _key = 'desktop.board.explorer.visible.v1';
+  Future<void> _writes = Future<void>.value();
+  bool _disposed = false;
+
+  @override
+  bool? build() {
+    ref.onDispose(() => _disposed = true);
+    unawaited(_restore());
+    return null;
+  }
+
+  Future<void> _restore() async {
+    bool? stored;
+    try {
+      stored = (await SharedPreferences.getInstance()).getBool(_key);
+    } catch (_) {
+      // Preferences are optional; the wide Board default still applies.
+    }
+    if (!_disposed && state == null) state = stored ?? true;
+  }
+
+  void setVisible(bool visible) {
+    state = visible;
+    _writes = _writes
+        .then((_) async {
+          await (await SharedPreferences.getInstance()).setBool(_key, visible);
+        })
+        .catchError((Object _) {
+          // The explicit choice still applies for the current session.
+        });
+  }
+}
 
 /// Versioned independently from other right-rail layouts so existing users
 /// receive the compact engine default once, while later manual resizing stays
@@ -156,6 +197,7 @@ class NotationOpeningPanel extends ConsumerStatefulWidget {
     this.enginePanel,
     this.showEngine = true,
     this.showExplorer = true,
+    this.explorerOpenByDefault = false,
     this.onRestoreEngine,
   });
 
@@ -249,6 +291,7 @@ class NotationOpeningPanel extends ConsumerStatefulWidget {
   /// Whether the opening explorer (and its toolbar button and `O` key) is
   /// offered. Play turns it off unless the player chose it as live help.
   final bool showExplorer;
+  final bool explorerOpenByDefault;
 
   /// Invoked when the collapsed engine rail is restored (turns the engine on).
   final VoidCallback? onRestoreEngine;
@@ -509,6 +552,9 @@ class _NotationOpeningPanelState extends ConsumerState<NotationOpeningPanel> {
     // tab (or 0 if it hasn't been visited before). Without this the panel
     // would carry over `_page` from the previously-shown board tab.
     if (oldWidget.tabId != widget.tabId) {
+      if (widget.explorerOpenByDefault || oldWidget.explorerOpenByDefault) {
+        _buildExplorerPage = false;
+      }
       final stored = _readStoredPage();
       if (stored != _page) {
         setState(() => _setCurrentPage(stored));
@@ -634,9 +680,22 @@ class _NotationOpeningPanelState extends ConsumerState<NotationOpeningPanel> {
     _go(next);
   }
 
+  bool _isExplorerVisible(bool? preferred) =>
+      widget.showExplorer &&
+      (_buildExplorerPage || _page > 0 || preferred == true);
+
   void _toggleExplorerVisibility() {
     if (!widget.showExplorer) return;
-    final explorerVisible = _buildExplorerPage || _page > 0;
+    final explorerVisible = _isExplorerVisible(
+      widget.explorerOpenByDefault
+          ? ref.read(_boardExplorerVisibilityProvider)
+          : null,
+    );
+    if (widget.explorerOpenByDefault) {
+      ref
+          .read(_boardExplorerVisibilityProvider.notifier)
+          .setVisible(!explorerVisible);
+    }
     if (explorerVisible) {
       setState(() {
         _buildExplorerPage = false;
@@ -715,8 +774,11 @@ class _NotationOpeningPanelState extends ConsumerState<NotationOpeningPanel> {
       final page = next.clamp(0, 2);
       if (page != _page) _go(page, persist: false);
     });
-    final explorerVisible =
-        widget.showExplorer && (_buildExplorerPage || _page > 0);
+    final explorerVisible = _isExplorerVisible(
+      widget.explorerOpenByDefault && widget.showExplorer
+          ? ref.watch(_boardExplorerVisibilityProvider)
+          : null,
+    );
     final buildExplorerPage = explorerVisible;
     final notationPane = FocusScope(
       node: _pageScopes[0],
@@ -1237,6 +1299,7 @@ class _SegmentBar extends ConsumerWidget {
         children: [
           if (hasNavigationControls) ...[
             _ExplorerNavigationCluster(
+              compact: true,
               canGoBack: canGoBack,
               canGoForward: canGoForward,
               canStepForward: canStepForward,
@@ -1294,7 +1357,7 @@ class _SegmentBar extends ConsumerWidget {
                           key: const ValueKey('board-explorer-filters'),
                           height: 40,
                           child: ExplorerFiltersPopoverButton(
-                            compact: true,
+                            boardToolbar: true,
                             scopedPlayer: scopedPlayer,
                           ),
                         ),
@@ -1460,9 +1523,11 @@ class _ExplorerNavigationCluster extends StatelessWidget {
     this.previousMoveShortcutLabel,
     this.nextMoveShortcutLabel,
     this.lastMoveShortcutLabel,
+    this.compact = false,
   });
   final bool canGoBack;
   final bool canGoForward;
+  final bool compact;
   final bool? canStepForward;
   final VoidCallback? onFirstMove,
       onPreviousMove,
@@ -1477,6 +1542,8 @@ class _ExplorerNavigationCluster extends StatelessWidget {
       autoReplayShortcutLabel;
   @override
   Widget build(BuildContext context) {
+    final buttonHeight = compact ? 34.0 : 44.0;
+    final glyphSize = compact ? 16.0 : null;
     final controls = <Widget>[
       _RailIconButton(
         icon: Icons.first_page_rounded,
@@ -1485,7 +1552,8 @@ class _ExplorerNavigationCluster extends StatelessWidget {
         onTap: onFirstMove ?? () {},
         quiet: true,
         width: double.infinity,
-        height: 44,
+        height: buttonHeight,
+        glyphSize: glyphSize,
       ),
       _RailIconButton(
         icon: Icons.chevron_left_rounded,
@@ -1497,7 +1565,8 @@ class _ExplorerNavigationCluster extends StatelessWidget {
         onTap: onPreviousMove ?? () {},
         quiet: true,
         width: double.infinity,
-        height: 44,
+        height: buttonHeight,
+        glyphSize: glyphSize,
       ),
       _RailIconButton(
         icon: isPlaying ? Icons.pause_rounded : Icons.play_arrow_rounded,
@@ -1509,7 +1578,8 @@ class _ExplorerNavigationCluster extends StatelessWidget {
         onTap: onPlayPause ?? () {},
         quiet: true,
         width: double.infinity,
-        height: 44,
+        height: buttonHeight,
+        glyphSize: glyphSize,
       ),
       _RailIconButton(
         icon: Icons.chevron_right_rounded,
@@ -1518,7 +1588,8 @@ class _ExplorerNavigationCluster extends StatelessWidget {
         onTap: onNextMove ?? () {},
         quiet: true,
         width: double.infinity,
-        height: 44,
+        height: buttonHeight,
+        glyphSize: glyphSize,
       ),
       _RailIconButton(
         icon: Icons.last_page_rounded,
@@ -1530,7 +1601,8 @@ class _ExplorerNavigationCluster extends StatelessWidget {
         onTap: onLastMove ?? () {},
         quiet: true,
         width: double.infinity,
-        height: 44,
+        height: buttonHeight,
+        glyphSize: glyphSize,
         showLiveDot: hasUnseenLiveMove,
       ),
     ];
@@ -1571,6 +1643,7 @@ class _GameNavigationCluster extends StatelessWidget {
           ),
           onTap: onPreviousGame!,
           label: showLabels ? 'Previous game' : null,
+          glyphSize: 16,
           width: showLabels ? null : 40,
         ),
       if (onNextGame != null)
@@ -1579,6 +1652,7 @@ class _GameNavigationCluster extends StatelessWidget {
           tooltip: _tooltipWithShortcut('Next game', nextGameShortcutLabel),
           onTap: onNextGame!,
           label: showLabels ? 'Next game' : null,
+          glyphSize: 16,
           labelBeforeIcon: true,
           width: showLabels ? null : 40,
         ),
@@ -1605,6 +1679,7 @@ class _RailIconButton extends StatefulWidget {
     this.labelBeforeIcon = false,
     this.quiet = false,
     this.showLiveDot = false,
+    this.glyphSize,
   });
   final IconData icon;
   final String tooltip;
@@ -1612,6 +1687,7 @@ class _RailIconButton extends StatefulWidget {
   final bool selected, enabled, quiet, showLiveDot, labelBeforeIcon;
   final double? width;
   final double height;
+  final double? glyphSize;
   final String? label;
   @override
   State<_RailIconButton> createState() => _RailIconButtonState();
@@ -1684,7 +1760,7 @@ class _RailIconButtonState extends State<_RailIconButton>
             : Color.lerp(kWhiteColor70, kWhiteColor, a)!;
     final icon = Icon(
       widget.icon,
-      size: widget.quiet ? 26 : 21,
+      size: widget.glyphSize ?? (widget.quiet ? 26 : 21),
       color: foreground,
     );
     final caption =
@@ -2729,6 +2805,7 @@ class _OpeningExplorerPageState extends ConsumerState<_OpeningExplorerPage>
       positionAutoplaying: widget.positionAutoplaying,
       controller: _gamesController,
       referenceLayout: true,
+      compactRows: true,
       activeContinuationStep: activeContinuationStep,
       activeContinuationAutoplay:
           activeContinuationStep != null &&
@@ -2774,16 +2851,30 @@ class _OpeningExplorerPageState extends ConsumerState<_OpeningExplorerPage>
                     // matching the reference-board mental model.
                     storageKey: 'desktop.board.right-rail.explorer.stack.v1',
                     gutterThickness: 6,
+                    defaultFirstPaneSize: (available) {
+                      if (_moveCount == 0) return 72;
+                      // Only promote to a fourth move when matching games
+                      // still have room for about five rows and their header.
+                      final rowLimit = available >= 304 ? 4 : 3;
+                      return DesktopOpeningExplorer.compactHeightForRows(
+                        math.min(_moveCount, rowLimit),
+                      );
+                    },
                     children: [
                       SplitChild(
                         label: 'Moves',
                         collapsedIcon: Icons.menu_book_outlined,
-                        minSize: 120,
+                        minSize: 54,
                         initialWeight: 0.42,
                         child: Listener(
                           behavior: HitTestBehavior.translucent,
                           onPointerDown: (_) {
-                            if (!widget.active) return;
+                            // On the first drag, revealing an auto-selected row
+                            // would pull the scroll position back to the top.
+                            // Actual row taps pick their focus themselves.
+                            if (!widget.active || widget.activeSection == 0) {
+                              return;
+                            }
                             _focusMovesPane();
                           },
                           child: movesPanel,
@@ -2792,7 +2883,7 @@ class _OpeningExplorerPageState extends ConsumerState<_OpeningExplorerPage>
                       SplitChild(
                         label: 'Games',
                         collapsedIcon: Icons.list_alt_rounded,
-                        minSize: 160,
+                        minSize: 96,
                         initialWeight: 0.58,
                         child: GestureDetector(
                           behavior: HitTestBehavior.translucent,

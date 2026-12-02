@@ -5,7 +5,9 @@ import 'package:chessever/desktop/state/board_keyboard_shortcuts.dart';
 import 'package:chessever/desktop/utils/notation_vertical_navigation.dart';
 import 'package:chessever/desktop/services/local_opening_tree_builder.dart';
 import 'package:chessever/desktop/services/player_opening_tree_builder.dart';
+import 'package:chessever/desktop/widgets/adaptive_games_table.dart';
 import 'package:chessever/desktop/widgets/desktop_opening_explorer.dart';
+import 'package:chessever/desktop/widgets/desktop_explorer_filters.dart';
 import 'package:chessever/desktop/widgets/desktop_paywall_dialog.dart';
 import 'package:chessever/desktop/widgets/desktop_position_games_table.dart';
 import 'package:chessever/desktop/widgets/desktop_tooltip.dart';
@@ -18,6 +20,7 @@ import 'package:chessever/repository/gamebase/gamebase_repository.dart';
 import 'package:chessever/repository/gamebase/search/gamebase_search_models.dart';
 import 'package:chessever/screens/gamebase/models/models.dart';
 import 'package:chessever/theme/app_theme.dart';
+import 'package:chessever/utils/responsive_helper.dart';
 import 'package:dartchess/dartchess.dart';
 import 'package:dio/dio.dart';
 import 'package:flutter/gestures.dart';
@@ -25,6 +28,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'support/desktop_premium_test_overrides.dart';
 
 const _initialFen = 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1';
@@ -33,6 +37,90 @@ BoardShortcutMap? _shortcutMapOverride;
 
 void main() {
   tearDown(() => _shortcutMapOverride = null);
+
+  testWidgets('wide Board opens Explorer without taking notation focus', (
+    tester,
+  ) async {
+    SharedPreferences.setMockInitialValues({});
+    final steps = <int>[];
+    await tester.pumpWidget(
+      _harness(
+        repository: _FakeExplorerRepository(),
+        explorerOpenByDefault: true,
+        height: 550,
+        onNotationStep: (step) {
+          steps.add(step);
+          return true;
+        },
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.byType(DesktopOpeningExplorer), findsOneWidget);
+    expect(find.byType(DesktopPositionGamesTable), findsOneWidget);
+    expect(find.text('Notation'), findsOneWidget);
+    await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
+    expect(steps, [1]);
+  });
+
+  testWidgets('Board Explorer filter is an aligned unboxed toolbar control', (
+    tester,
+  ) async {
+    SharedPreferences.setMockInitialValues({});
+    await tester.pumpWidget(
+      _harness(
+        repository: _FakeExplorerRepository(),
+        explorerOpenByDefault: true,
+        height: 550,
+      ),
+    );
+    await tester.pumpAndSettle();
+    final filter = find.byKey(const ValueKey('board-explorer-filters'));
+    final book = find.byIcon(Icons.menu_book_outlined).first;
+    final tune = find.descendant(
+      of: filter,
+      matching: find.byIcon(Icons.tune_rounded),
+    );
+    expect(tester.getCenter(tune).dy, closeTo(tester.getCenter(book).dy, .5));
+    expect(tester.widget<Icon>(tune).size, tester.widget<Icon>(book).size);
+    final surface = tester.widget<AnimatedContainer>(
+      find
+          .descendant(of: filter, matching: find.byType(AnimatedContainer))
+          .first,
+    );
+    final decoration = surface.decoration! as BoxDecoration;
+    expect(decoration.border, isNull);
+    expect(decoration.color, Colors.transparent);
+    ResponsiveHelper.init(tester.element(find.byType(NotationOpeningPanel)));
+    await tester.tap(tune);
+    await tester.pumpAndSettle();
+    expect(find.byType(DesktopExplorerFilters), findsOneWidget);
+  });
+
+  testWidgets('closing default Board Explorer survives a fresh app scope', (
+    tester,
+  ) async {
+    SharedPreferences.setMockInitialValues({});
+    final repository = _FakeExplorerRepository();
+    Widget app() => _harness(
+      repository: repository,
+      height: 540,
+      explorerOpenByDefault: true,
+    );
+    await tester.pumpWidget(app());
+    await tester.pumpAndSettle();
+    expect(find.byType(DesktopOpeningExplorer), findsOneWidget);
+    await tester.tap(find.byIcon(Icons.menu_book_outlined).first);
+    await tester.pumpAndSettle();
+    expect(find.byType(DesktopOpeningExplorer), findsNothing);
+    await tester.pumpWidget(const SizedBox());
+    await tester.pump();
+    await tester.pumpWidget(app());
+    await tester.pumpAndSettle();
+    expect(find.byType(DesktopOpeningExplorer), findsNothing);
+    await tester.tap(find.byIcon(Icons.menu_book_outlined).first);
+    await tester.pumpAndSettle();
+    expect(find.byType(DesktopOpeningExplorer), findsOneWidget);
+  });
 
   test(
     'right rail primary arrow chords map to macOS and Windows modifiers',
@@ -437,6 +525,131 @@ void main() {
     );
     await tester.pump(const Duration(milliseconds: 500));
     await tester.pumpAndSettle();
+  });
+
+  for (final (panelHeight, moveCount, expectedMoveHeight) in [
+    (500.0, 20, 111.0),
+    (780.0, 20, 139.0),
+    (780.0, 2, 83.0),
+  ]) {
+    testWidgets('compact Explorer: $moveCount moves at $panelHeight px', (
+      tester,
+    ) async {
+      await tester.binding.setSurfaceSize(const Size(1100, 900));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+      SharedPreferences.setMockInitialValues({});
+      final repository = _FakeExplorerRepository(moveCount: moveCount);
+      var nextMoves = 0;
+      await tester.pumpWidget(
+        _harness(
+          repository: repository,
+          height: panelHeight,
+          explorerOpenByDefault: true,
+          showEngine: false,
+          canGoForward: true,
+          onNextMove: () => nextMoves++,
+        ),
+      );
+      await tester.pump(const Duration(milliseconds: 350));
+      await tester.pumpAndSettle();
+      final moves = find.byType(DesktopOpeningExplorer);
+      expect(tester.getSize(moves).height, closeTo(expectedMoveHeight, 0.5));
+      final topTotals = [for (var i = 0; i < 2; i++) '${99 + moveCount - i}'];
+      Finder total(String text) =>
+          find.descendant(of: moves, matching: find.text(text));
+      expect(
+        tester.getCenter(total(topTotals[1])).dy -
+            tester.getCenter(total(topTotals[0])).dy,
+        closeTo(28, 0.5),
+      );
+      expect(find.text('Notation'), findsOneWidget);
+      expect(
+        tester.getCenter(find.text('Alpha1')).dy -
+            tester.getCenter(find.text('Alpha0')).dy,
+        closeTo(28, 0.5),
+      );
+      final next = find.byIcon(Icons.chevron_right_rounded).last;
+      expect(tester.widget<Icon>(next).size, 16);
+      await tester.tapAt(tester.getCenter(next) + const Offset(28, 0));
+      expect(nextMoves, 1);
+      if (moveCount > 4) {
+        final list = find.descendant(
+          of: moves,
+          matching: find.byType(ListView),
+        );
+        final controller = tester.widget<ListView>(list).controller!;
+        expect(controller.position.maxScrollExtent, greaterThan(0));
+        await tester.drag(list, const Offset(0, -57));
+        await tester.pumpAndSettle();
+        expect(controller.position.pixels, greaterThan(0));
+      }
+      await _drainStripTestTimers(tester);
+    });
+  }
+
+  testWidgets('compact Explorer game columns save room for names and event', (
+    tester,
+  ) async {
+    await tester.binding.setSurfaceSize(const Size(1100, 900));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    SharedPreferences.setMockInitialValues({});
+    await tester.pumpWidget(
+      _harness(
+        repository: _FakeExplorerRepository(),
+        height: 740,
+        showEngine: false,
+      ),
+    );
+    await _openExplorerFromStripIcon(tester);
+    await tester.pump(const Duration(milliseconds: 350));
+    await tester.pumpAndSettle();
+    final table = tester.widget<AdaptiveGamesTable<Map<String, dynamic>>>(
+      find.byType(AdaptiveGamesTable<Map<String, dynamic>>),
+    );
+    final columns = {for (final column in table.columns) column.id: column};
+    expect(find.text('ELO'), findsNWidgets(2));
+    expect(columns['whiteElo']?.sortField, GamebaseSortField.whiteElo);
+    expect(columns['blackElo']?.sortField, GamebaseSortField.blackElo);
+    expect(columns['year']?.sortField, GamebaseSortField.date);
+    expect(table.lazyColumnWidths?['whiteElo'], 54);
+    expect(table.lazyColumnWidths?['blackElo'], 54);
+    expect(table.lazyColumnWidths?['year'], 64);
+    expect(find.text('2025'), findsWidgets);
+    await _drainStripTestTimers(tester);
+  });
+
+  testWidgets('compact Explorer restores a manually enlarged move pane', (
+    tester,
+  ) async {
+    await tester.binding.setSurfaceSize(const Size(1100, 900));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    SharedPreferences.setMockInitialValues({});
+    addTearDown(() => SharedPreferences.setMockInitialValues({}));
+    final repository = _FakeExplorerRepository();
+    Future<void> open() async {
+      await tester.pumpWidget(
+        _harness(repository: repository, height: 780, showEngine: false),
+      );
+      await _openExplorerFromStripIcon(tester);
+      await tester.pump(const Duration(milliseconds: 350));
+      await tester.pumpAndSettle();
+    }
+
+    await open();
+    final moves = find.byType(DesktopOpeningExplorer);
+    expect(tester.getSize(moves).height, closeTo(139, 0.5));
+    await tester.dragFrom(
+      tester.getBottomLeft(moves) + const Offset(180, 3),
+      const Offset(0, 56),
+    );
+    await tester.pump(const Duration(milliseconds: 300));
+    await tester.pumpAndSettle();
+    final largerSize = tester.getSize(moves).height;
+    expect(largerSize, greaterThan(165));
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pumpAndSettle();
+    await open();
+    expect(tester.getSize(moves).height, closeTo(largerSize, 0.5));
   });
 
   testWidgets('local Explorer game rows show year and notation', (
@@ -2367,6 +2580,7 @@ Widget _harness({
   bool hideLocalOpeningTreePicker = false,
   Widget? enginePanel,
   bool showEngine = true,
+  bool explorerOpenByDefault = false,
   bool reportSelected = false,
   List<Override>? accessOverrides,
   Widget? trailingActions,
@@ -2422,6 +2636,7 @@ Widget _harness({
             hideLocalOpeningTreePicker: hideLocalOpeningTreePicker,
             enginePanel: enginePanel,
             showEngine: showEngine,
+            explorerOpenByDefault: explorerOpenByDefault,
             reportSelected: reportSelected,
             trailingActions: trailingActions,
             onFullToolbarWidthChanged: onFullToolbarWidthChanged,
@@ -2971,7 +3186,10 @@ PlayerOpeningTreeIndex _testLocalOpeningTreeIndex() {
 }
 
 class _FakeExplorerRepository extends GamebaseRepository {
-  _FakeExplorerRepository() : super(Dio(), baseUrl: 'http://localhost');
+  _FakeExplorerRepository({this.moveCount = 20})
+    : super(Dio(), baseUrl: 'http://localhost');
+
+  final int moveCount;
 
   final List<_CapturedPositionGamesQuery> positionGameCalls = [];
 
@@ -2994,7 +3212,7 @@ class _FakeExplorerRepository extends GamebaseRepository {
       status: 'success',
       data: GamebaseData(
         moves: [
-          for (final (i, uci) in _legalFirstMoves.indexed)
+          for (final (i, uci) in _legalFirstMoves.take(moveCount).indexed)
             MoveAggregate(
               uci: uci,
               white: 40 + i,

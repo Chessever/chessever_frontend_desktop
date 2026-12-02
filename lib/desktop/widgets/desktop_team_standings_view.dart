@@ -18,6 +18,7 @@ import 'package:chessever/screens/standings/team_standing_model.dart';
 import 'package:chessever/screens/tour_detail/provider/tour_detail_mode_provider.dart'
     show selectedBroadcastModelProvider;
 import 'package:chessever/screens/tour_detail/team_tour/team_tour_screen_provider.dart';
+import 'package:chessever/desktop/widgets/event_rail_search.dart';
 import 'package:chessever/theme/app_theme.dart';
 import 'package:chessever/desktop/widgets/desktop_spinner.dart';
 
@@ -367,11 +368,13 @@ class DesktopCompactTeamStandingsView extends ConsumerWidget {
     required this.tabId,
     required this.tournamentId,
     this.tournamentTitle = '',
+    this.eventSearch,
   });
 
   final String tabId;
   final String tournamentId;
   final String tournamentTitle;
+  final EventRailSearch? eventSearch;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -385,16 +388,32 @@ class DesktopCompactTeamStandingsView extends ConsumerWidget {
       skipLoadingOnReload: true,
       data: (teams) {
         if (teams.isEmpty) return const _CompactTeamEmpty();
+        final filter = eventSearch;
+        final rows =
+            filter == null || filter.isEmpty
+                ? teams
+                : teams
+                    .where(
+                      (team) =>
+                          filter.matches(team.teamName) ||
+                          team.players.any(
+                            (player) => filter.matches(player.name),
+                          ),
+                    )
+                    .toList(growable: false);
+        if (rows.isEmpty) {
+          return const EventRailSearchMessage('No matching teams.');
+        }
         return DesktopScrollHost(
           child: ListView.separated(
             key: const PageStorageKey<String>('event-rail-team-standings'),
             physics: const DesktopScrollPhysics(),
             padding: const EdgeInsets.fromLTRB(8, 2, 8, 10),
-            itemCount: teams.length,
+            itemCount: rows.length,
             separatorBuilder:
                 (_, _) => const Divider(color: kDividerColor, height: 1),
             itemBuilder: (context, index) {
-              final team = teams[index];
+              final team = rows[index];
               return _CompactTeamStandingRow(
                 team: team,
                 onOpen: () => _openTeamCard(ref, team),

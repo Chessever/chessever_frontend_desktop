@@ -13,8 +13,11 @@ import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:chessever/desktop/services/gamebase_position_games_loader.dart';
 import 'package:chessever/desktop/state/active_board_game.dart';
 import 'package:chessever/desktop/state/tournament_games.dart';
+import 'package:chessever/desktop/widgets/broadcast_video_dock.dart';
 import 'package:chessever/desktop/widgets/event_games_table.dart';
 import 'package:chessever/desktop/widgets/live_first_mark.dart';
+import 'package:chessever/screens/tour_detail/player_tour/player_tour_screen_provider.dart';
+import 'package:chessever/screens/standings/player_standing_model.dart';
 import 'package:chessever/repository/gamebase/gamebase_repository.dart';
 import 'package:chessever/repository/gamebase/search/gamebase_search_models.dart';
 import 'package:chessever/repository/supabase/game/game_repository.dart';
@@ -24,6 +27,7 @@ import 'package:chessever/screens/chessboard/provider/game_pgn_stream_provider.d
 import 'package:chessever/screens/gamebase/models/models.dart';
 import 'package:chessever/screens/gamebase/providers/gamebase_providers.dart';
 import 'package:chessever/screens/tour_detail/games_tour/models/games_tour_model.dart';
+import 'package:chessever/screens/tour_detail/games_tour/providers/games_tour_provider.dart';
 import 'package:chessever/screens/tour_detail/games_tour/providers/knockout_tournament_state_provider.dart';
 import 'package:chessever/theme/app_theme.dart';
 import 'package:chessever/utils/date_time_provider.dart';
@@ -31,6 +35,14 @@ import 'package:chessever/utils/time_utils.dart';
 import 'package:chessever/widgets/atomic_countdown_text.dart';
 import 'package:chessever/widgets/backfilled_federation_flag.dart';
 import 'package:dio/dio.dart';
+
+class _IdleSearchGames extends StateNotifier<AsyncValue<List<Games>>>
+    implements GamesTourNotifier {
+  _IdleSearchGames() : super(const AsyncData(<Games>[]));
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
 
 void main() {
   group('local game PGN copy', () {
@@ -951,6 +963,87 @@ void main() {
     },
   );
 
+  testWidgets(
+    'event sidebar search finds a late game and carries into standings',
+    (tester) async {
+      const needle = 'Jules Noël';
+      final games = [
+        for (var board = 1; board <= 220; board++)
+          _summary(
+            id: 'search-$board',
+            roundLabel: board == 220 ? 'Round 1' : 'Round 2',
+            roundId: board == 220 ? 'search-r1' : 'search-r2',
+            tourId: 'search-event',
+            boardNumber: board,
+            blackPlayer: board == 220 ? needle : 'Opponent $board',
+          ),
+      ];
+      await tester.pumpWidget(
+        _wrap(
+          BoardTabGameArgs(
+            gameId: 'search-1',
+            pgn: '1. e4 e5 *',
+            label: 'Event search',
+            whiteName: 'White',
+            blackName: 'Black',
+            tournamentTitle: 'Event search',
+            eventGames: games,
+            gameListSelectedId: 'search-1',
+          ),
+          overrides: [
+            isTeamEventProvider.overrideWith((ref, id) => false),
+            gamesTourProvider.overrideWith((ref, id) => _IdleSearchGames()),
+            tournamentRosterStandingsProvider('search-event').overrideWith(
+              (ref) => Stream.value(const [
+                PlayerStandingModel(
+                  countryCode: '',
+                  name: 'Ranking Leader',
+                  score: 2400,
+                  scoreChange: 0,
+                  matchScore: '7',
+                  overallRank: 1,
+                ),
+                PlayerStandingModel(
+                  countryCode: '',
+                  name: 'Jules Noël',
+                  score: 2100,
+                  scoreChange: 0,
+                  matchScore: '4',
+                  overallRank: 42,
+                ),
+              ]),
+            ),
+          ],
+        ),
+      );
+      await tester.pump();
+      final field = find.byType(EditableText);
+      expect(field, findsOneWidget);
+      expect(find.text(needle), findsNothing);
+      await tester.enterText(field, 'noel jules');
+      await tester.pump(const Duration(milliseconds: 350));
+      expect(find.text(needle), findsOneWidget);
+      expect(find.text('Opponent 1'), findsNothing);
+      await tester.tap(find.text('Standings'));
+      await tester.pump(const Duration(milliseconds: 250));
+      expect(tester.widget<EditableText>(field).controller.text, 'noel jules');
+      await tester.pump();
+      expect(find.text(needle), findsOneWidget);
+      expect(find.text('42'), findsOneWidget);
+      expect(find.text('Ranking Leader'), findsNothing);
+      await tester.tap(find.text('Games'));
+      await tester.pump();
+      expect(find.text(needle), findsOneWidget);
+      await tester.enterText(field, 'no such player');
+      await tester.pump(const Duration(milliseconds: 350));
+      expect(find.text('No matching games.'), findsOneWidget);
+      await tester.enterText(field, '');
+      await tester.pump(const Duration(milliseconds: 350));
+      expect(find.text('Opponent 1'), findsOneWidget);
+      expect(find.text(needle), findsNothing);
+    },
+  );
+
   testWidgets('Combined rail keeps every round header beyond its row window', (
     tester,
   ) async {
@@ -1017,7 +1110,7 @@ void main() {
     await tester.scrollUntilVisible(
       firstRound,
       200,
-      scrollable: find.byType(Scrollable).first,
+      scrollable: _roundRailScroll(),
       maxScrolls: 10,
     );
     expect(firstRound, findsOneWidget);
@@ -1028,14 +1121,14 @@ void main() {
     await tester.scrollUntilVisible(
       find.text('Group Round 1 Board 1'),
       150,
-      scrollable: find.byType(Scrollable).first,
+      scrollable: _roundRailScroll(),
       maxScrolls: 10,
     );
     expect(find.text('Group Round 1 Board 1'), findsOneWidget);
     await tester.scrollUntilVisible(
       find.text('Round 10'),
       200,
-      scrollable: find.byType(Scrollable).first,
+      scrollable: _roundRailScroll(),
       maxScrolls: 15,
     );
     expect(find.text('Round 10'), findsOneWidget);
@@ -1045,7 +1138,7 @@ void main() {
     await tester.scrollUntilVisible(
       lastBlitz,
       200,
-      scrollable: find.byType(Scrollable).first,
+      scrollable: _roundRailScroll(),
       maxScrolls: 15,
     );
     expect(lastBlitz, findsOneWidget);
@@ -1156,6 +1249,78 @@ void main() {
       );
     },
   );
+
+  testWidgets('video is separate and above the Games and Standings tabs', (
+    tester,
+  ) async {
+    final playerHeight = ValueNotifier<double>(50);
+    addTearDown(playerHeight.dispose);
+    const playerKey = ValueKey('fixture-dock-player');
+    await tester.pumpWidget(
+      _wrap(
+        BoardTabGameArgs(
+          gameId: 'game-14',
+          pgn: '1. e4 e5 *',
+          label: 'Game 14',
+          whiteName: 'White Player',
+          blackName: 'Black Player',
+          tournamentTitle: 'Dock event',
+          eventGames: [
+            for (var i = 1; i <= 20; i++)
+              _summary(
+                id: 'game-$i',
+                roundLabel: 'Round $i',
+                whitePlayer: 'Player $i',
+              ),
+          ],
+          gameListSelectedId: 'game-14',
+        ),
+        buildPlayer: (heightBudget) {
+          expect(heightBudget, 310);
+          return ValueListenableBuilder<double>(
+            valueListenable: playerHeight,
+            builder: (_, height, _) => SizedBox(key: playerKey, height: height),
+          );
+        },
+      ),
+    );
+    await tester.pump(const Duration(milliseconds: 300));
+    final player = find.byKey(playerKey);
+    final selected = find.text('Player 14');
+    expect(
+      player,
+      findsOneWidget,
+      reason: 'only the left dock owns the player',
+    );
+    expect(
+      tester.getRect(player).bottom,
+      lessThan(tester.getRect(find.text('Standings')).top),
+    );
+    final scroll = _roundRailScroll();
+    final initialScroll = tester.getRect(scroll);
+    expect(tester.getRect(player).bottom, lessThanOrEqualTo(initialScroll.top));
+    final originalPlayer = tester.element(player);
+
+    playerHeight.value = 250;
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(tester.getRect(scroll).top, greaterThan(initialScroll.top));
+    expect(tester.getRect(scroll).height, greaterThan(250));
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(
+      selected.hitTestable(),
+      findsOneWidget,
+      reason: tester
+          .widgetList<Text>(find.byType(Text))
+          .map((text) => text.data)
+          .whereType<String>()
+          .join(' / '),
+    );
+
+    await tester.tap(find.text('Standings'));
+    await tester.pump(const Duration(milliseconds: 250));
+    expect(tester.element(player), same(originalPlayer));
+  });
 
   testWidgets('event rail Standings tab shows team standings for team events', (
     tester,
@@ -3932,11 +4097,17 @@ void main() {
   });
 }
 
+Finder _roundRailScroll() => find.descendant(
+  of: find.byType(ListView),
+  matching: find.byType(Scrollable),
+).first;
+
 Widget _wrap(
   BoardTabGameArgs args, {
   TournamentGamesState? legacy,
   List<Override> overrides = const [],
   double railWidth = EventGamesTable.width,
+  Widget Function(double?)? buildPlayer,
 }) {
   return ProviderScope(
     overrides: [
@@ -3968,10 +4139,30 @@ Widget _wrap(
     ],
     child: MaterialApp(
       home: Scaffold(
-        body: SizedBox(
-          width: railWidth,
-          child: const EventGamesTable(tabId: 'fixture-board'),
-        ),
+        body:
+            buildPlayer == null
+                ? SizedBox(
+                  width: railWidth,
+                  child: const EventGamesTable(tabId: 'fixture-board'),
+                )
+                : BroadcastVideoDock(
+                  inGamesRail: true,
+                  railHeight: 600,
+                  buildPlayer: buildPlayer,
+                  child: Row(
+                    children: [
+                      SizedBox(
+                        width: railWidth,
+                        child: const BroadcastVideoGamesColumn(
+                          games: EventGamesTable(tabId: 'fixture-board'),
+                        ),
+                      ),
+                      const Expanded(
+                        child: BroadcastVideoDockSlot(inGamesRail: false),
+                      ),
+                    ],
+                  ),
+                ),
       ),
     ),
   );
