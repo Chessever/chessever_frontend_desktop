@@ -90,9 +90,11 @@ class _Host extends StatelessWidget {
     this.userNags = const <int, List<int>>{},
     this.collapse,
     this.width = 300,
+    this.serverMoveQualityOnly = false,
   });
 
   final ValueListenable<ChessGame> game;
+  final bool serverMoveQualityOnly;
   final ValueNotifier<NotationLayoutMode> layout;
   final Map<int, List<int>> userNags;
   final NotationVariationCollapseController? collapse;
@@ -111,6 +113,7 @@ class _Host extends StatelessWidget {
                 game: value,
                 activePointer: const <int>[],
                 onJump: (_) {},
+                serverMoveQualityOnly: serverMoveQualityOnly,
                 // What the Board passes for PGN-carried classes.
                 lichessAnnotations: chesseverAnnotationsFromMainline(value),
                 userNags: userNags,
@@ -243,6 +246,34 @@ void main() {
       // A finished game still shows the verdict its PGN carries.
       game.value = _live('1. d4 d5 \$6 2. c4 e6', live: false);
       await tester.pumpWidget(_Host(game: game, layout: layout));
+      await tester.pump();
+      expect(_qualityMarks(), contains('assets/svgs/inaccuracy.svg'));
+    });
+
+    testWidgets('${mode.name}: a finished broadcast game shows only its '
+        'report classes and user NAGs', (tester) async {
+      final layout = ValueNotifier(mode);
+      addTearDown(layout.dispose);
+      final game = ValueNotifier(
+        _live('1. d4 d5 \$6 2. c4 \$1 \$242 e6', live: false),
+      );
+      addTearDown(game.dispose);
+      await tester.pumpWidget(
+        _Host(game: game, layout: layout, serverMoveQualityOnly: true),
+      );
+      await tester.pumpAndSettle();
+      expect(_qualityMarks(), ['assets/svgs/best.svg']);
+
+      await tester.pumpWidget(
+        _Host(
+          game: game,
+          layout: layout,
+          serverMoveQualityOnly: true,
+          userNags: const {
+            1: [6],
+          },
+        ),
+      );
       await tester.pump();
       expect(_qualityMarks(), contains('assets/svgs/inaccuracy.svg'));
     });

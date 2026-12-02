@@ -105,6 +105,13 @@ bool gameReportHasFinalResult(ChessGame game, Map<String, String> headers) {
 /// option: every explicit report request needs Premium before reading any
 /// session, cached or embedded PGN report. Native desktop retains its one
 /// free successful report and previously admitted reports.
+///
+/// A broadcast game ([request]'s `serverReportOnly`) is judged by ChessEver's
+/// server alone. Its report is the one the analysis service wrote into the
+/// game's PGN, read back and nothing else: no session or cached report (either
+/// may have come from this device's Stockfish), and no analysis, local or on
+/// demand. While such a game is live there is no report at all; its moves
+/// carry the live report's marks in the notation.
 class GameReportRequestCoordinator {
   GameReportRequestCoordinator({
     required String? Function() accountId,
@@ -145,6 +152,7 @@ class GameReportRequestCoordinator {
     required GameAnalysisReportController controller,
     required ChessGame? game,
     required bool gameFinished,
+    bool serverReportOnly = false,
     bool sourceAccessible = true,
     int? whiteRating,
     int? blackRating,
@@ -155,6 +163,7 @@ class GameReportRequestCoordinator {
     if (controller.state.isRunning) {
       return const GameReportRequestResult(GameReportRequestOutcome.busy);
     }
+    if (serverReportOnly && !gameFinished) return _liveGame;
     if (!sourceAccessible ||
         game == null ||
         game.mainline.isEmpty ||
@@ -211,8 +220,11 @@ class GameReportRequestCoordinator {
         );
         if (!current()) return _stale;
         final shown = controller.state;
+        // A broadcast game takes only its PGN's report, so whatever is on
+        // screen is replaced by it, never kept.
         final sessionReport =
-            shown.status == GameReportStatus.completed &&
+            !serverReportOnly &&
+                    shown.status == GameReportStatus.completed &&
                     shown.report?.fingerprint == fingerprint
                 ? shown.report
                 : null;
@@ -224,14 +236,23 @@ class GameReportRequestCoordinator {
         // admission below treats them identically — reading one back never
         // bypasses the allowance.
         final cached =
-            sessionReport ??
-            await _store.load(owner, fingerprint) ??
-            gameAnalysisReportFromPgn(
-              game,
-              whiteRating: whiteRating,
-              blackRating: blackRating,
-            );
+            serverReportOnly
+                ? gameAnalysisReportFromPgn(
+                  game,
+                  whiteRating: whiteRating,
+                  blackRating: blackRating,
+                )
+                : sessionReport ??
+                    await _store.load(owner, fingerprint) ??
+                    gameAnalysisReportFromPgn(
+                      game,
+                      whiteRating: whiteRating,
+                      blackRating: blackRating,
+                    );
         if (!current()) return _stale;
+        // Nothing of the server's to show, and nothing else may stand in.
+        // Checked before any allowance is spent.
+        if (serverReportOnly && cached == null) return _serverReportPending;
         if (admitted && cached != null) {
           if (sessionReport == null &&
               !controller.adoptCompletedReport(cached)) {
@@ -323,6 +344,21 @@ class GameReportRequestCoordinator {
       }
     });
   }
+
+  static const _liveGame = GameReportRequestResult(
+    GameReportRequestOutcome.unavailable,
+    reason: 'live_broadcast_game',
+    message:
+        'The report opens when the game ends. Until then each move shows '
+        "ChessEver's own mark once it is final.",
+  );
+  static const _serverReportPending = GameReportRequestResult(
+    GameReportRequestOutcome.unavailable,
+    reason: 'server_report_pending',
+    message:
+        "ChessEver's report for this game is not ready yet. A broadcast game "
+        'shows only that report, so nothing is analysed on this device.',
+  );
 
   static const _premiumDenied = GameReportRequestResult(
     GameReportRequestOutcome.premiumRequired,

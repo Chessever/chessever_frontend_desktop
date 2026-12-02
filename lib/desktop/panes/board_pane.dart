@@ -416,6 +416,34 @@ bool shouldRunLiveBoardSafetyPoll({
   return source == null || source == GameSource.supabase;
 }
 
+/// Whether the Board shows a broadcast game, live or finished, whose moves
+/// are judged by ChessEver's server alone.
+///
+/// Such a game's only move-quality marks are the ChessEver classes
+/// (`$240`–`$247`) the analysis service writes into its row's PGN, kept across
+/// the feed's bare writes, and the reader's own NAGs. Nothing judged on this
+/// device or elsewhere may join them: not Lichess's analysis, not a Game
+/// Report run here (bundled Stockfish) or on demand, not Toby's classes on its
+/// predicted moves, and not a bare standard verdict on a mainline move.
+///
+/// A live game always qualifies (the accepted row status, see
+/// [finalizeBroadcastPgnMetadata]). After it ends, the tab qualifies while it
+/// still names a broadcast row: a `games` id, opened from a broadcast list or
+/// link (or detached, which keeps the id and drops the source), never from a
+/// database, Gamebase or TWIC list.
+@visibleForTesting
+bool boardMoveQualityIsServerOnly({
+  required bool isLiveGame,
+  required String? gameId,
+  required BoardTabGameArgs? args,
+}) {
+  if (isLiveGame) return true;
+  if (gameId == null || gameId.trim().isEmpty) return false;
+  if (isDatabaseBoardSnapshot(args)) return false;
+  final source = args?.sourceGame?.source;
+  return source == null || source == GameSource.supabase;
+}
+
 /// [heldPositionReset] marks a packet whose incomplete reset the merge held
 /// back. Its candidate equals [current], but it must still be confirmed
 /// exactly: accepting it as a no-op would skip that read, and the raw row
@@ -3217,6 +3245,13 @@ class _BoardPaneContent extends HookConsumerWidget {
         pointer.value.first == mainlineLen - 1;
     final isLiveGame =
         chessGame.value.metadata[ChessGame.metadataIsLiveKey] == true;
+    // A broadcast game, live or finished, carries only the server's verdicts
+    // and the reader's own NAGs (see [boardMoveQualityIsServerOnly]).
+    final serverMoveQualityOnly = boardMoveQualityIsServerOnly(
+      isLiveGame: isLiveGame,
+      gameId: activeGameId,
+      args: boardArgs,
+    );
     // The engine header's picture-in-picture control. In the browser it
     // needs Document Picture-in-Picture (Chrome, Edge); elsewhere it stays
     // hidden, as there is no window to float.
@@ -5505,10 +5540,12 @@ class _BoardPaneContent extends HookConsumerWidget {
     // We're "on the original mainline" when the pointer is exactly one
     // index deep — anything longer means we've descended into a sub-line.
     final isOnMainline = pointer.value.length == 1;
+    // Nor does any broadcast game, finished or not: only the server judges it.
     final skipLichessAnnotations =
         (hasAnalysisRecovery || lichessGameId == null) ||
         originalMainlineSans.isEmpty ||
-        isResultLive;
+        isResultLive ||
+        serverMoveQualityOnly;
     final annotationsAsync =
         skipLichessAnnotations
             ? const AsyncValue<Map<int, LichessMoveAnnotation>?>.data(null)
@@ -5527,50 +5564,23 @@ class _BoardPaneContent extends HookConsumerWidget {
     final lichessAnnotations =
         annotationsAsync.valueOrNull ?? const <int, LichessMoveAnnotation>{};
     final completedReport = gameReport.value;
-    final reportMatchesGame =
-        completedReport != null &&
-        completedReport.fingerprint == currentReportFingerprint;
     final reportOutputVisible = gameReportVisible;
     final moveAnnotations = useMemoized(
-      () {
-        final reportAnalyzedPlies = <int>{
-          if (reportMatchesGame && reportOutputVisible)
-            for (final move in completedReport.moves)
-              if (move.ply > 0) move.ply - 1,
-        };
-        final reportAnnotations = <int, LichessMoveAnnotation>{
-          if (reportMatchesGame && reportOutputVisible)
-            for (final move in completedReport.moves)
-              if (move.classification != null)
-                move.ply - 1: LichessMoveAnnotation(
-                  type: _annotationTypeForReportClassification(
-                    move.classification!,
-                  ),
-                  comment: '',
-                  useClassificationIcon: true,
-                  reportOwnsMoveQuality: true,
-                ),
-        };
-        // PGN-baked ChessEver directives (classic glyphs or legacy product names)
-        // override Lichess annotations for that ply; a live report still wins.
-        final pgnChesseverAnnotations = chesseverAnnotationsFromMainline(
-          chessGame.value,
-        );
-        return mergeReportMoveAnnotations(
-          lichessAnnotations: mergeReportMoveAnnotations(
-            lichessAnnotations: lichessAnnotations,
-            reportAnnotations: pgnChesseverAnnotations,
-          ),
-          reportAnnotations: reportAnnotations,
-          reportAnalyzedPlies: reportAnalyzedPlies,
-        );
-      },
+      () => resolveBoardMoveAnnotations(
+        game: chessGame.value,
+        lichessAnnotations: lichessAnnotations,
+        report: completedReport,
+        reportFingerprint: currentReportFingerprint,
+        reportVisible: reportOutputVisible,
+        serverMoveQualityOnly: serverMoveQualityOnly,
+      ),
       [
         chessGame.value,
         lichessAnnotations,
         completedReport,
-        reportMatchesGame,
+        currentReportFingerprint,
         reportOutputVisible,
+        serverMoveQualityOnly,
       ],
     );
 
@@ -5605,10 +5615,10 @@ class _BoardPaneContent extends HookConsumerWidget {
       final resolved = resolveBoardMoveAssessment(
         isOnMainline: isOnMainline,
         userNags: userNagsForPly,
-        // Same rule as the notation: a live mainline move shows its live
-        // report's class, never a bare standard verdict.
+        // Same rule as the notation: a broadcast mainline move shows the
+        // server report's class, never a bare standard verdict.
         pgnNags:
-            isOnMainline && isLiveGame
+            isOnMainline && serverMoveQualityOnly
                 ? liveMainlineDisplayNags(currentPly.nags)
                 : currentPly.nags,
         moveAnnotation:
@@ -6251,6 +6261,7 @@ class _BoardPaneContent extends HookConsumerWidget {
       return NotationLadderView(
         game: chessGame.value,
         activePointer: activePointer,
+        serverMoveQualityOnly: serverMoveQualityOnly,
         // Notation stays mounted under Explorer; keep the cursor highlight.
         showActiveHighlight: shouldShowNotationActiveHighlight(
           rightRailActivePage: ref.read(
@@ -6796,6 +6807,9 @@ class _BoardPaneContent extends HookConsumerWidget {
                                 controller: tobyPanel,
                                 compactPredictions: true,
                                 onPlayUci: playUci,
+                                // A broadcast game's moves are judged by the
+                                // server alone: no classes on Toby's guesses.
+                                showMoveClasses: !serverMoveQualityOnly,
                                 // Toby's Book classification keeps its own
                                 // access-checked opening-tree lookup.
                                 bookAccess: desktopExplorerAccessContext(
@@ -7030,6 +7044,11 @@ class _BoardPaneContent extends HookConsumerWidget {
                                     }
                                   },
                                   reportVisible: gameReportVisible,
+                                  // A broadcast game's report is the one
+                                  // the server stored with it; a live one has
+                                  // none yet. Nothing runs here for either.
+                                  reportServerOnly: serverMoveQualityOnly,
+                                  reportLiveGame: isLiveGame,
                                   isForegroundTab: isForegroundSurface,
                                   autoAnalysisAllowed:
                                       allowGameAnalysis && isForegroundSurface,
@@ -7178,6 +7197,62 @@ ChessGame mergeUserMainlineNagsForGif(
   ChessGame game,
   Map<int, List<int>> userNags,
 ) => mergeUserMainlineNags(game, userNags);
+
+/// The move annotations the Board's notation and on-board badge read, keyed
+/// by zero-based mainline half-move index.
+///
+/// In order of precedence: a completed [report] for this exact game
+/// ([reportFingerprint]) while [reportVisible], the ChessEver classes the
+/// game's PGN carries, then [lichessAnnotations].
+///
+/// With [serverMoveQualityOnly] (a broadcast game, see
+/// [boardMoveQualityIsServerOnly]) only the PGN's classes are read: a report
+/// is ignored whatever ran it, so a Game Report from this device's Stockfish
+/// never paints the board or the notation, and the Lichess judgements are
+/// dropped too. On such a game the report pane shows only the report the PGN
+/// carries, so its marks are these same classes.
+@visibleForTesting
+Map<int, LichessMoveAnnotation> resolveBoardMoveAnnotations({
+  required ChessGame game,
+  required Map<int, LichessMoveAnnotation> lichessAnnotations,
+  required GameAnalysisReport? report,
+  required String reportFingerprint,
+  required bool reportVisible,
+  required bool serverMoveQualityOnly,
+}) {
+  // PGN-baked ChessEver directives (classic glyphs or legacy product names)
+  // override Lichess annotations for that ply; a live report still wins.
+  final pgnChesseverAnnotations = chesseverAnnotationsFromMainline(game);
+  if (serverMoveQualityOnly) return pgnChesseverAnnotations;
+  final shown =
+      reportVisible && report != null && report.fingerprint == reportFingerprint
+          ? report
+          : null;
+  final reportAnalyzedPlies = <int>{
+    if (shown != null)
+      for (final move in shown.moves)
+        if (move.ply > 0) move.ply - 1,
+  };
+  final reportAnnotations = <int, LichessMoveAnnotation>{
+    if (shown != null)
+      for (final move in shown.moves)
+        if (move.classification != null)
+          move.ply - 1: LichessMoveAnnotation(
+            type: _annotationTypeForReportClassification(move.classification!),
+            comment: '',
+            useClassificationIcon: true,
+            reportOwnsMoveQuality: true,
+          ),
+  };
+  return mergeReportMoveAnnotations(
+    lichessAnnotations: mergeReportMoveAnnotations(
+      lichessAnnotations: lichessAnnotations,
+      reportAnnotations: pgnChesseverAnnotations,
+    ),
+    reportAnnotations: reportAnnotations,
+    reportAnalyzedPlies: reportAnalyzedPlies,
+  );
+}
 
 /// Applies generated report classifications without discarding incoming
 /// Lichess commentary attached to the same move.

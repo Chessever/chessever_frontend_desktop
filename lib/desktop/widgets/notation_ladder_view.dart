@@ -261,6 +261,7 @@ class NotationLadderView extends StatefulWidget {
     required this.activePointer,
     required this.onJump,
     this.showActiveHighlight = true,
+    this.serverMoveQualityOnly = false,
     this.lichessAnnotations = const <int, LichessMoveAnnotation>{},
     this.userNags = const <int, List<int>>{},
     this.onSetUserQualityNag,
@@ -327,6 +328,12 @@ class NotationLadderView extends StatefulWidget {
   final ChessMovePointer activePointer;
   final ValueChanged<ChessMovePointer> onJump;
   final bool showActiveHighlight;
+
+  /// Whether [game] is a broadcast game whose mainline moves show only the
+  /// server report's classes (and the reader's own NAGs): stored standard
+  /// verdicts are hidden there as on a live game ([liveMainlineDisplayNags]),
+  /// after the game ends too. A live game ([isLiveBoardGame]) always is.
+  final bool serverMoveQualityOnly;
 
   /// Lichess analysis annotations keyed by zero-based mainline half-move
   /// index (`0` == move #1 white, `1` == move #1 black, ...). Only consulted
@@ -475,8 +482,8 @@ class _NotationLadderViewState extends State<NotationLadderView> {
   /// reflow the notation either.
   bool _reserveClassificationSlots = false;
 
-  /// Whether stored standard verdicts are hidden on mainline moves; see
-  /// [liveMainlineDisplayNags].
+  /// Whether stored standard verdicts are hidden on mainline moves (a live or
+  /// other broadcast game); see [liveMainlineDisplayNags].
   bool _liveQualityOnly = false;
 
   /// The highlighted move, for [_InlineMoveSlot]s: a ply step re-renders the
@@ -795,7 +802,7 @@ class _NotationLadderViewState extends State<NotationLadderView> {
       _reserveClassificationSlots = false;
     }
     final isLive = isLiveBoardGame(widget.game);
-    _liveQualityOnly = isLive;
+    _liveQualityOnly = isLive || widget.serverMoveQualityOnly;
     _reserveClassificationSlots = _reserveClassificationSlots || isLive;
 
     // Drop manual collapse state when the tree shape changes. A live move

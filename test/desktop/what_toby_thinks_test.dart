@@ -216,6 +216,7 @@ Future<_Harness> _pump(
     userId: 'reader',
   ),
   DesktopAccessContext? bookAccess = _bookAccess,
+  bool showMoveClasses = true,
 }) async {
   SharedPreferences.setMockInitialValues({if (toby) tobyTabStorageKey: true});
   tester.view.devicePixelRatio = 1;
@@ -301,6 +302,7 @@ Future<_Harness> _pump(
                     child: _Pane(
                       harness: harness,
                       compactPredictions: compactPredictions,
+                      showMoveClasses: showMoveClasses,
                     ),
                   ),
                 ),
@@ -321,10 +323,15 @@ Future<_Harness> _pump(
 final _targetNotifier = ValueNotifier<TobyTarget>(_target());
 
 class _Pane extends ConsumerWidget {
-  const _Pane({required this.harness, required this.compactPredictions});
+  const _Pane({
+    required this.harness,
+    required this.compactPredictions,
+    this.showMoveClasses = true,
+  });
 
   final _Harness harness;
   final bool compactPredictions;
+  final bool showMoveClasses;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -360,6 +367,7 @@ class _Pane extends ConsumerWidget {
                           onPlayUci: harness.played.add,
                           bookAccess: harness.bookAccess,
                           compactPredictions: compactPredictions,
+                          showMoveClasses: showMoveClasses,
                         ),
                   )
                   : const Text('Stockfish lines'),
@@ -1528,6 +1536,76 @@ void main() {
       );
       expect(hovered.arrows.single.scale, kTobyArrowScale);
       expect(hovered.mark, (square: Square.h3, classification: blunder));
+    });
+
+    testWidgets('on a broadcast game Toby\'s moves take no class: no mark, '
+        'no class colour or name, no mark on the board, no Book lookup', (
+      tester,
+    ) async {
+      Map<String, dynamic> row(String uci, String san, double p, double win) {
+        final white = win / 100 - 0.15;
+        return {
+          'uci': uci,
+          'san': san,
+          'probability': p,
+          'prior': p,
+          'wdl': {'white': white, 'draw': 0.30, 'black': 0.70 - white},
+        };
+      }
+
+      // The reading that judges h3 a blunder and a3 Book on a game the
+      // reader analyses (the test above).
+      final judged =
+          _payload()
+            ..['positionWdl'] = {'white': 0.35, 'draw': 0.30, 'black': 0.35}
+            ..['moves'] = [
+              row('c1g5', 'Bg5', 0.5, 55),
+              row('a2a3', 'a3', 0.4, 47),
+              row('h2h3', 'h3', 0.1, 33),
+            ];
+      _targetNotifier.value = TobyTarget.read(
+        TobyRequest(moves: [...List.filled(11, 'a2a3'), 'd7d6']),
+        positionKey: _italian,
+      );
+      final h = await _pump(
+        tester,
+        premium: true,
+        toby: true,
+        height: 640,
+        answer: (_, _) => _reply(200, judged),
+        bookCounts: {'a2a3': 120, 'h2h3': 500},
+        showMoveClasses: false,
+      );
+      await _settle(tester);
+
+      expect(find.text('h3'), findsOneWidget);
+      expect(find.byType(MoveClassificationIcon), findsNothing);
+      expect(h.repo.bookAsks, isEmpty);
+      for (final chance in ['50.0%', '40.0%', '10.0%']) {
+        expect(
+          tester.widget<Text>(find.text(chance)).style!.color,
+          kTobyAccent,
+          reason: chance,
+        );
+      }
+      expect(
+        find.bySemanticsLabel(
+          'h3, 10 percent. After it: White 18, draw 30, Black 52',
+        ),
+        findsOneWidget,
+      );
+      expect(
+        find.bySemanticsLabel(RegExp('Blunder|Book|Top move')),
+        findsNothing,
+      );
+
+      final arrows = h.controller.boardArrows.value!;
+      expect(arrows.mark, isNull);
+      expect(arrows.arrows.map((a) => a.color.withValues(alpha: 1)).toSet(), {
+        kTobyArrowNeutral,
+      });
+      await _hover(tester, find.text('h3'));
+      expect(h.controller.boardArrows.value!.mark, isNull);
     });
 
     // The engine pane's "played" rule, and the web's `explorerCanBrowse`:

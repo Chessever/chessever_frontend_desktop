@@ -13,6 +13,7 @@ import 'package:chessever/desktop/widgets/desktop_board_access_gate.dart';
 import 'package:chessever/desktop/widgets/desktop_chess_board.dart';
 import 'package:chessever/desktop/widgets/engine_panel.dart';
 import 'package:chessever/desktop/widgets/notation_ladder_view.dart';
+import 'package:chessever/desktop/widgets/toby/what_toby_thinks.dart';
 import 'package:chessever/providers/board_settings_provider_new.dart';
 import 'package:chessever/providers/engine_settings_provider.dart';
 import 'package:chessever/repository/sqlite/app_database.dart';
@@ -543,6 +544,24 @@ void main() {
 
         expect(chips.keys, _sans);
         expect(session().pointer, const <int>[3]);
+
+        // Only the server judges this game: the notation hides bare
+        // verdicts, Toby's guesses take no class, and the report pane neither
+        // runs a report (local Stockfish or on demand) nor paints one.
+        expect(
+          tester
+              .widget<NotationLadderView>(find.byType(NotationLadderView))
+              .serverMoveQualityOnly,
+          isTrue,
+        );
+        final enginePanel = tester.widget<EnginePanel>(
+          find.byType(EnginePanel),
+        );
+        expect(enginePanel.reportLiveGame, isTrue);
+        expect(enginePanel.reportServerOnly, isTrue);
+        final toby = enginePanel.toby ?? enginePanel.tobyArrowsOnly;
+        expect(toby, isA<WhatTobyThinks>());
+        expect((toby! as WhatTobyThinks).showMoveClasses, isFalse);
         expect(session().game.mainline[7].nags, <int>[4, 246]);
         expect(
           _qualityMarks(tester),

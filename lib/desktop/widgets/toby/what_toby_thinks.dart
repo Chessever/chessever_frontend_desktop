@@ -335,9 +335,21 @@ class WhatTobyThinks extends ConsumerStatefulWidget {
     this.onPlayUci,
     this.bookAccess,
     this.compactPredictions = false,
+    this.showMoveClasses = true,
   });
 
   final bool compactPredictions;
+
+  /// Whether the candidates take the Game Report's classes
+  /// ([tobyMoveClasses]): the mark beside the move, the class colour on its
+  /// row and arrow, the class name in its label, the mark on the board for a
+  /// hovered move, and the Book lookup behind them.
+  ///
+  /// False on a broadcast game, whose moves only the server judges: a verdict
+  /// worked out here from Toby's outcomes, on a move about to be played,
+  /// would sit beside the board as the game's own and then vanish with the
+  /// position. The candidates then read in Toby's teal alone.
+  final bool showMoveClasses;
   final TobyTarget target;
   final TobyPanelController controller;
 
@@ -443,7 +455,10 @@ class _WhatTobyThinksState extends ConsumerState<WhatTobyThinks> {
   ) {
     final request = widget.target.request;
     final positionKey = widget.target.positionKey;
-    if (reading == null || request == null || positionKey == null) {
+    if (!widget.showMoveClasses ||
+        reading == null ||
+        request == null ||
+        positionKey == null) {
       _classesKey = null;
       return _classes = const <String, GameMoveClassification?>{};
     }
@@ -468,7 +483,8 @@ class _WhatTobyThinksState extends ConsumerState<WhatTobyThinks> {
   Map<String, int>? _bookCounts(TobyReading? reading) {
     final request = widget.target.request;
     final positionKey = widget.target.positionKey;
-    if (reading == null ||
+    if (!widget.showMoveClasses ||
+        reading == null ||
         request == null ||
         positionKey == null ||
         !desktopPlayedCountsAllowed(ref.watch, widget.bookAccess) ||
