@@ -1298,6 +1298,7 @@ TobyTarget _playTobyTarget(
   final humanRating = _playHumanRating(state, profile);
   final whiteIsHuman = state.humanSide == Side.white;
   final position = review.position;
+  final config = state.config;
   return resolveTobyTarget(
     foreground: foreground,
     previewing: false,
@@ -1310,10 +1311,43 @@ TobyTarget _playTobyTarget(
           moves: review.moveUcis,
           whiteRating: whiteIsHuman ? humanRating : state.botIdentity.elo,
           blackRating: whiteIsHuman ? state.botIdentity.elo : humanRating,
-          timeControl:
-              '${state.config.baseSeconds}+${state.config.incrementSeconds}',
-          category: state.config.category.displayName,
+          baseTimeSeconds:
+              config.baseSeconds == config.effectiveBlackBaseSeconds
+                  ? config.baseSeconds
+                  : null,
+          incrementSeconds:
+              position.turn == Side.white
+                  ? config.whiteIncrementSeconds
+                  : config.effectiveBlackIncrementSeconds,
+          category:
+              config.category == TimeControlCategory.custom
+                  ? tobyCadenceForClock(
+                    config.baseSeconds,
+                    config.incrementSeconds,
+                  ).wire
+                  : config.category.displayName,
+          clocks: _playTobyClocks(state, review),
         ),
+  );
+}
+
+TobyClockSnapshot? _playTobyClocks(
+  PlaySessionState state,
+  _PlayReviewSnapshot review,
+) {
+  final ply = review.gamePly;
+  if (ply == null) return null;
+  final whiteStart = state.config.whiteBaseSeconds * 1000;
+  final blackStart = state.config.effectiveBlackBaseSeconds * 1000;
+  if (ply == 0) return (whiteMs: whiteStart, blackMs: blackStart);
+  final times = state.clockAfterMoveMillis;
+  if (ply > times.length) return null;
+  final whiteToMove = review.position.turn == Side.white;
+  return tobyPostMoveClocks(
+    whiteToMove: whiteToMove,
+    moverMs: times[ply - 1],
+    opponentMs:
+        ply > 1 ? times[ply - 2] : (whiteToMove ? whiteStart : blackStart),
   );
 }
 

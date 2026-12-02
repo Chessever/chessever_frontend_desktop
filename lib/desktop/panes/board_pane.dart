@@ -5632,6 +5632,30 @@ class _BoardPaneContent extends HookConsumerWidget {
       final view = boardViewAt(previewStep);
       final tobyHeaders = pgnHeaders.value;
       final sourceGame = boardArgs?.sourceGame;
+      TobyClockSnapshot? clocksAtPosition() {
+        if (pointer.value.length != 1 || cursor == 0 || cursor != path.length) {
+          return null;
+        }
+        final published =
+            isLiveAtTip && activeGameId != null
+                ? ref.read(baseGameProvider(activeGameId)) ?? sourceGame
+                : null;
+        final live = published?.fen?.trim() == position.fen ? published : null;
+        int? millis(int? seconds) => seconds == null ? null : seconds * 1000;
+        return tobyPostMoveClocks(
+          whiteToMove: position.turn == Side.white,
+          moverMs: millis(parsePgnClockToSeconds(path.last.clockTime)),
+          opponentMs:
+              path.length < 2
+                  ? null
+                  : millis(
+                    parsePgnClockToSeconds(path[path.length - 2].clockTime),
+                  ),
+          publishedWhiteMs: millis(live?.whiteClockSeconds),
+          publishedBlackMs: millis(live?.blackClockSeconds),
+        );
+      }
+
       return resolveTobyTarget(
         foreground: isForegroundSurface,
         previewing:
@@ -5657,6 +5681,7 @@ class _BoardPaneContent extends HookConsumerWidget {
               category: sourceGame?.timeControl,
               site: tobyHeaders['Site'],
               event: tobyHeaders['Event'],
+              clocks: clocksAtPosition(),
             ),
       );
     }

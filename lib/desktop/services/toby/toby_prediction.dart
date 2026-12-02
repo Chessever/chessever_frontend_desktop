@@ -136,6 +136,9 @@ class TobyRequest {
     String? category,
     String? site,
     String? event,
+    this.baseTimeSeconds,
+    this.incrementSeconds,
+    this.clocks,
     this.ratingOverride,
     this.cadenceOverride,
   }) : assert(
@@ -174,6 +177,13 @@ class TobyRequest {
   final String? site;
   final String? event;
 
+  /// Exact setup values when the caller has the clock configuration.
+  final int? baseTimeSeconds;
+  final int? incrementSeconds;
+
+  /// Both remaining clock times at the requested position, in milliseconds.
+  final TobyClockSnapshot? clocks;
+
   /// What-if: read the position as if both players were rated this.
   final int? ratingOverride;
 
@@ -202,6 +212,9 @@ class TobyRequest {
     category: category,
     site: site,
     event: event,
+    baseTimeSeconds: baseTimeSeconds,
+    incrementSeconds: incrementSeconds,
+    clocks: clocks,
     ratingOverride:
         identical(ratingOverride, _keep)
             ? this.ratingOverride
@@ -236,7 +249,11 @@ class TobyRequest {
       'category': category,
       'site': site,
       'event': event,
+      if (baseTimeSeconds != null) 'baseTimeSeconds': baseTimeSeconds,
+      if (incrementSeconds != null) 'incrementSeconds': incrementSeconds,
     },
+    if (clocks case final snapshot?)
+      'clocks': {'whiteMs': snapshot.whiteMs, 'blackMs': snapshot.blackMs},
     if (ratingOverride != null || cadenceOverride != null)
       'overrides': <String, Object?>{
         if (ratingOverride != null) 'rating': ratingOverride,
@@ -273,6 +290,36 @@ class TobyRequest {
     if (last >= 0xD800 && last <= 0xDBFF) end--;
     return trimmed.substring(0, end).trimRight();
   }
+}
+
+typedef TobyClockSnapshot = ({int whiteMs, int blackMs});
+
+/// The last mover's recorded post-move clock and the other player's clock.
+/// A matching live feed can fill missing entries. Keep a recorded period
+/// bonus if the relay has sent the unadjusted clock.
+TobyClockSnapshot? tobyPostMoveClocks({
+  required bool whiteToMove,
+  required int? moverMs,
+  required int? opponentMs,
+  int? publishedWhiteMs,
+  int? publishedBlackMs,
+}) {
+  int? prefer(int? published, int? recorded) =>
+      published == null || (recorded != null && recorded > published + 60_000)
+          ? recorded
+          : published;
+
+  final whiteMs = prefer(publishedWhiteMs, whiteToMove ? opponentMs : moverMs);
+  final blackMs = prefer(publishedBlackMs, whiteToMove ? moverMs : opponentMs);
+  if (whiteMs == null ||
+      blackMs == null ||
+      whiteMs < 0 ||
+      blackMs < 0 ||
+      whiteMs > 86_400_000 ||
+      blackMs > 86_400_000) {
+    return null;
+  }
+  return (whiteMs: whiteMs, blackMs: blackMs);
 }
 
 /// A player's rating as Toby can use it: null when unknown or implausible
@@ -445,9 +492,15 @@ class TobyInputs {
   factory TobyInputs.expectedFor(TobyRequest request) {
     final site = _onlineSite(request.site, request.event);
     final minutes = site == null;
-    final period =
+    final taggedPeriod =
         _timeControlPeriod(request.timeControl, minutes: minutes) ??
         _timeControlPeriod(request.category, minutes: minutes);
+    final base = request.baseTimeSeconds ?? taggedPeriod?.base;
+    final increment = request.incrementSeconds ?? taggedPeriod?.increment;
+    final period =
+        base != null && increment != null
+            ? (base: base, increment: increment)
+            : null;
     // Lichess writes the speed into every game's Event ("Rated Blitz game").
     final gameCadence =
         _cadenceOfLabel(request.category) ??
@@ -457,7 +510,7 @@ class TobyInputs {
             : _cadenceOfPeriod(period, site));
     final cadence = request.cadenceOverride ?? gameCadence;
     // A what-if cadence does not keep the game's clock.
-    final clock = cadence == gameCadence ? period : null;
+    final sameCadence = cadence == gameCadence;
     final override = request.ratingOverride;
     final white = request.whiteRating ?? request.blackRating;
     final black = request.blackRating ?? request.whiteRating;
@@ -475,11 +528,13 @@ class TobyInputs {
       // A chosen rating is a FIDE rating, whatever site the game came from.
       ratingSource: override != null ? 'FIDE' : _ratingSource(site, cadence),
       baseTimeSeconds:
-          clock != null && clock.base >= 1 && clock.base <= 36000
-              ? clock.base
+          sameCadence && base != null && base >= 1 && base <= 36000
+              ? base
               : null,
       incrementSeconds:
-          clock != null && clock.increment <= 600 ? clock.increment : null,
+          sameCadence && increment != null && increment <= 600
+              ? increment
+              : null,
     );
   }
 
@@ -586,6 +641,9 @@ TobyCadence? _cadenceOfLabel(String? label) {
 
 /// From base + 40 × increment seconds: FIDE's bands over the board, the
 /// site's own bands online (they decide the players' rating pool).
+TobyCadence tobyCadenceForClock(int base, int increment) =>
+    _cadenceOfPeriod((base: base, increment: increment), null);
+
 TobyCadence _cadenceOfPeriod(
   ({int base, int increment}) period,
   _OnlineSite? site,

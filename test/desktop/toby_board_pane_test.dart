@@ -136,7 +136,16 @@ void main() {
     testWidgets('with the Toby tab open, the bar and the tab ask about each '
         'position once between them', (tester) async {
       _tobyBar = true;
-      await _pumpBoard(tester);
+      await _pumpBoard(
+        tester,
+        args: _args.copyWith(
+          pgn: _pgn.replaceFirst(
+            '1. e4 e5 2. Nf3 Nc6 *',
+            '1. e4 {[%clk 0:12:03]} e5 {[%clk 0:12:09]} '
+                '2. Nf3 {[%clk 0:11:56]} Nc6 *',
+          ),
+        ),
+      );
       await tester.sendKeyEvent(LogicalKeyboardKey.home);
       await tester.pump();
       await tester.pump();
@@ -149,6 +158,11 @@ void main() {
       }
       expect(_queries.map((q) => q.request.moves.length).toList(), [1, 2, 3]);
       expect(_queries.map((q) => q.session).toSet(), hasLength(1));
+      expect(_queries.map((q) => q.request.clocks).toList(), [
+        null,
+        (whiteMs: 723000, blackMs: 729000),
+        (whiteMs: 716000, blackMs: 729000),
+      ]);
     });
 
     testWidgets('hidden by its setting: no bar, no room for it, nothing '
@@ -1501,6 +1515,7 @@ class _BoardProbe {
 
 Future<_BoardProbe> _pumpBoard(
   WidgetTester tester, {
+  BoardTabGameArgs args = _args,
   Size size = const Size(1100, 1000),
   bool toby = true,
   BoardAnalysisArrows arrows = BoardAnalysisArrows.stockfish,
@@ -1526,7 +1541,7 @@ Future<_BoardProbe> _pumpBoard(
     ProviderScope(
       overrides: [
         boardTabGameArgsByTabIdProvider.overrideWith(
-          (ref) => <String, BoardTabGameArgs>{'tournaments-default': _args},
+          (ref) => <String, BoardTabGameArgs>{'tournaments-default': args},
         ),
         boardSettingsProviderNew.overrideWith(_TestBoardSettingsNotifier.new),
         engineSettingsProviderNew.overrideWith(_EngineWithArrowsOnNotifier.new),

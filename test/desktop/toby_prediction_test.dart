@@ -616,6 +616,53 @@ void main() {
       expect(body.keys, ['version', 'session', 'have', 'moves', 'game']);
     });
 
+    test(
+      'post-move clocks and exact setup seconds reach the request and key',
+      () {
+        final clocks = tobyPostMoveClocks(
+          whiteToMove: false,
+          moverMs: 1850000,
+          opponentMs: 20000,
+          publishedWhiteMs: 50000,
+          publishedBlackMs: 0,
+        );
+        expect(clocks, (whiteMs: 1850000, blackMs: 0));
+        expect(
+          tobyPostMoveClocks(
+            whiteToMove: true,
+            moverMs: 5000,
+            opponentMs: null,
+          ),
+          isNull,
+        );
+        final request = TobyRequest(
+          moves: const ['e2e4'],
+          baseTimeSeconds: 30,
+          incrementSeconds: 2,
+          clocks: (whiteMs: 27500, blackMs: 30000),
+        );
+        final body = request
+            .copyWith(ratingOverride: 2400)
+            .toBody(session: _session, have: TobyHave.none);
+        expect(body['clocks'], {'whiteMs': 27500, 'blackMs': 30000});
+        expect((body['game'] as Map)['baseTimeSeconds'], 30);
+        expect((body['game'] as Map)['incrementSeconds'], 2);
+        expect(TobyInputs.expectedFor(request).cadence, TobyCadence.blitz);
+        expect(TobyInputs.expectedFor(request).baseTimeSeconds, 30);
+        expect(
+          request.cacheKey,
+          isNot(
+            TobyRequest(
+              moves: request.moves,
+              baseTimeSeconds: 30,
+              incrementSeconds: 2,
+              clocks: (whiteMs: 27500, blackMs: 29000),
+            ).cacheKey,
+          ),
+        );
+      },
+    );
+
     test('equal positions are equal keys, whatever the panel', () {
       final a = TobyRequest(moves: const ['e2e4'], whiteRating: 2500);
       final b = TobyRequest(moves: ['e2e4'], whiteRating: 2500);
