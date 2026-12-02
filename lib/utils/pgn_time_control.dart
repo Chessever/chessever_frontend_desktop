@@ -92,18 +92,38 @@ void enrichPgnTimeControlMetadata(
   String? timeControlText,
   String? category,
 }) {
-  if (isValidPgnTimeControl(metadata['TimeControl']?.toString())) return;
+  final stored = metadata['TimeControl']?.toString();
+  final scheduled = explicitIncrementStartTimeControl(timeControlText);
+  if (isValidPgnTimeControl(stored)) {
+    // The broadcast importer can store the correct phases while dropping the
+    // delayed increment. Only repair that exact omission when the owner-bound
+    // event explicitly supplies the increment and all other fields agree.
+    if (scheduled != null &&
+        stored!.trim() == scheduled.substring(0, scheduled.lastIndexOf('+'))) {
+      metadata['TimeControl'] = scheduled;
+    }
+    return;
+  }
   // The human-text parser models conventional periods and Fischer increment.
   // Do not silently reinterpret delay, byo-yomi or unequal-side controls, but
   // still fall back to the speed category below.
+  final explicitField = explicitIncrementStartTimeControl(
+    metadata['TimeControl']?.toString(),
+  );
   final field =
-      _unsupportedDetailedControl.hasMatch(timeControlText ?? '')
+      explicitField ??
+      (_unsupportedDetailedControl.hasMatch(timeControlText ?? '')
           ? null
-          : pgnTimeControlField(timeControlText);
+          : pgnTimeControlField(timeControlText));
   if (field != null) {
-    final speed = category ?? metadata['TimeControl']?.toString();
-    if (speed != null && speed.isNotEmpty && speed != '?' &&
-        (metadata['TcCategory'] == null || metadata['TcCategory'].toString().isEmpty)) {
+    final speed =
+        category ??
+        (explicitField == null ? metadata['TimeControl']?.toString() : null);
+    if (speed != null &&
+        speed.isNotEmpty &&
+        speed != '?' &&
+        (metadata['TcCategory'] == null ||
+            metadata['TcCategory'].toString().isEmpty)) {
       metadata['TcCategory'] = speed;
     }
     metadata['TimeControl'] = field;
@@ -137,11 +157,61 @@ const int _maxShorthandIncrement = 60;
 /// Longest value still read as a per-move increment rather than a period.
 const int _maxIncrementSeconds = 60;
 
+/// Normalize the broadcast's explicit two-period increment schedule without
+/// treating it as an increment on every move. Accept only the complete shape
+/// we can represent exactly in PGN, with the increment starting in period two.
+String? explicitIncrementStartTimeControl(String? text) {
+  final input = text?.trim() ?? '';
+  final match = _explicitIncrementStart.firstMatch(input) ??
+      _explicitIncrementStartInWords.firstMatch(input);
+  if (match == null) return null;
+  final firstMinutes = int.tryParse(match[1]!);
+  final moveCount = int.tryParse(match[2]!);
+  final lastMinutes = int.tryParse(match[3]!);
+  final increment = int.tryParse(match[4]!);
+  final start = int.tryParse(match[5]!);
+  if (firstMinutes == null ||
+      firstMinutes < 1 ||
+      firstMinutes > 1440 ||
+      lastMinutes == null ||
+      lastMinutes < 1 ||
+      lastMinutes > 1440 ||
+      moveCount == null ||
+      moveCount < 1 ||
+      moveCount > _maxMoves ||
+      increment == null ||
+      increment > _maxIncrementSeconds ||
+      start != moveCount + 1) {
+    return null;
+  }
+  return '$moveCount/${firstMinutes * 60}:${lastMinutes * 60}+$increment';
+}
+
+final _explicitIncrementStart = RegExp(
+  r"^(\d+)['’]\s*/\s*(\d+)m\s*\+\s*(\d+)['’]\s*/\s*end"
+  r'\s*,\s*(\d+)\s*/\s*move\s+from\s+move\s+(\d+)$',
+  caseSensitive: false,
+);
+final _explicitIncrementStartInWords = RegExp(
+  r'^([0-9]+)\s*min\s*/\s*([0-9]+)\s*moves\s*\+\s*'
+  r'([0-9]+)\s*min\s*/\s*rest\s*\+\s*([0-9]+)\s*sec\s*/\s*move'
+  r'\s+starting(?:\s+from)?(?:\s+move)?\s+([0-9]+)$',
+  caseSensitive: false,
+);
+final _explicitDelayedStartClause = RegExp(
+  r'\b(?:from\s+move|starting(?:\s+from)?(?:\s+move)?)\s+(?!1\b)\d+\b',
+  caseSensitive: false,
+);
+
 /// Periods behind [pgnTimeControlField], exposed for tests and callers that
 /// need the numbers (base time, increment) rather than the rendered field.
 List<PgnTimeControlPeriod> parsePgnTimeControlPeriods(String? rawText) {
   final text = rawText?.trim();
   if (text == null || text.isEmpty) return const [];
+  if (_explicitDelayedStartClause.hasMatch(text)) {
+    final field = explicitIncrementStartTimeControl(text);
+    return field == null ? const [] : _parseFormattedField(field);
+  }
 
   // Bare `base+increment` shorthand, where the base is minutes: `5+3`, `90+30`.
   // Checked before the field passthrough, which would read `3+2` as three
@@ -206,9 +276,7 @@ List<PgnTimeControlPeriod> parsePgnTimeControlPeriods(String? rawText) {
 
     final seconds = token.seconds;
     if (seconds <= 0 || seconds > _maxPeriodSeconds) continue;
-    periods.add(
-      PgnTimeControlPeriod(seconds: seconds, moves: pendingMoves),
-    );
+    periods.add(PgnTimeControlPeriod(seconds: seconds, moves: pendingMoves));
     pendingMoves = null;
   }
 
