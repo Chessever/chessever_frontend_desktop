@@ -62,6 +62,33 @@ void main() {
     expect(find.text('Live'), findsNothing);
     expect(find.text('GM'), findsNothing);
     expect(find.text('Reports'), findsNothing);
+    expect(find.text('Curated games and books'), findsOneWidget);
+    expect(find.text('Community favorites'), findsOneWidget);
+    for (final entry
+        in {
+          'Collections': 'assets/pngs/hub_collections_simple.webp',
+          'Likes': 'assets/pngs/hub_most_liked_icon.webp',
+        }.entries) {
+      final card = find.ancestor(
+        of: find.text(entry.key),
+        matching: find.byType(DesktopTappable),
+      );
+      expect(
+        find.descendant(
+          of: card,
+          matching: find.byWidgetPredicate((widget) {
+            if (widget is! Image) return false;
+            final image = widget.image;
+            return image is AssetImage && image.assetName == entry.value;
+          }),
+        ),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(of: card, matching: find.byIcon(Icons.north_east)),
+        findsOneWidget,
+      );
+    }
     for (var i = 1; i < titles.length; i++) {
       expect(
         tester.getTopLeft(find.text(titles[i])).dx,

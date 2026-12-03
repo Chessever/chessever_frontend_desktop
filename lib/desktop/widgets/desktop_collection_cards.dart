@@ -73,24 +73,21 @@ class DesktopCollectionCards extends StatelessWidget {
               ),
             ),
             const SizedBox(width: _gap),
-            _SmartCollectionCard(
+            _IllustratedCollectionCard(
               width: _smartCardWidth,
               height: _cardHeight,
               title: 'Collections',
-              hint: 'Annotated game collections',
-              icon: Icons.auto_stories_outlined,
-              colors: const [Color(0xFF7C3AED), Color(0xFF0F766E)],
+              caption: 'Curated games and books',
+              artwork: 'assets/pngs/hub_collections_simple.webp',
               onTap: onCollectionsTap,
             ),
             const SizedBox(width: _gap),
-            _SmartCollectionCard(
+            _IllustratedCollectionCard(
               width: _smartCardWidth,
               height: _cardHeight,
               title: 'Likes',
-              hint: 'Community favorites',
-              icon: Icons.favorite_rounded,
-              // Deep rose into oxblood: white copy stays well above 4.5:1.
-              colors: const [Color(0xFF881337), Color(0xFF581C1C)],
+              caption: 'Community favorites',
+              artwork: 'assets/pngs/hub_most_liked_icon.webp',
               onTap: onLikesTap,
             ),
             const SizedBox(width: _gap),
@@ -111,6 +108,157 @@ class DesktopCollectionCards extends StatelessWidget {
               onTap: () => onSmartCollectionTap(PremiumGamesType.miniatures),
             ),
           ],
+        ),
+      ),
+    );
+  }
+}
+
+/// The phone Discovery tile's full-bleed art and bottom label, in the
+/// existing desktop shortcut footprint and with keyboard activation.
+class _IllustratedCollectionCard extends StatefulWidget {
+  const _IllustratedCollectionCard({
+    required this.width,
+    required this.height,
+    required this.title,
+    required this.caption,
+    required this.artwork,
+    required this.onTap,
+  });
+
+  final double width;
+  final double height;
+  final String title;
+  final String caption;
+  final String artwork;
+  final VoidCallback onTap;
+
+  @override
+  State<_IllustratedCollectionCard> createState() =>
+      _IllustratedCollectionCardState();
+}
+
+class _IllustratedCollectionCardState
+    extends State<_IllustratedCollectionCard> {
+  bool _hovered = false;
+  bool _focused = false;
+
+  @override
+  Widget build(BuildContext context) {
+    return Focus(
+      canRequestFocus: false,
+      onFocusChange: (focused) => setState(() => _focused = focused),
+      child: MouseRegion(
+        onEnter: (_) => setState(() => _hovered = true),
+        onExit: (_) => setState(() => _hovered = false),
+        child: _buildTile(),
+      ),
+    );
+  }
+
+  Widget _buildTile() {
+    final radius = BorderRadius.circular(12);
+    final quiet = kWhiteColor.withValues(alpha: 0.85);
+    return SizedBox(
+      width: widget.width,
+      height: widget.height,
+      child: DesktopTappable(
+        onPress: widget.onTap,
+        semanticsLabel: '${widget.title}, ${widget.caption}',
+        borderRadius: radius,
+        child: ExcludeSemantics(
+          child: MotionCard(
+            borderRadius: 12,
+            child: AnimatedContainer(
+              duration: const Duration(milliseconds: 140),
+              curve: Curves.easeOutCubic,
+              foregroundDecoration: BoxDecoration(
+                borderRadius: radius,
+                border: Border.all(
+                  color:
+                      _focused
+                          ? kPrimaryColor
+                          : kWhiteColor.withValues(
+                            alpha: _hovered ? 0.48 : 0.18,
+                          ),
+                ),
+              ),
+              child: ClipRRect(
+                borderRadius: radius,
+                child: ColoredBox(
+                  color: kBlack2Color,
+                  child: Stack(
+                    fit: StackFit.expand,
+                    children: [
+                      Image.asset(
+                        widget.artwork,
+                        fit: BoxFit.cover,
+                        alignment: Alignment.topCenter,
+                        filterQuality: FilterQuality.medium,
+                      ),
+                      const DecoratedBox(
+                        decoration: BoxDecoration(
+                          gradient: LinearGradient(
+                            begin: Alignment.topCenter,
+                            end: Alignment.bottomCenter,
+                            colors: [
+                              Color(0x00000000),
+                              Color(0x99000000),
+                              Color(0xF2000000),
+                            ],
+                            stops: [0, 0.5, 1],
+                          ),
+                        ),
+                      ),
+                      Padding(
+                        padding: const EdgeInsets.all(14),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          mainAxisAlignment: MainAxisAlignment.end,
+                          children: [
+                            Text(
+                              widget.title,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(
+                                color: kWhiteColor,
+                                fontSize: 16,
+                                fontWeight: FontWeight.w700,
+                                letterSpacing: 0.3,
+                              ),
+                            ),
+                            const SizedBox(height: 2),
+                            FittedBox(
+                              fit: BoxFit.scaleDown,
+                              alignment: Alignment.centerLeft,
+                              child: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Text(
+                                    widget.caption,
+                                    style: TextStyle(
+                                      color: quiet,
+                                      fontSize: 12,
+                                    ),
+                                  ),
+                                  const SizedBox(width: 4),
+                                  Icon(
+                                    Icons.north_east,
+                                    size: 10,
+                                    color: quiet,
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ),
         ),
       ),
     );
