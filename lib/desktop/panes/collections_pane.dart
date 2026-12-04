@@ -1485,7 +1485,7 @@ class _CollectionWorkspace extends HookConsumerWidget {
           subtitle: collectionFactsLine(detail),
           badge:
               locked
-                  ? (detail.isPaid ? 'Sold separately' : 'Premium')
+                  ? collectionLockedBadge(detail)
                   : collectionKindLabel(detail.kind),
           trailing: Row(
             mainAxisSize: MainAxisSize.min,

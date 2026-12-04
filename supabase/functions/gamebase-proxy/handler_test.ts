@@ -193,3 +193,57 @@ Deno.test("an empty answer is relayed empty", async () => {
   equal(response.status, 204);
   equal(response.body, null);
 });
+
+Deno.test("an author's offer is PATCHed upstream with its body, as the member", async () => {
+  const id = "11111111-2222-4333-8444-555555555555";
+  const body = JSON.stringify({
+    access: "premium_or_paid",
+    priceTier: 1,
+    premiumPriceTier: null,
+  });
+  let seen: { url: string; method?: string; body?: string; auth?: string } = {
+    url: "",
+  };
+  const handle = proxy(async (input, init) => {
+    seen = {
+      url: input,
+      method: init.method,
+      body: typeof init.body === "string" ? init.body : undefined,
+      auth: new Headers(init.headers).get("authorization") ?? undefined,
+    };
+    return new Response('{"status":"success","data":{}}', {
+      status: 200,
+      headers: { "content-type": "application/json" },
+    });
+  });
+  const url =
+    `https://edge.test/functions/v1/gamebase-proxy/api/superadmin/collections/${id}`;
+  const anonymous = await handle(new Request(url, {
+    method: "PATCH",
+    headers: { apikey: "public", authorization: "Bearer public" },
+    body,
+  }));
+  equal(anonymous.status, 401);
+  const response = await handle(new Request(url, {
+    method: "PATCH",
+    headers: {
+      apikey: "public",
+      authorization: userToken,
+      "content-type": "application/json",
+    },
+    body,
+  }));
+  equal(response.status, 200);
+  equal(seen.method, "PATCH");
+  equal(seen.url, `https://upstream.test/api/superadmin/collections/${id}`);
+  equal(seen.body, body);
+  equal(seen.auth, userToken);
+  equal(response.headers.get("cache-control"), "private, no-store");
+  const preflight = await handle(new Request(url, { method: "OPTIONS" }));
+  equal(
+    /\bPATCH\b/.test(
+      preflight.headers.get("access-control-allow-methods") ?? "",
+    ),
+    true,
+  );
+});

@@ -402,6 +402,58 @@ void main() {
       expect(result, CollectionBuyResult.salesClosed);
     });
 
+    test('premium_included at intent: nothing bought (CONTRACT §11.1)', () async {
+      function.intent =
+          () => http.Response(jsonEncode({'code': 'premium_included'}), 409);
+      final f = flow();
+      final result = await f.buy(
+        _book,
+        await f.quote(_book),
+        surface: 'collection',
+      );
+      expect(result, CollectionBuyResult.premiumIncluded);
+      expect(store.purchased, isEmpty);
+      final failed = events.lastWhere((e) => e.$1 == kCollectionPurchaseFailed);
+      expect(failed.$2['reason'], 'premium_included');
+    });
+
+    test('the funnel events carry tier, price kind, provider and surface', () async {
+      final f = flow();
+      await f.buy(_book, await f.quote(_book), surface: 'collection_about');
+      final started = events.firstWhere(
+        (e) => e.$1 == kCollectionPurchaseStarted,
+      );
+      expect(started.$2['collection_id'], 'id-tal');
+      expect(started.$2['price_tier'], 3);
+      expect(started.$2['price_kind'], 'full');
+      expect(started.$2['provider'], 'mac_app_store');
+      expect(started.$2['surface'], 'collection_about');
+    });
+
+    test('restore: the store syncs, the server matches it', () async {
+      function.reconcile =
+          () => http.Response(
+            jsonEncode({
+              'granted': [_target],
+              'credits': 0,
+            }),
+            200,
+          );
+      expect(await flow().restore(_book), CollectionBuyResult.granted);
+      expect(function.actions, ['reconcile']);
+    });
+
+    test('restore: owned already, or nothing to restore', () async {
+      function.status = {...function.status, 'owned': true};
+      expect(await flow().restore(_book), CollectionBuyResult.granted);
+      function.status = {...function.status, 'owned': false};
+      expect(
+        await flow().restore(_book),
+        CollectionBuyResult.nothingToRestore,
+      );
+      expect(store.purchased, isEmpty);
+    });
+
     test('a guest is asked to sign in before anything is sent', () async {
       final f = StoreCollectionPurchaseFlow(
         client: client(),

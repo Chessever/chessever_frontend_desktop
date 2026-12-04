@@ -23,6 +23,7 @@ import 'package:chessever/desktop/widgets/collections/collection_text.dart';
 import 'package:chessever/desktop/widgets/desktop_paywall_dialog.dart';
 import 'package:chessever/desktop/widgets/desktop_toast.dart';
 import 'package:chessever/repository/library/models/saved_analysis.dart';
+import 'package:chessever/revenue_cat_service/subscribe_state.dart';
 import 'package:chessever/screens/library/utils/saved_analysis_converters.dart';
 
 /// The provenance a board tab carries for a game opened from a collection.
@@ -286,13 +287,33 @@ Future<void> unlockCollection(
   Collection collection,
 ) async {
   final container = ProviderScope.containerOf(context, listen: false);
+  final premiumReads = collection.mode.premiumReads;
   if (collection.isPaid) {
-    if (!container.read(collectionPurchaseClientProvider).sells) {
+    final sells = container.read(collectionPurchaseClientProvider).sells;
+    if (premiumReads &&
+        container.read(subscriptionProvider).isSubscribed) {
+      // premium_or_paid and already Premium: nothing to buy. The server is
+      // asked again; a reader whose membership it confirms reads at once.
+      final opened = await confirmCollectionAccess(container, collection.slug);
+      if (opened || !context.mounted) return;
+      showDesktopToast(
+        context,
+        "Couldn't confirm your Premium just now.",
+        error: true,
+        actionLabel: 'Try again',
+        onAction: () => unawaited(unlockCollection(context, collection)),
+      );
+      return;
+    }
+    if (sells) {
+      await showCollectionPurchaseDialog(context, collection);
+      return;
+    }
+    if (!premiumReads) {
       showDesktopToast(context, 'This collection is not available here.');
       return;
     }
-    await showCollectionPurchaseDialog(context, collection);
-    return;
+    // Not sold in this edition, but Premium opens it: the membership path.
   }
   final premium = await showDesktopPremiumPaywall(
     context,

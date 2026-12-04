@@ -345,6 +345,10 @@ class CollectionPurchaseException implements Exception {
   bool get notForSale => code == 'not_for_sale';
   bool get signInRequired => code == 'sign_in_required';
 
+  /// A Premium member asked to buy a `premium_or_paid` collection: their
+  /// membership opens it, so there is nothing to pay (CONTRACT §11.1).
+  bool get premiumIncluded => code == kCollectionPremiumIncluded;
+
   /// No answer, or one a retry may change (a server error, a rate limit).
   bool get isTransient {
     final s = statusCode;
@@ -363,6 +367,7 @@ class CollectionPurchaseException implements Exception {
     'not_for_sale' => 'This collection is not for sale right now.',
     'sign_in_required' => 'Sign in to buy this collection.',
     'not_sold_here' => 'This collection is not sold in this app.',
+    'premium_included' => 'Your Premium membership opens this collection.',
     _ => "Couldn't start checkout. Please try again.",
   };
 

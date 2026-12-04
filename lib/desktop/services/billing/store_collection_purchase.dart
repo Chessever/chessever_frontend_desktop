@@ -20,6 +20,7 @@ import 'package:chessever/desktop/services/billing/collection_purchase_client.da
 import 'package:chessever/desktop/services/billing/collection_purchase_ledger.dart';
 import 'package:chessever/desktop/services/billing/collection_store.dart';
 import 'package:chessever/desktop/services/collections_reader.dart';
+import 'package:chessever/repository/gamebase/collections/collection_price_ladder.dart';
 import 'package:chessever/services/analytics/analytics_service.dart';
 
 /// Records the funnel in Amplitude. Revenue is counted on the server.
@@ -30,18 +31,51 @@ void desktopCollectionPurchaseAnalytics(
   String event,
   Map<String, Object?> properties,
 ) {
-  AnalyticsService.instance.trackEventDetached(
-    event,
-    properties: {
-      for (final e in properties.entries)
-        if (e.value != null) e.key: e.value!,
-    },
-  );
+  final cleaned = {
+    for (final e in properties.entries)
+      if (e.value != null) e.key: e.value!,
+  };
+  AnalyticsService.instance.trackEventDetached(event, properties: cleaned);
+  // CONTRACT §11.5 names the funnel's end "Completed"; "Collection
+  // Purchased" (§4) stays for the dashboards built on it.
+  if (event == kCollectionPurchased) {
+    AnalyticsService.instance.trackEventDetached(
+      kCollectionPurchaseCompleted,
+      properties: cleaned,
+    );
+  }
 }
 
 const String kCollectionPurchaseStarted = 'Collection Purchase Started';
 const String kCollectionPurchased = 'Collection Purchased';
+const String kCollectionPurchaseCompleted = 'Collection Purchase Completed';
 const String kCollectionPurchaseFailed = 'Collection Purchase Failed';
+
+/// The properties every collection purchase event carries (CONTRACT
+/// §11.5): `collection_id`, `price_tier`, `price_kind`, `provider` and
+/// `surface`, plus the slug and mode. Null values are dropped when sent.
+Map<String, Object?> collectionPurchaseEventProps({
+  required Collection collection,
+  required String provider,
+  String? surface,
+  CollectionPurchaseStatus? status,
+}) {
+  final productId = status?.price?.productId ?? collection.priceForViewer?.productId;
+  final viewerPrice = status?.viewerPrice ?? collection.viewerPrice;
+  return {
+    'collection_id': collection.id.isEmpty ? null : collection.id,
+    'collection_slug': collection.slug,
+    'mode': (status?.mode ?? collection.mode).apiValue,
+    'price_tier':
+        collectionTierFromProductId(productId) ??
+        collection.priceForViewer?.tier,
+    'price_kind': viewerPrice?.name,
+    'product_id': productId,
+    'usd_cents': status?.price?.usdCents ?? collection.priceForViewer?.usdCents,
+    'provider': provider,
+    'surface': surface,
+  };
+}
 
 /// What the store edition's buy dialog shows: the server's status with the
 /// store's own prices.
@@ -96,6 +130,14 @@ enum CollectionBuyResult {
   salesClosed,
   notForSale,
   signInRequired,
+
+  /// A Premium member's membership already opens this `premium_or_paid`
+  /// collection (409 `premium_included`): nothing was charged, and the
+  /// collection is read again.
+  premiumIncluded,
+
+  /// Restore found no purchase of this collection for the account.
+  nothingToRestore,
   failed,
 }
 
@@ -124,17 +166,18 @@ class StoreCollectionPurchaseFlow {
 
   String _product(String id) => collectionStoreProductId(client.channel, id);
 
-  Map<String, Object?> _props(Collection c, [StoreCollectionQuote? quote]) => {
-    'collection_id': c.id.isEmpty ? null : c.id,
-    'collection_slug': c.slug,
-    'mode': (quote?.status.mode ?? c.mode).apiValue,
+  Map<String, Object?> _props(
+    Collection c, [
+    StoreCollectionQuote? quote,
+    String? surface,
+  ]) => {
+    ...collectionPurchaseEventProps(
+      collection: c,
+      provider: client.channel,
+      surface: surface,
+      status: quote?.status,
+    ),
     'channel': client.channel,
-    'provider': client.channel,
-    if (quote != null) ...{
-      'product_id': quote.status.price?.productId,
-      'price_kind': quote.status.viewerPrice?.name,
-      'usd_cents': quote.status.price?.usdCents,
-    },
   };
 
   /// Steps 1 and 2: the server's status, then the store's listing of each
@@ -174,10 +217,11 @@ class StoreCollectionPurchaseFlow {
     Collection c,
     StoreCollectionQuote quote, {
     bool retried = false,
+    String? surface,
   }) async {
     final user = userId();
     if (user == null) return CollectionBuyResult.signInRequired;
-    final props = _props(c, quote);
+    final props = _props(c, quote, surface);
     if (!retried) analytics(kCollectionPurchaseStarted, props);
     CollectionBuyResult fail(String reason, CollectionBuyResult result) {
       analytics(kCollectionPurchaseFailed, {...props, 'reason': reason});
@@ -191,6 +235,9 @@ class StoreCollectionPurchaseFlow {
       if (e.alreadyOwned) {
         analytics(kCollectionPurchased, {...props, 'via': 'already_owned'});
         return CollectionBuyResult.granted;
+      }
+      if (e.premiumIncluded) {
+        return fail(e.code, CollectionBuyResult.premiumIncluded);
       }
       if (e.salesClosed) return fail(e.code, CollectionBuyResult.salesClosed);
       if (e.notForSale) return fail(e.code, CollectionBuyResult.notForSale);
@@ -255,7 +302,7 @@ class StoreCollectionPurchaseFlow {
               analytics(kCollectionPurchased, {...props, 'via': 'reconcile'});
               return CollectionBuyResult.granted;
             }
-            return buy(c, quote, retried: true);
+            return buy(c, quote, retried: true, surface: surface);
           case CollectionStoreFailed(:final code):
             await ledger.forget(intentId);
             return fail(code, CollectionBuyResult.storeUnavailable);
@@ -304,6 +351,33 @@ class StoreCollectionPurchaseFlow {
       return CollectionBuyResult.granted;
     }
     return CollectionBuyResult.awaitingStore;
+  }
+
+  /// "Restore purchase": the store's own record of this account's
+  /// purchases is synced, the server matches what it has not recorded, and
+  /// the status says whether the account owns [c] now.
+  Future<CollectionBuyResult> restore(Collection c) async {
+    if (userId() == null) return CollectionBuyResult.signInRequired;
+    try {
+      await store.syncPurchases();
+    } catch (e) {
+      debugPrint('[Collections] store sync failed: $e');
+    }
+    final reconciled = await _reconcileQuietly();
+    if (reconciled != null && reconciled.grants(keyOf(c))) {
+      analytics(kCollectionPurchased, {..._props(c), 'via': 'restore'});
+      return CollectionBuyResult.granted;
+    }
+    try {
+      final status = await client.status(keyOf(c));
+      if (status.owned) return CollectionBuyResult.granted;
+      return CollectionBuyResult.nothingToRestore;
+    } on CollectionPurchaseException catch (e) {
+      if (e.signInRequired) return CollectionBuyResult.signInRequired;
+      return CollectionBuyResult.failed;
+    } catch (_) {
+      return CollectionBuyResult.failed;
+    }
   }
 
   Future<CollectionReconcileResult?> _reconcileQuietly() async {

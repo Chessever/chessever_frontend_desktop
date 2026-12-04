@@ -208,6 +208,13 @@ class CollectionLockedContents extends ConsumerWidget {
     final names = collection.players;
     final shown = names.take(6).join(' · ');
     final more = names.length - 6;
+    // The game cards themselves, when the server shows them (CONTRACT
+    // §2.3): a reader sees what is inside, and a tap on any game asks them
+    // in (the buy dialog, or Premium), never opens a board.
+    final cards =
+        ref.watch(collectionLockedGameCardsProvider(collection.slug)).valueOrNull ??
+        const <CollectionGameCard>[];
+    final hiddenGames = collection.gameCount - cards.length;
     return DesktopScrollHost(
       child: ListView(
         physics: const DesktopScrollPhysics(),
@@ -218,6 +225,41 @@ class CollectionLockedContents extends ConsumerWidget {
             child: CollectionUnlockButton(collection: collection),
           ),
           const SizedBox(height: 16),
+          if (cards.isNotEmpty) ...[
+            Container(
+              key: const ValueKey('collection-locked-games'),
+              decoration: BoxDecoration(
+                color: kBlack2Color,
+                borderRadius: BorderRadius.circular(8),
+                border: Border.all(color: kDividerColor),
+              ),
+              clipBehavior: Clip.antiAlias,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  const LibraryCatalogSectionLabel(label: 'Games'),
+                  for (final card in cards)
+                    _LockedSectionRow(
+                      title: collectionLockedGameTitle(card),
+                      games: collectionLockedGameFacts(card),
+                      indented: false,
+                      lockReason: collectionLockReason(collection),
+                      onTap: unlock,
+                    ),
+                ],
+              ),
+            ),
+            if (hiddenGames > 0) ...[
+              const SizedBox(height: 8),
+              Text(
+                hiddenGames == 1
+                    ? 'and 1 more game'
+                    : 'and $hiddenGames more games',
+                style: const TextStyle(color: kWhiteColor70, fontSize: 12.5),
+              ),
+            ],
+            const SizedBox(height: 16),
+          ],
           if (rows.isNotEmpty)
             Container(
               decoration: BoxDecoration(

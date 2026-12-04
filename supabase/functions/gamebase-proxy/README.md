@@ -48,8 +48,19 @@ caller's own Supabase bearer upstream, Gamebase verifies it and checks that the
 folder is theirs, and the answer is `private, no-store`.
 
 None of these routes can publish. Gamebase keeps every submission a private
-draft until a ChessEver superadmin approves it from chessever.com/account; the
-superadmin console is not reachable through this function.
+draft until a ChessEver superadmin approves it from chessever.com/account.
+
+## The author's offer (CONTRACT §11.3)
+
+Two console routes for one collection are open as member routes:
+`GET` and `PATCH /api/superadmin/collections/{id}` (a UUID). The desktop and
+web apps read and set a book's mode, ladder prices and copy rules there,
+with the author's own bearer. Gamebase answers a publisher only for a book
+they own, refuses paid modes while `COLLECTIONS_PAID_ENABLED` is off, and
+sends a published book back to review when its mode or price changes.
+Everything else on the console (the lists, creating books, `publish`,
+`request-changes`, archive and restore, staff video review) stays
+unreachable here, so approval is still a superadmin's alone.
 
 ## Viewer routes
 
@@ -64,7 +75,8 @@ a purchase), and answers `private, no-store`. A slug is letters, digits,
 dashes and underscores. Counting a read (`POST .../view`) is anonymous;
 starring (`PUT .../star`) is a member route.
 
-No route here writes a collection: publishing is the member routes above, and
+No route here publishes a collection: publishing is the member routes above,
+setting an author's offer is the two console routes for one book, and
 approval is the superadmin console.
 
 A function deployed before these routes existed answers `route_not_allowed`

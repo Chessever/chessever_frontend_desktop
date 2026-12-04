@@ -8,7 +8,7 @@ export const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
   "Access-Control-Allow-Headers":
     "authorization, x-client-info, apikey, content-type, if-none-match, cache-control, pragma, x-rewarded-session",
-  "Access-Control-Allow-Methods": "GET,POST,PUT,DELETE,OPTIONS",
+  "Access-Control-Allow-Methods": "GET,POST,PUT,PATCH,DELETE,OPTIONS",
   // Retry-After paces the clients' polling. Cache diagnostics that would tell
   // one reader what others looked at (X-Prediction-Cache) stay unexposed.
   "Access-Control-Expose-Headers":
@@ -68,7 +68,7 @@ export function createGamebaseProxyHandler(
       return new Response(null, { status: 204, headers: preflightHeaders });
     }
 
-    if (!["GET", "POST", "PUT", "DELETE"].includes(req.method)) {
+    if (!["GET", "POST", "PUT", "PATCH", "DELETE"].includes(req.method)) {
       return jsonResponse({ error: "method_not_allowed" }, 405);
     }
 
@@ -113,7 +113,7 @@ export function createGamebaseProxyHandler(
     const headers = upstreamHeaders(req.headers, route, apiKey);
 
     let body: BodyInit | undefined;
-    if (req.method === "POST" || req.method === "PUT") {
+    if (req.method === "POST" || req.method === "PUT" || req.method === "PATCH") {
       body = await req.text();
     }
 

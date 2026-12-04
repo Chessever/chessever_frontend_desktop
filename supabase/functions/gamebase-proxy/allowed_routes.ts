@@ -1,4 +1,4 @@
-export type GamebaseProxyMethod = "GET" | "POST" | "PUT" | "DELETE";
+export type GamebaseProxyMethod = "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
 
 export type AllowedRoute = {
   method: GamebaseProxyMethod;
@@ -90,6 +90,19 @@ const allowedRoutes: AllowedRoute[] = [
     member: true,
   })),
 
+  // How an author's own collection is offered (CONTRACT §11.3): its mode,
+  // its ladder prices and its copy rules, read and set on the console route
+  // for that one collection. Gamebase lets a publisher reach only a book
+  // they own, refuses a paid mode while paid collections are switched off,
+  // and sends a published book back to review when its mode or price
+  // changes. Nothing here publishes: approval stays a superadmin's
+  // `POST .../publish`, which is not on this list.
+  ...(["GET", "PATCH"] as const).map((method): AllowedRoute => ({
+    method,
+    pattern: new RegExp(`^/api/superadmin/collections/${FOLDER}$`),
+    member: true,
+  })),
+
   // Game analysis videos: reading approved videos, your own submissions,
   // following an author, the "may I attach" check, and submitting or editing
   // a pending draft. Gamebase 1.13.3+ lets only superadmins and the owner of
@@ -174,7 +187,7 @@ export function bearerNamesAccount(authorization: string): boolean {
   }
 }
 
-const METHODS: readonly string[] = ["GET", "POST", "PUT", "DELETE"];
+const METHODS: readonly string[] = ["GET", "POST", "PUT", "PATCH", "DELETE"];
 
 /** The allowlisted route a request matches, or null. */
 export function matchGamebaseProxyRoute(

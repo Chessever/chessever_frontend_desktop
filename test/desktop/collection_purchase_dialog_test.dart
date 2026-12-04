@@ -44,8 +44,14 @@ Session _session() =>
       },
     })!;
 
-Collection _paid({String mode = 'paid', String viewerPrice = 'full'}) =>
+Collection _paid({
+  String mode = 'paid',
+  String viewerPrice = 'full',
+  Map<String, Object?>? copyRules,
+}) =>
     Collection.fromJson({
+      'author': 'Mikhail Tal',
+      if (copyRules != null) 'copyRules': copyRules,
       'id': 'id-tal',
       'slug': 'tal-games',
       'kind': 'book',
@@ -54,7 +60,10 @@ Collection _paid({String mode = 'paid', String viewerPrice = 'full'}) =>
       'gameCount': 12,
       'offer': {
         'mode': mode,
-        'price': {'tier': 3, 'productId': 'col_2999', 'usdCents': 2999},
+        'price':
+            mode == 'premium_or_paid'
+                ? {'tier': 1, 'productId': 'col_0999', 'usdCents': 999}
+                : {'tier': 3, 'productId': 'col_2999', 'usdCents': 2999},
         'premiumPrice':
             mode == 'paid_discount'
                 ? {'tier': 2, 'productId': 'col_1999', 'usdCents': 1999}
@@ -159,6 +168,8 @@ void main() {
     GlobalKey<NavigatorState>? navigatorKey,
     CollectionStore? store,
     CollectionPurchaseLedger? ledger,
+    SubscriptionState? subscription,
+    Map<String, List<CollectionGameCard>> lockedCards = const {},
   }) async {
     tester.view.physicalSize = const Size(1440, 1000);
     tester.view.devicePixelRatio = 1;
@@ -200,13 +211,14 @@ void main() {
         ),
         collectionsReaderProvider.overrideWithValue(
           FakeCollectionsReader(
-            books: [book ?? _paid()],
-            lockedSlugs: const {},
-          ),
+              books: [book ?? _paid()],
+              lockedSlugs: const {},
+            )
+            ..lockedCards = lockedCards,
         ),
         favoriteEventsProvider.overrideWith(FakeFavoriteEvents.new),
         subscriptionProvider.overrideWith(
-          (ref) => FakeSubscription(freeSubscription),
+          (ref) => FakeSubscription(subscription ?? freeSubscription),
         ),
       ],
     );
@@ -256,11 +268,14 @@ void main() {
       find.text('Prices in USD. Checkout may show your currency.'),
       findsOneWidget,
     );
-    expect(find.text('See Premium'), findsNothing);
+    // Premium pays the same here: no second plate.
+    expect(find.byKey(const ValueKey('collection-purchase-premium')), findsNothing);
+    expect(find.text('Restore purchase'), findsOneWidget);
+    expect(find.text('Not now'), findsOneWidget);
     final price = tester.widget<Text>(
       find.byKey(const ValueKey('collection-purchase-price')),
     );
-    expect(price.style!.fontSize, 46);
+    expect(price.style!.fontSize, 44);
     expect(
       price.style!.fontFeatures,
       contains(const FontFeature.tabularFigures()),
@@ -305,8 +320,8 @@ void main() {
     await tester.tap(find.text('open'));
     await tester.pumpAndSettle();
     expect(find.text(r'$29.99'), findsOneWidget);
-    expect(find.text(r'$19.99 with Premium.'), findsOneWidget);
-    expect(find.text('See Premium'), findsOneWidget);
+    expect(find.text(r'$19.99 with Premium'), findsOneWidget);
+    expect(find.text(r'Get Premium, pay $19.99'), findsOneWidget);
     expect(find.text(r'Buy for $29.99'), findsOneWidget);
   });
 
@@ -327,7 +342,7 @@ void main() {
       findsOneWidget,
     );
     expect(find.text(r'Buy for $19.99'), findsOneWidget);
-    expect(find.text('See Premium'), findsNothing);
+    expect(find.byKey(const ValueKey('collection-purchase-premium')), findsNothing);
   });
 
   testWidgets('desktop: checkout opens, the poll confirms, then celebrates', (
@@ -513,6 +528,232 @@ void main() {
     await tester.pump(const Duration(seconds: 1));
   });
 
+  testWidgets('a locked collection shows its game cards; a tap asks to buy', (
+    tester,
+  ) async {
+    final card = CollectionGameCard.fromJson({
+      'id': 'g1',
+      'orderIndex': 0,
+      'white': {'name': 'Tal, Mikhail', 'title': 'GM'},
+      'black': {'name': 'Botvinnik, Mikhail', 'title': 'GM'},
+      'result': '1-0',
+      'eco': 'B90',
+    });
+    await pump(
+      tester,
+      lockedCards: {
+        'tal-games': [card],
+      },
+      child: (_) => CollectionLockedContents(collection: _paid()),
+    );
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('collection-locked-games')), findsOneWidget);
+    expect(find.text('GM Tal, Mikhail – GM Botvinnik, Mikhail'), findsOneWidget);
+    expect(find.text('1-0 · B90'), findsOneWidget);
+    expect(find.text('and 11 more games'), findsOneWidget);
+    await tester.tap(find.text('GM Tal, Mikhail – GM Botvinnik, Mikhail'));
+    await tester.pumpAndSettle();
+    expect(find.byType(CollectionPurchaseView), findsOneWidget);
+  });
+
+  group('premium_or_paid (CONTRACT §11.1)', () {
+    const status = {
+      'mode': 'premium_or_paid',
+      'owned': false,
+      'sales_open': true,
+      'premium_eligible': false,
+      'viewer_price': 'full',
+      'product_id': 'col_0999',
+      'usd_cents': 999,
+      'full': {'product_id': 'col_0999', 'usd_cents': 999},
+      'premium': null,
+    };
+
+    testWidgets('a free reader may buy it or get Premium and read it free', (
+      tester,
+    ) async {
+      function.status = Map<String, dynamic>.of(status);
+      await pump(
+        tester,
+        child: (_) => opener(_paid(mode: 'premium_or_paid'), (_) {}),
+      );
+      await tester.tap(find.text('open'));
+      await tester.pumpAndSettle();
+      expect(find.text(r'$9.99'), findsOneWidget);
+      expect(find.text('Free with Premium'), findsOneWidget);
+      expect(find.text(r'Buy for $9.99'), findsOneWidget);
+      expect(find.text('Get Premium, read free'), findsOneWidget);
+      expect(find.text('by Mikhail Tal'), findsOneWidget);
+      expect(find.text('Restore purchase'), findsOneWidget);
+      expect(find.text('Not now'), findsOneWidget);
+    });
+
+    testWidgets('a Premium member never sees a price', (tester) async {
+      function.status = Map<String, dynamic>.of(status);
+      CollectionPurchaseOutcome? outcome;
+      await pump(
+        tester,
+        subscription: premiumSubscription,
+        child:
+            (_) => opener(_paid(mode: 'premium_or_paid'), (o) => outcome = o),
+      );
+      await tester.tap(find.text('open'));
+      await tester.pumpAndSettle();
+      expect(find.byType(CollectionPurchaseView), findsNothing);
+      expect(find.textContaining(r'$'), findsNothing);
+      expect(outcome, CollectionPurchaseOutcome.premiumIncluded);
+      expect(function.actions, isEmpty);
+    });
+
+    testWidgets('the server says Premium is included: no checkout', (
+      tester,
+    ) async {
+      function.status = {...status, 'premium_eligible': true};
+      CollectionPurchaseOutcome? outcome;
+      await pump(
+        tester,
+        child:
+            (_) => opener(_paid(mode: 'premium_or_paid'), (o) => outcome = o),
+      );
+      await tester.tap(find.text('open'));
+      await tester.pumpAndSettle();
+      expect(find.byType(CollectionPurchaseView), findsNothing);
+      expect(outcome, CollectionPurchaseOutcome.premiumIncluded);
+      expect(function.actions, ['status']);
+    });
+
+    testWidgets('409 premium_included at checkout opens the collection', (
+      tester,
+    ) async {
+      function.status = Map<String, dynamic>.of(status);
+      function.checkout =
+          () => http.Response('{"code":"premium_included"}', 409);
+      CollectionPurchaseOutcome? outcome;
+      await pump(
+        tester,
+        child:
+            (_) => opener(_paid(mode: 'premium_or_paid'), (o) => outcome = o),
+      );
+      await tester.tap(find.text('open'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text(r'Buy for $9.99'));
+      await tester.pumpAndSettle();
+      expect(find.byType(CollectionPurchaseView), findsNothing);
+      expect(outcome, CollectionPurchaseOutcome.premiumIncluded);
+      expect(launched, isEmpty);
+    });
+  });
+
+  testWidgets('restore finds the purchase and offers to open it', (
+    tester,
+  ) async {
+    function.status = {
+      'mode': 'paid',
+      'owned': false,
+      'sales_open': true,
+      'premium_eligible': false,
+      'viewer_price': 'full',
+      'product_id': 'col_2999',
+      'usd_cents': 2999,
+    };
+    await pump(tester, child: (_) => opener(_paid(), (_) {}));
+    await tester.tap(find.text('open'));
+    await tester.pumpAndSettle();
+    function.status = {...function.status!, 'owned': true};
+    await tester.tap(find.text('Restore purchase'));
+    await tester.pumpAndSettle();
+    expect(find.text('You own this collection.'), findsOneWidget);
+    expect(find.text('Open the collection'), findsOneWidget);
+    expect(function.actions, ['status', 'status']);
+  });
+
+  testWidgets('restore with nothing bought says so', (tester) async {
+    function.status = {
+      'mode': 'paid',
+      'owned': false,
+      'sales_open': true,
+      'premium_eligible': false,
+      'viewer_price': 'full',
+      'product_id': 'col_2999',
+      'usd_cents': 2999,
+    };
+    await pump(tester, child: (_) => opener(_paid(), (_) {}));
+    await tester.tap(find.text('open'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Restore purchase'));
+    await tester.pumpAndSettle();
+    expect(
+      find.text('No purchase to restore for this collection.'),
+      findsOneWidget,
+    );
+    expect(find.text(r'Buy for $29.99'), findsOneWidget);
+  });
+
+  testWidgets('Not now closes without buying', (tester) async {
+    CollectionPurchaseOutcome? outcome;
+    await pump(tester, child: (_) => opener(_paid(), (o) => outcome = o));
+    await tester.tap(find.text('open'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Not now'));
+    await tester.pumpAndSettle();
+    expect(find.byType(CollectionPurchaseView), findsNothing);
+    expect(outcome, CollectionPurchaseOutcome.dismissed);
+    expect(function.actions, isNot(contains('checkout')));
+  });
+
+  for (final (rules, line) in [
+    (
+      {
+        'copy': {'free': false, 'premium': false, 'buyers': true},
+        'save': {'free': false, 'premium': false, 'buyers': true},
+        'analysis': 'full',
+      },
+      'You can copy the PGN',
+    ),
+    (
+      {
+        'copy': {'free': false, 'premium': false, 'buyers': true},
+        'save': {'free': false, 'premium': false, 'buyers': true},
+        'analysis': 'moves',
+      },
+      'You can copy the moves, without the analysis',
+    ),
+    (
+      {
+        'copy': {'free': false, 'premium': false, 'buyers': false},
+        'save': {'free': false, 'premium': false, 'buyers': true},
+      },
+      'The PGN stays in ChessEver',
+    ),
+  ]) {
+    testWidgets('the copy rule in one line: $line', (tester) async {
+      await pump(
+        tester,
+        child: (_) => opener(_paid(copyRules: rules), (_) {}),
+      );
+      await tester.tap(find.text('open'));
+      await tester.pumpAndSettle();
+      expect(
+        tester
+            .widget<Text>(
+              find.byKey(const ValueKey('collection-purchase-copy-rule')),
+            )
+            .data,
+        line,
+      );
+    });
+  }
+
+  testWidgets('no rules from the server: no copy promise', (tester) async {
+    await pump(tester, child: (_) => opener(_paid(), (_) {}));
+    await tester.tap(find.text('open'));
+    await tester.pumpAndSettle();
+    expect(
+      find.byKey(const ValueKey('collection-purchase-copy-rule')),
+      findsNothing,
+    );
+  });
+
   group('Mac App Store edition (CONTRACT §9)', () {
     const masStatus = {
       'mode': 'paid',
@@ -581,7 +822,9 @@ void main() {
       final price = tester.widget<Text>(
         find.byKey(const ValueKey('collection-purchase-price')),
       );
-      expect(price.style!.fontSize, 46);
+      expect(price.style!.fontSize, 44);
+      // No dollar note in the store edition.
+      expect(find.textContaining('USD'), findsNothing);
       expectNoWebOrStripe(tester);
       expect(store.loaded, ['mac_col_2999']);
       expect(function.actions, ['status']);
@@ -604,8 +847,8 @@ void main() {
       await tester.tap(find.text('open'));
       await tester.pumpAndSettle();
       expect(find.text('€29,99'), findsOneWidget);
-      expect(find.text('€19,99 with Premium.'), findsOneWidget);
-      expect(find.text('See Premium'), findsOneWidget);
+      expect(find.text('€19,99 with Premium'), findsOneWidget);
+      expect(find.text('Get Premium, pay €19,99'), findsOneWidget);
       expectNoWebOrStripe(tester);
     });
 

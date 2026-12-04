@@ -237,6 +237,19 @@ class FakeCollectionsReader implements CollectionsReader {
   @override
   bool isFreshAccess(String slug) => _holds.containsKey(slug);
 
+  /// The game cards a locked collection shows, by slug (none by default).
+  Map<String, List<CollectionGameCard>> lockedCards = const {};
+  final List<String> cardReads = [];
+
+  @override
+  Future<List<CollectionGameCard>> fetchGameCards(
+    String slug, {
+    int limit = 60,
+  }) async {
+    cardReads.add(slug);
+    return lockedCards[slug] ?? const <CollectionGameCard>[];
+  }
+
   @override
   Future<CollectionsPage> searchBooks(
     CollectionSearchQuery query,

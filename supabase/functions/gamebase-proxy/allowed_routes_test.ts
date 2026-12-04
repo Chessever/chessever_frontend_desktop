@@ -132,11 +132,24 @@ Deno.test("book publishing: a member's own folder, as the member", () => {
 
 Deno.test("book publishing: nothing here approves, and nothing else opens", () => {
   const book = `/api/library/folders/${FOLDER}/book`;
+  const own = `/api/superadmin/collections/${FOLDER}`;
   const refused: [string, string][] = [
     // Approval and every other staff decision live on the superadmin console.
     ["POST", "/api/superadmin/collections/c1/publish"],
+    ["POST", `${own}/publish`],
+    ["POST", `${own}/submit`],
+    ["POST", `${own}/request-changes`],
+    ["POST", `${own}/unpublish`],
+    ["POST", `${own}/restore`],
     ["POST", "/api/superadmin/collections/c1/request-changes"],
     ["GET", "/api/superadmin/collections"],
+    ["POST", "/api/superadmin/collections"],
+    ["GET", "/api/superadmin/me"],
+    ["DELETE", own],
+    ["PUT", own],
+    ["GET", `${own}/games`],
+    ["PATCH", "/api/superadmin/collections/c1"],
+    ["PATCH", `${own}/`],
     ["PATCH", "/api/admin/collections/c1"],
     ["POST", "/api/library/author"],
     ["POST", book],
@@ -155,6 +168,13 @@ Deno.test("book publishing: nothing here approves, and nothing else opens", () =
       false,
       `${method} ${path}`,
     );
+  }
+});
+
+Deno.test("collection offer: the author's own book, read and set as the member", () => {
+  const own = `/api/superadmin/collections/${FOLDER}`;
+  for (const method of ["GET", "PATCH"]) {
+    assertEquals(matchGamebaseProxyRoute(method, own)?.member, true, method);
   }
 });
 

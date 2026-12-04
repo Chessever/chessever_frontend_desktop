@@ -354,11 +354,12 @@ class Collection {
           ? CollectionMode.free
           : CollectionMode.premium);
 
-  /// Sold on its own: a purchase opens it, Premium does not.
+  /// Has a price: a purchase opens it. For [CollectionMode.premiumOrPaid]
+  /// Premium opens it too ([CollectionMode.premiumReads]).
   bool get isPaid => mode.isPaid;
 
-  /// The legacy Premium flag. A paid collection is not "Premium": Premium
-  /// never opens it.
+  /// The legacy Premium flag. A sold collection is not "Premium", even one
+  /// Premium also opens: it has a buy action.
   bool get isPremium => mode == CollectionMode.premium;
 
   /// Who may copy and who may save this collection's games, on a detail

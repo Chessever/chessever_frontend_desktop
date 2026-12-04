@@ -484,9 +484,33 @@ its tests. Check against SCC XI (tour `fqCjSUpE`, round `60IswAYI`).
 
 ## Paid collections (Trello #1457)
 
-A collection is free, Premium, or sold on its own (`paid`, `paid_discount`).
-The binding contract is `chessever-frontend`
-`docs/collections-marketplace/CONTRACT.md` §5.
+A collection is free, Premium, or sold (`premium_or_paid`, `paid`,
+`paid_discount`). The binding contract is `chessever-frontend`
+`docs/collections-marketplace/CONTRACT.md` §5 and §11.
+
+- **`premium_or_paid` (CONTRACT §11.1)** is a sold mode Premium also opens
+  (`CollectionMode.premiumReads`): a Premium member reads it and never sees
+  the buy dialog (`showCollectionPurchaseDialog` re-reads the collection
+  instead, and a `409 premium_included` or a status with `premium_eligible`
+  does the same); anyone else gets "Buy for \$X" and "Get Premium, read
+  free". Labels read "\$X, free with Premium". The lock guesses it like a
+  Premium one until the server's verdict arrives.
+- **The author's offer** (mode, ladder price, the exclusive Premium price,
+  copy rules and what a copy holds) is the "How readers get it" block of the
+  publish dialog (`collection_offer_fields.dart`), saved on its own through
+  `GET`/`PATCH /api/superadmin/collections/:id` (`collection_offer_publisher.dart`,
+  the gamebase proxy's two member routes for one book). Sold modes are
+  listed only while the console says `paidEnabled`. The offer triple is sent
+  only when the mode or a price changed (that sends a live book back to
+  review, and the dialog says so); a copy-only change keeps it published.
+  The ladder is `collection_price_ladder.dart` (40 tiers, \$9.99 to
+  \$399.99).
+- **The buy dialog (CONTRACT §11.6)** is one layout for Stripe and the Mac
+  App Store (`_PurchaseLayout`): cover mark, title, author, the price large,
+  the Premium line, the accent Buy plate, Get Premium as the second plate,
+  Restore purchase and Not now as quiet links, the buyer's copy rule in one
+  line, and the USD note (Stripe only). A locked collection lists its game
+  cards (no PGN) when the server shows them; a tap opens the dialog.
 
 - **Every collections read sends `offers=<channel>`**
   (`collection_offers_channel.dart`, through `GamebaseRepository`): `stripe`

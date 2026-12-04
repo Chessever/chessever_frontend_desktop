@@ -16,17 +16,33 @@ enum CollectionMode {
   /// Premium members (the default).
   premium,
 
+  /// Premium members read it with nothing to pay; everyone else may buy it
+  /// at one price, or subscribe (CONTRACT §11.1).
+  premiumOrPaid,
+
   /// Buyers only, at one price, Premium members included.
   paid,
 
   /// Buyers only, with a lower price for Premium members.
   paidDiscount;
 
-  /// The server's spelling (`paid_discount`).
-  String get apiValue => this == paidDiscount ? 'paid_discount' : name;
+  /// The server's spelling (`premium_or_paid`, `paid_discount`).
+  String get apiValue => switch (this) {
+    premiumOrPaid => 'premium_or_paid',
+    paidDiscount => 'paid_discount',
+    _ => name,
+  };
 
-  /// Sold on its own: only a purchase opens it.
-  bool get isPaid => this == paid || this == paidDiscount;
+  /// Has a price: a purchase opens it, a buyer keeps it, and it is left out
+  /// where the app does not sell. [premiumOrPaid] is one too, though
+  /// Premium also opens it ([premiumReads]).
+  bool get isPaid => this == premiumOrPaid || this == paid || this == paidDiscount;
+
+  /// A Premium membership opens it with nothing to pay.
+  bool get premiumReads => this == premium || this == premiumOrPaid;
+
+  /// Has a lower price for Premium members (`premiumPriceTier`).
+  bool get hasPremiumPrice => this == paidDiscount;
 
   /// Null for a value this build does not know. Callers then keep the
   /// legacy `access`, which an older server also sent.
@@ -36,6 +52,7 @@ enum CollectionMode {
       .toLowerCase()) {
     'free' => CollectionMode.free,
     'premium' => CollectionMode.premium,
+    'premium_or_paid' => CollectionMode.premiumOrPaid,
     'paid' => CollectionMode.paid,
     'paid_discount' => CollectionMode.paidDiscount,
     _ => null,
@@ -149,6 +166,11 @@ const String kCollectionUpdateRequired = 'update_required';
 
 /// The error code for a paid collection this channel does not sell.
 const String kCollectionNotSoldHere = 'not_sold_here';
+
+/// The purchase function's refusal for a Premium member asking to buy a
+/// `premium_or_paid` collection: their membership already opens it
+/// (CONTRACT §11.1).
+const String kCollectionPremiumIncluded = 'premium_included';
 
 /// The `offers` values (CONTRACT §2.2). Desktop and app.chessever.com sell
 /// through Stripe; the Mac App Store edition sells nothing in v1.

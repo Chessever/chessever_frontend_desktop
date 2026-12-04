@@ -21,9 +21,8 @@ import 'package:chessever/desktop/services/billing/store_collection_purchase.dar
 import 'package:chessever/desktop/services/collections_reader.dart';
 import 'package:chessever/desktop/services/desktop_build_identity.dart';
 import 'package:chessever/desktop/widgets/collections/collection_actions.dart';
-import 'package:chessever/desktop/widgets/collections/collection_catalog_row.dart'
-    show CollectionCoverThumb;
 import 'package:chessever/desktop/widgets/collections/collection_celebration.dart';
+import 'package:chessever/desktop/widgets/collections/collection_purchase_plates.dart';
 import 'package:chessever/desktop/widgets/collections/collection_text.dart';
 import 'package:chessever/desktop/widgets/desktop_dialog_button.dart';
 import 'package:chessever/desktop/widgets/desktop_modal.dart';
@@ -32,8 +31,7 @@ import 'package:chessever/desktop/widgets/desktop_paywall_dialog.dart'
 import 'package:chessever/desktop/widgets/desktop_scroll_controller.dart';
 import 'package:chessever/desktop/widgets/desktop_spinner.dart';
 import 'package:chessever/desktop/widgets/desktop_toast.dart';
-import 'package:chessever/desktop/widgets/paywall/web_premium_paywall.dart';
-import 'package:chessever/services/analytics/analytics_service.dart';
+import 'package:chessever/revenue_cat_service/subscribe_state.dart';
 import 'package:chessever/theme/app_theme.dart';
 import 'package:chessever/web/collection_checkout_page.dart';
 import 'package:chessever/widgets/auth/auth_upgrade_sheet.dart';
@@ -81,6 +79,11 @@ enum CollectionPurchaseOutcome {
 
   /// The browser left for Checkout; the return is a new page load.
   leftForCheckout,
+
+  /// A Premium member's membership opens this `premium_or_paid`
+  /// collection: nothing was sold, and the collection was read again
+  /// (CONTRACT §11.1).
+  premiumIncluded,
 }
 
 /// The buy dialog for a paid [collection]. Resolves once it closes; a
@@ -95,6 +98,11 @@ Future<CollectionPurchaseOutcome> showCollectionPurchaseDialog(
   if (!client.sells || !collection.isPaid) {
     return CollectionPurchaseOutcome.dismissed;
   }
+  // A Premium member never sees a price for a book Premium opens.
+  if (collection.mode.premiumReads &&
+      container.read(subscriptionProvider).isSubscribed) {
+    return _openWithPremium(container, collection, context);
+  }
   if (!container.read(desktopEntitlementProvider).hasPermanentAccount) {
     final signedIn = await container.read(collectionPurchaseSignInProvider)(
       context,
@@ -105,8 +113,8 @@ Future<CollectionPurchaseOutcome> showCollectionPurchaseDialog(
   }
   final result = await showDesktopModal<_DialogResult>(
     context,
-    maxWidth: 520,
-    maxHeight: (MediaQuery.sizeOf(context).height * 0.9).clamp(0.0, 640.0),
+    maxWidth: 440,
+    maxHeight: (MediaQuery.sizeOf(context).height * 0.92).clamp(0.0, 720.0),
     shape: RoundedRectangleBorder(
       borderRadius: BorderRadius.circular(18),
       side: const BorderSide(color: kDividerColor),
@@ -132,6 +140,7 @@ Future<CollectionPurchaseOutcome> showCollectionPurchaseDialog(
         context: context.mounted ? context : null,
         // The store flow has recorded the purchase already.
         recordPurchase: !client.usesStore,
+        surface: surface,
       );
       return CollectionPurchaseOutcome.purchased;
     case _AlreadyOwned():
@@ -140,9 +149,33 @@ Future<CollectionPurchaseOutcome> showCollectionPurchaseDialog(
       return CollectionPurchaseOutcome.owned;
     case _LeftPage():
       return CollectionPurchaseOutcome.leftForCheckout;
+    case _PremiumIncluded():
+      return _openWithPremium(
+        container,
+        collection,
+        context.mounted ? context : null,
+      );
     case null:
       return CollectionPurchaseOutcome.dismissed;
   }
+}
+
+/// A `premium_or_paid` collection for a Premium member: the server is asked
+/// again until it opens it. Nothing is bought.
+Future<CollectionPurchaseOutcome> _openWithPremium(
+  ProviderContainer container,
+  Collection collection,
+  BuildContext? context,
+) async {
+  final opened = await confirmCollectionAccess(container, collection.slug);
+  if (!opened && context != null && context.mounted) {
+    showDesktopToast(
+      context,
+      "Couldn't confirm your Premium just now. Open the collection to check again.",
+      error: true,
+    );
+  }
+  return CollectionPurchaseOutcome.premiumIncluded;
 }
 
 sealed class _DialogResult {
@@ -162,6 +195,13 @@ class _LeftPage extends _DialogResult {
   const _LeftPage();
 }
 
+/// The reader is Premium and the collection is `premium_or_paid`: their
+/// membership opens it (409 `premium_included`, or Premium bought from the
+/// dialog).
+class _PremiumIncluded extends _DialogResult {
+  const _PremiumIncluded();
+}
+
 /// After the server confirmed: refresh what the account owns, re-read the
 /// collection fresh, and celebrate. Only ever called with a granted
 /// [confirmation]; the URL a reader came back on never gets here.
@@ -173,22 +213,30 @@ Future<void> finishCollectionPurchase(
   Collection? fallback,
   BuildContext? context,
   bool recordPurchase = true,
+  String? surface,
 }) async {
   if (!confirmation.granted) return;
   final target = confirmation.collection;
   final slug = target?.slug ?? fallback?.slug;
   final title = target?.title ?? fallback?.title ?? 'Your collection';
   if (recordPurchase) {
-    AnalyticsService.instance.trackEventDetached(
-      'Collection Purchased',
-      properties: {
-        if (slug != null) 'collection_slug': slug,
-        'provider': 'stripe',
-        if (confirmation.amountMinor != null)
-          'amount_minor': confirmation.amountMinor,
-        if (confirmation.currency != null) 'currency': confirmation.currency,
+    desktopCollectionPurchaseAnalytics(kCollectionPurchased, {
+      if (fallback != null)
+        ...collectionPurchaseEventProps(
+          collection: fallback,
+          provider: kCollectionOffersStripe,
+          surface: surface,
+        )
+      else ...{
+        'collection_id':
+            (target?.id.isEmpty ?? true) ? null : target!.id,
+        'collection_slug': slug,
+        'provider': kCollectionOffersStripe,
+        'surface': surface,
       },
-    );
+      'amount_minor': confirmation.amountMinor,
+      'currency': confirmation.currency,
+    });
   }
   container.invalidate(ownedCollectionIdsProvider);
   if (slug != null) unawaited(confirmCollectionAccess(container, slug));
@@ -300,11 +348,14 @@ class _CollectionPurchaseViewState
     extends ConsumerState<CollectionPurchaseView> {
   _Phase _phase = _Phase.idle;
   CollectionPurchaseStatus? _status;
+  bool _statusLoading = true;
   String? _error;
   String? _note;
   String? _sessionId;
   String? _checkoutUrl;
   bool _owned = false;
+  bool _restoring = false;
+  bool _premiumOpening = false;
 
   /// Set once this dialog has asked to close. A popped route stays mounted
   /// through its exit transition, so a second answer arriving then (the
@@ -316,16 +367,19 @@ class _CollectionPurchaseViewState
 
   Collection get _collection => widget.collection;
 
+  Map<String, Object?> get _eventProps => collectionPurchaseEventProps(
+    collection: _collection,
+    provider: kCollectionOffersStripe,
+    surface: widget.surface,
+    status: _status,
+  );
+
   @override
   void initState() {
     super.initState();
-    AnalyticsService.instance.trackEventDetached(
+    desktopCollectionPurchaseAnalytics(
       'Collection Purchase Popup Shown',
-      properties: {
-        'collection_slug': _collection.slug,
-        'mode': _collection.mode.apiValue,
-        'surface': widget.surface,
-      },
+      _eventProps,
     );
     _returns = CollectionCheckoutReturns.instance.stream.listen(_onReturn);
     unawaited(_loadStatus());
@@ -339,18 +393,35 @@ class _CollectionPurchaseViewState
   }
 
   Future<void> _loadStatus() async {
+    if (mounted) setState(() => _statusLoading = true);
     try {
       final status = await ref
           .read(collectionPurchaseClientProvider)
           .status(_collection.slug);
       if (!mounted) return;
+      // premium_or_paid for a Premium member: their membership opens it.
+      if (status.mode == CollectionMode.premiumOrPaid &&
+          status.premiumEligible &&
+          !status.owned) {
+        _close(const _PremiumIncluded());
+        return;
+      }
       setState(() {
         _status = status;
         if (status.owned) _owned = true;
       });
-    } catch (e) {
+    } on CollectionPurchaseException catch (e) {
+      if (!mounted) return;
+      if (e.premiumIncluded) {
+        _close(const _PremiumIncluded());
+        return;
+      }
       // The offer on screen came from the catalog; checkout checks again.
       debugPrint('[Collections] purchase status unavailable: $e');
+    } catch (e) {
+      debugPrint('[Collections] purchase status unavailable: $e');
+    } finally {
+      if (mounted) setState(() => _statusLoading = false);
     }
   }
 
@@ -363,6 +434,8 @@ class _CollectionPurchaseViewState
   }
 
   bool get _salesClosed => _status != null && !_status!.salesOpen && !_owned;
+
+  CollectionMode get _mode => _status?.mode ?? _collection.mode;
 
   /// The amount this reader pays: the server's quote, else the offer.
   String? get _priceLabel =>
@@ -389,13 +462,9 @@ class _CollectionPurchaseViewState
       _error = null;
       _note = null;
     });
-    AnalyticsService.instance.trackEventDetached(
-      'Collection Purchase Started',
-      properties: {
-        'collection_slug': _collection.slug,
-        'provider': 'stripe',
-        'surface': widget.surface,
-      },
+    desktopCollectionPurchaseAnalytics(
+      kCollectionPurchaseStarted,
+      _eventProps,
     );
     final leavesPage = ref.read(collectionCheckoutLeavesPageProvider);
     try {
@@ -416,6 +485,7 @@ class _CollectionPurchaseViewState
       );
       if (!mounted) return;
       if (!opened) {
+        _failed('launch_failed');
         setState(() {
           _phase = _Phase.idle;
           _error = "Couldn't open checkout. Please try again.";
@@ -432,6 +502,10 @@ class _CollectionPurchaseViewState
     } on CollectionPurchaseException catch (e) {
       if (!mounted) return;
       _failed(e.code);
+      if (e.premiumIncluded) {
+        _close(const _PremiumIncluded());
+        return;
+      }
       setState(() {
         _phase = _Phase.idle;
         if (e.alreadyOwned) {
@@ -450,13 +524,9 @@ class _CollectionPurchaseViewState
     }
   }
 
-  void _failed(String code) => AnalyticsService.instance.trackEventDetached(
-    'Collection Purchase Failed',
-    properties: {
-      'collection_slug': _collection.slug,
-      'provider': 'stripe',
-      'reason': code,
-    },
+  void _failed(String code) => desktopCollectionPurchaseAnalytics(
+    kCollectionPurchaseFailed,
+    {..._eventProps, 'reason': code},
   );
 
   void _startPolling() {
@@ -580,198 +650,374 @@ class _CollectionPurchaseViewState
     await ref.read(collectionCheckoutLauncherProvider)(Uri.parse(url));
   }
 
-  Future<void> _seePremium() async {
+  /// "Restore purchase": a purchase made on another device, or one whose
+  /// confirmation this dialog missed, is the server's to know. Ownership is
+  /// read again; nothing is charged.
+  Future<void> _restore() async {
+    if (_restoring || _phase != _Phase.idle) return;
+    setState(() {
+      _restoring = true;
+      _error = null;
+      _note = null;
+    });
+    ref.invalidate(ownedCollectionIdsProvider);
+    try {
+      final status = await ref
+          .read(collectionPurchaseClientProvider)
+          .status(_collection.slug);
+      if (!mounted) return;
+      setState(() {
+        _status = status;
+        if (status.owned) {
+          _owned = true;
+        } else {
+          _note = 'No purchase to restore for this collection.';
+        }
+      });
+    } on CollectionPurchaseException catch (e) {
+      if (!mounted) return;
+      if (e.premiumIncluded) {
+        _close(const _PremiumIncluded());
+        return;
+      }
+      setState(() => _error = "Couldn't check your purchases. Please try again.");
+    } catch (_) {
+      if (!mounted) return;
+      setState(() => _error = "Couldn't check your purchases. Please try again.");
+    } finally {
+      if (mounted) setState(() => _restoring = false);
+    }
+  }
+
+  Future<void> _getPremium() async {
+    if (_premiumOpening) return;
+    setState(() => _premiumOpening = true);
     final premium = await showDesktopPremiumPaywall(
       context,
       surface: 'collection_purchase',
     );
-    if (!mounted || !premium) return;
+    if (!mounted) return;
+    setState(() => _premiumOpening = false);
+    if (!premium) return;
+    if (_mode.premiumReads) {
+      _close(const _PremiumIncluded());
+      return;
+    }
+    // A new member sees their Premium price.
     await _loadStatus();
   }
 
   @override
   Widget build(BuildContext context) {
     final collection = _collection;
+    final mode = _mode;
     final price = _priceLabel;
+    final subscribed = ref.watch(subscriptionProvider).isSubscribed;
     final discount =
-        collection.mode == CollectionMode.paidDiscount &&
+        mode == CollectionMode.paidDiscount &&
         _premiumLabel != null &&
         _fullLabel != null;
-    final (String label, VoidCallback? onPress) = switch (_phase) {
+    final idle = _phase == _Phase.idle && !_restoring;
+    final (String label, VoidCallback? onPress, bool busy) = switch (_phase) {
       _ when _owned => (
         'Open the collection',
         () => _close(const _AlreadyOwned()),
+        false,
       ),
-      _ when _salesClosed => ('Sales are paused', null),
+      _ when _salesClosed => ('Sales are paused', null, false),
       _Phase.idle => (
         price == null ? 'Buy this collection' : 'Buy for $price',
-        _buy,
+        _restoring ? null : _buy,
+        false,
       ),
-      _Phase.opening => ('Opening checkout…', null),
-      _Phase.waiting => ("I've paid, check again", _checkNow),
-      _Phase.checking => ('Checking your payment…', null),
+      _Phase.opening => ('Opening checkout…', null, true),
+      _Phase.waiting => ("I've paid, check again", _checkNow, false),
+      _Phase.checking => ('Checking your payment…', null, true),
     };
-    return Column(
-      mainAxisSize: MainAxisSize.min,
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        Padding(
-          padding: const EdgeInsets.fromLTRB(22, 18, 14, 0),
-          child: Row(
-            children: [
-              CollectionCoverThumb(
-                coverUrl: collection.coverUrl,
-                kind: collection.kind,
-                size: 36,
+    final premiumLine = switch (mode) {
+      _ when _owned => null,
+      CollectionMode.premiumOrPaid => 'Free with Premium',
+      CollectionMode.paidDiscount when discount && _paysPremiumPrice =>
+        'Your Premium price. ${_fullLabel!} without Premium.',
+      CollectionMode.paidDiscount when discount => '$_premiumLabel with Premium',
+      _ => 'Yours to keep, on every device.',
+    };
+    final String? premiumPlate;
+    if (_owned || subscribed || _salesClosed) {
+      premiumPlate = null;
+    } else if (mode == CollectionMode.premiumOrPaid) {
+      premiumPlate = 'Get Premium, read free';
+    } else if (discount && !_paysPremiumPrice) {
+      premiumPlate = 'Get Premium, pay $_premiumLabel';
+    } else {
+      premiumPlate = null;
+    }
+    return _PurchaseLayout(
+      collection: collection,
+      price: _owned ? null : price,
+      headline: _owned ? 'You own this collection.' : null,
+      premiumLine: premiumLine,
+      lead: CollectionPurchasePlate(
+        key: const ValueKey('collection-purchase-buy'),
+        label: label,
+        busy: busy,
+        onPress: onPress,
+        icon: _owned ? Icons.menu_book_rounded : null,
+        autofocus: true,
+      ),
+      second:
+          premiumPlate == null || _phase != _Phase.idle
+              ? null
+              : CollectionPurchasePlate(
+                key: const ValueKey('collection-purchase-premium'),
+                label: premiumPlate,
+                tone: CollectionPurchasePlateTone.tinted,
+                icon: Icons.workspace_premium_outlined,
+                busy: _premiumOpening,
+                busyLabel: 'Opening Premium…',
+                onPress:
+                    idle && !_premiumOpening
+                        ? () => unawaited(_getPremium())
+                        : null,
               ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: Text(
-                  collection.title,
-                  maxLines: 2,
-                  overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(
-                    color: kWhiteColor,
-                    fontSize: 16,
-                    height: 1.3,
-                    fontWeight: FontWeight.w600,
+      status: [
+        if (_phase == _Phase.waiting || _phase == _Phase.checking)
+          _WaitingLine(
+            onReopen:
+                _checkoutUrl == null ? null : () => unawaited(_reopenCheckout()),
+          ),
+        if (_note != null) _StatusText(_note!),
+        if (_salesClosed)
+          const _StatusText('Sales are paused. Please try again later.'),
+        if (_error != null) _StatusText(_error!, error: true),
+      ],
+      restoreLabel:
+          _owned ? null : (_restoring ? 'Restoring…' : 'Restore purchase'),
+      onRestore:
+          _owned || !idle || _statusLoading
+              ? null
+              : () => unawaited(_restore()),
+      onNotNow:
+          _phase == _Phase.opening || _phase == _Phase.checking
+              ? null
+              : () => Navigator.of(context).maybePop(),
+      copyLine: collectionBuyerCopyLine(collection),
+      footnote:
+          _owned ? null : 'Prices in USD. Checkout may show your currency.',
+    );
+  }
+}
+
+/// The one layout of the buy dialog, Stripe and store alike (CONTRACT
+/// §11.6): the cover mark, the title and author, the price large, the
+/// Premium line, the Buy plate in the accent with Get Premium under it,
+/// what is happening now, the quiet Restore and Not now links, the copy
+/// rule in one line and the price note.
+class _PurchaseLayout extends StatelessWidget {
+  const _PurchaseLayout({
+    required this.collection,
+    required this.lead,
+    this.price,
+    this.headline,
+    this.premiumLine,
+    this.second,
+    this.status = const [],
+    this.restoreLabel,
+    this.onRestore,
+    this.onNotNow,
+    this.copyLine,
+    this.footnote,
+  });
+
+  final Collection collection;
+  final String? price;
+
+  /// Stands in for the price ("You own this collection.").
+  final String? headline;
+  final String? premiumLine;
+  final Widget lead;
+  final Widget? second;
+  final List<Widget> status;
+  final String? restoreLabel;
+  final VoidCallback? onRestore;
+  final VoidCallback? onNotNow;
+  final String? copyLine;
+  final String? footnote;
+
+  @override
+  Widget build(BuildContext context) {
+    final credit = collectionCredit(collection);
+    return Stack(
+      children: [
+        DesktopScrollHost(
+          child: SingleChildScrollView(
+            padding: const EdgeInsets.fromLTRB(28, 30, 28, 20),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Center(
+                  child: CollectionPurchaseCoverMark(
+                    coverUrl: collection.coverUrl,
+                    kind: collection.kind,
                   ),
                 ),
-              ),
-              const SizedBox(width: 8),
-              DesktopDialogIconButton(
-                icon: Icons.close_rounded,
-                tooltip: 'Close',
-                onPress: () => Navigator.of(context).maybePop(),
-              ),
-            ],
-          ),
-        ),
-        Flexible(
-          child: DesktopScrollHost(
-            child: SingleChildScrollView(
-              padding: const EdgeInsets.fromLTRB(22, 22, 22, 22),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  Semantics(
-                    liveRegion: true,
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        if (_owned)
-                          const Text(
-                            'You own this collection.',
-                            style: TextStyle(
-                              color: kWhiteColor,
-                              fontSize: 21,
-                              height: 1.25,
-                              fontWeight: FontWeight.w600,
-                            ),
-                          )
-                        else ...[
-                          if (price != null) ...[
-                            Text(
-                              price,
-                              key: const ValueKey('collection-purchase-price'),
-                              style: const TextStyle(
-                                color: kWhiteColor,
-                                fontSize: 46,
-                                height: 1.1,
-                                fontWeight: FontWeight.w600,
-                                fontFeatures: [FontFeature.tabularFigures()],
-                              ),
-                            ),
-                            const SizedBox(height: 10),
-                          ],
-                          if (discount && !_paysPremiumPrice)
-                            _PremiumPriceLine(
-                              premiumPrice: _premiumLabel!,
-                              onSeePremium: () => unawaited(_seePremium()),
-                            )
-                          else if (discount && _paysPremiumPrice)
-                            Text(
-                              'Your Premium price. ${_fullLabel!} without Premium.',
-                              style: const TextStyle(
-                                color: kWhiteColor70,
-                                fontSize: 14,
-                                height: 1.4,
-                                fontFeatures: [FontFeature.tabularFigures()],
-                              ),
-                            )
-                          else
-                            const Text(
-                              'Yours to keep, on every device.',
-                              style: TextStyle(
-                                color: kWhiteColor70,
-                                fontSize: 14,
-                                height: 1.4,
-                              ),
-                            ),
-                        ],
-                      ],
+                const SizedBox(height: 18),
+                Semantics(
+                  header: true,
+                  namesRoute: true,
+                  child: Text(
+                    collection.title,
+                    textAlign: TextAlign.center,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                      color: kWhiteColor,
+                      fontSize: 19,
+                      height: 1.3,
+                      fontWeight: FontWeight.w700,
                     ),
                   ),
-                  const SizedBox(height: 24),
-                  WebPremiumCheckoutButton(label: label, onPress: onPress),
-                  if (_phase == _Phase.waiting ||
-                      _phase == _Phase.checking) ...[
-                    const SizedBox(height: 14),
-                    _WaitingLine(
-                      onReopen:
-                          _checkoutUrl == null
-                              ? null
-                              : () => unawaited(_reopenCheckout()),
+                ),
+                if (credit != null) ...[
+                  const SizedBox(height: 4),
+                  Text(
+                    'by $credit',
+                    key: const ValueKey('collection-purchase-author'),
+                    textAlign: TextAlign.center,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                      color: kWhiteColor70,
+                      fontSize: 13,
+                      height: 1.4,
                     ),
-                  ],
-                  if (_note != null) ...[
-                    const SizedBox(height: 12),
-                    Text(
-                      _note!,
-                      style: const TextStyle(
-                        color: kWhiteColor70,
-                        fontSize: 12.5,
-                        height: 1.4,
-                      ),
-                    ),
-                  ],
-                  if (_salesClosed) ...[
-                    const SizedBox(height: 12),
-                    const Text(
-                      'Sales are paused. Please try again later.',
-                      style: TextStyle(
-                        color: kWhiteColor70,
-                        fontSize: 12.5,
-                        height: 1.4,
-                      ),
-                    ),
-                  ],
-                  if (_error != null) ...[
-                    const SizedBox(height: 12),
-                    Text(
-                      _error!,
-                      style: const TextStyle(
-                        color: kRedColor,
-                        fontSize: 12.5,
-                        height: 1.4,
-                      ),
-                    ),
-                  ],
-                  if (!_owned) ...[
-                    const SizedBox(height: 18),
-                    const Text(
-                      'Prices in USD. Checkout may show your currency.',
-                      style: TextStyle(
-                        color: kWhiteColor70,
-                        fontSize: 12,
-                        height: 1.4,
-                      ),
-                    ),
-                  ],
+                  ),
                 ],
-              ),
+                const SizedBox(height: 20),
+                Semantics(
+                  liveRegion: true,
+                  child: Column(
+                    children: [
+                      if (headline != null)
+                        Text(
+                          headline!,
+                          textAlign: TextAlign.center,
+                          style: const TextStyle(
+                            color: kWhiteColor,
+                            fontSize: 21,
+                            height: 1.25,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        )
+                      else if (price != null)
+                        Text(
+                          price!,
+                          key: const ValueKey('collection-purchase-price'),
+                          textAlign: TextAlign.center,
+                          style: const TextStyle(
+                            color: kWhiteColor,
+                            fontSize: 44,
+                            height: 1.1,
+                            fontWeight: FontWeight.w600,
+                            letterSpacing: -0.5,
+                            fontFeatures: [FontFeature.tabularFigures()],
+                          ),
+                        ),
+                      if (premiumLine != null) ...[
+                        const SizedBox(height: 8),
+                        Text(
+                          premiumLine!,
+                          key: const ValueKey('collection-purchase-premium-line'),
+                          textAlign: TextAlign.center,
+                          style: const TextStyle(
+                            color: kWhiteColor70,
+                            fontSize: 14,
+                            height: 1.4,
+                            fontFeatures: [FontFeature.tabularFigures()],
+                          ),
+                        ),
+                      ],
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 22),
+                lead,
+                if (second != null) ...[const SizedBox(height: 10), second!],
+                for (final line in status) ...[
+                  const SizedBox(height: 12),
+                  line,
+                ],
+                const SizedBox(height: 10),
+                Wrap(
+                  alignment: WrapAlignment.center,
+                  spacing: 6,
+                  children: [
+                    if (restoreLabel != null)
+                      CollectionPurchaseQuietLink(
+                        key: const ValueKey('collection-purchase-restore'),
+                        label: restoreLabel!,
+                        onTap: onRestore,
+                      ),
+                    CollectionPurchaseQuietLink(
+                      key: const ValueKey('collection-purchase-not-now'),
+                      label: 'Not now',
+                      onTap: onNotNow,
+                    ),
+                  ],
+                ),
+                if (copyLine != null || footnote != null) ...[
+                  const SizedBox(height: 12),
+                  const Divider(height: 1, thickness: 1, color: kDividerColor),
+                  const SizedBox(height: 12),
+                ],
+                if (copyLine != null)
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      const Icon(
+                        Icons.content_copy_rounded,
+                        size: 13,
+                        color: kWhiteColor70,
+                      ),
+                      const SizedBox(width: 6),
+                      Flexible(
+                        child: Text(
+                          copyLine!,
+                          key: const ValueKey('collection-purchase-copy-rule'),
+                          textAlign: TextAlign.center,
+                          style: const TextStyle(
+                            color: kWhiteColor70,
+                            fontSize: 12,
+                            height: 1.4,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                if (footnote != null) ...[
+                  if (copyLine != null) const SizedBox(height: 4),
+                  Text(
+                    footnote!,
+                    textAlign: TextAlign.center,
+                    style: TextStyle(
+                      color: kWhiteColor.withValues(alpha: 0.5),
+                      fontSize: 11.5,
+                      height: 1.4,
+                    ),
+                  ),
+                ],
+              ],
             ),
+          ),
+        ),
+        Positioned(
+          top: 10,
+          right: 10,
+          child: DesktopDialogIconButton(
+            icon: Icons.close_rounded,
+            tooltip: 'Close',
+            onPress: () => Navigator.of(context).maybePop(),
           ),
         ),
       ],
@@ -779,35 +1025,23 @@ class _CollectionPurchaseViewState
   }
 }
 
-/// "$19.99 with Premium. See Premium", the second half a quiet text link.
-class _PremiumPriceLine extends StatelessWidget {
-  const _PremiumPriceLine({
-    required this.premiumPrice,
-    required this.onSeePremium,
-  });
+/// A line of what is happening now: a note, or an error in red.
+class _StatusText extends StatelessWidget {
+  const _StatusText(this.text, {this.error = false});
 
-  final String premiumPrice;
-  final VoidCallback onSeePremium;
+  final String text;
+  final bool error;
 
   @override
-  Widget build(BuildContext context) {
-    return Wrap(
-      crossAxisAlignment: WrapCrossAlignment.center,
-      spacing: 6,
-      children: [
-        Text(
-          '$premiumPrice with Premium.',
-          style: const TextStyle(
-            color: kWhiteColor70,
-            fontSize: 14,
-            height: 1.4,
-            fontFeatures: [FontFeature.tabularFigures()],
-          ),
-        ),
-        _TextLink(label: 'See Premium', onTap: onSeePremium),
-      ],
-    );
-  }
+  Widget build(BuildContext context) => Text(
+    text,
+    textAlign: TextAlign.center,
+    style: TextStyle(
+      color: error ? kRedColor : kWhiteColor70,
+      fontSize: 12.5,
+      height: 1.4,
+    ),
+  );
 }
 
 /// "Finish paying in your browser." with the way back to Checkout.
@@ -818,79 +1052,43 @@ class _WaitingLine extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Row(
-      crossAxisAlignment: CrossAxisAlignment.center,
-      children: [
-        const SizedBox(
-          width: 14,
-          height: 14,
-          child: DesktopSpinner(
-            strokeWidth: 2,
-            valueColor: AlwaysStoppedAnimation(kWhiteColor70),
-          ),
-        ),
-        const SizedBox(width: 10),
-        const Expanded(
-          child: Text(
-            'Finish paying in your browser. This unlocks as soon as the payment arrives.',
-            style: TextStyle(color: kWhiteColor70, fontSize: 12.5, height: 1.4),
-          ),
-        ),
-        if (onReopen != null) ...[
-          const SizedBox(width: 10),
-          _TextLink(label: 'Open checkout', onTap: onReopen!),
-        ],
-      ],
-    );
-  }
-}
-
-/// A plain text link: a colour step on hover, no underline animation.
-class _TextLink extends StatefulWidget {
-  const _TextLink({required this.label, required this.onTap});
-
-  final String label;
-  final VoidCallback onTap;
-
-  @override
-  State<_TextLink> createState() => _TextLinkState();
-}
-
-class _TextLinkState extends State<_TextLink> {
-  bool _hovered = false;
-
-  @override
-  Widget build(BuildContext context) {
-    return Semantics(
-      button: true,
-      link: true,
-      label: widget.label,
-      excludeSemantics: true,
-      child: FocusableActionDetector(
-        mouseCursor: SystemMouseCursors.click,
-        onShowHoverHighlight: (value) => setState(() => _hovered = value),
-        onShowFocusHighlight: (value) => setState(() => _hovered = value),
-        actions: {
-          ActivateIntent: CallbackAction<ActivateIntent>(
-            onInvoke: (_) {
-              widget.onTap();
-              return null;
-            },
-          ),
-        },
-        child: GestureDetector(
-          behavior: HitTestBehavior.opaque,
-          onTap: widget.onTap,
-          child: Text(
-            widget.label,
-            style: TextStyle(
-              color: _hovered ? kWhiteColor70 : kWhiteColor,
-              fontSize: 14,
-              height: 1.4,
-              fontWeight: FontWeight.w600,
+    return Container(
+      padding: const EdgeInsets.fromLTRB(12, 10, 6, 10),
+      decoration: BoxDecoration(
+        color: kBlack3Color,
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(color: kDividerColor),
+      ),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.center,
+        children: [
+          const SizedBox(
+            width: 14,
+            height: 14,
+            child: DesktopSpinner(
+              strokeWidth: 2,
+              valueColor: AlwaysStoppedAnimation(kPrimaryColor),
             ),
           ),
-        ),
+          const SizedBox(width: 10),
+          const Expanded(
+            child: Text(
+              'Finish paying in your browser. This unlocks as soon as the payment arrives.',
+              style: TextStyle(
+                color: kWhiteColor70,
+                fontSize: 12.5,
+                height: 1.4,
+              ),
+            ),
+          ),
+          if (onReopen != null) ...[
+            const SizedBox(width: 4),
+            CollectionPurchaseQuietLink(
+              label: 'Open checkout',
+              onTap: onReopen,
+            ),
+          ],
+        ],
       ),
     );
   }

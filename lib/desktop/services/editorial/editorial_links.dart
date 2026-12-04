@@ -120,11 +120,13 @@ final desktopEditorialCollectionOpenerProvider =
           switch (collection.mode) {
             case CollectionMode.free:
               break;
+            case CollectionMode.premiumOrPaid:
             case CollectionMode.paid:
             case CollectionMode.paidDiscount:
-              // A paid collection opens on its storefront (cover, About,
-              // contents), which carries the buy action. Premium never
-              // opens it, so the membership request is never shown here.
+              // A sold collection opens on its storefront (cover, About,
+              // contents), which carries the buy action (and, for
+              // premium_or_paid, the way in with Premium). The membership
+              // request is never shown here.
               break;
             case CollectionMode.premium:
               if (owned || collection.contentLocked == false) break;

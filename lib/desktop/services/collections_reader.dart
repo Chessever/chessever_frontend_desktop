@@ -353,6 +353,22 @@ class CollectionsReader {
   Future<List<CollectionPlayer>> fetchPlayers(String slug) =>
       _api.getCollectionPlayers(slug, fresh: isFreshAccess(slug));
 
+  /// The first game cards of [slug] without their PGN: who played, the
+  /// result, the opening. The storefront keeps them public (CONTRACT
+  /// §2.3), so a reader who cannot open the collection yet sees what is in
+  /// it, and a tap on one asks them in.
+  Future<List<CollectionGameCard>> fetchGameCards(
+    String slug, {
+    int limit = 60,
+  }) async {
+    final page = await _api.getCollectionGames(
+      slug,
+      limit: limit,
+      fresh: isFreshAccess(slug),
+    );
+    return page.items;
+  }
+
   /// The published books bound to the event [anchors] name, each carrying
   /// the team's note for the binding.
   Future<List<Collection>> fetchBooksForEvent(CollectionEventAnchors anchors) {
@@ -445,6 +461,19 @@ final collectionGamesProvider = FutureProvider.autoDispose
       return ref.watch(collectionsReaderProvider).fetchGames(slug);
     });
 
+/// The first game cards of a collection the reader cannot open yet, without
+/// their PGN ([CollectionsReader.fetchGameCards]). Empty when the server
+/// keeps them back too (an older server gates the whole list).
+final collectionLockedGameCardsProvider = FutureProvider.autoDispose
+    .family<List<CollectionGameCard>, String>((ref, slug) async {
+      ref.watch(_collectionViewerProvider);
+      try {
+        return await ref.watch(collectionsReaderProvider).fetchGameCards(slug);
+      } on CollectionsRequestException {
+        return const <CollectionGameCard>[];
+      }
+    });
+
 /// The games of one collection a search or one player narrows it to.
 typedef CollectionGamesFilter =
     ({String slug, CollectionSearchQuery query, String? player});
@@ -511,9 +540,10 @@ bool isCollectionNotSoldHere(Object? error) =>
 /// carries its verdict ([Collection.contentLocked]) that is the answer.
 /// Until then (a catalog row) a Premium collection is locked for a viewer
 /// the app knows is not subscribed, and open while the membership is still
-/// loading, so a subscriber never sees a lock flash. A paid collection has
-/// no such guess: Premium never opens it, so without a verdict (none yet, or
-/// the server could not check) it stays locked.
+/// loading, so a subscriber never sees a lock flash. A `premium_or_paid`
+/// collection guesses the same way, since Premium opens it too. A paid
+/// collection has no such guess: Premium never opens it, so without a
+/// verdict (none yet, or the server could not check) it stays locked.
 bool isCollectionLocked(
   Collection collection, {
   required bool isSubscribed,
@@ -526,7 +556,8 @@ bool isCollectionLocked(
     return false;
   }
   final verdict = collection.contentLocked;
-  if (mode.isPaid) return verdict != false;
+  // Sold, and Premium does not open it: only the server's "open" opens it.
+  if (mode.isPaid && !mode.premiumReads) return verdict != false;
   if (verdict != null) return verdict;
   return !isSubscribed && !subscriptionLoading;
 }
