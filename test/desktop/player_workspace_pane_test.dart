@@ -173,6 +173,176 @@ void main() {
     expect(find.text('Accounts'), findsNothing);
   });
 
+  testWidgets('library search falls back to ChessEver only on a saved miss', (
+    tester,
+  ) async {
+    final repository = _PaneFakePlayerWorkspaceRepository(
+      chessEverSearchResults: const [
+        GamebasePlayer(
+          id: 'ce-carlsen',
+          fideId: '1503014',
+          name: 'Carlsen, Magnus',
+          gender: PlayerGender.male,
+          fed: 'NOR',
+          title: 'GM',
+        ),
+      ],
+    );
+    await _pumpPlayerLibrary(tester, repository);
+    await tester.enterText(find.byType(TextField), 'Prep Target');
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(find.text('Prep Target'), findsWidgets);
+    expect(repository.searchQueries, isEmpty);
+
+    await tester.enterText(find.byType(TextField), 'Carlsen');
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    await tester.pumpAndSettle();
+    expect(find.text('From ChessEver'), findsOneWidget);
+    expect(find.textContaining('Magnus Carlsen'), findsOneWidget);
+    expect(find.text('Add & connect'), findsOneWidget);
+    expect(repository.searchQueries, ['Carlsen']);
+    expect(repository.snapshot.players.single.id, 'manual-1');
+
+    await tester.tap(find.text('Add & connect'));
+    await tester.pumpAndSettle();
+    expect(
+      repository.snapshot.players.map((player) => player.fideId),
+      contains('1503014'),
+    );
+    expect(
+      find.text('Choose the source to connect to this player.'),
+      findsOneWidget,
+    );
+  });
+
+  testWidgets('pending inline add does not navigate after switching tabs', (
+    tester,
+  ) async {
+    final repository = _PaneFakePlayerWorkspaceRepository();
+    final container = ProviderContainer(overrides: [
+      ...desktopPremiumTestOverrides,
+      playerWorkspaceRepositoryProvider.overrideWithValue(repository),
+      _playerWorkspaceOverride(repository),
+    ]);
+    addTearDown(container.dispose);
+    final tabs = container.read(desktopTabsProvider.notifier);
+    final otherId = tabs.open(TabKind.board, reuseExisting: false);
+    final playersId = tabs.open(TabKind.players, reuseExisting: false);
+    await tester.binding.setSurfaceSize(const Size(1200, 800));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    await tester.pumpWidget(UncontrolledProviderScope(
+      container: container,
+      child: MaterialApp(home: PlayerWorkspacePane(tabId: playersId)),
+    ));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField), 'Unlisted Player');
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    await tester.pumpAndSettle();
+    final save = Completer<void>();
+    repository.beforeNextSave = save.future;
+    await tester.tap(find.text('Create manual player'));
+    await tester.pump();
+    expect(repository.beforeNextSave, isNull);
+    tabs.activate(otherId);
+    await tester.pump();
+    save.complete();
+    await tester.pump(const Duration(milliseconds: 250));
+    await tester.pumpAndSettle();
+    final state = container.read(desktopTabsProvider);
+    expect(state.activeId, otherId);
+    expect(state.active?.kind, TabKind.board);
+    expect(repository.snapshot.players.any(
+      (player) => player.displayName == 'Unlisted Player',
+    ), isTrue);
+  });
+
+  testWidgets('empty library can search and create a manual player', (
+    tester,
+  ) async {
+    final repository = _PaneFakePlayerWorkspaceRepository(
+      snapshot: const PlayerWorkspaceSnapshot(players: []),
+    );
+    await _pumpPlayerLibrary(tester, repository);
+    await tester.enterText(find.byType(TextField), '  Unlisted Player  ');
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    await tester.pumpAndSettle();
+    expect(repository.searchQueries, ['Unlisted Player']);
+    expect(find.text('No ChessEver match'), findsOneWidget);
+    expect(repository.snapshot.players, isEmpty);
+
+    await tester.tap(find.text('Create manual player'));
+    await tester.pumpAndSettle();
+    expect(repository.snapshot.players.single.displayName, 'Unlisted Player');
+  });
+
+  testWidgets('late ChessEver results cannot replace a newer query', (
+    tester,
+  ) async {
+    final oldRequest = Completer<List<GamebasePlayer>>();
+    final repository = _PaneFakePlayerWorkspaceRepository(
+      searchOverride: (query) async {
+        if (query == 'Carlsen') return oldRequest.future;
+        return [];
+      },
+    );
+    await _pumpPlayerLibrary(tester, repository);
+    final search = find.byType(TextField);
+    await tester.enterText(search, 'Carlsen');
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    await tester.enterText(search, 'Unlisted Player');
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    await tester.pumpAndSettle();
+    expect(repository.searchQueries, ['Carlsen', 'Unlisted Player']);
+    expect(find.text('Create manual player'), findsOneWidget);
+
+    oldRequest.complete(const [
+      GamebasePlayer(
+        id: 'ce-carlsen',
+        fideId: '1503014',
+        name: 'Carlsen, Magnus',
+        gender: PlayerGender.male,
+        fed: 'NOR',
+        title: 'GM',
+      ),
+    ]);
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Magnus Carlsen'), findsNothing);
+    expect(find.text('Create manual player'), findsOneWidget);
+  });
+
+  testWidgets('failed ChessEver search offers retry, not manual creation', (
+    tester,
+  ) async {
+    var fail = true;
+    final repository = _PaneFakePlayerWorkspaceRepository(
+      searchOverride: (_) async {
+        if (fail) throw StateError('Offline');
+        return [];
+      },
+    );
+    await _pumpPlayerLibrary(tester, repository);
+    await tester.enterText(find.byType(TextField), 'Unlisted Player');
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    await tester.pumpAndSettle();
+    expect(find.text('Could not search ChessEver'), findsOneWidget);
+    expect(find.text('Create manual player'), findsNothing);
+
+    fail = false;
+    await tester.tap(find.text('Retry'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    await tester.pumpAndSettle();
+    expect(repository.searchQueries, ['Unlisted Player', 'Unlisted Player']);
+    expect(find.text('Create manual player'), findsOneWidget);
+  });
+
   group('player library row labels', () {
     test('keeps the title chip value out of the white player name', () {
       expect(
@@ -1346,6 +1516,34 @@ void main() {
       expect(tester.takeException(), isNull);
     });
 
+    testWidgets('library fallback respects membership without opening a paywall', (
+      tester,
+    ) async {
+      final subscription = await pumpGuardedPane(
+        tester,
+        initial: SubscriptionState(),
+      );
+      final container = ProviderScope.containerOf(
+        tester.element(find.byType(PlayerWorkspacePane)),
+        listen: false,
+      );
+      final repository = container.read(playerWorkspaceRepositoryProvider)
+          as _PaneFakePlayerWorkspaceRepository;
+      await tester.enterText(find.byType(TextField), 'Carlsen');
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+      expect(repository.searchQueries, isEmpty);
+      expect(find.byType(DesktopAccessLockedSurface), findsOneWidget);
+      expect(find.byType(DesktopPaywallView), findsNothing);
+
+      subscription.set(premium());
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+      await tester.pumpAndSettle();
+      expect(repository.searchQueries, ['Carlsen']);
+      expect(find.byType(DesktopAccessLockedSurface), findsNothing);
+    });
+
     testWidgets('search while denied renders a locked state, not no-match', (
       tester,
     ) async {
@@ -1529,6 +1727,25 @@ Future<void> _pumpAndConnectOnlineAccount(
   await tester.pumpAndSettle();
 }
 
+Future<void> _pumpPlayerLibrary(
+  WidgetTester tester,
+  _PaneFakePlayerWorkspaceRepository repository,
+) async {
+  await tester.binding.setSurfaceSize(const Size(1200, 800));
+  addTearDown(() => tester.binding.setSurfaceSize(null));
+  await tester.pumpWidget(
+    ProviderScope(
+      overrides: [
+        ...desktopPremiumTestOverrides,
+        playerWorkspaceRepositoryProvider.overrideWithValue(repository),
+        _playerWorkspaceOverride(repository),
+      ],
+      child: const MaterialApp(home: PlayerWorkspacePane()),
+    ),
+  );
+  await tester.pumpAndSettle();
+}
+
 Override _guardedPlayerWorkspaceOverride(
   _PaneFakePlayerWorkspaceRepository repository,
 ) {
@@ -1586,6 +1803,7 @@ class _PaneFakePlayerWorkspaceRepository extends PlayerWorkspaceRepository {
   _PaneFakePlayerWorkspaceRepository({
     PlayerWorkspaceSnapshot? snapshot,
     this.chessEverSearchResults = const <GamebasePlayer>[],
+    this.searchOverride,
     this.combinedRebuildPath = '/tmp/combined.pgn',
     this.lichessDownloadMessage = 'Receiving Lichess games: 21 of about 42...',
     this.lichessDownloadProgress = 0.5,
@@ -1603,10 +1821,13 @@ class _PaneFakePlayerWorkspaceRepository extends PlayerWorkspaceRepository {
 
   PlayerWorkspaceSnapshot snapshot;
   final List<GamebasePlayer> chessEverSearchResults;
+  final Future<List<GamebasePlayer>> Function(String)? searchOverride;
   final String combinedRebuildPath;
   final String lichessDownloadMessage;
   final double? lichessDownloadProgress;
   final fideLookupRequests = <String>[];
+  final searchQueries = <String>[];
+  Future<void>? beforeNextSave;
   Completer<void> onlineDownloadStarted = Completer<void>();
   Completer<void> onlineImportFinished = Completer<void>();
   Completer<void> combinedRebuildStarted = Completer<void>();
@@ -1640,6 +1861,9 @@ class _PaneFakePlayerWorkspaceRepository extends PlayerWorkspaceRepository {
 
   @override
   Future<void> saveSnapshot(PlayerWorkspaceSnapshot snapshot) async {
+    final wait = beforeNextSave;
+    beforeNextSave = null;
+    if (wait != null) await wait;
     this.snapshot = snapshot;
   }
 
@@ -1648,7 +1872,9 @@ class _PaneFakePlayerWorkspaceRepository extends PlayerWorkspaceRepository {
     GamebaseRepository repository,
     String query,
   ) async {
-    return chessEverSearchResults;
+    searchQueries.add(query);
+    final search = searchOverride;
+    return search == null ? chessEverSearchResults : await search(query);
   }
 
   @override
