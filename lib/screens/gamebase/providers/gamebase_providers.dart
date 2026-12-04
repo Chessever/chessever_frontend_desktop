@@ -1607,6 +1607,15 @@ class PlayerOpeningTreeBuildController
     _startGamesDownloadIfReady(_generation);
   }
 
+  void retryGamesDownload() {
+    if (!state.progress.gamesDownloadFailed) return;
+    _gamesDownloadGeneration = null;
+    state = state.copyWith(
+      progress: state.progress.copyWith(gamesDownloadFailed: false),
+    );
+    requestGamesDownload();
+  }
+
   void cancel() {
     _generation++;
     state = state.copyWith(
@@ -1796,7 +1805,8 @@ class PlayerOpeningTreeBuildController
         generation != _generation ||
         _gamesDownloadGeneration == generation ||
         state.progress.status != PlayerOpeningTreeStatus.complete ||
-        state.progress.gamesDownloadComplete) {
+        state.progress.gamesDownloadComplete ||
+        state.progress.gamesDownloadFailed) {
       return;
     }
     _gamesDownloadGeneration = generation;
@@ -1918,8 +1928,7 @@ class PlayerOpeningTreeBuildController
       state = state.copyWith(
         progress: state.progress.copyWith(
           status: PlayerOpeningTreeStatus.complete,
-          gamesDownloadComplete: true,
-          error: null,
+          gamesDownloadFailed: true,
         ),
       );
     }

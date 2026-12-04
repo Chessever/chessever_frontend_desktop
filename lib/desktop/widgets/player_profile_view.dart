@@ -22,7 +22,6 @@ import 'package:chessever/desktop/state/botvinnik_dock.dart';
 import 'package:chessever/desktop/widgets/botvinnik/botvinnik_launch_button.dart';
 import 'package:chessever/desktop/models/player_workspace_models.dart';
 import 'package:chessever/repository/gamebase/memorial_player.dart';
-import 'package:chessever/desktop/panes/player_workspace_pane.dart';
 import 'package:chessever/desktop/services/desktop_board_window_service.dart';
 import 'package:chessever/desktop/services/desktop_game_library_saver.dart';
 import 'package:chessever/desktop/services/fide_rating_history_service.dart';
@@ -30,11 +29,11 @@ import 'package:chessever/desktop/services/desktop_share_actions.dart';
 import 'package:chessever/desktop/state/active_board_game.dart';
 import 'package:chessever/desktop/state/active_player.dart';
 import 'package:chessever/desktop/state/active_tournament.dart';
+import 'package:chessever/desktop/state/board_explorer_scope.dart';
 import 'package:chessever/desktop/state/desktop_tabs.dart';
 import 'package:chessever/desktop/state/opening_explorer_seed.dart';
 import 'package:chessever/desktop/state/player_workspace.dart';
 import 'package:chessever/desktop/utils/event_game_card_keyboard_navigation.dart';
-import 'package:chessever/desktop/utils/player_build_tree_filters.dart';
 import 'package:chessever/desktop/widgets/bucketed_layout_builder.dart';
 import 'package:chessever/desktop/widgets/cursor_mode.dart';
 import 'package:chessever/desktop/widgets/default_games_table.dart';
@@ -51,6 +50,8 @@ import 'package:chessever/desktop/widgets/memorial_player_about_view.dart';
 import 'package:chessever/desktop/widgets/list_keyboard_scroll.dart';
 import 'package:chessever/desktop/widgets/spring_scroll_physics.dart';
 import 'package:chessever/desktop/widgets/spring_tokens.dart';
+import 'package:chessever/desktop/widgets/notation_opening_panel.dart'
+    show rightRailActivePageProvider;
 import 'package:chessever/desktop/widgets/tournament_games_view.dart'
     show
         LiveDesktopGameCard,
@@ -205,52 +206,99 @@ class _PlayerProfileViewState extends ConsumerState<PlayerProfileView> {
     return workspace;
   }
 
-  Future<void> _buildChessEverPlayerTree(int fideId) async {
-    // Building a player's opening tree is Premium; denied => no download,
-    // no workspace creation, no build.
+  Future<void> _buildChessEverPlayerTree({
+    required PlayerProfileKey lookupKey,
+    required String? knownPlayerId,
+    required String name,
+    required String federation,
+    required String? title,
+    required int? fideId,
+    required int? rating,
+    required String? sex,
+    required GamebaseFilters filters,
+  }) async {
+    if (_isBuildingProfile || _isBuildingTree) return;
+    const access = DesktopAccessContext(
+      feature: DesktopFeature.openingTree,
+      action: DesktopAction.recompute,
+      origin: DesktopDiscoveryOrigin.playerProfile,
+    );
     if (!admitDesktopAction(
       ProviderScope.containerOf(context, listen: false),
-      const DesktopAccessContext(
-        feature: DesktopFeature.openingTree,
-        action: DesktopAction.recompute,
-        origin: DesktopDiscoveryOrigin.playerProfile,
-      ),
+      access,
       surface: 'player_profile_build_tree',
     )) {
       return;
     }
-    if (_isBuildingProfile || _isBuildingTree) return;
-    setState(() => _isBuildingTree = true);
-    try {
-      final workspace = await _ensurePlayerWorkspace(fideId);
-      if (!mounted) return;
 
-      openPlayerWorkspaceTab(
-        ref,
-        workspace,
-        focus: false,
-        reuseExisting: false,
-      );
-      // Let the background Players tab mount before opening the foreground
-      // board. Mounting both tab subtrees in one frame lets their autofocus
-      // nodes compete, leaving the board visible without keyboard ownership.
-      await WidgetsBinding.instance.endOfFrame;
-      if (!mounted) return;
-      await openOrBuildPlayerWorkspaceSourceTree(
-        context: context,
-        ref: ref,
-        player: workspace,
-        source: PlayerWorkspaceSource.chessever,
-        preparationSide: PlayerBuildTreePreparationSide.both,
-      );
-    } catch (error) {
-      if (!mounted) return;
-      // A denial mid-flight was already presented as a paywall.
-      if (error is DesktopPremiumRequiredException) return;
-      _showToast(_playerWorkspaceErrorText(error), error: true);
-    } finally {
-      if (mounted) setState(() => _isBuildingTree = false);
+    final args = widget.args;
+    final originTabId = widget.tabId;
+    var playerId = knownPlayerId;
+    if (playerId == null) {
+      // Profiles opened from a FIDE link may still be resolving their Gamebase
+      // identity. Reuse the profile's lookup, not a Prepare/source sync.
+      setState(() => _isBuildingTree = true);
+      try {
+        playerId = _normalize(
+          await ref.read(twicPlayerIdProvider(lookupKey).future),
+        );
+      } catch (_) {
+        // An unavailable lookup has the same retryable UI as a missing ID.
+      } finally {
+        if (mounted) setState(() => _isBuildingTree = false);
+      }
+      if (!mounted ||
+          widget.args != args ||
+          widget.tabId != originTabId ||
+          ref.read(desktopTabsProvider).activeId != originTabId) {
+        return;
+      }
     }
+    if (playerId == null) {
+      _showToast(
+        'Could not find this player in ChessEver. Try again.',
+        error: true,
+      );
+      return;
+    }
+
+    final player = GamebasePlayer(
+      id: playerId,
+      fideId: fideId?.toString() ?? '',
+      name: name,
+      gender: switch (sex?.trim().toLowerCase()) {
+        'f' || 'female' => PlayerGender.female,
+        _ => PlayerGender.male,
+      },
+      fed: federation,
+      title: title,
+      ratingClassical: rating,
+    );
+    const initialFen =
+        'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1';
+    final label = '${_Header._formatDisplayName(name)} · Opening Tree';
+    final tabId = openBoardGameTab(
+      ref,
+      BoardTabGameArgs(
+        pgn: '',
+        label: label,
+        whiteName: '',
+        blackName: '',
+        fenSeed: initialFen,
+        initialFen: initialFen,
+        viewSource: ChessboardView.playerProfile,
+        accessContext: access,
+      ),
+      reuseExisting: false,
+    );
+    if (tabId.isEmpty) return;
+    // A scoped Board with no local index starts the Gamebase build/snapshot
+    // provider from Explorer, after opening the tab, just like the phone.
+    ref.read(boardExplorerScopeByTabIdProvider.notifier).update((scopes) => {
+      ...scopes,
+      tabId: BoardExplorerScope(player: player, initialFilters: filters),
+    });
+    ref.read(rightRailActivePageProvider(tabId).notifier).state = 1;
   }
 
   void _openMemorialOpeningTree({
@@ -477,6 +525,9 @@ class _PlayerProfileViewState extends ConsumerState<PlayerProfileView> {
       ),
     );
     final hasFideId = effectiveFideId != null && effectiveFideId > 0;
+    final treePlayerId =
+        _gamebasePlayerId ??
+        _normalize(twicSummaryAsync.valueOrNull?.gamebasePlayerId);
     final memorialIdentity = widget.args.memorialSourceIdentity?.trim();
     final hasMemorialIdentity = memorialIdentity?.isNotEmpty == true;
 
@@ -499,7 +550,7 @@ class _PlayerProfileViewState extends ConsumerState<PlayerProfileView> {
             hasPlayerWorkspace: workspacePlayer != null,
             isBuildingProfile: _isBuildingProfile,
             isBuildingTree: _isBuildingTree,
-            hasBuildTree: hasFideId || hasMemorialIdentity,
+            hasBuildTree: treePlayerId != null || hasFideId || hasMemorialIdentity,
             onToggleFavorite: _toggleFavorite,
             botvinnikContext: botvinnikPlayerScreenContext(
               playerName: effectiveName,
@@ -521,9 +572,19 @@ class _PlayerProfileViewState extends ConsumerState<PlayerProfileView> {
                       fideId: effectiveFideId,
                       rating: ratings.classical,
                     )
-                    : effectiveFideId == null
-                    ? () {}
-                    : () => _buildChessEverPlayerTree(effectiveFideId),
+                    : () => _buildChessEverPlayerTree(
+                      lookupKey: twicLookupKey,
+                      knownPlayerId: treePlayerId,
+                      name: effectiveName,
+                      federation: effectiveFederation ?? '',
+                      title: effectiveTitle,
+                      fideId: effectiveFideId,
+                      rating: ratings.classical,
+                      sex: activeProfile?.sex,
+                      filters: gamesState.filter.hasExplorerMappableFilters
+                          ? gamesState.filter.toGamebaseFilters()
+                          : const GamebaseFilters(),
+                    ),
           ),
           const Divider(height: 1, thickness: 1, color: kDividerColor),
           Expanded(
@@ -782,7 +843,7 @@ class _Header extends StatelessWidget {
               label: 'Build Tree',
               icon: Icons.account_tree_outlined,
               onPress: isBuildingProfile ? null : onBuildTree,
-              tooltip: 'Build the ChessEver source tree in Players',
+              tooltip: 'Open this player’s opening tree in Explorer',
               loading: isBuildingTree,
             ),
           ],
