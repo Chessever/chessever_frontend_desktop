@@ -18,6 +18,25 @@ import 'package:flutter_svg/flutter_svg.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
+  testWidgets('shows the known year in the notation header', (tester) async {
+    final game = _sampleGame().copyWith(metadata: {'Date': '1977.??.??'});
+    await tester.pumpWidget(_host(game: game, onJump: (_) {}));
+
+    expect(find.text('1977'), findsOneWidget);
+    expect(find.text('1977.??.??'), findsNothing);
+  });
+
+  testWidgets('hides an unknown date without hiding the round', (tester) async {
+    final game = _sampleGame().copyWith(
+      metadata: {'Round': '7', 'Date': '????.??.??'},
+    );
+    await tester.pumpWidget(_host(game: game, onJump: (_) {}));
+
+    expect(find.text('????.??.??'), findsNothing);
+    expect(find.text('Rd 7'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
   for (final mode in NotationLayoutMode.values) {
     testWidgets('shows Lichess advice alongside variations in ${mode.name}', (
       tester,
