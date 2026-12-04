@@ -7,6 +7,36 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
 void main() {
+  test('failed games download is not a completed empty result', () async {
+    final repository = _BackendTreeRepository()..failNextGamesDownload = true;
+    final container = ProviderContainer(
+      overrides: [gamebaseRepositoryProvider.overrideWithValue(repository)],
+    );
+    addTearDown(container.dispose);
+    final provider = playerOpeningTreeProvider('player-uuid');
+    final controller = container.read(provider.notifier);
+    controller.requestGamesDownload();
+    await _waitForTreeComplete(container, 'player-uuid');
+    await Future<void>.delayed(Duration.zero);
+    expect(repository.playerGamesPages, [0]);
+    expect(
+      container.read(provider).progress.status,
+      PlayerOpeningTreeStatus.complete,
+    );
+    final beforeRetry = container.read(provider);
+    expect(beforeRetry.progress.gamesDownloadComplete, isFalse);
+    expect(beforeRetry.progress.gamesDownloadFailed, isTrue);
+    expect(beforeRetry.index.movesForFen(Chess.initial.fen), isNotEmpty);
+    controller.requestGamesDownload();
+    expect(repository.playerGamesPages, [0]);
+
+    controller.retryGamesDownload();
+    await _waitForGamesIndexed(container, 'player-uuid');
+    expect(repository.buildForceRebuildValues, [false]);
+    expect(repository.playerGamesPages, [0, 0]);
+    expect(container.read(provider).progress.gamesDownloadFailed, isFalse);
+  });
+
   test(
     'player tree controller builds from the optimized backend snapshot',
     () async {
@@ -105,6 +135,7 @@ class _BackendTreeRepository extends GamebaseRepository {
   final playerGamesPages = <int>[];
   final playerGamesIncludeDataValues = <bool>[];
   String statusValue = 'ready';
+  bool failNextGamesDownload = false;
 
   @override
   Future<Map<String, dynamic>> startPlayerOpeningTreeBuild({
@@ -195,6 +226,10 @@ class _BackendTreeRepository extends GamebaseRepository {
   }) async {
     playerGamesPages.add(pageNumber);
     playerGamesIncludeDataValues.add(includeData);
+    if (failNextGamesDownload) {
+      failNextGamesDownload = false;
+      throw StateError('position games offline');
+    }
     return {
       'data': [
         {

@@ -60,6 +60,75 @@ const _secondLocalTreePgn = '''
 ''';
 
 void main() {
+  testWidgets('player tree empty games stays loading until download settles', (
+    tester,
+  ) async {
+    final (container, tree) = await _mountPlayerTreeGames(tester);
+    addTearDown(container.dispose);
+    expect(tree.downloadRequests, greaterThan(0));
+    expect(find.text('No Games Found'), findsNothing);
+    expect(find.text('Loading matching games…'), findsOneWidget);
+
+    tree.completeGames();
+    // The latest zero-row read predates completion. Do not announce an empty
+    // result until the table has looked at the final download snapshot.
+    await tester.pump();
+    expect(find.text('No matching games'), findsNothing);
+    await tester.pump(const Duration(milliseconds: 200));
+    await tester.pump();
+    expect(find.text('No matching games'), findsOneWidget);
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
+  testWidgets('player tree shows the first matching rows before completion', (
+    tester,
+  ) async {
+    final (container, tree) = await _mountPlayerTreeGames(tester);
+    addTearDown(container.dispose);
+    expect(find.text('Loading matching games…'), findsOneWidget);
+    final index = buildLocalOpeningTreeIndex(
+      treeId: 'fixture',
+      databaseId: 'player-uuid',
+      games: [
+        LocalOpeningTreeGameInput(
+          id: 'first-match',
+          rawPgn: _localTreePgn,
+          sourcePath: 'first-match.pgn',
+          sourceRelativePath: 'first-match.pgn',
+          fileName: 'first-match.pgn',
+          indexInFile: 0,
+          fileGameCount: 1,
+        ),
+      ],
+    );
+    tree.publishGames(index);
+    await tester.pump(const Duration(milliseconds: 200));
+    await tester.pumpAndSettle();
+    expect(find.text('Carlsen'), findsOneWidget);
+    expect(find.text('Loading matching games…'), findsNothing);
+    expect(tree.downloadComplete, isFalse);
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
+  testWidgets('failed matching games show Retry without clearing the tree', (
+    tester,
+  ) async {
+    final (container, tree) = await _mountPlayerTreeGames(tester);
+    addTearDown(container.dispose);
+    tree.failGames();
+    await tester.pump();
+    expect(find.text("Couldn't load matching games"), findsOneWidget);
+    expect(find.text('No matching games'), findsNothing);
+    await tester.tap(find.text('Retry'));
+    await tester.pump();
+    expect(tree.retries, 1);
+    expect(find.text('Loading matching games…'), findsOneWidget);
+    // Drain Forui's tap animation timer after asserting the retry state.
+    await tester.pump(const Duration(milliseconds: 210));
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pump();
+  });
+
   testWidgets('renders position search results as a table', (tester) async {
     final repository = _FakeGamebaseRepository();
 
@@ -1452,6 +1521,104 @@ const _legalFirstMoves = <String>[
   'g1f3',
   'g1h3',
 ];
+
+Future<(ProviderContainer, _ControlledPlayerTree)> _mountPlayerTreeGames(
+  WidgetTester tester,
+) async {
+  const playerId = 'player-uuid';
+  late _ControlledPlayerTree tree;
+  final container = ProviderContainer(
+    overrides: [
+      ...desktopPremiumTestOverrides,
+      gamebaseRepositoryProvider.overrideWithValue(_FakeGamebaseRepository()),
+      boardSettingsProviderNew.overrideWith(_TestBoardSettingsNotifier.new),
+      playerOpeningTreeProvider.overrideWith((ref, id) {
+        tree = _ControlledPlayerTree(ref, id);
+        return tree;
+      }),
+    ],
+  );
+  final explorer = container.read(gamebaseExplorerProvider.notifier);
+  explorer.enableLocalPlayerTree(playerId);
+  explorer.updateFilters(
+    const GamebaseFilters(
+      playerIds: [playerId],
+      selectedPlayers: [
+        GamebasePlayer(
+          id: playerId,
+          fideId: '',
+          name: 'Carlsen',
+          gender: PlayerGender.male,
+          fed: 'NOR',
+        ),
+      ],
+    ),
+  );
+  await tester.pumpWidget(
+    UncontrolledProviderScope(
+      container: container,
+      child: const MaterialApp(
+        home: Scaffold(
+          body: DesktopPositionGamesTable(
+            fen: _initialFen,
+            waitForPlayerOpeningTree: true,
+            playerOpeningTreePlayerId: playerId,
+          ),
+        ),
+      ),
+    ),
+  );
+  await tester.pump(const Duration(milliseconds: 220));
+  return (container, tree);
+}
+
+class _ControlledPlayerTree extends PlayerOpeningTreeBuildController {
+  _ControlledPlayerTree(Ref ref, String id) : super(ref, id) {
+    state = PlayerOpeningTreeState(
+      playerId: id,
+      progress: const PlayerOpeningTreeProgress(
+        status: PlayerOpeningTreeStatus.complete,
+      ),
+    );
+  }
+
+  int downloadRequests = 0;
+  int retries = 0;
+
+  @override
+  void retryGamesDownload() {
+    retries++;
+    state = state.copyWith(
+      progress: state.progress.copyWith(gamesDownloadFailed: false),
+    );
+  }
+
+  void failGames() {
+    state = state.copyWith(
+      progress: state.progress.copyWith(gamesDownloadFailed: true),
+    );
+  }
+
+  @override
+  void start({bool force = false}) {}
+
+  @override
+  void requestGamesDownload() => downloadRequests++;
+
+  bool get downloadComplete => state.progress.gamesDownloadComplete;
+
+  void publishGames(PlayerOpeningTreeIndex index) {
+    state = state.copyWith(
+      index: state.index.copyWithGames(index.toGamesIndex()),
+    );
+  }
+
+  void completeGames() {
+    state = state.copyWith(
+      progress: state.progress.copyWith(gamesDownloadComplete: true),
+    );
+  }
+}
 
 class _FakeGamebaseRepository extends GamebaseRepository {
   _FakeGamebaseRepository({

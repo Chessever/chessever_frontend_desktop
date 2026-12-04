@@ -356,6 +356,7 @@ class _DesktopPositionGamesTableState
   bool _hasMore = true;
   int _nextPageNumber = 0;
   int _requestToken = 0;
+  PlayerOpeningTreeState? _settledPlayerGamesSnapshot;
   String? _lastTappedRowId;
   DateTime? _lastTapAt;
   int _insertRequestId = 0;
@@ -489,6 +490,9 @@ class _DesktopPositionGamesTableState
     final localTreeChanged =
         old.localOpeningTreeIndex != widget.localOpeningTreeIndex ||
         old.localOpeningTreeTitle != widget.localOpeningTreeTitle;
+    final playerTreeScopeChanged =
+        old.waitForPlayerOpeningTree != widget.waitForPlayerOpeningTree ||
+        old.playerOpeningTreePlayerId != widget.playerOpeningTreePlayerId;
     final activeChanged = old.active != widget.active;
     final scrollChanged =
         old.externalScrollController != widget.externalScrollController;
@@ -516,7 +520,8 @@ class _DesktopPositionGamesTableState
         movesChanged ||
         uciChanged ||
         modeChanged ||
-        localTreeChanged) {
+        localTreeChanged ||
+        playerTreeScopeChanged) {
       // A move filter picked on this position (the list icon), or a switch
       // between the move-line and exact-position search, is a deliberate
       // pick: asked at once. Navigation waits out the dwell below.
@@ -533,7 +538,9 @@ class _DesktopPositionGamesTableState
         _loadingFullContinuations.clear();
         return;
       }
-      if (localTreeChanged) {
+      if (localTreeChanged || playerTreeScopeChanged) {
+        _settledPlayerGamesSnapshot = null;
+        _localTreeRefreshDebounce?.cancel();
         _clearRowsForPendingReset();
         _scheduleResetFetch(delay: Duration.zero);
         return;
@@ -624,9 +631,12 @@ class _DesktopPositionGamesTableState
 
   /// Whether the rows on screen answer [query] (page 0) from the current
   /// source, whether as a current answer or a saved copy being checked.
-  bool _rowsAnswer(GamebasePositionGamesQuery query) {
+  bool _rowsAnswer(GamebasePositionGamesQuery query) =>
+      _rows.isNotEmpty && _responseAnswers(query);
+
+  bool _responseAnswers(GamebasePositionGamesQuery query) {
     final last = _lastSuccessfulQuery;
-    if (last == null || _rows.isEmpty) return false;
+    if (last == null) return false;
     return _lastSuccessfulSourceKey == _sourceKey &&
         _rowsExactFenSearch == widget.exactFenSearch &&
         last.withPage(0) == query;
@@ -1027,6 +1037,13 @@ class _DesktopPositionGamesTableState
           'sort=${query.sortBy.name}/${query.sortDirection.name}',
         );
       }
+      final treePlayerId = _scopedTreePlayerId(
+        ref.read(gamebaseExplorerProvider).filters,
+      );
+      final playerGamesSnapshot =
+          reset && treePlayerId != null
+              ? ref.read(playerOpeningTreeProvider(treePlayerId))
+              : null;
       final page = await fetchDesktopPositionGamesPage(
         ref,
         query,
@@ -1061,7 +1078,10 @@ class _DesktopPositionGamesTableState
       }
 
       setState(() {
-        if (reset) _preparedNotations.clear();
+        if (reset) {
+          _preparedNotations.clear();
+          _settledPlayerGamesSnapshot = playerGamesSnapshot;
+        }
         _rows
           ..clear()
           ..addAll(merged);
@@ -1219,16 +1239,24 @@ class _DesktopPositionGamesTableState
     _fetchPage(reset: true);
   }
 
+  String? _scopedTreePlayerId(GamebaseFilters filters) {
+    if (!widget.waitForPlayerOpeningTree || widget.localOpeningTreeIndex != null) {
+      return null;
+    }
+    final scopedId = widget.playerOpeningTreePlayerId?.trim();
+    final playerId =
+        scopedId != null && scopedId.isNotEmpty
+            ? scopedId
+            : filters.requestPlayerId?.trim();
+    return playerId == null || playerId.isEmpty ? null : playerId;
+  }
+
   String? _playerTreeWaitMessage() {
     if (widget.localOpeningTreeIndex != null) return null;
     if (!widget.waitForPlayerOpeningTree) return null;
     final filters = ref.read(gamebaseExplorerProvider).filters;
-    final scopedPlayerId = widget.playerOpeningTreePlayerId?.trim();
-    final playerId =
-        scopedPlayerId != null && scopedPlayerId.isNotEmpty
-            ? scopedPlayerId
-            : filters.requestPlayerId?.trim() ?? '';
-    if (playerId.isEmpty) {
+    final playerId = _scopedTreePlayerId(filters);
+    if (playerId == null) {
       _logPlayerTreeWait('no player id available for Build Tree wait gate');
       return null;
     }
@@ -2033,23 +2061,27 @@ class _DesktopPositionGamesTableState
     final filters = ref.watch(
       gamebaseExplorerProvider.select((s) => s.filters),
     );
-    final playerId = filters.requestPlayerId?.trim();
-    if (widget.localOpeningTreeIndex == null &&
+    final scopedTreePlayerId = _scopedTreePlayerId(filters);
+    final playerTree =
+        widget.active && scopedTreePlayerId != null
+            ? ref.watch(playerOpeningTreeProvider(scopedTreePlayerId))
+            : null;
+    final playerId = scopedTreePlayerId ?? filters.requestPlayerId?.trim();
+    if (widget.active && widget.localOpeningTreeIndex == null &&
         playerId != null &&
         playerId.isNotEmpty) {
       ref.listen<PlayerOpeningTreeState>(playerOpeningTreeProvider(playerId), (
         previous,
         next,
       ) {
-        if (previous?.index == next.index &&
-            previous?.progress.status == next.progress.status) {
-          return;
-        }
+        final downloadSettled =
+            previous?.progress.gamesDownloadComplete !=
+            next.progress.gamesDownloadComplete;
         final previousGameCount = previous?.index.downloadedGameCount ?? 0;
         final nextGameCount = next.index.downloadedGameCount;
         final gamesChanged = previousGameCount != nextGameCount;
         final statusChanged = previous?.progress.status != next.progress.status;
-        if (!gamesChanged && !statusChanged) return;
+        if (!gamesChanged && !statusChanged && !downloadSettled) return;
         _scheduleLocalTreeRefresh();
       });
     }
@@ -2058,7 +2090,9 @@ class _DesktopPositionGamesTableState
         (s) => s.valueOrNull ?? const BoardSettingsNew(),
       ),
     );
-    final body = RepaintBoundary(child: _buildBody(boardSettings));
+    final body = RepaintBoundary(
+      child: _buildBody(boardSettings, playerTree, scopedTreePlayerId),
+    );
     // Host-driven scroll (combined moves+games explorer) supplies its own
     // outer scroll view; the table must size to its content so the outer
     // sliver knows how tall to render it. Otherwise the table fills the
@@ -2079,7 +2113,11 @@ class _DesktopPositionGamesTableState
     );
   }
 
-  Widget _buildBody(BoardSettingsNew boardSettings) {
+  Widget _buildBody(
+    BoardSettingsNew boardSettings,
+    PlayerOpeningTreeState? playerTree,
+    String? scopedTreePlayerId,
+  ) {
     if (_waitingForTreeMessage != null && _rows.isEmpty) {
       return _Empty(
         icon: Icons.account_tree_outlined,
@@ -2087,7 +2125,21 @@ class _DesktopPositionGamesTableState
         message: _waitingForTreeMessage!,
       );
     }
-    if (_isInitialLoading && _rows.isEmpty) {
+    if (_rows.isEmpty &&
+        !_queryLocked &&
+        scopedTreePlayerId != null &&
+        playerTree?.progress.gamesDownloadFailed == true) {
+      return _Empty(
+        icon: Icons.cloud_off_outlined,
+        title: "Couldn't load matching games",
+        message: 'The opening tree is still available.',
+        actionLabel: 'Retry',
+        onAction: () => ref
+            .read(playerOpeningTreeProvider(scopedTreePlayerId).notifier)
+            .retryGamesDownload(),
+      );
+    }
+    if (_isInitialLoading && _rows.isEmpty && playerTree == null) {
       return const Center(
         child: SizedBox(
           width: 18,
@@ -2118,6 +2170,24 @@ class _DesktopPositionGamesTableState
       );
     }
     if (_rows.isEmpty) {
+      if (playerTree != null &&
+          (_isInitialLoading ||
+              !playerTree.progress.gamesDownloadComplete ||
+              !identical(_settledPlayerGamesSnapshot, playerTree) ||
+              !_responseAnswers(_buildQuery(pageNumber: 0)))) {
+        return const _Empty(
+          icon: Icons.sync_rounded,
+          title: 'Loading matching games…',
+          message: 'Games will appear as they load.',
+        );
+      }
+      if (playerTree != null) {
+        return const _Empty(
+          icon: Icons.menu_book_outlined,
+          title: 'No matching games',
+          message: 'No games match this position and the current filters.',
+        );
+      }
       return const _Empty(
         icon: Icons.menu_book_outlined,
         title: 'No Games Found',
