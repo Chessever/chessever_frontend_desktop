@@ -24,6 +24,7 @@ class DesktopSearchField extends StatefulWidget {
     this.onClear,
     this.maxWidth = double.infinity,
     this.focusNode,
+    this.onEditingComplete,
   });
 
   final TextEditingController controller;
@@ -42,6 +43,7 @@ class DesktopSearchField extends StatefulWidget {
   /// to the caller (used by surfaces that need to drive popovers off focus
   /// changes). Otherwise the field allocates and owns one internally.
   final FocusNode? focusNode;
+  final VoidCallback? onEditingComplete;
 
   @override
   State<DesktopSearchField> createState() => _DesktopSearchFieldState();
@@ -162,6 +164,7 @@ class _DesktopSearchFieldState extends State<DesktopSearchField> {
                       controller: widget.controller,
                       focusNode: _focusNode,
                       autofocus: widget.autofocus,
+                      onEditingComplete: widget.onEditingComplete,
                       onChanged: (v) {
                         widget.onChanged(v);
                         // Keep clear button in sync with text changes.

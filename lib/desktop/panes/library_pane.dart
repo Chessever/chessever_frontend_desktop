@@ -1984,6 +1984,7 @@ class _MyDatabasesHomeView extends HookConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final catalogSearchController = useTextEditingController();
     final catalogSearchFocus = useFocusNode();
+    final catalogSubmit = useValueNotifier(0);
     final catalogQuery = useState('');
     final catalogSourceFilter = useState(
       LibraryDatabaseCatalogSourceFilter.all,
@@ -2055,6 +2056,7 @@ class _MyDatabasesHomeView extends HookConsumerWidget {
               onImportPgnFiles: onImportPgnFiles,
               searchController: catalogSearchController,
               searchFocusNode: catalogSearchFocus,
+              onSearchSubmit: () => catalogSubmit.value++,
               sourceFilter: catalogSourceFilter.value,
               onQueryChanged: (value) => catalogQuery.value = value,
               onSourceFilterChanged:
@@ -2106,6 +2108,7 @@ class _MyDatabasesHomeView extends HookConsumerWidget {
                       query: catalogQuery.value,
                       searchController: catalogSearchController,
                       searchFocusNode: catalogSearchFocus,
+                      searchSubmit: catalogSubmit,
                       cloudCatalogReady: cloudCatalogReady,
                       sourceFilter: catalogSourceFilter.value,
                       view: _DatabaseBoardView.list,
@@ -2158,6 +2161,7 @@ class _MyDatabasesHeader extends StatelessWidget {
     required this.onPublish,
     required this.searchController,
     required this.searchFocusNode,
+    required this.onSearchSubmit,
     required this.sourceFilter,
     required this.onQueryChanged,
     required this.onSourceFilterChanged,
@@ -2176,6 +2180,7 @@ class _MyDatabasesHeader extends StatelessWidget {
   final ValueChanged<LibraryFolder> onPublish;
   final TextEditingController searchController;
   final FocusNode searchFocusNode;
+  final VoidCallback onSearchSubmit;
   final LibraryDatabaseCatalogSourceFilter sourceFilter;
   final ValueChanged<String> onQueryChanged;
   final ValueChanged<LibraryDatabaseCatalogSourceFilter> onSourceFilterChanged;
@@ -2289,6 +2294,7 @@ class _MyDatabasesHeader extends StatelessWidget {
                   child: DesktopSearchField(
                     controller: searchController,
                     focusNode: searchFocusNode,
+                    onEditingComplete: onSearchSubmit,
                     hintText: 'Search library',
                     maxWidth: 260,
                     onChanged: onQueryChanged,
@@ -2346,6 +2352,7 @@ class _MyDatabasesBoard extends HookConsumerWidget {
     required this.query,
     required this.searchController,
     required this.searchFocusNode,
+    required this.searchSubmit,
     required this.cloudCatalogReady,
     required this.sourceFilter,
     required this.view,
@@ -2372,6 +2379,7 @@ class _MyDatabasesBoard extends HookConsumerWidget {
   final String query;
   final TextEditingController searchController;
   final FocusNode searchFocusNode;
+  final Listenable searchSubmit;
   final bool cloudCatalogReady;
   final LibraryDatabaseCatalogSourceFilter sourceFilter;
   final _DatabaseBoardView view;
@@ -2658,6 +2666,7 @@ class _MyDatabasesBoard extends HookConsumerWidget {
               (cloudCatalogReady &&
                   cloudCountsAsync.connectionState == ConnectionState.done)),
       hasMatches: visibleItems.isNotEmpty,
+      submit: searchSubmit,
       scope: (currentFolderId, currentLocalGroupId, sourceFilter),
     );
     final foldersSectionExpanded =

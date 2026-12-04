@@ -11,6 +11,7 @@ void useLibraryGlobalSearchFallback({
   required String query,
   required bool catalogReady,
   required bool hasMatches,
+  required Listenable submit,
   Object? scope,
 }) {
   final context = useContext();
@@ -37,9 +38,9 @@ void useLibraryGlobalSearchFallback({
           forwarded.value) {
         return null;
       }
-      // Don't interrupt someone typing (or composing) a longer Library query.
-      final timer = Timer(const Duration(milliseconds: 650), () {
-        if (!context.mounted ||
+      void forward() {
+        if (forwarded.value ||
+            !context.mounted ||
             !focusNode.hasPrimaryFocus ||
             controller.text != query ||
             (controller.value.isComposingRangeValid &&
@@ -52,9 +53,25 @@ void useLibraryGlobalSearchFallback({
           context,
           DesktopGlobalSearchIntent(initialQuery: query),
         );
-      });
-      return timer.cancel;
+      }
+
+      // Let Enter bypass the pause without bypassing the Library check.
+      submit.addListener(forward);
+      final timer = Timer(const Duration(milliseconds: 250), forward);
+      return () {
+        timer.cancel();
+        submit.removeListener(forward);
+      };
     },
-    [query, editing.text, catalogReady, hasMatches, focused, composing, scope],
+    [
+      query,
+      editing.text,
+      catalogReady,
+      hasMatches,
+      focused,
+      composing,
+      submit,
+      scope,
+    ],
   );
 }

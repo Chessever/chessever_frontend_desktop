@@ -1,5 +1,6 @@
 import 'package:chessever/desktop/services/desktop_global_search_intent.dart';
 import 'package:chessever/desktop/widgets/library/library_global_search_fallback.dart';
+import 'package:chessever/desktop/widgets/desktop_search_field.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_hooks/flutter_hooks.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -50,9 +51,9 @@ void main() {
     const query = '  Capablanca  ';
     await tester.enterText(find.byType(TextField), query);
     await tester.pump();
-    await tester.pump(const Duration(milliseconds: 600));
+    await tester.pump(const Duration(milliseconds: 249));
     expect(find.byType(CommandPalette), findsNothing);
-    await tester.pump(const Duration(milliseconds: 100));
+    await tester.pump(const Duration(milliseconds: 1));
     await tester.pumpAndSettle();
     final palette = find.byType(CommandPalette);
     expect(palette, findsOneWidget);
@@ -65,6 +66,50 @@ void main() {
     expect(input.focusNode?.hasFocus, isTrue);
     await tester.pumpWidget(const SizedBox.shrink());
   });
+  testWidgets('Enter immediately forwards only a confirmed Library miss', (
+    tester,
+  ) async {
+    final forwarded = <String>[];
+    final catalog = ValueNotifier((ready: false, hasMatches: false));
+    addTearDown(catalog.dispose);
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Actions(
+          actions: {
+            DesktopGlobalSearchIntent:
+                CallbackAction<DesktopGlobalSearchIntent>(
+                  onInvoke: (intent) => forwarded.add(intent.initialQuery),
+                ),
+          },
+          child: _Catalog(catalog),
+        ),
+      ),
+    );
+    final field = find.byType(TextField);
+    await tester.enterText(field, 'Capablanca');
+    await tester.pump();
+    await tester.testTextInput.receiveAction(TextInputAction.done);
+    expect(forwarded, isEmpty, reason: 'Still loading');
+
+    catalog.value = (ready: true, hasMatches: true);
+    await tester.pump();
+    await tester.tap(field);
+    await tester.pump();
+    await tester.testTextInput.receiveAction(TextInputAction.done);
+    expect(forwarded, isEmpty, reason: 'A Library match stays in Library');
+
+    catalog.value = (ready: true, hasMatches: false);
+    await tester.pump();
+    await tester.tap(field);
+    await tester.pump();
+    await tester.testTextInput.receiveAction(TextInputAction.done);
+    expect(forwarded, ['Capablanca']);
+    await tester.pump(const Duration(milliseconds: 250));
+    expect(forwarded, [
+      'Capablanca',
+    ], reason: 'The timer must not open it twice');
+  });
+
   testWidgets('forwards a settled catalog miss once with the original text', (
     tester,
   ) async {
@@ -147,6 +192,7 @@ class _Catalog extends HookWidget {
     final controller = useTextEditingController();
     final focusNode = useFocusNode();
     final query = useState('');
+    final submit = useValueNotifier(0);
     final state = useValueListenable(catalog);
     useLibraryGlobalSearchFallback(
       controller: controller,
@@ -154,11 +200,13 @@ class _Catalog extends HookWidget {
       query: query.value,
       catalogReady: state.ready,
       hasMatches: state.hasMatches,
+      submit: submit,
     );
     return Scaffold(
-      body: TextField(
+      body: DesktopSearchField(
         controller: controller,
         focusNode: focusNode,
+        onEditingComplete: () => submit.value++,
         onChanged: (value) => query.value = value,
       ),
     );
