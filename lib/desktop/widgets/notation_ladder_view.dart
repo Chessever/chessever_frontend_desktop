@@ -202,9 +202,16 @@ NotationHeaderMetadata notationHeaderMetadataFromPgn(
   return NotationHeaderMetadata(
     event: broadcastName ?? header('Event'),
     round: header('Round'),
-    date: header('Date'),
+    date: _notationDateLabel(header('Date')),
     eco: header('ECO'),
   );
+}
+
+final _partialNotationDateYear = RegExp(r'^([0-9]{4})[.-]');
+
+String? _notationDateLabel(String? date) {
+  if (date == null || !date.contains('?')) return date;
+  return _partialNotationDateYear.firstMatch(date)?.group(1);
 }
 
 /// Whether the notation under this scope may hand out the game's PGN.
@@ -3456,14 +3463,16 @@ class _PgnMetadataHeader extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    if (!metadata.hasAny) return const SizedBox.shrink();
+    final round = metadata.round == null ? null : 'Rd ${metadata.round}';
+    final primary = metadata.event ?? metadata.date ?? metadata.eco;
+    final title = primary ?? round;
+    if (title == null) return const SizedBox.shrink();
 
-    final event = metadata.event ?? metadata.date ?? metadata.eco!;
     final chips = <Widget>[
-      if (metadata.round != null) _MetadataChip(label: 'Rd ${metadata.round}'),
+      if (primary != null && round != null) _MetadataChip(label: round),
       if (metadata.date != null && metadata.event != null)
         _MetadataChip(label: metadata.date!),
-      if (metadata.eco != null && metadata.eco != event)
+      if (metadata.eco != null && metadata.eco != title)
         _MetadataChip(label: metadata.eco!),
     ];
 
@@ -3474,7 +3483,7 @@ class _PgnMetadataHeader extends StatelessWidget {
           children: [
             Expanded(
               child: Text(
-                event,
+                title,
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
                 style: TextStyle(

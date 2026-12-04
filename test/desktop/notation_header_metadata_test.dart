@@ -35,6 +35,23 @@ void main() {
       expect(metadata.date, '2026.06.09');
     });
 
+    test('shows only the year when the PGN date is partial', () {
+      for (final date in ['1977.??.??', '1977.05.??', '1977.??.12']) {
+        final pgn = <String, Object?>{'Date': date};
+        expect(notationHeaderMetadataFromPgn(pgn).date, '1977', reason: date);
+        expect(pgn['Date'], date, reason: 'Display must not rewrite the PGN');
+      }
+      expect(notationHeaderMetadataFromPgn({'Date': '1977'}).date, '1977');
+    });
+
+    test('omits the date when the year is unknown', () {
+      for (final date in ['????.??.??', '????.05.12', '19??.05.12']) {
+        final metadata = notationHeaderMetadataFromPgn({'Date': date});
+        expect(metadata.date, isNull, reason: date);
+        expect(metadata.hasAny, isFalse, reason: date);
+      }
+    });
+
     test('treats empty and unknown PGN values as absent', () {
       final metadata = notationHeaderMetadataFromPgn({
         'Event': '?',
