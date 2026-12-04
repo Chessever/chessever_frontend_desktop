@@ -106,6 +106,7 @@ import 'package:chessever/desktop/widgets/library/library_folder_dialogs.dart';
 import 'package:chessever/desktop/widgets/library/library_publish_button.dart';
 import 'package:chessever/desktop/widgets/library/library_game_context_menu.dart';
 import 'package:chessever/desktop/widgets/library/library_game_dialogs.dart';
+import 'package:chessever/desktop/widgets/library/library_global_search_fallback.dart';
 import 'package:chessever/desktop/widgets/library/library_database_drag_payload.dart';
 import 'package:chessever/desktop/widgets/library/library_save_to_folder_dialog.dart';
 import 'package:chessever/desktop/widgets/library/library_catalog_row.dart';
@@ -609,6 +610,11 @@ class LibraryPane extends HookConsumerWidget {
                           : _MyDatabasesHomeView(
                             key: ValueKey(libraryHomeRevision.value),
                             folders: allFolders,
+                            cloudCatalogReady:
+                                !foldersAsync.isLoading &&
+                                foldersAsync.asData != null &&
+                                !subscribedAsync.isLoading &&
+                                subscribedAsync.asData != null,
                             onPastePgn: () {
                               unawaited(openClipboardPgnDatabase());
                             },
@@ -1939,6 +1945,7 @@ class _MyDatabasesHomeView extends HookConsumerWidget {
   const _MyDatabasesHomeView({
     super.key,
     required this.folders,
+    required this.cloudCatalogReady,
     required this.onPastePgn,
     required this.currentFolderId,
     required this.selectedFolderId,
@@ -1956,6 +1963,7 @@ class _MyDatabasesHomeView extends HookConsumerWidget {
   });
 
   final List<LibraryFolder> folders;
+  final bool cloudCatalogReady;
   final VoidCallback onPastePgn;
   final String? currentFolderId;
   final String? selectedFolderId;
@@ -1975,6 +1983,7 @@ class _MyDatabasesHomeView extends HookConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final catalogSearchController = useTextEditingController();
+    final catalogSearchFocus = useFocusNode();
     final catalogQuery = useState('');
     final catalogSourceFilter = useState(
       LibraryDatabaseCatalogSourceFilter.all,
@@ -2045,6 +2054,7 @@ class _MyDatabasesHomeView extends HookConsumerWidget {
               onNewFolder: onNewFolder,
               onImportPgnFiles: onImportPgnFiles,
               searchController: catalogSearchController,
+              searchFocusNode: catalogSearchFocus,
               sourceFilter: catalogSourceFilter.value,
               onQueryChanged: (value) => catalogQuery.value = value,
               onSourceFilterChanged:
@@ -2094,6 +2104,9 @@ class _MyDatabasesHomeView extends HookConsumerWidget {
                       onOpenLocalPath: onOpenLocalPath,
                       onDropDatabase: onDropDatabase,
                       query: catalogQuery.value,
+                      searchController: catalogSearchController,
+                      searchFocusNode: catalogSearchFocus,
+                      cloudCatalogReady: cloudCatalogReady,
                       sourceFilter: catalogSourceFilter.value,
                       view: _DatabaseBoardView.list,
                     ),
@@ -2144,6 +2157,7 @@ class _MyDatabasesHeader extends StatelessWidget {
     required this.publishTarget,
     required this.onPublish,
     required this.searchController,
+    required this.searchFocusNode,
     required this.sourceFilter,
     required this.onQueryChanged,
     required this.onSourceFilterChanged,
@@ -2161,6 +2175,7 @@ class _MyDatabasesHeader extends StatelessWidget {
   final LibraryFolder? publishTarget;
   final ValueChanged<LibraryFolder> onPublish;
   final TextEditingController searchController;
+  final FocusNode searchFocusNode;
   final LibraryDatabaseCatalogSourceFilter sourceFilter;
   final ValueChanged<String> onQueryChanged;
   final ValueChanged<LibraryDatabaseCatalogSourceFilter> onSourceFilterChanged;
@@ -2273,6 +2288,7 @@ class _MyDatabasesHeader extends StatelessWidget {
                   alignment: Alignment.centerLeft,
                   child: DesktopSearchField(
                     controller: searchController,
+                    focusNode: searchFocusNode,
                     hintText: 'Search library',
                     maxWidth: 260,
                     onChanged: onQueryChanged,
@@ -2328,6 +2344,9 @@ class _MyDatabasesBoard extends HookConsumerWidget {
     required this.onOpenLocalPath,
     required this.onDropDatabase,
     required this.query,
+    required this.searchController,
+    required this.searchFocusNode,
+    required this.cloudCatalogReady,
     required this.sourceFilter,
     required this.view,
   });
@@ -2351,6 +2370,9 @@ class _MyDatabasesBoard extends HookConsumerWidget {
   final Future<void> Function(LibraryDatabaseDragPayload payload)
   onDropDatabase;
   final String query;
+  final TextEditingController searchController;
+  final FocusNode searchFocusNode;
+  final bool cloudCatalogReady;
   final LibraryDatabaseCatalogSourceFilter sourceFilter;
   final _DatabaseBoardView view;
 
@@ -2392,7 +2414,11 @@ class _MyDatabasesBoard extends HookConsumerWidget {
     final focusState = ref.watch(myDatabasesFocusProvider);
     final hiddenCloudFolderIds = focusState.hiddenCloudFolderIds;
     final pinnedDatabaseKeys = focusState.pinnedDatabaseKeys;
-    final localEntries = ref.watch(localLibraryRegistryProvider).entries;
+    final localRegistry = ref.watch(localLibraryRegistryProvider);
+    final localEntries = localRegistry.entries;
+    final localCatalogScanning = ref.watch(
+      localChessLibraryProvider.select((state) => state.isScanning),
+    );
 
     int? localGameCount(LocalLibraryEntry entry) {
       final source = localSource;
@@ -2615,6 +2641,25 @@ class _MyDatabasesBoard extends HookConsumerWidget {
     final visibleItems = visibleTreeRows
         .map((row) => row.item)
         .toList(growable: false);
+    final includesCloud =
+        currentLocalGroupId == null &&
+        sourceFilter != LibraryDatabaseCatalogSourceFilter.local;
+    final includesLocal =
+        currentFolderId == null &&
+        sourceFilter != LibraryDatabaseCatalogSourceFilter.cloud;
+    useLibraryGlobalSearchFallback(
+      controller: searchController,
+      focusNode: searchFocusNode,
+      query: query,
+      catalogReady:
+          focusState.loaded &&
+          (!includesLocal || (localRegistry.loaded && !localCatalogScanning)) &&
+          (!includesCloud ||
+              (cloudCatalogReady &&
+                  cloudCountsAsync.connectionState == ConnectionState.done)),
+      hasMatches: visibleItems.isNotEmpty,
+      scope: (currentFolderId, currentLocalGroupId, sourceFilter),
+    );
     final foldersSectionExpanded =
         focusState.folderExpansion['section:home:folders'] ?? true;
     final catalogRows = projectLibraryCatalogSections<_DatabaseBoardItem>(

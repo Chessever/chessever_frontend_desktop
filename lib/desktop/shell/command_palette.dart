@@ -45,7 +45,10 @@ class CommandPalette extends HookConsumerWidget {
     required this.onSelectPane,
     required this.onAction,
     required this.onDismiss,
+    this.initialQuery = '',
   });
+
+  final String initialQuery;
 
   final ValueChanged<DesktopPane> onSelectPane;
   final ValueChanged<CommandAction> onAction;
@@ -55,6 +58,7 @@ class CommandPalette extends HookConsumerWidget {
     BuildContext context, {
     required ValueChanged<DesktopPane> onSelectPane,
     required ValueChanged<CommandAction> onAction,
+    String initialQuery = '',
   }) {
     return showGeneralDialog<void>(
       context: context,
@@ -64,6 +68,7 @@ class CommandPalette extends HookConsumerWidget {
       transitionDuration: const Duration(milliseconds: 140),
       pageBuilder: (context, _, __) {
         return CommandPalette(
+          initialQuery: initialQuery,
           onSelectPane: onSelectPane,
           onAction: onAction,
           onDismiss: () => Navigator.of(context).pop(),
@@ -101,10 +106,15 @@ class CommandPalette extends HookConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final query = useState<String>('');
-    final debounced = useState<String>('');
+    final query = useState(initialQuery);
+    final debounced = useState(initialQuery.trim());
     final highlighted = useState<int?>(null);
-    final controller = useTextEditingController();
+    final controller = useTextEditingController.fromValue(
+      TextEditingValue(
+        text: initialQuery,
+        selection: TextSelection.collapsed(offset: initialQuery.length),
+      ),
+    );
     final focusNode = useFocusNode();
     final debounceTimer = useRef<Timer?>(null);
 
