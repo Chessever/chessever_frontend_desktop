@@ -1,3 +1,4 @@
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
@@ -18,7 +19,7 @@ import 'package:chessever/utils/responsive_helper.dart';
 
 void main() {
   testWidgets(
-    'player game rows place circular result beside row number',
+    'scorecard aligns rating tiles and keeps game rows actionable',
     (tester) async {
       final originalOnError = FlutterError.onError;
       FlutterError.onError = (details) {
@@ -75,7 +76,12 @@ void main() {
             ),
             allRatingsProvider.overrideWith(
               (ref, request) async =>
-                  const AllRatingsResult(standard: 2280, standardK: 20),
+                  const AllRatingsResult(
+                    standard: 2280,
+                    standardK: 20,
+                    rapid: 2280,
+                    rapidK: 20,
+                  ),
             ),
             scoreCardGamesContextProvider.overrideWith((ref) => [game]),
             scoreCardHasEventContextProvider.overrideWith((ref) => true),
@@ -106,6 +112,40 @@ void main() {
 
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 50));
+
+      Rect ratingTileRect(String label) {
+        final tile = find.ancestor(
+          of: find.text(label),
+          matching: find.byWidgetPredicate(
+            (widget) =>
+                widget is Container && widget.constraints?.maxHeight == 92,
+          ),
+        );
+        expect(tile, findsOneWidget);
+        return tester.getRect(tile);
+      }
+
+      final classical = ratingTileRect('Classical');
+      final rapid = ratingTileRect('Rapid');
+      final blitz = ratingTileRect('Blitz');
+      expect(rapid.width, closeTo(classical.width, 0.01));
+      expect(rapid.width, closeTo(blitz.width, 0.01));
+      expect(rapid.height, classical.height);
+      expect(rapid.height, blitz.height);
+      expect(
+        rapid.left - classical.right,
+        closeTo(blitz.left - rapid.right, 0.01),
+      );
+      expect(
+        tester.widget<Text>(find.text('Rapid')).style?.color,
+        isNot(tester.widget<Text>(find.text('Classical')).style?.color),
+      );
+
+      expect(find.text('Tournament games'), findsOneWidget);
+      expect(find.textContaining('middle-click'), findsNothing);
+      expect(find.text('Open player profile'), findsOneWidget);
+      expect(find.text('Open profile'), findsNothing);
+      expect(find.text('Showing games from this tournament.'), findsNothing);
 
       final nameFinder = find.text('Schueler, Tobias');
       final ratingFinder = find.text('2038');
@@ -146,6 +186,16 @@ void main() {
 
       final resultText = tester.widget<Text>(resultFinder);
       expect(resultText.style?.color, Colors.black);
+
+      final mouse = await tester.startGesture(
+        tester.getCenter(resultFinder),
+        kind: PointerDeviceKind.mouse,
+        buttons: kSecondaryMouseButton,
+      );
+      await mouse.up();
+      await tester.pumpAndSettle();
+      expect(find.text('Open game'), findsOneWidget);
+      expect(find.text('Open opponent score card'), findsOneWidget);
     },
   );
 }
@@ -186,7 +236,8 @@ GamesTourModel _game({
     roundSlug: 'round-1',
     tourId: 'event-1',
     tourSlug: 'Krefelder Pfingstopen 2026',
-    timeControl: 'standard',
+    timeControl: 'rapid',
+    fideTimeControl: 'rapid',
   );
 }
 

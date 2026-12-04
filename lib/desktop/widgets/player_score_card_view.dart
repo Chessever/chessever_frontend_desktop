@@ -81,13 +81,12 @@ import 'package:chessever/desktop/widgets/motion_translate.dart';
 ///
 /// ```text
 /// ┌──────────────────────────────────────────────────────────────────┐
-/// │ Header  flag · TITLE · Name              [☆]  [Open profile ›]   │
+/// │ Header  flag · TITLE · Name        [☆]  [Open player profile ›]  │
 /// ├───────────────────────┬──────────────────────────────────────────┤
 /// │  Avatar               │  Round · Opponent · Result · Δ           │
 /// │  ─────────            │  …                                       │
 /// │  Cls / Rapid / Blitz  │  scrollable games list                   │
 /// │  Performance card     │                                          │
-/// │  Open Profile button  │                                          │
 /// └───────────────────────┴──────────────────────────────────────────┘
 /// ```
 ///
@@ -1407,7 +1406,7 @@ class _Header extends ConsumerWidget {
           ),
           const SizedBox(width: 8),
           DesktopHeaderActionButton(
-            label: 'Open profile',
+            label: 'Open player profile',
             icon: Icons.person_outline_rounded,
             onPress: onOpenProfile,
           ),
@@ -1645,16 +1644,6 @@ class _LeftIdentityColumn extends StatelessWidget {
               ),
               const SizedBox(height: 14),
               _PerformanceCard(perf: perf, hasEventContext: hasEventContext),
-              const SizedBox(height: 14),
-              DesktopHeaderActionButton(
-                label: 'Open player profile',
-                icon: Icons.person_outline_rounded,
-                onPress: onOpenProfile,
-                tooltip: 'Open player profile',
-                fillWidth: true,
-              ),
-              const SizedBox(height: 12),
-              _ContextNote(hasEventContext: hasEventContext),
             ],
           ),
         ),
@@ -1724,47 +1713,6 @@ String _initialsFor(String name) {
   final t = name.trim();
   if (t.isEmpty) return '';
   return t.substring(0, math.min(2, t.length));
-}
-
-class _ContextNote extends StatelessWidget {
-  const _ContextNote({required this.hasEventContext});
-  final bool hasEventContext;
-
-  @override
-  Widget build(BuildContext context) {
-    // Score cards are only shown with event context — remove misleading
-    // fallback message.
-    if (!hasEventContext) return const SizedBox.shrink();
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
-      decoration: BoxDecoration(
-        color: kBlack2Color,
-        borderRadius: BorderRadius.circular(6),
-        border: Border.all(color: kDividerColor),
-      ),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          const Icon(
-            Icons.info_outline_rounded,
-            size: 12,
-            color: kLightGreyColor,
-          ),
-          const SizedBox(width: 8),
-          const Expanded(
-            child: Text(
-              'Showing games from this tournament.',
-              style: TextStyle(
-                color: kLightGreyColor,
-                fontSize: 11,
-                height: 1.4,
-              ),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
 }
 
 class _RatingTile extends StatefulWidget {
@@ -1847,6 +1795,9 @@ class _RatingTileState extends State<_RatingTile> {
                     (context, scale, child) =>
                         MotionScale(scale: scale, child: child),
                 child: Container(
+                  // The active tile's tooltip portal loosens its constraints.
+                  // Fill the width allocated by Expanded in either case.
+                  width: double.infinity,
                   padding: const EdgeInsets.symmetric(
                     horizontal: 8,
                     vertical: 10,
@@ -2209,7 +2160,7 @@ class _GamesPanel extends ConsumerWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        _GamesHeader(gameCount: results.length, isLoading: isLoading),
+        _GamesHeader(isLoading: isLoading),
         const Divider(height: 1, thickness: 1, color: kDividerColor),
         Expanded(child: _buildBody(context, ref)),
       ],
@@ -2358,9 +2309,8 @@ class _GamesPanel extends ConsumerWidget {
 }
 
 class _GamesHeader extends StatelessWidget {
-  const _GamesHeader({required this.gameCount, required this.isLoading});
+  const _GamesHeader({required this.isLoading});
 
-  final int gameCount;
   final bool isLoading;
 
   @override
@@ -2388,23 +2338,11 @@ class _GamesHeader extends StatelessWidget {
                 valueColor: AlwaysStoppedAnimation(kPrimaryColor),
               ),
             ),
-          if (isLoading) const SizedBox(width: 8),
-          const Text(
-            hasEventContextHint,
-            style: TextStyle(
-              color: kLightGreyColor,
-              fontSize: 10,
-              fontWeight: FontWeight.w500,
-            ),
-          ),
         ],
       ),
     );
   }
 }
-
-const String hasEventContextHint =
-    'click · open  ·  middle-click · background  ·  right-click · menu';
 
 class _GameRow extends StatefulWidget {
   const _GameRow({
