@@ -200,6 +200,7 @@ class DesktopShell extends HookConsumerWidget {
     }, const []);
 
     final searchRequested = ref.watch(desktopSearchRequestedProvider);
+    final searchDialogOpen = useRef(false);
     final helpRequested = ref.watch(desktopHelpRequestedProvider);
     final helpDialogOpen = useRef(false);
     useEffect(() {
@@ -446,9 +447,12 @@ class DesktopShell extends HookConsumerWidget {
             );
           }
 
-          Future<void> openCommandPalette() {
+          Future<void> openCommandPalette({String initialQuery = ''}) {
+            if (searchDialogOpen.value) return Future<void>.value();
+            searchDialogOpen.value = true;
             return CommandPalette.show(
               context,
+              initialQuery: initialQuery,
               onSelectPane: openPane,
               onAction: (action) async {
                 switch (action) {
@@ -472,7 +476,7 @@ class DesktopShell extends HookConsumerWidget {
                     break;
                 }
               },
-            );
+            ).whenComplete(() => searchDialogOpen.value = false);
           }
 
           if (searchRequested) {
@@ -742,8 +746,10 @@ class DesktopShell extends HookConsumerWidget {
                 ),
                 DesktopGlobalSearchIntent:
                     CallbackAction<DesktopGlobalSearchIntent>(
-                      onInvoke: (_) {
-                        openCommandPalette();
+                      onInvoke: (intent) {
+                        unawaited(
+                          openCommandPalette(initialQuery: intent.initialQuery),
+                        );
                         return null;
                       },
                     ),
