@@ -8,6 +8,7 @@ import 'package:chessever/desktop/widgets/cursor_mode.dart';
 import 'package:chessever/desktop/widgets/deferred_pointer_state.dart';
 import 'package:chessever/desktop/widgets/desktop_icon.dart';
 import 'package:chessever/desktop/widgets/desktop_modal.dart';
+import 'package:chessever/desktop/widgets/sign_in_with_apple_button.dart';
 import 'package:chessever/theme/app_theme.dart';
 import 'package:chessever/utils/svg_asset.dart';
 
@@ -101,14 +102,8 @@ class _BotvinnikSignInBodyState extends State<_BotvinnikSignInBody> {
             onPress: _busy == null ? () => _signIn(_Provider.google) : null,
           ),
           const SizedBox(height: 10),
-          _ProviderButton(
-            asset: SvgAsset.appleIcon,
-            tint: kWhiteColor,
-            label:
-                _busy == _Provider.apple
-                    ? 'Opening Apple sign-in'
-                    : 'Continue with Apple',
-            onPress: _busy == null ? () => _signIn(_Provider.apple) : null,
+          SignInWithAppleButton(
+            onPressed: _busy == null ? () => _signIn(_Provider.apple) : null,
           ),
           if (_error != null) ...[
             const SizedBox(height: 14),
@@ -131,13 +126,11 @@ class _ProviderButton extends StatefulWidget {
     required this.asset,
     required this.label,
     required this.onPress,
-    this.tint,
   });
 
   final String asset;
   final String label;
   final VoidCallback? onPress;
-  final Color? tint;
 
   @override
   State<_ProviderButton> createState() => _ProviderButtonState();
@@ -182,7 +175,7 @@ class _ProviderButtonState extends State<_ProviderButton>
                 mainAxisAlignment: MainAxisAlignment.center,
                 crossAxisAlignment: CrossAxisAlignment.center,
                 children: [
-                  DesktopIcon(widget.asset, size: 18, color: widget.tint),
+                  DesktopIcon(widget.asset, size: 18),
                   const SizedBox(width: 10),
                   Text(
                     widget.label,

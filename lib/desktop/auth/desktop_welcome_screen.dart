@@ -13,6 +13,7 @@ import 'package:chessever/desktop/services/error_reporter.dart';
 import 'package:chessever/desktop/widgets/cursor_mode.dart';
 import 'package:chessever/desktop/widgets/desktop_dialog_button.dart';
 import 'package:chessever/desktop/widgets/desktop_icon.dart';
+import 'package:chessever/desktop/widgets/sign_in_with_apple_button.dart';
 import 'package:chessever/desktop/widgets/spring_tokens.dart';
 import 'package:chessever/theme/app_theme.dart';
 import 'package:chessever/utils/svg_asset.dart';
@@ -133,15 +134,11 @@ class DesktopWelcomeScreen extends HookConsumerWidget {
               onTap: handleGoogleSignIn,
             ),
             const SizedBox(height: 12),
-            _AuthButton(
-              iconAsset: SvgAsset.appleIcon,
-              label:
-                  signingIn.value
-                      ? 'Opening Apple sign-in…'
-                      : 'Continue with Apple',
-              primary: false,
-              disabled: signingIn.value,
-              onTap: handleAppleSignIn,
+            SignInWithAppleButton(
+              // Never smaller than the Google button above it (Apple HIG).
+              height: 44,
+              borderRadius: 10,
+              onPressed: signingIn.value ? null : handleAppleSignIn,
             ),
             if (onContinueAsGuest != null) ...[
               const SizedBox(height: 16),

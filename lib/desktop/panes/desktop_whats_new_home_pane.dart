@@ -31,8 +31,10 @@ class DesktopWhatsNewHomePane extends StatelessWidget {
                 Text(
                   kIsWeb
                       ? 'Welcome to ChessEver on the web'
+                      // Apple rejects "for Mac" beside the app name
+                      // (App Review guideline 5.2.5).
                       : isMacAppStore
-                      ? 'Welcome to ChessEver for Mac'
+                      ? 'Welcome to ChessEver'
                       : 'Welcome to ChessEver Desktop Beta',
                   style: const TextStyle(
                     color: kWhiteColor,

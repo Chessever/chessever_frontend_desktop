@@ -10,7 +10,10 @@ class SvgAsset {
   static const listFilterIcon = 'assets/svgs/list-filter.svg';
   static const searchIcon = 'assets/svgs/search.svg';
   static const headsetIcon = 'assets/svgs/headset.svg';
-  static const appleIcon = 'assets/svgs/apple_logo.svg';
+  /// Apple's left-aligned Sign in with Apple logo (black, medium), unmodified
+  /// from Apple Design Resources. Only `SignInWithAppleButton` may draw it.
+  static const signInWithAppleLogo =
+      'assets/svgs/sign_in_with_apple_logo_black.svg';
   static const googleIcon = 'assets/svgs/google_logo.svg';
   static const googleColorIcon = 'assets/svgs/google_g_color.svg';
   static const playersIcon = 'assets/svgs/players.svg';
@@ -81,7 +84,7 @@ class SvgAsset {
       listFilterIcon,
       searchIcon,
       headsetIcon,
-      appleIcon,
+      signInWithAppleLogo,
       googleIcon,
       googleColorIcon,
       playersIcon,
