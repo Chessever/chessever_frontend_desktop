@@ -13,9 +13,10 @@ import 'package:chessever/desktop/panes/play_pane.dart'
 import 'package:chessever/desktop/panes/player_workspace_pane.dart'
     show
         PlayerSourceMark,
-        PlayerWorkspacePane,
         kOwnPrepSources,
         showAttachOwnUsernamesFlow;
+import 'package:chessever/desktop/shell/workspace_panes.dart'
+    if (dart.library.js_interop) 'package:chessever/desktop/shell/workspace_panes_web.dart';
 import 'package:chessever/desktop/services/auth/desktop_guest_upgrade.dart';
 import 'package:chessever/desktop/services/error_reporter.dart';
 import 'package:chessever/desktop/services/play/play_achievements.dart';
@@ -753,7 +754,7 @@ class _PrepSection extends ConsumerWidget {
       return const _Loading();
     }
     if (linkedId != null) {
-      return PlayerWorkspacePane(
+      return buildPlayerWorkspacePane(
         key: ValueKey('my-prep-$linkedId'),
         pinnedPlayerId: linkedId,
         hostTabId: hostTabId,
