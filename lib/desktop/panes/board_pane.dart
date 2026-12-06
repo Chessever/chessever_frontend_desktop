@@ -117,6 +117,7 @@ import 'package:chessever/providers/live_stream_lifecycle_provider.dart';
 import 'package:chessever/desktop/widgets/board_annotation_layer.dart';
 import 'package:chessever/desktop/widgets/board_resize_handle.dart';
 import 'package:chessever/desktop/widgets/board_wheel_navigation.dart';
+import 'package:chessever/desktop/widgets/board_3d/desktop_board_3d.dart';
 import 'package:chessever/desktop/widgets/board_like_button.dart';
 import 'package:chessever/desktop/widgets/cursor_mode.dart';
 import 'package:chessever/desktop/widgets/desktop_chess_board.dart';
@@ -4996,18 +4997,31 @@ class _BoardPaneContent extends HookConsumerWidget {
             ref.read(engineSettingsProviderNew).valueOrNull ??
             const EngineSettings();
         final analysisPrefs = ref.read(boardAnalysisPreferencesProvider);
-        final liveBoardPngBytes = await captureDesktopBoardShareImage(
-          boardShareCaptureKey,
-          pixelRatio: pixelRatio,
-          trimRight:
-              shouldShowDesktopBoardTobyBar(
-                    shareSettings,
-                    pgnHeaders.value['Variant'],
-                    analysisPrefs,
-                  )
-                  ? _BoardArea.tobyBarReservation
-                  : 0,
+        final capture = ref.read(
+          board3DExportingProvider('board:$tabId').notifier,
         );
+        final Uint8List? liveBoardPngBytes;
+        // Paint the same themed Flutter board and annotations used by the
+        // flat view into the export boundary, even during a 3D session.
+        capture.state = true;
+        try {
+          await WidgetsBinding.instance.endOfFrame;
+          if (!context.mounted) return;
+          liveBoardPngBytes = await captureDesktopBoardShareImage(
+            boardShareCaptureKey,
+            pixelRatio: pixelRatio,
+            trimRight:
+                shouldShowDesktopBoardTobyBar(
+                      shareSettings,
+                      pgnHeaders.value['Variant'],
+                      analysisPrefs,
+                    )
+                    ? _BoardArea.tobyBarReservation
+                    : 0,
+          );
+        } finally {
+          if (capture.mounted) capture.state = false;
+        }
         if (!context.mounted) return;
         if (liveBoardPngBytes == null) {
           showToast('Couldn’t capture the current board', error: true);
@@ -6646,6 +6660,16 @@ class _BoardPaneContent extends HookConsumerWidget {
                                 showBoardMoveDecorations ? gameEnding : null,
                             showFinishedResult: showFinishedResult,
                             onWheelStep: stepNotationHorizontally,
+                            onPresentationJump:
+                                (direction) => invokeBoardAction(
+                                  direction < 0
+                                      ? BoardActionKey.firstMove
+                                      : BoardActionKey.lastMove,
+                                ),
+                            onPresentationFlip:
+                                () =>
+                                    invokeBoardAction(BoardActionKey.flipBoard),
+                            onPresentationPlayPause: toggleAutoReplayAction,
                             isLiveAtTip: isLiveAtTip,
                             isOnScreen: isOnScreen,
                             activeGameId: activeGameId,
@@ -10411,6 +10435,9 @@ class _BoardArea extends ConsumerWidget {
     required this.gameEnding,
     required this.showFinishedResult,
     required this.onWheelStep,
+    required this.onPresentationJump,
+    required this.onPresentationFlip,
+    required this.onPresentationPlayPause,
     required this.isLiveAtTip,
     required this.isOnScreen,
     required this.focusMode,
@@ -10537,6 +10564,9 @@ class _BoardArea extends ConsumerWidget {
   final bool showFinishedResult;
 
   final ValueChanged<int> onWheelStep;
+  final ValueChanged<int> onPresentationJump;
+  final VoidCallback onPresentationFlip;
+  final VoidCallback onPresentationPlayPause;
   final bool focusMode;
   final bool pictureInPicture;
   final VoidCallback onPreviousGame;
@@ -10809,6 +10839,28 @@ class _BoardArea extends ConsumerWidget {
             )
             : null;
 
+    final Board3DPlayers? presentationPlayers =
+        hasPlayerInfo
+            ? (
+              white: (
+                name: displayWhiteName,
+                detail: [
+                  if (whiteTitle.isNotEmpty) whiteTitle,
+                  if (whiteRating > 0) '$whiteRating',
+                ].join(' '),
+                clock: whiteClockDisplay ?? '',
+              ),
+              black: (
+                name: displayBlackName,
+                detail: [
+                  if (blackTitle.isNotEmpty) blackTitle,
+                  if (blackRating > 0) '$blackRating',
+                ].join(' '),
+                clock: blackClockDisplay ?? '',
+              ),
+            )
+            : null;
+
     // Player headers eat fixed vertical space; the board takes the square of
     // whatever is left after reserving room for the optional left-side
     // evaluation bar and the button strips.
@@ -10912,6 +10964,7 @@ class _BoardArea extends ConsumerWidget {
                   topRowHeight: topRowHeight,
                   bottomRowHeight: bottomRowHeight,
                   topHeader: topHeader,
+                  presentationPlayers: presentationPlayers,
                   bottomHeader: bottomHeader,
                 );
               }
@@ -10934,6 +10987,7 @@ class _BoardArea extends ConsumerWidget {
               return Listener(
                 behavior: HitTestBehavior.opaque,
                 onPointerDown: (event) {
+                  if (boardViewControlHandled(event)) return;
                   // A right-click on the board (to draw) ends any Toby hover
                   // left behind, so the reader's shapes come back.
                   if (event.buttons & kSecondaryMouseButton != 0) {
@@ -11011,6 +11065,7 @@ class _BoardArea extends ConsumerWidget {
     required double topRowHeight,
     required double bottomRowHeight,
     required Widget? topHeader,
+    required Board3DPlayers? presentationPlayers,
     required Widget? bottomHeader,
   }) {
     final boardRow = SizedBox(
@@ -11040,6 +11095,8 @@ class _BoardArea extends ConsumerWidget {
             child: _BoardWithAnnotations(
               tabId: tabId,
               boardRenderKey: boardRenderKey,
+              presentationPlayers: presentationPlayers,
+              liveClockGameId: isOnScreen && isLiveAtTip ? activeGameId : null,
               boardSize: boardSize,
               fen: fen,
               threatMode: threatActive,
@@ -11059,6 +11116,9 @@ class _BoardArea extends ConsumerWidget {
               boardAnnotationSquare: boardAnnotationSquare,
               gameEnding: gameEnding,
               onWheelStep: onWheelStep,
+              onPresentationJump: onPresentationJump,
+              onPresentationFlip: onPresentationFlip,
+              onPresentationPlayPause: onPresentationPlayPause,
               engineArrowFen: engineArrowFen,
               moveEvalFen: showEngineAnalysis ? analysisFen : null,
               tobyArrows: tobyPanel.boardArrows,
@@ -11267,6 +11327,8 @@ class _BoardWithAnnotations extends ConsumerWidget {
   const _BoardWithAnnotations({
     required this.tabId,
     required this.boardRenderKey,
+    required this.presentationPlayers,
+    required this.liveClockGameId,
     required this.boardSize,
     required this.fen,
     required this.threatMode,
@@ -11286,6 +11348,9 @@ class _BoardWithAnnotations extends ConsumerWidget {
     required this.boardAnnotationSquare,
     required this.gameEnding,
     required this.onWheelStep,
+    required this.onPresentationJump,
+    required this.onPresentationFlip,
+    required this.onPresentationPlayPause,
     required this.engineArrowFen,
     required this.moveEvalFen,
     required this.tobyArrows,
@@ -11294,6 +11359,8 @@ class _BoardWithAnnotations extends ConsumerWidget {
 
   final String tabId;
   final String boardRenderKey;
+  final Board3DPlayers? presentationPlayers;
+  final String? liveClockGameId;
   final double boardSize;
   final String fen;
   final bool threatMode;
@@ -11313,6 +11380,9 @@ class _BoardWithAnnotations extends ConsumerWidget {
   final Square? boardAnnotationSquare;
   final _GameEndingData? gameEnding;
   final ValueChanged<int> onWheelStep;
+  final ValueChanged<int> onPresentationJump;
+  final VoidCallback onPresentationFlip;
+  final VoidCallback onPresentationPlayPause;
 
   /// Position whose engine lines draw arrows, or null when arrows are off.
   final String? engineArrowFen;
@@ -11333,6 +11403,68 @@ class _BoardWithAnnotations extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final annotations = ref.watch(boardAnnotationsProvider(tabId));
     final positionKey = _fenPositionKey(fen);
+    final presentationWorkspace = 'board:$tabId';
+    final threeD =
+        ref.watch(boardPresentationProvider(presentationWorkspace)) ==
+            BoardPresentation.threeD &&
+        !ref.watch(board3DExportingProvider(presentationWorkspace));
+
+    final players = presentationPlayers;
+    final liveClockId = liveClockGameId;
+    final Board3DPlayers? bezelPlayers;
+    if (threeD && players != null && liveClockId != null) {
+      final live = ref.watch(
+        baseGameProvider(liveClockId).select(
+          (game) => (
+            white: game?.whiteClockSeconds,
+            black: game?.blackClockSeconds,
+            lastMoveTime: game?.lastMoveTime,
+          ),
+        ),
+      );
+      final now =
+          live.lastMoveTime == null
+              ? null
+              : ref.watch(
+                dateTimeProvider.select((state) => state.valueOrNull),
+              );
+      final elapsed =
+          now == null
+              ? 0
+              : math.max(0, now.difference(live.lastMoveTime!).inSeconds);
+      Board3DPlayer withClock(Board3DPlayer player, int? seconds, Side side) =>
+          (
+            name: player.name,
+            detail: player.detail,
+            clock:
+                seconds == null || seconds < 0
+                    ? player.clock
+                    : formatClockDisplayFromSeconds(
+                      math.max(0, seconds - (sideToMove == side ? elapsed : 0)),
+                    ),
+          );
+      bezelPlayers = (
+        white: withClock(players.white, live.white, Side.white),
+        black: withClock(players.black, live.black, Side.black),
+      );
+    } else {
+      bezelPlayers = players;
+    }
+
+    void projectAnnotation(Square from, Square to, AnnotationColor color) {
+      final notifier = ref.read(boardAnnotationsProvider(tabId).notifier);
+      if (from == to) {
+        notifier.toggleCircle(from, color, positionKey: positionKey);
+      } else {
+        notifier.toggleArrow(from, to, color, positionKey: positionKey);
+      }
+      onGraphicCommentaryChanged?.call(
+        ref
+            .read(boardAnnotationsProvider(tabId))
+            .shapesForPosition(positionKey),
+      );
+    }
+
     final positionShapes = annotations.shapesForPosition(positionKey);
     final orientation = flipped ? Side.black : Side.white;
     final pieceAssets = ref.watch(
@@ -11443,6 +11575,7 @@ class _BoardWithAnnotations extends ConsumerWidget {
     }
 
     Widget? gameEndOverlay;
+    var drawKings = const <Square>[];
     if (gameEnding != null) {
       final squareSize = boardSize / 8;
       if (gameEnding!.isDraw) {
@@ -11453,6 +11586,7 @@ class _BoardWithAnnotations extends ConsumerWidget {
         final whiteKing = position.board.kingOf(Side.white);
         final blackKing = position.board.kingOf(Side.black);
         if (whiteKing != null && blackKing != null) {
+          drawKings = [whiteKing, blackKing];
           gameEndOverlay = Stack(
             children: [
               _AnimatedPeaceIcon(
@@ -11504,6 +11638,7 @@ class _BoardWithAnnotations extends ConsumerWidget {
 
     return BoardWheelNavigation(
       onStep: onWheelStep,
+      enabled: !threeD,
       child: Stack(
         children: [
           BoardAnnotationLayer(
@@ -11520,6 +11655,32 @@ class _BoardWithAnnotations extends ConsumerWidget {
                     key: ValueKey<String>(boardRenderKey),
                     size: boardSize,
                     fen: fen,
+                    presentationWorkspace: presentationWorkspace,
+                    presentationPlayers: bezelPlayers,
+                    onProjectedAnnotation: projectAnnotation,
+                    onPresentationPrimaryInput: () {
+                      final hasShapes =
+                          ref
+                              .read(boardAnnotationsProvider(tabId))
+                              .shapesForPosition(positionKey)
+                              .isNotEmpty ||
+                          pgnShapes.isNotEmpty;
+                      if (!hasShapes) return;
+                      ref
+                          .read(boardAnnotationsProvider(tabId).notifier)
+                          .clear(positionKey: positionKey);
+                      onGraphicCommentaryChanged?.call(const <cg.Shape>{});
+                    },
+                    onPresentationStep: onWheelStep,
+                    onPresentationJump: onPresentationJump,
+                    onPresentationFlip: onPresentationFlip,
+                    onPresentationPlayPause: onPresentationPlayPause,
+                    presentationBadge:
+                        boardAnnotationGlyph?.symbol ??
+                        board3DMoveGlyph(boardAnnotation?.type.name),
+                    presentationBadgeSquare: boardAnnotationSquare,
+                    presentationLoserKing: gameEnding?.loserKingSquare,
+                    presentationDrawKings: drawKings,
                     orientation: orientation,
                     playerSide: playerSide,
                     sideToMove: sideToMove,
@@ -11535,7 +11696,7 @@ class _BoardWithAnnotations extends ConsumerWidget {
                   ),
             ),
           ),
-          if (moveEvalFen != null)
+          if (!threeD && moveEvalFen != null)
             Positioned.fill(
               child: ArrowMoveEvalLabels(
                 fen: fen,
@@ -11550,28 +11711,29 @@ class _BoardWithAnnotations extends ConsumerWidget {
             ),
           // A hovered or pinned Toby candidate's class mark, drawn as the
           // report's mark is; it stands in for the report's on that square.
-          ValueListenableBuilder<TobyBoardArrows?>(
-            valueListenable: tobyArrows,
-            builder: (context, toby, _) {
-              final mark =
-                  drawTobyArrows && toby?.positionKey == fen
-                      ? toby?.mark
-                      : null;
-              if (mark == null) return badge ?? const SizedBox.shrink();
-              return Stack(
-                children: [
-                  if (badge != null && boardAnnotationSquare != mark.square)
-                    badge,
-                  _tobyClassBadge(
-                    boardSize: boardSize,
-                    flipped: flipped,
-                    mark: mark,
-                  ),
-                ],
-              );
-            },
-          ),
-          if (gameEndOverlay != null) gameEndOverlay,
+          if (!threeD)
+            ValueListenableBuilder<TobyBoardArrows?>(
+              valueListenable: tobyArrows,
+              builder: (context, toby, _) {
+                final mark =
+                    drawTobyArrows && toby?.positionKey == fen
+                        ? toby?.mark
+                        : null;
+                if (mark == null) return badge ?? const SizedBox.shrink();
+                return Stack(
+                  children: [
+                    if (badge != null && boardAnnotationSquare != mark.square)
+                      badge,
+                    _tobyClassBadge(
+                      boardSize: boardSize,
+                      flipped: flipped,
+                      mark: mark,
+                    ),
+                  ],
+                );
+              },
+            ),
+          if (!threeD && gameEndOverlay != null) gameEndOverlay,
         ],
       ),
     );

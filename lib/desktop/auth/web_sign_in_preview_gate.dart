@@ -226,6 +226,7 @@ class _WebSignInPreviewGateState extends State<WebSignInPreviewGate> {
                   padding: const EdgeInsets.all(20),
                   child: Semantics(
                     scopesRoute: true,
+                    explicitChildNodes: true,
                     namesRoute: true,
                     label: 'Sign in to explore ChessEver',
                     child: const DesktopWelcomeScreen(compact: true),

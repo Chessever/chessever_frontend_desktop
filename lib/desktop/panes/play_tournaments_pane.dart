@@ -1143,6 +1143,7 @@ class _FocusedGameView extends ConsumerStatefulWidget {
 
 class _FocusedGameViewState extends ConsumerState<_FocusedGameView> {
   String? _lastSoundKey;
+  bool _boardFlipped = false;
 
   @override
   void didUpdateWidget(covariant _FocusedGameView oldWidget) {
@@ -1311,10 +1312,34 @@ class _FocusedGameViewState extends ConsumerState<_FocusedGameView> {
                           ),
                         ),
                     child: DesktopChessBoard(
+                      presentationWorkspace: 'tournament:${widget.tabId}',
+                      presentationPlayers: (
+                        white: (
+                          name: w?.identity.displayName ?? 'White',
+                          detail: '',
+                          clock:
+                              game.whiteMillis == null
+                                  ? ''
+                                  : formatClock(game.whiteMillis!),
+                        ),
+                        black: (
+                          name: b?.identity.displayName ?? 'Black',
+                          detail: '',
+                          clock:
+                              game.blackMillis == null
+                                  ? ''
+                                  : formatClock(game.blackMillis!),
+                        ),
+                      ),
                       key: ValueKey<String>('tournament-game-board:${game.id}'),
                       size: boardSize,
                       fen: fen,
-                      orientation: humanSide ?? Side.white,
+                      orientation:
+                          _boardFlipped
+                              ? (humanSide ?? Side.white).opposite
+                              : humanSide ?? Side.white,
+                      onPresentationFlip:
+                          () => setState(() => _boardFlipped = !_boardFlipped),
                       playerSide: cg.PlayerSide.none,
                       sideToMove: position.turn,
                       validMoves: const <Square, Set<Square>>{},

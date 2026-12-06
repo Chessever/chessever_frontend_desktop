@@ -8,10 +8,12 @@ class BoardWheelNavigation extends StatefulWidget {
     super.key,
     required this.onStep,
     required this.child,
+    this.enabled = true,
   });
 
   final ValueChanged<int> onStep;
   final Widget child;
+  final bool enabled;
 
   @override
   State<BoardWheelNavigation> createState() => _BoardWheelNavigationState();
@@ -59,7 +61,7 @@ class _BoardWheelNavigationState extends State<BoardWheelNavigation> {
   Widget build(BuildContext context) {
     return Listener(
       behavior: HitTestBehavior.opaque,
-      onPointerSignal: _handlePointerSignal,
+      onPointerSignal: widget.enabled ? _handlePointerSignal : null,
       child: widget.child,
     );
   }

@@ -8,6 +8,7 @@ import 'package:flutter/material.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:motor/motor.dart';
 
+import 'package:chessever/desktop/widgets/board_3d/desktop_board_3d.dart';
 import 'package:chessever/desktop/widgets/spring_tokens.dart';
 import 'package:chessever/providers/board_settings_provider_new.dart';
 import 'package:chessever/theme/app_theme.dart';
@@ -42,6 +43,18 @@ class DesktopChessBoard extends ConsumerStatefulWidget {
     this.squareHighlights = const IMapConst<Square, SquareHighlight>({}),
     this.squareHighlightsUnderPieces = false,
     this.isCheck = false,
+    this.presentationWorkspace,
+    this.onProjectedAnnotation,
+    this.onPresentationPrimaryInput,
+    this.onPresentationStep,
+    this.onPresentationJump,
+    this.onPresentationFlip,
+    this.onPresentationPlayPause,
+    this.presentationBadge,
+    this.presentationBadgeSquare,
+    this.presentationPlayers,
+    this.presentationLoserKing,
+    this.presentationDrawKings = const [],
   });
 
   final double size;
@@ -65,6 +78,18 @@ class DesktopChessBoard extends ConsumerStatefulWidget {
   /// Paint solid markers beneath pieces without changing other overlays.
   final bool squareHighlightsUnderPieces;
   final bool isCheck;
+  final String? presentationWorkspace;
+  final Board3DAnnotation? onProjectedAnnotation;
+  final VoidCallback? onPresentationPrimaryInput;
+  final ValueChanged<int>? onPresentationStep;
+  final ValueChanged<int>? onPresentationJump;
+  final VoidCallback? onPresentationFlip;
+  final VoidCallback? onPresentationPlayPause;
+  final String? presentationBadge;
+  final Square? presentationBadgeSquare;
+  final Board3DPlayers? presentationPlayers;
+  final Square? presentationLoserKing;
+  final List<Square> presentationDrawKings;
 
   @override
   ConsumerState<DesktopChessBoard> createState() => _DesktopChessBoardState();
@@ -179,7 +204,7 @@ class _DesktopChessBoardState extends ConsumerState<DesktopChessBoard> {
     final settings =
         ref.watch(boardSettingsProviderNew).valueOrNull ??
         const BoardSettingsNew();
-    return RepaintBoundary(
+    final flatBoard = RepaintBoundary(
       // Isolate the board layer: a parent repaint (1 Hz clock tick, eval bar
       // fill animation, sibling hover) must not re-rasterize the chessground
       // scene. Only a real fen/shape/highlight change repaints the board.
@@ -249,6 +274,32 @@ class _DesktopChessBoardState extends ConsumerState<DesktopChessBoard> {
           ],
         ),
       ),
+    );
+    final workspace = widget.presentationWorkspace;
+    if (workspace == null) return flatBoard;
+    return DesktopBoardPresentation(
+      workspace: workspace,
+      game: _controller.game,
+      pieces: _piecesForFen(widget.fen),
+      orientation: widget.orientation,
+      premove: widget.premove,
+      premovesEnabled: widget.onSetPremove != null,
+      shapes: widget.shapes,
+      highlights: widget.squareHighlights.unlockView,
+      onMove: widget.onMove,
+      onPremove: (move) => _controller.premove = move,
+      onAnnotation: widget.onProjectedAnnotation,
+      onPrimaryInput: widget.onPresentationPrimaryInput,
+      onStep: widget.onPresentationStep,
+      onJump: widget.onPresentationJump,
+      onFlip: widget.onPresentationFlip,
+      onPlayPause: widget.onPresentationPlayPause,
+      badge: widget.presentationBadge,
+      badgeSquare: widget.presentationBadgeSquare,
+      players: widget.presentationPlayers,
+      loserKing: widget.presentationLoserKing,
+      drawKings: widget.presentationDrawKings,
+      flatBoard: flatBoard,
     );
   }
 

@@ -18,6 +18,8 @@
 	<key>com.apple.security.cs.allow-jit</key>
 	<true/>
 	<!-- Outbound HTTPS to Google, Supabase, Lichess, etc. -->
+	<key>com.apple.security.device.camera</key>
+	<true/>
 	<key>com.apple.security.network.client</key>
 	<true/>
 	<!-- Bind 127.0.0.1 for the OAuth loopback flow -->

@@ -14,6 +14,7 @@ import 'package:chessever/desktop/auth/web_sign_in_preview_gate.dart';
 import 'package:chessever/desktop/services/desktop_web_location.dart';
 import 'package:chessever/desktop/shell/desktop_sidebar.dart';
 import 'package:chessever/desktop/state/desktop_tabs.dart';
+import 'package:chessever/utils/responsive_helper.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -43,10 +44,18 @@ void main() {
   testWidgets(
     'Events gate mounts real For You without a sample-game fallback',
     (tester) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(1440, 900);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      addTearDown(tester.view.resetPhysicalSize);
       var legacySampleLoads = 0;
       await tester.pumpWidget(
         ProviderScope(
           child: MaterialApp(
+            builder: (context, child) {
+              ResponsiveHelper.init(context);
+              return child!;
+            },
             home: WebSignInPreviewGate(
               location: Uri.parse('/broadcast'),
               loadPreview: () async {
@@ -78,6 +87,7 @@ void main() {
       expect(legacySampleLoads, 0);
       expect(find.byKey(const ValueKey('web-sign-in-barrier')), findsOneWidget);
     },
+    semanticsEnabled: true,
   );
 
   testWidgets(

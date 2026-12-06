@@ -457,6 +457,7 @@ class OpeningExplorerPane extends HookConsumerWidget {
                 collapsedIcon: Icons.grid_on_rounded,
                 dismissible: false,
                 child: _BoardColumn(
+                  tabId: tabId,
                   position: position,
                   flipped: flipped.value,
                   lastMove: lastMove,
@@ -539,6 +540,7 @@ class OpeningExplorerPane extends HookConsumerWidget {
 /// directly under the board.
 class _BoardColumn extends ConsumerWidget {
   const _BoardColumn({
+    required this.tabId,
     required this.position,
     required this.flipped,
     required this.lastMove,
@@ -555,6 +557,7 @@ class _BoardColumn extends ConsumerWidget {
     required this.playFromHereMovesUci,
   });
 
+  final String tabId;
   final Position position;
   final bool flipped;
   final Move? lastMove;
@@ -640,6 +643,14 @@ class _BoardColumn extends ConsumerWidget {
                                   );
                                 },
                                 child: DesktopChessBoard(
+                                  presentationWorkspace: 'explorer:$tabId',
+                                  onPresentationStep:
+                                      (delta) =>
+                                          delta < 0 ? onPrev() : onNext(),
+                                  onPresentationJump:
+                                      (delta) =>
+                                          delta < 0 ? onFirst() : onLast(),
+                                  onPresentationFlip: onFlip,
                                   size: boardSize,
                                   fen: position.fen,
                                   orientation: orientation,

@@ -1,0 +1,272 @@
+import 'dart:async';
+import 'dart:convert';
+
+import 'package:chessever/desktop/widgets/board_3d/board_3d_moves.dart';
+import 'package:chessever/desktop/widgets/board_3d/desktop_board_3d.dart';
+import 'package:chessground/chessground.dart';
+import 'package:dartchess/dartchess.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:hooks_riverpod/hooks_riverpod.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+const _normal = GameData(
+  fen: 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1',
+  sideToMove: Side.white,
+  playerSide: PlayerSide.white,
+  validMoves: {
+    Square.e2: {Square.e3, Square.e4},
+  },
+);
+
+void main() {
+  test('3D move routing uses Flutter legal destinations', () {
+    final moves = Board3DMoves(
+      _normal,
+      readFen(_normal.fen),
+      premovesEnabled: true,
+    );
+    expect(moves.resolve(Square.e2, Square.e4)?.move.uci, 'e2e4');
+    expect(moves.resolve(Square.e2, Square.e7), isNull);
+    expect(moves.resolve(Square.e7, Square.e5), isNull);
+  });
+
+  test(
+    '3D promotions wait for a role and premove promotions queue a queen',
+    () {
+      const fen = '7k/P7/8/8/8/8/8/7K';
+      final pieces = readFen(fen);
+      final legal = Board3DMoves(
+        const GameData(
+          fen: fen,
+          sideToMove: Side.white,
+          playerSide: PlayerSide.white,
+          validMoves: {
+            Square.a7: {Square.a8},
+          },
+        ),
+        pieces,
+        premovesEnabled: true,
+      ).resolve(Square.a7, Square.a8);
+      expect(legal?.kind, Board3DMoveKind.promotion);
+      expect(legal?.move.promotion, isNull);
+
+      const waiting = GameData(
+        fen: fen,
+        sideToMove: Side.black,
+        playerSide: PlayerSide.white,
+        validMoves: {},
+      );
+      final queued = Board3DMoves(
+        waiting,
+        pieces,
+        premovesEnabled: true,
+      ).resolve(Square.a7, Square.a8);
+      expect(queued?.kind, Board3DMoveKind.premove);
+      expect(queued?.move.uci, 'a7a8q');
+      expect(
+        Board3DMoves(
+          waiting,
+          pieces,
+          premovesEnabled: false,
+        ).resolve(Square.a7, Square.a8),
+        isNull,
+      );
+    },
+  );
+
+  testWidgets('3D validates bridge revisions, clears premoves and falls back', (
+    tester,
+  ) async {
+    SharedPreferences.setMockInitialValues({});
+    final position = ValueNotifier(_normal);
+    final premoves = <Move?>[];
+    final moves = <Move>[];
+    final rendererCommands = <Object?>[];
+    StreamSubscription<String>? commandSubscription;
+    const workspace = 'test-3d';
+    final container = ProviderContainer(
+      overrides: [
+        board3DFrameBuilderProvider.overrideWithValue((
+          stateMessage,
+          commands,
+          onMessage,
+          interactive,
+        ) {
+          commandSubscription ??= commands.listen((command) {
+            rendererCommands.add(jsonDecode(command)['type']);
+          });
+          return _TestFrame(stateMessage, onMessage);
+        }),
+      ],
+    );
+    addTearDown(container.dispose);
+    addTearDown(position.dispose);
+    addTearDown(() => commandSubscription?.cancel());
+    await tester.pumpWidget(
+      UncontrolledProviderScope(
+        container: container,
+        child: MaterialApp(
+          home: ValueListenableBuilder(
+            valueListenable: position,
+            builder:
+                (context, game, _) => Center(
+                  child: SizedBox.square(
+                    dimension: 480,
+                    child: DesktopBoardPresentation(
+                      workspace: workspace,
+                      game: game,
+                      pieces: readFen(game.fen),
+                      players: const (
+                        white: (
+                          name: 'White Player',
+                          detail: 'GM 2700',
+                          clock: '5:00',
+                        ),
+                        black: (
+                          name: 'Black Player',
+                          detail: '',
+                          clock: '4:59',
+                        ),
+                      ),
+                      orientation: Side.white,
+                      premove: const NormalMove(from: Square.d2, to: Square.d4),
+                      premovesEnabled: true,
+                      shapes: const [],
+                      highlights: const {},
+                      onMove: (move, {viaDragAndDrop}) => moves.add(move),
+                      onPremove: premoves.add,
+                      flatBoard: const Text('Flat board'),
+                    ),
+                  ),
+                ),
+          ),
+        ),
+      ),
+    );
+    expect(find.text('Flat board'), findsOneWidget);
+    expect(find.byType(_TestFrame), findsNothing);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    await tester.tap(find.text('2D'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Immersive'));
+    await tester.pumpAndSettle();
+
+    _TestFrame frame() => tester.widget<_TestFrame>(find.byType(_TestFrame));
+    int revision() =>
+        jsonDecode(frame().stateMessage)['value']['revision'] as int;
+    void pick(int revision, String from, String to, {bool drag = false}) {
+      frame().onMessage(
+        jsonEncode({
+          'type': 'square',
+          'revision': revision,
+          'from': from,
+          'to': to,
+          'drag': drag,
+        }),
+      );
+    }
+
+    frame().onMessage('{"type":"ready"}');
+    await tester.pump();
+    expect(jsonDecode(frame().stateMessage)['value']['active'], isTrue);
+    expect(jsonDecode(frame().stateMessage)['value']['immersive'], isTrue);
+    expect(
+      jsonDecode(frame().stateMessage)['value']['players']['white']['name'],
+      'White Player',
+    );
+    frame().onMessage('{"type":"key","code":"Escape"}');
+    await tester.pumpAndSettle();
+    expect(jsonDecode(frame().stateMessage)['value']['immersive'], isFalse);
+    await tester.tap(find.text('Top View'));
+    await tester.pumpAndSettle();
+    expect(
+      jsonDecode(frame().stateMessage)['value']['studio']['view']['preset'],
+      'overhead',
+    );
+
+    await tester.tap(find.text('Classic'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Halloween'));
+    await tester.pumpAndSettle();
+    expect(
+      jsonDecode(frame().stateMessage)['value']['studio']['theme'],
+      'halloween',
+    );
+
+    await tester.tap(find.text('Depth View'));
+    await tester.pumpAndSettle();
+    expect(rendererCommands, isEmpty);
+    await tester.tap(find.text('Enable camera'));
+    await tester.pumpAndSettle();
+    expect(rendererCommands, ['startCamera']);
+    frame().onMessage('{"type":"camera","message":"Tracking active"}');
+    await tester.pump();
+    expect(find.text('Tracking active'), findsOneWidget);
+    await tester.tap(find.text('Stop camera'));
+    await tester.pumpAndSettle();
+    expect(rendererCommands, ['startCamera', 'stopCamera']);
+
+    final exporting = container.read(
+      board3DExportingProvider(workspace).notifier,
+    );
+    exporting.state = true;
+    await tester.pump();
+    expect(find.text('Flat board'), findsOneWidget);
+    expect(find.byType(_TestFrame), findsNothing);
+    expect(find.byType(_TestFrame, skipOffstage: false), findsOneWidget);
+    exporting.state = false;
+    await tester.pump();
+    expect(find.byType(_TestFrame), findsOneWidget);
+
+    final oldRevision = revision();
+    pick(oldRevision, 'd4', 'd4');
+    expect(premoves, [null]);
+
+    position.value = const GameData(
+      fen: 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR b KQkq - 0 1',
+      sideToMove: Side.black,
+      playerSide: PlayerSide.white,
+      validMoves: {},
+    );
+    await tester.pump();
+    expect(revision(), greaterThan(oldRevision));
+    pick(oldRevision, 'e2', 'e4', drag: true);
+    expect(premoves, [null]);
+    expect(moves, isEmpty);
+    pick(revision(), 'e2', 'e4', drag: true);
+    expect(premoves.last?.uci, 'e2e4');
+
+    position.value = const GameData(
+      fen: '7k/P7/8/8/8/8/8/7K w - - 0 1',
+      sideToMove: Side.white,
+      playerSide: PlayerSide.white,
+      validMoves: {
+        Square.a7: {Square.a8},
+      },
+    );
+    await tester.pump();
+    pick(revision(), 'a7', 'a8', drag: true);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Knight'));
+    await tester.pumpAndSettle();
+    expect(moves.single.uci, 'a7a8n');
+
+    frame().onMessage('{"type":"error"}');
+    await tester.pump();
+    expect(find.text('Flat board'), findsOneWidget);
+    expect(find.text('Retry 3D'), findsOneWidget);
+    await tester.pump(const Duration(milliseconds: 250));
+    await tester.pump();
+  });
+}
+
+class _TestFrame extends StatelessWidget {
+  const _TestFrame(this.stateMessage, this.onMessage);
+
+  final String stateMessage;
+  final ValueChanged<String> onMessage;
+
+  @override
+  Widget build(BuildContext context) => const SizedBox.expand();
+}

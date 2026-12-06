@@ -1,0 +1,477 @@
+{
+  "generator": "scripts/generate-diwali-assets.mjs",
+  "generatorSha256": "58f9822cad498a62c0c3229e3e5566c6d9a2508a167be50cd361687431e31031",
+  "provenance": "Original mathematical sculpture and procedural texture painting authored for ChessEver. The user-supplied Diwali reference was used as visual direction only; no reference pixels or external models are embedded.",
+  "rights": "New mesh, animation and texture output may be used, modified and redistributed commercially with ChessEver. Third-party library licenses remain unchanged.",
+  "textures": [
+    {
+      "name": "surface",
+      "width": 1024,
+      "height": 1024,
+      "bytes": 49184,
+      "sha256": "c12e81241d8801567b189f09b27af00f78bfd6e338ea2e87735e382c17997342"
+    },
+    {
+      "name": "normal",
+      "width": 1024,
+      "height": 1024,
+      "bytes": 78653,
+      "sha256": "c43d3ff51620ef430df85dfd9fb149551d67a64eccc2f88a74d37f43c0e28c5a"
+    },
+    {
+      "name": "orm",
+      "width": 1024,
+      "height": 1024,
+      "bytes": 24143,
+      "sha256": "e825eabeb7aced1f7345d0ed1942eff6de02f56d7164f9cda8cd4c40aaa48d8e"
+    }
+  ],
+  "models": [
+    {
+      "file": "white-pawn.glb",
+      "bytes": 228552,
+      "sha256": "465d71895c116ac2ad23f7f2dc23921d7aa3cb80ac0f6e14b7fdc82664a55b65",
+      "triangles": 1760,
+      "meshes": 2,
+      "joints": 3,
+      "animatedBounds": {
+        "min": [
+          -0.34148839116096497,
+          0,
+          -0.3449999988079071
+        ],
+        "max": [
+          0.34148839116096497,
+          0.798199962282182,
+          0.3449999988079071
+        ]
+      },
+      "clips": [
+        {
+          "name": "idle",
+          "duration": 5,
+          "tracks": 2
+        },
+        {
+          "name": "move",
+          "duration": 1,
+          "tracks": 1
+        },
+        {
+          "name": "capture",
+          "duration": 0.9,
+          "tracks": 2
+        }
+      ]
+    },
+    {
+      "file": "white-rook.glb",
+      "bytes": 280784,
+      "sha256": "1597198643b7c95ebdbf4edf01fb49e6bddeb0a00a97b7139c7d5bb94fb90e98",
+      "triangles": 2552,
+      "meshes": 2,
+      "joints": 3,
+      "animatedBounds": {
+        "min": [
+          -0.34148839116096497,
+          0,
+          -0.3449999988079071
+        ],
+        "max": [
+          0.34148839116096497,
+          1.4553999950408911,
+          0.3449999988079071
+        ]
+      },
+      "clips": [
+        {
+          "name": "idle",
+          "duration": 5,
+          "tracks": 2
+        },
+        {
+          "name": "move",
+          "duration": 1,
+          "tracks": 1
+        },
+        {
+          "name": "capture",
+          "duration": 0.9,
+          "tracks": 2
+        }
+      ]
+    },
+    {
+      "file": "white-knight.glb",
+      "bytes": 297888,
+      "sha256": "ef8ada0491038cce7d5cf5c3b173e7a978d1b2729350ab47fe8af853e428416c",
+      "triangles": 3280,
+      "meshes": 2,
+      "joints": 4,
+      "animatedBounds": {
+        "min": [
+          -0.34148839116096497,
+          0,
+          -0.3449999988079071
+        ],
+        "max": [
+          0.34148839116096497,
+          1.6124227774733686,
+          0.3547520839402125
+        ]
+      },
+      "clips": [
+        {
+          "name": "idle",
+          "duration": 5,
+          "tracks": 3
+        },
+        {
+          "name": "move",
+          "duration": 1,
+          "tracks": 1
+        },
+        {
+          "name": "capture",
+          "duration": 0.9,
+          "tracks": 2
+        }
+      ]
+    },
+    {
+      "file": "white-bishop.glb",
+      "bytes": 273988,
+      "sha256": "27f47ae47d758bd9cc20df67b309655421aa71ab235705fa9e23d3efd588f993",
+      "triangles": 2444,
+      "meshes": 2,
+      "joints": 4,
+      "animatedBounds": {
+        "min": [
+          -0.34148839116096497,
+          0,
+          -0.3449999988079071
+        ],
+        "max": [
+          0.34148839116096497,
+          1.8263998739242584,
+          0.3449999988079071
+        ]
+      },
+      "clips": [
+        {
+          "name": "idle",
+          "duration": 5,
+          "tracks": 3
+        },
+        {
+          "name": "move",
+          "duration": 1,
+          "tracks": 1
+        },
+        {
+          "name": "capture",
+          "duration": 0.9,
+          "tracks": 2
+        }
+      ]
+    },
+    {
+      "file": "white-queen.glb",
+      "bytes": 302812,
+      "sha256": "164026b38de36c14ec5a22edfc28b9e6220bc8117c7f7446219a14435552ba7d",
+      "triangles": 3478,
+      "meshes": 2,
+      "joints": 3,
+      "animatedBounds": {
+        "min": [
+          -0.36290412851167275,
+          0,
+          -0.37219665187097917
+        ],
+        "max": [
+          0.40001353667518913,
+          1.7674533391347882,
+          0.37219665187097917
+        ]
+      },
+      "clips": [
+        {
+          "name": "idle",
+          "duration": 5,
+          "tracks": 2
+        },
+        {
+          "name": "move",
+          "duration": 1,
+          "tracks": 1
+        },
+        {
+          "name": "capture",
+          "duration": 0.9,
+          "tracks": 2
+        }
+      ]
+    },
+    {
+      "file": "white-king.glb",
+      "bytes": 300288,
+      "sha256": "08161124c158217eefe1d801b06f28c74fd8ade78c03349663418f6a4e4f4681",
+      "triangles": 3476,
+      "meshes": 2,
+      "joints": 3,
+      "animatedBounds": {
+        "min": [
+          -0.34148839116096497,
+          0,
+          -0.3449999988079071
+        ],
+        "max": [
+          0.34148839116096497,
+          1.856334362035368,
+          0.3449999988079071
+        ]
+      },
+      "clips": [
+        {
+          "name": "idle",
+          "duration": 5,
+          "tracks": 2
+        },
+        {
+          "name": "move",
+          "duration": 1,
+          "tracks": 1
+        },
+        {
+          "name": "capture",
+          "duration": 0.9,
+          "tracks": 2
+        }
+      ]
+    },
+    {
+      "file": "black-pawn.glb",
+      "bytes": 228576,
+      "sha256": "08e057f6ce36d4d1dca8ff331f79c6b89cfeeb8a0ec0f5efb53cbb055f548b3a",
+      "triangles": 1760,
+      "meshes": 2,
+      "joints": 3,
+      "animatedBounds": {
+        "min": [
+          -0.341488391160965,
+          0,
+          -0.34499999880790716
+        ],
+        "max": [
+          0.341488391160965,
+          0.798199962282182,
+          0.34499999880790716
+        ]
+      },
+      "clips": [
+        {
+          "name": "idle",
+          "duration": 5,
+          "tracks": 2
+        },
+        {
+          "name": "move",
+          "duration": 1,
+          "tracks": 1
+        },
+        {
+          "name": "capture",
+          "duration": 0.9,
+          "tracks": 2
+        }
+      ]
+    },
+    {
+      "file": "black-rook.glb",
+      "bytes": 280808,
+      "sha256": "441be30c62304e9cccde0e83fde8f26a17728115dcf504bd32a96ae1bd17fdc7",
+      "triangles": 2552,
+      "meshes": 2,
+      "joints": 3,
+      "animatedBounds": {
+        "min": [
+          -0.341488391160965,
+          0,
+          -0.34499999880790716
+        ],
+        "max": [
+          0.341488391160965,
+          1.4553999950408911,
+          0.34499999880790716
+        ]
+      },
+      "clips": [
+        {
+          "name": "idle",
+          "duration": 5,
+          "tracks": 2
+        },
+        {
+          "name": "move",
+          "duration": 1,
+          "tracks": 1
+        },
+        {
+          "name": "capture",
+          "duration": 0.9,
+          "tracks": 2
+        }
+      ]
+    },
+    {
+      "file": "black-knight.glb",
+      "bytes": 297912,
+      "sha256": "da27ea661a03d674279b12bd6c4b7c5d6039860a277c763d85fc7871411dd5be",
+      "triangles": 3280,
+      "meshes": 2,
+      "joints": 4,
+      "animatedBounds": {
+        "min": [
+          -0.341488391160965,
+          0,
+          -0.35475208394021257
+        ],
+        "max": [
+          0.341488391160965,
+          1.6124227774733686,
+          0.34499999880790716
+        ]
+      },
+      "clips": [
+        {
+          "name": "idle",
+          "duration": 5,
+          "tracks": 3
+        },
+        {
+          "name": "move",
+          "duration": 1,
+          "tracks": 1
+        },
+        {
+          "name": "capture",
+          "duration": 0.9,
+          "tracks": 2
+        }
+      ]
+    },
+    {
+      "file": "black-bishop.glb",
+      "bytes": 274012,
+      "sha256": "f93634450554ddf1eb486694bcb5742e714fa904d6371ebd7867de171627127c",
+      "triangles": 2444,
+      "meshes": 2,
+      "joints": 4,
+      "animatedBounds": {
+        "min": [
+          -0.341488391160965,
+          0,
+          -0.34499999880790716
+        ],
+        "max": [
+          0.341488391160965,
+          1.8263998739242584,
+          0.34499999880790716
+        ]
+      },
+      "clips": [
+        {
+          "name": "idle",
+          "duration": 5,
+          "tracks": 3
+        },
+        {
+          "name": "move",
+          "duration": 1,
+          "tracks": 1
+        },
+        {
+          "name": "capture",
+          "duration": 0.9,
+          "tracks": 2
+        }
+      ]
+    },
+    {
+      "file": "black-queen.glb",
+      "bytes": 302836,
+      "sha256": "fe9540fc759391ddf9d3b281ceea8b1229e3ab1cea0648599a78caae932c6da9",
+      "triangles": 3478,
+      "meshes": 2,
+      "joints": 3,
+      "animatedBounds": {
+        "min": [
+          -0.4000135366751892,
+          0,
+          -0.3721966518709792
+        ],
+        "max": [
+          0.3629041285116728,
+          1.7674533391347882,
+          0.3721966518709792
+        ]
+      },
+      "clips": [
+        {
+          "name": "idle",
+          "duration": 5,
+          "tracks": 2
+        },
+        {
+          "name": "move",
+          "duration": 1,
+          "tracks": 1
+        },
+        {
+          "name": "capture",
+          "duration": 0.9,
+          "tracks": 2
+        }
+      ]
+    },
+    {
+      "file": "black-king.glb",
+      "bytes": 300312,
+      "sha256": "cc677ef0c1b6aed8203ae0a68f4d4754c44837821226b9f54e6e0cdf08a2c8b2",
+      "triangles": 3476,
+      "meshes": 2,
+      "joints": 3,
+      "animatedBounds": {
+        "min": [
+          -0.341488391160965,
+          0,
+          -0.34499999880790716
+        ],
+        "max": [
+          0.341488391160965,
+          1.856334362035368,
+          0.34499999880790716
+        ]
+      },
+      "clips": [
+        {
+          "name": "idle",
+          "duration": 5,
+          "tracks": 2
+        },
+        {
+          "name": "move",
+          "duration": 1,
+          "tracks": 1
+        },
+        {
+          "name": "capture",
+          "duration": 0.9,
+          "tracks": 2
+        }
+      ]
+    }
+  ],
+  "totalBytes": 3368768,
+  "startingPositionTriangles": 75172
+}
