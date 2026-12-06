@@ -6,6 +6,7 @@ import 'package:chessever/desktop/widgets/board_3d/desktop_board_3d.dart';
 import 'package:chessground/chessground.dart';
 import 'package:dartchess/dartchess.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -83,6 +84,7 @@ void main() {
     final premoves = <Move?>[];
     final moves = <Move>[];
     final rendererCommands = <Object?>[];
+    final navigation = <String>[];
     StreamSubscription<String>? commandSubscription;
     const workspace = 'test-3d';
     final container = ProviderContainer(
@@ -136,6 +138,10 @@ void main() {
                       highlights: const {},
                       onMove: (move, {viaDragAndDrop}) => moves.add(move),
                       onPremove: premoves.add,
+                      onStep: (step) => navigation.add('step $step'),
+                      onJump: (jump) => navigation.add('jump $jump'),
+                      onPreviousBoard: () => navigation.add('previous board'),
+                      onNextBoard: () => navigation.add('next board'),
                       flatBoard: const Text('Flat board'),
                     ),
                   ),
@@ -175,6 +181,60 @@ void main() {
       jsonDecode(frame().stateMessage)['value']['players']['white']['name'],
       'White Player',
     );
+
+    final toolbarTop = tester.getTopLeft(find.text('Lighting')).dy;
+    await tester.tap(find.text('Lighting'));
+    await tester.pumpAndSettle();
+    expect(
+      tester.getBottomRight(find.textContaining('Brightness')).dy,
+      lessThan(toolbarTop),
+    );
+    await tester.tap(find.text('Dramatic'));
+    await tester.pumpAndSettle();
+    expect(
+      jsonDecode(frame().stateMessage)['value']['studio']['lighting']['preset'],
+      'dramatic',
+    );
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Brightness'), findsNothing);
+    expect(jsonDecode(frame().stateMessage)['value']['immersive'], isTrue);
+
+    await tester.tap(find.text('Camera'));
+    await tester.pumpAndSettle();
+    expect(find.text('Virtual Hologram'), findsOneWidget);
+    await tester.tap(find.bySemanticsLabel('Close camera options'));
+    await tester.pumpAndSettle();
+    expect(find.text('Virtual Hologram'), findsNothing);
+
+    await tester.tap(find.text('Camera'));
+    await tester.pumpAndSettle();
+    await tester.tapAt(const Offset(40, 40));
+    await tester.pumpAndSettle();
+    expect(find.text('Virtual Hologram'), findsNothing);
+
+    await tester.tap(find.bySemanticsLabel('Previous board'));
+    await tester.tap(find.bySemanticsLabel('First position'));
+    await tester.tap(find.bySemanticsLabel('Next move'));
+    await tester.tap(find.bySemanticsLabel('Latest position'));
+    await tester.tap(find.bySemanticsLabel('Next board'));
+    expect(navigation, [
+      'previous board',
+      'jump -1',
+      'step 1',
+      'jump 1',
+      'next board',
+    ]);
+
+    await tester.tap(find.text('Classic'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Halloween'));
+    await tester.pumpAndSettle();
+    expect(
+      jsonDecode(frame().stateMessage)['value']['studio']['theme'],
+      'halloween',
+    );
+
     frame().onMessage('{"type":"key","code":"Escape"}');
     await tester.pumpAndSettle();
     expect(jsonDecode(frame().stateMessage)['value']['immersive'], isFalse);
@@ -185,13 +245,13 @@ void main() {
       'overhead',
     );
 
-    await tester.tap(find.text('Classic'));
-    await tester.pumpAndSettle();
     await tester.tap(find.text('Halloween'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Diwali'));
     await tester.pumpAndSettle();
     expect(
       jsonDecode(frame().stateMessage)['value']['studio']['theme'],
-      'halloween',
+      'diwali',
     );
 
     await tester.tap(find.text('Depth View'));
@@ -203,7 +263,7 @@ void main() {
     frame().onMessage('{"type":"camera","message":"Tracking active"}');
     await tester.pump();
     expect(find.text('Tracking active'), findsOneWidget);
-    await tester.tap(find.text('Stop camera'));
+    await tester.tap(find.text('Depth View'));
     await tester.pumpAndSettle();
     expect(rendererCommands, ['startCamera', 'stopCamera']);
 

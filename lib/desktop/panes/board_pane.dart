@@ -11117,6 +11117,8 @@ class _BoardArea extends ConsumerWidget {
               gameEnding: gameEnding,
               onWheelStep: onWheelStep,
               onPresentationJump: onPresentationJump,
+              onPreviousBoard: onPreviousGame,
+              onNextBoard: onNextGame,
               onPresentationFlip: onPresentationFlip,
               onPresentationPlayPause: onPresentationPlayPause,
               engineArrowFen: engineArrowFen,
@@ -11349,6 +11351,8 @@ class _BoardWithAnnotations extends ConsumerWidget {
     required this.gameEnding,
     required this.onWheelStep,
     required this.onPresentationJump,
+    required this.onPreviousBoard,
+    required this.onNextBoard,
     required this.onPresentationFlip,
     required this.onPresentationPlayPause,
     required this.engineArrowFen,
@@ -11381,6 +11385,8 @@ class _BoardWithAnnotations extends ConsumerWidget {
   final _GameEndingData? gameEnding;
   final ValueChanged<int> onWheelStep;
   final ValueChanged<int> onPresentationJump;
+  final VoidCallback onPreviousBoard;
+  final VoidCallback onNextBoard;
   final VoidCallback onPresentationFlip;
   final VoidCallback onPresentationPlayPause;
 
@@ -11673,6 +11679,8 @@ class _BoardWithAnnotations extends ConsumerWidget {
                     },
                     onPresentationStep: onWheelStep,
                     onPresentationJump: onPresentationJump,
+                    onPresentationPreviousBoard: onPreviousBoard,
+                    onPresentationNextBoard: onNextBoard,
                     onPresentationFlip: onPresentationFlip,
                     onPresentationPlayPause: onPresentationPlayPause,
                     presentationBadge:
