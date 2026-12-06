@@ -42,7 +42,7 @@ PY
 # Extra flags (e.g. --no-strip-wasm for readable stack traces) pass through.
 # Keep the complete icon fonts: Flutter 3.47 Wasm tree shaking drops glyphs
 # used by the signed-in UI, leaving controls visually blank.
-flutter build web --wasm --enable-wasm-deferred-loading --release --no-tree-shake-icons \
+flutter build web --wasm --release --no-tree-shake-icons \
   -t lib/web/web_main.dart \
   --dart-define-from-file="$WEB_PUBLIC_CONFIG" \
   "$@"

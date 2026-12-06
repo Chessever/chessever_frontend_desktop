@@ -26,12 +26,12 @@ import 'package:chessever/desktop/panes/countrymen_pane.dart';
 import 'package:chessever/desktop/panes/favorites_pane.dart';
 import 'package:chessever/desktop/panes/board_settings_pane.dart';
 import 'package:chessever/desktop/panes/collections_pane.dart';
-import 'package:chessever/desktop/panes/library_pane.dart'
-    show DatabaseWorkspaceArgs, databaseWorkspaceArgsByTabIdProvider;
+import 'package:chessever/desktop/panes/library_pane.dart';
 import 'package:chessever/desktop/widgets/collections/collection_actions.dart';
 import 'package:chessever/desktop/panes/placeholder_pane.dart';
 import 'package:chessever/desktop/panes/player_profile_pane.dart';
 import 'package:chessever/desktop/panes/player_score_card_pane.dart';
+import 'package:chessever/desktop/panes/player_workspace_pane.dart';
 import 'package:chessever/desktop/panes/play_pane.dart';
 import 'package:chessever/desktop/panes/play_profile_pane.dart';
 import 'package:chessever/desktop/panes/players_pane.dart';
@@ -59,8 +59,6 @@ import 'package:chessever/desktop/shell/desktop_shell_intents.dart';
 import 'package:chessever/desktop/shell/desktop_sidebar.dart';
 import 'package:chessever/desktop/shell/desktop_sidebar_layout.dart';
 import 'package:chessever/desktop/shell/desktop_tab_bar.dart';
-import 'package:chessever/desktop/shell/workspace_panes.dart'
-    if (dart.library.js_interop) 'package:chessever/desktop/shell/workspace_panes_web.dart';
 import 'package:chessever/desktop/widgets/board_unsaved_analysis_dialog.dart';
 import 'package:chessever/desktop/widgets/botvinnik/botvinnik_dock.dart';
 import 'package:chessever/desktop/widgets/desktop_toast.dart';
@@ -1228,15 +1226,15 @@ Widget resolveDesktopTabContent(
     case TabKind.likes:
       return DesktopLikesPane(tabId: tab.id);
     case TabKind.library:
-      return buildLibraryPane();
+      return const LibraryPane();
     case TabKind.databaseWorkspace:
-      return buildDatabaseWorkspacePane(tab.id);
+      return DatabaseWorkspacePane(tabId: tab.id);
     case TabKind.teamScoreCard:
       return TeamScoreCardPane(tabId: tab.id);
     case TabKind.favorites:
       return const FavoritesPane();
     case TabKind.players:
-      return buildPlayerWorkspacePane(tabId: tab.id);
+      return PlayerWorkspacePane(tabId: tab.id);
     case TabKind.rankings:
       return const RankingsPane();
     case TabKind.calendar:
