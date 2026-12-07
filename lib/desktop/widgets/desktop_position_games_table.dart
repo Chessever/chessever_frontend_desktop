@@ -48,6 +48,7 @@ import 'package:chessever/utils/figurine_notation.dart';
 import 'package:chessever/utils/gamebase_row_player_name.dart';
 import 'package:chessever/widgets/federation_flag.dart';
 import 'package:chessever/desktop/widgets/desktop_spinner.dart';
+import 'package:chessever/desktop/widgets/desktop_linear_progress.dart';
 
 typedef PreviewUciLineCallback =
     void Function(List<String> ucis, {bool autoplay, int? step});
@@ -2354,7 +2355,7 @@ class _DesktopPositionGamesTableState
           left: 0,
           right: 0,
           top: 0,
-          child: LinearProgressIndicator(
+          child: DesktopLinearProgress(
             minHeight: 1,
             backgroundColor: Colors.transparent,
             valueColor: AlwaysStoppedAnimation(kPrimaryColor),

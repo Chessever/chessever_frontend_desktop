@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:chessever/desktop/services/gamebase_position_games_loader.dart';
 import 'package:chessever/desktop/state/active_board_game.dart';
+import 'package:chessever/desktop/widgets/desktop_linear_progress.dart';
 import 'package:chessever/desktop/widgets/desktop_opening_explorer.dart';
 import 'package:chessever/desktop/widgets/desktop_position_games_table.dart';
 import 'package:chessever/providers/board_settings_provider_new.dart';
@@ -297,7 +298,7 @@ class _TableHarness {
   );
 }
 
-Finder get _progressLine => find.byType(LinearProgressIndicator);
+Finder get _progressLine => find.byType(DesktopLinearProgress);
 
 Future<void> _doubleClick(WidgetTester tester, Finder finder) async {
   await tester.tap(finder);

@@ -6,6 +6,7 @@ import 'package:chessever/desktop/services/local_opening_tree_builder.dart';
 import 'package:chessever/desktop/services/local_chess_pgn_fingerprint.dart';
 import 'package:chessever/desktop/services/local_pgn_source.dart';
 import 'package:chessever/desktop/services/player_opening_tree_builder.dart';
+import 'package:chessever/desktop/widgets/desktop_linear_progress.dart';
 import 'package:chessever/desktop/widgets/desktop_position_games_table.dart';
 import 'package:chessever/desktop/widgets/desktop_opening_explorer.dart';
 import 'package:chessever/desktop/state/active_board_game.dart';
@@ -423,12 +424,12 @@ void main() {
       // they are not this position's answer.
       expect(repository.requests, hasLength(1));
       expect(find.text('Carlsen'), findsOneWidget);
-      expect(find.byType(LinearProgressIndicator), findsOneWidget);
+      expect(find.byType(DesktopLinearProgress), findsOneWidget);
 
       await tester.pump(kDesktopPositionGamesNetworkDwell);
 
       expect(repository.requests, hasLength(2));
-      expect(find.byType(LinearProgressIndicator), findsOneWidget);
+      expect(find.byType(DesktopLinearProgress), findsOneWidget);
 
       repository.requests.last.complete(
         _singlePositionGamesResponse(
@@ -441,7 +442,7 @@ void main() {
 
       expect(find.text('Carlsen'), findsNothing);
       expect(find.text('Kasparov'), findsOneWidget);
-      expect(find.byType(LinearProgressIndicator), findsNothing);
+      expect(find.byType(DesktopLinearProgress), findsNothing);
     },
   );
 

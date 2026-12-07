@@ -44,6 +44,7 @@ import 'package:chessever/screens/library/providers/library_folders_provider.dar
 import 'package:chessever/theme/app_theme.dart';
 import 'package:chessever/utils/host_platform.dart';
 import 'package:chessever/desktop/widgets/desktop_spinner.dart';
+import 'package:chessever/desktop/widgets/desktop_linear_progress.dart';
 
 /// Outcome reported back to the caller of [showLibrarySaveToFolderDialog].
 class LibrarySaveOutcome {
@@ -1632,7 +1633,7 @@ class _SaveToFolderDialogState extends ConsumerState<_SaveToFolderDialog> {
                         children: [
                           ClipRRect(
                             borderRadius: BorderRadius.circular(4),
-                            child: LinearProgressIndicator(
+                            child: DesktopLinearProgress(
                               value:
                                   totalTarget == 0
                                       ? null

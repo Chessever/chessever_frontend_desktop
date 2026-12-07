@@ -101,6 +101,7 @@ import 'package:chessever/theme/app_theme.dart';
 import 'package:chessever/utils/host_platform.dart';
 import 'package:chessever/web/web_url_sync_lifecycle.dart';
 import 'package:chessever/desktop/widgets/desktop_spinner.dart';
+import 'package:chessever/desktop/widgets/desktop_linear_progress.dart';
 
 const _sidebarExpandedPreferenceKey = 'desktop_sidebar_expanded_v1';
 const _sidebarAutoCollapseBreakpoint = 1500.0;
@@ -1139,7 +1140,7 @@ class _DesktopPgnLoadingOverlay extends StatelessWidget {
                           const SizedBox(height: 12),
                           ClipRRect(
                             borderRadius: BorderRadius.circular(999),
-                            child: LinearProgressIndicator(
+                            child: DesktopLinearProgress(
                               value: fraction,
                               minHeight: 4,
                               valueColor: const AlwaysStoppedAnimation(

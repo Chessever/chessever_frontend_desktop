@@ -89,6 +89,7 @@ import 'package:chessever/widgets/game_filter/game_filter_model.dart';
 import 'package:chessever/widgets/persistent_tab_state.dart';
 import 'package:chessever/widgets/player_initials_avatar.dart';
 import 'package:chessever/desktop/widgets/desktop_spinner.dart';
+import 'package:chessever/desktop/widgets/desktop_linear_progress.dart';
 import 'motion_translate.dart';
 
 @visibleForTesting
@@ -2282,7 +2283,7 @@ class _IndicatorBar extends StatelessWidget {
     if (isLoading) {
       return const SizedBox(
         height: 2,
-        child: LinearProgressIndicator(
+        child: DesktopLinearProgress(
           backgroundColor: Color(0x33B36F00),
           valueColor: AlwaysStoppedAnimation(kPrimaryColor),
         ),
