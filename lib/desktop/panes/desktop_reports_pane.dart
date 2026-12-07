@@ -425,65 +425,49 @@ class _ReportsToolbar extends StatelessWidget {
   Widget build(BuildContext context) {
     return Padding(
       padding: const EdgeInsets.fromLTRB(20, 14, 20, 10),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Expanded(
-                child: Padding(
-                  padding: const EdgeInsets.only(top: 3),
-                  child: DesktopSegmentedTabs<ReportGameType?>(
-                    wrap: true,
-                    selected: selected,
-                    onChanged: onSelect,
-                    tabs: [
-                      for (final type in kReportGameTypeOrder)
-                        DesktopSegmentedTab(
-                          value: type,
-                          label: reportGameTypeLabel(type),
-                          icon: reportGameTypeIcon(type),
-                        ),
-                    ],
-                  ),
-                ),
+          Expanded(
+            child: Padding(
+              padding: const EdgeInsets.only(top: 3),
+              child: DesktopSegmentedTabs<ReportGameType?>(
+                wrap: true,
+                selected: selected,
+                onChanged: onSelect,
+                tabs: [
+                  for (final type in kReportGameTypeOrder)
+                    DesktopSegmentedTab(
+                      value: type,
+                      label: reportGameTypeLabel(type),
+                      icon: reportGameTypeIcon(type),
+                    ),
+                ],
               ),
-              const SizedBox(width: 16),
-              SizedBox(
-                width: 220,
-                child: DesktopSearchField(
-                  controller: search,
-                  onChanged: onSearch,
-                  hintText: 'Search players',
-                  onClear: onClearSearch,
-                ),
-              ),
-              const SizedBox(width: 8),
-              const GameViewModeToggle(buttonSize: 38),
-              const SizedBox(width: 4),
-              DesktopTooltip(
-                message: 'Refresh',
-                child: FTheme(
-                  data: FThemes.zinc.dark,
-                  child: FButton.icon(
-                    style: FButtonStyle.ghost(),
-                    onPress: onRefresh,
-                    child: const Icon(Icons.refresh_rounded, size: 18),
-                  ),
-                ),
-              ),
-            ],
+            ),
           ),
-          const SizedBox(height: 10),
-          Text(
-            reportGameTypeDescription(selected),
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: const TextStyle(
-              color: kWhiteColor70,
-              fontSize: 12.5,
-              height: 1.3,
+          const SizedBox(width: 16),
+          SizedBox(
+            width: 220,
+            child: DesktopSearchField(
+              controller: search,
+              onChanged: onSearch,
+              hintText: 'Search players',
+              onClear: onClearSearch,
+            ),
+          ),
+          const SizedBox(width: 8),
+          const GameViewModeToggle(buttonSize: 38),
+          const SizedBox(width: 4),
+          DesktopTooltip(
+            message: 'Refresh',
+            child: FTheme(
+              data: FThemes.zinc.dark,
+              child: FButton.icon(
+                style: FButtonStyle.ghost(),
+                onPress: onRefresh,
+                child: const Icon(Icons.refresh_rounded, size: 18),
+              ),
             ),
           ),
         ],
