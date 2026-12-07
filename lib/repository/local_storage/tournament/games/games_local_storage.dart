@@ -1,7 +1,7 @@
 import 'dart:convert';
 import 'dart:io';
 
-import 'package:archive/archive.dart' show GZipDecoder, GZipEncoder;
+import 'package:archive/archive.dart' show GZipDecoder;
 import 'package:chessever/repository/sqlite/app_database.dart';
 import 'package:chessever/repository/supabase/game/game_repository.dart';
 import 'package:chessever/repository/supabase/game/games.dart';
@@ -20,16 +20,91 @@ final gamesLocalStorage = AutoDisposeProvider<GamesLocalStorage>((ref) {
 /// Marker prefix for gzip-compressed cache entries.
 const _gzipPrefix = 'gz:';
 
-/// Isolate worker: `List<Games>` -> compressed string ready for SQLite storage.
-/// Gzip + base64 keeps the row well under Android's 2 MB CursorWindow limit.
+/// Isolate worker: `List<Games>` -> string ready for SQLite storage.
+///
+/// Native builds gzip + base64 the entry, which keeps the row well under
+/// Android's 2 MB CursorWindow limit. The browser build stores the plain
+/// (legacy) entry that [_decompressAndDecode] already reads: `compute()` runs
+/// inline on the page thread there, so archive's pure-Dart GZip and the base64
+/// pass were main-thread work on every save, and IndexedDB has no cursor
+/// window to fit. Entries the browser wrote compressed before stay readable.
 String _encodeAndCompress(List<Games> games) {
   final jsonStrings = games.map((g) => json.encode(g.toJson())).toList();
   final fullJson = json.encode(jsonStrings);
-  final bytes = utf8.encode(fullJson);
-  // dart:io's zlib does not exist in the web build; archive's codec does.
-  final compressed =
-      kIsWeb ? const GZipEncoder().encodeBytes(bytes) : gzip.encode(bytes);
+  if (kIsWeb) return fullJson;
+  final compressed = gzip.encode(utf8.encode(fullJson));
   return '$_gzipPrefix${base64.encode(compressed)}';
+}
+
+/// Whether caching [next] would store exactly what caching [previous] did.
+///
+/// Compares, in order, every field [Games.toJson] writes, without encoding
+/// anything. The Games tab's safety-net poll refetches the whole tournament,
+/// and most of those fetches return what is already cached.
+@visibleForTesting
+bool sameGamesCacheSnapshot(List<Games> previous, List<Games> next) {
+  if (identical(previous, next)) return true;
+  if (previous.length != next.length) return false;
+  for (var i = 0; i < previous.length; i++) {
+    if (!_sameCachedGame(previous[i], next[i])) return false;
+  }
+  return true;
+}
+
+bool _sameCachedGame(Games a, Games b) {
+  if (identical(a, b)) return true;
+  return a.id == b.id &&
+      a.roundId == b.roundId &&
+      a.roundSlug == b.roundSlug &&
+      a.tourId == b.tourId &&
+      a.tourSlug == b.tourSlug &&
+      a.tourName == b.tourName &&
+      a.eventName == b.eventName &&
+      a.name == b.name &&
+      a.fen == b.fen &&
+      a.lastMove == b.lastMove &&
+      a.thinkTime == b.thinkTime &&
+      a.status == b.status &&
+      a.boardNr == b.boardNr &&
+      a.lastMoveTime == b.lastMoveTime &&
+      a.gameDay == b.gameDay &&
+      a.lastClockWhite == b.lastClockWhite &&
+      a.lastClockBlack == b.lastClockBlack &&
+      a.dateStart == b.dateStart &&
+      a.timeStart == b.timeStart &&
+      a.roundStartsAt == b.roundStartsAt &&
+      a.roundName == b.roundName &&
+      a.eco == b.eco &&
+      a.openingName == b.openingName &&
+      a.timeControl == b.timeControl &&
+      a.timeControlText == b.timeControlText &&
+      a.fideTimeControl == b.fideTimeControl &&
+      a.sectionName == b.sectionName &&
+      a.avgElo == b.avgElo &&
+      a.groupBroadcastId == b.groupBroadcastId &&
+      a.pgn == b.pgn &&
+      listEquals(a.search, b.search) &&
+      _sameCachedPlayers(a.players, b.players);
+}
+
+bool _sameCachedPlayers(List<Player>? a, List<Player>? b) {
+  if (identical(a, b)) return true;
+  if (a == null || b == null || a.length != b.length) return false;
+  for (var i = 0; i < a.length; i++) {
+    final left = a[i];
+    final right = b[i];
+    if (left.name != right.name ||
+        left.title != right.title ||
+        left.rating != right.rating ||
+        left.fideId != right.fideId ||
+        left.fed != right.fed ||
+        left.clock != right.clock ||
+        left.team != right.team ||
+        left.customPoints != right.customPoints) {
+      return false;
+    }
+  }
+  return true;
 }
 
 /// Isolate worker: compressed (or legacy raw) cache string -> `List<Games>`.
@@ -117,6 +192,11 @@ class GamesLocalStorage {
   static final Map<String, _RecentTourFetch> _recentTourFetches =
       <String, _RecentTourFetch>{};
 
+  /// The list behind each tour's last successful cache write, so an
+  /// unchanged refetch skips encoding and writing the whole catalogue again.
+  static final Map<String, List<Games>> _cachedTourGames =
+      <String, List<Games>>{};
+
   String _getCacheKey(String tourId) => 'games_$tourId';
 
   List<Games>? _getReusableRecentFetch(String tourId) {
@@ -142,6 +222,42 @@ class GamesLocalStorage {
       _recentTourFetches.remove(_recentTourFetches.keys.first);
     }
   }
+
+  void _rememberCachedTourGames(String tourId, List<Games> games) {
+    _cachedTourGames
+      ..remove(tourId)
+      ..[tourId] = games;
+    while (_cachedTourGames.length > _maxRecentTourFetches) {
+      _cachedTourGames.remove(_cachedTourGames.keys.first);
+    }
+  }
+
+  /// Writes [games] as [tourId]'s cache entry unless the last entry this
+  /// session wrote for it holds the same games.
+  void _saveGamesToCache(String tourId, List<Games> games) {
+    final written = _cachedTourGames[tourId];
+    if (written != null && sameGamesCacheSnapshot(written, games)) {
+      // Keep only the newest of two equal lists reachable.
+      _rememberCachedTourGames(tourId, games);
+      return;
+    }
+
+    // Native builds encode in a background isolate (see _encodeAndCompress).
+    compute(_encodeAndCompress, games).then((encoded) async {
+      try {
+        final db = ref.read(appDatabaseProvider);
+        await db.setCache(key: _getCacheKey(tourId), value: encoded);
+        _rememberCachedTourGames(tourId, games);
+      } catch (e) {
+        ref
+            .read(loggerProvider)
+            .logError('Failed to save games to cache: $e', null);
+      }
+    });
+  }
+
+  @visibleForTesting
+  static void resetCacheWriteMemoForTesting() => _cachedTourGames.clear();
 
   Future<({bool found, List<Games> games})> _readCachedGames(
     String tourId,
@@ -216,18 +332,7 @@ class GamesLocalStorage {
               );
 
       _rememberRecentTourFetch(tourId, games);
-
-      // Compress + save entirely in a background isolate — zero main-thread work
-      compute(_encodeAndCompress, games).then((compressed) async {
-        try {
-          final db = ref.read(appDatabaseProvider);
-          await db.setCache(key: _getCacheKey(tourId), value: compressed);
-        } catch (e) {
-          ref
-              .read(loggerProvider)
-              .logError('Failed to save games to cache: $e', null);
-        }
-      });
+      _saveGamesToCache(tourId, games);
 
       return games;
     } catch (error, st) {

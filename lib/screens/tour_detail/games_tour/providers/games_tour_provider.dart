@@ -5,6 +5,7 @@ import 'package:chessever/repository/supabase/game/games.dart';
 import 'package:chessever/repository/supabase/round/round_repository.dart';
 import 'package:chessever/screens/tour_detail/games_tour/providers/initial_tour_round.dart';
 import 'package:chessever/screens/tour_detail/games_tour/providers/live_rounds_id_provider.dart';
+import 'package:chessever/screens/tour_detail/games_tour/providers/live_tour_id_provider.dart';
 import 'package:chessever/screens/tour_detail/provider/tour_detail_screen_provider.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/scheduler.dart';
@@ -154,6 +155,10 @@ class GamesTourNotifier extends StateNotifier<AsyncValue<List<Games>>> {
   Object? catalogError;
   int _loadGeneration = 0;
   ProviderSubscription? _shouldStreamListener;
+  ProviderSubscription<AsyncValue<List<String>>>? _liveTourIdsListener;
+
+  /// Whether the server lists this tour as live; null until it says.
+  bool? _tourIsLive;
   Timer? _refreshTimer;
   bool _refreshLoopActive = false;
   bool _refreshInFlight = false;
@@ -303,13 +308,18 @@ class GamesTourNotifier extends StateNotifier<AsyncValue<List<Games>>> {
   // channels (see liveGameCardProvider / LiveGamesBatchKey), NOT this poll.
   // This timer is only a slow safety net for set-level changes the per-game
   // streams don't cover: newly added games, round rollovers, completions that
-  // arrive while a card is off-screen. Keep the selected tour responsive, but
-  // avoid starting a synchronized network loop for every sibling stage in
-  // multi-stage events.
+  // arrive while a card is off-screen. Keep the selected tour responsive while
+  // it is live, but avoid starting a synchronized network loop for every
+  // sibling stage in multi-stage events, or for a tour with no live round.
   static const Duration _primarySafetyNetInterval = Duration(seconds: 5);
   static const Duration _siblingSafetyNetInterval = Duration(seconds: 45);
   static const Duration _primaryFirstSafetyNetDelay = Duration(seconds: 2);
   static const Duration _siblingFirstSafetyNetDelayBase = Duration(seconds: 24);
+
+  /// The selected tour polls at the fast cadence unless the server's live
+  /// tour list (`settings.live_tour_ids`) says it has no live round. Until the
+  /// list arrives it counts as live, as it always did.
+  bool get _usesFastSafetyNet => _isPrimaryTour && _tourIsLive != false;
 
   bool get _isPrimaryTour {
     final primaryTourId =
@@ -328,10 +338,12 @@ class GamesTourNotifier extends StateNotifier<AsyncValue<List<Games>>> {
   }
 
   Duration get _safetyNetInterval =>
-      _isPrimaryTour ? _primarySafetyNetInterval : _siblingSafetyNetInterval;
+      _usesFastSafetyNet
+          ? _primarySafetyNetInterval
+          : _siblingSafetyNetInterval;
 
   Duration get _firstSafetyNetDelay =>
-      _isPrimaryTour
+      _usesFastSafetyNet
           ? _primaryFirstSafetyNetDelay
           : _siblingFirstSafetyNetDelayBase +
               Duration(seconds: _stableTourJitterSeconds);
@@ -339,7 +351,34 @@ class GamesTourNotifier extends StateNotifier<AsyncValue<List<Games>>> {
   void _startPeriodicRefresh() {
     if (!_periodicRefreshAllowed || !mounted) return;
     _stopPeriodicRefresh();
+    _watchTourLiveness();
+    _armSafetyNet();
+  }
 
+  /// Follows this tour's place in the live tour list while the safety net
+  /// runs, moving the loop between the fast and the quiet cadence.
+  void _watchTourLiveness() {
+    if (_liveTourIdsListener != null) return;
+    final id = tourId.trim();
+    _liveTourIdsListener = ref.listen<AsyncValue<List<String>>>(
+      liveTourIdProvider,
+      (_, next) {
+        final liveIds = next.valueOrNull;
+        if (liveIds == null) return;
+        final isLive = liveIds.any((liveId) => liveId.trim() == id);
+        if (isLive == _tourIsLive) return;
+        final wasFast = _usesFastSafetyNet;
+        _tourIsLive = isLive;
+        if (_refreshLoopActive && mounted && wasFast != _usesFastSafetyNet) {
+          _armSafetyNet();
+        }
+      },
+      fireImmediately: true,
+    );
+  }
+
+  void _armSafetyNet() {
+    _cancelSafetyNetTimer();
     final interval = _safetyNetInterval;
     final firstDelay = _firstSafetyNetDelay;
     final generation = _refreshGeneration;
@@ -364,11 +403,18 @@ class GamesTourNotifier extends StateNotifier<AsyncValue<List<Games>>> {
     );
   }
 
-  void _stopPeriodicRefresh() {
+  void _cancelSafetyNetTimer() {
     _refreshGeneration++;
-    _refreshLoopActive = false;
     _refreshTimer?.cancel();
     _refreshTimer = null;
+  }
+
+  void _stopPeriodicRefresh() {
+    _cancelSafetyNetTimer();
+    _refreshLoopActive = false;
+    _liveTourIdsListener?.close();
+    _liveTourIdsListener = null;
+    _tourIsLive = null;
     debugPrint(
       '🔥 GamesTourNotifier: Stopped periodic refresh for tour $tourId',
     );
