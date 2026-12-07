@@ -58,8 +58,11 @@ const double kDiscoveryTileGap = 12;
 /// Space under the grid before the toolbar.
 const double kDiscoveryGridBottomGap = 14;
 
-/// The phone tile art's proportions (768×512).
-const double _kTileArtAspect = 1.5;
+/// Proportions of the tile compositions (`desktop_discovery_*.webp`, 780×300).
+/// Each is the phone's picture with its dark field keyed to transparency and
+/// its subject seated for a 100 px tile, so the picture sits on the tile's
+/// own surface with no second black and no edge where it begins.
+const double _kTileArtAspect = 2.6;
 
 /// Below this width the grid wraps to two columns.
 const double _kTwoColumnBelow = 640;
@@ -91,8 +94,13 @@ enum _DiscoveryEntry {
 
   final String title;
 
-  /// The phone tile's artwork; null for the two live backgrounds.
+  /// The phone tile's artwork (the toolbar dock's chips); null for the two
+  /// live backgrounds.
   final String? art;
+
+  /// The tile's composition of [art], or null for the live backgrounds.
+  String? get tileArt =>
+      art == null ? null : 'assets/pngs/desktop_discovery_$name.webp';
 
   VoidCallback action(DesktopDiscoveryActions actions) => switch (this) {
     favorites => actions.onFavoritesTap,
@@ -326,33 +334,21 @@ class _TileArt extends ConsumerWidget {
         );
       default:
         final dpr = MediaQuery.devicePixelRatioOf(context);
+        // Flush with the tile's right edge: the composition already seats
+        // its subject (whole, or entering from the corner on purpose), and
+        // [_TileFade] carries it out toward the name.
         return Positioned(
-          right: -width * 0.1,
+          right: 0,
           top: 0,
           bottom: 0,
           width: kDiscoveryTileHeight * _kTileArtAspect,
-          child: Stack(
-            fit: StackFit.expand,
-            children: [
-              Image.asset(
-                entry.art!,
-                fit: BoxFit.fitHeight,
-                filterQuality: FilterQuality.medium,
-                // Decoded at the drawn height, not the asset's full size.
-                cacheHeight: (kDiscoveryTileHeight * dpr).round(),
-              ),
-              // The art carries its own backdrop, a shade off the tile. Fade
-              // its left edge into the surface so no rectangle shows where
-              // the picture begins.
-              const DecoratedBox(
-                decoration: BoxDecoration(
-                  gradient: LinearGradient(
-                    colors: [_kTileSurface, Color(0x00141416)],
-                    stops: [0, 0.45],
-                  ),
-                ),
-              ),
-            ],
+          child: Image.asset(
+            entry.tileArt!,
+            fit: BoxFit.fitHeight,
+            alignment: Alignment.centerRight,
+            filterQuality: FilterQuality.medium,
+            // Decoded at the drawn height, not the asset's full size.
+            cacheHeight: (kDiscoveryTileHeight * dpr).round(),
           ),
         );
     }

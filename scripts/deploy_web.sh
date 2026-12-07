@@ -12,7 +12,8 @@ REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$REPO_ROOT"
 : "${CLOUDFLARE_ACCOUNT_ID:?Set CLOUDFLARE_ACCOUNT_ID to the account that owns the chessever.com zone}"
 
-if [[ ! -f build/web/main.dart.wasm ]]; then
+# The build is content-hashed (main.dart.<hash>.wasm).
+if ! compgen -G 'build/web/main.dart.*.wasm' > /dev/null; then
   echo "build/web has no Wasm build; run scripts/build_web.sh first." >&2
   exit 1
 fi

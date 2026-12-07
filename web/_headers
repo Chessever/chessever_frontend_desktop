@@ -13,3 +13,14 @@
 # web_boot.dart logs `cross-origin isolated: true|false` at startup.
 /*
   Document-Isolation-Policy: isolate-and-credentialless
+
+# scripts/build_web.sh builds with --web-content-hash: these names carry a hash
+# of their content, so a new build gets new names and a browser may keep each
+# file for a year without asking again. Everything else (index.html, which
+# names the current hashes, flutter_bootstrap.js, version.json, the web/
+# copies) keeps Workers' default `max-age=0, must-revalidate`, so a deploy is
+# seen on the next load. Nothing unhashed may be written under /assets/.
+/main.dart.*
+  Cache-Control: public, max-age=31536000, immutable
+/assets/*
+  Cache-Control: public, max-age=31536000, immutable
