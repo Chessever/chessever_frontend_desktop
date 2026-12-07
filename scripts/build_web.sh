@@ -55,8 +55,8 @@ flutter build web --wasm --release --no-tree-shake-icons --web-content-hash \
   "$@"
 
 # Post-processing. Every file left under assets/ must carry the hash of its
-# own final content: web_worker/index.js serves assets/* as immutable for a
-# year, so a name reused for different bytes would stay stale in browsers.
+# own final content: web_worker/index.js serves hashed names as immutable for
+# a year, so a name reused for different bytes would stay stale in browsers.
 #  1. The desktop Stockfish binaries are bundled assets that never run in a
 #     browser, and each exceeds the 25 MiB per-file limit for Workers assets.
 #  2. The web engine downloads every font in FontManifest before it draws the
@@ -70,7 +70,10 @@ flutter build web --wasm --release --no-tree-shake-icons --web-content-hash \
 #  4. The edited FontManifest is renamed to the hash of its new content, and
 #     the build config (inlined into index.html, and in flutter_bootstrap.js)
 #     and precache_manifest.json are pointed at it.
-#  5. index.html gets a preload per remaining font. The engine only fetches
+#  5. A few package files are loaded by their plain path rather than through
+#     Flutter's asset manager, so they also get a copy under that name (see
+#     loaded_by_name). The Worker keeps default caching for unhashed names.
+#  6. index.html gets a preload per remaining font. The engine only fetches
 #     them after main.dart.wasm has downloaded and compiled; preloaded, they
 #     download alongside it. The engine fetches 'assets/<asset>' with a plain
 #     fetch(), which an `as="fetch" crossorigin` preload matches exactly.
@@ -165,7 +168,20 @@ for name in ('index.html', 'flutter_bootstrap.js'):
 precache['entries'].sort(key=lambda e: e['url'])
 precache_path.write_text(json.dumps(precache, indent=2) + '\n')
 
-# 5. Font preloads. Uri.encodeFull keeps these characters, so the URLs match
+# 5. Files loaded by their plain path. purchases_flutter's web plugin adds
+# <script src="assets/packages/purchases_flutter/assets/web/
+# purchases_js_hybrid_mappings.js"> itself (purchases_flutter_web.dart), so
+# RevenueCat on the web needs that exact name.
+loaded_by_name = ['packages/purchases_flutter/assets/web/purchases_js_hybrid_mappings.js']
+for asset in loaded_by_name:
+    plain = web / 'assets' / asset
+    stem, suffix = plain.name.rsplit('.', 1)
+    hashed = sorted(plain.parent.glob(f'{stem}.*.{suffix}'))
+    if len(hashed) != 1:
+        raise SystemExit(f'Expected one hashed copy of {asset}, found {hashed}')
+    shutil.copyfile(hashed[0], plain)
+
+# 6. Font preloads. Uri.encodeFull keeps these characters, so the URLs match
 # the engine's.
 links = []
 for family in manifest:
@@ -180,9 +196,11 @@ if html.count(marker) != 1:
     raise SystemExit(f'{index} must contain {marker} exactly once')
 index.write_text(html.replace(marker, '\n  '.join(links)))
 
-# Everything under assets/ must be content-hashed (see web_worker/index.js).
+# Everything else under assets/ must be content-hashed (see
+# web_worker/index.js).
+plain_names = {f'assets/{asset}' for asset in loaded_by_name}
 unhashed = [str(p.relative_to(web)) for p in (web / 'assets').rglob('*')
-            if p.is_file()
+            if p.is_file() and str(p.relative_to(web)) not in plain_names
             and not re.search(r'\.[0-9a-f]{8}(\.[A-Za-z0-9]+)?$', p.name)]
 if unhashed:
     raise SystemExit(f'Files under assets/ without a content hash: {unhashed}')
