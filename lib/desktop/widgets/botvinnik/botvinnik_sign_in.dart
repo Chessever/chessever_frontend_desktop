@@ -4,13 +4,10 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 
 import 'package:chessever/desktop/services/auth/desktop_auth_browser.dart';
 import 'package:chessever/desktop/services/auth/desktop_auth_service.dart';
-import 'package:chessever/desktop/widgets/cursor_mode.dart';
-import 'package:chessever/desktop/widgets/deferred_pointer_state.dart';
-import 'package:chessever/desktop/widgets/desktop_icon.dart';
 import 'package:chessever/desktop/widgets/desktop_modal.dart';
 import 'package:chessever/desktop/widgets/sign_in_with_apple_button.dart';
+import 'package:chessever/desktop/widgets/sign_in_with_google_button.dart';
 import 'package:chessever/theme/app_theme.dart';
-import 'package:chessever/utils/svg_asset.dart';
 
 /// Desktop sign-in for Botvinnik, one of the two places a permanent account
 /// is required. Uses the same loopback OAuth as the Welcome screen, so it
@@ -89,8 +86,7 @@ class _BotvinnikSignInBodyState extends State<_BotvinnikSignInBody> {
             style: TextStyle(color: kWhiteColor70, fontSize: 13, height: 1.45),
           ),
           const SizedBox(height: 20),
-          _ProviderButton(
-            asset: SvgAsset.googleColorIcon,
+          SignInWithGoogleButton(
             label:
                 _busy == _Provider.google
                     ? (kIsWeb
@@ -99,7 +95,7 @@ class _BotvinnikSignInBodyState extends State<_BotvinnikSignInBody> {
                         ? 'Signing in'
                         : 'Opening browser')
                     : 'Continue with Google',
-            onPress: _busy == null ? () => _signIn(_Provider.google) : null,
+            onPressed: _busy == null ? () => _signIn(_Provider.google) : null,
           ),
           const SizedBox(height: 10),
           SignInWithAppleButton(
@@ -116,80 +112,6 @@ class _BotvinnikSignInBodyState extends State<_BotvinnikSignInBody> {
             ),
           ],
         ],
-      ),
-    );
-  }
-}
-
-class _ProviderButton extends StatefulWidget {
-  const _ProviderButton({
-    required this.asset,
-    required this.label,
-    required this.onPress,
-  });
-
-  final String asset;
-  final String label;
-  final VoidCallback? onPress;
-
-  @override
-  State<_ProviderButton> createState() => _ProviderButtonState();
-}
-
-class _ProviderButtonState extends State<_ProviderButton>
-    with DeferredPointerStateMixin<_ProviderButton> {
-  bool _hovered = false;
-
-  @override
-  Widget build(BuildContext context) {
-    final enabled = widget.onPress != null;
-    final hovered = enabled && _hovered;
-    return CursorAware(
-      mode: enabled ? CursorMode.hover : CursorMode.pointer,
-      child: MouseRegion(
-        onEnter: (_) => setStateAfterPointerEvent(() => _hovered = true),
-        onExit: (_) => setStateAfterPointerEvent(() => _hovered = false),
-        child: GestureDetector(
-          behavior: HitTestBehavior.opaque,
-          onTap: widget.onPress,
-          child: Semantics(
-            button: true,
-            enabled: enabled,
-            label: widget.label,
-            child: AnimatedContainer(
-              duration: const Duration(milliseconds: 140),
-              curve: Curves.easeOutCubic,
-              height: 44,
-              padding: const EdgeInsets.symmetric(horizontal: 14),
-              decoration: BoxDecoration(
-                color: hovered ? kBlack3Color : Colors.transparent,
-                borderRadius: BorderRadius.circular(8),
-                border: Border.all(
-                  color:
-                      hovered
-                          ? kWhiteColor.withValues(alpha: 0.18)
-                          : kDividerColor,
-                ),
-              ),
-              child: Row(
-                mainAxisAlignment: MainAxisAlignment.center,
-                crossAxisAlignment: CrossAxisAlignment.center,
-                children: [
-                  DesktopIcon(widget.asset, size: 18),
-                  const SizedBox(width: 10),
-                  Text(
-                    widget.label,
-                    style: TextStyle(
-                      color: enabled ? kWhiteColor : kLightGreyColor,
-                      fontSize: 13,
-                      fontWeight: FontWeight.w600,
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ),
-        ),
       ),
     );
   }

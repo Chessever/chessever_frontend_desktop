@@ -32,6 +32,7 @@ import 'package:chessever/desktop/widgets/desktop_delete_account_dialog.dart';
 import 'package:chessever/desktop/widgets/botvinnik/botvinnik_ai_consent_dialog.dart';
 import 'package:chessever/desktop/widgets/keyboard_shortcuts_section.dart';
 import 'package:chessever/desktop/widgets/sign_in_with_apple_button.dart';
+import 'package:chessever/desktop/widgets/sign_in_with_google_button.dart';
 import 'package:chessever/desktop/widgets/spring_scroll_physics.dart';
 import 'package:chessever/desktop/widgets/spring_tokens.dart';
 import 'package:chessever/desktop/services/engine/uci_engine.dart';
@@ -406,10 +407,10 @@ class _AccountSection extends ConsumerWidget {
               spacing: 8,
               runSpacing: 8,
               children: [
-                _PrimaryButton(
-                  icon: Icons.account_circle_rounded,
+                SignInWithGoogleButton(
                   label: signingIn ? 'Signing in…' : 'Sign in with Google',
-                  onTap: signingIn ? null : onGoogleSignIn,
+                  height: 36,
+                  onPressed: signingIn ? null : onGoogleSignIn,
                 ),
                 SignInWithAppleButton(
                   title: SignInWithAppleTitle.signIn,

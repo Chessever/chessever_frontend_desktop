@@ -1,14 +1,11 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
-import 'package:forui/forui.dart';
 
 import 'package:chessever/desktop/services/auth/desktop_auth_browser.dart';
 import 'package:chessever/desktop/services/auth/desktop_guest_upgrade.dart';
-import 'package:chessever/desktop/widgets/desktop_icon.dart';
-import 'package:chessever/desktop/widgets/play_forui_styles.dart';
 import 'package:chessever/desktop/widgets/sign_in_with_apple_button.dart';
+import 'package:chessever/desktop/widgets/sign_in_with_google_button.dart';
 import 'package:chessever/theme/app_theme.dart';
-import 'package:chessever/utils/svg_asset.dart';
 
 /// The first action on a guest's profile, independent of local profile loading.
 class DesktopProfileSignIn extends StatelessWidget {
@@ -118,20 +115,11 @@ class DesktopProfileSignIn extends StatelessWidget {
         onPressed: busyProvider == null ? () => onSignIn(provider) : null,
       );
     }
-    const label = 'Sign in with Google';
-    return FButton(
-      style: playPrimaryActionButtonStyle(
-        padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 15),
-        radius: 8,
-      ),
-      onPress: busyProvider == null ? () => onSignIn(provider) : null,
-      prefix: const DesktopIcon(SvgAsset.googleColorIcon, size: 18),
-      child: Flexible(
-        child: Text(
-          busyProvider == provider ? 'Signing in…' : label,
-          textAlign: TextAlign.center,
-        ),
-      ),
+    return SignInWithGoogleButton(
+      label: busyProvider == provider ? 'Signing in…' : 'Sign in with Google',
+      // The same height as the Apple button beside it.
+      height: 48,
+      onPressed: busyProvider == null ? () => onSignIn(provider) : null,
     );
   }
 }

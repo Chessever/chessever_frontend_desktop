@@ -6,6 +6,7 @@ import 'package:flutter_svg/flutter_svg.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:chessever/desktop/widgets/sign_in_with_apple_button.dart';
+import 'package:chessever/desktop/widgets/sign_in_with_google_button.dart';
 import 'package:chessever/utils/svg_asset.dart';
 
 /// App Review rejected the Mac App Store build (guideline 4) for a Sign in
@@ -57,9 +58,7 @@ void main() {
     });
   }
 
-  testWidgets('white fill, at least 140pt wide, and pressable', (
-    tester,
-  ) async {
+  testWidgets('white fill, at least 140pt wide, and pressable', (tester) async {
     var taps = 0;
     await tester.pumpWidget(
       host(
@@ -84,5 +83,42 @@ void main() {
 
     await tester.tap(find.text('Sign in with Apple'));
     expect(taps, 1);
+  });
+
+  testWidgets('a stacked Google and Apple pair lines up marks and titles', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      host(
+        Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            SignInWithGoogleButton(onPressed: () {}),
+            const SizedBox(height: 12),
+            SignInWithAppleButton(onPressed: () {}),
+          ],
+        ),
+      ),
+    );
+
+    Rect mark(Type button) => tester.getRect(
+      find.descendant(
+        of: find.byType(button),
+        matching: find.byType(SvgPicture),
+      ),
+    );
+    final google = mark(SignInWithGoogleButton);
+    final apple = mark(SignInWithAppleButton);
+    // Both marks are centred in slots of the same width at the leading edge.
+    expect(google.center.dx, moreOrLessEquals(apple.center.dx));
+    expect(
+      tester.getCenter(find.text('Continue with Google')).dx,
+      moreOrLessEquals(tester.getCenter(find.text('Continue with Apple')).dx),
+    );
+    expect(
+      tester.getSize(find.byType(SignInWithGoogleButton)),
+      tester.getSize(find.byType(SignInWithAppleButton)),
+    );
   });
 }

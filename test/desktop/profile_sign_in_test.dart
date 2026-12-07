@@ -12,6 +12,8 @@ import 'package:chessever/desktop/services/play/play_achievements.dart';
 import 'package:chessever/desktop/services/play/play_profile_repository.dart';
 import 'package:chessever/desktop/state/desktop_account_identity.dart';
 import 'package:chessever/desktop/widgets/desktop_profile_sign_in.dart';
+import 'package:chessever/desktop/widgets/sign_in_with_apple_button.dart';
+import 'package:chessever/desktop/widgets/sign_in_with_google_button.dart';
 import 'package:chessever/theme/app_theme.dart';
 
 void main() {
@@ -78,8 +80,9 @@ void main() {
         DesktopAccountProvider.apple,
       ]);
 
-      // FButton owns keyboard behavior; the profile adds no shortcut map that
-      // could shadow the shell's Cmd/Ctrl+Shift+F global search shortcut.
+      // The provider surface activates on the app's own ActivateIntent; it
+      // adds no shortcut map that could shadow the shell's Cmd/Ctrl+Shift+F
+      // global search shortcut.
       Focus.of(tester.element(find.text('Sign in with Google'))).requestFocus();
       await tester.pump();
       await tester.sendKeyEvent(LogicalKeyboardKey.enter);
@@ -105,9 +108,7 @@ void main() {
         find.textContaining('Finish signing in with Google'),
         findsOneWidget,
       );
-      for (final button in tester.widgetList<FButton>(find.byType(FButton))) {
-        expect(button.onPress, isNull);
-      }
+      expect(_onPressedOfBoth(tester), [isNull, isNull]);
     },
   );
 
@@ -120,9 +121,7 @@ void main() {
       ),
     );
     expect(find.text('Sign-in was cancelled.'), findsOneWidget);
-    for (final button in tester.widgetList<FButton>(find.byType(FButton))) {
-      expect(button.onPress, isNotNull);
-    }
+    expect(_onPressedOfBoth(tester), [isNotNull, isNotNull]);
   });
 
   testWidgets(
@@ -206,3 +205,13 @@ class _Achievements extends StateNotifier<PlayAchievementsState>
   @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
+
+/// The tap handlers of the Google and Apple buttons, in that order.
+List<VoidCallback?> _onPressedOfBoth(WidgetTester tester) => [
+  tester
+      .widget<SignInWithGoogleButton>(find.byType(SignInWithGoogleButton))
+      .onPressed,
+  tester
+      .widget<SignInWithAppleButton>(find.byType(SignInWithAppleButton))
+      .onPressed,
+];
