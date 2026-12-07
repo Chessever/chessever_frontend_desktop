@@ -1,11 +1,9 @@
 import 'dart:async';
-import 'package:chessever/desktop/widgets/scroll_settled_entrance.dart';
 import 'package:chessever/desktop/widgets/desktop_compact_player_identity.dart';
 import 'package:chessever/desktop/widgets/desktop_scroll_controller.dart';
 import 'package:chessever/desktop/services/desktop_player_favorite_actions.dart';
 
 import 'package:country_flags/country_flags.dart';
-import 'package:cue/cue.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_animate/flutter_animate.dart';
 import 'package:flutter_hooks/flutter_hooks.dart';
@@ -825,25 +823,19 @@ class _FavoriteLiveGameCard extends ConsumerWidget {
     final streamingEnabled = ref.watch(
       activeTabKindProvider.select((kind) => kind == TabKind.favorites),
     );
-    return ScrollSettledEntrance(
-      entrance:
-          (child) => Cue.onMount(
-            motion: const CueMotion.smooth(),
-            acts: const [Act.fadeIn(), Act.slideY(from: 0.12)],
-            child: child,
-          ),
-      child: LiveDesktopGameCard(
-        game: game,
-        tournamentTitle: 'Favorites',
-        eventGames: allGames,
-        eventGamesContinuation: const BoardTabGamesContinuation.favorites(),
-        layout: layout,
-        selected: selected,
-        viewSource: ChessboardView.favScorecard,
-        accessContext: desktopFavoritesFeedAccessContext,
-        streamingEnabled: streamingEnabled && streamEnabled,
-        allowStockfishFallback: streamEnabled,
-      ),
+    // Visible from its first frame: an on-mount fade ran the card (mini
+    // board included) through an offscreen layer.
+    return LiveDesktopGameCard(
+      game: game,
+      tournamentTitle: 'Favorites',
+      eventGames: allGames,
+      eventGamesContinuation: const BoardTabGamesContinuation.favorites(),
+      layout: layout,
+      selected: selected,
+      viewSource: ChessboardView.favScorecard,
+      accessContext: desktopFavoritesFeedAccessContext,
+      streamingEnabled: streamingEnabled && streamEnabled,
+      allowStockfishFallback: streamEnabled,
     );
   }
 }
