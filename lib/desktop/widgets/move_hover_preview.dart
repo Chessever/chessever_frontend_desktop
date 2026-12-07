@@ -6,6 +6,7 @@ import 'package:flutter/rendering.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:motor/motor.dart';
 
+import 'package:chessever/desktop/widgets/app_static_chessboard.dart';
 import 'package:chessever/providers/board_settings_provider_new.dart';
 import 'package:chessever/desktop/widgets/spring_tokens.dart';
 import 'package:chessever/theme/app_theme.dart';
@@ -616,7 +617,7 @@ class _PopupCard extends StatelessWidget {
         child: SizedBox(
           width: size,
           height: size,
-          child: StaticChessboard(
+          child: AppStaticChessboard(
             size: size,
             orientation: orientation,
             fen: fen,

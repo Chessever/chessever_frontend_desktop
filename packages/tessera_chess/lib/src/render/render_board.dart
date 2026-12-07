@@ -688,6 +688,24 @@ class RenderTesseraBoard extends RenderBox {
       final from = inFlight[m.from] ?? squareCenter(m.from);
       final to = squareCenter(m.to);
       final squares = (to - from).distance / squareSize;
+      if (m.morphTo != null && _motion.promotion == TesseraPromotion.swap) {
+        // The new piece stands on its square from the first frame; the pawn
+        // fades out on the square it left.
+        final steps = math.max(1, squares.round());
+        final duration = _flightDuration(_motion, squares, steps);
+        flightTime = math.max(flightTime, duration);
+        _fades.add(
+          _Fade(
+            code: m.code,
+            square: m.from,
+            start: -1,
+            delay: 0,
+            duration: math.max(1.0, duration),
+            plain: true,
+          ),
+        );
+        continue;
+      }
       final dir =
           squares > 0 ? (to - from) / (to - from).distance : Offset.zero;
       final kind = TesseraPiece.kindOf(m.code);
@@ -1068,7 +1086,9 @@ class RenderTesseraBoard extends RenderBox {
     for (final f in _flights) {
       if (!f.done(_now)) continue;
       final promotion = motion.promotion;
-      if (f.morphTo != null && promotion != TesseraPromotion.dissolve) {
+      if (f.morphTo != null &&
+          promotion != TesseraPromotion.dissolve &&
+          promotion != TesseraPromotion.swap) {
         if (!f.morphed) {
           f.morphed = true;
           _promos.add(
@@ -1596,15 +1616,16 @@ class RenderTesseraBoard extends RenderBox {
     // 1. Surface: one baked image, or two flat draws while loading.
     final surface = SurfaceCache.lookup(board, side * _dpr, radius * _dpr);
     if (surface != null) {
+      final w = surface.width.toDouble();
+      final h = surface.height.toDouble();
       canvas.drawImageRect(
         surface,
-        Rect.fromLTWH(
-          0,
-          0,
-          surface.width.toDouble(),
-          surface.height.toDouble(),
-        ),
-        rect,
+        Rect.fromLTWH(0, 0, w, h),
+        // A texture baked at the board's own size is drawn 1:1; its last
+        // column already holds the board's partial pixel.
+        SurfaceCache.drawsAtOwnSize(board)
+            ? Rect.fromLTWH(offset.dx, offset.dy, w / _dpr, h / _dpr)
+            : rect,
         Paint()..filterQuality = FilterQuality.low,
       );
     } else {
@@ -1719,6 +1740,9 @@ class RenderTesseraBoard extends RenderBox {
     if (_coordinates && !cornerLabels) _paintCoordinates(canvas, offset, side);
 
     final atlas = PieceAtlas.of(_theme.pieces, sq * _dpr);
+    // Tiny squares draw an image set's pieces one by one, straight from
+    // their images (PieceAtlas.drawApartBelow).
+    final apart = sq < PieceAtlas.drawApartBelow ? atlas.sources : null;
 
     // 2c. Captures that go into the board (sinking, coming apart, going
     // flat) or fall or lift away behind it (toppling, plucked) happen under
@@ -1757,6 +1781,15 @@ class RenderTesseraBoard extends RenderBox {
       if (code == 0 || hidden[s] != 0) continue;
       final o = offset + squareOrigin(s);
       final turn = turns.isEmpty ? null : turns[s];
+      if (apart != null) {
+        _drawImagePiece(
+          canvas,
+          apart[TesseraPiece.atlasIndex(code)],
+          Rect.fromLTWH(o.dx, o.dy, sq, sq),
+          turn ?? 0,
+        );
+        continue;
+      }
       if (turn != null && turn != 0) {
         _pushTurned(
           n++,
@@ -1805,6 +1838,12 @@ class RenderTesseraBoard extends RenderBox {
         width: sq * shrink,
         height: sq * shrink,
       );
+      final paint = Paint()..color = Color.fromRGBO(0, 0, 0, alpha);
+      final sources = atlas.sources;
+      if (sources != null) {
+        _drawImagePiece(canvas, sources[idx], dst, 0, paint);
+        continue;
+      }
       canvas.drawImageRect(
         atlas.image,
         Rect.fromLTWH(
@@ -1814,9 +1853,7 @@ class RenderTesseraBoard extends RenderBox {
           atlas.cell,
         ),
         dst,
-        Paint()
-          ..filterQuality = atlas.filterQuality
-          ..color = Color.fromRGBO(0, 0, 0, alpha),
+        paint..filterQuality = atlas.filterQuality,
       );
     }
 
@@ -1835,6 +1872,21 @@ class RenderTesseraBoard extends RenderBox {
         final s = scale * settle * (1 + f.lift * math.sin(math.pi * t));
         final code = t >= 1 && f.morphTo != null ? f.morphTo! : f.code;
         final (turn, pivot) = _flightTurn(f, t);
+        final sources = atlas.sources;
+        if (sources != null && turn == 0) {
+          // An image set's piece in the air is drawn on its own, straight
+          // from its image as an image drawn into a square is: a board of
+          // one or two moving pieces pays nothing for it, and it lands on
+          // exactly the pixels the resting piece then takes.
+          final size = atlas.cell * s;
+          _drawImagePiece(
+            canvas,
+            sources[TesseraPiece.atlasIndex(code)],
+            Rect.fromCenter(center: c, width: size, height: size),
+            0,
+          );
+          continue;
+        }
         _pushTurned(
           m++,
           atlas,
@@ -2221,6 +2273,7 @@ class RenderTesseraBoard extends RenderBox {
     TesseraPromotion.unstitch => 440,
     TesseraPromotion.press => 260,
     TesseraPromotion.rise => 440,
+    TesseraPromotion.swap => 1,
   };
 
   Rect _src(PieceAtlas atlas, int code) {
@@ -2363,7 +2416,7 @@ class RenderTesseraBoard extends RenderBox {
           );
         }
         canvas.restore();
-      case TesseraPromotion.dissolve:
+      case TesseraPromotion.dissolve || TesseraPromotion.swap:
         break;
     }
   }
@@ -2891,6 +2944,37 @@ class RenderTesseraBoard extends RenderBox {
     final j = i * 4;
     _xf[j] = c;
     _xf[j + 1] = sn;
+  }
+
+  /// One piece of an image set drawn straight from its [image] into [dst],
+  /// turned by [turn] about its centre: the call an image drawn into a
+  /// square makes, so it samples (with mipmaps) as that would.
+  void _drawImagePiece(
+    Canvas canvas,
+    ui.Image image,
+    Rect dst,
+    double turn, [
+    Paint? paint,
+  ]) {
+    final p = (paint ?? Paint())..filterQuality = FilterQuality.medium;
+    final src = Rect.fromLTWH(
+      0,
+      0,
+      image.width.toDouble(),
+      image.height.toDouble(),
+    );
+    if (turn == 0) {
+      canvas.drawImageRect(image, src, dst, p);
+      return;
+    }
+    final c = dst.center;
+    canvas
+      ..save()
+      ..translate(c.dx, c.dy)
+      ..rotate(turn)
+      ..translate(-c.dx, -c.dy)
+      ..drawImageRect(image, src, dst, p)
+      ..restore();
   }
 
   void _drawSprites(Canvas canvas, PieceAtlas atlas, int n) {

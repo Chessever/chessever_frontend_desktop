@@ -9,6 +9,7 @@
 library;
 
 export 'src/art/board_theme.dart';
+export 'src/art/images.dart' show TesseraImage;
 export 'src/art/motion.dart';
 export 'src/art/glyphs.dart' show PieceGlyph, FacetGeometry;
 export 'src/art/piece_set.dart'

@@ -180,6 +180,15 @@ final class TesseraPieceSet {
   /// Whether this set paints from images ([TesseraPieceSet.images]).
   bool get usesImages => _images != null;
 
+  /// Loads every image this set paints from. Boards repaint by themselves
+  /// when images arrive; await this only where a board gets one frame (an
+  /// offscreen capture) or to show the first frame complete.
+  Future<void> precache() async {
+    final images = _images;
+    if (images == null) return;
+    await Future.wait([for (final i in images) i.load()]);
+  }
+
   /// The decoded images of a ready image set, in atlas order.
   List<ui.Image> get _decoded => [
     for (final i in _images ?? const <TesseraImage>[])
@@ -413,6 +422,7 @@ final class PieceAtlas {
     this.pad, {
     this.columns = 6,
     this.filterQuality = ui.FilterQuality.low,
+    this.sources,
   });
 
   final ui.Image image;
@@ -430,6 +440,12 @@ final class PieceAtlas {
   /// packed once at its own size and minified with mipmaps
   /// ([ui.FilterQuality.medium]).
   final ui.FilterQuality filterQuality;
+
+  /// The twelve images of an image set, in atlas order; null for drawn
+  /// sets. A piece in motion or fading, and every piece on squares under
+  /// [drawApartBelow], is drawn straight from its image, sampled as any
+  /// image drawn into a square is.
+  final List<ui.Image>? sources;
 
   double get _stride => cell + pad * 2;
 
@@ -487,11 +503,23 @@ final class PieceAtlas {
   static final Map<double, PieceAtlas> _blank = {};
   static const int _cacheLimit = 10;
 
+  /// Squares narrower than this many logical pixels draw an image set's
+  /// pieces one by one, each straight from its image ([sources]).
+  ///
+  /// A sprite sheet drawn far below its own size is sampled without the
+  /// mipmaps an image drawn into a rectangle is minified with, so tiny
+  /// pieces would alias; and a copy scaled ahead to the square cannot land
+  /// on the same pixels once the board sits between device pixels. Above
+  /// this size the sheet is sharp and one draw serves every piece. 16 is
+  /// where chessground makes the same switch.
+  static const double drawApartBelow = 16;
+
   /// The atlas for [set] at a square of [devicePixels], built on first use.
   ///
   /// Building records twelve vector glyphs and rasterizes them on the GPU
   /// with `toImageSync`, well under a millisecond, and the result is shared
-  /// by every board of that size.
+  /// by every board of that size. An image set is packed once at its own
+  /// size and shared by every board of every size.
   static PieceAtlas of(TesseraPieceSet set, double devicePixels) {
     final cell = bucketFor(devicePixels);
     if (!set.isReady) {
@@ -591,6 +619,7 @@ final class PieceAtlas {
       pad.toDouble(),
       columns: columns,
       filterQuality: ui.FilterQuality.medium,
+      sources: images,
     );
   }
 

@@ -2,6 +2,7 @@ import 'package:chessground/chessground.dart' as cg;
 import 'package:dartchess/dartchess.dart';
 import 'package:flutter/material.dart';
 
+import 'package:chessever/desktop/widgets/app_static_chessboard.dart';
 import 'package:chessever/providers/board_settings_provider_new.dart';
 import 'package:chessever/screens/tour_detail/games_tour/models/games_tour_model.dart';
 
@@ -93,7 +94,7 @@ class DesktopEndgameBoard extends StatelessWidget {
       loserKingSquare = whiteKingSquare;
     }
 
-    final board = cg.StaticChessboard(
+    final board = AppStaticChessboard(
       size: size,
       fen: displayFen,
       orientation: orientation,

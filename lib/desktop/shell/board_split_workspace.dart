@@ -8,6 +8,7 @@ import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
+import 'package:chessever/desktop/widgets/app_static_chessboard.dart';
 import 'package:chessever/desktop/auth/desktop_access_admission.dart';
 import 'package:chessever/desktop/auth/desktop_access_policy.dart';
 import 'package:chessever/desktop/services/board_unsaved_analysis_guard.dart';
@@ -495,7 +496,7 @@ class _WatchedBoardState extends ConsumerState<_WatchedBoard> {
             child: _PromoteWatchedBoard(
               label: 'Make $label the main board',
               onPromote: widget.onPromote,
-              child: cg.StaticChessboard(
+              child: AppStaticChessboard(
                 size: widget.size,
                 fen:
                     (fen?.isNotEmpty ?? false)

@@ -1,3 +1,4 @@
+import 'package:chessever/desktop/widgets/app_static_chessboard.dart';
 import 'package:chessever/desktop/widgets/desktop_compact_player_identity.dart';
 import 'package:chessever/desktop/widgets/desktop_scroll_controller.dart';
 import 'package:chessever/desktop/auth/web_pgn_access.dart';
@@ -14583,7 +14584,7 @@ class _LibraryPreviewBoard extends StatelessWidget {
         return Center(
           child: SizedBox.square(
             dimension: side,
-            child: cg.StaticChessboard(
+            child: AppStaticChessboard(
               key: ValueKey<String>(
                 'library-preview-board:$fen:${lastMoveUci ?? ''}:$orientation',
               ),

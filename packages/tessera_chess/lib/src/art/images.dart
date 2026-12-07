@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:ui' as ui;
 
 import 'package:flutter/foundation.dart';
@@ -63,6 +64,23 @@ final class TesseraImage extends ChangeNotifier {
 
   /// Starts loading the image if it has not started. Safe to call often.
   void preload() => _resolve();
+
+  /// Loads the image, completing once it has arrived or failed. Await it
+  /// before drawing a board offscreen (a share image, say), which gets no
+  /// second frame to show pieces that arrive late.
+  Future<void> load() {
+    _resolve();
+    if (_image != null || _error != null) return Future.value();
+    final done = Completer<void>();
+    void arrived() {
+      if (_image == null && _error == null) return;
+      removeListener(arrived);
+      if (!done.isCompleted) done.complete();
+    }
+
+    addListener(arrived);
+    return done.future;
+  }
 
   void _resolve() {
     if (_stream != null) return;

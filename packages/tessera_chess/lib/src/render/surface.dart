@@ -55,7 +55,12 @@ abstract final class SurfaceCache {
     // side, in 1/1024 steps (under half a pixel on a 400 px board): a fixed
     // radius on a resizing board then stays one texture per bucket instead
     // of re-baking for every half-pixel of drift.
-    final side = PieceAtlas.bucketFor(sidePx / 8) * 8;
+    //
+    // Flat and image surfaces are baked at the board's own size instead:
+    // they bake in a fraction of a millisecond, and drawn 1:1 their square
+    // edges stay exactly where squares drawn one by one would put them.
+    final exact = drawsAtOwnSize(theme);
+    final side = exact ? sidePx : PieceAtlas.bucketFor(sidePx / 8) * 8;
     final ratio = (radiusPx.clamp(0.0, sidePx) / sidePx * 1024).round();
     final radius = ratio / 1024 * side;
     final key = (theme.id, side, ratio, picture?.revision ?? 0);
@@ -83,9 +88,17 @@ abstract final class SurfaceCache {
     return image;
   }
 
-  /// Records [paint] into a `side` x `side` texture with the corners
-  /// rounded to [radius] and the theme's color filter applied. The filter
-  /// runs here, once per size, never per frame.
+  /// Whether [theme]'s surface is baked at the board's own device size and
+  /// drawn 1:1 (flat and image surfaces), rather than at a size bucket and
+  /// scaled. A board of a fractional device size gets a texture one pixel
+  /// wider whose last column is the board's partial pixel.
+  static bool drawsAtOwnSize(TesseraBoardTheme theme) =>
+      theme.paintSurface == null &&
+      (theme.image != null || theme.surface == TesseraSurface.flat);
+
+  /// Records [paint] into a texture `side` wide (rounded up to whole
+  /// pixels) with the corners rounded to [radius] and the theme's color
+  /// filter applied. The filter runs here, once per size, never per frame.
   static ui.Image _record(
     TesseraBoardTheme theme,
     double side,
@@ -105,7 +118,8 @@ abstract final class SurfaceCache {
     paint(canvas);
     if (filter != null) canvas.restore();
     final picture = recorder.endRecording();
-    final image = picture.toImageSync(side.toInt(), side.toInt());
+    final pixels = side.ceil();
+    final image = picture.toImageSync(pixels, pixels);
     picture.dispose();
     return image;
   }
@@ -116,6 +130,17 @@ abstract final class SurfaceCache {
     double radius,
   ) {
     return _record(theme, side, radius, (canvas) {
+      if (theme.seams) {
+        final sq = side / 8;
+        final paint = ui.Paint();
+        for (var row = 0; row < 8; row++) {
+          for (var col = 0; col < 8; col++) {
+            paint.color = (row + col).isEven ? theme.light : theme.dark;
+            canvas.drawRect(ui.Rect.fromLTWH(col * sq, row * sq, sq, sq), paint);
+          }
+        }
+        return;
+      }
       canvas
         ..drawRect(
           ui.Rect.fromLTWH(0, 0, side, side),
@@ -146,7 +171,11 @@ abstract final class SurfaceCache {
       image,
       ui.Rect.fromLTWH((w - crop) / 2, (h - crop) / 2, crop, crop),
       ui.Rect.fromLTWH(0, 0, side, side),
-      ui.Paint()..filterQuality = ui.FilterQuality.high,
+      // Mipmapped and not antialiased, as an Image widget paints a texture:
+      // a partial last pixel is covered or not by its centre, never blended.
+      ui.Paint()
+        ..filterQuality = ui.FilterQuality.medium
+        ..isAntiAlias = false,
     );
   }
 

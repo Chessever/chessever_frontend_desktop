@@ -94,6 +94,70 @@ above, open `/?renderer=tessera&boards=600&live=1&scroll=1` (or
 `renderer=chessground`; `surface=flat` for the flat theme, ablations `surface=live` or `clip=1`) and read
 the `TESSERA_STATS` console lines.
 
+### Same pixels, different renderer
+
+The runs above compare Tessera's own vector pieces with chessground's PNGs.
+`renderer=parity` removes that difference: Tessera draws chessground's blue
+board, its cburnett PNG pieces and its 200 ms eased slide, the same pixels
+the chessground cells show (see "Drawing exactly like chessground" below).
+Comparing `renderer=parity` with `renderer=chessground` measures the
+renderer alone. Not measured yet; run it the same way:
+
+```
+cd example
+flutter build web --wasm --release
+# serve build/web with COOP same-origin and COEP require-corp, then open
+#   /?renderer=parity&boards=600&live=1&scroll=1&cell=176
+#   /?renderer=chessground&boards=600&live=1&scroll=1&cell=176
+# and the same pair with cell=120 (squares under 16 px)
+```
+
+Expect the gap to narrow below 16 px squares: there both renderers draw
+each piece on its own (see below), so Tessera saves the board's widgets,
+squares and clip, not its piece draws.
+
+## Drawing exactly like chessground
+
+An app can swap chessground's `StaticChessboard` for Tessera without a
+visible change. Its own adapter maps chessground's settings to a theme
+(ChessEver's is `lib/desktop/widgets/app_static_chessboard.dart`):
+
+- `TesseraPieceSet.images` draws a set's own PNGs. The twelve images are
+  decoded at the device pixel ratio chessground asks for and packed at
+  their own size into one texture, which every board samples with one
+  `drawRawAtlas` like chessground's sprite sheet. Pieces in motion or
+  fading, and every piece on squares under 16 logical pixels, are drawn
+  straight from their images with `drawImageRect`, as chessground draws
+  them there.
+- `TesseraBoardTheme(seams: true)` bakes the squares as chessground paints
+  them: 64 antialiased rectangles, so a board at a fractional size keeps
+  the same faint seams. `TesseraBoardTheme.image` covers the board with a
+  texture (a centred square crop, unsmoothed edges, as `Image` with
+  `BoxFit.cover` draws it). Both are baked once at the board's exact pixel
+  size and drawn 1:1.
+- `TesseraCoordinateStyle.classic` sets the labels in chessground's
+  corners: Roboto bold 10, inset 2, each in the colour of the other square,
+  under the highlights.
+- `TesseraFlight.straight`, `TesseraCapture.fadeAway` and
+  `TesseraPromotion.swap`, with `TesseraMotion.duration`, move pieces as
+  chessground does: an ease-in-out cubic slide, the taken piece fading out
+  (alpha 1 - t squared) and the promoted piece replacing the pawn.
+
+`test/desktop/tessera_static_board_parity_test.dart` in the ChessEver
+desktop repo renders each board with both and compares every pixel: the 25
+app colour schemes, the 40 piece sets, coordinates on solid and textured
+boards in both orientations, result tints and a fallen king at feed sizes,
+squares under 16 px, device pixel ratios 1, 1.25, 1.5, 2 and 2.25, and a
+capture and a castle frame by frame. The largest difference on any pixel is
+8 levels of 255 (one frame mid-capture); almost every frame differs by at
+most 1.
+
+Two caveats. At a ratio of 3 the 3.0x images no longer fit chessground's
+2048 px sprite sheet and it draws each piece on its own; Tessera keeps its
+one atlas draw there, so piece edges differ by a few levels (1.8% of pixels,
+mean 1.2 of 255). And the test runs Flutter's CPU rasterizer: confirm a GPU
+build by eye before switching.
+
 ## Art
 
 - **Pieces** are SVG path data (`lib/src/art/glyphs.dart`), so they can be
@@ -210,6 +274,9 @@ baked once per size like the built-in ones.
   step to keep the corner radius exact.
 - Measured on one machine and one browser (headless Chrome). Safari,
   Firefox, the native desktop app, Windows and phones are untested.
+- Image sets on squares under 16 px draw each piece on its own (32 draws
+  for a full board), as chessground does there, so tiny boards keep its
+  mipmapped look and pay its piece cost.
 
 ## Sounds
 

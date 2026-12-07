@@ -1,6 +1,7 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter/painting.dart';
 
+import 'images.dart';
 import 'piece_set.dart';
 import 'sets/crossstitch.dart';
 import 'sets/bauhaus.dart';
@@ -63,6 +64,7 @@ final class TesseraBoardTheme {
     this.lastMoveImage,
     this.selectedImage,
     this.coordinateStyle = TesseraCoordinateStyle.tessera,
+    this.seams = false,
     this.arrows = const [
       Color(0xD90FB4E5),
       Color(0xD9F5453A),
@@ -154,9 +156,28 @@ final class TesseraBoardTheme {
   /// How rank and file labels look and where they sit.
   final TesseraCoordinateStyle coordinateStyle;
 
+  /// Draws a [TesseraSurface.flat] board one square at a time, each square
+  /// antialiased on its own, as boards built from 64 rectangles do. Where
+  /// a square's edge falls between device pixels, the two squares sharing
+  /// it then each cover part of that pixel and a trace of what is under
+  /// the board shows through. Only for matching such a board pixel for
+  /// pixel; the default fills the board and lays the dark squares on it,
+  /// with no seams. Costs nothing per frame either way: the surface is
+  /// baked once per size.
+  final bool seams;
+
   /// Whether this theme paints from images that may still be loading.
   bool get usesImages =>
       image != null || lastMoveImage != null || selectedImage != null;
+
+  /// Loads every image this theme paints from (see
+  /// [TesseraPieceSet.precache]).
+  Future<void> precache() async {
+    await Future.wait([
+      for (final provider in [image, lastMoveImage, selectedImage])
+        if (provider != null) TesseraImage.of(provider).load(),
+    ]);
+  }
 
   /// The card under a [TesseraSurface.paper] board's tiles, seen where a
   /// corner turns down or a tile is cut. Unused by other surfaces.
@@ -470,6 +491,10 @@ final class TesseraTheme {
 
   /// Whether this theme paints from images that may still be loading.
   bool get usesImages => pieces.usesImages || board.usesImages;
+
+  /// Loads every image the board and pieces paint from.
+  Future<void> precache() =>
+      Future.wait([board.precache(), pieces.precache()]);
 
   TesseraTheme copyWith({TesseraBoardTheme? board, TesseraPieceSet? pieces}) =>
       TesseraTheme(board: board ?? this.board, pieces: pieces ?? this.pieces);

@@ -122,6 +122,10 @@ enum TesseraPromotion {
   /// The pawn sinks into the square and the new piece rises out of it, as
   /// if carved from the board.
   rise,
+
+  /// The pawn fades where it stood and the new piece is on its square at
+  /// once, with no flight between them: what most web boards do.
+  swap,
 }
 
 /// A piece set's motion: how its pieces travel, land, fall and promote.
