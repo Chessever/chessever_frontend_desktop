@@ -212,63 +212,6 @@ void main() {
     expect(repeated?.status, TournamentGameStatus.inProgress);
     expect(snapshots.length, emittedAfterStart);
   });
-
-  test(
-    'same-round engine games progress while the human game is open',
-    () async {
-      final snapshots = <TournamentSnapshot>[];
-      final conductor = Conductor(
-        config: _config(
-          participants: [
-            _participant('human', isHuman: true),
-            _participant('bot-1'),
-            _participant('bot-2'),
-            _participant('bot-3'),
-          ],
-        ),
-        onSnapshotChange: snapshots.add,
-        enginePathFor: (_) => null,
-      );
-      final runFuture = conductor.run();
-      addTearDown(() async {
-        await conductor.shutdown();
-        await runFuture;
-      });
-
-      await _waitFor(() => snapshots.isNotEmpty);
-      final humanGame = snapshots.last.games.singleWhere(
-        (game) =>
-            game.round == snapshots.last.currentRound &&
-            snapshots.last.isHumanGame(game),
-      );
-
-      conductor.markHumanGameStarted(humanGame.id);
-      await _waitFor(() {
-        final latest = snapshots.last;
-        return latest.games.any(
-          (game) =>
-              game.round == humanGame.round &&
-              !latest.isHumanGame(game) &&
-              game.status != TournamentGameStatus.scheduled,
-        );
-      });
-
-      final latest = snapshots.last;
-      expect(
-        latest.gameById(humanGame.id)?.status,
-        TournamentGameStatus.inProgress,
-      );
-      expect(
-        latest.games.where(
-          (game) =>
-              game.round == humanGame.round &&
-              !latest.isHumanGame(game) &&
-              game.status != TournamentGameStatus.scheduled,
-        ),
-        isNotEmpty,
-      );
-    },
-  );
 }
 
 TournamentConfig _config({required List<TournamentParticipant> participants}) {

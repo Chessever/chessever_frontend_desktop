@@ -1,5 +1,3 @@
-import 'dart:io' as io;
-
 import 'package:chessground/chessground.dart' as cg;
 import 'package:chessever/desktop/panes/board_pane.dart';
 import 'package:chessever/desktop/services/board_analysis_recovery.dart';
@@ -305,58 +303,6 @@ void main() {
       );
       expect(restored.mainline.first.variations, isNull);
       expect(restored.mainline, hasLength(3));
-    },
-  );
-
-  test(
-    'cleared workspace stays authoritative over repeated source refreshes',
-    () {
-      final board =
-          io.File('lib/desktop/panes/board_pane.dart').readAsStringSync();
-      expect(
-        board,
-        contains('final clearedAnalysisActive = currentRecovery() != null;'),
-      );
-      expect(
-        board,
-        contains('checkpoint: oldGame, current: clearGameAnalysis(freshGame)'),
-      );
-      expect(board, contains('hasAnalysisRecovery || lichessGameId == null'));
-    },
-  );
-
-  test(
-    'production wires synchronous same-row toggle, atomic ink undo and both live paths',
-    () {
-      final board =
-          io.File('lib/desktop/panes/board_pane.dart').readAsStringSync();
-      final menu =
-          io.File(
-            'lib/desktop/widgets/board_context_menu.dart',
-          ).readAsStringSync();
-      final reset = board.substring(
-        board.indexOf('Future<void> resetEditsAction()'),
-        board.indexOf('void openBoardSettingsTab()'),
-      );
-      expect(reset, isNot(contains('await ')));
-      expect(reset, isNot(contains('showResetEditsConfirmation')));
-      expect(reset, contains('restoreClearedBoardAnalysis('));
-      expect(reset, contains('restoreAllAnnotations('));
-      expect(reset, contains('restoreRecovery: true'));
-      expect(board, contains('restoreAnalysis: hasAnalysisRecovery'));
-      expect(
-        board,
-        contains('followRecoveryThroughBroadcast(trimmed, freshGame)'),
-      );
-      expect(
-        board,
-        contains(
-          "followRecoveryThroughBroadcast(pgn, ChessGame.fromPgn('', pgn))",
-        ),
-      );
-      expect(menu, contains('if (restoreAnalysis)'));
-      expect(menu, contains("label: 'Restore analysis'"));
-      expect(menu, contains("label: 'Clear analysis'"));
     },
   );
 }

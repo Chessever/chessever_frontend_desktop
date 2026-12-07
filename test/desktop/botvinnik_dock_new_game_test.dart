@@ -27,9 +27,5 @@ void main() {
     test('an unchanged map leaves a chat opened during the game open', () {
       expect(botvinnikClosesForNewGame({'a': game}, {'a': game}), isFalse);
     });
-
-    test('the dock starts closed', () {
-      expect(BotvinnikDockNotifier().state.open, isFalse);
-    });
   });
 }

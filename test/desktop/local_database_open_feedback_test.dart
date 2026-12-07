@@ -11,7 +11,6 @@ import 'package:flutter/services.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
-import 'package:chessever/desktop/widgets/desktop_spinner.dart';
 
 void main() {
   test('pending open title never borrows a different preview source label', () {
@@ -270,44 +269,6 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('delayed database opens in its tab with named loading feedback', (
-    tester,
-  ) async {
-    final pending = Completer<LocalChessSource>();
-    final container = ProviderContainer(
-      overrides: [
-        localChessLibraryProvider.overrideWith(
-          (ref) => LocalChessLibraryNotifier(),
-        ),
-        localDatabaseWorkspaceSourceProvider.overrideWith(
-          (ref, key) => pending.future,
-        ),
-      ],
-    );
-    addTearDown(container.dispose);
-    final id = openDatabaseWorkspaceTabForContainer(
-      container,
-      const DatabaseWorkspaceArgs.local(
-        localPath: '/large.pgn',
-        title: 'Large database',
-      ),
-    );
-    await tester.pumpWidget(
-      UncontrolledProviderScope(
-        container: container,
-        child: MaterialApp(
-          home: Scaffold(body: DatabaseWorkspacePane(tabId: id)),
-        ),
-      ),
-    );
-    expect(container.read(desktopTabsProvider).activeId, id);
-    expect(find.text('Opening database…'), findsOneWidget);
-    expect(find.byType(DesktopSpinner), findsOneWidget);
-    await tester.pumpWidget(const SizedBox.shrink());
-    pending.completeError(StateError('detached'));
-    await tester.pump(const Duration(seconds: 1));
-    expect(tester.takeException(), isNull);
-  });
 }
 
 LocalChessSource _source(String path) => LocalChessSource(

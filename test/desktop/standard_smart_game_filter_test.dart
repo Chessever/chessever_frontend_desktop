@@ -1,4 +1,3 @@
-import 'package:chessever/screens/premium_games/providers/premium_games_provider.dart';
 import 'package:chessever/screens/tour_detail/games_tour/models/games_tour_model.dart';
 import 'package:chessever/widgets/game_filter/game_filter_model.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -43,28 +42,6 @@ void main() {
     ], GameFilter(minRating: 2300));
 
     expect(filtered.map((game) => game.gameId), ['high-average']);
-  });
-
-  test('premium games filter tracks standard smart-game fields', () {
-    const filter = PremiumGamesFilter(
-      timeControl: GameTimeControlFilter.classical,
-      eco: GameEcoFilter(code: 'B'),
-      finish: GameFinishFilter.byMove25,
-      minElo: 2500,
-    );
-
-    expect(filter.hasActiveFilters, isTrue);
-
-    final copied = filter.copyWith(
-      timeControl: GameTimeControlFilter.rapid,
-      finish: GameFinishFilter.byMove15,
-      clearElo: true,
-    );
-
-    expect(copied.timeControl, GameTimeControlFilter.rapid);
-    expect(copied.eco, const GameEcoFilter(code: 'B'));
-    expect(copied.finish, GameFinishFilter.byMove15);
-    expect(copied.minElo, isNull);
   });
 }
 

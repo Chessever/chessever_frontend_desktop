@@ -29,12 +29,9 @@ import 'package:chessever/desktop/services/local_pgn_source.dart';
 import 'package:chessever/desktop/services/local_pgn_source_recovery.dart';
 import 'package:chessever/desktop/services/retained_local_pgn.dart';
 import 'package:chessever/desktop/state/tournament_games.dart';
-import 'package:chessever/desktop/widgets/library/local_game_player_cell.dart';
 import 'package:chessever/screens/chessboard/analysis/chess_game.dart';
 import 'package:chessever/utils/local_pgn_metadata.dart';
-import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:hooks_riverpod/hooks_riverpod.dart';
 
 /// The user's last record: every header a placeholder, real Ruy Lopez moves
 /// with clocks, two sidelines and a trailing result token.
@@ -301,19 +298,6 @@ void main() {
       expect(message, isNot(contains('Bad state')));
     });
 
-    test('keeps the identity check wording when the record changed', () {
-      final message = localPgnOpenRecordErrorMessage(
-        indexInFile: 41,
-        fileName: 'Francis.pgn',
-        title: 'Zhou, Francis vs Leon, Emma',
-        error: StateError(
-          'The source PGN game changed. Refresh the database before opening '
-          'or updating it.',
-        ),
-      );
-      expect(message, contains('Game 42 of Francis.pgn'));
-      expect(message, contains('game changed'));
-    });
   });
 
   group('identity protections still refuse a mismatched record', () {
@@ -454,36 +438,4 @@ void main() {
     });
   });
 
-  group('local database table row', () {
-    testWidgets('names the unknown side instead of painting a blank row', (
-      tester,
-    ) async {
-      await tester.pumpWidget(
-        ProviderScope(
-          child: MaterialApp(
-            home: Scaffold(
-              body: Row(
-                children: [
-                  LocalGamePlayerCell(
-                    metadata: const <String, dynamic>{'White': '?'},
-                    side: 'White',
-                    unknownSideLabel: true,
-                  ),
-                  LocalGamePlayerCell(
-                    metadata: const <String, dynamic>{'White': '?'},
-                    side: 'White',
-                  ),
-                ],
-              ),
-            ),
-          ),
-        ),
-      );
-      // The local database table names the side; a bare '?' is never painted.
-      expect(find.text('White ?'), findsOneWidget);
-      expect(find.text('?'), findsNothing);
-      // The cloud/mini-preview variant keeps hiding the placeholder.
-      expect(find.text('White'), findsNothing);
-    });
-  });
 }

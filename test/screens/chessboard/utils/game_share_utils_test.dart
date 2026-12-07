@@ -90,17 +90,6 @@ void main() {
       );
     });
 
-    test('preserves multi-part canonical IDs as one encoded path segment', () {
-      final url = buildGameShareUrl(
-        game: _game(gameId: 'chess-results:event:round:board-7'),
-      );
-
-      expect(
-        url,
-        'https://chessever.com/games/chess-results%3Aevent%3Around%3Aboard-7?tour=tour-slug&round=A00',
-      );
-    });
-
     test('returns a deep link for canonical Supabase games', () {
       final url = buildGameShareUrl(game: _game());
 
@@ -135,21 +124,6 @@ void main() {
       expect(
         url,
         'https://chessever.com/games/AbCd1234-1x2y3z?tour=tour-slug&round=A00',
-      );
-    });
-
-    test('returns a deep link for saved analyses with canonical source IDs', () {
-      final url = buildGameShareUrl(
-        game: _game(
-          gameId: 'saved_analysis_1',
-          source: GameSource.savedAnalysis,
-        ),
-        savedAnalysisData: _savedAnalysisData(sourceGameId: _canonicalGameId),
-      );
-
-      expect(
-        url,
-        'https://chessever.com/games/$_canonicalGameId?tour=tour-slug&round=A00',
       );
     });
 

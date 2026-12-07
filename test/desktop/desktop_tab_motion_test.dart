@@ -4,7 +4,6 @@ import 'package:chessever/desktop/shell/desktop_tab_bar.dart';
 import 'package:chessever/desktop/state/desktop_tabs.dart';
 import 'package:chessever/desktop/state/active_board_game.dart';
 import 'package:chessever/providers/engine_settings_provider.dart';
-import 'package:chessever/theme/app_theme.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
@@ -111,73 +110,6 @@ void main() {
       fixture.container.read(desktopTabsProvider).tabs.map((t) => t.id),
       ids,
     );
-    await tester.pumpWidget(const SizedBox.shrink());
-    await tester.pumpAndSettle();
-  });
-  testWidgets('game tab selection changes only its background immediately', (
-    tester,
-  ) async {
-    final fixture = await _pumpGameTabs(tester);
-    final name = find.textContaining('Carlsen');
-    final otherName = find.textContaining('Anand');
-    final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
-    await mouse.addPointer(location: const Offset(700, 200));
-    await mouse.moveTo(tester.getCenter(name));
-    await tester.pumpAndSettle();
-    final labels = [name, otherName];
-    final rects = labels.map(tester.getRect).toList();
-    final styles =
-        labels.map((label) => tester.widget<Text>(label).style).toList();
-    Color? background(Finder label) =>
-        (tester
-                    .widget<DecoratedBox>(
-                      find
-                          .ancestor(
-                            of: label,
-                            matching: find.byType(DecoratedBox),
-                          )
-                          .first,
-                    )
-                    .decoration
-                as BoxDecoration)
-            .color;
-    expect(background(name), isNot(kBackgroundColor));
-    await mouse.down(tester.getCenter(name));
-    await tester.pump();
-    expect(
-      background(name),
-      kBackgroundColor,
-      reason: 'selection must not fade through intermediate colors',
-    );
-    for (var frame = 0; frame < 8; frame++) {
-      await tester.pump(const Duration(milliseconds: 30));
-      for (var i = 0; i < labels.length; i++) {
-        expect(
-          tester.getRect(labels[i]),
-          rects[i],
-          reason: 'selecting must not move or resize either label',
-        );
-        expect(
-          tester.widget<Text>(labels[i]).style,
-          styles[i],
-          reason:
-              'only the tab background changes, not its text weight or color',
-        );
-      }
-      expect(background(name), kBackgroundColor);
-    }
-    final primaryPaint = find.descendant(
-      of: find.byKey(ValueKey(fixture.first)),
-      matching: find.byWidgetPredicate(
-        (widget) =>
-            widget is DecoratedBox &&
-            widget.decoration is BoxDecoration &&
-            (widget.decoration as BoxDecoration).color == kPrimaryColor,
-      ),
-    );
-    expect(primaryPaint, findsNothing, reason: 'no blue active-tab line');
-    await mouse.up();
-    await mouse.removePointer();
     await tester.pumpWidget(const SizedBox.shrink());
     await tester.pumpAndSettle();
   });

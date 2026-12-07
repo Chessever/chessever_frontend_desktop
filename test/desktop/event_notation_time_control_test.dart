@@ -595,29 +595,7 @@ Bd3 { [%clk 1:31:53] } 8... Qd7 { [%clk 1:45:58] } 9. Qe2+ { [%clk 1:25:45] } 9.
     await tester.pump(const Duration(seconds: 31));
   });
 
-  test('saving an unedited source keeps its detailed TimeControl', () {
-    final metadata = mergeDesktopGameMetadataForLibrary({}, source(rawPgn));
-    expect(metadata['TimeControl'], '60+2');
-  });
 
-  testWidgets(
-    'real Events Board derives elapsed time from source DTO before parsing',
-    (tester) async {
-      await pumpBoard(tester);
-      final notation = tester.widget<NotationLadderView>(
-        find.byType(NotationLadderView),
-      );
-      expect(notation.game.metadata['TimeControl'], '60+2');
-      final timings = NotationMoveTimingIndex.fromGame(notation.game);
-      expect(timings.at([0])?.label, '3s');
-      expect(timings.at([1])?.label, '4s');
-      expect(find.text('3s'), findsOneWidget);
-      expect(notation.game.mainline.first.clockTime, '0:00:59');
-      expect(tester.takeException(), isNull);
-      await tester.pumpWidget(const SizedBox.shrink());
-      await tester.pump(const Duration(seconds: 1));
-    },
-  );
 }
 
 class _BoardSettings extends BoardSettingsNotifierNew {

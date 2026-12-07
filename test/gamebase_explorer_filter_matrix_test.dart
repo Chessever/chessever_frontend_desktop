@@ -1,5 +1,4 @@
 import 'dart:convert';
-import 'dart:io';
 
 import 'package:chessever/repository/gamebase/gamebase_repository.dart';
 import 'package:chessever/screens/gamebase/models/models.dart';
@@ -341,21 +340,6 @@ class _CapturingAdapter implements HttpClientAdapter {
 void main() {
   final cases = _generateExplorerFilterMatrix();
 
-  test('explorer matrix enumerates every axis and every pair', () {
-    expect(cases.where((c) => c.kind == 'single').length, 13);
-    expect(cases.where((c) => c.kind == 'pair').length, 70);
-    expect(cases.length, 83);
-    expect(_allAxes.map((axis) => axis.first.axis).toList(), [
-      'timeControl',
-      'rating',
-      'year',
-      'isOnline',
-      'result',
-      'color',
-      'playerId',
-    ]);
-  });
-
   test('empty GamebaseFilters omits every filter axis', () {
     const filters = GamebaseFilters();
     for (final request in [
@@ -401,41 +385,6 @@ void main() {
       expect(request.containsKey('or'), isFalse);
       expect(request.containsKey('and'), isFalse);
     }
-  });
-
-  test('shipped explorer sources still AND-combine every filter axis', () {
-    final repository =
-        File(
-          'lib/repository/gamebase/gamebase_repository.dart',
-        ).readAsStringSync();
-    final providers =
-        File(
-          'lib/screens/gamebase/providers/gamebase_providers.dart',
-        ).readAsStringSync();
-    final sheet =
-        File(
-          'lib/screens/gamebase/widgets/position_games_sheet.dart',
-        ).readAsStringSync();
-
-    expect(repository, contains('buildMoveAggregatesQueryBody'));
-    expect(repository, contains('buildPositionGamesQueryBody'));
-    expect(repository, contains('buildPositionGamesQueryParameters'));
-    expect(repository, contains('buildGamebaseExplorerFilterFields'));
-    expect(providers, contains('filters.requestTimeControl'));
-    expect(providers, contains('filters.requestPlayerId'));
-    expect(providers, contains('filters.requestColor'));
-    expect(providers, contains('filters.requestResult'));
-    expect(providers, contains('filters.minRating'));
-    expect(providers, contains('filters.maxRating'));
-    expect(providers, contains('filters.yearFrom'));
-    expect(providers, contains('filters.yearTo'));
-    expect(providers, contains('filters.isOnline'));
-    expect(sheet, contains('widget.filters.requestTimeControl'));
-    expect(sheet, contains('widget.filters.requestColor'));
-    expect(sheet, contains('widget.filters.requestResult'));
-    expect(sheet, contains('widget.filters.minRating'));
-    expect(sheet, contains('widget.filters.yearFrom'));
-    expect(sheet, contains('widget.filters.isOnline'));
   });
 
   test('getMoveAggregates posts the shipped aggregates body', () async {

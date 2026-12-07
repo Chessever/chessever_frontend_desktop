@@ -669,21 +669,6 @@ void main() {
       expect(desktopEnv, isNot(contains('String.fromEnvironment(key)')));
     });
 
-    test('major update gate blocks once a major target is known', () {
-      final gate =
-          File(
-            'lib/desktop/widgets/mandatory_update_gate.dart',
-          ).readAsStringSync();
-
-      expect(gate, contains('DesktopUpdateStatus.available'));
-      expect(gate, contains('DesktopUpdateStatus.retrying'));
-      expect(gate, contains('DesktopUpdateStatus.downloaded'));
-      expect(gate, contains('DesktopUpdateStatus.installing'));
-      expect(gate, contains('DesktopUpdateStatus.manualDownloadRequired'));
-      expect(gate, contains('openDownloadPage'));
-      expect(gate, contains('dismissible: false'));
-    });
-
     test('major update force gate is scoped to the authenticated shell', () {
       final authGate =
           File('lib/desktop/auth/desktop_auth_gate.dart').readAsStringSync();

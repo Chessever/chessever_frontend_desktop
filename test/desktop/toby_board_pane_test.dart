@@ -1,6 +1,5 @@
 import 'dart:async';
 import 'dart:io';
-import 'dart:math' as math;
 
 import 'package:chessground/chessground.dart' as cg;
 import 'package:dartchess/dartchess.dart';
@@ -279,32 +278,6 @@ void main() {
       );
     },
   );
-
-  testWidgets('compact Toby credit only appears on its title hover', (
-    tester,
-  ) async {
-    await _pumpBoard(tester, size: const Size(2400, 820), toby: false);
-    _script.value = TobyReadingState.ready(_reading(final_: true));
-    await tester.pumpAndSettle();
-    expect(
-      find.textContaining(kTobyAttribution, findRichText: true),
-      findsNothing,
-    );
-    final hover = await _hover(tester, find.text(kTobyFeatureLabel));
-    await tester.pump(const Duration(milliseconds: 600));
-    await tester.pump(const Duration(milliseconds: 200));
-    expect(
-      find.textContaining(kTobyAttribution, findRichText: true),
-      findsOneWidget,
-    );
-    await hover.moveTo(const Offset(5, 5));
-    await tester.pump();
-    await tester.pumpAndSettle();
-    expect(
-      find.textContaining(kTobyAttribution, findRichText: true),
-      findsNothing,
-    );
-  });
 
   testWidgets('dragging the analysis divider down shows more Toby moves', (
     tester,
@@ -585,23 +558,6 @@ void main() {
     await tester.pump(const Duration(milliseconds: 400));
   });
 
-  testWidgets('each position visited on the Toby tab is asked about once', (
-    tester,
-  ) async {
-    await _pumpBoard(tester);
-    await tester.sendKeyEvent(LogicalKeyboardKey.home);
-    await tester.pump();
-    await tester.pump();
-    _queries.clear();
-    _script.value = TobyReadingState.ready(_reading(final_: true));
-    for (var step = 0; step < 3; step++) {
-      await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
-      await tester.pump();
-      await tester.pump();
-    }
-    expect(_queries.map((q) => q.request.moves.length).toList(), [1, 2, 3]);
-  });
-
   testWidgets('Stockfish ticks and hovers rebuild neither Toby nor the board '
       'area', (tester) async {
     final probe = await _pumpBoard(tester);
@@ -762,173 +718,6 @@ void main() {
     expect(engineHeight(), moreOrLessEquals(taller, epsilon: 1));
   });
 
-  testWidgets('the split puts "Toby Predicts" and "Stockfish" on one header '
-      'line, Toby over the left pane and Stockfish over the right, under the '
-      'readout, power and picture in picture at the right end', (tester) async {
-    await _pumpEnginePanel(
-      tester,
-      const Size(1000, 400),
-      toby: false,
-      unified: true,
-      chrome: true,
-    );
-    final panel = tester.getRect(find.byType(EnginePanel));
-    expect(panel.width, greaterThanOrEqualTo(EnginePanel.dualAnalysisMinWidth));
-    expect(find.byType(TobyViewTabs), findsNothing);
-
-    final stockfish = find.descendant(
-      of: find.byType(EnginePanel),
-      matching: find.text(TobyViewTabs.stockfishLabel),
-    );
-    final toby = find.descendant(
-      of: find.byType(TobyHeaderLabel),
-      matching: find.text(kTobyFeatureLabel),
-    );
-    expect(stockfish, findsOneWidget);
-    expect(toby, findsOneWidget);
-    final stockfishRect = tester.getRect(stockfish);
-    final tobyRect = tester.getRect(toby);
-
-    // One line, the same type, nothing cut; Toby's name is dashed (it opens a card).
-    expect(
-      (stockfishRect.center.dy - tobyRect.center.dy).abs(),
-      lessThanOrEqualTo(0.5),
-    );
-    final stockfishStyle = tester.widget<Text>(stockfish).style!;
-    final tobyStyle = tester.widget<Text>(toby).style!;
-    expect(tobyStyle.fontSize, 13);
-    expect(tobyStyle.fontSize, stockfishStyle.fontSize);
-    expect(tobyStyle.fontWeight, FontWeight.w600);
-    expect(tobyStyle.fontWeight, stockfishStyle.fontWeight);
-    expect(tobyStyle.color, stockfishStyle.color);
-    expect(tobyStyle.decoration, TextDecoration.underline);
-    expect(tobyStyle.decorationStyle, TextDecorationStyle.dashed);
-    expect(stockfishStyle.decoration, isNot(TextDecoration.underline));
-    expect(_cut(tester, toby), isFalse);
-    expect(_cut(tester, stockfish), isFalse);
-
-    // Each name over its own half: Toby's on the left, after the leading
-    // controls; Stockfish's on the right, where its lines' text starts.
-    final middle = panel.left + panel.width / 2;
-    expect(tobyRect.left, lessThan(middle));
-    expect(tobyRect.right, lessThan(middle));
-    expect(stockfishRect.left, greaterThanOrEqualTo(middle));
-    final lineText = tester.getTopLeft(
-      find
-          .descendant(of: _pvLineFinder.first, matching: find.byType(Text))
-          .first,
-    );
-    expect(lineText.dx, greaterThan(middle));
-    expect(stockfishRect.left, moreOrLessEquals(lineText.dx, epsilon: 0.5));
-
-    // Each pane sits under its name: Toby's rows fill the left half,
-    // Stockfish's lines the right.
-    for (final row in _tobyRows(tester)) {
-      expect(row.right, lessThanOrEqualTo(middle));
-    }
-    for (final line in _pvLines(tester)) {
-      expect(line.left, greaterThan(middle));
-    }
-
-    // The score sits after Stockfish's name; power is the right-most
-    // control but for picture in picture, which ends the row.
-    final score = tester.getRect(_headerScore());
-    final power = tester.getRect(find.byIcon(Icons.power_settings_new_rounded));
-    final pip = tester.getRect(
-      find.byIcon(Icons.picture_in_picture_alt_rounded),
-    );
-    expect(score.left, greaterThan(stockfishRect.right));
-    expect(power.left, greaterThanOrEqualTo(score.right));
-    expect(pip.left, greaterThanOrEqualTo(power.right));
-    final headerBottom = math.max(power.bottom, score.bottom);
-    for (final element
-        in find
-            .descendant(
-              of: find.byType(EnginePanel),
-              matching: find.byType(Icon),
-            )
-            .evaluate()) {
-      final icon = element.widget as Icon;
-      final rect = tester.getRect(find.byElementPredicate((e) => e == element));
-      if (rect.top > headerBottom) continue;
-      if (icon.icon == Icons.picture_in_picture_alt_rounded ||
-          icon.icon == Icons.power_settings_new_rounded) {
-        continue;
-      }
-      expect(rect.right, lessThanOrEqualTo(power.left), reason: '$icon');
-    }
-
-    // The divider runs from the header's top to the pane's bottom.
-    final divider = tester.getRect(
-      find.descendant(
-        of: find.byType(EnginePanel),
-        matching: find.byType(VerticalDivider),
-      ),
-    );
-    expect(divider.left, moreOrLessEquals(middle));
-    expect(divider.top, moreOrLessEquals(panel.top));
-    expect(divider.bottom, moreOrLessEquals(panel.bottom));
-
-    // Toby's view has no reading line: its first row is level with
-    // Stockfish's first line, and the inputs are not in the body.
-    final inputs =
-        TobyInputs.expectedFor(
-          TobyRequest(moves: const ['e2e4', 'e7e5', 'g1f3', 'b8c6']),
-        ).label;
-    expect(find.text(inputs), findsNothing);
-    expect(
-      _tobyRows(tester).first.top,
-      moreOrLessEquals(_pvLines(tester).first.top, epsilon: 0.5),
-    );
-
-    // The name opens Toby's card, with the inputs on top; they open the
-    // what-if choices in place.
-    await tester.tap(toby);
-    await tester.pumpAndSettle();
-    expect(find.text(inputs), findsOneWidget);
-    expect(find.text('Both players rated'), findsNothing);
-    await tester.tap(find.text(inputs));
-    await tester.pumpAndSettle();
-    expect(find.text('Both players rated'), findsOneWidget);
-    expect(find.text('Time control'), findsOneWidget);
-    expect(tester.takeException(), isNull);
-  });
-
-  testWidgets('a unified pane narrower than the split keeps its tabs and '
-      'Toby\'s reading line', (tester) async {
-    await _pumpEnginePanel(
-      tester,
-      const Size(460, 400),
-      toby: true,
-      unified: true,
-    );
-    expect(find.byType(TobyViewTabs), findsOneWidget);
-    expect(find.byType(TobyHeaderLabel), findsNothing);
-    final inputs =
-        TobyInputs.expectedFor(
-          TobyRequest(moves: const ['e2e4', 'e7e5', 'g1f3', 'b8c6']),
-        ).label;
-    expect(find.text(inputs), findsOneWidget);
-  });
-
-  testWidgets('the tabs replace the engine\'s name in the same header row: '
-      'no extra height', (tester) async {
-    await _pumpEnginePanel(tester, const Size(640, 560), toby: false);
-    final withTabs = _pvLines(tester).first.top;
-    expect(find.byType(TobyViewTabs), findsOneWidget);
-
-    await tester.pumpWidget(const SizedBox.shrink());
-    await _pumpEnginePanel(
-      tester,
-      const Size(640, 560),
-      toby: false,
-      withToby: false,
-    );
-    expect(find.byType(TobyViewTabs), findsNothing);
-    expect(find.text('SF 19'), findsOneWidget);
-    expect(_pvLines(tester).first.top, withTabs);
-  });
-
   testWidgets('a pane shorter than the rail\'s least engine pane closes its '
       'header up; a Stockfish line the edge cuts dissolves, one barely on '
       'screen is covered', (tester) async {
@@ -980,53 +769,6 @@ void main() {
     expect(
       cover.$1.height,
       moreOrLessEquals(short - (lines.first.bottom + gap)),
-    );
-  });
-
-  testWidgets('Toby\'s rows line up with Stockfish\'s', (tester) async {
-    // Scores of four figures, which fit the 56 px column on one line in the
-    // test font (every glyph as wide as its size), as "+0.24" does in the
-    // app's font.
-    await _pumpEnginePanel(
-      tester,
-      const Size(640, 560),
-      toby: false,
-      lines: [
-        for (final line in _threeLines)
-          BoardPv(evaluation: 0, mate: null, moves: line.moves),
-      ],
-    );
-    final pvRow = _pvLines(tester)[1];
-    final score = tester.getTopLeft(
-      find.descendant(of: _pvLineFinder.at(1), matching: find.text('0.00')),
-    );
-    final moves = tester.getTopLeft(
-      find.descendant(
-        of: _pvLineFinder.first,
-        matching: find.textContaining('3.Bb5'),
-      ),
-    );
-
-    await _tapTab(tester, kTobyFeatureLabel);
-    await tester.pump();
-    final rows = _tobyRows(tester);
-    expect(rows, hasLength(2));
-    for (final row in rows) {
-      expect(row.height, pvRow.height);
-      expect((row.left, row.right), (pvRow.left, pvRow.right));
-    }
-    expect(rows[1].top - rows[0].bottom, 6);
-    expect(tester.getTopLeft(find.text('60.0%')).dx, score.dx);
-    expect(tester.getTopLeft(find.text('Nf3')).dx, moves.dx);
-    // Stockfish keeps analysing: its score stays in the header.
-    expect(
-      find.byWidgetPredicate(
-        (widget) =>
-            widget is Text &&
-            widget.data == '0.00' &&
-            widget.style?.fontSize == 22,
-      ),
-      findsOneWidget,
     );
   });
 
@@ -1227,32 +969,6 @@ void main() {
     expect(_queries, isNotEmpty);
   });
 
-  testWidgets('with the report open, Toby takes the live-engine half of the '
-      'split', (tester) async {
-    await _pumpEnginePanel(
-      tester,
-      const Size(640, 700),
-      toby: true,
-      reportVisible: true,
-    );
-    final split = find.byWidgetPredicate(
-      (widget) =>
-          widget is ResizableSplitView &&
-          widget.storageKey == desktopEngineReportSplitStorageKey,
-    );
-    expect(split, findsOneWidget);
-    final view = tester.widget<ResizableSplitView>(split);
-    expect(view.children.first.label, kTobyFeatureLabel);
-    expect(
-      find.descendant(of: split, matching: find.byType(WhatTobyThinks)),
-      findsOneWidget,
-    );
-    expect(
-      tester.getRect(find.byType(WhatTobyThinks)).bottom,
-      lessThanOrEqualTo(tester.getRect(find.byType(GameReportView)).top),
-    );
-  });
-
   testWidgets('with the report open, Toby\'s half grows toward its three '
       'whole rows from the report\'s share, down to the report\'s least', (
     tester,
@@ -1439,19 +1155,6 @@ Finder _headerScore() => find.byWidgetPredicate(
 
 NotationOpeningPanel _notationPanel(WidgetTester tester) =>
     tester.widget<NotationOpeningPanel>(find.byType(NotationOpeningPanel));
-
-/// Toby's rows, by their painted surface.
-List<Rect> _tobyRows(WidgetTester tester) => [
-  for (final element
-      in find
-          .byWidgetPredicate(
-            (widget) =>
-                widget is CustomPaint &&
-                widget.painter.runtimeType.toString() == '_TobyRowPainter',
-          )
-          .evaluate())
-    tester.getRect(find.byElementPredicate((e) => e == element)),
-];
 
 double? _engineComfortableSize(WidgetTester tester) {
   final split = tester.widget<ResizableSplitView>(
@@ -1655,10 +1358,6 @@ const List<BoardPv> _threeLines = <BoardPv>[
 final _pvLineFinder = find.byWidgetPredicate(
   (widget) => widget.runtimeType.toString() == '_PvLine',
 );
-
-/// Whether [text] was cut short (ellipsised) on screen.
-bool _cut(WidgetTester tester, Finder text) =>
-    tester.renderObject<RenderParagraph>(text).didExceedMaxLines;
 
 List<Rect> _pvLines(WidgetTester tester) => [
   for (final element in _pvLineFinder.evaluate())

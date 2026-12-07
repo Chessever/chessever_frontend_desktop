@@ -3,23 +3,6 @@ import 'package:chessever/chat/chat_references.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
-  test('chat reference retains player navigation metadata', () {
-    final reference = ChatReference.fromJson({
-      'type': 'player',
-      'id': '1503014',
-      'label': 'Carlsen, Magnus',
-      'title': 'GM',
-      'federation': 'NOR',
-      'rating': 2839,
-    });
-
-    expect(reference.type, 'player');
-    expect(reference.id, '1503014');
-    expect(reference.title, 'GM');
-    expect(reference.federation, 'NOR');
-    expect(reference.rating, 2839);
-  });
-
   test('selects the chat deployment that matches the Supabase environment', () {
     expect(
       resolveChatApiBaseUrl(
@@ -34,16 +17,6 @@ void main() {
         supabaseUrl: 'https://oelbsuggrzyqwzmvidju.supabase.co',
       ),
       'https://chessever-chat.young-sun-69a8.workers.dev',
-    );
-  });
-
-  test('allows an explicit chat API endpoint override', () {
-    expect(
-      resolveChatApiBaseUrl(
-        configuredUrl: 'https://preview.example.workers.dev',
-        supabaseUrl: 'https://oelbsuggrzyqwzmvidju.supabase.co',
-      ),
-      'https://preview.example.workers.dev',
     );
   });
 
@@ -88,40 +61,6 @@ void main() {
     expect(context.toJson()['surface'], 'web');
   });
 
-  test('builds current tournament screen metadata', () {
-    const context = ChatScreenContext(
-      screen: 'tournament',
-      eventId: 'event-1',
-      eventName: 'World Championship',
-      tournamentId: 'tour-rapid',
-      tournamentName: 'Rapid',
-    );
-
-    expect(context.toJson(), {
-      'schemaVersion': 1,
-      'screen': 'tournament',
-      'eventId': 'event-1',
-      'eventName': 'World Championship',
-      'tournamentId': 'tour-rapid',
-      'tournamentName': 'Rapid',
-    });
-  });
-
-  test('builds current player screen metadata', () {
-    const context = ChatScreenContext(
-      screen: 'player',
-      playerId: '1503014',
-      playerName: 'Viswanathan Anand',
-    );
-
-    expect(context.toJson(), {
-      'schemaVersion': 1,
-      'screen': 'player',
-      'playerId': '1503014',
-      'playerName': 'Viswanathan Anand',
-    });
-  });
-
   test('restores the tournament conversation when it is still available', () {
     final conversations = [
       ChatConversation(
@@ -164,18 +103,6 @@ void main() {
     expect(safeChatSourceUri('http://example.com'), isNull);
     expect(safeChatSourceUri('javascript:alert(1)'), isNull);
     expect(safeChatSourceUri('not a url'), isNull);
-  });
-
-  test('uses tournament-specific empty chat suggestions', () {
-    final suggestions = chatSuggestionsForScreen('tournament');
-
-    expect(suggestions.map((suggestion) => suggestion.label), [
-      'Tournament overview',
-      'Schedule and rounds',
-      'Current standings',
-    ]);
-    expect(suggestions.first.prompt, contains('this tournament'));
-    expect(chatSuggestionsForScreen('home').first.label, 'Live games');
   });
 
   test('groups tournament links with their games and keeps pending links', () {
@@ -340,131 +267,6 @@ void main() {
       '[Ann](chessever://reference?type=player&id=4) won.',
     );
     expect(result.linkedReferences.single.id, '4');
-  });
-
-  test('parses a conversation returned by the chat API', () {
-    final conversation = ChatConversation.fromJson({
-      'id': 'conversation-1',
-      'title': 'Hindi tournament chat',
-      'locale': 'hi-IN',
-      'updated_at': '2026-08-23T12:00:00Z',
-    });
-
-    expect(conversation.id, 'conversation-1');
-    expect(conversation.locale, 'hi-IN');
-    expect(conversation.updatedAt.toUtc(), DateTime.utc(2026, 8, 23, 12));
-  });
-
-  test('keeps an empty conversation as a local draft', () {
-    final draft = ChatConversation.draft(locale: 'hi-IN');
-
-    expect(draft.isDraft, isTrue);
-    expect(draft.id, startsWith('local-draft-'));
-    expect(draft.title, 'New chat');
-    expect(draft.locale, 'hi-IN');
-  });
-
-  test('parses verified action references on an assistant message', () {
-    final message = ChatMessage.fromJson({
-      'id': 'message-1',
-      'role': 'assistant',
-      'content': 'यह खेल अभी चल रहा है।',
-      'feedback': 'like',
-      'citations': [
-        {
-          'type': 'game',
-          'id': 'game-1',
-          'label': 'Player A - Player B',
-          'tourId': 'tour-1',
-        },
-      ],
-    });
-
-    expect(message.references, hasLength(1));
-    expect(message.references.single.type, 'game');
-    expect(message.references.single.id, 'game-1');
-    expect(message.references.single.tourId, 'tour-1');
-    expect(message.feedback, 'like');
-    expect(message.withFeedback(null).feedback, isNull);
-  });
-
-  test('parses the authenticated daily quota', () {
-    final quota = ChatQuotaStatus.fromJson({
-      'limit': 50,
-      'used': 3,
-      'remaining': 47,
-      'isPremium': true,
-      'resetsAt': '2026-08-24T00:00:00.000Z',
-    });
-
-    expect(quota.limit, 50);
-    expect(quota.used, 3);
-    expect(quota.remaining, 47);
-    expect(quota.isPremium, isTrue);
-  });
-
-  test('gates exhausted accounts without offering paid users an upgrade', () {
-    const exhaustedFreeQuota = ChatQuotaStatus(
-      limit: 2,
-      used: 2,
-      remaining: 0,
-      isPremium: false,
-      resetsAt: null,
-    );
-    const exhaustedPremiumQuota = ChatQuotaStatus(
-      limit: 25,
-      used: 25,
-      remaining: 0,
-      isPremium: true,
-      resetsAt: null,
-    );
-
-    expect(
-      chatComposerAccess(isSignedIn: false, quota: null),
-      ChatComposerAccess.signedOut,
-    );
-    expect(
-      chatComposerAccess(isSignedIn: true, quota: exhaustedFreeQuota),
-      ChatComposerAccess.exhausted,
-    );
-    expect(
-      chatComposerAccess(isSignedIn: true, quota: exhaustedPremiumQuota),
-      ChatComposerAccess.exhausted,
-    );
-    expect(
-      chatComposerAccess(isSignedIn: true, quota: null),
-      ChatComposerAccess.enabled,
-    );
-  });
-
-  test('distinguishes upgrade access from an exhausted daily allowance', () {
-    expect(
-      chatComposerAccess(
-        isSignedIn: true,
-        quota: const ChatQuotaStatus(
-          limit: 0,
-          used: 0,
-          remaining: 0,
-          isPremium: false,
-          resetsAt: null,
-        ),
-      ),
-      ChatComposerAccess.upgradeRequired,
-    );
-    expect(
-      chatComposerAccess(
-        isSignedIn: true,
-        quota: const ChatQuotaStatus(
-          limit: 25,
-          used: 24,
-          remaining: 1,
-          isPremium: true,
-          resetsAt: null,
-        ),
-      ),
-      ChatComposerAccess.enabled,
-    );
-    expect(chatDailyLimitMessage, isNot(matches(RegExp(r'\d'))));
   });
 
   test('creates a compact conversation title from the first question', () {

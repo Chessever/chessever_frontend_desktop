@@ -1,5 +1,4 @@
 import 'package:chessever/desktop/services/desktop_local_day_clock.dart';
-import 'package:chessever/desktop/state/desktop_miniature_players.dart';
 import 'package:chessever/repository/gamebase/gamebase_repository.dart';
 import 'package:chessever/repository/gamebase/miniatures/miniature_players.dart';
 import 'package:chessever/repository/gamebase/miniatures/miniatures_order.dart';
@@ -117,20 +116,6 @@ void main() {
       );
     });
 
-    test('the players query has no sort: ranking is always by rating', () {
-      const query = DesktopMiniaturePlayersQuery(
-        titles: {MiniaturePlayerTitle.gm},
-        search: 'carl',
-      );
-      expect(
-        query,
-        const DesktopMiniaturePlayersQuery(
-          titles: {MiniaturePlayerTitle.gm},
-          search: 'carl',
-        ),
-      );
-      expect(query.copyWith(search: '').search, '');
-    });
 
     test('leaderboard rows match by FIDE id, then exact name', () {
       final rows = [

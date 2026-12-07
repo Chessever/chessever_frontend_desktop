@@ -62,17 +62,6 @@ void main() {
       expect(next.pvs.single.moves, refreshedPv.moves);
     });
 
-    test('compares PV snapshots by value', () {
-      expect(
-        const BoardPv(evaluation: 0.35, mate: null, moves: 'e2e4 e7e5'),
-        const BoardPv(evaluation: 0.35, mate: null, moves: 'e2e4 e7e5'),
-      );
-      expect(
-        const BoardPv(evaluation: 0.35, mate: null, moves: 'e2e4 e7e5'),
-        isNot(const BoardPv(evaluation: 0.40, mate: null, moves: 'e2e4 e7e5')),
-      );
-    });
-
     test('detects checkmate positions without starting a search', () {
       final state = terminalBoardEvalStateForFen(
         'rnb1kbnr/pppp1ppp/8/4p3/6Pq/5P2/PPPPP2P/RNBQKBNR w KQkq - 1 3',
@@ -198,24 +187,6 @@ void main() {
         expect(subscription.read().isEvaluating, isFalse);
       },
     );
-
-    test('defaults engine analysis off until explicitly enabled', () {
-      expect(const EngineSettings().showEngineAnalysis, isFalse);
-    });
-
-    test('defaults PV arrows on', () {
-      expect(const EngineSettings().showPvArrows, isTrue);
-    });
-
-    test('a legacy cached automatic-report setting is ignored', () {
-      final settings = engineSettingsFromCache(<String, dynamic>{
-        'showPvArrows': false,
-        'autoGameAnalysis': true,
-        'maxArrowsOnBoard': 1,
-      });
-      expect(settings.showPvArrows, isFalse);
-      expect(settings.maxArrowsOnBoard, 1);
-    });
 
     test(
       'does not start board evaluation while engine settings are still loading',

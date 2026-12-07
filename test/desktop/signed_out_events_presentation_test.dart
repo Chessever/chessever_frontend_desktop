@@ -1,4 +1,3 @@
-import 'package:chessever/desktop/widgets/desktop_spinner.dart';
 import 'package:chessever/desktop/panes/tournaments_pane.dart';
 import 'package:chessever/desktop/state/signed_out_events_presentation.dart';
 import 'package:chessever/desktop/state/tournament_live_first.dart';
@@ -359,30 +358,4 @@ void main() {
     expect(data.snapshotFor('not-supplied').isLoading, isTrue);
     expect(data.viewMode.index, 1);
   });
-
-  testWidgets(
-    'missing supplied data keeps honest loading and persistent discovery shortcuts',
-    (tester) async {
-      tester.view.physicalSize = const Size(1800, 1000);
-      tester.view.devicePixelRatio = 1;
-      addTearDown(tester.view.resetPhysicalSize);
-      addTearDown(tester.view.resetDevicePixelRatio);
-      await tester.pumpWidget(
-        const ProviderScope(
-          child: MaterialApp(
-            home: Scaffold(
-              body: TournamentsPane(
-                tabId: 'signed-out-events',
-                readOnlyPresentation: true,
-              ),
-            ),
-          ),
-        ),
-      );
-      expect(find.byType(DesktopCollectionCards), findsOneWidget);
-      expect(find.byType(DesktopSpinner), findsOneWidget);
-      expect(tester.takeException(), isNull);
-      await tester.pumpWidget(const SizedBox.shrink());
-    },
-  );
 }

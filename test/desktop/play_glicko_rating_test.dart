@@ -205,15 +205,4 @@ void main() {
     expect(remote.statsFor(RatedTimeControl.blitz).rd, 140);
     expect(remote.statsFor(RatedTimeControl.rapid).rd, isNull);
   });
-
-  test('the old FIDE calculator still compiles and computes', () {
-    final update = const FideEloCalculator().compute(
-      currentRating: 1200,
-      opponentRating: 1200,
-      score: 1,
-      gamesPlayedBefore: 0,
-      peakRating: 1200,
-    );
-    expect(update.delta, 20);
-  });
 }

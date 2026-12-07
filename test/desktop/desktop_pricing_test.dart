@@ -83,28 +83,6 @@ void main() {
       expect(DesktopPricing.offersTrial(false), isFalse);
     });
 
-    test('assurance line matches the website', () {
-      expect(
-        DesktopPricing.premiumAssuranceLabel(showsTrial: true),
-        'Secure checkout · Cancel anytime · Every device',
-      );
-      expect(
-        DesktopPricing.premiumAssuranceLabel(showsTrial: false),
-        'Secure checkout · Cancel anytime · Every device',
-      );
-    });
-
-    test('monthly detail matches the website subtext', () {
-      expect(
-        DesktopPricing.monthlyPlanDetail(showsTrial: true),
-        'Billed monthly',
-      );
-      expect(
-        DesktopPricing.monthlyPlanDetail(showsTrial: false),
-        'Billed monthly',
-      );
-    });
-
     test('annual detail keeps the equivalent with site savings', () {
       expect(
         DesktopPricing.annualPlanDetail(

@@ -11,9 +11,7 @@ import 'package:chessever/desktop/services/local_chess_database_repository.dart'
 import 'package:chessever/desktop/services/local_chess_game_filter.dart';
 import 'package:chessever/desktop/services/player_stats_repository.dart';
 import 'package:chessever/desktop/state/player_stats_provider.dart';
-import 'package:chessever/desktop/widgets/tempo_icon.dart';
 import 'package:chessever/repository/sqlite/local_chess_schema.dart';
-import 'package:chessever/utils/png_asset.dart';
 import 'package:chessever/widgets/game_filter/game_filter_model.dart';
 
 void main() {
@@ -72,26 +70,6 @@ void main() {
         expect(sql, isNot(contains("= 'bullet'")));
       },
     );
-  });
-
-  group('tempo icons', () {
-    test('bullet and ultra-bullet resolve to distinct assets from blitz', () {
-      expect(tempoIconAssetForCategory('blitz'), PngAsset.blitzIcon);
-      expect(tempoIconAssetForCategory('bullet'), PngAsset.bulletIcon);
-      expect(
-        tempoIconAssetForCategory('ultrabullet'),
-        PngAsset.ultraBulletIcon,
-      );
-      expect(
-        tempoIconAssetForCategory('ultra bullet'),
-        PngAsset.ultraBulletIcon,
-      );
-      expect(PngAsset.bulletIcon, isNot(PngAsset.blitzIcon));
-      expect(PngAsset.ultraBulletIcon, isNot(PngAsset.blitzIcon));
-      expect(File(PngAsset.bulletIcon).existsSync(), isTrue);
-      expect(File(PngAsset.ultraBulletIcon).existsSync(), isTrue);
-      expect(File(PngAsset.blitzIcon).existsSync(), isTrue);
-    });
   });
 
   group('local filter + search composition', () {

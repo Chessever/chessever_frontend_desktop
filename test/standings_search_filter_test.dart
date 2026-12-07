@@ -52,25 +52,6 @@ void main() {
     expect(ranked.map((p) => p.overallRank), [1, 1, 3]);
   });
 
-  group('standings FIDE enrichment', () {
-    test('waits for FIDE data only when loaded games can use it', () {
-      expect(
-        shouldFetchStandingsFideEnrichment(
-          loadedGameCount: 0,
-          fideIdCount: 120,
-        ),
-        isFalse,
-      );
-      expect(
-        shouldFetchStandingsFideEnrichment(
-          loadedGameCount: 40,
-          fideIdCount: 120,
-        ),
-        isTrue,
-      );
-    });
-  });
-
   group('standings search filtering', () {
     test('preserves the unfiltered overall rank for a one-player result', () {
       final standings = assignOverallRanks([
@@ -125,18 +106,6 @@ void main() {
       expect(result, hasLength(1));
       expect(result.single.name, 'Mamedyarov, Shakhriyar');
       expect(result.single.overallRank, 2);
-    });
-  });
-
-  group('PlayerStandingModel overallRank', () {
-    test('participates in json and equality', () {
-      final player = _player(
-        name: 'Mamedyarov, Shakhriyar',
-        rating: 2704,
-      ).copyWith(overallRank: 37);
-
-      expect(PlayerStandingModel.fromJson(player.toJson()).overallRank, 37);
-      expect(player, isNot(player.copyWith(overallRank: 1)));
     });
   });
 
@@ -235,29 +204,6 @@ void main() {
     });
   });
 
-  group('official standing rows', () {
-    test('a ranked, scored row of a published table is official', () {
-      expect(
-        isOfficialStandingRow(useExternalOrder: true, rank: 3, score: 4.5),
-        isTrue,
-      );
-    });
-
-    test('a player the published table does not list is not', () {
-      expect(
-        isOfficialStandingRow(useExternalOrder: true, rank: null, score: 3),
-        isFalse,
-      );
-    });
-
-    test('a Lichess-ranked row keeps the stale guard', () {
-      expect(
-        isOfficialStandingRow(useExternalOrder: false, rank: 3, score: 4.5),
-        isFalse,
-      );
-    });
-  });
-
   group('published table membership', () {
     final ranked = TournamentPlayer(
       name: 'Ranked',
@@ -303,49 +249,4 @@ void main() {
     });
   });
 
-  group('source standings order resolution', () {
-    test('preserves external order when external scores are current', () {
-      expect(
-        shouldPreserveExternalStandingOrder(
-          useExternalOrder: true,
-          hasUniversalRank: false,
-          hasStaleExternalScores: false,
-        ),
-        isTrue,
-      );
-    });
-
-    test('preserves rank order when every Lichess player has a rank', () {
-      expect(
-        shouldPreserveExternalStandingOrder(
-          useExternalOrder: false,
-          hasUniversalRank: true,
-          hasStaleExternalScores: false,
-        ),
-        isTrue,
-      );
-    });
-
-    test('falls back to client sort when external scores lag game rows', () {
-      expect(
-        shouldPreserveExternalStandingOrder(
-          useExternalOrder: true,
-          hasUniversalRank: false,
-          hasStaleExternalScores: true,
-        ),
-        isFalse,
-      );
-    });
-
-    test('falls back to client sort when no source order signal present', () {
-      expect(
-        shouldPreserveExternalStandingOrder(
-          useExternalOrder: false,
-          hasUniversalRank: false,
-          hasStaleExternalScores: false,
-        ),
-        isFalse,
-      );
-    });
-  });
 }

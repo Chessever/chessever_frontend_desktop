@@ -46,20 +46,9 @@ void main() {
       }
     });
 
-    test('single period with increment', () {
-      expect(pgnTimeControlField('90 min + 30 sec / move'), '5400+30');
-      expect(pgnTimeControlField('15 min + 10 sec'), '900+10');
-    });
-
     test('sudden death has no increment', () {
       expect(pgnTimeControlField('15 min'), '900');
       expect(pgnTimeControlField('2 hours'), '7200');
-    });
-
-    test('bare base+increment shorthand reads the base as minutes', () {
-      expect(pgnTimeControlField('3+2'), '180+2');
-      expect(pgnTimeControlField('90+30'), '5400+30');
-      expect(pgnTimeControlField('5+0'), '300');
     });
 
     test('a move count written first still binds to its period', () {

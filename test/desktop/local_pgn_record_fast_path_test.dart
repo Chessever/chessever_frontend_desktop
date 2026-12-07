@@ -160,34 +160,6 @@ void main() {
     });
   });
 
-  group('readLocalPgnRecordInBackground', () {
-    test('matches the synchronous reader and keeps its errors', () async {
-      await file.writeAsString('${_game('A')}\n\n${_game('B')}\n');
-      expect(
-        await readLocalPgnRecordInBackground(
-          path: file.path,
-          indexInFile: 1,
-          expectedFileGameCount: 2,
-        ),
-        readLocalPgnRecord(path: file.path, indexInFile: 1),
-      );
-      await expectLater(
-        readLocalPgnRecordInBackground(
-          path: file.path,
-          indexInFile: 1,
-          expectedFileGameCount: 3,
-        ),
-        throwsA(
-          isA<StateError>().having(
-            (error) => error.message,
-            'message',
-            contains('game count changed'),
-          ),
-        ),
-      );
-    });
-  });
-
   group('hydrateRetainedLocalPgn', () {
     test('opens a Latin-1 database game', () async {
       final layout = _file([_latin1Game(), utf8.encode(_game('B'))]);

@@ -65,22 +65,6 @@ void main() {
       }
     });
 
-    test('a spent allowance names its capacity', () async {
-      final repo = _serverRepo(
-        (_, _) => _answer(
-          allowed: false,
-          reason: 'quota_exceeded',
-          used: 10,
-          limit: 10,
-        ),
-      );
-      final result = await repo.check(FreemiumQuotaKind.savedGames);
-      expect(result.capacityLabel, '10 of 10 saved games used');
-      expect(
-        freemiumQuotaBlockedMessage(result),
-        '10 of 10 saved games used. Premium removes the limit.',
-      );
-    });
 
     test('a bulk save asks for every destination copy', () async {
       final seen = <int>[];

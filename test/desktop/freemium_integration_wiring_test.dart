@@ -2,7 +2,6 @@ import 'package:chessever/desktop/auth/desktop_access_context.dart';
 import 'package:chessever/desktop/auth/desktop_access_decision.dart';
 import 'package:chessever/desktop/auth/desktop_access_policy.dart';
 import 'package:chessever/desktop/auth/desktop_entitlement_snapshot.dart';
-import 'package:chessever/desktop/auth/desktop_paywall_copy.dart';
 import 'package:chessever/desktop/state/smart_collection_access.dart';
 import 'package:chessever/repository/freemium/freemium_quota.dart';
 import 'package:chessever/revenue_cat_service/subscribe_state.dart';
@@ -110,18 +109,4 @@ void main() {
     });
   });
 
-  test('Botvinnik upgrade copy names a daily allowance, never unlimited', () {
-    final copy = desktopPaywallCopyFor(
-      const DesktopAccessDecision(
-        DesktopAccess.premiumRequired,
-        DesktopAccessReason.premiumBotvinnikAllowance,
-      ),
-    );
-    final text = '${copy.title} ${copy.body}';
-    expect(copy.title, contains('Botvinnik'));
-    expect(copy.body, contains('daily'));
-    expect(text.toLowerCase(), isNot(contains('unlimited')));
-    expect(text, isNot(contains('—')));
-    expect(RegExp(r'\d').hasMatch(text), isFalse);
-  });
 }

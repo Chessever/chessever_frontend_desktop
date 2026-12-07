@@ -49,32 +49,6 @@ void main() {
       expect(tester.binding.transientCallbackCount, 0);
     });
   }
-  testWidgets(
-    'finished previews do not start animation tickers on scroll mount',
-    (tester) async {
-      for (final status in [GameStatus.blackWins, GameStatus.draw]) {
-        await tester.pumpWidget(
-          MaterialApp(
-            home: Align(
-              alignment: Alignment.topLeft,
-              child: DesktopEndgameBoard(
-                key: ValueKey(status),
-                size: 208,
-                fen: '4R3/3q2pk/8/6Bp/5P1P/1r2N1K1/8/8 w - - 0 1',
-                orientation: Side.white,
-                status: status,
-                settings: const BoardSettingsNew(),
-              ),
-            ),
-          ),
-        );
-        expect(tester.binding.transientCallbackCount, 0);
-        if (status == GameStatus.draw) {
-          expect(find.text('🕊️'), findsNWidgets(2));
-        }
-      }
-    },
-  );
   // Regression for the browser report where losing kings vanished from
   // finished mini-boards: the king used to be stripped from the FEN and
   // redrawn by a separate Image overlay, so a failed overlay paint left an

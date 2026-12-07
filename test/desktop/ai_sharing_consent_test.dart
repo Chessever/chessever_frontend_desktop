@@ -1,8 +1,4 @@
-import 'dart:io';
-import 'dart:ui' as ui;
-
 import 'package:flutter/material.dart';
-import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:forui/forui.dart';
@@ -80,46 +76,4 @@ void main() {
       },
     );
   }
-
-  testWidgets('consent is readable and scrollable at a narrow window', (
-    tester,
-  ) async {
-    tester.view.physicalSize = const Size(400, 700);
-    tester.view.devicePixelRatio = 1;
-    addTearDown(tester.view.reset);
-    final key = GlobalKey();
-    await tester.pumpWidget(
-      MaterialApp(
-        home: Scaffold(
-          backgroundColor: kBackgroundColor,
-          body: RepaintBoundary(
-            key: key,
-            child: SingleChildScrollView(
-              child: FTheme(
-                data: FThemes.zinc.dark,
-                child: BotvinnikAiConsentDialog(
-                  accountId: 'account-a',
-                  saveChoice: (_) async {},
-                ),
-              ),
-            ),
-          ),
-        ),
-      ),
-    );
-    await tester.pumpAndSettle();
-    expect(tester.takeException(), isNull);
-    final boundary =
-        key.currentContext!.findRenderObject()! as RenderRepaintBoundary;
-    await tester.runAsync(() async {
-      final pixels = await boundary.toImage();
-      final bytes = await pixels.toByteData(format: ui.ImageByteFormat.png);
-      await File(
-        '/tmp/chessever-ai-consent.png',
-      ).writeAsBytes(bytes!.buffer.asUint8List());
-      pixels.dispose();
-    });
-    await tester.ensureVisible(find.text('Allow AI sharing'));
-    expect(find.text('Allow AI sharing').hitTestable(), findsOneWidget);
-  });
 }

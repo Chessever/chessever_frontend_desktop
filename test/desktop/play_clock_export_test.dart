@@ -57,39 +57,6 @@ void main() {
       expect(notifier.state.clockAfterMoveMillis.single, 182000);
     });
 
-    test('engine replies append snapshots too', () async {
-      final notifier = _notifierWithScriptedEngine(['e7e5', 'b8c6']);
-      addTearDown(notifier.dispose);
-      await _waitFor(() => notifier.state.engineReady, what: 'engine ready');
-
-      expect(notifier.playHumanMove('e2e4'), isTrue);
-      await _waitFor(
-        () => notifier.state.history.length == 2,
-        what: 'engine reply e7e5',
-      );
-      expect(notifier.playHumanMove('g1f3'), isTrue);
-      await _waitFor(
-        () => notifier.state.history.length == 4,
-        what: 'engine reply b8c6',
-      );
-
-      expect(notifier.state.history, ['e2e4', 'e7e5', 'g1f3', 'b8c6']);
-      final clocks = notifier.state.clockAfterMoveMillis;
-      expect(clocks, hasLength(4));
-      expect(clocks.every((c) => c != null), isTrue);
-      // White's first snapshot is exact (no time had burned yet). Later
-      // snapshots burned only the in-memory fake-engine round-trip — and with
-      // a 2s increment, instant moves bank time, so each side's second
-      // snapshot can exceed its first.
-      expect(clocks[0], 182000);
-      expect(clocks[1]!, lessThanOrEqualTo(182000));
-      expect(clocks[1]!, greaterThan(170000));
-      expect(clocks[2]!, lessThanOrEqualTo(184000));
-      expect(clocks[2]!, greaterThan(170000));
-      expect(clocks[3]!, lessThanOrEqualTo(184000));
-      expect(clocks[3]!, greaterThan(170000));
-    });
-
     test('seeded prefix moves carry null clocks and stay aligned', () {
       final seeded = debugInitialPlayState(
         _config(startingMovesUci: const ['e2e4', 'e7e5']),

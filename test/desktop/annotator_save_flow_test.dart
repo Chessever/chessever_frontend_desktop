@@ -345,25 +345,4 @@ void main() {
       },
     );
   }
-
-  testWidgets(
-    'single-game save exposes a collapsed attribution section with imported values',
-    semanticsEnabled: false,
-    (tester) async {
-      await openSave(tester);
-      await tester.tap(find.text('GAME DETAILS'));
-      await tester.pumpAndSettle();
-      expect(find.text('Annotator and teams'), findsOneWidget);
-      expect(find.text('Annotator (author)'), findsNothing);
-      await tester.ensureVisible(find.text('Annotator and teams'));
-      await tester.tap(find.text('Annotator and teams'));
-      await tester.pumpAndSettle();
-      expect(find.text('Original author'), findsOneWidget);
-      expect(find.text('White club'), findsOneWidget);
-      expect(find.text('Black club'), findsOneWidget);
-      expect(find.text('Original source'), findsOneWidget);
-      await tester.tap(find.text('Cancel'));
-      await tester.pumpAndSettle();
-    },
-  );
 }

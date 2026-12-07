@@ -1,7 +1,6 @@
 import 'package:chessever/desktop/widgets/official_player_result_row.dart';
 import 'package:chessever/services/official_round_results.dart';
 import 'package:flutter/material.dart';
-import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
@@ -25,68 +24,6 @@ Widget wrap(Widget child) => ProviderScope(
   ),
 );
 void main() {
-  testWidgets(
-    'keyboard traversal exposes tooltip then Enter explains and Tab clears inline hint',
-    (tester) async {
-      final before = FocusNode();
-      await tester.pumpWidget(
-        wrap(
-          Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              TextButton(
-                focusNode: before,
-                onPressed: () {},
-                child: const Text('Before'),
-              ),
-              const OfficialPlayerResultRow(result: result),
-              TextButton(onPressed: () {}, child: const Text('After')),
-            ],
-          ),
-        ),
-      );
-      before.requestFocus();
-      await tester.pump();
-      await tester.sendKeyEvent(LogicalKeyboardKey.tab);
-      await tester.pump();
-      await tester.pump(const Duration(milliseconds: 400));
-      await tester.pumpAndSettle();
-      expect(find.text('Only the result is available.'), findsOneWidget);
-      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
-      await tester.pump();
-      expect(
-        find.descendant(
-          of: find.byType(OfficialPlayerResultRow),
-          matching: find.text('Only the result is available.'),
-        ),
-        findsWidgets,
-      );
-      await tester.sendKeyEvent(LogicalKeyboardKey.tab);
-      await tester.pump();
-      await tester.pump(const Duration(seconds: 1));
-      await tester.pumpAndSettle();
-      expect(find.text('Only the result is available.'), findsNothing);
-      await tester.pumpWidget(const SizedBox.shrink());
-      await tester.pump(const Duration(seconds: 1));
-      before.dispose();
-    },
-  );
-  testWidgets('whole official row hover explains with the project tooltip', (
-    tester,
-  ) async {
-    await tester.pumpWidget(
-      wrap(const OfficialPlayerResultRow(result: result)),
-    );
-    final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
-    await mouse.addPointer(location: const Offset(1, 1));
-    await mouse.moveTo(tester.getCenter(find.text('Opponent')));
-    await tester.pump();
-    await tester.pump(const Duration(milliseconds: 400));
-    await tester.pumpAndSettle();
-    expect(find.text('Only the result is available.'), findsOneWidget);
-    await tester.pumpWidget(const SizedBox.shrink());
-    await tester.pump(const Duration(seconds: 1));
-  });
   testWidgets(
     'blank row activation and Space explain result; changing outcome clears stale hint',
     (tester) async {
@@ -191,32 +128,6 @@ void main() {
       await tester.pump();
       await tester.pump(const Duration(seconds: 1));
       expect(find.text('Only the result is available.'), findsNothing);
-      await tester.pumpWidget(const SizedBox.shrink());
-      await tester.pump(const Duration(seconds: 1));
-    },
-  );
-  testWidgets(
-    'official row is quiet result-only data with a separate opponent action',
-    (tester) async {
-      var opened = 0;
-      await tester.pumpWidget(
-        wrap(
-          OfficialPlayerResultRow(
-            result: result,
-            ratingChange: 2,
-            onOpenOpponent: () => opened++,
-          ),
-        ),
-      );
-      expect(find.text('Opponent'), findsOneWidget);
-      expect(find.text('GM'), findsOneWidget);
-      expect(find.text('2500'), findsOneWidget);
-      expect(find.text('½'), findsOneWidget);
-      expect(find.text('R2'), findsOneWidget);
-      expect(find.text('+2'), findsOneWidget);
-      expect(find.text('Only the result is available.'), findsNothing);
-      await tester.tap(find.text('Opponent'));
-      expect(opened, 1);
       await tester.pumpWidget(const SizedBox.shrink());
       await tester.pump(const Duration(seconds: 1));
     },

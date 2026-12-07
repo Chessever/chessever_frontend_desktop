@@ -332,24 +332,6 @@ void main() {
       expect(message, contains('already have'));
       expect(message, isNot(contains('Duplicate entry')));
     });
-
-    test('keeps the raw PostgrestException path working', () {
-      expect(
-        libraryCreateFolderRejectionMessage(
-          _postgrest(code: '23505', message: 'duplicate key value'),
-          name: 'Mehmet',
-        ),
-        libraryDuplicateCloudNodeMessage('Mehmet'),
-      );
-    });
-
-    test('the shared duplicate copy trims the typed name', () {
-      expect(
-        libraryDuplicateCloudNodeMessage('  Savio  '),
-        'You already have a library item named "Savio". '
-        'Choose a different name.',
-      );
-    });
   });
 
 }

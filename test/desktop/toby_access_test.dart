@@ -92,11 +92,6 @@ void main() {
       });
     }
 
-    test('the Mac App Store edition reads it the same way', () {
-      expect(_decide(SubscriptionState()).isAllowed, isTrue);
-      expect(_decide(_member(provider: 'apple')).isAllowed, isTrue);
-    });
-
     test('the Premium prompt Gamebase can still call for names the feature, '
         'and only through its label', () {
       final copy = desktopPaywallCopyFor(

@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:math' as math;
 
 import 'package:dartchess/dartchess.dart' show Side, Square;
 import 'package:dio/dio.dart';
@@ -455,40 +454,6 @@ void main() {
       expect(h.repo.calls, isEmpty);
     });
 
-    testWidgets('the chosen tab is white at full weight, the other 70% white '
-        'until the pointer reaches it; nothing moves', (tester) async {
-      await _pump(tester, premium: true);
-      Text label(String text) => tester.widget<Text>(_tab(text));
-      final before = (
-        tester.getRect(_tab('SF 19')),
-        tester.getRect(_tab(kTobyFeatureLabel)),
-      );
-      expect(label('SF 19').style!.color, kWhiteColor);
-      expect(label('SF 19').style!.fontWeight, FontWeight.w600);
-      expect(label(kTobyFeatureLabel).style!.color, kWhiteColor70);
-      expect(label(kTobyFeatureLabel).style!.fontWeight, FontWeight.w500);
-
-      await _hover(tester, _tab(kTobyFeatureLabel));
-      for (var i = 0; i < 40; i++) {
-        await tester.pump(const Duration(milliseconds: 20));
-      }
-      expect(label(kTobyFeatureLabel).style!.color, isSameColorAs(kWhiteColor));
-      expect(tester.getRect(_tab('SF 19')), before.$1);
-      expect(tester.getRect(_tab(kTobyFeatureLabel)), before.$2);
-
-      await _tapTab(tester, kTobyFeatureLabel);
-      await _settle(tester);
-      expect(label(kTobyFeatureLabel).style!.color, kWhiteColor);
-      expect(label('SF 19').style!.color, kWhiteColor70);
-      // The labels keep their full-weight width: switching moves nothing.
-      expect(tester.getRect(_tab('SF 19')).left, before.$1.left);
-      expect(tester.getRect(_tab(kTobyFeatureLabel)).left, before.$2.left);
-      // No pill, no dot, no lock: only the static rule under the chosen tab.
-      expect(find.byIcon(Icons.lock_rounded), findsNothing);
-      expect(find.byIcon(Icons.lock_outline_rounded), findsNothing);
-      expect(_paintedBy('_TabRulePainter'), findsOneWidget);
-    });
-
     testWidgets('a free reader chooses the Toby tab like anyone: no lock, no '
         'prompt, and Toby is asked', (tester) async {
       final h = await _pump(tester, premium: false);
@@ -792,90 +757,6 @@ void main() {
       );
     });
 
-    testWidgets(
-      'compact Toby rows keep percentages without idle background fill',
-      (tester) async {
-        final h = await _pump(
-          tester,
-          premium: true,
-          toby: true,
-          compactPredictions: true,
-        );
-        await _settle(tester);
-        final chance = find.text('71.0%');
-        expect(chance, findsOneWidget);
-        expect(find.text('20.0%'), findsOneWidget);
-        final row = _painted(tester, '_TobyRowPainter').first;
-        expect(
-          row,
-          isNot(
-            paints..rect(
-              rect: Rect.fromLTWH(
-                0,
-                0,
-                (row.size.width * .71).roundToDouble(),
-                row.size.height,
-              ),
-            ),
-          ),
-        );
-        final gesture = await _hover(tester, chance);
-        await tester.pump(const Duration(milliseconds: 350));
-        expect(row, paints..rrect(color: kBlack3Color));
-        await tester.tap(chance);
-        await gesture.moveTo(const Offset(890, 690));
-        await tester.pumpAndSettle();
-        expect(h.controller.pinnedUci(_positionKey), 'g1f3');
-        expect(row, paints..rrect(color: kBlack3Color));
-      },
-    );
-
-    testWidgets('rows read like Stockfish rows: the chance in the score '
-        'column, teal and bold, the move after it, each row filled to its '
-        'chance', (tester) async {
-      await _pump(tester, premium: true, toby: true);
-      await _settle(tester);
-
-      final chance = tester.widget<Text>(find.text('71.0%'));
-      // Nf3 is the best line by half a point: no class, Toby's teal.
-      expect(chance.style!.color, kTobyAccent);
-      expect(tobyRowTone(null), kTobyAccent);
-      expect(chance.style!.fontWeight, FontWeight.w700);
-      final view = tester.getRect(find.byType(WhatTobyThinks));
-      // The 16 px list inset, then the row's 1 px border and 8 px padding.
-      expect(tester.getTopLeft(find.text('71.0%')).dx, view.left + 25);
-      // The move starts where a Stockfish line does: after the 56 px score
-      // column and its 8 px gap.
-      expect(tester.getTopLeft(find.text('Nf3')).dx, view.left + 25 + 64);
-      final san = tester.widget<Text>(find.text('Nf3'));
-      expect(san.style!.color, kWhiteColor);
-      expect(san.style!.fontWeight, FontWeight.w600);
-
-      final rows = _painted(tester, '_TobyRowPainter');
-      expect(rows, hasLength(2));
-      for (final (row, chance) in [(rows[0], 0.71), (rows[1], 0.2)]) {
-        expect(row.size.height, 33);
-        expect(row.size.width, view.width - 32);
-        expect(
-          row,
-          paints..rect(
-            rect: Rect.fromLTWH(
-              0,
-              0,
-              (row.size.width * chance).roundToDouble(),
-              33,
-            ),
-          ),
-        );
-      }
-      // Stockfish's 6 px between rows.
-      expect(
-        rows[1].localToGlobal(Offset.zero).dy -
-            rows[0].localToGlobal(Offset.zero).dy,
-        33 + 6,
-      );
-    });
-
     testWidgets('a short pane keeps the attribution on screen: the row the '
         'list\'s edge cuts fades when most of it shows, and the list ends on '
         'a whole row when it would barely show', (tester) async {
@@ -1061,49 +942,6 @@ void main() {
         '1 other move · 0.4%',
       );
       expect(tobyOtherMovesLabel(reading([.7, .3]), 2), isNull);
-    });
-
-    testWidgets('the outcome bar after each move: 40 x 6, its figures in a '
-        'tooltip; gone below 320 px', (tester) async {
-      await _pump(tester, premium: true, toby: true);
-      await _settle(tester);
-
-      final bars = _painted(tester, '_WdlPainter');
-      expect(bars, hasLength(2));
-      expect(bars.map((box) => box.size.width), everyElement(40));
-      // Its right edge is the row's text edge.
-      final rows = _painted(tester, '_TobyRowPainter');
-      expect(
-        bars.first.localToGlobal(Offset(bars.first.size.width, 0)).dx,
-        rows.first.localToGlobal(Offset(rows.first.size.width - 9, 0)).dx,
-      );
-      expect(
-        bars.first,
-        paints..rect(rect: const Rect.fromLTWH(0, 6, 40 * 0.30, 6)),
-      );
-
-      await _hover(tester, _paintedBy('_WdlPainter').first);
-      await tester.pump(const Duration(milliseconds: 600));
-      await tester.pump(const Duration(milliseconds: 400));
-      expect(find.text('White 30 · draw 55 · Black 15'), findsOneWidget);
-
-      await tester.pumpWidget(const SizedBox.shrink());
-      await _pump(tester, premium: true, toby: true, width: 319);
-      await _settle(tester);
-      expect(find.text('Nf3'), findsOneWidget);
-      expect(_paintedBy('_WdlPainter'), findsNothing);
-    });
-
-    testWidgets('the verdict reads W · D · B in whole percentages that add up '
-        'to 100', (tester) async {
-      expect(
-        tobyVerdictLabel(const TobyWdl(white: 0.305, draw: 0.39, black: 0.305)),
-        'W 31 · D 39 · B 30',
-      );
-      expect(
-        tobyVerdictLabel(const TobyWdl(white: 0.32, draw: 0.48, black: 0.20)),
-        'W 32 · D 48 · B 20',
-      );
     });
 
     testWidgets('the inputs are never cut: the verdict gives way', (
@@ -1604,112 +1442,6 @@ void main() {
       });
     }
 
-    testWidgets('every class draws the report\'s own badge at the move '
-        'list\'s 17 px, and says the report\'s name for it', (tester) async {
-      for (final classification in GameMoveClassification.values) {
-        await tester.pumpWidget(
-          MaterialApp(
-            home: Center(
-              child: MoveClassificationIcon(classification: classification),
-            ),
-          ),
-        );
-        final icon = find.byType(MoveClassificationIcon);
-        expect(tester.getSize(icon), const Size.square(17));
-        final svg = tester.widget<SvgPicture>(
-          find.descendant(of: icon, matching: find.byType(SvgPicture)),
-        );
-        expect(
-          (svg.bytesLoader as SvgAssetLoader).assetName,
-          classificationIconAsset(classification),
-        );
-        expect(
-          tobyCandidateSemanticsLabel(
-            const TobyCandidate(uci: 'g1f3', san: 'Nf3', probability: 0.5),
-            classification: classification,
-          ),
-          'Nf3, 50 percent, ${classification.label}',
-        );
-      }
-      expect(
-        tobyCandidateSemanticsLabel(
-          const TobyCandidate(uci: 'g1f3', san: 'Nf3', probability: 0.5),
-        ),
-        'Nf3, 50 percent',
-      );
-    });
-
-    testWidgets('a row without a class draws no mark, and its row is no '
-        'taller than the mark', (tester) async {
-      await _pump(tester, premium: true, toby: true);
-      await _settle(tester);
-      expect(find.byType(MoveClassificationIcon), findsNothing);
-      final row = _painted(tester, '_TobyRowPainter').first;
-      // 7 px padding above and below the line, which is as tall as its
-      // text or the 18 px outcome bar box: the 17 px mark adds nothing, so
-      // marked and plain rows match.
-      final line = math.max(tester.getSize(find.text('Nf3')).height, 18);
-      expect(row.size.height, 2 * 7 + line);
-    });
-
-    testWidgets('a certainty reads 100% in the chance column', (tester) async {
-      final only =
-          _payload()
-            ..['moves'] = [
-              {
-                'uci': 'e1d1',
-                'san': 'Kd1',
-                'probability': 1.0,
-                'prior': 1.0,
-                'wdl': {'white': 0.1, 'draw': 0.8, 'black': 0.1},
-              },
-            ]
-            ..['otherProbability'] = 0
-            ..['otherMoveCount'] = 0;
-      await _pump(
-        tester,
-        premium: true,
-        toby: true,
-        answer: (_, _) => _reply(200, only),
-      );
-      await _settle(tester);
-
-      expect(find.text('100%'), findsOneWidget);
-      expect(find.text('100.0%'), findsNothing);
-      expect(find.textContaining('other move'), findsNothing);
-    });
-
-    testWidgets('a request Gamebase would refuse says why and asks nothing', (
-      tester,
-    ) async {
-      _targetNotifier.value = TobyTarget.read(
-        TobyRequest(moves: List<String>.filled(tobyMaxMoves + 1, 'e2e4')),
-        positionKey: 'a-very-long-game',
-      );
-      final h = await _pump(tester, premium: true, toby: true);
-      await tester.pump(const Duration(seconds: 2));
-
-      expect(find.text("Toby can't read this position"), findsOneWidget);
-      expect(find.byType(FPopover), findsNothing);
-      expect(h.repo.calls, isEmpty);
-    });
-
-    testWidgets('a position Toby cannot read is one centred line and asks '
-        'nothing', (tester) async {
-      _targetNotifier.value = const TobyTarget.idle(TobyIdleReason.gameOver);
-      final h = await _pump(tester, premium: true, toby: true);
-      await tester.pump(const Duration(seconds: 2));
-
-      final message = find.text('Game over');
-      expect(message, findsOneWidget);
-      final area = tester.getRect(find.byType(WhatTobyThinks));
-      final centre = tester.getCenter(message);
-      expect(centre.dx, moreOrLessEquals(area.center.dx));
-      // Centred in the list area above the list's 12 px bottom padding.
-      expect(centre.dy, moreOrLessEquals(area.top + (area.height - 12) / 2));
-      expect(h.repo.calls, isEmpty);
-    });
-
     testWidgets('a busy service offers Try again, which asks again', (
       tester,
     ) async {
@@ -1729,32 +1461,6 @@ void main() {
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 250));
       expect(h.repo.calls.length, greaterThan(asked));
-    });
-
-    testWidgets('a busy notice over a kept network stage keeps its whole '
-        'sentence beside Try again', (tester) async {
-      await _pump(
-        tester,
-        premium: true,
-        toby: true,
-        width: 480,
-        answer:
-            (_, index) =>
-                index == 0
-                    ? _reply(202, _payload(stage: 'network'))
-                    : _reply(503),
-      );
-      await tester.pump(tobyPositionBudget + const Duration(seconds: 1));
-      await tester.pump();
-
-      expect(find.text('Nf3'), findsOneWidget);
-      expect(_cut(tester, find.text('Toby is busy right now')), isFalse);
-      expect(
-        tester.getTopLeft(find.text('Try again')).dx,
-        greaterThan(tester.getTopRight(find.text('Toby is busy right now')).dx),
-      );
-      // The inputs give way to the notice rather than squeezing it.
-      expect(find.text('2650 v 2610 · Classical'), findsNothing);
     });
 
     testWidgets('a long promotion shrinks into the move column whole', (

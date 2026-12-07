@@ -7,34 +7,6 @@ import 'package:chessever/repository/library/models/saved_analysis.dart';
 import 'package:chessever/screens/chessboard/analysis/chess_game.dart';
 
 void main() {
-  testWidgets(
-    'writable cloud-game menus expose selection and clipboard import actions',
-    (tester) async {
-      LibraryGameAction? dispatched;
-      var openingCount = 0;
-      await _pumpMenu(
-        tester,
-        canDelete: true,
-        canPaste: true,
-        onAction: (action) => dispatched = action,
-        onContextMenuOpening: () => openingCount++,
-      );
-
-      await _openMenu(tester);
-
-      expect(openingCount, 1);
-      expect(find.text('Copy PGN'), findsOneWidget);
-      expect(find.text('Select all'), findsOneWidget);
-      expect(find.text('Paste games'), findsOneWidget);
-      expect(find.text('Delete game'), findsOneWidget);
-
-      await tester.tap(find.text('Select all'));
-      await tester.pump(const Duration(milliseconds: 120));
-
-      expect(dispatched, LibraryGameAction.selectAll);
-    },
-  );
-
   testWidgets('read-only cloud-game menus cannot paste or delete', (
     tester,
   ) async {

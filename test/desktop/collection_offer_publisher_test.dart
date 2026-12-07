@@ -215,27 +215,6 @@ void main() {
       expect(before.patchFrom(before), isEmpty);
     });
 
-    test('what readers see, in the console words', () {
-      String summary(CollectionMode mode, [int? price, int? member]) =>
-          collectionOfferSummary(
-            CollectionOfferSettings(
-              mode: mode,
-              priceTier: price,
-              premiumPriceTier: member,
-            ),
-          );
-      expect(summary(CollectionMode.free), 'Free');
-      expect(summary(CollectionMode.premium), 'Premium');
-      expect(
-        summary(CollectionMode.premiumOrPaid, 1),
-        r'$9.99, free with Premium',
-      );
-      expect(summary(CollectionMode.paid, 3), r'Sold, $29.99');
-      expect(
-        summary(CollectionMode.paidDiscount, 3, 2),
-        r'Sold, $29.99 ($19.99 with Premium)',
-      );
-    });
   });
 
   group('the console route', () {

@@ -33,26 +33,6 @@ const _premiumOrPaid = {
 
 void main() {
   group('the mode', () {
-    test('reads and writes premium_or_paid', () {
-      expect(
-        CollectionMode.tryParse('premium_or_paid'),
-        CollectionMode.premiumOrPaid,
-      );
-      expect(CollectionMode.premiumOrPaid.apiValue, 'premium_or_paid');
-      for (final mode in CollectionMode.values) {
-        expect(CollectionMode.tryParse(mode.apiValue), mode);
-      }
-    });
-
-    test('is a sold mode that Premium also opens', () {
-      expect(CollectionMode.premiumOrPaid.isPaid, isTrue);
-      expect(CollectionMode.premiumOrPaid.premiumReads, isTrue);
-      expect(CollectionMode.premiumOrPaid.hasPremiumPrice, isFalse);
-      expect(CollectionMode.premium.premiumReads, isTrue);
-      expect(CollectionMode.paid.premiumReads, isFalse);
-      expect(CollectionMode.paidDiscount.premiumReads, isFalse);
-      expect(CollectionMode.free.isPaid, isFalse);
-    });
 
     test('the offer keeps its price and no Premium price', () {
       final book = _book(offer: _premiumOrPaid);

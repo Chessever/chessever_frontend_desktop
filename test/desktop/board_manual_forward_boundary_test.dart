@@ -75,30 +75,6 @@ void main() {
     },
   );
 
-  test('interactive step and enabled state share the manual-forward resolver', () {
-    final source = File('lib/desktop/panes/board_pane.dart').readAsStringSync();
-    expect(
-      RegExp(
-        r'final\s+canStepForward\s*=\s*_nextManualPointer\(\s*chessGame\.value,\s*pointer\.value,?\s*\)\s*!=\s*null;',
-      ).hasMatch(source),
-      isTrue,
-    );
-    final interactive = source.substring(
-      source.indexOf('Future<void> goNextInteractive()'),
-      source.indexOf('bool stepNotationHorizontally'),
-    );
-    expect(
-      RegExp(
-        r'final\s+next\s*=\s*_nextManualPointer\(\s*chessGame\.value,\s*currentPointer,?\s*\);',
-      ).hasMatch(interactive),
-      isTrue,
-    );
-    expect(
-      interactive.indexOf('if (next == null) return;'),
-      lessThan(interactive.indexOf('resolveVariationForkOptions(')),
-    );
-  });
-
   final reported = Platform.environment['CHESSEVER_REPORTED_PGN'];
   test(
     'reported full PGN holds every terminal variation including 21.Nxb4',

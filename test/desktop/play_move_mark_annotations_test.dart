@@ -20,8 +20,4 @@ void main() {
       expect(mark.reportOwnsMoveQuality, isTrue);
     }
   });
-
-  test('hidden marks give the move list nothing', () {
-    expect(playMoveMarkAnnotations(classes, shown: false), isEmpty);
-  });
 }

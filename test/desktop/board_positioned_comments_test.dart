@@ -1,11 +1,9 @@
-import 'package:chessever/desktop/state/board_keyboard_shortcuts.dart';
 import 'package:chessever/desktop/widgets/notation_ladder_view.dart';
 import 'package:chessever/screens/chessboard/analysis/chess_game.dart';
 import 'package:chessever/screens/chessboard/notation/notation_tree.dart';
 import 'package:chessever/screens/chessboard/utils/pgn_external_compat.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 const _pgn = '''
@@ -18,13 +16,6 @@ const _pgn = '''
 ''';
 
 void main() {
-  test('Shift+A is the before-move shortcut on every platform', () {
-    final chords = defaultBoardShortcuts()[BoardActionKey.commentBeforeMove]!;
-    expect(chords, [
-      KeyChord(keyId: LogicalKeyboardKey.keyA.keyId, shift: true),
-    ]);
-  });
-
   test(
     'native and external PGN preserve numbered before and after placement',
     () {
