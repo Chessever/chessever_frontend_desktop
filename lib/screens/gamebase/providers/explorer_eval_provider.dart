@@ -11,18 +11,36 @@ import 'package:chessever/repository/local_storage/local_eval/local_eval_cache.d
 import 'package:chessever/repository/supabase/evals/persist_cloud_eval.dart';
 import 'package:chessever/screens/chessboard/provider/stockfish_singleton.dart';
 
-class ExplorerPvLine {
-  final double? evaluation;
-  final int? mate;
-  final List<String> sanMoves;
-  final List<String> uciMoves;
+final RegExp _whitespace = RegExp(r'\s+');
 
-  const ExplorerPvLine({
+class ExplorerPvLine {
+  ExplorerPvLine({
     this.evaluation,
     this.mate,
-    this.sanMoves = const [],
+    List<String> sanMoves = const [],
     this.uciMoves = const [],
-  });
+  }) : _sanMoves = sanMoves,
+       _sanBaseFen = null;
+
+  /// An engine or Gamebase line. Its SAN is worked out from [baseFen] the
+  /// first time something reads [sanMoves]: the desktop explorer only shows
+  /// the bar, so it never pays for the conversion.
+  ExplorerPvLine.fromUci({
+    this.evaluation,
+    this.mate,
+    required String baseFen,
+    required this.uciMoves,
+  }) : _sanMoves = null,
+       _sanBaseFen = baseFen;
+
+  final double? evaluation;
+  final int? mate;
+  final List<String> uciMoves;
+  final String? _sanBaseFen;
+  List<String>? _sanMoves;
+
+  List<String> get sanMoves =>
+      _sanMoves ??= explorerUciToSanMoves(_sanBaseFen ?? '', uciMoves);
 
   bool get isEmpty => sanMoves.isEmpty;
 
@@ -34,6 +52,34 @@ class ExplorerPvLine {
     }
     return '';
   }
+}
+
+/// SAN for [uciMoves] played from [baseFen], stopping at the first move that
+/// is not legal there.
+@visibleForTesting
+List<String> explorerUciToSanMoves(String baseFen, List<String> uciMoves) {
+  if (uciMoves.isEmpty) return const [];
+  final sanMoves = <String>[];
+  var currentFen = baseFen;
+
+  for (final uci in uciMoves) {
+    if (uci.length < 4) break;
+    try {
+      final position = Chess.fromSetup(Setup.parseFen(currentFen));
+      final from = Square.fromName(uci.substring(0, 2));
+      final to = Square.fromName(uci.substring(2, 4));
+      Role? promotion;
+      if (uci.length > 4) promotion = Role.fromChar(uci[4]);
+
+      final move = NormalMove(from: from, to: to, promotion: promotion);
+      final result = position.makeSan(move);
+      sanMoves.add(result.$2);
+      currentFen = result.$1.fen;
+    } catch (_) {
+      break;
+    }
+  }
+  return sanMoves;
 }
 
 class ExplorerEvalState {
@@ -98,12 +144,24 @@ class ExplorerEvalNotifier extends StateNotifier<ExplorerEvalState> {
   static const Duration _watchdogInterval = Duration(seconds: 5);
   static const int _maxWatchdogRetries = 3;
 
+  /// Engine output is applied at most this often, as the board's eval does:
+  /// Stockfish prints many lines a second and each one used to be a new
+  /// state, a rebuild and two depth-tracker writes.
+  static const Duration _minUiUpdateInterval = Duration(milliseconds: 80);
+  Timer? _uiUpdateTimer;
+  DateTime? _lastUiUpdateAt;
+  int? _pendingGeneration;
+  String _pendingFen = '';
+  List<Pv>? _pendingPvs;
+  int _pendingDepth = 0;
+  int _pendingKnodes = 0;
+
   // ---------------------------------------------------------------
   // Position key — ignores halfmove/fullmove counters
   // ---------------------------------------------------------------
 
   String _positionKey(String fen) {
-    final parts = fen.trim().split(RegExp(r'\s+'));
+    final parts = fen.trim().split(_whitespace);
     if (parts.length < 4) return fen.trim();
     return parts.take(4).join(' ');
   }
@@ -157,6 +215,8 @@ class ExplorerEvalNotifier extends StateNotifier<ExplorerEvalState> {
     // StockfishSingleton already handles preemption for same-owner
     // isCurrentPosition jobs internally.
     final gen = ++_generation;
+    _cancelPendingSearchUpdate();
+    _lastUiUpdateAt = null;
 
     if (!isSamePosition) {
       final tracker = ref.read(engineDepthTrackerProvider.notifier);
@@ -288,54 +348,39 @@ class ExplorerEvalNotifier extends StateNotifier<ExplorerEvalState> {
           isCurrentPosition: true,
           allowCache: false,
           ownerId: _ownerId,
+          // Whole bursts only (ranks 1..N of one depth), as the board's eval
+          // reads them: a rank is never paired with another depth's lines.
+          completePvBatches: true,
           onDepthUpdate: (depth, knodes) {
             if (_isStale(gen)) return;
-
-            final nextDepth = depth > state.depth ? depth : state.depth;
-            state = state.copyWith(depth: nextDepth, isEvaluating: true);
-            _updateDepthTracking(
-              depth: nextDepth,
-              knodes: knodes,
+            _scheduleSearchUpdate(
+              generation: gen,
               fen: normalizedFen,
-              allowDecrease: false,
-              context: 'opening explorer depth',
+              depth: depth,
+              knodes: knodes,
             );
           },
           onPvUpdate: (pvs, depth) {
             if (_isStale(gen)) return;
-            if (pvs.isEmpty) return;
-
-            final lines = _parsePvLines(pvs, normalizedFen);
-            if (lines.isEmpty) return;
+            if (!pvs.any((pv) => pv.moves.trim().isNotEmpty)) return;
 
             // Got real data — cancel watchdog and reset timeout counter.
             _cancelWatchdog();
             _consecutiveWatchdogTimeouts = 0;
 
-            final first = lines.first;
-            final streamedDepth = depth > 0 ? depth : state.depth;
-            final resolvedDepth =
-                streamedDepth > state.depth ? streamedDepth : state.depth;
-            state = state.copyWith(
-              evaluation: first.evaluation,
-              mate: first.mate,
-              depth: resolvedDepth,
-              pvLines: lines,
-              isEvaluating: true,
-              clearMate: first.mate == null,
-            );
-            _updateDepthTracking(
-              depth: resolvedDepth,
-              knodes: 0,
+            _scheduleSearchUpdate(
+              generation: gen,
               fen: normalizedFen,
-              allowDecrease: false,
-              context: 'opening explorer pv',
+              pvs: pvs,
+              depth: depth,
+              knodes: 0,
             );
           },
         )
         .then((result) {
           _cancelWatchdog();
           if (_isStale(gen)) return;
+          _flushPendingSearchUpdate();
 
           if (result.isCancelled) {
             debugPrint(
@@ -411,6 +456,7 @@ class ExplorerEvalNotifier extends StateNotifier<ExplorerEvalState> {
         })
         .catchError((Object e, StackTrace __) {
           if (_isStale(gen)) return;
+          _flushPendingSearchUpdate();
           debugPrint('❌ EXPLORER EVAL: Error $e (gen=$gen)');
           state = state.copyWith(isEvaluating: false);
         });
@@ -421,6 +467,82 @@ class ExplorerEvalNotifier extends StateNotifier<ExplorerEvalState> {
   // ---------------------------------------------------------------
 
   bool _isStale(int gen) => _isDisposed || !mounted || gen != _generation;
+
+  void _scheduleSearchUpdate({
+    required int generation,
+    required String fen,
+    List<Pv>? pvs,
+    required int depth,
+    required int knodes,
+  }) {
+    if (_pendingGeneration != generation) {
+      _cancelPendingSearchUpdate();
+      _pendingGeneration = generation;
+    }
+    _pendingFen = fen;
+    if (pvs != null) _pendingPvs = pvs;
+    if (depth > _pendingDepth) _pendingDepth = depth;
+    if (knodes > 0) _pendingKnodes = knodes;
+
+    final now = DateTime.now();
+    final last = _lastUiUpdateAt;
+    if (last == null || now.difference(last) >= _minUiUpdateInterval) {
+      _flushPendingSearchUpdate(now: now);
+      return;
+    }
+    _uiUpdateTimer ??= Timer(_minUiUpdateInterval - now.difference(last), () {
+      _uiUpdateTimer = null;
+      _flushPendingSearchUpdate();
+    });
+  }
+
+  /// Applies the latest depth and lines gathered since the last update, the
+  /// same way each engine line used to be applied on its own.
+  void _flushPendingSearchUpdate({DateTime? now}) {
+    final generation = _pendingGeneration;
+    if (generation == null) return;
+    final fen = _pendingFen;
+    final pvs = _pendingPvs;
+    final pendingDepth = _pendingDepth;
+    final knodes = _pendingKnodes;
+    _cancelPendingSearchUpdate();
+    if (_isStale(generation)) return;
+    _lastUiUpdateAt = now ?? DateTime.now();
+
+    final depth = pendingDepth > state.depth ? pendingDepth : state.depth;
+    final lines =
+        pvs == null ? const <ExplorerPvLine>[] : _parsePvLines(pvs, fen);
+    if (lines.isNotEmpty) {
+      final first = lines.first;
+      state = state.copyWith(
+        evaluation: first.evaluation,
+        mate: first.mate,
+        depth: depth,
+        pvLines: lines,
+        isEvaluating: true,
+        clearMate: first.mate == null,
+      );
+    } else if (depth != state.depth || !state.isEvaluating) {
+      state = state.copyWith(depth: depth, isEvaluating: true);
+    }
+    _updateDepthTracking(
+      depth: depth,
+      knodes: knodes,
+      fen: fen,
+      allowDecrease: false,
+      context: pvs == null ? 'opening explorer depth' : 'opening explorer pv',
+    );
+  }
+
+  void _cancelPendingSearchUpdate() {
+    _uiUpdateTimer?.cancel();
+    _uiUpdateTimer = null;
+    _pendingGeneration = null;
+    _pendingFen = '';
+    _pendingPvs = null;
+    _pendingDepth = 0;
+    _pendingKnodes = 0;
+  }
 
   void _scheduleWatchdog(int gen, String fen) {
     _cancelWatchdog();
@@ -441,6 +563,7 @@ class ExplorerEvalNotifier extends StateNotifier<ExplorerEvalState> {
         // callback sees a stale generation and does NOT schedule its own
         // retry. Only forceRecovery().then will retry — preventing double
         // evaluatePosition calls that coalesce and break streaming callbacks.
+        _flushPendingSearchUpdate();
         _generation++;
         state = state.copyWith(isEvaluating: false);
         StockfishSingleton().cancelEvaluationsForOwner(_ownerId);
@@ -456,6 +579,7 @@ class ExplorerEvalNotifier extends StateNotifier<ExplorerEvalState> {
       // job's `.then` callback already handles retry after cancellation.
       // Retrying from BOTH the watchdog AND `.then` causes double
       // evaluatePosition calls that coalesce and invalidate callbacks.
+      _flushPendingSearchUpdate();
       state = state.copyWith(isEvaluating: false);
       StockfishSingleton().cancelEvaluationsForOwner(_ownerId);
     });
@@ -472,16 +596,15 @@ class ExplorerEvalNotifier extends StateNotifier<ExplorerEvalState> {
       if (pv.moves.trim().isEmpty) continue;
       final normalizedEval = _pvToWhiteEval(pv, fen);
       final normalizedMate = _pvToWhiteMate(pv, fen);
-      final sanMoves = _uciToSanMoves(fen, pv.moves);
       lines.add(
-        ExplorerPvLine(
+        ExplorerPvLine.fromUci(
           evaluation: normalizedEval,
           mate:
               (normalizedMate != null && normalizedMate != 0)
                   ? normalizedMate
                   : null,
-          sanMoves: sanMoves,
-          uciMoves: pv.moves.trim().split(RegExp(r'\s+')),
+          baseFen: fen,
+          uciMoves: pv.moves.trim().split(_whitespace),
         ),
       );
     }
@@ -516,6 +639,7 @@ class ExplorerEvalNotifier extends StateNotifier<ExplorerEvalState> {
   }
 
   void _stopAndClear({required String reason}) {
+    _cancelPendingSearchUpdate();
     StockfishSingleton().cancelEvaluationsForOwner(_ownerId);
     if (_isDisposed) {
       // Container is in the middle of teardown — touching `ref.read` or
@@ -539,32 +663,6 @@ class ExplorerEvalNotifier extends StateNotifier<ExplorerEvalState> {
       clearEval: true,
       clearMate: true,
     );
-  }
-
-  List<String> _uciToSanMoves(String baseFen, String uciMoves) {
-    if (uciMoves.trim().isEmpty) return [];
-    final moves = uciMoves.trim().split(RegExp(r'\s+'));
-    final sanMoves = <String>[];
-    var currentFen = baseFen;
-
-    for (final uci in moves) {
-      if (uci.length < 4) break;
-      try {
-        final position = Chess.fromSetup(Setup.parseFen(currentFen));
-        final from = Square.fromName(uci.substring(0, 2));
-        final to = Square.fromName(uci.substring(2, 4));
-        Role? promotion;
-        if (uci.length > 4) promotion = Role.fromChar(uci[4]);
-
-        final move = NormalMove(from: from, to: to, promotion: promotion);
-        final result = position.makeSan(move);
-        sanMoves.add(result.$2);
-        currentFen = result.$1.fen;
-      } catch (_) {
-        break;
-      }
-    }
-    return sanMoves;
   }
 
   int _whitePerspectiveCp(Pv pv, String fen) {
