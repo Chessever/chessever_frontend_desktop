@@ -135,14 +135,6 @@ Remove the storage key and reload to disable sampling.
   detached`), unconfirmed in Safari.
 - Leela in the browser would need an ONNX-converted network and a search
   written in Dart.
-- Game card eval bars in the browser show only evaluations already in the
-  local cache or on Gamebase. Native cards fall back to a depth-12 local
-  Stockfish search for a position neither has; in the browser those
-  searches queued on the board's single engine Worker and parsing their
-  output ran on the page thread for every live card on screen. The board's
-  own analysis is unchanged. Closing this needs a card engine that leaves
-  the board's Worker and the page thread alone (a second Worker), or card
-  evals from the game's PGN.
 - Discovery News (`/app/news`, `/app/auxnews`), Reports (`/app/reports`)
   and the website's content pages (`/about`, `/faq`, `/privacy-policy`,
   `/terms-of-use`, `/apps`, `/followchess-alternative`,

@@ -3,7 +3,6 @@ import 'dart:math' as math;
 import 'package:chessever/desktop/widgets/desktop_game_points.dart';
 
 import 'package:dartchess/dartchess.dart';
-import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
@@ -148,14 +147,8 @@ class DesktopGameCard extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     // Retained tabs keep their widget state, but invisible cards must not
     // submit new local engine requests while the foreground board is in use.
-    // In the browser a card's eval comes from the local cache and Gamebase
-    // only: there the depth-12 card searches shared the board's one engine
-    // Worker, and parsing their output was page-thread work for every live
-    // card on screen (docs/web_build_feature_parity.md, "Still open").
     final allowStockfishFallback =
-        !kIsWeb &&
-        this.allowStockfishFallback &&
-        TickerMode.valuesOf(context).enabled;
+        this.allowStockfishFallback && TickerMode.valuesOf(context).enabled;
     // Scope each watch to the single derived bool the card needs so unrelated
     // settings churn (board colour, piece set, engine depth/time) doesn't
     // rebuild every live card in the grid.
