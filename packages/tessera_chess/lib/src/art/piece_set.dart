@@ -3,8 +3,12 @@ import 'dart:math' as math;
 import 'dart:ui' as ui;
 
 import 'package:flutter/foundation.dart';
+import 'package:flutter/painting.dart' show ImageProvider;
+
+import '../core/position.dart' show TesseraPiece;
 
 import 'glyphs.dart';
+import 'images.dart';
 import 'motion.dart';
 import 'paper.dart';
 import 'sets/crossstitch.dart';
@@ -81,7 +85,8 @@ final class TesseraPieceSet {
     this.painter,
     this.motion = TesseraMotion.classic,
     this.sounds = const TesseraSoundSet('packages/tessera_chess/assets/sfx'),
-  });
+    List<TesseraImage>? images,
+  }) : _images = images;
 
   /// A set drawn by [painter]. Each piece is painted once per square size
   /// into a shared atlas, so the painter may be detailed: it never runs per
@@ -102,8 +107,96 @@ final class TesseraPieceSet {
          sounds: sounds,
        );
 
+  /// A set drawn from images, one per piece: a PNG, WebP or JPEG set such
+  /// as the lichess sets. [image] names the image of piece [kind]
+  /// (`TesseraPiece.pawn` .. `TesseraPiece.king`) of each side.
+  ///
+  /// Each image is decoded once, at [resolution] (the device pixel ratio
+  /// asked of resolution-aware assets; [TesseraImage.resolutionScale] when
+  /// null), and the twelve are packed at their own size into one texture
+  /// every board shares at every size. Boards sample it with mipmaps, so a
+  /// board still costs one atlas draw and draws the same pixels an image
+  /// drawn into its square would. Until all twelve have loaded the board
+  /// shows no pieces (as a board waiting for its images would), and it
+  /// repaints when they arrive.
+  factory TesseraPieceSet.images({
+    required String id,
+    required ImageProvider Function(int kind, {required bool black}) image,
+    double? resolution,
+    TesseraMotion motion = TesseraMotion.classic,
+    TesseraSoundSet sounds = const TesseraSoundSet(
+      'packages/tessera_chess/assets/sfx',
+    ),
+  }) {
+    // Atlas order: white P N B R Q K, then black.
+    final images = [
+      for (var i = 0; i < 12; i++)
+        TesseraImage.of(
+          image(i % 6 + TesseraPiece.pawn, black: i >= 6),
+          resolution: resolution,
+        ),
+    ];
+    return TesseraPieceSet._(
+      id: id,
+      geometry: FacetGeometry.all,
+      skin: _facetSkin,
+      painter: (canvas, kindIndex, {required black, required pixelSize}) {
+        final img = images[kindIndex + (black ? 6 : 0)].image;
+        if (img == null) return;
+        canvas.drawImageRect(
+          img,
+          ui.Rect.fromLTWH(0, 0, img.width.toDouble(), img.height.toDouble()),
+          const ui.Rect.fromLTWH(0, 0, 100, 100),
+          ui.Paint()
+            ..filterQuality = ui.FilterQuality.high
+            ..isAntiAlias = true,
+        );
+      },
+      motion: motion,
+      sounds: sounds,
+      images: images,
+    );
+  }
+
   /// Stable key used by the atlas cache.
   final String id;
+
+  /// The images of an image set ([TesseraPieceSet.images]), in atlas order.
+  final List<TesseraImage>? _images;
+
+  /// Whether every image this set paints from has loaded. Always true for
+  /// sets drawn from outlines.
+  bool get isReady {
+    final images = _images;
+    if (images == null) return true;
+    var ready = true;
+    for (final i in images) {
+      // Asking every image starts every load at once.
+      if (i.image == null) ready = false;
+    }
+    return ready;
+  }
+
+  /// Whether this set paints from images ([TesseraPieceSet.images]).
+  bool get usesImages => _images != null;
+
+  /// The decoded images of a ready image set, in atlas order.
+  List<ui.Image> get _decoded => [
+    for (final i in _images ?? const <TesseraImage>[])
+      if (i.image case final image?) image,
+  ];
+
+  /// Distinguishes rasterizations of the same set before and after an image
+  /// was replaced.
+  int get revision {
+    final images = _images;
+    if (images == null) return 0;
+    var r = 0;
+    for (final i in images) {
+      r = r * 31 + i.revision;
+    }
+    return r;
+  }
 
   /// Pawn, knight, bishop, rook, queen, king.
   final List<PieceGlyph> geometry;
@@ -314,13 +407,29 @@ final class TesseraPieceSet {
 /// Drawing every piece of a board from one texture is what lets a board be
 /// a single `drawRawAtlas` call.
 final class PieceAtlas {
-  PieceAtlas._(this.image, this.cell, this.pad);
+  PieceAtlas._(
+    this.image,
+    this.cell,
+    this.pad, {
+    this.columns = 6,
+    this.filterQuality = ui.FilterQuality.low,
+  });
 
   final ui.Image image;
 
   /// Device pixels per square in this atlas.
   final double cell;
   final double pad;
+
+  /// Cells per row: 6 (white above black) for drawn sets, 4 for image sets,
+  /// whose larger cells would make a 6-wide texture too wide.
+  final int columns;
+
+  /// How boards sample this atlas. Drawn sets are rasterized near the size
+  /// they are drawn at and want [ui.FilterQuality.low]; an image set is
+  /// packed once at its own size and minified with mipmaps
+  /// ([ui.FilterQuality.medium]).
+  final ui.FilterQuality filterQuality;
 
   double get _stride => cell + pad * 2;
 
@@ -351,8 +460,8 @@ final class PieceAtlas {
   }
 
   /// Source rect of atlas cell [index] (`TesseraPiece.atlasIndex`).
-  double srcLeft(int index) => (index % 6) * _stride + pad;
-  double srcTop(int index) => (index ~/ 6) * _stride + pad;
+  double srcLeft(int index) => (index % columns) * _stride + pad;
+  double srcTop(int index) => (index ~/ columns) * _stride + pad;
 
   static const double _padding = 2;
 
@@ -371,8 +480,11 @@ final class PieceAtlas {
     return (devicePixels / 32).ceil() * 32.0;
   }
 
-  static final LinkedHashMap<(String, double), PieceAtlas> _cache =
+  static final LinkedHashMap<(String, double, int), PieceAtlas> _cache =
       LinkedHashMap();
+
+  /// Blank atlases, by cell size, for image sets still loading.
+  static final Map<double, PieceAtlas> _blank = {};
   static const int _cacheLimit = 10;
 
   /// The atlas for [set] at a square of [devicePixels], built on first use.
@@ -382,7 +494,14 @@ final class PieceAtlas {
   /// by every board of that size.
   static PieceAtlas of(TesseraPieceSet set, double devicePixels) {
     final cell = bucketFor(devicePixels);
-    final key = (set.id, cell);
+    if (!set.isReady) {
+      return _blank[cell] ??= _build(_nothing, cell);
+    }
+    if (set.usesImages) {
+      final native = _nativeFor(set);
+      if (native != null) return native;
+    }
+    final key = (set.id, cell, set.revision);
     final hit = _cache.remove(key);
     if (hit != null) {
       _cache[key] = hit;
@@ -417,11 +536,82 @@ final class PieceAtlas {
     return PieceAtlas._(image, cell, pad);
   }
 
+  /// Image sets packed at their own size, by (id, revision). A null value
+  /// marks a set that cannot be packed (images of different or non-square
+  /// sizes, or a texture too large), which falls back to rasterizing per
+  /// size like a drawn set.
+  static final LinkedHashMap<(String, int), PieceAtlas?> _native =
+      LinkedHashMap();
+
+  /// Widest texture an image atlas may use. 4096 is supported by every
+  /// WebGL 2 and Metal/Vulkan/GL device Flutter runs on.
+  static const int _maxNativeTexture = 4096;
+
+  static PieceAtlas? _nativeFor(TesseraPieceSet set) {
+    final key = (set.id, set.revision);
+    if (_native.containsKey(key)) {
+      final hit = _native.remove(key);
+      _native[key] = hit;
+      return hit;
+    }
+    final atlas = _buildNative(set._decoded);
+    _native[key] = atlas;
+    if (_native.length > 3) _native.remove(_native.keys.first);
+    return atlas;
+  }
+
+  static PieceAtlas? _buildNative(List<ui.Image> images) {
+    if (images.length != 12) return null;
+    final edge = images.first.width;
+    if (images.any((i) => i.width != edge || i.height != edge)) return null;
+    // Mipmapped sampling reads from reduced levels; enough empty texels that
+    // a reduced level never mixes in a neighbouring piece.
+    final pad = math.max(2, (edge / 4).ceil());
+    final stride = edge + pad * 2;
+    const columns = 4;
+    if (stride * columns > _maxNativeTexture) return null;
+    final recorder = ui.PictureRecorder();
+    final canvas = ui.Canvas(recorder);
+    for (var i = 0; i < 12; i++) {
+      canvas.drawImage(
+        images[i],
+        ui.Offset(
+          ((i % columns) * stride + pad).toDouble(),
+          ((i ~/ columns) * stride + pad).toDouble(),
+        ),
+        ui.Paint(),
+      );
+    }
+    final picture = recorder.endRecording();
+    final image = picture.toImageSync(stride * columns, stride * 3);
+    picture.dispose();
+    return PieceAtlas._(
+      image,
+      edge.toDouble(),
+      pad.toDouble(),
+      columns: columns,
+      filterQuality: ui.FilterQuality.medium,
+    );
+  }
+
+  static final TesseraPieceSet _nothing = TesseraPieceSet.custom(
+    id: '_nothing',
+    painter: (canvas, kindIndex, {required black, required pixelSize}) {},
+  );
+
   @visibleForTesting
   static void clearCache() {
     for (final a in _cache.values) {
       a.image.dispose();
     }
     _cache.clear();
+    for (final a in _blank.values) {
+      a.image.dispose();
+    }
+    _blank.clear();
+    for (final a in _native.values) {
+      a?.image.dispose();
+    }
+    _native.clear();
   }
 }

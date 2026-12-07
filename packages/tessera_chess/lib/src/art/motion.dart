@@ -35,6 +35,11 @@ enum TesseraFlight {
 
   /// Sprung: quick off the mark, a little past the square, then back.
   spring,
+
+  /// A plain slide with no arc, eased in and out (a cubic ease), the way
+  /// most web boards move their pieces. Pair with [TesseraMotion.duration]
+  /// for the exact length such a board uses.
+  straight,
 }
 
 /// How a piece arrives on its square.
@@ -94,6 +99,10 @@ enum TesseraCapture {
   /// Lifted off the board toward the viewer, like a pin pulled from a
   /// cushion (enamel, metal).
   pluck,
+
+  /// Fades out from the moment the move starts, over the whole move, where
+  /// [fade] waits for the attacker. What most web boards do.
+  fadeAway,
 }
 
 /// How a promoted pawn becomes its new piece.
@@ -126,6 +135,7 @@ final class TesseraMotion {
     this.capture = TesseraCapture.fade,
     this.promotion = TesseraPromotion.dissolve,
     this.tempo = 1,
+    this.duration,
   });
 
   final TesseraFlight flight;
@@ -139,6 +149,10 @@ final class TesseraMotion {
   /// the length.
   final double tempo;
 
+  /// The exact length of every flight, whatever the distance, in place of
+  /// Tessera's own timing (and its ~0.34 s ceiling). Null by default.
+  final Duration? duration;
+
   static const TesseraMotion classic = TesseraMotion();
 
   @override
@@ -148,10 +162,12 @@ final class TesseraMotion {
       other.landing == landing &&
       other.capture == capture &&
       other.promotion == promotion &&
-      other.tempo == tempo;
+      other.tempo == tempo &&
+      other.duration == duration;
 
   @override
-  int get hashCode => Object.hash(flight, landing, capture, promotion, tempo);
+  int get hashCode =>
+      Object.hash(flight, landing, capture, promotion, tempo, duration);
 }
 
 /// The sound files of one piece set: what a move, a capture and the rest

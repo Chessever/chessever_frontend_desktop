@@ -2,6 +2,7 @@ import 'dart:collection';
 import 'dart:ui' as ui;
 
 import '../art/board_theme.dart';
+import '../art/images.dart';
 import '../art/paper.dart';
 import '../art/piece_set.dart';
 import '../core/position.dart';
@@ -9,7 +10,7 @@ import '../fx/shaders.dart';
 
 /// Baked board surfaces, shared by every board of the same theme and size.
 abstract final class SurfaceCache {
-  static final LinkedHashMap<(String, double, int), ui.Image> _images =
+  static final LinkedHashMap<(String, double, int, int), ui.Image> _images =
       LinkedHashMap();
 
   // Large boards bake large textures (a 1600 px board is ~10 MB), so only a
@@ -32,10 +33,16 @@ abstract final class SurfaceCache {
     double radiusPx,
   ) {
     if (!bakeSurfaces || !(sidePx > 0)) return null;
-    // Flat and paper surfaces are drawn with the canvas; the others need
-    // the surface shader.
+    // An image surface waits for its image; the board draws flat squares
+    // until then, and repaints when it arrives.
+    final source = theme.paintSurface == null ? theme.image : null;
+    final picture = source == null ? null : TesseraImage.of(source);
+    if (picture != null && picture.image == null) return null;
+    // Flat, paper and image surfaces are drawn with the canvas; the others
+    // need the surface shader.
     final canvasOnly =
         theme.paintSurface != null ||
+        picture != null ||
         theme.surface == TesseraSurface.flat ||
         theme.surface == TesseraSurface.paper;
     final program = TesseraShaders.surface;
@@ -51,15 +58,22 @@ abstract final class SurfaceCache {
     final side = PieceAtlas.bucketFor(sidePx / 8) * 8;
     final ratio = (radiusPx.clamp(0.0, sidePx) / sidePx * 1024).round();
     final radius = ratio / 1024 * side;
-    final key = (theme.id, side, ratio);
+    final key = (theme.id, side, ratio, picture?.revision ?? 0);
     final hit = _images.remove(key);
     if (hit != null) {
       _images[key] = hit;
       return hit;
     }
     final custom = theme.paintSurface;
+    final decoded = picture?.image;
     final image = switch (theme.surface) {
-      _ when custom != null => _bakeWith(custom, side, radius),
+      _ when custom != null => _bakeWith(theme, custom, side, radius),
+      _ when decoded != null => _bakeWith(
+        theme,
+        (canvas, side) => _paintCover(canvas, decoded, side),
+        side,
+        radius,
+      ),
       TesseraSurface.flat => _bakeFlat(theme, side, radius),
       TesseraSurface.paper => _bakePaper(theme, side, radius),
       _ => _bake(program!, theme, side, radius),
@@ -69,10 +83,14 @@ abstract final class SurfaceCache {
     return image;
   }
 
-  static ui.Image _bakeFlat(
+  /// Records [paint] into a `side` x `side` texture with the corners
+  /// rounded to [radius] and the theme's color filter applied. The filter
+  /// runs here, once per size, never per frame.
+  static ui.Image _record(
     TesseraBoardTheme theme,
     double side,
     double radius,
+    void Function(ui.Canvas canvas) paint,
   ) {
     final rect = ui.Rect.fromLTWH(0, 0, side, side);
     final recorder = ui.PictureRecorder();
@@ -82,36 +100,54 @@ abstract final class SurfaceCache {
         ui.RRect.fromRectAndRadius(rect, ui.Radius.circular(radius)),
       );
     }
-    canvas
-      ..drawRect(rect, ui.Paint()..color = theme.light)
-      ..drawPath(
-        FlatBoardCache.darkSquares(side, 0),
-        ui.Paint()..color = theme.dark,
-      );
+    final filter = theme.colorFilter;
+    if (filter != null) canvas.saveLayer(rect, ui.Paint()..colorFilter = filter);
+    paint(canvas);
+    if (filter != null) canvas.restore();
     final picture = recorder.endRecording();
     final image = picture.toImageSync(side.toInt(), side.toInt());
     picture.dispose();
     return image;
   }
 
+  static ui.Image _bakeFlat(
+    TesseraBoardTheme theme,
+    double side,
+    double radius,
+  ) {
+    return _record(theme, side, radius, (canvas) {
+      canvas
+        ..drawRect(
+          ui.Rect.fromLTWH(0, 0, side, side),
+          ui.Paint()..color = theme.light,
+        )
+        ..drawPath(
+          FlatBoardCache.darkSquares(side, 0),
+          ui.Paint()..color = theme.dark,
+        );
+    });
+  }
+
   static ui.Image _bakeWith(
+    TesseraBoardTheme theme,
     void Function(ui.Canvas canvas, double side) paint,
     double side,
     double radius,
   ) {
-    final rect = ui.Rect.fromLTWH(0, 0, side, side);
-    final recorder = ui.PictureRecorder();
-    final canvas = ui.Canvas(recorder);
-    if (radius > 0) {
-      canvas.clipRRect(
-        ui.RRect.fromRectAndRadius(rect, ui.Radius.circular(radius)),
-      );
-    }
-    paint(canvas, side);
-    final picture = recorder.endRecording();
-    final image = picture.toImageSync(side.toInt(), side.toInt());
-    picture.dispose();
-    return image;
+    return _record(theme, side, radius, (canvas) => paint(canvas, side));
+  }
+
+  /// [image] scaled to cover the board and centered, like `BoxFit.cover`.
+  static void _paintCover(ui.Canvas canvas, ui.Image image, double side) {
+    final w = image.width.toDouble();
+    final h = image.height.toDouble();
+    final crop = w < h ? w : h;
+    canvas.drawImageRect(
+      image,
+      ui.Rect.fromLTWH((w - crop) / 2, (h - crop) / 2, crop, crop),
+      ui.Rect.fromLTWH(0, 0, side, side),
+      ui.Paint()..filterQuality = ui.FilterQuality.high,
+    );
   }
 
   static ui.Image _bakePaper(
@@ -119,19 +155,12 @@ abstract final class SurfaceCache {
     double side,
     double radius,
   ) {
-    final rect = ui.Rect.fromLTWH(0, 0, side, side);
-    final recorder = ui.PictureRecorder();
-    final canvas = ui.Canvas(recorder);
-    if (radius > 0) {
-      canvas.clipRRect(
-        ui.RRect.fromRectAndRadius(rect, ui.Radius.circular(radius)),
-      );
-    }
-    paintPaperSurface(canvas, side, PaperColors.of(theme));
-    final picture = recorder.endRecording();
-    final image = picture.toImageSync(side.toInt(), side.toInt());
-    picture.dispose();
-    return image;
+    return _record(
+      theme,
+      side,
+      radius,
+      (canvas) => paintPaperSurface(canvas, side, PaperColors.of(theme)),
+    );
   }
 
   static ui.Image _bake(
@@ -170,19 +199,15 @@ abstract final class SurfaceCache {
     f(theme.seed);
     f(theme.grain);
 
-    final rect = ui.Rect.fromLTWH(0, 0, side, side);
-    final recorder = ui.PictureRecorder();
-    final canvas = ui.Canvas(recorder);
-    if (radius > 0) {
-      canvas.clipRRect(
-        ui.RRect.fromRectAndRadius(rect, ui.Radius.circular(radius)),
-      );
-    }
-    canvas.drawRect(rect, ui.Paint()..shader = shader);
-    final picture = recorder.endRecording();
-    final image = picture.toImageSync(side.toInt(), side.toInt());
-    picture.dispose();
-    return image;
+    return _record(
+      theme,
+      side,
+      radius,
+      (canvas) => canvas.drawRect(
+        ui.Rect.fromLTWH(0, 0, side, side),
+        ui.Paint()..shader = shader,
+      ),
+    );
   }
 }
 
@@ -241,12 +266,25 @@ abstract final class CoordinateCache {
     TesseraSide orientation,
     TesseraBoardTheme theme,
   ) {
-    final recorded = (side / 16).roundToDouble().clamp(1.0, 4096.0) * 16;
+    final style = theme.coordinateStyle;
+    final fixed = style.fontSize != null;
+    // Labels of a fixed size cannot be scaled into place: they are recorded
+    // for the exact side. Feeds hold boards of one size, so this still
+    // records once per size.
+    final recorded = fixed
+        ? side
+        : (side / 16).roundToDouble().clamp(1.0, 4096.0) * 16;
     final key = (recorded, orientation, theme.id);
     final hit = _pics.remove(key);
     if (hit != null) {
       _pics[key] = hit;
       return (hit, recorded);
+    }
+    if (style.layout == TesseraCoordinateLayout.corners) {
+      final picture = _corners(recorded, orientation, theme);
+      _pics[key] = picture;
+      if (_pics.length > 8) _pics.remove(_pics.keys.first);
+      return (picture, recorded);
     }
     final sq = recorded / 8;
     final recorder = ui.PictureRecorder();
@@ -307,5 +345,68 @@ abstract final class CoordinateCache {
     _pics[key] = picture;
     if (_pics.length > 8) _pics.remove(_pics.keys.first);
     return (picture, recorded);
+  }
+
+  /// The classic placement: ranks in the top-right corner of the right-hand
+  /// file's squares, files in the bottom-left corner of the bottom rank's,
+  /// each in the color of the other square. Laid out as a [TextPainter]
+  /// with a 1.0 line height would, so the glyphs land on the same pixels.
+  static ui.Picture _corners(
+    double side,
+    TesseraSide orientation,
+    TesseraBoardTheme theme,
+  ) {
+    final style = theme.coordinateStyle;
+    final sq = side / 8;
+    final fontSize = style.fontSize ?? (sq * 0.19).clamp(7.0, 15.0);
+    final inset = style.inset ?? sq * 0.06;
+    final white = orientation == TesseraSide.white;
+    final recorder = ui.PictureRecorder();
+    final canvas = ui.Canvas(recorder);
+
+    ui.Paragraph label(String text, int row, int col) {
+      // Squares are light where row + column is even, counted from the
+      // top-left; a label takes the other square's color.
+      final color = (row + col).isEven ? theme.dark : theme.light;
+      final builder =
+          ui.ParagraphBuilder(ui.ParagraphStyle(textDirection: ui.TextDirection.ltr))
+            ..pushStyle(
+              ui.TextStyle(
+                color: style.opacity == 1
+                    ? color
+                    : color.withValues(alpha: color.a * style.opacity),
+                fontSize: fontSize,
+                fontWeight: style.fontWeight,
+                fontFamily: style.fontFamily,
+                height: 1.0,
+              ),
+            )
+            ..addText(text);
+      final paragraph = builder.build()
+        ..layout(const ui.ParagraphConstraints(width: double.infinity));
+      // TextPainter lays an unbounded paragraph out again at its own width.
+      return paragraph
+        ..layout(ui.ParagraphConstraints(width: paragraph.maxIntrinsicWidth));
+    }
+
+    for (var row = 0; row < 8; row++) {
+      final p = label(white ? '${8 - row}' : '${row + 1}', row, 7);
+      canvas.drawParagraph(
+        p,
+        ui.Offset(7 * sq + (sq - p.maxIntrinsicWidth) - inset, row * sq + inset),
+      );
+    }
+    for (var col = 0; col < 8; col++) {
+      final p = label(
+        String.fromCharCode(0x61 + (white ? col : 7 - col)),
+        7,
+        col,
+      );
+      canvas.drawParagraph(
+        p,
+        ui.Offset(col * sq + inset, 7 * sq + (sq - p.height) - inset),
+      );
+    }
+    return recorder.endRecording();
   }
 }

@@ -57,6 +57,12 @@ final class TesseraBoardTheme {
     this.premove = const Color(0x470B0A09),
     this.backing = const Color(0xFF5A4639),
     this.paintSurface,
+    this.image,
+    this.colorFilter,
+    this.lastMoveOrigin,
+    this.lastMoveImage,
+    this.selectedImage,
+    this.coordinateStyle = TesseraCoordinateStyle.tessera,
     this.arrows = const [
       Color(0xD90FB4E5),
       Color(0xD9F5453A),
@@ -72,6 +78,24 @@ final class TesseraBoardTheme {
     required Color dark,
     Color lastMove = const Color(0x7AA8E4F0),
   }) : this(id: id, light: light, dark: dark, lastMove: lastMove);
+
+  /// A board whose surface is an image (a wood or marble texture, say),
+  /// scaled to cover the board. [light] and [dark] are the colors the image
+  /// reads as: the coordinates and the board shown while the image loads
+  /// use them.
+  const TesseraBoardTheme.image({
+    required String id,
+    required ImageProvider image,
+    required Color light,
+    required Color dark,
+    Color lastMove = const Color(0x7AA8E4F0),
+  }) : this(
+         id: id,
+         light: light,
+         dark: dark,
+         lastMove: lastMove,
+         image: image,
+       );
 
   /// Stable key used by the surface cache. Two themes with the same id must
   /// paint the same surface.
@@ -107,6 +131,32 @@ final class TesseraBoardTheme {
   /// shared by every board with this theme, so it may be detailed; it never
   /// runs per frame. Takes precedence over [surface].
   final void Function(Canvas canvas, double side)? paintSurface;
+
+  /// An image painted as the board's surface, scaled to cover it. Baked
+  /// once per size and shared like every surface. Takes precedence over
+  /// [surface] (not over [paintSurface]). While it loads, the board shows
+  /// flat [light] and [dark] squares.
+  final ImageProvider? image;
+
+  /// Applied to the surface when it is baked (a hue or brightness shift, a
+  /// desaturation). It costs nothing per frame: no layer, no filter pass.
+  final ColorFilter? colorFilter;
+
+  /// Tint of the last move's origin square. Null: 60% of [lastMove].
+  final Color? lastMoveOrigin;
+
+  /// Drawn over both squares of the last move, over [lastMove]'s tint.
+  final ImageProvider? lastMoveImage;
+
+  /// Drawn over the selected square, over [selected]'s tint.
+  final ImageProvider? selectedImage;
+
+  /// How rank and file labels look and where they sit.
+  final TesseraCoordinateStyle coordinateStyle;
+
+  /// Whether this theme paints from images that may still be loading.
+  bool get usesImages =>
+      image != null || lastMoveImage != null || selectedImage != null;
 
   /// The card under a [TesseraSurface.paper] board's tiles, seen where a
   /// corner turns down or a tile is cut. Unused by other surfaces.
@@ -255,6 +305,71 @@ final class TesseraBoardTheme {
   int get hashCode => id.hashCode;
 }
 
+/// Where rank and file labels sit.
+enum TesseraCoordinateLayout {
+  /// Ranks down the left edge, files along the bottom edge.
+  edges,
+
+  /// The classic placement: each rank in the top-right corner of the
+  /// right-hand file's square, each file in the bottom-left corner of the
+  /// bottom rank's square.
+  corners,
+}
+
+/// How a board's rank and file labels look.
+@immutable
+final class TesseraCoordinateStyle {
+  const TesseraCoordinateStyle({
+    this.layout = TesseraCoordinateLayout.edges,
+    this.fontSize,
+    this.fontWeight = FontWeight.w600,
+    this.fontFamily,
+    this.opacity = 0.82,
+    this.inset,
+  });
+
+  /// Tessera's own labels: sized with the board.
+  static const TesseraCoordinateStyle tessera = TesseraCoordinateStyle();
+
+  /// The classic lichess labels: 10 px bold, each in the other square's
+  /// color, 2 px in from the corner of its square.
+  static const TesseraCoordinateStyle classic = TesseraCoordinateStyle(
+    layout: TesseraCoordinateLayout.corners,
+    fontSize: 10,
+    fontWeight: FontWeight.bold,
+    fontFamily: 'Roboto',
+    opacity: 1,
+    inset: 2,
+  );
+
+  final TesseraCoordinateLayout layout;
+
+  /// Logical pixels; null scales the labels with the board.
+  final double? fontSize;
+  final FontWeight fontWeight;
+  final String? fontFamily;
+
+  /// Opacity of the label color (the other square's color).
+  final double opacity;
+
+  /// Logical pixels from the square's edge; null scales with the board.
+  final double? inset;
+
+  @override
+  bool operator ==(Object other) =>
+      other is TesseraCoordinateStyle &&
+      other.layout == layout &&
+      other.fontSize == fontSize &&
+      other.fontWeight == fontWeight &&
+      other.fontFamily == fontFamily &&
+      other.opacity == opacity &&
+      other.inset == inset;
+
+  @override
+  int get hashCode =>
+      Object.hash(layout, fontSize, fontWeight, fontFamily, opacity, inset);
+}
+
 /// A board theme and a piece set.
 @immutable
 final class TesseraTheme {
@@ -352,6 +467,9 @@ final class TesseraTheme {
     bauhaus,
     crossstitch,
   ];
+
+  /// Whether this theme paints from images that may still be loading.
+  bool get usesImages => pieces.usesImages || board.usesImages;
 
   TesseraTheme copyWith({TesseraBoardTheme? board, TesseraPieceSet? pieces}) =>
       TesseraTheme(board: board ?? this.board, pieces: pieces ?? this.pieces);

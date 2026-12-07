@@ -31,6 +31,8 @@ class TesseraBoard extends LeafRenderObjectWidget {
     this.animate = true,
     this.shapes = const [],
     this.effects = TesseraEffects.none,
+    this.squareTints = const {},
+    this.pieceRotations = const {},
     this.onEvent,
     this.semanticsLabel,
   });
@@ -62,6 +64,14 @@ class TesseraBoard extends LeafRenderObjectWidget {
   final bool animate;
   final List<TesseraShape> shapes;
   final TesseraEffects effects;
+
+  /// Extra tints by square (0 = a1), over the last move and under the
+  /// pieces: a decisive result, a heat map.
+  final Map<int, Color> squareTints;
+
+  /// Extra clockwise turn, in radians, of the piece resting on a square: a
+  /// resigned king laid over, say.
+  final Map<int, double> pieceRotations;
 
   /// Called after a position change with what it did (for sounds).
   final void Function(Set<TesseraBoardEvent> events)? onEvent;
@@ -95,6 +105,8 @@ class TesseraBoard extends LeafRenderObjectWidget {
       animationSpeed: _speed(context),
       shapes: shapes,
       effects: _effects(context),
+      squareTints: squareTints,
+      pieceRotations: pieceRotations,
       onEvent: onEvent,
     )..semanticsLabel = semanticsLabel;
   }
@@ -119,6 +131,8 @@ class TesseraBoard extends LeafRenderObjectWidget {
       ..borderRadius = borderRadius
       ..coordinates = coordinates
       ..shapes = shapes
+      ..squareTints = squareTints
+      ..pieceRotations = pieceRotations
       ..semanticsLabel = semanticsLabel;
   }
 }

@@ -1,11 +1,13 @@
 import 'dart:math' as math;
 import 'dart:ui' as ui;
 
+import 'package:flutter/animation.dart' show Curves;
 import 'package:flutter/foundation.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/scheduler.dart';
 
 import '../art/board_theme.dart';
+import '../art/images.dart';
 import '../art/motion.dart';
 import '../art/paper.dart';
 import '../art/piece_set.dart';
@@ -39,6 +41,8 @@ class RenderTesseraBoard extends RenderBox {
     double animationSpeed = 1,
     List<TesseraShape> shapes = const [],
     TesseraEffects effects = TesseraEffects.none,
+    Map<int, Color> squareTints = const {},
+    Map<int, double> pieceRotations = const {},
     this.onEvent,
   }) : _position = position,
        _orientation = orientation,
@@ -50,7 +54,9 @@ class RenderTesseraBoard extends RenderBox {
        _coordinates = coordinates,
        _animationSpeed = animationSpeed,
        _shapes = shapes,
-       _effects = effects;
+       _effects = effects,
+       _squareTints = squareTints,
+       _pieceRotations = pieceRotations;
 
   /// Bumped by every change that alters what a still board looks like. A
   /// static effect scene is reused only while this stays the same.
@@ -226,6 +232,27 @@ class RenderTesseraBoard extends RenderBox {
 
   TesseraEffects _effects;
   set effects(TesseraEffects value) => _effects = value;
+
+  Map<int, Color> _squareTints;
+
+  /// Extra tints by square, painted over the move highlights and under the
+  /// pieces (a decisive result, a heat map).
+  set squareTints(Map<int, Color> value) {
+    if (mapEquals(value, _squareTints)) return;
+    _squareTints = value;
+    _changed();
+  }
+
+  Map<int, double> _pieceRotations;
+
+  /// Extra clockwise turn, in radians, of the piece resting on a square (a
+  /// resigned king laid over, say). Drawn in the same atlas draw as every
+  /// other piece.
+  set pieceRotations(Map<int, double> value) {
+    if (mapEquals(value, _pieceRotations)) return;
+    _pieceRotations = value;
+    _changed();
+  }
 
   void Function(Set<TesseraBoardEvent>)? onEvent;
 
@@ -701,6 +728,20 @@ class RenderTesseraBoard extends RenderBox {
       // from the atlas like a flight, so it plays whenever moves animate;
       // [TesseraEffects] only governs the shader effects.
       final style = _motion.capture;
+      if (style == TesseraCapture.fadeAway) {
+        // Gone over the whole move, from its first frame.
+        _fades.add(
+          _Fade(
+            code: code,
+            square: square,
+            start: -1,
+            delay: 0,
+            duration: math.max(1.0, flightTime),
+            plain: true,
+          ),
+        );
+        continue;
+      }
       if (style != TesseraCapture.fade) {
         // The set's own way of losing a piece, timed to the attacker's
         // arrival. A knocked-off piece leaves the way the attacker came.
@@ -933,11 +974,17 @@ class RenderTesseraBoard extends RenderBox {
       TesseraFlight.sweep => (knight ? 0.24 : 0.0, 0.03),
       // Knights still clear the pieces they jump; the rest stay down.
       TesseraFlight.drag || TesseraFlight.spring => (knight ? 0.2 : 0.0, 0.0),
-      TesseraFlight.snap || TesseraFlight.heavy => (0.0, 0.0),
+      TesseraFlight.snap ||
+      TesseraFlight.heavy ||
+      TesseraFlight.straight => (0.0, 0.0),
     };
   }
 
   double _flightDuration(TesseraMotion motion, double squares, int steps) {
+    final exact = motion.duration;
+    if (exact != null) {
+      return exact.inMicroseconds / 1000 / _animationSpeed;
+    }
     final base = (150 + 45 * math.sqrt(squares)).clamp(150.0, 290.0);
     final ms = switch (motion.flight) {
       TesseraFlight.glide => base,
@@ -953,6 +1000,7 @@ class RenderTesseraBoard extends RenderBox {
       TesseraFlight.swing => base * 1.1,
       // Quick; the overshoot and return fit inside a glide's length.
       TesseraFlight.spring => base * 0.95,
+      TesseraFlight.straight => base,
     };
     // Moves come tens of times a game: never longer than ~0.34 s.
     return math.min(ms * motion.tempo, 340.0) / _animationSpeed;
@@ -967,6 +1015,7 @@ class RenderTesseraBoard extends RenderBox {
     TesseraFlight.step => _stepEase(t, f.steps),
     TesseraFlight.sweep || TesseraFlight.drag => _easeInOut(t),
     TesseraFlight.spring => _springEase(t, f.steps),
+    TesseraFlight.straight => Curves.easeInOutCubic.transform(t),
     _ => _easeOut(t),
   };
 
@@ -993,7 +1042,7 @@ class RenderTesseraBoard extends RenderBox {
   }
 
   static double _captureDuration(TesseraCapture style) => switch (style) {
-    TesseraCapture.fade => 150,
+    TesseraCapture.fade || TesseraCapture.fadeAway => 150,
     TesseraCapture.fold => 420,
     TesseraCapture.shatter => 540,
     TesseraCapture.split => 480,
@@ -1147,6 +1196,7 @@ class RenderTesseraBoard extends RenderBox {
     super.attach(owner);
     TesseraShaders.epoch.addListener(_changed);
     _attachedBoards.add(this);
+    _listenForImages();
     _listenForSemantics();
     if (_busy) _requestFrame();
   }
@@ -1177,6 +1227,20 @@ class RenderTesseraBoard extends RenderBox {
   // The description is only built while one is listening; when one starts,
   // every attached board is told to describe itself.
   static final Set<RenderTesseraBoard> _attachedBoards = {};
+
+  static bool _imagesHooked = false;
+
+  /// One listener for every board: when an image arrives, the boards that
+  /// paint from images repaint (their atlas or surface can now be built).
+  static void _listenForImages() {
+    if (_imagesHooked) return;
+    _imagesHooked = true;
+    TesseraImage.arrivals.addListener(() {
+      for (final board in _attachedBoards) {
+        if (board._theme.usesImages) board._changed();
+      }
+    });
+  }
   static bool _semanticsListening = false;
 
   static void _listenForSemantics() {
@@ -1557,6 +1621,11 @@ class RenderTesseraBoard extends RenderBox {
       canvas.restore();
     }
 
+    // 1b. Classic coordinates belong to the surface: highlights cover them.
+    final cornerLabels =
+        board.coordinateStyle.layout == TesseraCoordinateLayout.corners;
+    if (_coordinates && cornerLabels) _paintCoordinates(canvas, offset, side);
+
     // 2. Highlights. Tiles on the board's corners follow its rounding.
     final paper = _paper;
     final last = _lastMove;
@@ -1575,8 +1644,15 @@ class RenderTesseraBoard extends RenderBox {
     } else if (last != null) {
       final paint = Paint()..color = board.lastMove;
       canvas.drawRRect(_tile(last.to, offset, radius), paint);
-      paint.color = board.lastMove.withValues(alpha: board.lastMove.a * 0.6);
+      paint.color =
+          board.lastMoveOrigin ??
+          board.lastMove.withValues(alpha: board.lastMove.a * 0.6);
       canvas.drawRRect(_tile(last.from, offset, radius), paint);
+      final image = board.lastMoveImage;
+      if (image != null) {
+        _paintSquareImage(canvas, offset, image, last.to);
+        _paintSquareImage(canvas, offset, image, last.from);
+      }
     }
     if (_premoves.isNotEmpty) {
       final paint = Paint()..color = board.premove;
@@ -1594,6 +1670,16 @@ class RenderTesseraBoard extends RenderBox {
         _tile(selected, offset, radius),
         Paint()..color = board.selected,
       );
+      final image = board.selectedImage;
+      if (image != null) _paintSquareImage(canvas, offset, image, selected);
+    }
+    if (_squareTints.isNotEmpty) {
+      final paint = Paint();
+      for (final MapEntry(key: square, value: color) in _squareTints.entries) {
+        if (square < 0 || square > 63) continue;
+        paint.color = color;
+        canvas.drawRRect(_tile(square, offset, radius), paint);
+      }
     }
     final check = _checkSquare;
     if (check != null && paper) {
@@ -1630,18 +1716,7 @@ class RenderTesseraBoard extends RenderBox {
           ..color = _cursorInk(cursor, board),
       );
     }
-    if (_coordinates) {
-      final (labels, recordedSide) = CoordinateCache.of(
-        side,
-        _orientation,
-        board,
-      );
-      canvas.save();
-      canvas.translate(offset.dx, offset.dy);
-      canvas.scale(side / recordedSide);
-      canvas.drawPicture(labels);
-      canvas.restore();
-    }
+    if (_coordinates && !cornerLabels) _paintCoordinates(canvas, offset, side);
 
     final atlas = PieceAtlas.of(_theme.pieces, sq * _dpr);
 
@@ -1675,11 +1750,25 @@ class RenderTesseraBoard extends RenderBox {
     final promotion = _promotion;
     if (promotion != null) hidden[promotion.from] = 1;
     var n = 0;
+    final turns = _pieceRotations;
     for (var s = 0; s < 64; s++) {
       var code = _position[s];
       if (s == overrideSquare && overrideCode != null) code = overrideCode;
       if (code == 0 || hidden[s] != 0) continue;
       final o = offset + squareOrigin(s);
+      final turn = turns.isEmpty ? null : turns[s];
+      if (turn != null && turn != 0) {
+        _pushTurned(
+          n++,
+          atlas,
+          TesseraPiece.atlasIndex(code),
+          o + Offset(sq / 2, sq / 2),
+          scale,
+          turn,
+          0.5,
+        );
+        continue;
+      }
       _pushSprite(n++, atlas, TesseraPiece.atlasIndex(code), o.dx, o.dy, scale);
     }
     _drawSprites(canvas, atlas, n);
@@ -1705,11 +1794,12 @@ class RenderTesseraBoard extends RenderBox {
     // 4. Captured pieces fading out under their attacker.
     for (final f in _fades) {
       final t = f.progress(_now);
-      final alpha = 1 - t;
+      // A plain fade eases in (quadratic) and keeps its size.
+      final alpha = f.plain ? 1 - t * t : 1 - t;
       if (alpha <= 0) continue;
       final o = offset + squareOrigin(f.square);
       final idx = TesseraPiece.atlasIndex(f.code);
-      final shrink = 1 - 0.08 * t;
+      final shrink = f.plain ? 1.0 : 1 - 0.08 * t;
       final dst = Rect.fromCenter(
         center: o + Offset(sq / 2, sq / 2),
         width: sq * shrink,
@@ -1725,7 +1815,7 @@ class RenderTesseraBoard extends RenderBox {
         ),
         dst,
         Paint()
-          ..filterQuality = FilterQuality.low
+          ..filterQuality = atlas.filterQuality
           ..color = Color.fromRGBO(0, 0, 0, alpha),
       );
     }
@@ -2036,7 +2126,7 @@ class RenderTesseraBoard extends RenderBox {
       left,
       Rect.fromLTWH(0, 0, sq / 2, sq),
       Paint()
-        ..filterQuality = FilterQuality.low
+        ..filterQuality = atlas.filterQuality
         ..color = opacity,
     );
     canvas.translate(sq / 2, 0);
@@ -2050,7 +2140,7 @@ class RenderTesseraBoard extends RenderBox {
       left.translate(half, 0),
       Rect.fromLTWH(0, 0, sq / 2, sq),
       Paint()
-        ..filterQuality = FilterQuality.low
+        ..filterQuality = atlas.filterQuality
         ..color = opacity
         ..colorFilter =
             k >= 0
@@ -2087,7 +2177,7 @@ class RenderTesseraBoard extends RenderBox {
       ),
       Rect.fromCenter(center: Offset.zero, width: sq, height: sq),
       Paint()
-        ..filterQuality = FilterQuality.low
+        ..filterQuality = atlas.filterQuality
         ..colorFilter = ColorFilter.mode(
           Color.fromRGBO(0, 0, 0, (1 - s) * 0.35),
           BlendMode.srcATop,
@@ -2119,7 +2209,7 @@ class RenderTesseraBoard extends RenderBox {
         ),
         Rect.fromCenter(center: c, width: sq, height: sq),
         Paint()
-          ..filterQuality = FilterQuality.low
+          ..filterQuality = atlas.filterQuality
           ..color = Color.fromRGBO(0, 0, 0, 0.3 * up.clamp(0.0, 1.0)),
       );
     }
@@ -2182,7 +2272,7 @@ class RenderTesseraBoard extends RenderBox {
           atlas.image,
           _src(atlas, l.code),
           Rect.fromLTWH(-sq / 2, -sq * 0.1, sq, sq),
-          Paint()..filterQuality = FilterQuality.low,
+          Paint()..filterQuality = atlas.filterQuality,
         );
         canvas.restore();
         return;
@@ -2199,7 +2289,7 @@ class RenderTesseraBoard extends RenderBox {
       atlas.image,
       _src(atlas, l.code),
       Rect.fromLTWH(-sq / 2, -sq * 0.89, sq, sq),
-      Paint()..filterQuality = FilterQuality.low,
+      Paint()..filterQuality = atlas.filterQuality,
     );
     canvas.restore();
   }
@@ -2232,7 +2322,7 @@ class RenderTesseraBoard extends RenderBox {
           _src(atlas, f.from),
           Rect.fromCenter(center: c, width: sq, height: sq),
           Paint()
-            ..filterQuality = FilterQuality.low
+            ..filterQuality = atlas.filterQuality
             ..color = Color.fromRGBO(0, 0, 0, (1 - t * 2.2).clamp(0.0, 1.0)),
         );
         canvas.drawImageRect(
@@ -2240,7 +2330,7 @@ class RenderTesseraBoard extends RenderBox {
           _src(atlas, f.to),
           Rect.fromCenter(center: c, width: sq * grow, height: sq * grow),
           Paint()
-            ..filterQuality = FilterQuality.low
+            ..filterQuality = atlas.filterQuality
             ..color = Color.fromRGBO(0, 0, 0, (t * 1.7).clamp(0.0, 1.0)),
         );
       case TesseraPromotion.rise:
@@ -2251,7 +2341,7 @@ class RenderTesseraBoard extends RenderBox {
         final o = offset + squareOrigin(f.square);
         final down = math.pow((t / 0.55).clamp(0.0, 1.0), 2).toDouble();
         final up = _easeOut(((t - 0.35) / 0.65).clamp(0.0, 1.0));
-        final paint = Paint()..filterQuality = FilterQuality.low;
+        final paint = Paint()..filterQuality = atlas.filterQuality;
         canvas.save();
         canvas.clipRect(
           Rect.fromLTRB(o.dx - sq, o.dy - sq, o.dx + 2 * sq, o.dy + sq * 0.92),
@@ -2289,7 +2379,7 @@ class RenderTesseraBoard extends RenderBox {
     final o = offset + squareOrigin(f.square);
     final src = _src(atlas, f.code);
     final cell = Rect.fromLTWH(0, 0, sq, sq);
-    final paint = Paint()..filterQuality = FilterQuality.low;
+    final paint = Paint()..filterQuality = atlas.filterQuality;
     switch (f.style) {
       case TesseraCapture.fold:
         _paintFold(canvas, offset, atlas, f);
@@ -2450,7 +2540,7 @@ class RenderTesseraBoard extends RenderBox {
           Rect.fromCenter(center: c, width: sq * grow, height: sq * grow),
           paint..color = Color.fromRGBO(0, 0, 0, alpha),
         );
-      case TesseraCapture.fade:
+      case TesseraCapture.fade || TesseraCapture.fadeAway:
         break;
     }
   }
@@ -2502,7 +2592,7 @@ class RenderTesseraBoard extends RenderBox {
       _src(atlas, code),
       o & Size.square(sq),
       Paint()
-        ..filterQuality = FilterQuality.low
+        ..filterQuality = atlas.filterQuality
         ..color = Color.fromRGBO(0, 0, 0, alpha),
     );
     canvas.restore();
@@ -2551,6 +2641,37 @@ class RenderTesseraBoard extends RenderBox {
       path.lineTo(p.dx * sq, p.dy * sq);
     }
     return path..close();
+  }
+
+  void _paintCoordinates(Canvas canvas, Offset offset, double side) {
+    final (labels, recordedSide) = CoordinateCache.of(
+      side,
+      _orientation,
+      _theme.board,
+    );
+    canvas.save();
+    canvas.translate(offset.dx, offset.dy);
+    if (recordedSide != side) canvas.scale(side / recordedSide);
+    canvas.drawPicture(labels);
+    canvas.restore();
+  }
+
+  /// A highlight image ([TesseraBoardTheme.lastMoveImage], say) stretched
+  /// over [square], once it has loaded.
+  void _paintSquareImage(
+    Canvas canvas,
+    Offset offset,
+    ImageProvider provider,
+    int square,
+  ) {
+    final image = TesseraImage.of(provider).image;
+    if (image == null) return;
+    canvas.drawImageRect(
+      image,
+      Rect.fromLTWH(0, 0, image.width.toDouble(), image.height.toDouble()),
+      _squareRect(square, offset),
+      Paint()..filterQuality = FilterQuality.medium,
+    );
   }
 
   static Offset _shardCentroid(List<Offset> s) => (s[0] + s[1] + s[2]) / 3;
@@ -2781,7 +2902,7 @@ class RenderTesseraBoard extends RenderBox {
       null,
       null,
       null,
-      Paint()..filterQuality = FilterQuality.low,
+      Paint()..filterQuality = atlas.filterQuality,
     );
   }
 }
@@ -2874,6 +2995,7 @@ class _Fade {
     required this.start,
     required this.delay,
     required this.duration,
+    this.plain = false,
   });
 
   final int code;
@@ -2881,6 +3003,10 @@ class _Fade {
   double start;
   final double delay;
   final double duration;
+
+  /// Faded from the first frame of the move, without shrinking
+  /// ([TesseraCapture.fadeAway]).
+  final bool plain;
 
   double progress(double now) =>
       start < 0 ? 0 : ((now - start - delay) / duration).clamp(0.0, 1.0);
