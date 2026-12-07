@@ -228,19 +228,23 @@ class DesktopCompactPlayerNameText extends StatelessWidget {
     // lack the inherited family, and a narrower stand-in font says a name
     // fits that then gets clipped mid-letter.
     final drawn = DefaultTextStyle.of(context).style.merge(style);
+    final textDirection = Directionality.of(context);
+    final textScaler = MediaQuery.textScalerOf(context);
 
     return LayoutBuilder(
       builder: (context, constraints) {
         final maxWidth = constraints.maxWidth;
         final display =
-            maxWidth.isFinite &&
-                    maxWidth > 0 &&
-                    !_fits(context, fullLabel, maxWidth: maxWidth, style: drawn)
-                ? _singleDotSurname(
-                  context,
-                  parts.lastName.isEmpty ? fallback : parts.lastName,
-                  maxWidth: maxWidth,
-                  style: drawn,
+            maxWidth.isFinite && maxWidth > 0
+                ? _CompactNameFitCache.resolve(
+                  _CompactNameFitKey(
+                    fullLabel: fullLabel,
+                    surname: parts.lastName.isEmpty ? fallback : parts.lastName,
+                    maxWidth: maxWidth,
+                    style: drawn,
+                    textDirection: textDirection,
+                    textScaler: textScaler,
+                  ),
                 )
                 : fullLabel;
         return Text(
@@ -254,38 +258,108 @@ class DesktopCompactPlayerNameText extends StatelessWidget {
       },
     );
   }
+}
 
-  static String _singleDotSurname(
-    BuildContext context,
-    String surname, {
-    required double maxWidth,
-    required TextStyle style,
-  }) {
-    final characters = surname.characters.toList(growable: false);
-    var best = '.';
-    for (var length = 1; length <= characters.length; length++) {
-      final candidate = '${characters.take(length).join()}.';
-      if (!_fits(context, candidate, maxWidth: maxWidth, style: style)) {
-        break;
-      }
-      best = candidate;
+/// Everything the fitted label depends on.
+@immutable
+class _CompactNameFitKey {
+  const _CompactNameFitKey({
+    required this.fullLabel,
+    required this.surname,
+    required this.maxWidth,
+    required this.style,
+    required this.textDirection,
+    required this.textScaler,
+  });
+
+  final String fullLabel;
+  final String surname;
+  final double maxWidth;
+  final TextStyle style;
+  final TextDirection textDirection;
+  final TextScaler textScaler;
+
+  @override
+  bool operator ==(Object other) =>
+      other is _CompactNameFitKey &&
+      other.fullLabel == fullLabel &&
+      other.surname == surname &&
+      other.maxWidth == maxWidth &&
+      other.style == style &&
+      other.textDirection == textDirection &&
+      other.textScaler == textScaler;
+
+  @override
+  int get hashCode => Object.hash(
+    fullLabel,
+    surname,
+    maxWidth,
+    style,
+    textDirection,
+    textScaler,
+  );
+}
+
+/// Fitted labels by name, width and font.
+///
+/// Every card shows two names and rebuilds on live ticks, so measuring each
+/// time laid the text out up to once per surname letter on every build. A
+/// label is measured once per key with one painter, which is disposed. The
+/// cache forgets everything when the system fonts change, since a measurement
+/// made with a stand-in font no longer holds.
+abstract final class _CompactNameFitCache {
+  static const int _capacity = 1024;
+
+  /// Insertion-ordered, so the first key is the least recently used.
+  static final Map<_CompactNameFitKey, String> _labels =
+      <_CompactNameFitKey, String>{};
+  static bool _listeningForFonts = false;
+
+  static String resolve(_CompactNameFitKey key) {
+    final cached = _labels.remove(key);
+    if (cached != null) return _labels[key] = cached;
+    if (!_listeningForFonts) {
+      _listeningForFonts = true;
+      PaintingBinding.instance.systemFonts.addListener(_labels.clear);
     }
-    return best;
+    final label = _measure(key);
+    if (_labels.length >= _capacity) _labels.remove(_labels.keys.first);
+    return _labels[key] = label;
   }
 
-  static bool _fits(
-    BuildContext context,
-    String text, {
-    required double maxWidth,
-    required TextStyle style,
-  }) {
+  static String _measure(_CompactNameFitKey key) {
     final painter = TextPainter(
-      text: TextSpan(text: text, style: style),
       maxLines: 1,
-      textDirection: Directionality.of(context),
-      textScaler: MediaQuery.textScalerOf(context),
-    )..layout(maxWidth: maxWidth);
-    return !painter.didExceedMaxLines && painter.width <= maxWidth;
+      textDirection: key.textDirection,
+      textScaler: key.textScaler,
+    );
+    try {
+      bool fits(String text) {
+        painter
+          ..text = TextSpan(text: text, style: key.style)
+          ..layout(maxWidth: key.maxWidth);
+        return !painter.didExceedMaxLines && painter.width <= key.maxWidth;
+      }
+
+      if (fits(key.fullLabel)) return key.fullLabel;
+      // The longest surname prefix that fits followed by one period. A longer
+      // prefix is never narrower, so the first failing length is found by
+      // bisection instead of measuring every letter.
+      final characters = key.surname.characters.toList(growable: false);
+      var low = 0; // Longest length known to fit (0 is the bare period).
+      var high = characters.length + 1; // Shortest length known not to.
+      while (high - low > 1) {
+        final mid = (low + high) ~/ 2;
+        if (fits('${characters.take(mid).join()}.')) {
+          low = mid;
+        } else {
+          high = mid;
+        }
+      }
+      return '${characters.take(low).join()}.';
+    } finally {
+      painter.dispose();
+    }
   }
 }
 
