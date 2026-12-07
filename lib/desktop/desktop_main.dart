@@ -72,6 +72,7 @@ import 'package:chessever/screens/tour_detail/provider/tour_detail_mode_provider
 import 'package:chessever/services/analytics/analytics_service.dart';
 import 'package:chessever/utils/audio_player_service.dart';
 import 'package:chessever/utils/chessground_image_cache.dart';
+import 'package:chessever/screens/tour_detail/games_tour/providers/on_screen_tours.dart';
 import 'package:chessever/utils/foreground_task_scheduler.dart';
 import 'package:chessever/utils/host_platform.dart';
 
@@ -394,6 +395,8 @@ Future<void> _desktopBoot({
       forYouGamesPerEventLimitProvider.overrideWithValue(
         kDesktopForYouGamesPerEvent,
       ),
+      // Hidden tabs stay mounted: tours refresh only while shown on screen.
+      onScreenTourRegistryProvider.overrideWithValue(OnScreenTourRegistry()),
       // Desktop never builds the shared push settings; see desktop_push_isolation.
       ...desktopPushIsolationOverrides,
     ],

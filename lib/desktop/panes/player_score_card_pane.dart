@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
 import 'package:chessever/desktop/state/active_player.dart';
+import 'package:chessever/desktop/widgets/on_screen_tours.dart';
 import 'package:chessever/desktop/widgets/player_score_card_view.dart';
 import 'package:chessever/screens/standings/player_standing_model.dart';
 import 'package:chessever/screens/standings/score_card_screen.dart'
@@ -53,10 +54,17 @@ class PlayerScoreCardPane extends ConsumerWidget {
       _syncLegacyScoreCardContext(context, ref, tabContext);
     }
 
-    return PlayerScoreCardView(
-      player: player,
-      tabContext: tabContext,
-      tabId: tabId,
+    return OnScreenTours(
+      consumerId: 'score-card:$tabId',
+      tourIds: [
+        for (final game in tabContext?.gamesContext ?? const []) game.tourId,
+      ],
+      includeSelectedEvent: true,
+      child: PlayerScoreCardView(
+        player: player,
+        tabContext: tabContext,
+        tabId: tabId,
+      ),
     );
   }
 

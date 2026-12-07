@@ -6,6 +6,7 @@ import 'package:chessever/repository/supabase/round/round_repository.dart';
 import 'package:chessever/screens/tour_detail/games_tour/providers/initial_tour_round.dart';
 import 'package:chessever/screens/tour_detail/games_tour/providers/live_rounds_id_provider.dart';
 import 'package:chessever/screens/tour_detail/games_tour/providers/live_tour_id_provider.dart';
+import 'package:chessever/screens/tour_detail/games_tour/providers/on_screen_tours.dart';
 import 'package:chessever/screens/tour_detail/provider/tour_detail_screen_provider.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/scheduler.dart';
@@ -21,14 +22,24 @@ final liveGameCardsPausedProvider = Provider<bool>(
 
 const Duration kTournamentGamesRequestTimeout = Duration(seconds: 10);
 
+/// Whether a tour's safety-net poll runs.
+///
+/// An active desktop consumer always polls. Otherwise, when the app lists
+/// on-screen tours ([requireOnScreen], desktop and web), the tour polls only
+/// while a surface on screen shows it ([onScreen]); hidden tabs stay quiet
+/// however many providers they keep alive. Phone code keeps the old rule.
 @visibleForTesting
 bool shouldRunTournamentSafetyRefresh({
   required bool globallyEnabled,
   required bool desktopManaged,
   required Iterable<bool> desktopConsumerActivity,
+  bool requireOnScreen = false,
+  bool onScreen = false,
 }) {
-  return globallyEnabled &&
-      (!desktopManaged || desktopConsumerActivity.any((active) => active));
+  if (!globallyEnabled) return false;
+  if (desktopConsumerActivity.any((active) => active)) return true;
+  if (requireOnScreen) return onScreen;
+  return !desktopManaged;
 }
 
 @visibleForTesting
@@ -146,6 +157,9 @@ class GamesTourNotifier extends StateNotifier<AsyncValue<List<Games>>> {
     ) {
       _reconcilePeriodicRefresh();
     });
+    _stopOnScreenListener = _onScreenTours?.listen(tourId, () {
+      if (mounted) _reconcilePeriodicRefresh();
+    });
   }
 
   final Ref ref;
@@ -155,6 +169,10 @@ class GamesTourNotifier extends StateNotifier<AsyncValue<List<Games>>> {
   Object? catalogError;
   int _loadGeneration = 0;
   ProviderSubscription? _shouldStreamListener;
+  late final OnScreenTourRegistry? _onScreenTours = ref.read(
+    onScreenTourRegistryProvider,
+  );
+  VoidCallback? _stopOnScreenListener;
   ProviderSubscription<AsyncValue<List<String>>>? _liveTourIdsListener;
 
   /// Whether the server lists this tour as live; null until it says.
@@ -170,6 +188,8 @@ class GamesTourNotifier extends StateNotifier<AsyncValue<List<Games>>> {
     globallyEnabled: ref.read(shouldStreamProvider),
     desktopManaged: _desktopPollingManaged,
     desktopConsumerActivity: _desktopPollingConsumers.values,
+    requireOnScreen: _onScreenTours != null,
+    onScreen: _onScreenTours?.contains(tourId) ?? false,
   );
 
   bool get backgroundRefreshAllowed => _periodicRefreshAllowed;
@@ -554,6 +574,7 @@ class GamesTourNotifier extends StateNotifier<AsyncValue<List<Games>>> {
   void dispose() {
     _stopPeriodicRefresh();
     _shouldStreamListener?.close();
+    _stopOnScreenListener?.call();
     super.dispose();
   }
 }

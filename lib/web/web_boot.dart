@@ -38,6 +38,7 @@ import 'package:chessever/web/web_file_system.dart';
 import 'package:chessever/web/web_storage_notice.dart';
 import 'package:chessever/web/web_frame_stats.dart';
 import 'package:chessever/web/web_path_provider.dart';
+import 'package:chessever/screens/tour_detail/games_tour/providers/on_screen_tours.dart';
 import 'package:sentry_flutter/sentry_flutter.dart';
 
 import 'package:path_provider_platform_interface/path_provider_platform_interface.dart';
@@ -167,7 +168,13 @@ Future<void> _boot() async {
     ),
     ...desktopPushIsolationOverrides,
   ];
-  final container = ProviderContainer(overrides: webOverrides());
+  final container = ProviderContainer(
+    overrides: [
+      ...webOverrides(),
+      // Hidden tabs stay mounted: tours refresh only while shown on screen.
+      onScreenTourRegistryProvider.overrideWithValue(OnScreenTourRegistry()),
+    ],
+  );
 
   // Picture in picture: the browser's PiP window draws a board with its own
   // providers, as the desktop PiP window does with its own engine.

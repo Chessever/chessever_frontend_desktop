@@ -605,6 +605,15 @@ class _EventGamesTableState extends ConsumerState<EventGamesTable>
   String? _activatedEventRailTourId;
   bool _eventRailWasActivated = false;
   bool _appLifecycleAllowsStreaming = true;
+
+  /// The tour catalog [_watchFreshTournamentEventGames] keeps alive, and the
+  /// activity this rail last reported for it. See [_syncRailPolling].
+  GamesTourNotifier? _railPollingNotifier;
+  bool? _railPollingActive;
+  String? _pendingRailPollingTourId;
+  bool _pendingRailPollingActive = false;
+  bool _railPollingSyncScheduled = false;
+  String get _railPollingConsumerId => 'event-rail:${widget.tabId}';
   String? _eventRailPageScope;
   String? _eventRailPageSelectionId;
   int _eventRailVisibleLimit = _eventRailRenderPageSize;
@@ -692,7 +701,53 @@ class _EventGamesTableState extends ConsumerState<EventGamesTable>
     _searchPageTimer?.cancel();
     _searchController.dispose();
     _searchFocus.dispose();
+    _releaseRailPolling();
     super.dispose();
+  }
+
+  /// Reports this rail as a desktop polling consumer of the tour catalog it
+  /// watches, active only while its Board tab is on screen and streaming.
+  ///
+  /// Unregistered, the catalog counted as unmanaged and re-read the whole
+  /// tour every 5 s for as long as the Board tab existed, on screen or not.
+  /// In the browser that was a 120 ms main-thread task every 5 s on Home
+  /// (923 games of a finished Blitz section, 207 KB a read), the hitch that
+  /// made scrolling For You stutter. Registered, the tour polls only while a
+  /// consumer of it is on screen; the rail keeps its last games while hidden.
+  void _syncRailPolling({required String? tourId, required bool active}) {
+    _pendingRailPollingTourId = tourId;
+    _pendingRailPollingActive = active;
+    if (_railPollingSyncScheduled) return;
+    _railPollingSyncScheduled = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _railPollingSyncScheduled = false;
+      if (!mounted) return;
+      final tourId = _pendingRailPollingTourId;
+      final active = _pendingRailPollingActive;
+      final notifier =
+          tourId == null ? null : ref.read(gamesTourProvider(tourId).notifier);
+      if (identical(notifier, _railPollingNotifier) &&
+          active == _railPollingActive) {
+        return;
+      }
+      if (!identical(notifier, _railPollingNotifier)) _releaseRailPolling();
+      if (notifier == null) return;
+      _railPollingNotifier = notifier;
+      _railPollingActive = active;
+      notifier.setDesktopPollingConsumer(
+        consumerId: _railPollingConsumerId,
+        active: active,
+      );
+    });
+  }
+
+  void _releaseRailPolling() {
+    final notifier = _railPollingNotifier;
+    _railPollingNotifier = null;
+    _railPollingActive = null;
+    if (notifier != null && notifier.mounted) {
+      notifier.removeDesktopPollingConsumer(_railPollingConsumerId);
+    }
   }
 
   void _scheduleRoundAdvance(
@@ -1703,8 +1758,7 @@ class _EventGamesTableState extends ConsumerState<EventGamesTable>
   }
 
   ({List<TournamentGameSummary>? games, bool isLoading})
-  _watchFreshTournamentEventGames(BoardTabGameArgs? activeArgs) {
-    final tourId = _eventTourIdForArgs(activeArgs);
+  _watchFreshTournamentEventGames(BoardTabGameArgs? activeArgs, String tourId) {
     if (tourId.isEmpty) return (games: null, isLoading: false);
 
     final fresh = ref.watch(gamesTourProvider(tourId));
@@ -1986,10 +2040,16 @@ class _EventGamesTableState extends ConsumerState<EventGamesTable>
                   activeArgs?.eventGames ?? const <TournamentGameSummary>[],
               selectedGameId: activeSelectedGameId,
             );
-    final freshTournamentEventGames =
-        eventRailProviderKey == null
-            ? _watchFreshTournamentEventGames(activeArgs)
-            : (games: null, isLoading: false);
+    final freshTourId =
+        eventRailProviderKey == null ? _eventTourIdForArgs(activeArgs) : '';
+    final freshTournamentEventGames = _watchFreshTournamentEventGames(
+      activeArgs,
+      freshTourId,
+    );
+    _syncRailPolling(
+      tourId: freshTourId.isEmpty ? null : freshTourId,
+      active: shouldStreamVisibleRail,
+    );
     final databaseContinuationSnapshot = _watchContinuationSnapshot(
       activeArgs?.databaseGamesContinuation,
       fallbackGames:

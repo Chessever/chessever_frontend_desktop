@@ -13,6 +13,7 @@ import 'package:chessever/desktop/state/active_team.dart';
 import 'package:chessever/desktop/widgets/desktop_context_menu.dart';
 import 'package:chessever/desktop/widgets/desktop_header_action_button.dart';
 import 'package:chessever/desktop/widgets/desktop_toast.dart';
+import 'package:chessever/desktop/widgets/on_screen_tours.dart';
 import 'package:chessever/desktop/widgets/spring_scroll_physics.dart';
 import 'package:chessever/desktop/widgets/tournament_games_view.dart'
     show openTournamentGameTab;
@@ -99,6 +100,12 @@ class TeamScoreCardPane extends ConsumerWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
+          // The team's event refreshes while this tab is on screen.
+          OnScreenTours(
+            consumerId: 'team-card:$tabId',
+            includeSelectedEvent: true,
+            child: const SizedBox.shrink(),
+          ),
           _Header(
             team: team,
             teamCount: teamCount,
