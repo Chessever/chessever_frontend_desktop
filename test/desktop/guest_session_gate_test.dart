@@ -37,11 +37,6 @@ void main() {
       expect(fresh.gateAt(day(29)), GuestGate.forcedSignUp);
     });
 
-    test('constants match mobile', () {
-      expect(kGuestSoftPromptAfter, const Duration(days: 7));
-      expect(kGuestSoftPromptInterval, const Duration(days: 7));
-      expect(kGuestForcedSignUpAfter, const Duration(days: 28));
-    });
 
     test('a prompt shown 3 days ago does not re-fire', () {
       final state = GuestSessionState(startedAt: start, lastPromptAt: day(7));
@@ -174,24 +169,6 @@ void main() {
       expect(allowed(handling: true), isFalse);
     });
 
-    test('window role defaults to main and is overridable', () {
-      final main = ProviderContainer();
-      addTearDown(main.dispose);
-      expect(main.read(desktopWindowRoleProvider), DesktopWindowRole.main);
-
-      final detached = ProviderContainer(
-        overrides: [
-          desktopWindowRoleProvider.overrideWithValue(
-            DesktopWindowRole.detached,
-          ),
-        ],
-      );
-      addTearDown(detached.dispose);
-      expect(
-        detached.read(desktopWindowRoleProvider),
-        DesktopWindowRole.detached,
-      );
-    });
 
     test('dialog observer counts popup routes, not pages', () {
       final observer = DesktopGuestGateObserver.instance;

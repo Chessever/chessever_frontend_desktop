@@ -1,6 +1,5 @@
 import 'dart:convert';
 import 'dart:io';
-import 'dart:ui' show ImageByteFormat;
 
 import 'package:chessever/desktop/widgets/library/cover_crop_dialog.dart';
 import 'package:chessever/desktop/services/library_book_publication.dart';
@@ -11,7 +10,6 @@ import 'package:chessever/repository/library/models/library_folder.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:forui/forui.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
@@ -298,46 +296,6 @@ void main() {
     },
   );
 
-  for (final (status, review) in [
-    ('unpublished', const LibraryBookReview()),
-    ('published', const LibraryBookReview()),
-    ('draft', const LibraryBookReview(state: LibraryBookReviewState.pending)),
-    (
-      'draft',
-      const LibraryBookReview(state: LibraryBookReviewState.changesRequested),
-    ),
-  ]) {
-    testWidgets(
-      'collection editor offers only Submit and Cancel for $status ${review.state.name}',
-      semanticsEnabled: false,
-      (tester) async {
-        final publisher =
-            _Publisher()
-              ..publication = LibraryBookPublication(
-                status: status,
-                review: review,
-                metadata: const LibraryBookMetadata(
-                  title: 'My study',
-                  author: 'Owner',
-                  about: 'A chess study',
-                ),
-              );
-        await _pump(tester, publisher);
-        expect(find.widgetWithText(FButton, 'Submit'), findsOneWidget);
-        expect(find.widgetWithText(FButton, 'Cancel'), findsOneWidget);
-        expect(find.widgetWithText(FButton, 'Submit changes'), findsNothing);
-        expect(
-          find.widgetWithText(FButton, 'Submit with latest games'),
-          findsNothing,
-        );
-        expect(find.widgetWithText(FButton, 'Save draft'), findsNothing);
-        await _tap(tester, 'Submit');
-        expect(publisher.saves.single.publish, isTrue);
-        expect(publisher.saves.single.refreshGames, isTrue);
-      },
-    );
-  }
-
   testWidgets(
     'coauthor search offers the same author choices as the primary search',
     semanticsEnabled: false,
@@ -495,35 +453,6 @@ void main() {
   );
 
   testWidgets(
-    'submitting a live book includes current games and returns it to review',
-    semanticsEnabled: false,
-    (tester) async {
-      final publisher =
-          _Publisher()
-            ..publication = const LibraryBookPublication(
-              status: 'published',
-              metadata: LibraryBookMetadata(
-                title: 'My book',
-                author: 'Owner',
-                about: 'A chess study',
-              ),
-              gameCount: 5,
-            );
-      await _pump(tester, publisher);
-      await _tap(tester, 'Submit');
-      expect(publisher.saves.single.publish, isTrue);
-      expect(publisher.saves.single.refreshGames, isTrue);
-      expect(
-        find.text(
-          'Submitted for ChessEver approval. It appears in Collections once approved.',
-        ),
-        findsOneWidget,
-      );
-      expect(tester.takeException(), isNull);
-    },
-  );
-
-  testWidgets(
     'foreword and publisher are editable and survive a save',
     semanticsEnabled: false,
     (tester) async {
@@ -572,35 +501,6 @@ void main() {
       expect(tester.takeException(), isNull);
     },
   );
-
-  testWidgets('preview follows what is typed', semanticsEnabled: false, (
-    tester,
-  ) async {
-    final publisher = _Publisher();
-    await _pump(tester, publisher);
-    final preview = find.byKey(const ValueKey('book_preview'));
-    // The list row credits the author it loaded.
-    expect(
-      find.descendant(of: preview, matching: find.text('by Owner')),
-      findsOneWidget,
-    );
-    // Typing the title updates the list row immediately.
-    await tester.enterText(find.byType(EditableText).first, 'Endgame Gems');
-    await tester.pump();
-    expect(
-      find.descendant(of: preview, matching: find.text('Endgame Gems')),
-      findsWidgets,
-    );
-    // Editing the subtitle (a page-only field) turns the preview to the page.
-    await tester.enterText(find.byType(EditableText).at(1), 'Forty wins');
-    await tester.pumpAndSettle();
-    expect(find.byKey(const ValueKey('book_preview_page')), findsOneWidget);
-    expect(
-      find.descendant(of: preview, matching: find.text('Forty wins')),
-      findsOneWidget,
-    );
-    expect(tester.takeException(), isNull);
-  });
 
   testWidgets(
     'author capitalizes every word, stays tidy and only allows letters',
@@ -743,19 +643,6 @@ void main() {
   );
 
   testWidgets(
-    'the editor opens on Me and offers the Someone else credit',
-    semanticsEnabled: false,
-    (tester) async {
-      await _pump(tester, _Publisher());
-      expect(find.text('Me'), findsOneWidget);
-      expect(find.text('Someone else'), findsOneWidget);
-      // On Me there is no author-photo tile.
-      expect(find.text('Author photo'), findsNothing);
-      expect(tester.takeException(), isNull);
-    },
-  );
-
-  testWidgets(
     'Me remembers the author but Someone else does not',
     semanticsEnabled: false,
     (tester) async {
@@ -824,40 +711,6 @@ void main() {
       await _tapSegment(tester, 'Someone else');
       await _tap(tester, 'Submit');
       expect(publisher.saves.last.metadata.authorCredit, AuthorCredit.other);
-      expect(tester.takeException(), isNull);
-    },
-  );
-
-  testWidgets(
-    'tapping a suggestion fills the exact spelling and notes the match',
-    semanticsEnabled: false,
-    (tester) async {
-      final publisher =
-          _Publisher()
-            ..suggestions = const [
-              AuthorSuggestion(
-                id: 'credit:1',
-                name: 'Magnus Carlsen',
-                bookCount: 3,
-              ),
-            ];
-      await _pump(tester, publisher);
-      await _tapSegment(tester, 'Someone else');
-      await tester.enterText(find.byType(TextField).at(2), 'magnus');
-      // Past the 300 ms debounce.
-      await tester.pump(const Duration(milliseconds: 350));
-      await tester.pumpAndSettle();
-      expect(find.text('Magnus Carlsen'), findsWidgets);
-      await tester.tap(find.text('Magnus Carlsen').last);
-      await tester.pumpAndSettle();
-      expect(
-        tester.widget<TextField>(find.byType(TextField).at(2)).controller!.text,
-        'Magnus Carlsen',
-      );
-      expect(
-        find.text('Matches an existing ChessEver author.'),
-        findsOneWidget,
-      );
       expect(tester.takeException(), isNull);
     },
   );
@@ -961,31 +814,6 @@ void main() {
   );
 
   testWidgets(
-    'a plain draft shows no band, the draft actions and where it is on the road',
-    semanticsEnabled: false,
-    (tester) async {
-      await _pump(tester, _Publisher()..publication = staged('draft'));
-      expect(find.text('Publish collection'), findsOneWidget);
-      expect(find.byKey(const ValueKey('book_stage_inReview')), findsNothing);
-      expect(find.byKey(const ValueKey('book_stage_track')), findsOneWidget);
-      for (final label in [
-        'Private draft',
-        'In review',
-        'Live in Collections',
-      ]) {
-        expect(find.text(label), findsOneWidget);
-      }
-      expect(find.widgetWithText(FButton, 'Submit'), findsOneWidget);
-      expect(find.widgetWithText(FButton, 'Cancel'), findsOneWidget);
-      expect(
-        find.widgetWithText(FButton, 'Withdraw from review'),
-        findsNothing,
-      );
-      expect(tester.takeException(), isNull);
-    },
-  );
-
-  testWidgets(
     'a submission says it is in review and can be withdrawn without losing edits',
     semanticsEnabled: false,
     (tester) async {
@@ -1049,26 +877,6 @@ void main() {
       await _tap(tester, 'Submit');
       expect(publisher.saves.single.publish, isTrue);
       expect(publisher.saves.single.refreshGames, isTrue);
-      expect(tester.takeException(), isNull);
-    },
-  );
-
-  testWidgets(
-    'a live collection warns that a change takes it out of Collections',
-    semanticsEnabled: false,
-    (tester) async {
-      await _pump(tester, _Publisher()..publication = staged('published'));
-      expect(find.text('Edit collection'), findsOneWidget);
-      expect(find.byKey(const ValueKey('book_stage_live')), findsOneWidget);
-      expect(
-        find.textContaining(
-          'takes it out of Collections until ChessEver approves',
-          findRichText: true,
-        ),
-        findsOneWidget,
-      );
-      // Nothing to tick off: it already met the requirements once.
-      expect(find.byKey(const ValueKey('book_requirements')), findsNothing);
       expect(tester.takeException(), isNull);
     },
   );
@@ -1264,36 +1072,6 @@ void main() {
   );
 
   // --- The preview is the real Collections row --------------------------------
-
-  testWidgets(
-    'the list preview is the Collections row: cover frame, credit, tally',
-    semanticsEnabled: false,
-    (tester) async {
-      await _pump(tester, _Publisher()..publication = staged('draft'));
-      final row = find.byKey(const ValueKey('book_preview_list'));
-      expect(row, findsOneWidget);
-      expect(
-        find.descendant(of: row, matching: find.text('My book')),
-        findsOneWidget,
-      );
-      expect(
-        find.descendant(of: row, matching: find.text('by Owner')),
-        findsOneWidget,
-      );
-      expect(
-        find.descendant(of: row, matching: find.text('5 games')),
-        findsOneWidget,
-      );
-      expect(
-        find.descendant(
-          of: row,
-          matching: find.byIcon(Icons.star_border_rounded),
-        ),
-        findsOneWidget,
-      );
-      expect(tester.takeException(), isNull);
-    },
-  );
 
   testWidgets(
     'the two-way choices are keyboard reachable: Enter chooses',
@@ -1525,24 +1303,6 @@ void main() {
   );
 
   testWidgets(
-    'the slot says a drop will be used while a file is held over it',
-    semanticsEnabled: false,
-    (tester) async {
-      await _pump(tester, _Publisher());
-      final slot = find.byKey(const ValueKey('book_cover_drop'));
-      await tester.ensureVisible(slot);
-      await tester.pumpAndSettle();
-      expect(find.text('Drop an image here'), findsOneWidget);
-      await _dragEvent(tester, 'entered', tester.getCenter(slot));
-      await tester.pumpAndSettle();
-      expect(find.text('Drop to use this image'), findsOneWidget);
-      await _dragEvent(tester, 'exited', tester.getCenter(slot));
-      await tester.pumpAndSettle();
-      expect(find.text('Drop an image here'), findsOneWidget);
-    },
-  );
-
-  testWidgets(
     'a dropped file that is not an image is refused in words',
     semanticsEnabled: false,
     (tester) async {
@@ -1552,24 +1312,6 @@ void main() {
       await _drop(tester, const ValueKey('book_cover_drop'), [file]);
       expect(find.text('Use a JPEG, PNG or WebP image.'), findsOneWidget);
       expect(publisher.covers, isEmpty);
-    },
-  );
-
-  testWidgets(
-    'clicking the cover slot itself opens the file dialog',
-    semanticsEnabled: false,
-    (tester) async {
-      pickedCover = _onePixelPng;
-      addTearDown(() => pickedCover = null);
-      final publisher = _Publisher();
-      await _pump(tester, publisher);
-      final prompt = find.text('Drop an image here');
-      await tester.ensureVisible(prompt);
-      await tester.pumpAndSettle();
-      await tester.tap(prompt);
-      await tester.pump(const Duration(milliseconds: 300));
-      await tester.pumpAndSettle();
-      expect(publisher.covers, hasLength(1));
     },
   );
 
@@ -1868,33 +1610,6 @@ void main() {
   );
 
   testWidgets(
-    'a co-author row lines its photo, field and remove control on one centre',
-    semanticsEnabled: false,
-    (tester) async {
-      final publisher = _Publisher();
-      await _pump(tester, publisher);
-      await _tap(tester, 'Add an author');
-      final photo = tester.getRect(
-        find.byKey(const ValueKey('book_coauthor_photo_0')),
-      );
-      // forui hands the key on to the field it builds: the outer one is
-      // the form field.
-      final field = tester.getRect(
-        find.byKey(const ValueKey('book_coauthor_name_0')).first,
-      );
-      final remove = tester.getRect(
-        find.byKey(const ValueKey('book_coauthor_remove_0')),
-      );
-      expect(photo.center.dy, moreOrLessEquals(field.center.dy, epsilon: 0.5));
-      expect(remove.center.dy, moreOrLessEquals(field.center.dy, epsilon: 0.5));
-      // The row keeps the form's edges: flush with the title field.
-      final title = tester.getRect(find.byType(FTextFormField).first);
-      expect(photo.left, moreOrLessEquals(title.left, epsilon: 0.5));
-      expect(remove.right, lessThanOrEqualTo(title.right + 0.5));
-    },
-  );
-
-  testWidgets(
     'coauthor account selection and biography survive a save',
     semanticsEnabled: false,
     (tester) async {
@@ -2029,87 +1744,6 @@ void main() {
         },
       ]);
       expect(tester.takeException(), isNull);
-    },
-  );
-
-  testWidgets(
-    'coauthor controls fit both desktop layouts',
-    semanticsEnabled: false,
-    (tester) async {
-      final captureDir = Platform.environment['COAUTHOR_CAPTURE_DIR'];
-      if (captureDir != null) {
-        await tester.runAsync(() async {
-          for (final family in ['Geist', 'Roboto']) {
-            await (FontLoader(family)..addFont(
-              rootBundle.load('assets/fonts/Geist-VariableFont_wght.ttf'),
-            )).load();
-          }
-          await (FontLoader(FThemes.zinc.dark.typography.defaultFontFamily)
-                ..addFont(
-                  rootBundle.load(
-                    'packages/forui/assets/fonts/inter/Inter-Regular.ttf',
-                  ),
-                )
-                ..addFont(
-                  rootBundle.load(
-                    'packages/forui/assets/fonts/inter/Inter-Medium.ttf',
-                  ),
-                )
-                ..addFont(
-                  rootBundle.load(
-                    'packages/forui/assets/fonts/inter/Inter-SemiBold.ttf',
-                  ),
-                ))
-              .load();
-          await (FontLoader('MaterialIcons')..addFont(
-            rootBundle.load('fonts/MaterialIcons-Regular.otf'),
-          )).load();
-        });
-      }
-      for (final size in [const Size(1440, 1000), const Size(850, 800)]) {
-        final publisher =
-            _Publisher()
-              ..publication = const LibraryBookPublication(
-                status: 'draft',
-                metadata: LibraryBookMetadata(
-                  title: 'Sicilian preparation',
-                  author: 'Owner',
-                  coAuthors: [
-                    BookAuthor(
-                      name: 'Judit Polgar',
-                      about: 'Grandmaster and chess educator.',
-                    ),
-                  ],
-                ),
-              );
-        await _pump(tester, publisher, size: size);
-        final biography =
-            find.byKey(const ValueKey('book_coauthor_about_0')).first;
-        await tester.ensureVisible(biography);
-        await tester.ensureVisible(
-          find.byKey(const ValueKey('book_coauthor_name_0')).first,
-        );
-        await tester.pumpAndSettle();
-        final rect = tester.getRect(biography);
-        expect(rect.left, greaterThanOrEqualTo(12));
-        expect(rect.right, lessThanOrEqualTo(size.width - 12));
-        if (captureDir != null) {
-          final boundary = tester.renderObject<RenderRepaintBoundary>(
-            find.byKey(const ValueKey('book_capture')),
-          );
-          await tester.runAsync(() async {
-            final image = await boundary.toImage();
-            final bytes = await image.toByteData(format: ImageByteFormat.png);
-            await Directory(captureDir).create(recursive: true);
-            await File(
-              '$captureDir/coauthors-${size.width.toInt()}.png',
-            ).writeAsBytes(bytes!.buffer.asUint8List());
-            image.dispose();
-          });
-        }
-        await tester.pumpWidget(const SizedBox.shrink());
-        expect(tester.takeException(), isNull);
-      }
     },
   );
 

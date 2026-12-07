@@ -185,6 +185,7 @@ class LibraryCatalogRowFrame extends StatefulWidget {
     this.onSetExpanded,
     this.height = kLibraryCatalogRowHeight,
     this.focusDebugLabel = 'library-catalog-row',
+    this.openOnTap = false,
   });
 
   final bool selected;
@@ -198,6 +199,7 @@ class LibraryCatalogRowFrame extends StatefulWidget {
   final Widget Function(BuildContext context, bool hovered) builder;
   final double height;
   final String focusDebugLabel;
+  final bool openOnTap;
 
   @override
   State<LibraryCatalogRowFrame> createState() => _LibraryCatalogRowFrameState();
@@ -264,11 +266,21 @@ class _LibraryCatalogRowFrameState extends State<LibraryCatalogRowFrame>
             onExit: (_) => setStateAfterPointerEvent(() => _hovered = false),
             child: GestureDetector(
               behavior: HitTestBehavior.opaque,
-              onTap: () {
-                _select();
-                widget.onToggleExpanded?.call();
-              },
-              onDoubleTap: _open,
+              onTap:
+                  widget.openOnTap
+                      ? _open
+                      : () {
+                        _select();
+                        widget.onToggleExpanded?.call();
+                      },
+              onDoubleTap: widget.openOnTap ? null : _open,
+              onLongPressStart:
+                  !widget.openOnTap || widget.onContextMenu == null
+                      ? null
+                      : (details) {
+                        _select();
+                        widget.onContextMenu!(details.globalPosition);
+                      },
               onSecondaryTapUp:
                   widget.onContextMenu == null
                       ? null

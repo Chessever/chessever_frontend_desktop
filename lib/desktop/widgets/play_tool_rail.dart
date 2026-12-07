@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
 import 'package:forui/forui.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
@@ -125,12 +127,21 @@ class PlayToolRail extends ConsumerWidget {
     required this.showThreat,
     this.footer = const <Widget>[],
     super.key,
-  });
+  }) : compact = false;
+
+  const PlayToolRail.compact({
+    required this.tabId,
+    required this.showThreat,
+    this.footer = const <Widget>[],
+    super.key,
+  }) : compact = true,
+       height = null;
 
   final String tabId;
+  final bool compact;
 
   /// The rail spans the board square.
-  final double height;
+  final double? height;
 
   /// The threat toggle, while the game is being played.
   final bool showThreat;
@@ -156,6 +167,7 @@ class PlayToolRail extends ConsumerWidget {
       for (final toggle in _helpToggles(tobyOn: tobyOn))
         PlayRailButton(
           icon: toggle.icon,
+          label: compact ? toggle.label : null,
           active: toggle.isOn(modules),
           tooltip: withKey(
             toggle.isOn(modules)
@@ -172,6 +184,7 @@ class PlayToolRail extends ConsumerWidget {
       if (showThreat)
         PlayRailButton(
           icon: Icons.crisis_alert_rounded,
+          label: compact ? 'Show threat' : null,
           active: threat,
           tooltip: withKey(
             threat
@@ -181,9 +194,27 @@ class PlayToolRail extends ConsumerWidget {
           ),
           onPress: () => ref.read(playThreatShownProvider.notifier).toggle(),
         ),
-      if (heldBack) PlayHelpTrigger(tabId: tabId, vertical: true),
-      _HelpStyleButton(tabId: tabId, inGame: showThreat),
+      if (heldBack && !compact) PlayHelpTrigger(tabId: tabId, vertical: true),
+      _HelpStyleButton(tabId: tabId, inGame: showThreat, compact: compact),
     ];
+
+    if (compact) {
+      return FTheme(
+        data: FThemes.zinc.dark,
+        child: SingleChildScrollView(
+          primary: false,
+          padding: const EdgeInsets.fromLTRB(12, 16, 12, 20),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            spacing: 16,
+            children: [
+              Wrap(spacing: 8, runSpacing: 6, children: [...footer, ...game]),
+              Wrap(spacing: 8, runSpacing: 6, children: tools),
+            ],
+          ),
+        ),
+      );
+    }
 
     List<Widget> spaced(List<Widget> items) => [
       for (var i = 0; i < items.length; i++) ...[
@@ -244,6 +275,7 @@ class PlayRailButton extends StatelessWidget {
     required this.icon,
     required this.tooltip,
     required this.onPress,
+    this.label,
     this.active = false,
     this.tone = PlayRailTone.neutral,
     super.key,
@@ -254,10 +286,12 @@ class PlayRailButton extends StatelessWidget {
   final VoidCallback? onPress;
   final bool active;
   final PlayRailTone tone;
+  final String? label;
 
   @override
   Widget build(BuildContext context) {
     final danger = tone == PlayRailTone.danger;
+    final label = this.label;
     return DesktopTooltip(
       message: tooltip,
       // Out to the right, into the gap: never over the pieces.
@@ -289,16 +323,23 @@ class PlayRailButton extends StatelessWidget {
               fill = kPrimaryColor.withValues(alpha: hovered ? 0.16 : 0.10);
               edge = kPrimaryColor.withValues(alpha: 0.35);
             } else {
-              fg = hovered ? kWhiteColor : _offColor;
+              fg =
+                  hovered
+                      ? kWhiteColor
+                      : (label == null ? _offColor : kWhiteColor70);
               fill = hovered ? kBlack3Color : Colors.transparent;
               edge = Colors.transparent;
             }
             return AnimatedContainer(
               duration: const Duration(milliseconds: 140),
               curve: Curves.easeOutCubic,
-              width: _buttonSize,
-              height: _buttonSize,
-              alignment: Alignment.center,
+              width: label == null ? _buttonSize : null,
+              height: label == null ? _buttonSize : 44,
+              alignment: label == null ? Alignment.center : null,
+              padding:
+                  label == null
+                      ? null
+                      : const EdgeInsets.symmetric(horizontal: 10),
               decoration: BoxDecoration(
                 color: fill,
                 borderRadius: BorderRadius.circular(8),
@@ -309,8 +350,29 @@ class PlayRailButton extends StatelessWidget {
               child: TweenAnimationBuilder<Color?>(
                 tween: ColorTween(end: fg),
                 duration: const Duration(milliseconds: 140),
-                builder:
-                    (context, color, _) => Icon(icon, size: 19, color: color),
+                builder: (context, color, _) {
+                  final glyph = Icon(icon, size: 19, color: color);
+                  if (label == null) return glyph;
+                  return Row(
+                    mainAxisSize: MainAxisSize.min,
+                    spacing: 8,
+                    children: [
+                      glyph,
+                      Flexible(
+                        child: Text(
+                          label,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            color: color,
+                            fontSize: 13,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                      ),
+                    ],
+                  );
+                },
               ),
             );
           },
@@ -323,9 +385,14 @@ class PlayRailButton extends StatelessWidget {
 /// How the help reaches the player (always, peek, hints), opened from the
 /// rail. Lit while the help is held back (peek or hints).
 class _HelpStyleButton extends ConsumerStatefulWidget {
-  const _HelpStyleButton({required this.tabId, required this.inGame});
+  const _HelpStyleButton({
+    required this.tabId,
+    required this.inGame,
+    required this.compact,
+  });
 
   final String tabId;
+  final bool compact;
 
   /// While a game is played, a style changed now says it starts next game.
   final bool inGame;
@@ -353,11 +420,14 @@ class _HelpStyleButtonState extends ConsumerState<_HelpStyleButton>
             level;
     return FPopover(
       controller: _controller,
-      popoverAnchor: Alignment.topLeft,
-      childAnchor: Alignment.topRight,
+      popoverAnchor: widget.compact ? Alignment.topCenter : Alignment.topLeft,
+      childAnchor: widget.compact ? Alignment.bottomCenter : Alignment.topRight,
       popoverBuilder:
           (context, _) => Container(
-            width: 300,
+            width:
+                widget.compact
+                    ? math.min(300, MediaQuery.sizeOf(context).width - 24)
+                    : 300,
             padding: const EdgeInsets.all(16),
             color: kBlack2Color,
             child: Column(
@@ -381,6 +451,7 @@ class _HelpStyleButtonState extends ConsumerState<_HelpStyleButton>
           ),
       child: PlayRailButton(
         icon: Icons.tune_rounded,
+        label: widget.compact ? 'Help style' : null,
         active: level != PlayHelpLevel.always,
         tooltip: 'Help style: ${level.label}',
         onPress: _controller.toggle,

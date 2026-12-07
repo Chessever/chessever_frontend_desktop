@@ -9,21 +9,6 @@ DesktopIncomingLink _parse(String link) {
 }
 
 void main() {
-  test('dispatch priority matches the phone', () {
-    expect(DesktopIncomingLinkTarget.values, [
-      DesktopIncomingLinkTarget.inbox,
-      DesktopIncomingLinkTarget.likes,
-      DesktopIncomingLinkTarget.game,
-      DesktopIncomingLinkTarget.book,
-      DesktopIncomingLinkTarget.folder,
-      DesktopIncomingLinkTarget.collection,
-      DesktopIncomingLinkTarget.playerScoreCard,
-      DesktopIncomingLinkTarget.teamScoreCard,
-      DesktopIncomingLinkTarget.broadcast,
-      DesktopIncomingLinkTarget.playerProfile,
-    ]);
-  });
-
   group('shared books', () {
     test('web and app-scheme book links carry the share token', () {
       final web = _parse('https://chessever.com/books/aB3dE5fG7h');

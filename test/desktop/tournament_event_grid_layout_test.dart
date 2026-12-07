@@ -269,4 +269,13 @@ void main() {
       );
     });
   });
+
+  test('phone-browser event rows never shrink below a readable width', () {
+    // Compact tiles are horizontal rows; the desktop cover-card rule would
+    // put three or four on a landscape phone and cut every title.
+    expect(calculateCompactTournamentEventGridColumns(390), 1);
+    expect(calculateCompactTournamentEventGridColumns(690), 2);
+    expect(calculateCompactTournamentEventGridColumns(900), 2);
+    expect(calculateCompactTournamentEventGridColumns(1000), 3);
+  });
 }

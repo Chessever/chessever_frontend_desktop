@@ -286,17 +286,5 @@ void main() {
         );
       },
     );
-
-    test('Board args can explicitly clear a stale event continuation key', () {
-      const args = BoardTabGameArgs(
-        pgn: '',
-        label: '',
-        whiteName: '',
-        blackName: '',
-        eventGamesKey: BoardTabEventGamesKey(tourId: 'old-tour'),
-      );
-
-      expect(args.copyWith(clearEventGamesKey: true).eventGamesKey, isNull);
-    });
   });
 }

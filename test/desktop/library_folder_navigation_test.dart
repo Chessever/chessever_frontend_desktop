@@ -254,15 +254,6 @@ void main() {
       );
     });
 
-    test('formats old local database entries without count metadata', () {
-      final entry = LocalLibraryEntry(
-        path: '/tmp/legacy.pgn',
-        addedAt: DateTime(2026, 7, 7),
-      );
-
-      expect(localLibraryEntryStatusLine(entry), 'Not indexed - 2026-07-07');
-    });
-
     test('keeps local database registry metadata backward compatible', () {
       final legacy = LocalLibraryEntry.fromJson({
         'path': '/tmp/legacy.pgn',

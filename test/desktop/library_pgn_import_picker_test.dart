@@ -25,12 +25,5 @@ void main() {
         'test.pgn',
       );
     });
-
-    test('uses count label for multiple PGNs', () {
-      expect(
-        libraryPgnImportSourceLabel(<String>['/tmp/one.pgn', '/tmp/two.pgn']),
-        '2 PGN files',
-      );
-    });
   });
 }

@@ -54,6 +54,9 @@ class BroadcastVideoPanel extends ConsumerStatefulWidget {
     this.roundId,
     this.active = true,
     this.maxPlayerHeight,
+    this.surfaceSelected = true,
+    this.onClose,
+    this.onAvailabilityChanged,
   });
 
   /// Tournament that owns the game on the board.
@@ -70,6 +73,11 @@ class BroadcastVideoPanel extends ConsumerStatefulWidget {
 
   /// Optional cap when there are other panels below the player.
   final double? maxPlayerHeight;
+
+  /// The compact workspace can discover sources before the Watch view opens.
+  final bool surfaceSelected;
+  final VoidCallback? onClose;
+  final ValueChanged<bool>? onAvailabilityChanged;
 
   /// Round of the game on the board, when known. The API resolves stream
   /// inheritance round → tour → group, so the panel asks for the narrowest
@@ -102,6 +110,7 @@ class _BroadcastVideoPanelState extends ConsumerState<BroadcastVideoPanel> {
   /// unreachable, route missing): show a fallback for the broken frame.
   bool _frameFailed = false;
   bool _analysisRequested = false;
+  bool? _reportedAvailability;
 
   /// A failed frame (site unreachable, page not deployed yet) retries on its
   /// own a few times with growing pauses, and at once from the row's Retry
@@ -553,19 +562,25 @@ class _BroadcastVideoPanelState extends ConsumerState<BroadcastVideoPanel> {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       // A newer selection (or a stop) already claimed the slot in this frame.
       if (!mounted || _loadedEmbedUrl != key) return;
-      final visibility = ref.read(
-        broadcastVideoVisibilityProvider(widget.tournamentStorageId),
-      );
       if (!widget.active ||
+          !widget.surfaceSelected ||
           !ref.read(liveGameStreamingLifecycleProvider) ||
-          visibility.isLoading ||
-          visibility.hasError ||
-          visibility.valueOrNull != true) {
+          !_visibilityAllowsPlayback()) {
         _loadedEmbedUrl = null;
         return;
       }
       unawaited(_loadEmbed(url));
     });
+  }
+
+  bool _visibilityAllowsPlayback() {
+    if (widget.onClose != null) return true;
+    final visibility = ref.read(
+      broadcastVideoVisibilityProvider(widget.tournamentStorageId),
+    );
+    return !visibility.isLoading &&
+        !visibility.hasError &&
+        visibility.valueOrNull == true;
   }
 
   void _scheduleStopPlayback() {
@@ -610,7 +625,7 @@ class _BroadcastVideoPanelState extends ConsumerState<BroadcastVideoPanel> {
   }
 
   void _selectStream(BroadcastVideoStream stream) {
-    _setVisible(true);
+    if (widget.onClose == null) _setVisible(true);
     ref
         .read(broadcastVideoSessionPreferencesProvider.notifier)
         .write(
@@ -795,6 +810,17 @@ class _BroadcastVideoPanelState extends ConsumerState<BroadcastVideoPanel> {
               source: broadcast?.source,
             );
     final streams = _desktopStreams(data);
+    if (streams.isNotEmpty ||
+        (!streamsState.isLoading && !analyses.isLoading)) {
+      _reportAvailability(streams.isNotEmpty);
+    }
+    if (!widget.surfaceSelected) {
+      _retryTimer?.cancel();
+      _retryTimer = null;
+      _cancelStopGrace();
+      _scheduleStopPlayback();
+      return const SizedBox.shrink();
+    }
     final selected =
         data == null
             ? null
@@ -809,9 +835,12 @@ class _BroadcastVideoPanelState extends ConsumerState<BroadcastVideoPanel> {
                   languageState.isLoading ? null : languageState.valueOrNull,
               countryCode: preferences.countryCode,
             );
-    final visibility = ref.watch(
-      broadcastVideoVisibilityProvider(widget.tournamentStorageId),
-    );
+    final visibility =
+        widget.onClose != null
+            ? const AsyncData(true)
+            : ref.watch(
+              broadcastVideoVisibilityProvider(widget.tournamentStorageId),
+            );
     // Restore before creating a player; storage errors fail closed. Keep
     // watching the streams above so restoration cannot trigger a refetch.
     if (visibility.isLoading || visibility.hasError || !visibility.hasValue) {
@@ -905,6 +934,19 @@ class _BroadcastVideoPanelState extends ConsumerState<BroadcastVideoPanel> {
     );
   }
 
+  void _reportAvailability(bool available) {
+    if (widget.onAvailabilityChanged == null ||
+        _reportedAvailability == available) {
+      return;
+    }
+    _reportedAvailability = available;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted && _reportedAvailability == available) {
+        widget.onAvailabilityChanged?.call(available);
+      }
+    });
+  }
+
   Widget _toolbar({
     required List<BroadcastVideoStream> streams,
     required BroadcastVideoStream selected,
@@ -921,7 +963,7 @@ class _BroadcastVideoPanelState extends ConsumerState<BroadcastVideoPanel> {
       visible: expanded,
       pins: pins,
       onSelect: _selectStream,
-      onToggle: _toggleVisible,
+      onToggle: widget.onClose ?? _toggleVisible,
       onPin: _togglePin,
       followedAuthors: {
         for (final source in _authorSources)
@@ -930,7 +972,7 @@ class _BroadcastVideoPanelState extends ConsumerState<BroadcastVideoPanel> {
             id: source['followed'] == true,
       },
       onFollowAuthor: _toggleAuthorFollow,
-      openMenusBelow: widget.maxPlayerHeight != null,
+      openMenusBelow: widget.maxPlayerHeight != null || widget.onClose != null,
       onMenuVisibilityChanged: _onToolbarMenuVisibilityChanged,
     );
   }
@@ -1058,6 +1100,7 @@ class _BroadcastVideoPanelState extends ConsumerState<BroadcastVideoPanel> {
                 stream: stream,
                 tooNarrow: tooNarrow,
                 tooShort: tooShort,
+                compact: widget.onClose != null,
                 onRetry: _frameFailed ? _retryEmbed : null,
               ),
           ],
@@ -1072,12 +1115,14 @@ class _VideoPlayerFallback extends StatelessWidget {
     required this.stream,
     required this.tooNarrow,
     required this.tooShort,
+    required this.compact,
     this.onRetry,
   });
 
   final BroadcastVideoStream stream;
   final bool tooNarrow;
   final bool tooShort;
+  final bool compact;
   final VoidCallback? onRetry;
 
   @override
@@ -1099,6 +1144,50 @@ class _VideoPlayerFallback extends StatelessWidget {
           offersExternalLink
               ? 'This stream can only be watched on ${provider.displayName}.'
               : 'This video is unavailable here.';
+    }
+    if (compact) {
+      return Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          spacing: 12,
+          children: [
+            Text(
+              stream.label,
+              style: const TextStyle(
+                color: kWhiteColor,
+                fontSize: 16,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+            if (!tooNarrow || !offersExternalLink)
+              Text(message, style: const TextStyle(color: kWhiteColor70)),
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: [
+                if (onRetry != null)
+                  DesktopToolbarPillButton(
+                    label: 'Retry',
+                    icon: Icons.refresh_rounded,
+                    height: 44,
+                    onPress: onRetry,
+                  ),
+                if (offersExternalLink)
+                  DesktopToolbarPillButton(
+                    label: 'Watch on ${provider.displayName}',
+                    icon: Icons.open_in_new_rounded,
+                    height: 44,
+                    onPress:
+                        () => unawaited(
+                          launchDesktopWebUrl(Uri.parse(stream.url)),
+                        ),
+                  ),
+              ],
+            ),
+          ],
+        ),
+      );
     }
     return Padding(
       padding: const EdgeInsets.fromLTRB(10, 8, 10, 10),

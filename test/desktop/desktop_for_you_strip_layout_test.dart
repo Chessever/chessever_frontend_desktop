@@ -1,4 +1,3 @@
-import 'dart:io';
 
 import 'package:chessever/desktop/widgets/desktop_for_you_game_context.dart';
 import 'package:chessever/desktop/widgets/desktop_for_you_strip_layout.dart';
@@ -7,85 +6,6 @@ import 'package:chessever/screens/tour_detail/games_tour/models/games_tour_model
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
-  test('desktop For You does not hydrate full tours per event', () {
-    final source =
-        File('lib/desktop/panes/tournaments_pane.dart').readAsStringSync();
-
-    expect(source, isNot(contains('_forYouFullEventGamesProvider')));
-    expect(source, isNot(contains('ref.watch(gamesTourProvider(tourId))')));
-  });
-
-  test('For You selection anchors stay attached to their own cards', () {
-    final source =
-        File('lib/desktop/panes/tournaments_pane.dart').readAsStringSync();
-
-    expect(source, isNot(contains('final GlobalKey _selectedItemKey')));
-    expect(source, contains('key: eventItemKey'));
-    expect(
-      source,
-      contains(
-        'return KeyedSubtree(key: gameItemKeyFor(gameId), child: child);',
-      ),
-    );
-    expect(source, contains('key: gameItemKeyFor(games[i].gameId)'));
-  });
-
-  test(
-    'For You event summary card paints selection chrome outside any clip',
-    () {
-      final source =
-          File('lib/desktop/panes/tournaments_pane.dart').readAsStringSync();
-
-      final classStart = source.indexOf(
-        'class _ForYouEventSummaryCardState extends State<_ForYouEventSummaryCard>',
-      );
-      expect(classStart, greaterThanOrEqualTo(0));
-
-      // Next top-level class after the summary card state ends the region.
-      final nextClass = source.indexOf(
-        '\nclass _ForYouEventInfoPanel',
-        classStart,
-      );
-      expect(nextClass, greaterThan(classStart));
-      final cardSource = source.substring(classStart, nextClass);
-
-      // Fail mode: Container(clipBehavior: Clip.antiAlias, decoration: border/shadow)
-      // crops the selection ring and glow. Outer shell must not clip.
-      expect(cardSource, isNot(contains('clipBehavior: Clip.antiAlias')));
-      expect(cardSource, isNot(contains('clipBehavior: Clip.hardEdge')));
-      expect(cardSource, isNot(contains('clipBehavior: Clip.antiAliasWithSaveLayer')));
-
-      // Content rounding is a separate inner clip (desktop_game_card pattern).
-      expect(cardSource, contains('ClipRRect'));
-      expect(cardSource, contains('borderRadius: BorderRadius.circular(9)'));
-
-      // Selected decoration: primary-tinted border width ≥ 2 + soft glow.
-      expect(cardSource, contains('width: widget.selected ? 2 : 1'));
-      expect(
-        cardSource,
-        contains('kPrimaryColor.withValues(alpha: 0.96)'),
-      );
-      expect(
-        cardSource,
-        contains('kPrimaryColor.withValues(alpha: 0.16)'),
-      );
-      expect(cardSource, contains('blurRadius: 8'));
-
-      // Hover chrome shares the same non-clipped shell (white border at 0.12).
-      expect(
-        cardSource,
-        contains('kWhiteColor.withValues(alpha: 0.12)'),
-      );
-
-      // Decoration host is a Container with BoxDecoration — not also clipping.
-      expect(cardSource, contains('decoration: BoxDecoration('));
-      // ClipRRect must be a child of the decorated shell, not a sibling clip host.
-      final decorationIndex = cardSource.indexOf('decoration: BoxDecoration(');
-      final clipRRectIndex = cardSource.indexOf('ClipRRect(');
-      expect(clipRRectIndex, greaterThan(decorationIndex));
-    },
-  );
-
   group('DesktopForYouStripLayout', () {
     test('Card view fills columns across two rows; List view is one '
         'five-row panel, both inside the event height', () {

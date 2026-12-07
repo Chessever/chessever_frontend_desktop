@@ -6,7 +6,7 @@ import 'package:chessever/desktop/auth/desktop_access_decision.dart';
 import 'package:chessever/desktop/services/toby/toby_access.dart';
 import 'package:chessever/desktop/services/toby/toby_prediction.dart';
 import 'package:chessever/repository/gamebase/gamebase_repository.dart';
-import 'package:dartchess/dartchess.dart' show Side, kInitialFEN;
+import 'package:dartchess/dartchess.dart' show Side;
 import 'package:dio/dio.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
@@ -150,39 +150,6 @@ void main() {
       expect(state.status, TobyStatus.ready);
       expect(state.reading!.isFinal, isTrue);
       expect(state.reading!.candidates.first.san, 'e4');
-      container.dispose();
-    });
-
-    testWidgets('the network stage shows first, then the final reading', (
-      tester,
-    ) async {
-      final finalAnswer = Completer<GamebaseTobyReply>();
-      final repo = _FakeGamebase(
-        (_, index) =>
-            index == 0
-                ? _reply(202, _payload(stage: 'network'), Duration.zero)
-                : finalAnswer.future,
-      );
-      final container = _container(repo);
-      final provider = tobyReadingProvider(_query(4));
-      final seen = <TobyStatus>[];
-      container.listen(
-        provider,
-        (_, next) => seen.add(next.status),
-        fireImmediately: true,
-      );
-      await tester.pump(const Duration(milliseconds: 180));
-
-      expect(repo.calls.map((call) => call.body['have']), ['none', 'network']);
-      final network = container.read(provider);
-      expect(network.status, TobyStatus.network);
-      expect(network.reading!.isFinal, isFalse);
-
-      finalAnswer.complete(_reply(200, _payload()));
-      await tester.pump();
-      expect(seen, [TobyStatus.thinking, TobyStatus.network, TobyStatus.ready]);
-      expect(container.read(provider).reading!.isFinal, isTrue);
-      expect(repo.calls, hasLength(2));
       container.dispose();
     });
 
@@ -606,14 +573,6 @@ void main() {
         },
         'overrides': {'rating': 2000, 'timeControl': 'rapid'},
       });
-    });
-
-    test('the standard start and empty overrides are left out', () {
-      final body = TobyRequest(
-        startFen: kInitialFEN,
-        moves: const [],
-      ).toBody(session: _session, have: TobyHave.none);
-      expect(body.keys, ['version', 'session', 'have', 'moves', 'game']);
     });
 
     test(

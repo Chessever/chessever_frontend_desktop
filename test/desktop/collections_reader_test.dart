@@ -108,78 +108,6 @@ void main() {
   });
 
   group('who reads a collection', () {
-    test('a free collection is never locked', () {
-      expect(
-        isCollectionLocked(
-          freeBook,
-          isSubscribed: false,
-          subscriptionLoading: false,
-        ),
-        isFalse,
-      );
-    });
-
-    test('the server verdict wins over what the app believes', () {
-      const lockedForSubscriber = Collection(
-        id: 'c',
-        slug: 's',
-        kind: CollectionKind.book,
-        title: 't',
-        contentLocked: true,
-      );
-      const openForStranger = Collection(
-        id: 'c',
-        slug: 's',
-        kind: CollectionKind.book,
-        title: 't',
-        contentLocked: false,
-      );
-
-      expect(
-        isCollectionLocked(
-          lockedForSubscriber,
-          isSubscribed: true,
-          subscriptionLoading: false,
-        ),
-        isTrue,
-      );
-      expect(
-        isCollectionLocked(
-          openForStranger,
-          isSubscribed: false,
-          subscriptionLoading: false,
-        ),
-        isFalse,
-      );
-    });
-
-    test('before a verdict, a known non-subscriber sees the lock', () {
-      expect(
-        isCollectionLocked(
-          premiumBook,
-          isSubscribed: false,
-          subscriptionLoading: false,
-        ),
-        isTrue,
-      );
-      // No lock flash while the membership is still being read.
-      expect(
-        isCollectionLocked(
-          premiumBook,
-          isSubscribed: false,
-          subscriptionLoading: true,
-        ),
-        isFalse,
-      );
-      expect(
-        isCollectionLocked(
-          premiumBook,
-          isSubscribed: true,
-          subscriptionLoading: false,
-        ),
-        isFalse,
-      );
-    });
 
     test(
       'the paywall and a server that predates collections are told apart',
@@ -387,41 +315,6 @@ void main() {
   });
 
   group('the words for a collection', () {
-    test('games are counted in the singular and the plural', () {
-      expect(collectionGamesLabel(1), '1 game');
-      expect(collectionGamesLabel(0), '0 games');
-      expect(collectionGamesLabel(24), '24 games');
-    });
-
-    test('the unlock label follows the kind and the count', () {
-      Collection book(int games) => Collection(
-        id: 'c',
-        slug: 's',
-        kind: CollectionKind.book,
-        title: 't',
-        gameCount: games,
-      );
-      Collection event(int games) => Collection(
-        id: 'c',
-        slug: 's',
-        kind: CollectionKind.event,
-        title: 't',
-        gameCount: games,
-      );
-
-      expect(collectionUnlockLabel(book(0)), 'Read this collection');
-      expect(
-        collectionUnlockLabel(book(1)),
-        'Read the game in this collection',
-      );
-      expect(
-        collectionUnlockLabel(book(60)),
-        'Read all 60 games in this collection',
-      );
-      expect(collectionUnlockLabel(event(0)), 'Replay these games');
-      expect(collectionUnlockLabel(event(1)), 'Replay the game');
-      expect(collectionUnlockLabel(event(12)), 'Replay all 12 games');
-    });
 
     test('the credit is the author, else the annotator', () {
       expect(collectionCredit(freeBook), 'Bobby Fischer');

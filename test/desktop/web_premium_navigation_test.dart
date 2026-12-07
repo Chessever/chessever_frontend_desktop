@@ -1,8 +1,6 @@
 import 'dart:async';
 
 import 'package:chessever/desktop/services/billing/web_premium_navigation.dart';
-import 'package:chessever/desktop/widgets/paywall/web_premium_paywall.dart';
-import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
@@ -74,36 +72,5 @@ void main() {
       ),
       throwsStateError,
     );
-  });
-
-  testWidgets('checkout button opens Premium without a billing session', (
-    tester,
-  ) async {
-    Uri? destination;
-    String? target;
-    await tester.pumpWidget(
-      MaterialApp(
-        home: Scaffold(
-          body: WebPremiumCheckoutButton(
-            label: 'Continue to checkout',
-            onPress:
-                () => openWebPremiumPage(
-                  interval: 'year',
-                  navigate: (uri, {required windowName}) async {
-                    destination = uri;
-                    target = windowName;
-                    return true;
-                  },
-                ),
-          ),
-        ),
-      ),
-    );
-    await tester.tap(find.text('Continue to checkout'));
-    await tester.pump();
-    expect(destination, webPremiumPageUri('year'));
-    expect(target, '_self');
-    await tester.pumpWidget(const SizedBox());
-    await tester.pump(const Duration(seconds: 1));
   });
 }

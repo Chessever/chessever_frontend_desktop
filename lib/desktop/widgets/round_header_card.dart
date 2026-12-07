@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:motor/motor.dart';
 
+import 'package:chessever/desktop/shell/compact_web_layout.dart';
 import 'package:chessever/desktop/widgets/cursor_mode.dart';
 import 'package:chessever/desktop/widgets/spring_tokens.dart';
 import 'package:chessever/screens/tour_detail/games_tour/models/games_app_bar_view_model.dart';
@@ -38,6 +39,28 @@ class _RoundHeaderCardState extends State<RoundHeaderCard> {
 
   @override
   Widget build(BuildContext context) {
+    final compact = isCompactWebLayout(context);
+    final date = widget.round.formattedRoundDateTime;
+    final titleText = Text(
+      widget.round.name,
+      maxLines: 1,
+      overflow: TextOverflow.ellipsis,
+      style: const TextStyle(
+        color: kWhiteColor,
+        fontSize: 13.5,
+        fontWeight: FontWeight.w700,
+      ),
+    );
+    final dateText = Text(
+      compact ? date : '· $date',
+      maxLines: 1,
+      overflow: TextOverflow.ellipsis,
+      style: const TextStyle(
+        color: kLightGreyColor,
+        fontSize: 11,
+        fontWeight: FontWeight.w500,
+      ),
+    );
     return ClickCursor(
       child: MouseRegion(
         onEnter: (_) => setState(() => _hovered = true),
@@ -55,7 +78,11 @@ class _RoundHeaderCardState extends State<RoundHeaderCard> {
           child: AnimatedContainer(
             duration: const Duration(milliseconds: 120),
             curve: Curves.easeOutCubic,
-            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 7),
+            padding: EdgeInsets.symmetric(
+              horizontal: 14,
+              vertical: compact ? 9 : 7,
+            ),
+            constraints: compact ? const BoxConstraints(minHeight: 44) : null,
             decoration: BoxDecoration(
               color:
                   widget.selected
@@ -78,33 +105,24 @@ class _RoundHeaderCardState extends State<RoundHeaderCard> {
             child: Row(
               children: [
                 Expanded(
-                  child: Row(
-                    children: [
-                      Flexible(
-                        child: Text(
-                          widget.round.name,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(
-                            color: kWhiteColor,
-                            fontSize: 13.5,
-                            fontWeight: FontWeight.w700,
+                  child:
+                      compact
+                          ? Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              titleText,
+                              if (date.isNotEmpty) dateText,
+                            ],
+                          )
+                          : Row(
+                            children: [
+                              Flexible(child: titleText),
+                              if (date.isNotEmpty) ...[
+                                const SizedBox(width: 8),
+                                dateText,
+                              ],
+                            ],
                           ),
-                        ),
-                      ),
-                      if (widget.round.formattedRoundDateTime.isNotEmpty) ...[
-                        const SizedBox(width: 8),
-                        Text(
-                          '· ${widget.round.formattedRoundDateTime}',
-                          style: const TextStyle(
-                            color: kLightGreyColor,
-                            fontSize: 11,
-                            fontWeight: FontWeight.w500,
-                          ),
-                        ),
-                      ],
-                    ],
-                  ),
                 ),
                 const SizedBox(width: 10),
                 if (widget.gameCount > 0)

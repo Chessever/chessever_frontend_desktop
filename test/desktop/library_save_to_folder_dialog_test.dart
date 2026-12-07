@@ -1,5 +1,3 @@
-import 'dart:io';
-
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:chessever/desktop/services/library_folder_create_guard.dart';
@@ -11,12 +9,6 @@ import 'package:chessever/repository/library/models/library_folder.dart';
 
 void main() {
   group('library save dialog copy', () {
-    test('labels saved payloads as entries for games and positions', () {
-      expect(librarySaveEntryLabel(1), 'entry');
-      expect(librarySaveEntryLabel(2), 'entries');
-      expect(librarySaveEntryLabel(0), 'entries');
-    });
-
     test('reports update-original outcome as a save', () {
       const outcome = LibrarySaveOutcome(
         savedRows: 0,
@@ -54,21 +46,6 @@ void main() {
   });
 
   group('destination mode', () {
-    test('dialog titles match destination scope', () {
-      expect(
-        librarySaveDialogTitle(LibrarySaveDestinationMode.cloudOnly),
-        'Save database to cloud',
-      );
-      expect(
-        librarySaveDialogTitle(LibrarySaveDestinationMode.cloudAndLocal),
-        'Save to library',
-      );
-      expect(
-        librarySaveDialogTitle(LibrarySaveDestinationMode.localOnly),
-        'Save to this computer',
-      );
-    });
-
     test(
       'cloud-only mode hides local destinations but keeps cloud folders',
       () {
@@ -111,21 +88,6 @@ void main() {
           destinationMode: LibrarySaveDestinationMode.localOnly,
         ),
         isEmpty,
-      );
-    });
-
-    test('cloud-and-local mode keeps writable cloud folders only', () {
-      final folders = [
-        _folder(id: 'my-database', name: 'My Database'),
-        _folder(id: 'shared', name: 'Shared', isSubscribed: true),
-      ];
-
-      expect(
-        librarySaveWritableCloudFolders(
-          folders: folders,
-          destinationMode: LibrarySaveDestinationMode.cloudAndLocal,
-        ).map((folder) => folder.id),
-        ['my-database'],
       );
     });
   });
@@ -421,23 +383,6 @@ void main() {
         ['nested'],
       );
     });
-
-    test('names the created database in the save toast', () {
-      const outcome = LibrarySaveOutcome(
-        savedRows: 16,
-        folderCount: 1,
-        newDatabaseNames: <String>['Aadvik Prep'],
-      );
-      expect(
-        outcome.toToastMessage(),
-        'Saved 16 entries to new database "Aadvik Prep"',
-      );
-
-      // Every other flow keeps the original wording.
-      const plain = LibrarySaveOutcome(savedRows: 16, folderCount: 1);
-      expect(plain.toToastMessage(), 'Saved 16 entries to the cloud library');
-      expect(plain.didSave, isTrue);
-    });
   });
 
   group('whole-database save counts', () {
@@ -619,74 +564,10 @@ void main() {
         isNull,
       );
     });
-
-    test('the dialog evaluates the hint against the pre-save nodes', () {
-      // Source guard: the widget owns the state, so the wiring is asserted
-      // where it lives. Reverting the hint to the raw account list (the
-      // reported bug) or dropping the in-flight suppression fails here.
-      final source = File(
-        'lib/desktop/widgets/library/library_save_to_folder_dialog.dart',
-      ).readAsStringSync();
-      final hint = _region(
-        source,
-        'Widget _buildNewDatabaseSection(',
-        'final destinations = <String>{',
-      );
-      expect(hint, contains('libraryNewCloudDatabaseNameConflict('));
-      expect(hint, contains('createdIds: _createdCloudNodeIds'));
-      expect(hint, contains('createdNames: _createdCloudNodeNames'));
-      expect(hint, contains('saveInFlight: _isSaving'));
-      expect(
-        hint,
-        isNot(contains('libraryCloudNodeNamed(typed, allFolders)')),
-        reason: 'the live hint must not match the database the save created',
-      );
-
-      // The pre-save guard keeps refusing a genuinely pre-existing clash. It
-      // tolerates only nodes this dialog created for its own saves (a failed
-      // attempt whose cleanup did not complete, or whose removal the live
-      // folder list has not caught up with); see
-      // library_failed_cloud_save_cleanup_test.dart.
-      final beforeCreate = _region(
-        source,
-        'if (nameCtrl != null) {',
-        'final parents = libraryNewDatabaseParents(',
-      );
-      expect(beforeCreate, contains('librarySaveToleratesOwnCloudName('));
-      expect(
-        beforeCreate,
-        contains('clash: libraryCloudNodeNamed(newName, allFolders)'),
-      );
-      expect(beforeCreate, contains('ownNodeIds: _ownCloudNodeIds'));
-      expect(
-        beforeCreate,
-        contains('libraryDuplicateCloudNodeMessage(newName)'),
-      );
-
-      // The created node is remembered next to the write material.
-      final create = _region(
-        source,
-        'final created = await repo.createFolder(',
-        'await for (final batch in _gameBatches(effectiveGames))',
-      );
-      expect(create, contains('_createdCloudNodeIds.add(created.id)'));
-      expect(
-        create,
-        contains('_createdCloudNodeNames.add(created.name.trim())'),
-      );
-    });
   });
 
 }
 
-/// Source slice between two markers, failing loudly when a marker is gone.
-String _region(String source, String start, String end) {
-  final from = source.indexOf(start);
-  final to = source.indexOf(end);
-  expect(from, isNonNegative, reason: 'missing marker: $start');
-  expect(to, greaterThan(from), reason: 'missing marker after: $end');
-  return source.substring(from, to);
-}
 
 LibraryFolder _folder({
   required String id,

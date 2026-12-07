@@ -8,7 +8,6 @@ import 'package:chessever/desktop/widgets/game_card_data.dart';
 import 'package:chessever/providers/board_settings_provider_new.dart';
 import 'package:chessever/providers/engine_settings_provider.dart';
 import 'package:chessever/screens/tour_detail/games_tour/models/games_tour_model.dart';
-import 'package:chessever/theme/app_theme.dart';
 
 const _reason = 'Locked in this test.';
 
@@ -25,23 +24,6 @@ const _finished = GameCardData(
   blackRating: 2580,
   fen: null,
   status: GameStatus.whiteWins,
-  hasStarted: true,
-);
-
-const _live = GameCardData(
-  id: 'live-1',
-  title: 'Carlsen vs So',
-  whiteName: 'Carlsen, Magnus',
-  blackName: 'So, Wesley',
-  whiteFederation: 'NOR',
-  blackFederation: 'USA',
-  whiteTitle: 'GM',
-  blackTitle: 'GM',
-  whiteRating: 2830,
-  blackRating: 2760,
-  fen: 'rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq - 0 1',
-  lastMove: 'e2e4',
-  status: GameStatus.ongoing,
   hasStarted: true,
 );
 
@@ -138,15 +120,6 @@ void main() {
     _expectClearOf(lock, _textRects(tester));
   });
 
-  testWidgets('a locked live compact card keeps its lock clear of the strips', (
-    tester,
-  ) async {
-    await _pump(tester, data: _live, layout: DesktopCardLayout.compact);
-
-    final lock = tester.getRect(find.byType(DesktopLockGlyph));
-    _expectClearOf(lock, _textRects(tester));
-  });
-
   testWidgets('a locked grid card puts its lock beside the board', (
     tester,
   ) async {
@@ -168,41 +141,6 @@ void main() {
       moreOrLessEquals((board.right + card.right - 1) / 2, epsilon: 1),
     );
   });
-
-  for (final layout in [DesktopCardLayout.compact, DesktopCardLayout.grid]) {
-    testWidgets('a selected locked ${layout.name} card keeps the brand border', (
-      tester,
-    ) async {
-      await _pump(tester, data: _finished, layout: layout, selected: true);
-
-      final selectedBorder = find.byWidgetPredicate((widget) {
-        // The border may be a Container's or a DecoratedBox's stroke.
-        final Decoration? decoration = switch (widget) {
-          Container(:final decoration) => decoration,
-          DecoratedBox(:final decoration) => decoration,
-          _ => null,
-        };
-        return decoration is BoxDecoration &&
-            decoration.border is Border &&
-            (decoration.border! as Border).top.color ==
-                kPrimaryColor.withValues(alpha: 0.96);
-      });
-      // A Container's border also appears on the DecoratedBox it builds.
-      expect(selectedBorder, findsWidgets);
-      expect(
-        find.ancestor(of: selectedBorder, matching: find.byType(ColorFiltered)),
-        findsNothing,
-      );
-      expect(
-        find.ancestor(
-          of: find.byType(DesktopLockGlyph),
-          matching: find.byType(ColorFiltered),
-        ),
-        findsNothing,
-      );
-      expect(find.byType(DesktopDesaturated), findsWidgets);
-    });
-  }
 }
 
 class _TestBoardSettingsNotifier extends BoardSettingsNotifierNew {

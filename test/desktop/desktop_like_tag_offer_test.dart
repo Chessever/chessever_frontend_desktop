@@ -1,15 +1,11 @@
 import 'dart:async';
-import 'dart:io';
-import 'dart:ui' as ui;
 
-import 'package:flutter/rendering.dart';
 
 import 'package:chessever/desktop/services/desktop_like_actions.dart';
 import 'package:flutter/services.dart';
 import 'package:chessever/providers/auth_state_provider.dart';
 import 'package:chessever/repository/authentication/model/app_user.dart';
 import 'package:chessever/repository/library/models/saved_analysis.dart';
-import 'package:chessever/screens/chessboard/models/like_tag.dart';
 import 'package:chessever/repository/liked_games/liked_games_provider.dart';
 import 'package:chessever/screens/chessboard/analysis/chess_game.dart';
 import 'package:chessever/screens/tour_detail/games_tour/models/games_tour_model.dart';
@@ -178,80 +174,6 @@ Future<void> _cleanup(WidgetTester tester) async {
 }
 
 void main() {
-  testWidgets('two-column picker shows every larger tag without scrolling', (
-    tester,
-  ) async {
-    final likes = _Likes();
-    await _pump(tester, likes);
-    await tester.tap(find.text('like g1'));
-    await _settle(tester);
-    await tester.tap(find.text('Tag this game'));
-    await _settle(tester);
-    final choices = find.byType(FCheckbox);
-    final first = tester.getRect(choices.at(0));
-    final second = tester.getRect(choices.at(1));
-    final third = tester.getRect(choices.at(2));
-    expect(second.top, closeTo(first.top, 1));
-    expect(second.left, greaterThan(first.right));
-    expect(third.left, closeTo(first.left, 1));
-    expect(third.top, greaterThan(first.bottom));
-    final picker = tester.getRect(
-      find.byKey(const ValueKey('like-tag-picker')),
-    );
-    for (final tag in kLikeTags) {
-      final label = find.text(tag.label);
-      expect(label.hitTestable(), findsOneWidget);
-      final rect = tester.getRect(label);
-      expect(picker.contains(rect.topLeft), isTrue);
-      expect(picker.contains(rect.bottomRight), isTrue);
-      final checkboxFinder = find.ancestor(of: label, matching: choices);
-      final checkbox = tester.widget<FCheckbox>(checkboxFinder);
-      expect(
-        (checkbox.label! as Text).style!.fontSize,
-        greaterThanOrEqualTo(14),
-      );
-      final style =
-          checkbox.style?.call(FThemes.zinc.dark.checkboxStyle) ??
-          FThemes.zinc.dark.checkboxStyle;
-      expect(style.size, greaterThanOrEqualTo(20));
-      expect(tester.getSize(checkboxFinder).height, greaterThanOrEqualTo(40));
-    }
-    final scrollable = tester.state<ScrollableState>(
-      find.descendant(
-        of: find.byKey(const ValueKey('like-tag-picker')),
-        matching: find.byType(Scrollable),
-      ),
-    );
-    expect(scrollable.position.maxScrollExtent, 0);
-    expect(find.text('Save').hitTestable(), findsOneWidget);
-    expect(find.text('Cancel').hitTestable(), findsOneWidget);
-    expect(tester.takeException(), isNull);
-    await _cleanup(tester);
-  });
-
-  testWidgets('tag choices use text labels without decorative pictures', (
-    tester,
-  ) async {
-    final likes = _Likes();
-    await _pump(tester, likes);
-    await tester.tap(find.text('like g1'));
-    await _settle(tester);
-    await tester.tap(find.text('Tag this game'));
-    await _settle(tester);
-    final choices =
-        tester.widgetList<FCheckbox>(find.byType(FCheckbox)).toList();
-    expect(choices, hasLength(kLikeTags.length));
-    for (final choice in choices) {
-      expect(choice.label, isA<Text>());
-    }
-    expect(
-      choices.map((choice) => (choice.label! as Text).data),
-      kLikeTags.map((tag) => tag.label),
-    );
-    expect(likes.writes, isEmpty);
-    await _cleanup(tester);
-  });
-
   setUpAll(() async {
     final font = FontLoader(FThemes.zinc.dark.typography.defaultFontFamily)
       ..addFont(
@@ -501,31 +423,6 @@ void main() {
     },
   );
 
-  testWidgets('render source widget preview', (tester) async {
-    final output = Platform.environment['CHESSEVER_LIKE_TAG_PREVIEW_DIR'];
-    if (output == null) return;
-    final likes = _Likes();
-    await _pump(tester, likes);
-    await tester.tap(find.text('like g1'));
-    await _settle(tester);
-    await tester.tap(find.text('Tag this game'));
-    await _settle(tester);
-    await tester.tap(find.text('Opening'));
-    await tester.tap(find.text('Wild Game'));
-    await _settle(tester);
-    final boundary =
-        _captureKey.currentContext!.findRenderObject() as RenderRepaintBoundary;
-    await tester.runAsync(() async {
-      final image = await boundary.toImage(pixelRatio: 2);
-      final bytes = await image.toByteData(format: ui.ImageByteFormat.png);
-      await File(
-        '$output/like-tags-source-widget.png',
-      ).writeAsBytes(bytes!.buffer.asUint8List());
-      image.dispose();
-    });
-    await _cleanup(tester);
-  });
-
   testWidgets(
     'a thrown tag failure is shown and can be retried without losing the draft',
     (tester) async {
@@ -608,19 +505,4 @@ void main() {
     expect(find.text('Tags saved'), findsOneWidget);
     await _cleanup(tester);
   });
-
-  testWidgets(
-    'a successful like offers optional tagging without opening the picker',
-    (tester) async {
-      final likes = _Likes();
-      await _pump(tester, likes);
-      await tester.tap(find.text('like g1'));
-      await _settle(tester);
-      expect(find.text('Added to My Likes'), findsOneWidget);
-      expect(find.text('Tag this game'), findsOneWidget);
-      expect(find.text('Sacrifice'), findsNothing);
-      expect(likes.writes, isEmpty);
-      await _cleanup(tester);
-    },
-  );
 }

@@ -181,11 +181,11 @@ class _MarkdownImage extends StatelessWidget {
       child: ClipRRect(
         borderRadius: BorderRadius.circular(_radius),
         child: Image(
-          image: ResizeImage(
+          // Width only: the height follows the image's own aspect ratio.
+          image: ResizeImage.resizeIfNeeded(
+            decodeWidth,
+            null,
             CachedNetworkImageProvider(resolved.toString()),
-            width: decodeWidth,
-            policy: ResizeImagePolicy.fit,
-            allowUpscaling: false,
           ),
           fit: BoxFit.fitWidth,
           frameBuilder:

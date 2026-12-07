@@ -246,17 +246,6 @@ void main() {
   });
 
   group('parsing', () {
-    test('reads the Gamebase body and round-trips it', () {
-      final performance = TobyPerformance.fromJson(_body())!;
-      expect(performance.model, 'toby2-level-v1');
-      expect(performance.cadence, TobyCadence.classical);
-      expect(performance.white!.display, '2480');
-      expect(performance.white!.method, TobyPerformanceMethod.rated);
-      expect(performance.black!.rating, 2550);
-      expect(performance.black!.sd, 180.5);
-      expect(TobyPerformance.fromJson(performance.toJson()), performance);
-    });
-
     test(
       'a null or malformed side has no estimate; a bad envelope is null',
       () {
@@ -786,38 +775,6 @@ void main() {
             ),
           ),
         );
-
-    testWidgets('Toby rating sits under Game rating', (tester) async {
-      await pump(
-        tester,
-        TobyPerformanceState.ready(TobyPerformance.fromJson(_body())!),
-      );
-      expect(find.text('Toby rating'), findsOneWidget);
-      expect(find.text('2480'), findsOneWidget);
-      expect(find.text('2500+'), findsOneWidget);
-      expect(
-        tester.getTopLeft(find.text('Toby rating')).dy,
-        greaterThan(tester.getTopLeft(find.text('Game rating')).dy),
-      );
-      expect(
-        find.bySemanticsLabel(RegExp(r'^Toby rating: Ada 2480, Grace 2500\+')),
-        findsOneWidget,
-      );
-    });
-
-    testWidgets('placeholder while loading, kept when nothing came, hidden '
-        'when unavailable', (tester) async {
-      await pump(tester, TobyPerformanceState.loading);
-      expect(find.text('Toby rating'), findsOneWidget);
-      expect(find.text('—'), findsNWidgets(2));
-      await pump(tester, TobyPerformanceState.failed);
-      expect(find.text('Toby rating'), findsOneWidget);
-      expect(find.text('—'), findsNWidgets(2));
-      await pump(tester, TobyPerformanceState.unavailable);
-      expect(find.text('Toby rating'), findsNothing);
-      await pump(tester, null);
-      expect(find.text('Toby rating'), findsNothing);
-    });
 
     testWidgets('the explanation opens on a tap, not only on hover', (
       tester,

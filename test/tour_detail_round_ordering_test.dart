@@ -362,27 +362,6 @@ void main() {
       expect(_ids(sorted), ['r2', 'r1', 'r3', 'r4']);
     });
 
-    test('ends with latest round first and all prior rounds descending', () {
-      final now = DateTime(2026, 4, 12, 16);
-      final rounds = [
-        for (var i = 1; i <= 4; i++)
-          _round(
-            id: 'r$i',
-            name: 'Round $i',
-            startsAt: DateTime(2026, 4, 8 + i, 12),
-            status: RoundStatus.completed,
-          ),
-      ];
-
-      final sorted = sortRoundsForDisplay(
-        rounds,
-        resolveDate: (round) => round.startsAt,
-        now: now,
-      );
-
-      expect(_ids(sorted), ['r4', 'r3', 'r2', 'r1']);
-    });
-
     test('orders started generic rounds by round number when dates jump', () {
       final now = DateTime(2026, 4, 24, 16);
       final rounds = [

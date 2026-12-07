@@ -18,6 +18,14 @@ const double kTournamentEventCardMinWidth = 200;
 
 /// Columns the Current/Past grid shows in a pane [width] wide. The keyboard
 /// navigation and the grid both read this, so arrows move by real rows.
+/// Columns for the phone-sized browser's event list, whose tiles are
+/// horizontal rows (thumbnail, title, favorite) that need about 320 px each.
+int calculateCompactTournamentEventGridColumns(double width) {
+  if (width >= 980) return 3;
+  if (width >= 640) return 2;
+  return 1;
+}
+
 int calculateTournamentEventGridColumns(double width) {
   final inner = width - kTournamentEventGridPadding * 2;
   if (!inner.isFinite || inner <= kTournamentEventCardMinWidth) return 1;

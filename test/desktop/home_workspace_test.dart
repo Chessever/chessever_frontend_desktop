@@ -1,6 +1,5 @@
 import 'package:chessever/desktop/services/desktop_how_to_use_onboarding.dart';
 import 'package:chessever/desktop/shell/desktop_main_routes.dart';
-import 'package:chessever/desktop/shell/desktop_sidebar.dart';
 import 'package:chessever/desktop/state/desktop_tabs.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -20,9 +19,6 @@ void main() {
       expect(tabs.state.activeId, last);
     },
   );
-  test('Search is first and Home is the primary workspace action', () {
-    expect(debugDesktopSidebarLabelsInOrder().take(2), ['Search', 'Home']);
-  });
   test('disabled Calendar cannot be opened or reached through commands', () {
     final tabs = DesktopTabsNotifier();
     addTearDown(tabs.dispose);

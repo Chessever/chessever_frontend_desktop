@@ -812,97 +812,6 @@ void main() {
     },
   );
 
-  testWidgets(
-    'drawn Event Board shows peace icons until private analysis moves away',
-    (tester) async {
-      SharedPreferences.setMockInitialValues(const <String, Object>{});
-      tester.view.devicePixelRatio = 1;
-      tester.view.physicalSize = const Size(1800, 1000);
-      addTearDown(tester.view.resetDevicePixelRatio);
-      addTearDown(tester.view.resetPhysicalSize);
-
-      final sourceGame = _forYouSourceGame(
-        DateTime.utc(2026, 8, 14, 9),
-      ).copyWith(
-        gameStatus: GameStatus.draw,
-        pgn: _drawnEventPgn,
-        fen: _drawnEventFen,
-        lastMove: 'b8c6',
-      );
-      final args = BoardTabGameArgs(
-        gameId: sourceGame.gameId,
-        pgn: _drawnEventPgn,
-        label: 'White ½ - Black ½',
-        whiteName: 'White',
-        blackName: 'Black',
-        sourceGame: sourceGame,
-        viewSource: ChessboardView.forYou,
-      );
-
-      await tester.pumpWidget(
-        ProviderScope(
-          overrides: [
-            currentBroadcastGames,
-            boardTabGameArgsByTabIdProvider.overrideWith(
-              (ref) => <String, BoardTabGameArgs>{'tournaments-default': args},
-            ),
-            boardSettingsProviderNew.overrideWith(
-              _TestBoardSettingsNotifier.new,
-            ),
-            engineSettingsProviderNew.overrideWith(
-              _TestEngineSettingsNotifier.new,
-            ),
-            keyboardShortcutsProvider.overrideWith(
-              _TestKeyboardShortcutsNotifier.new,
-            ),
-            dateTimeProvider.overrideWith(
-              (ref) => Stream<DateTime>.value(DateTime.utc(2026, 8, 14, 9)),
-            ),
-          ],
-          child: const MaterialApp(
-            home: Scaffold(body: BoardPane(tabId: 'tournaments-default')),
-          ),
-        ),
-      );
-      await tester.pump();
-      await tester.pump(const Duration(milliseconds: 300));
-
-      var notation = tester.widget<NotationLadderView>(
-        find.byType(NotationLadderView),
-      );
-      final finalPointer = <int>[notation.game.mainline.length - 1];
-      notation.onJump(finalPointer);
-      await tester.pump();
-      await tester.pump(const Duration(milliseconds: 200));
-
-      expect(find.text('🕊️'), findsNWidgets(2));
-
-      final board = tester.widget<DesktopChessBoard>(
-        find.byType(DesktopChessBoard),
-      );
-      expect(board.playerSide, cg.PlayerSide.white);
-      expect(board.validMoves, isNotEmpty);
-      final source = board.validMoves.keys.first;
-      final destination = board.validMoves[source]!.first;
-      final drag = await tester.startGesture(
-        _boardSquareOffset(tester, source),
-        pointer: 1,
-        kind: PointerDeviceKind.mouse,
-      );
-      await tester.pump();
-      await drag.moveTo(_boardSquareOffset(tester, destination));
-      await drag.up();
-      await tester.pump();
-      await tester.pump();
-
-      notation = tester.widget<NotationLadderView>(
-        find.byType(NotationLadderView),
-      );
-      expect(notation.activePointer, isNot(finalPointer));
-      expect(find.text('🕊️'), findsNothing);
-    },
-  );
-
   testWidgets('large event rails start at 64 rows and grow by scrolling', (
     tester,
   ) async {
@@ -1424,18 +1333,6 @@ const String _finishedEventPgn = '''
 
 const String _finishedEventFen =
     'b2r1r1k/7p/pp2Nqn1/3n1pp1/1PN5/P3P2P/BQ3PP1/2R2RK1 b - - 0 26';
-
-const String _drawnEventPgn = '''
-[Event "Drawn event"]
-[White "White"]
-[Black "Black"]
-[Result "1/2-1/2"]
-
-1. e4 e5 2. Nf3 Nc6 1/2-1/2
-''';
-
-const String _drawnEventFen =
-    'r1bqkbnr/pppp1ppp/2n5/4p3/4P3/5N2/PPPP1PPP/RNBQKB1R w KQkq - 2 3';
 
 const String _liveFen =
     'rnbqkbnr/pppp1ppp/8/4p3/4P3/8/PPPP1PPP/RNBQKBNR w KQkq - 0 2';

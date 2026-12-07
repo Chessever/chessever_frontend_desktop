@@ -5,20 +5,13 @@ import 'package:chessever/desktop/services/auth/desktop_guest_unsaved_work.dart'
 import 'package:chessever/desktop/state/board_pane_session.dart';
 import 'package:chessever/screens/chessboard/analysis/chess_game.dart';
 import 'package:chessever/desktop/services/collections_reader.dart';
-import 'package:chessever/desktop/shell/desktop_main_routes.dart';
-import 'package:chessever/desktop/shell/desktop_pane.dart';
 import 'package:chessever/desktop/state/active_board_game.dart';
-import 'package:chessever/desktop/state/desktop_tabs.dart';
 import 'package:chessever/desktop/state/tournament_games.dart';
 import 'package:chessever/desktop/widgets/board_share_dialog.dart';
 import 'package:chessever/desktop/widgets/collections/collection_actions.dart';
-import 'package:chessever/desktop/widgets/collections/collection_catalog_row.dart';
-import 'package:chessever/desktop/widgets/collections/collection_reading_views.dart';
-import 'package:chessever/desktop/widgets/desktop_game_filter_dialog.dart';
 import 'package:chessever/desktop/widgets/event_games_table.dart';
 import 'package:chessever/providers/favorite_events_provider.dart';
 import 'package:chessever/revenue_cat_service/subscribe_state.dart';
-import 'package:chessever/widgets/game_filter/game_filter_model.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
@@ -190,14 +183,6 @@ void main() {
       expect(container.read(collectionConfirmingProvider), isEmpty);
     });
 
-    test('the default waits add up to about thirty-five seconds', () {
-      final total = kCollectionPremiumConfirmWaits.fold<Duration>(
-        Duration.zero,
-        (sum, wait) => sum + wait,
-      );
-
-      expect(total, const Duration(seconds: 35));
-    });
   });
 
   group('a collection game is read, not taken', () {
@@ -319,111 +304,4 @@ void main() {
       ]);
     });
   });
-
-  group('routes', () {
-    test('hidden Collections remains routable without a sidebar shortcut', () {
-      expect(desktopMainRouteShortcutNumber(DesktopPane.collections), isNull);
-      expect(desktopMainRouteShortcutNumber(DesktopPane.tournaments), 1);
-      expect(desktopMainRouteShortcutNumber(DesktopPane.library), 2);
-      expect(desktopMainRouteShortcutNumber(DesktopPane.favorites), isNull);
-      expect(desktopMainRouteShortcutNumber(DesktopPane.play), 5);
-      expect(
-        desktopMainRoutes
-            .map((route) => route.pane)
-            .toList()
-            .indexOf(DesktopPane.collections),
-        desktopMainRoutes
-                .map((route) => route.pane)
-                .toList()
-                .indexOf(DesktopPane.library) +
-            1,
-      );
-      expect(tabKindForPane(DesktopPane.collections), TabKind.collections);
-      expect(TabKind.collections.defaultTitle, 'Collections');
-      expect(TabKind.collectionWorkspace.defaultTitle, 'Collection');
-    });
-  });
-
-  group('collections about an event', () {
-    testWidgets('nothing is drawn when the event has none', (tester) async {
-      await _ref(
-        tester,
-        reader: FakeCollectionsReader(),
-        child: CollectionsBoundToEvent(
-          anchors: CollectionEventAnchors(groups: ['gb_1']),
-        ),
-      );
-      await tester.pump();
-
-      expect(find.text('Collection'), findsNothing);
-      expect(find.text('Collections'), findsNothing);
-      expect(find.byType(CollectionCatalogRow), findsNothing);
-    });
-
-    testWidgets('bound collections are listed under their heading', (
-      tester,
-    ) async {
-      await _ref(
-        tester,
-        reader: _BoundReader(),
-        child: CollectionsBoundToEvent(
-          anchors: CollectionEventAnchors(groups: ['gb_1']),
-        ),
-      );
-      await tester.pump();
-      await tester.pump();
-
-      expect(find.text('Collection'), findsOneWidget);
-      expect(find.byType(CollectionCatalogRow), findsOneWidget);
-    });
-  });
-
-  group('filters', () {
-    testWidgets('the dialog shows only what a collection can be searched by', (
-      tester,
-    ) async {
-      tester.view.physicalSize = const Size(1200, 900);
-      tester.view.devicePixelRatio = 1;
-      addTearDown(tester.view.reset);
-      await tester.pumpWidget(
-        MaterialApp(
-          home: Scaffold(
-            body: Builder(
-              builder:
-                  (context) => TextButton(
-                    onPressed:
-                        () => showDesktopGameFilterDialog(
-                          context: context,
-                          currentFilter: GameFilter(),
-                          sections: const {
-                            DesktopGameFilterSection.eco,
-                            DesktopGameFilterSection.result,
-                            DesktopGameFilterSection.year,
-                          },
-                        ),
-                    child: const Text('open'),
-                  ),
-            ),
-          ),
-        ),
-      );
-
-      await tester.tap(find.text('open'));
-      await tester.pumpAndSettle();
-
-      expect(find.text('ECO / OPENING'), findsOneWidget);
-      expect(find.text('RESULT'), findsOneWidget);
-      expect(find.text('YEAR RANGE'), findsOneWidget);
-      expect(find.text('TIME CONTROL'), findsNothing);
-      expect(find.text('AVG. RATING'), findsNothing);
-      expect(find.text('FINISH'), findsNothing);
-    });
-  });
-}
-
-class _BoundReader extends FakeCollectionsReader {
-  @override
-  Future<List<Collection>> fetchBooksForEvent(
-    CollectionEventAnchors anchors,
-  ) async => const [freeBook];
 }

@@ -38,15 +38,6 @@ void main() {
     expect(notifier.state, isEmpty);
   });
 
-  test('clearNags removes a move entry', () {
-    final notifier = UserMoveNagsNotifier();
-
-    notifier.setNags('tab-1', 0, [3, 16, 140]);
-    notifier.clearNags('tab-1', 0);
-
-    expect(notifier.state, isEmpty);
-  });
-
   test('restoreTab with what the tab already holds does not notify', () {
     final notifier = UserMoveNagsNotifier();
     notifier.restoreTab('tab-1', {

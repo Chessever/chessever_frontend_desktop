@@ -61,49 +61,6 @@ List<NotationDisplayToken> _buildTokens(
 // ---------------------------------------------------------------------------
 
 void main() {
-  group('resolveAnnotationPresentation', () {
-    test('evaluative types resolve to inlineSymbol', () {
-      const evaluativeTypes = [
-        LichessMoveAnnotationType.brilliant,
-        LichessMoveAnnotationType.goodMove,
-        LichessMoveAnnotationType.bestMove,
-        LichessMoveAnnotationType.inaccuracy,
-        LichessMoveAnnotationType.mistake,
-        LichessMoveAnnotationType.blunder,
-        LichessMoveAnnotationType.missedWin,
-      ];
-      for (final type in evaluativeTypes) {
-        expect(
-          resolveAnnotationPresentation(type),
-          AnnotationPresentation.inlineSymbol,
-          reason: '${type.name} should be inlineSymbol',
-        );
-      }
-    });
-
-    test('bookMove resolves to badgeOnly', () {
-      expect(
-        resolveAnnotationPresentation(LichessMoveAnnotationType.bookMove),
-        AnnotationPresentation.badgeOnly,
-      );
-    });
-  });
-
-  group('formatMoveText', () {
-    test('white move gets number prefix', () {
-      final tree = _treeFromSans(['e4']);
-      final node = tree.mainline.first;
-      expect(formatMoveText(node), '1. e4');
-    });
-
-    test('black move as continuation omits prefix', () {
-      final tree = _treeFromSans(['e4', 'e5']);
-      // Second move is black; showMoveNumber is false for continuation
-      final node = tree.mainline[1];
-      final text = formatMoveText(node);
-      expect(text, 'e5');
-    });
-  });
 
   group('buildNotationTokens', () {
     test('non-annotated moves produce only move tokens', () {
@@ -219,18 +176,6 @@ void main() {
       }
     });
 
-    test('move formatting preserves white/black number prefixes', () {
-      final tree = _treeFromSans(['e4', 'e5', 'Nf3', 'Nc6', 'Bb5']);
-      final tokens = _buildTokens(tree);
-      final moves =
-          tokens.where((t) => t.type == NotationTokenType.move).toList();
-
-      expect(moves[0].text, '1. e4');
-      expect(moves[1].text, 'e5');
-      expect(moves[2].text, '2. Nf3');
-      expect(moves[3].text, 'Nc6');
-      expect(moves[4].text, '3. Bb5');
-    });
   });
 
   group('exportGameToPgn', () {

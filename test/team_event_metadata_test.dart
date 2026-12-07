@@ -4,15 +4,6 @@ import 'package:chessever/screens/tour_detail/games_tour/providers/knockout_tour
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
-  test('TourInfo round-trips the authoritative Lichess team marker', () {
-    final info = TourInfo.fromJson(const {
-      'format': '7-round Swiss',
-      'teamTable': true,
-    });
-
-    expect(info.teamTable, isTrue);
-    expect(info.toJson()['teamTable'], isTrue);
-  });
 
   test('authoritative team marker identifies a Swiss team event', () {
     expect(

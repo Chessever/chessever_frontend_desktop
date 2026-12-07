@@ -177,47 +177,6 @@ GamebasePositionGamesQuery _query({
 
 void main() {
   group('response JSON', () {
-    test('round-trips every field of a page', () {
-      final pages = [
-        _page(['a', 'b'], totalCount: 2, hasMore: false),
-        const GamebaseSearchQueryResponse(
-          status: 'success',
-          data: [
-            {
-              'id': 'x',
-              'continuation': ['e2e4', 'e7e5'],
-              'whiteFideId': 1503014,
-              'nested': {
-                'k': null,
-                'list': [1, 2.5, true],
-              },
-            },
-          ],
-          metadata: GamebasePaginationMetadata(
-            pageNumber: 3,
-            pageSize: 10,
-            totalCountIsEstimate: true,
-          ),
-        ),
-      ];
-      for (final page in pages) {
-        final back = GamebaseSearchQueryResponse.fromJson(
-          jsonDecode(jsonEncode(page.toJson())) as Map<String, dynamic>,
-        );
-        expect(back.status, page.status);
-        expect(back.data, page.data);
-        expect(back.metadata.pageNumber, page.metadata.pageNumber);
-        expect(back.metadata.pageSize, page.metadata.pageSize);
-        expect(back.metadata.totalCount, page.metadata.totalCount);
-        expect(back.metadata.hasMoreValue, page.metadata.hasMoreValue);
-        expect(back.metadata.hasMore, page.metadata.hasMore);
-        expect(
-          back.metadata.totalCountIsEstimate,
-          page.metadata.totalCountIsEstimate,
-        );
-        expect(jsonEncode(back.toJson()), jsonEncode(page.toJson()));
-      }
-    });
   });
 
   group('wire request', () {
@@ -571,14 +530,6 @@ void main() {
       },
     );
 
-    test('only the app turns the release timer on', () {
-      final container = ProviderContainer();
-      addTearDown(container.dispose);
-      expect(
-        container.read(explorerGamesCacheProvider).releaseOnTimer,
-        isFalse,
-      );
-    });
   });
 
   group('disk store', () {

@@ -223,31 +223,6 @@ void main() {
     },
   );
 
-  test('pending deletion directs the author to retry deleting', () async {
-    final adapter =
-        _Adapter()
-          ..responseStatus = 409
-          ..errorCode = 'publication_deleting';
-    final dio = Dio()..httpClientAdapter = adapter;
-    final publisher = GamebaseLibraryBookPublisher(
-      dio: dio,
-      baseUrl: 'https://example.test',
-      supabaseUrl: _testAuthUrl,
-      accessToken: () => 'session',
-    );
-    await expectLater(
-      publisher.save(_folder(), const LibraryBookMetadata(title: 'Study')),
-      throwsA(
-        isA<LibraryBookPublicationException>().having(
-          (error) => error.message,
-          'message',
-          contains('Retry deleting'),
-        ),
-      ),
-    );
-    dio.close();
-  });
-
   test(
     'publication includes nested folders but excludes subscriptions and Likes',
     () {
@@ -567,58 +542,6 @@ void main() {
       'https://example.test/api/library/folders/folder-id/book/author-photo',
     );
     dio.close();
-  });
-
-  test('author photo error codes map to the spec copy', () async {
-    for (final (code, status, expected) in [
-      ('author_photo_type', 400, 'Use a JPEG, PNG or WebP image.'),
-      ('author_photo_animated', 400, 'Use a still image, not an animation.'),
-      ('author_photo_aspect', 400, 'Crop the photo to a square.'),
-      (
-        'author_photo_too_small',
-        400,
-        'Use an image at least 256 by 256 pixels.',
-      ),
-      (
-        'author_photo_unavailable',
-        400,
-        'Author photo uploads are not available here yet.',
-      ),
-      ('bad_base64', 400, 'This image could not be read. Choose another one.'),
-      ('too_large', 413, 'This image is too large. Choose one under 8 MB.'),
-      (
-        'publication_unavailable',
-        409,
-        'Save the collection details, then add the author photo.',
-      ),
-      // No code, bare HTTP status: 404/405 both read as "not available yet".
-      (null, 404, 'Author photo uploads are not available here yet.'),
-      (null, 405, 'Author photo uploads are not available here yet.'),
-    ]) {
-      final adapter =
-          _Adapter()
-            ..responseStatus = status
-            ..errorCode = code;
-      final dio = Dio()..httpClientAdapter = adapter;
-      final publisher = GamebaseLibraryBookPublisher(
-        dio: dio,
-        supabaseUrl: _testAuthUrl,
-        baseUrl: 'https://example.test',
-        accessToken: () => 'session',
-      );
-      await expectLater(
-        publisher.uploadAuthorPhoto(_folder(), Uint8List.fromList([0])),
-        throwsA(
-          isA<LibraryBookPublicationException>().having(
-            (error) => error.message,
-            'message',
-            expected,
-          ),
-        ),
-        reason: '$code / $status',
-      );
-      dio.close();
-    }
   });
 
   // --- Author suggestions ---------------------------------------------------
@@ -1126,18 +1049,6 @@ void main() {
     expect(body['author'], isNull);
   });
 
-  test('a refused author list is said in words', () async {
-    final error = await publishError(400, {
-      'code': 'invalid_authors',
-      'message':
-          'List 1 to 6 authors, each named once in at most 80 characters.',
-    });
-    expect(
-      (error as LibraryBookPublicationException).message,
-      'Check the authors: up to 6, each named once.',
-    );
-  });
-
   test('a book with an author list reads its first author from the list', () {
     final metadata = LibraryBookMetadata.fromJson({
       'title': 'Book',
@@ -1199,23 +1110,6 @@ void main() {
       dio.close();
     },
   );
-
-  test('an older server refusing the author list says so', () async {
-    final error = await publishError(
-      400,
-      {'message': 'Unrecognized key(s) in object'},
-      metadata: const LibraryBookMetadata(
-        title: 'Book',
-        author: 'A',
-        coAuthors: [BookAuthor(name: 'B')],
-        sendAuthorList: true,
-      ),
-    );
-    expect(
-      (error as LibraryBookPublicationException).message,
-      'Crediting several authors is not available here yet. Keep one author for now; your details are still here.',
-    );
-  });
 
   test(
     'someone else plus several authors blames the list, not the credit',

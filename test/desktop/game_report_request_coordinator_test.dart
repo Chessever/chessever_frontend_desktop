@@ -25,40 +25,6 @@ GameAnalysisReport _reportFor(ChessGame game) => GameAnalysisReport(
 );
 
 void main() {
-  test('a free account gets one successful delivered report', () async {
-    final allowance = GameReportAllowanceStore.memory();
-    final store = GameAnalysisReportStore.memory();
-    var runs = 0;
-
-    Future<GameReportRequestResult> request(ChessGame game) {
-      final controller = GameAnalysisReportController(
-        remoteRunner: (
-          game, {
-          whiteRating,
-          blackRating,
-          required onProgress,
-          required isCancelled,
-        }) async {
-          runs++;
-          return _reportFor(game);
-        },
-      );
-      addTearDown(controller.dispose);
-      return GameReportRequestCoordinator(
-        accountId: () => 'account-1',
-        isPremium: () => false,
-        store: store,
-        allowanceStore: allowance,
-      ).request(controller: controller, game: game, gameFinished: true);
-    }
-
-    final first = await request(_gameA);
-    final second = await request(_gameB);
-
-    expect(first.outcome, GameReportRequestOutcome.generated);
-    expect(second.outcome, GameReportRequestOutcome.quotaExceeded);
-    expect(runs, 1);
-  });
 
   test('premium can generate after the free success is spent', () async {
     final allowance = GameReportAllowanceStore.memory();

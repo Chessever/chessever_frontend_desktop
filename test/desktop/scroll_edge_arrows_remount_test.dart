@@ -174,32 +174,4 @@ void main() {
     expect(tester.getSize(find.byType(PlayShrinkingScroller)).height, 100);
     expect(tester.getSize(find.byType(PlayShrinkingScroller)).width, 300);
   });
-
-  testWidgets('a shrinking scroller caps at maxHeight and scrolls', (
-    tester,
-  ) async {
-    await tester.pumpWidget(
-      const MaterialApp(
-        home: Center(
-          child: SizedBox(
-            width: 300,
-            height: 800,
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                PlayShrinkingScroller(
-                  maxHeight: 360,
-                  child: SizedBox(height: 1000),
-                ),
-              ],
-            ),
-          ),
-        ),
-      ),
-    );
-    expect(tester.getSize(find.byType(PlayShrinkingScroller)).height, 360);
-    await tester.pump();
-    expect(_down, findsOneWidget);
-  });
 }

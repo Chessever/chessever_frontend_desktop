@@ -19,3 +19,5 @@ Future<void> startWebUrlSync(ProviderContainer container) async {
 }
 
 void stopWebUrlSync() => WebUrlSync.stop();
+
+bool goBackFromWebWorkspace() => WebUrlSync.goBackFromWorkspace();

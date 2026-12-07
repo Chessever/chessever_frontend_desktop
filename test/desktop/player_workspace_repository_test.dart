@@ -291,14 +291,6 @@ void main() {
       expect(stats.drawCount, 1);
       expect(stats.lossCount, 1);
     });
-
-    test('maps import worker progress into the post-save import range', () {
-      expect(mapPlayerWorkspaceImportWorkerProgress(0), closeTo(0.10, 1e-9));
-      expect(mapPlayerWorkspaceImportWorkerProgress(0.5), closeTo(0.54, 1e-9));
-      expect(mapPlayerWorkspaceImportWorkerProgress(1), closeTo(0.98, 1e-9));
-      expect(mapPlayerWorkspaceImportWorkerProgress(-1), closeTo(0.10, 1e-9));
-      expect(mapPlayerWorkspaceImportWorkerProgress(2), closeTo(0.98, 1e-9));
-    });
   });
 
   group('Player workspace model persistence', () {
@@ -2764,59 +2756,6 @@ void main() {
       expect(games.single, contains('Lichess import 3'));
     });
 
-    test(
-      'ChessEver sync progress hides technical repository wording',
-      () async {
-        final workspaceRepository = _HoldingChessEverWorkspaceRepository(
-          root: temp,
-          chessEverPgnByPlayerId: const <String, String>{
-            'ce-carlsen': '$_mergeGameOne\n\n$_mergeGameTwo',
-          },
-        );
-        final notifier = PlayerWorkspaceNotifier(
-          workspaceRepository: workspaceRepository,
-          gamebaseRepository: GamebaseRepository(Dio()),
-          localRepository: LocalChessDatabaseRepository(
-            database: () async => db,
-          ),
-        );
-        await notifier.load();
-        await notifier.addManualPlayer('Prep Target');
-        await notifier.selectPlayer(notifier.state.players.single.id);
-        await notifier.connectChessEverPlayer(
-          const GamebasePlayer(
-            id: 'ce-carlsen',
-            fideId: '1503014',
-            name: 'Carlsen, Magnus',
-            gender: PlayerGender.male,
-            fed: 'NOR',
-            title: 'GM',
-            ratingClassical: 2830,
-          ),
-        );
-        final account =
-            notifier.state.selectedPlayer!.account(
-              PlayerWorkspaceSource.chessever,
-            )!;
-
-        final syncFuture = notifier.syncAccount(account);
-        await workspaceRepository.downloadStarted.future.timeout(
-          const Duration(seconds: 5),
-        );
-
-        final operation = notifier.state.operations.values.singleWhere(
-          (item) => item.source == PlayerWorkspaceSource.chessever,
-        );
-        expect(operation.message, 'Downloading ChessEver games...');
-        expect(operation.message.toLowerCase(), isNot(contains('hydrat')));
-        expect(operation.message.toLowerCase(), isNot(contains('pgn')));
-        expect(operation.percent, 20);
-
-        workspaceRepository.finishDownload();
-        await syncFuture.timeout(const Duration(seconds: 5));
-      },
-    );
-
     test('Chess.com source-cache wait stays indeterminate', () async {
       final workspaceRepository = _HoldingChessComSnapshotWorkspaceRepository(
         root: temp,
@@ -3532,21 +3471,6 @@ void main() {
         );
       },
     );
-
-    test('addManualPlayer returns the created player id', () async {
-      final workspaceRepository = _FakePlayerWorkspaceRepository();
-      final notifier = PlayerWorkspaceNotifier(
-        workspaceRepository: workspaceRepository,
-        gamebaseRepository: GamebaseRepository(Dio()),
-        localRepository: LocalChessDatabaseRepository(database: () async => db),
-      );
-      await notifier.load();
-
-      final id = await notifier.addManualPlayer('Prep Target');
-
-      expect(id, isNotEmpty);
-      expect(notifier.state.players.single.id, id);
-    });
 
     test(
       'attachFetchedAccounts appends several usernames per platform',

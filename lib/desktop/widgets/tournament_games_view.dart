@@ -28,6 +28,7 @@ import 'package:chessever/desktop/widgets/library/my_likes/like_tags_dialog.dart
 import 'package:chessever/repository/liked_games/liked_games_provider.dart';
 import 'package:chessever/desktop/panes/tournament_detail_pane.dart'
     show tournamentDetailGamesSearchByTabIdProvider;
+import 'package:chessever/desktop/shell/compact_web_layout.dart';
 import 'package:chessever/desktop/services/desktop_board_window_service.dart';
 import 'package:chessever/desktop/services/desktop_game_library_saver.dart';
 import 'package:chessever/desktop/services/desktop_share_actions.dart';
@@ -741,6 +742,8 @@ class _TournamentGamesViewState extends ConsumerState<TournamentGamesView> {
 
   @override
   Widget build(BuildContext context) {
+    final compact = isCompactWebLayout(context);
+    final gutter = compact ? 12.0 : 24.0;
     final combinedSelected = ref.watch(combinedTournamentSelectedProvider);
     final sourceExpansion = ref.watch(combinedGroupExpansionProvider);
     if (_lastCombinedSelection != combinedSelected) {
@@ -1060,7 +1063,9 @@ class _TournamentGamesViewState extends ConsumerState<TournamentGamesView> {
               child: DesktopSearchField(
                 controller: _searchController,
                 hintText:
-                    'Search games in this tournament (player, opening, ECO)…',
+                    compact
+                        ? 'Search games'
+                        : 'Search games in this tournament (player, opening, ECO)…',
                 onChanged: _runSearch,
                 onClear: () {
                   _debounce?.cancel();
@@ -1085,15 +1090,21 @@ class _TournamentGamesViewState extends ConsumerState<TournamentGamesView> {
                 // The glyph is unboxed, so focus needs a ring of its own.
                 focusRingRadius: 6,
                 onPress: () => setAllRoundsExpanded(allRoundsCollapsed),
-                child: header_icon.DesktopHeaderIconButton(
-                  key: const ValueKey<String>('tournament-games-collapse-all'),
-                  unboxed: true,
-                  message: collapseAllLabel,
-                  icon:
-                      allRoundsCollapsed
-                          ? Icons.unfold_more_rounded
-                          : Icons.unfold_less_rounded,
-                  onPress: () => setAllRoundsExpanded(allRoundsCollapsed),
+                child: SizedBox(
+                  width: compact ? 44 : null,
+                  height: compact ? 44 : null,
+                  child: header_icon.DesktopHeaderIconButton(
+                    key: const ValueKey<String>(
+                      'tournament-games-collapse-all',
+                    ),
+                    unboxed: true,
+                    message: collapseAllLabel,
+                    icon:
+                        allRoundsCollapsed
+                            ? Icons.unfold_more_rounded
+                            : Icons.unfold_less_rounded,
+                    onPress: () => setAllRoundsExpanded(allRoundsCollapsed),
+                  ),
                 ),
               ),
             ],
@@ -1115,7 +1126,9 @@ class _TournamentGamesViewState extends ConsumerState<TournamentGamesView> {
             _lastStableGrouped == null)
           const Expanded(child: _LoadingState())
         else ...[
-          searchField(padding: const EdgeInsets.fromLTRB(24, 12, 24, 4)),
+          searchField(
+            padding: EdgeInsets.fromLTRB(gutter, compact ? 8 : 12, gutter, 4),
+          ),
           const SizedBox(height: 4),
           if (grouped.filteredRounds.isEmpty &&
               grouped.matchFormatHeader == null)
@@ -1133,7 +1146,7 @@ class _TournamentGamesViewState extends ConsumerState<TournamentGamesView> {
                 bucket:
                     (constraints) => DesktopGameCardsFlow.columnCountForWidth(
                       layout,
-                      (constraints.maxWidth - 48)
+                      (constraints.maxWidth - gutter * 2)
                           .clamp(0, double.infinity)
                           .toDouble(),
                     ),
@@ -1209,10 +1222,10 @@ class _TournamentGamesViewState extends ConsumerState<TournamentGamesView> {
                                   const ScrollCacheExtent.viewport(0.15),
                               slivers: [
                                 SliverPadding(
-                                  padding: const EdgeInsets.fromLTRB(
-                                    24,
+                                  padding: EdgeInsets.fromLTRB(
+                                    gutter,
                                     0,
-                                    24,
+                                    gutter,
                                     24,
                                   ),
                                   sliver: SliverMainAxisGroup(
@@ -1337,10 +1350,12 @@ class TournamentGamesHeaderControls extends ConsumerWidget {
     super.key,
     required this.tabId,
     required this.showKnockoutPresentation,
+    this.compact = false,
   });
 
   final String tabId;
   final bool showKnockoutPresentation;
+  final bool compact;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -1362,74 +1377,90 @@ class TournamentGamesHeaderControls extends ConsumerWidget {
             )
             : null;
 
+    final filters = DesktopSegmentedTabs<_TournamentGamesQuickFilter>(
+      tabs: const [
+        DesktopSegmentedTab(
+          value: _TournamentGamesQuickFilter.all,
+          label: 'All',
+          icon: Icons.format_list_bulleted_rounded,
+        ),
+        DesktopSegmentedTab(
+          value: _TournamentGamesQuickFilter.live,
+          label: 'Live',
+          mark: LiveFirstMark(),
+        ),
+      ],
+      selected: selectedQuickFilter,
+      height: compact ? 44 : 38,
+      wrap: compact,
+      onChanged: (next) {
+        if (next == selectedQuickFilter) return;
+        if (combined) {
+          ref.read(combinedTournamentDisplayModeProvider.notifier).state =
+              next == _TournamentGamesQuickFilter.live
+                  ? GameDisplayMode.hideFinishedGames
+                  : GameDisplayMode.all;
+          return;
+        }
+        switch (next) {
+          case _TournamentGamesQuickFilter.all:
+            unawaited(
+              ref.read(gamesTourScreenProvider.notifier).showAllGames(),
+            );
+          case _TournamentGamesQuickFilter.live:
+            unawaited(
+              ref.read(gamesTourScreenProvider.notifier).hideFinishedGames(),
+            );
+        }
+      },
+    );
+    final presentation =
+        knockoutPresentation == null
+            ? null
+            : DesktopSegmentedTabs<DesktopKnockoutGamesPresentation>(
+              tabs: [
+                DesktopSegmentedTab(
+                  value: DesktopKnockoutGamesPresentation.matchSeries,
+                  label: compact ? 'Matches' : 'Match series',
+                  icon: compact ? null : Icons.account_tree_outlined,
+                ),
+                DesktopSegmentedTab(
+                  value: DesktopKnockoutGamesPresentation.allBoards,
+                  label: 'All boards',
+                  icon: compact ? null : Icons.grid_view_outlined,
+                ),
+              ],
+              selected: knockoutPresentation,
+              height: compact ? 44 : 38,
+              wrap: compact,
+              onChanged:
+                  (next) =>
+                      ref
+                          .read(
+                            tournamentKnockoutGamesPresentationByTabIdProvider(
+                              tabId,
+                            ).notifier,
+                          )
+                          .state = next,
+            );
+    if (compact) {
+      return Wrap(
+        spacing: 8,
+        runSpacing: 4,
+        crossAxisAlignment: WrapCrossAlignment.center,
+        children: [
+          filters,
+          const GameViewModeToggle(buttonSize: 44),
+          if (presentation != null) presentation,
+        ],
+      );
+    }
     return Row(
       mainAxisSize: MainAxisSize.min,
+      spacing: 10,
       children: [
-        DesktopSegmentedTabs<_TournamentGamesQuickFilter>(
-          tabs: const [
-            DesktopSegmentedTab(
-              value: _TournamentGamesQuickFilter.all,
-              label: 'All',
-              icon: Icons.format_list_bulleted_rounded,
-            ),
-            DesktopSegmentedTab(
-              value: _TournamentGamesQuickFilter.live,
-              label: 'Live',
-              mark: LiveFirstMark(),
-            ),
-          ],
-          selected: selectedQuickFilter,
-          onChanged: (next) {
-            if (next == selectedQuickFilter) return;
-            if (combined) {
-              ref.read(combinedTournamentDisplayModeProvider.notifier).state =
-                  next == _TournamentGamesQuickFilter.live
-                      ? GameDisplayMode.hideFinishedGames
-                      : GameDisplayMode.all;
-              return;
-            }
-            switch (next) {
-              case _TournamentGamesQuickFilter.all:
-                unawaited(
-                  ref.read(gamesTourScreenProvider.notifier).showAllGames(),
-                );
-              case _TournamentGamesQuickFilter.live:
-                unawaited(
-                  ref
-                      .read(gamesTourScreenProvider.notifier)
-                      .hideFinishedGames(),
-                );
-            }
-          },
-        ),
-        if (knockoutPresentation != null) ...[
-          const SizedBox(width: 10),
-          DesktopSegmentedTabs<DesktopKnockoutGamesPresentation>(
-            tabs: const [
-              DesktopSegmentedTab(
-                value: DesktopKnockoutGamesPresentation.matchSeries,
-                label: 'Match series',
-                icon: Icons.account_tree_outlined,
-              ),
-              DesktopSegmentedTab(
-                value: DesktopKnockoutGamesPresentation.allBoards,
-                label: 'All boards',
-                icon: Icons.grid_view_outlined,
-              ),
-            ],
-            selected: knockoutPresentation,
-            onChanged:
-                (next) =>
-                    ref
-                        .read(
-                          tournamentKnockoutGamesPresentationByTabIdProvider(
-                            tabId,
-                          ).notifier,
-                        )
-                        .state = next,
-          ),
-        ],
-        const SizedBox(width: 10),
+        filters,
+        if (presentation != null) presentation,
         const GameViewModeToggle(),
       ],
     );
@@ -3661,6 +3692,7 @@ class LiveDesktopGameCard extends ConsumerWidget {
         visualPreviewOnly: true,
       );
     }
+    final compact = isCompactWebLayout(context);
     final batchScope = _TournamentLiveBatchScope.maybeOf(context);
     final effectiveLiveBatchKey =
         liveBatchKey ??
@@ -3748,15 +3780,23 @@ class LiveDesktopGameCard extends ConsumerWidget {
         allowStockfishFallback: resolvedAllowStockfishFallback,
         layout: layout,
         lockedReason: lockedReason,
+        compact: compact,
       ),
       builder:
           () => DesktopGameCard(
             // Re-derive every rebuild so the eval bar's FEN, the status pill,
             // and the "In play"/result label pick up Realtime deltas.
             data: data,
-            onTap: selectionHandledByAncestor ? null : onSelect ?? openGame,
+            onTap:
+                compact
+                    ? openGame
+                    : selectionHandledByAncestor
+                    ? null
+                    : onSelect ?? openGame,
             onDoubleTap:
-                selectionHandledByAncestor
+                compact
+                    ? null
+                    : selectionHandledByAncestor
                     ? openGame
                     : onSelect == null
                     ? null
@@ -3819,6 +3859,7 @@ Object _liveCardSignature({
   required bool allowStockfishFallback,
   required DesktopCardLayout layout,
   required String? lockedReason,
+  required bool compact,
 }) {
   return Object.hashAll(<Object?>[
     data.id,
@@ -3853,6 +3894,7 @@ Object _liveCardSignature({
     allowStockfishFallback,
     layout,
     lockedReason,
+    compact,
   ]);
 }
 

@@ -5,6 +5,7 @@ import 'package:chessever/desktop/widgets/desktop_tooltip.dart';
 import 'package:chessever/theme/app_theme.dart';
 
 const double _kCompactExpandedSegmentWidth = 112;
+const double _kSegmentedTabsHeight = 38;
 
 class DesktopSegmentedTab<T> {
   const DesktopSegmentedTab({
@@ -36,12 +37,14 @@ class DesktopSegmentedTabs<T> extends StatelessWidget {
     required this.onChanged,
     this.expand = false,
     this.wrap = false,
+    this.height = _kSegmentedTabsHeight,
   });
 
   final List<DesktopSegmentedTab<T>> tabs;
   final T selected;
   final ValueChanged<T> onChanged;
   final bool expand;
+  final double height;
 
   /// When true, render pills inside a [Wrap] sized to their content so they
   /// flow onto multiple lines in narrow rails instead of overflowing.
@@ -72,13 +75,22 @@ class DesktopSegmentedTabs<T> extends StatelessWidget {
     return Wrap(
       spacing: 6,
       runSpacing: 6,
-      children: [for (final tab in tabs) _segmentButton(tab: tab)],
+      children: [
+        for (final tab in tabs)
+          if (height > _kSegmentedTabsHeight)
+            ConstrainedBox(
+              constraints: BoxConstraints(minHeight: height),
+              child: _segmentButton(tab: tab),
+            )
+          else
+            _segmentButton(tab: tab),
+      ],
     );
   }
 
   Widget _segmentedRow({required bool compact}) {
     return Container(
-      height: 38,
+      height: height,
       padding: const EdgeInsets.all(3),
       decoration: BoxDecoration(
         color: kBlack2Color,
@@ -87,6 +99,10 @@ class DesktopSegmentedTabs<T> extends StatelessWidget {
       ),
       child: Row(
         mainAxisSize: expand ? MainAxisSize.max : MainAxisSize.min,
+        crossAxisAlignment:
+            height > _kSegmentedTabsHeight
+                ? CrossAxisAlignment.stretch
+                : CrossAxisAlignment.center,
         children: [
           for (var i = 0; i < tabs.length; i++) ...[
             if (i > 0) const SizedBox(width: 3),
@@ -119,6 +135,7 @@ class DesktopSegmentedTabs<T> extends StatelessWidget {
               compact: true,
             ),
             mainAxisSize: MainAxisSize.max,
+            selected: isSelected,
             onPress: () => onChanged(tab.value),
             child: icon,
           ),
@@ -126,16 +143,19 @@ class DesktopSegmentedTabs<T> extends StatelessWidget {
       );
     }
 
+    final label = _StableWeightLabel(tab.label);
+    final stretched = expand && !wrap;
     return FButton(
       style: desktopSegmentButtonStyle(
         selected: isSelected,
         wrap: wrap,
         compact: compact,
       ),
-      mainAxisSize: (expand && !wrap) ? MainAxisSize.max : MainAxisSize.min,
+      mainAxisSize: stretched ? MainAxisSize.max : MainAxisSize.min,
+      selected: isSelected,
       onPress: () => onChanged(tab.value),
       prefix: icon,
-      child: _StableWeightLabel(tab.label),
+      child: stretched ? Flexible(child: label) : label,
     );
   }
 }

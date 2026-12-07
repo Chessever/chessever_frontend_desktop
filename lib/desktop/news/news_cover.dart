@@ -131,7 +131,9 @@ class _NewsCoverFallback extends StatelessWidget {
             PngAsset.newAppLogo,
             width: side,
             height: side,
+            // The logo is square, so both sides decode to the same size.
             cacheWidth: pixels,
+            cacheHeight: pixels,
             fit: BoxFit.contain,
             excludeFromSemantics: true,
           ),

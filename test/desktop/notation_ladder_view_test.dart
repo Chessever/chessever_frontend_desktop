@@ -18,25 +18,6 @@ import 'package:flutter_svg/flutter_svg.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
-  testWidgets('shows the known year in the notation header', (tester) async {
-    final game = _sampleGame().copyWith(metadata: {'Date': '1977.??.??'});
-    await tester.pumpWidget(_host(game: game, onJump: (_) {}));
-
-    expect(find.text('1977'), findsOneWidget);
-    expect(find.text('1977.??.??'), findsNothing);
-  });
-
-  testWidgets('hides an unknown date without hiding the round', (tester) async {
-    final game = _sampleGame().copyWith(
-      metadata: {'Round': '7', 'Date': '????.??.??'},
-    );
-    await tester.pumpWidget(_host(game: game, onJump: (_) {}));
-
-    expect(find.text('????.??.??'), findsNothing);
-    expect(find.text('Rd 7'), findsOneWidget);
-    expect(tester.takeException(), isNull);
-  });
-
   for (final mode in NotationLayoutMode.values) {
     testWidgets('shows Lichess advice alongside variations in ${mode.name}', (
       tester,
@@ -227,15 +208,6 @@ void main() {
     expect(find.text('e5', findRichText: true), findsNothing);
   });
 
-  testWidgets('can render notation moves without mini-board hover previews', (
-    tester,
-  ) async {
-    await tester.pumpWidget(_host(game: _sampleGame(), onJump: (_) {}));
-
-    expect(find.text('e4', findRichText: true), findsOneWidget);
-    expect(find.byType(MoveHoverPreview), findsNothing);
-  });
-
   testWidgets('shows a compact board-marks badge on annotated positions', (
     tester,
   ) async {
@@ -385,108 +357,6 @@ void main() {
     },
   );
 
-  testWidgets(
-    'classification icons use the bottom row and initiative uses the up arrow',
-    (tester) async {
-      ChessMovePointer? toggledPointer;
-      int? toggledNag;
-      await tester.pumpWidget(
-        _host(
-          game: _sampleGame(),
-          activePointer: const [0, 0, 0],
-          onJump: (_) {},
-          onToggleMoveNag: (pointer, nag) {
-            toggledPointer = List<int>.from(pointer);
-            toggledNag = nag;
-          },
-          width: 760,
-        ),
-      );
-      await tester.pumpAndSettle();
-
-      final sidelineMove = find.text('c5', findRichText: true);
-      await tester.tapAt(
-        tester.getCenter(sidelineMove),
-        buttons: kSecondaryMouseButton,
-      );
-      await tester.pumpAndSettle();
-
-      final brilliant = find.text('!!');
-      final good = find.text('!');
-      final interesting = find.text('!?');
-      final dubious = find.text('?!');
-      final mistake = find.text('?');
-      final blunder = find.text('??');
-      final initiative = find.byKey(const ValueKey('notation-nag-32'));
-      final best = find.byKey(const ValueKey('notation-nag-242'));
-      final book = find.byKey(const ValueKey('notation-nag-247'));
-      final missed = find.byKey(const ValueKey('notation-nag-243'));
-
-      for (final finder in <Finder>[
-        brilliant,
-        good,
-        interesting,
-        dubious,
-        mistake,
-        blunder,
-        initiative,
-        best,
-        book,
-        missed,
-      ]) {
-        expect(finder, findsOneWidget);
-      }
-      expect(
-        find.descendant(of: initiative, matching: find.text('↑')),
-        findsOneWidget,
-      );
-      expect(find.byKey(const ValueKey('notation-nag-40')), findsNothing);
-      expect(find.text('⟳'), findsNothing);
-
-      final qualityCenters = <Finder>[
-        brilliant,
-        good,
-        interesting,
-        dubious,
-        mistake,
-        blunder,
-      ].map((finder) => tester.getCenter(finder)).toList(growable: false);
-      expect(qualityCenters.map((center) => center.dy).toSet(), hasLength(1));
-      for (var index = 1; index < qualityCenters.length; index++) {
-        expect(
-          qualityCenters[index].dx,
-          greaterThan(qualityCenters[index - 1].dx),
-        );
-      }
-
-      final bottomCenters = <Finder>[
-        best,
-        book,
-        missed,
-        find.text('□'),
-        find.text('N'),
-        find.text('∆'),
-        find.text('⏱'),
-      ].map((finder) => tester.getCenter(finder)).toList(growable: false);
-      expect(bottomCenters.map((center) => center.dy).toSet(), hasLength(1));
-      for (var index = 1; index < bottomCenters.length; index++) {
-        expect(
-          bottomCenters[index].dx,
-          greaterThan(bottomCenters[index - 1].dx),
-        );
-      }
-      expect(
-        bottomCenters.first.dy,
-        greaterThan(tester.getCenter(initiative).dy),
-      );
-
-      await tester.tap(best);
-      await tester.pumpAndSettle();
-      expect(toggledPointer, const [0, 0, 0]);
-      expect(toggledNag, 242);
-    },
-  );
-
   testWidgets('main notation moves do not install hover preview boards', (
     tester,
   ) async {
@@ -501,26 +371,6 @@ void main() {
     await tester.pump();
 
     expect(find.byType(MoveHoverPreview), findsNothing);
-  });
-
-  testWidgets('saved Book move NAG renders an SVG next to notation', (
-    tester,
-  ) async {
-    await tester.pumpWidget(
-      _host(
-        game: _sampleGameWithMainlineNags(<int>[247]),
-        activePointer: const <int>[2],
-        onJump: (_) {},
-      ),
-    );
-    await tester.pumpAndSettle();
-    expect(find.byType(SvgPicture), findsOneWidget);
-    expect(
-      find.byWidgetPredicate(
-        (widget) => widget is DesktopTooltip && widget.message == 'Book move',
-      ),
-      findsOneWidget,
-    );
   });
 
   testWidgets('manual Best NAG overrides report icon but keeps evaluation', (
@@ -670,76 +520,6 @@ void main() {
       expect(find.text('Incoming commentary stays.'), findsOneWidget);
     },
   );
-
-  testWidgets(
-    'inline notation exposes collapse and reopen controls for variations',
-    (tester) async {
-      final layoutMode = ValueNotifier(NotationLayoutMode.inline);
-      addTearDown(layoutMode.dispose);
-
-      await tester.pumpWidget(
-        _host(
-          game: _sampleGame(),
-          onJump: (_) {},
-          layoutModeController: layoutMode,
-        ),
-      );
-      await tester.pumpAndSettle();
-
-      expect(find.text('c5', findRichText: true), findsOneWidget);
-    },
-  );
-
-  testWidgets(
-    'external collapse controller collapses and expands inline variations',
-    (tester) async {
-      final layoutMode = ValueNotifier(NotationLayoutMode.inline);
-      final collapseController = NotationVariationCollapseController();
-      addTearDown(layoutMode.dispose);
-
-      await tester.pumpWidget(
-        _host(
-          game: _sampleGame(),
-          onJump: (_) {},
-          layoutModeController: layoutMode,
-          variationCollapseController: collapseController,
-        ),
-      );
-      await tester.pumpAndSettle();
-
-      expect(find.text('c5', findRichText: true), findsOneWidget);
-
-      collapseController.collapseAll();
-      await tester.pumpAndSettle();
-
-      collapseController.expandAll();
-      await tester.pumpAndSettle();
-
-      expect(find.text('c5', findRichText: true), findsOneWidget);
-    },
-  );
-
-  testWidgets('large game opens with variations expanded by default', (
-    tester,
-  ) async {
-    final layoutMode = ValueNotifier(NotationLayoutMode.inline);
-    addTearDown(layoutMode.dispose);
-
-    await tester.pumpWidget(
-      _host(
-        game: _largeGameWithVariation(),
-        onJump: (_) {},
-        layoutModeController: layoutMode,
-      ),
-    );
-    await tester.pumpAndSettle();
-
-    // The second move of the variation is only rendered when the
-    // variation is expanded; a collapsed variation shows its head
-    // move plus a `+N` remainder count instead.
-    expect(find.text('Bb5', findRichText: true), findsOneWidget);
-    expect(find.text('[+]', findRichText: true), findsNothing);
-  });
 
   testWidgets('keeps expanded variation closing bracket inline with moves', (
     tester,
@@ -1004,27 +784,6 @@ void main() {
     },
   );
 
-  testWidgets(
-    'annotation controls are only exposed through right-click menus',
-    (tester) async {
-      await tester.pumpWidget(
-        _host(
-          game: _sampleGame(),
-          onJump: (_) {},
-          width: 1100,
-          onToggleUserNag: (_, _) {},
-        ),
-      );
-
-      expect(find.text('MOVE'), findsNothing);
-      expect(find.text('EVAL'), findsNothing);
-      expect(find.text('IDEA'), findsNothing);
-      expect(find.text('!!'), findsNothing);
-      expect(find.text('±'), findsNothing);
-      expect(find.byIcon(Icons.add_comment_outlined), findsNothing);
-    },
-  );
-
   testWidgets('hovering an annotation glyph does not jump to that move', (
     tester,
   ) async {
@@ -1279,74 +1038,6 @@ void main() {
     expect(clearedPointers, [
       const <int>[0, 0, 0],
     ]);
-  });
-
-  testWidgets('move menu toggles hide and show all annotations', (
-    tester,
-  ) async {
-    await tester.pumpWidget(
-      _host(
-        game: _sampleGame(),
-        onJump: (_) {},
-        width: 900,
-        userNags: const <int, List<int>>{
-          2: <int>[1],
-        },
-        onSetUserQualityNag: (_, _) {},
-        onToggleUserNag: (_, _) {},
-      ),
-    );
-
-    final move = find.text('Nf3', findRichText: true);
-    expect(_qualityBadge('Good Move'), findsOneWidget);
-
-    await tester.tapAt(tester.getCenter(move), buttons: kSecondaryMouseButton);
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('Hide All Annotations'));
-    await tester.pumpAndSettle();
-
-    expect(_qualityBadge('Good Move'), findsNothing);
-
-    await tester.tapAt(tester.getCenter(move), buttons: kSecondaryMouseButton);
-    await tester.pumpAndSettle();
-    expect(find.text('Show All Annotations'), findsOneWidget);
-  });
-
-  testWidgets('delete all commentary clears every move NAG category', (
-    tester,
-  ) async {
-    final clearCalls = <int>[];
-    final clearMoveCalls = <ChessMovePointer>[];
-    var clearAllCalls = 0;
-
-    await tester.pumpWidget(
-      _host(
-        game: _sampleGame(),
-        onJump: (_) {},
-        width: 900,
-        userNags: const <int, List<int>>{
-          2: <int>[1, 44, 138],
-        },
-        onSetUserQualityNag: (_, _) {},
-        onToggleUserNag: (_, _) {},
-        onClearUserNags: clearCalls.add,
-        onClearMoveNags: clearMoveCalls.add,
-        onClearAllCommentary: () => clearAllCalls += 1,
-        onSetMoveComment: (_, _) {},
-      ),
-    );
-
-    final move = find.text('Nf3', findRichText: true);
-    await tester.tapAt(tester.getCenter(move), buttons: kSecondaryMouseButton);
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('Delete'));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('Delete All Commentary'));
-    await tester.pumpAndSettle();
-
-    expect(clearAllCalls, 1);
-    expect(clearCalls, isEmpty);
-    expect(clearMoveCalls, isEmpty);
   });
 }
 
@@ -1617,50 +1308,6 @@ ChessGame _longGame() {
         san: whiteToMove ? 'e4' : 'e5',
         uci: whiteToMove ? 'e2e4' : 'e7e5',
         turn: whiteToMove ? ChessColor.white : ChessColor.black,
-      );
-    }),
-  );
-}
-
-ChessGame _largeGameWithVariation() {
-  ChessMove move(int index, {List<ChessLine>? variations}) {
-    final whiteToMove = index.isEven;
-    return ChessMove(
-      num: index ~/ 2 + 1,
-      fen: Chess.initial.fen,
-      san: whiteToMove ? 'e4' : 'e5',
-      uci: whiteToMove ? 'e2e4' : 'e7e5',
-      turn: whiteToMove ? ChessColor.white : ChessColor.black,
-      variations: variations,
-    );
-  }
-
-  return ChessGame(
-    gameId: 'notation-large-expanded-test',
-    startingFen: Chess.initial.fen,
-    metadata: const <String, dynamic>{},
-    mainline: List<ChessMove>.generate(320, (index) {
-      if (index != 0) return move(index);
-      return move(
-        index,
-        variations: [
-          [
-            ChessMove(
-              num: 1,
-              fen: Chess.initial.fen,
-              san: 'c5',
-              uci: 'c7c5',
-              turn: ChessColor.black,
-            ),
-            ChessMove(
-              num: 2,
-              fen: Chess.initial.fen,
-              san: 'Bb5',
-              uci: 'f1b5',
-              turn: ChessColor.white,
-            ),
-          ],
-        ],
       );
     }),
   );

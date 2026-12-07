@@ -1,14 +1,18 @@
 import 'dart:async';
 import 'dart:math' as math;
 
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:forui/forui.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
 import 'package:chessever/desktop/panes/tournaments_pane.dart';
+import 'package:chessever/desktop/state/desktop_tabs.dart';
 import 'package:chessever/desktop/state/event_artwork_provider.dart';
+import 'package:chessever/desktop/state/tournament_live_first.dart';
 import 'package:chessever/desktop/widgets/desktop_game_card.dart';
 import 'package:chessever/desktop/widgets/tournament_games_view.dart';
 import 'package:chessever/providers/board_settings_provider_new.dart';
@@ -57,6 +61,7 @@ void main() {
     List<GroupEventCardModel>? feedEvents,
     Map<String, ForYouEventGamesSnapshot>? feedSnapshots,
     ValueChanged<GroupEventCardModel>? onOpenTournament,
+    bool showDiscoveryChrome = false,
   }) {
     final visibleEvents = feedEvents ?? events;
     final boardPreviews = feedSnapshots ?? snapshots;
@@ -72,6 +77,7 @@ void main() {
         forYouEventSnapshotProvider.overrideWith(
           (ref, eventId) => AsyncValue.data(boardPreviews[eventId]!),
         ),
+        tournamentLiveEventPrefetchProvider.overrideWith((ref) {}),
         gameStreamRepositoryProvider.overrideWithValue(
           _SilentGameStreamRepository(),
         ),
@@ -92,10 +98,16 @@ void main() {
           builder: (context) {
             ResponsiveHelper.init(context);
             return Scaffold(
-              body: buildDesktopForYouFeedForTesting(
-                tabId: tabId,
-                onOpenTournament: onOpenTournament,
-              ),
+              body:
+                  showDiscoveryChrome
+                      ? FTheme(
+                        data: FThemes.zinc.dark,
+                        child: const TournamentsPane(tabId: tabId),
+                      )
+                      : buildDesktopForYouFeedForTesting(
+                        tabId: tabId,
+                        onOpenTournament: onOpenTournament,
+                      ),
             );
           },
         ),
@@ -116,6 +128,68 @@ void main() {
     }
     expect(find.byType(LiveDesktopGameCard), findsWidgets);
   }
+
+  testWidgets('phone browser opens filters and Explore destinations', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(320, 568);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(
+      harness(feedEvents: const [], showDiscoveryChrome: true),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('Filters'));
+    await tester.pumpAndSettle();
+    expect(find.text('Event filters'), findsOneWidget);
+    await tester.tap(find.text('Reset'));
+    await tester.pumpAndSettle();
+    expect(find.text('Event filters'), findsNothing);
+
+    await tester.tap(find.text('Explore'));
+    await tester.pumpAndSettle();
+    final collections = find.text('Collections');
+    expect(collections, findsOneWidget);
+    await tester.tap(collections);
+    await tester.pumpAndSettle();
+    final container = ProviderScope.containerOf(
+      tester.element(find.byType(TournamentsPane)),
+    );
+    expect(
+      container.read(desktopTabsProvider).active?.kind,
+      TabKind.collections,
+    );
+    expect(tester.takeException(), isNull);
+  }, skip: !kIsWeb);
+
+  testWidgets('phone browser stacks an event above a full-width board', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(320, 568);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final event = events.first;
+    final opened = <GroupEventCardModel>[];
+    await tester.pumpWidget(
+      harness(
+        feedEvents: [event],
+        feedSnapshots: {event.id: snapshots[event.id]!},
+        onOpenTournament: opened.add,
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    final title = find.text(event.title);
+    final board = tester.getRect(find.byType(LiveDesktopGameCard));
+    expect(board.top, greaterThan(tester.getBottomLeft(title).dy));
+    expect(board.left, 12);
+    expect(board.right, 308);
+    expect(board.bottom, lessThan(568));
+    await tester.tap(title);
+    expect(opened, [event]);
+    expect(tester.takeException(), isNull);
+  }, skip: !kIsWeb);
 
   testWidgets('a pinned event without previews opens from For You', (
     tester,

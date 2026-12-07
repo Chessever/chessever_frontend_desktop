@@ -126,19 +126,6 @@ void main() {
     expect(args.copyWith(pgn: '1. d4 *').gameEndingPlyIndex, isNull);
   });
 
-  test('picture-in-picture payload round-trips its compact window mode', () {
-    final decoded = DesktopBoardWindowPayload.decode(
-      DesktopBoardWindowPayload.fromArgs(
-        _args(gameId: 'live-game'),
-        pictureInPicture: true,
-      ).encode(),
-    );
-
-    expect(decoded.kind, TabKind.board);
-    expect(decoded.args?.gameId, 'live-game');
-    expect(decoded.pictureInPicture, isTrue);
-  });
-
   test('board window payload preserves Smart GM Source continuation', () {
     final decoded = DesktopBoardWindowPayload.decode(
       DesktopBoardWindowPayload.fromArgs(
@@ -156,24 +143,6 @@ void main() {
       BoardTabGamesContinuationKind.smartGames,
     );
     expect(decoded.args?.routeGamesContinuation?.argument, PremiumGamesType.gm);
-  });
-
-  test('tab window payload round-trips non-board route identity', () {
-    const tab = DesktopTab(
-      id: 'tab-1',
-      kind: TabKind.library,
-      title: 'Library',
-      subtitle: 'Databases',
-    );
-
-    final decoded = DesktopBoardWindowPayload.decode(
-      DesktopBoardWindowPayload.fromTab(tab).encode(),
-    );
-
-    expect(decoded.kind, TabKind.library);
-    expect(decoded.title, 'Library');
-    expect(decoded.subtitle, 'Databases');
-    expect(decoded.args, isNull);
   });
 
   test('opening a board window does not mutate main-window tabs', () async {

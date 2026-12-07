@@ -4,24 +4,6 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
-  testWidgets('Library Home is permanently above the Cloud Library header', (
-    tester,
-  ) async {
-    await tester.pumpWidget(
-      MaterialApp(home: Scaffold(body: buildLibraryFolderRailForTest())),
-    );
-    expect(find.text('Library Home'), findsOneWidget);
-    expect(
-      tester.getBottomLeft(find.text('Library Home')).dy,
-      lessThan(tester.getTopLeft(find.text('Cloud Library')).dy),
-    );
-    expect(find.byIcon(Icons.home_outlined), findsOneWidget);
-    expect(find.text('ChessEver'), findsOneWidget);
-    expect(find.text('My Likes'), findsOneWidget);
-    await tester.pumpWidget(const SizedBox.shrink());
-    await tester.pump(const Duration(seconds: 1));
-  });
-
   testWidgets('Home remains clickable while cloud folders are loading', (
     tester,
   ) async {

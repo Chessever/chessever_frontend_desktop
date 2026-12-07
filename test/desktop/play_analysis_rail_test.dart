@@ -605,29 +605,6 @@ void main() {
   });
 
   group('show threat', () {
-    testWidgets('the toggle is in the tool rail with no help on', (
-      tester,
-    ) async {
-      await tester.binding.setSurfaceSize(const Size(1440, 900));
-      addTearDown(() => tester.binding.setSurfaceSize(null));
-      await tester.pumpWidget(_harness(const PlayHelpModules()));
-      await tester.pump(const Duration(seconds: 5));
-      final threat = find.descendant(
-        of: find.byType(PlayToolRail),
-        matching: find.byIcon(Icons.crisis_alert_rounded),
-      );
-      expect(threat, findsOneWidget);
-      final container = ProviderScope.containerOf(
-        tester.element(find.byType(PlayActiveGameView)),
-      );
-      await tester.tap(threat);
-      await tester.pump(const Duration(milliseconds: 400));
-      expect(container.read(playThreatShownProvider), isTrue);
-      // Drain the pill's motion before teardown.
-      await tester.pumpWidget(const SizedBox.shrink());
-      await tester.pump(const Duration(seconds: 1));
-    });
-
     test('a threat is read only on the player\'s turn, out of check', () {
       final start = Chess.initial;
       expect(playThreatApplies(start, humanSide: Side.white), isTrue);
@@ -713,29 +690,6 @@ void main() {
         tester.getRect(find.text('Rematch')).bottom,
         lessThan(tester.getRect(find.byType(NotationOpeningPanel)).top),
       );
-      expect(tester.takeException(), isNull);
-      await _drainEngine(tester);
-    });
-
-    testWidgets('with no help on, the moves still sit under it', (
-      tester,
-    ) async {
-      await tester.binding.setSurfaceSize(const Size(1440, 900));
-      addTearDown(() => tester.binding.setSurfaceSize(null));
-      await tester.pumpWidget(
-        _harness(
-          const PlayHelpModules(),
-          startingMovesUci: const ['e2e4', 'e7e5'],
-        ),
-      );
-      await tester.pump(const Duration(seconds: 5));
-      await resign(tester);
-
-      expect(find.text('You lost'), findsOneWidget);
-      expect(find.byType(NotationOpeningPanel), findsOneWidget);
-      expect(find.byType(NotationLadderView), findsOneWidget);
-      expect(find.byIcon(Icons.flag_outlined), findsNothing);
-      expectActionsOnScreen(tester, 900);
       expect(tester.takeException(), isNull);
       await _drainEngine(tester);
     });

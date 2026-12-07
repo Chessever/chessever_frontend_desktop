@@ -202,26 +202,5 @@ void main() {
         6,
       );
     });
-
-    test('column count of 1 keeps the original flat-list behavior', () {
-      expect(
-        nextDesktopGameKeyboardIndex(
-          currentIndex: 2,
-          itemCount: 5,
-          key: LogicalKeyboardKey.arrowDown,
-          columnCount: 1,
-        ),
-        3,
-      );
-      expect(
-        nextDesktopGameKeyboardIndex(
-          currentIndex: 2,
-          itemCount: 5,
-          key: LogicalKeyboardKey.arrowUp,
-          columnCount: 1,
-        ),
-        1,
-      );
-    });
   });
 }

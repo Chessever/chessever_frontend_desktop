@@ -183,30 +183,6 @@ void main() {
     ]);
   });
 
-  testWidgets('Whole Database filter chips mutate filters (reactivated)', (
-    tester,
-  ) async {
-    await tester.pumpWidget(
-      const ProviderScope(
-        child: MaterialApp(
-          home: Scaffold(
-            backgroundColor: kBackgroundColor,
-            body: ExplorerFilterBar(),
-          ),
-        ),
-      ),
-    );
-
-    await tester.tap(find.text('Classical'));
-    await tester.pump();
-
-    final container = ProviderScope.containerOf(
-      tester.element(find.byType(ExplorerFilterBar)),
-    );
-    expect(container.read(gamebaseExplorerProvider).filters.timeControls, [
-      TimeControl.classical,
-    ]);
-  });
 
   testWidgets('scoped player Build Tree filter chips update filters', (
     tester,

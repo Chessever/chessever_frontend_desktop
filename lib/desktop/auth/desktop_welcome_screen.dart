@@ -10,6 +10,7 @@ import 'package:motor/motor.dart';
 import 'package:chessever/desktop/services/auth/desktop_auth_browser.dart';
 import 'package:chessever/desktop/services/auth/desktop_auth_service.dart';
 import 'package:chessever/desktop/services/error_reporter.dart';
+import 'package:chessever/desktop/shell/compact_web_layout.dart';
 import 'package:chessever/desktop/widgets/cursor_mode.dart';
 import 'package:chessever/desktop/widgets/desktop_dialog_button.dart';
 import 'package:chessever/desktop/widgets/desktop_icon.dart';
@@ -43,6 +44,8 @@ class DesktopWelcomeScreen extends HookConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    final touchLayout =
+        compact && isCompactWebViewport(MediaQuery.sizeOf(context));
     final signingIn = useState<bool>(false);
     final lastError = useState<String?>(null);
     final errorText =
@@ -81,7 +84,10 @@ class DesktopWelcomeScreen extends HookConsumerWidget {
     final form = ConstrainedBox(
       constraints: BoxConstraints(maxWidth: compact ? 400 : 360),
       child: Padding(
-        padding: EdgeInsets.all(compact ? 28 : 48),
+        padding:
+            touchLayout
+                ? const EdgeInsets.symmetric(horizontal: 20, vertical: 24)
+                : EdgeInsets.all(compact ? 28 : 48),
         child: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -130,6 +136,7 @@ class DesktopWelcomeScreen extends HookConsumerWidget {
                           : 'Opening browser…')
                       : 'Continue with Google',
               primary: true,
+              touchLayout: touchLayout,
               disabled: signingIn.value,
               onTap: handleGoogleSignIn,
             ),
@@ -201,6 +208,7 @@ class _AuthButton extends StatefulWidget {
     required this.iconAsset,
     required this.label,
     required this.primary,
+    required this.touchLayout,
     required this.disabled,
     required this.onTap,
   });
@@ -210,6 +218,7 @@ class _AuthButton extends StatefulWidget {
   final String iconAsset;
   final String label;
   final bool primary;
+  final bool touchLayout;
   final bool disabled;
   final VoidCallback? onTap;
 
@@ -238,7 +247,13 @@ class _AuthButtonState extends State<_AuthButton> {
   @override
   Widget build(BuildContext context) {
     final scale =
-        widget.disabled ? 1.0 : (_pressed ? 0.97 : (_hovered ? 1.02 : 1.0));
+        widget.disabled
+            ? 1.0
+            : _pressed
+            ? 0.97
+            : _hovered && !widget.touchLayout
+            ? 1.02
+            : 1.0;
 
     return FTheme(
       data: FThemes.zinc.dark,
@@ -265,24 +280,30 @@ class _AuthButtonState extends State<_AuthButton> {
                   onHoverChange: widget.disabled ? null : _setHovered,
                   onStateChange: widget.disabled ? null : _setStates,
                   mainAxisSize: MainAxisSize.max,
-                  child: Row(
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    crossAxisAlignment: CrossAxisAlignment.center,
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      DesktopIcon(
-                        widget.iconAsset,
-                        size: 20,
-                        color: widget.primary ? null : kWhiteColor,
-                      ),
-                      const SizedBox(width: 12),
-                      Flexible(
-                        child: Text(
-                          widget.label,
-                          overflow: TextOverflow.ellipsis,
+                  child: Flexible(
+                    child: Row(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      crossAxisAlignment: CrossAxisAlignment.center,
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        DesktopIcon(
+                          widget.iconAsset,
+                          size: 20,
+                          color: widget.primary ? null : kWhiteColor,
                         ),
-                      ),
-                    ],
+                        const SizedBox(width: 12),
+                        Flexible(
+                          child: Text(
+                            widget.label,
+                            textAlign: TextAlign.center,
+                            overflow:
+                                widget.touchLayout
+                                    ? null
+                                    : TextOverflow.ellipsis,
+                          ),
+                        ),
+                      ],
+                    ),
                   ),
                 ),
               ),

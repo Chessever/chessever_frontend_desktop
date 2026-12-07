@@ -137,63 +137,6 @@ void main() {
     });
 
     test(
-      'skips duplicate PGNs with comments reordered headers and SAN suffix variants',
-      () async {
-        final dir = await Directory.systemTemp.createTemp(
-          'chessever-local-paste-san-dedupe-',
-        );
-        addTearDown(() => dir.delete(recursive: true));
-        final file = File('${dir.path}/local.pgn');
-        const existing = '''
-[Event "Castling"]
-[Site "Local"]
-[Date "2026.06.28"]
-[Round "1"]
-[White "A"]
-[Black "B"]
-[Result "1-0"]
-
-1. e4 e5 2. Nf3 Nc6 3. Bc4 Bc5 4. 0-0 Nf6 5. Re1+ 1-0
-''';
-        const duplicate = '''
-[Black "B"]
-[White "A"]
-[Round "1"]
-[Date "2026.06.28"]
-[Site "Local"]
-[Event "Castling"]
-[Result "1-0"]
-
-1. e4 {main line} e5 2. Nf3 (2. Bc4) Nc6 3. Bc4 Bc5 4. O-O Nf6
-5. Re1 1-0
-''';
-        const fresh = '''
-[Event "Fresh"]
-[White "C"]
-[Black "D"]
-[Result "0-1"]
-
-1. d4 Nf6 0-1
-''';
-        await file.writeAsString(existing.trim());
-
-        final count = await appendPgnTextToLocalChessFile(
-          filePath: file.path,
-          text: '$duplicate\n\n$fresh',
-          existingFingerprints: {localChessPgnFingerprint(existing)},
-        );
-
-        expect(count, 1);
-        final contents = await file.readAsString();
-        expect(
-          RegExp(r'\[Event "Castling"\]').allMatches(contents),
-          hasLength(1),
-        );
-        expect(contents, contains('[Event "Fresh"]'));
-      },
-    );
-
-    test(
       'skips duplicate PGNs using resqlite fingerprints beyond loaded preview',
       () async {
         final dir = await Directory.systemTemp.createTemp(

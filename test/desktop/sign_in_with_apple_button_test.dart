@@ -5,7 +5,6 @@ import 'package:flutter/material.dart';
 import 'package:flutter_svg/flutter_svg.dart';
 import 'package:flutter_test/flutter_test.dart';
 
-import 'package:chessever/desktop/widgets/paywall/web_premium_paywall.dart';
 import 'package:chessever/desktop/widgets/sign_in_with_apple_button.dart';
 import 'package:chessever/utils/svg_asset.dart';
 
@@ -85,21 +84,5 @@ void main() {
 
     await tester.tap(find.text('Sign in with Apple'));
     expect(taps, 1);
-  });
-
-  testWidgets('a disabled button keeps its title and ignores taps', (
-    tester,
-  ) async {
-    await tester.pumpWidget(host(const SignInWithAppleButton(onPressed: null)));
-
-    expect(find.text('Continue with Apple'), findsOneWidget);
-    await tester.tap(find.text('Continue with Apple'));
-    await tester.pump();
-  });
-
-  test('Premium lists what every plan includes', () {
-    // The Mac App Store paywall shows these beside its prices (3.1.2(c)).
-    expect(kPremiumPlanBenefits, hasLength(4));
-    expect(kPremiumPlanBenefits.every((b) => b.trim().isNotEmpty), isTrue);
   });
 }

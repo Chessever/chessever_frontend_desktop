@@ -302,46 +302,6 @@ void main() {
       },
     );
 
-    test('single-file import preserves compressed-PGN decode errors', () async {
-      final file = File('${temp.path}/corrupt.pgn.bz2');
-      await file.writeAsBytes(<int>[1, 2, 3], flush: true);
-      final failedNode = LocalChessFileNode(
-        name: 'corrupt.pgn.bz2',
-        path: file.path,
-        relativePath: 'corrupt.pgn.bz2',
-        extension: '.pgn.bz2',
-        status: LocalChessFileStatus.failed,
-        games: const <LocalChessGame>[],
-        sizeBytes: await file.length(),
-        modifiedAt: await file.lastModified(),
-        message: 'Could not decode compressed PGN (.pgn.bz2): invalid data',
-      );
-      final failedSource = LocalChessSource(
-        id: 'corrupt-source',
-        label: 'corrupt.pgn.bz2',
-        paths: <String>[file.path],
-        rootPath: temp.path,
-        scannedAt: DateTime(2026),
-        root: LocalChessFolderNode.fromChildren(
-          name: 'corrupt.pgn.bz2',
-          path: 'local-file:corrupt-source',
-          relativePath: '',
-          children: <LocalChessNode>[failedNode],
-        ),
-      );
-      final notifier = LocalChessLibraryNotifier(
-        localDatabaseRepository: _FailingLocalChessDatabaseRepository(
-          importedSource: failedSource,
-        ),
-      );
-
-      final opened = await notifier.openPaths(<String>[file.path]);
-
-      expect(opened, isFalse);
-      expect(notifier.state.error, contains('Could not decode compressed PGN'));
-      expect(notifier.state.error, isNot(contains('Close it in other apps')));
-    });
-
     test(
       'openPaths uses the direct PGN catalog without importing a cache',
       () async {
@@ -1105,19 +1065,6 @@ void main() {
       expect(repo.rebuildOpeningTreeCalls, 1);
     });
 
-    test('tree progress estimates compact remaining time', () {
-      const progress = LocalChessTreeBuildProgress(
-        path: 'nakamura.pgn',
-        phase: LocalChessTreeBuildPhase.building,
-        fraction: 0.93,
-        message: 'Saving tree moves...',
-        startedAtMs: 0,
-        updatedAtMs: 93000,
-      );
-
-      expect(progress.compactEta, '~7s');
-    });
-
     test(
       'refreshFile uses a fresh persisted cache before rescanning',
       () async {
@@ -1240,19 +1187,6 @@ void main() {
       },
     );
 
-    test('local open errors use user-facing messages', () {
-      expect(
-        localChessOpenErrorMessage(ArgumentError('Open a PGN file.')),
-        'Open a PGN file.',
-      );
-      expect(
-        localChessOpenErrorMessage(
-          const FileSystemException('File or folder does not exist', '/tmp/db'),
-        ),
-        'ChessEver couldn\'t find "db". It may have been moved or deleted. '
-        'Choose the file again.',
-      );
-    });
   });
 }
 

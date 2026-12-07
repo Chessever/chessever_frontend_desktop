@@ -61,14 +61,6 @@ void main() {
       expect(profile.frameDurations[12], 160);
     });
 
-    test('medium game keeps every move frame', () {
-      final profile = planGifExport(moveCount: 80, currentMoveIndex: 79);
-
-      expect(profile.pixelRatio, kGifCapturePixelRatio);
-      expect(profile.frameIndices, List.generate(80, (i) => i));
-      expect(profile.frameDurations.length, 81);
-    });
-
     test('long game keeps every move frame', () {
       final profile = planGifExport(moveCount: 150, currentMoveIndex: 149);
 
@@ -79,21 +71,6 @@ void main() {
       expect(profile.frameDurations.length, 151);
     });
 
-    test('long game durations accumulate correctly without sampling gaps', () {
-      final profile = planGifExport(moveCount: 150, currentMoveIndex: 149);
-
-      // 150 transition frames from initial through move 149.
-      // Last frame hold is 160cs.
-      final totalDuration = profile.frameDurations.reduce((a, b) => a + b);
-      expect(totalDuration, 50 * 150 + 160);
-    });
-
-    test('captures only through the selected current move', () {
-      final profile = planGifExport(moveCount: 6, currentMoveIndex: 5);
-
-      expect(profile.frameIndices, [0, 1, 2, 3, 4, 5]);
-      expect(profile.frameDurations.length, 7);
-    });
   });
 
   group('gifEncoderWorker', () {

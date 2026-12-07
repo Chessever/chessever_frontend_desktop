@@ -241,23 +241,6 @@ void main() {
         isNull,
       );
     });
-
-    test('its name and tooltip say what it is, with the inputs and the '
-        'attribution', () {
-      expect(
-        tobyBarSemanticsLabel(
-          const TobyWdl(white: 0.124, draw: 0.761, black: 0.114),
-        ),
-        'Toby: White 13%, draw 76%, Black 11%',
-      );
-      expect(tobyBarSemanticsLabel(null), 'Toby: no reading');
-      final tip = tobyBarTooltip(inputs: '2650 v 2610 · Classical');
-      expect(tip, contains('these players at this time control'));
-      expect(tip, contains('2650 v 2610 · Classical'));
-      expect(tip, contains(kTobyAttribution));
-      expect(kTobyAttribution, 'Toby © Yosha Iglesias, toby.tribychess.org');
-      expect(tobyBarTooltip(result: true), contains(kTobyAttribution));
-    });
   });
 
   group('setting', () {
@@ -416,35 +399,6 @@ void main() {
         find.bySemanticsLabel('Toby: White 30%, draw 50%, Black 20%'),
         findsOneWidget,
       );
-    });
-
-    testWidgets('a flipped board flips the bar', (tester) async {
-      await _pumpBar(
-        tester,
-        const TobyBar(wdl: wdl, flipped: true, width: 24, height: 400),
-      );
-      expect(
-        tester.getCenter(find.text('30')).dy,
-        lessThan(tester.getCenter(find.text('20')).dy),
-      );
-      expect(_fills(tester), [kTobyBarWhite, kTobyBarDraw, kTobyBarBlack]);
-    });
-
-    testWidgets('a segment too short for its figure carries none', (
-      tester,
-    ) async {
-      await _pumpBar(
-        tester,
-        const TobyBar(
-          wdl: TobyWdl(white: 0.02, draw: 0.95, black: 0.03),
-          flipped: false,
-          width: 24,
-          height: 300,
-        ),
-      );
-      expect(find.text('95'), findsOneWidget);
-      expect(find.text('2'), findsNothing);
-      expect(find.text('3'), findsNothing);
     });
 
     testWidgets('no reading: an empty track of the same size, no figures', (

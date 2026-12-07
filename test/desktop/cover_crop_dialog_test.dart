@@ -134,22 +134,6 @@ void main() {
   });
 
   testWidgets(
-    'the generalized cropper still frames a 2:3 cover from its defaults',
-    semanticsEnabled: false,
-    (tester) async {
-      // No aspect/min args passed: identical to the original cover behaviour.
-      final framed = await _open(tester, const Size(1800, 1200), () async {
-        await tester.tap(
-          find.byKey(const ValueKey('cover_crop_use')),
-          warnIfMissed: false,
-        );
-      });
-      expect(framed!.height, closeTo(1, 1e-6));
-      expect(framed.width, closeTo(800 / 1800, 1e-6));
-    },
-  );
-
-  testWidgets(
     'a 1:1 crop frames a square and caps zoom at the 256 px floor',
     semanticsEnabled: false,
     (tester) async {

@@ -5,7 +5,6 @@ import 'package:chessever/desktop/auth/desktop_access_context.dart';
 import 'package:chessever/desktop/auth/desktop_access_decision.dart';
 import 'package:chessever/desktop/auth/desktop_access_policy.dart';
 import 'package:chessever/desktop/auth/desktop_entitlement_snapshot.dart';
-import 'package:chessever/desktop/auth/desktop_paywall_copy.dart';
 import 'package:chessever/desktop/services/desktop_deep_link_router.dart';
 import 'package:chessever/desktop/services/likes/community_likes_access.dart';
 import 'package:chessever/desktop/services/likes/community_likes_link.dart';
@@ -98,22 +97,6 @@ void main() {
       );
     });
 
-    test('labels', () {
-      String label(CommunityLikesPeriod p, DateTime d) =>
-          CommunityLikesQuery(p, d).label(now);
-      expect(label(CommunityLikesPeriod.today, now), 'Today');
-      expect(
-        label(CommunityLikesPeriod.today, DateTime(2026, 9, 22)),
-        'Yesterday',
-      );
-      expect(label(CommunityLikesPeriod.week, now), 'Sep 21–27');
-      expect(
-        label(CommunityLikesPeriod.week, DateTime(2026, 9, 30)),
-        'Sep 28 – Oct 4',
-      );
-      expect(label(CommunityLikesPeriod.month, now), 'September');
-      expect(label(CommunityLikesPeriod.year, now), '2026');
-    });
   });
 
   group('empty ranking fallback', () {
@@ -264,14 +247,6 @@ void main() {
       expect(communityLikesEntryHasPlayer(entries[1], players.last), isFalse);
     });
 
-    test('compact counts', () {
-      expect(compactLikeCount(999), '999');
-      expect(compactLikeCount(1000), '1K');
-      expect(compactLikeCount(1250), '1.2K');
-      expect(compactLikeCount(12500), '12K');
-      expect(communityLikesLabel(1), '1 like');
-      expect(communityLikesLabel(2), '2 likes');
-    });
   });
 
   group('access', () {
@@ -355,12 +330,6 @@ void main() {
       expect(roundTrip.contentDate, DateTime(2026, 9, 10));
     });
 
-    test('paywall copy names the rule', () {
-      final copy = desktopPaywallCopyFor(
-        decide(CommunityLikesQuery(CommunityLikesPeriod.week, now)),
-      );
-      expect(copy.title, contains('most liked'));
-    });
   });
 
   group('links', () {

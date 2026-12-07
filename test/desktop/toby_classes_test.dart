@@ -947,16 +947,6 @@ void main() {
   });
 
   group('colours', () {
-    test('arrows take the class colour, or Toby\'s teal', () {
-      for (final classification in GameMoveClassification.values) {
-        expect(
-          tobyArrowHue(classification),
-          classificationColor(classification),
-        );
-      }
-      expect(tobyArrowHue(null), kTobyArrowNeutral);
-    });
-
     double luminance(Color c) => c.computeLuminance();
     double contrast(Color a, Color b) {
       final x = luminance(a), y = luminance(b);

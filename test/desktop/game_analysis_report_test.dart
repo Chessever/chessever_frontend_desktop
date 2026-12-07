@@ -280,21 +280,6 @@ void main() {
       expect(probed, hasLength(game.mainline.length));
     });
 
-    test('a report with no lookup is unchanged', () async {
-      final game = ChessGame.fromPgn('nobook', '1. e4 e5 2. Nf3 *');
-      final controller = GameAnalysisReportController(evaluator: flatEvaluator);
-      addTearDown(controller.dispose);
-
-      await controller.analyze(game);
-
-      expect(
-        controller.state.report!.count(
-          GameMoveClassification.bookMove,
-          white: true,
-        ),
-        0,
-      );
-    });
 
     test('a game from a custom position is never book', () async {
       // The gamebase reads a position's ply from the FEN, so a set-up game

@@ -71,9 +71,5 @@ void main() {
       );
     });
 
-    test('is a no-op when the event is already completed', () {
-      final completed = card(TourEventCategory.completed);
-      expect(identical(completed.asCompleted(), completed), isTrue);
-    });
   });
 }

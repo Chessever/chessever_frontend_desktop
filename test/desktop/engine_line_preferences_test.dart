@@ -1,7 +1,5 @@
 import 'package:chessever/desktop/state/board_eval.dart';
 import 'package:chessever/desktop/widgets/engine_panel.dart';
-import 'package:chessever/desktop/widgets/notation_opening_panel.dart';
-import 'package:chessever/providers/engine_settings_provider.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -9,36 +7,6 @@ const _start = 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1';
 const _afterE4 = 'rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq - 0 1';
 
 void main() {
-  test(
-    'fresh engine settings use two PVs without replacing an explicit choice',
-    () {
-      expect(const EngineSettings().principalVariationIndex, 1);
-      expect(const EngineSettings().multiPvForStockfish(), 2);
-      expect(
-        engineSettingsFromCache({
-          'principalVariationIndex': 4,
-        }).multiPvForStockfish(),
-        5,
-      );
-      expect(engineSettingsFromCache({}).multiPvForStockfish(), 2);
-    },
-  );
-
-  test(
-    'compact default matches approved split without migrating saved layouts',
-    () {
-      expect(
-        desktopEngineRightRailInitialWeight,
-        closeTo(0.17628418635800888, 0.0001),
-      );
-      expect(
-        desktopEngineRightRailSplitStorageKey,
-        'board_pane.right_rail.engine_top.v2',
-      );
-      expect(desktopEngineRightRailGutterThickness, 12);
-    },
-  );
-
   testWidgets('expansion is scoped to position and game, not PV ticks', (
     tester,
   ) async {

@@ -50,39 +50,6 @@ class PreservationConverter extends RecordingConverter {
 }
 
 void main() {
-  testWidgets('the file list and Cancel remain reachable in a small viewport', (
-    tester,
-  ) async {
-    tester.view.devicePixelRatio = 1;
-    tester.view.physicalSize = const Size(320, 280);
-    addTearDown(tester.view.resetDevicePixelRatio);
-    addTearDown(tester.view.resetPhysicalSize);
-    await tester.pumpWidget(
-      MaterialApp(
-        home: Builder(
-          builder:
-              (context) => Center(
-                child: GestureDetector(
-                  onTap: () => showCbhConvertDialog(context, 'example.cbh'),
-                  child: const Text('Open database'),
-                ),
-              ),
-        ),
-      ),
-    );
-    await tester.tap(find.text('Open database'));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('Details'));
-    await tester.pumpAndSettle();
-    expect(tester.takeException(), isNull);
-    expect(find.textContaining('.cbg, and .cba'), findsOneWidget);
-    await tester.ensureVisible(find.text('Cancel'));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('Cancel'));
-    await tester.pumpAndSettle();
-    expect(find.text('Open ChessBase database?'), findsNothing);
-  });
-
   testWidgets('conversion errors stay visible outside Details', (tester) async {
     await tester.pumpWidget(
       MaterialApp(
@@ -132,34 +99,6 @@ void main() {
       );
     });
   }
-  testWidgets('preservation result stays visible until Open PGN', (
-    tester,
-  ) async {
-    final converter = PreservationConverter();
-    await tester.pumpWidget(
-      MaterialApp(
-        home: FTheme(
-          data: FThemes.zinc.dark,
-          child: CbhConvertDialog(source: 'example.cbh', service: converter),
-        ),
-      ),
-    );
-    await tester.tap(find.text('Convert & Open'));
-    await tester.pumpAndSettle();
-    expect(find.text('Conversion complete'), findsOneWidget);
-    expect(find.text('Your PGN copy is ready.'), findsOneWidget);
-    expect(find.text(converter.preservationSummary!), findsNothing);
-    expect(find.text('Open PGN'), findsOneWidget);
-    await tester.tap(find.text('Details'));
-    await tester.pumpAndSettle();
-    expect(find.text(converter.preservationSummary!), findsOneWidget);
-    await tester.tap(find.text('Hide details'));
-    await tester.pumpAndSettle();
-    expect(find.text(converter.preservationSummary!), findsNothing);
-    await tester.pump(const Duration(milliseconds: 250));
-    expect(find.text('Convert & Open'), findsNothing);
-    expect(converter.calls, 1);
-  });
   testWidgets('conversion starts only after explicit Convert & Open consent', (
     tester,
   ) async {

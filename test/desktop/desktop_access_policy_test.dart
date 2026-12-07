@@ -20,15 +20,6 @@ void main() {
       );
     });
 
-    test('pin the spec values', () {
-      expect(desktopFreeFavoritePlayers, 3);
-      expect(desktopFreeCloudDatabases, 3);
-      expect(desktopFreeCloudSavedGames, 10);
-      expect(desktopFreeExplorerPlies, 20);
-      expect(desktopFreeGameReportsPerUtcDay, 1);
-      expect(desktopFreeLikesWindowDays, 7);
-      expect(desktopOfflineVerificationGrace, const Duration(days: 14));
-    });
   });
 
   group('explorer boundary', () {

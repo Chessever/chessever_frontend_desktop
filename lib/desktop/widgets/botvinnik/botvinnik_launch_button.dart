@@ -1,5 +1,6 @@
 import 'package:chessever/desktop/state/signed_out_events_presentation.dart';
 import 'package:flutter/material.dart';
+import 'package:forui/forui.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
 import 'package:chessever/chat/botvinnik_provider.dart';
@@ -14,6 +15,9 @@ enum BotvinnikLaunchVariant {
 
   /// Matches [DesktopToolbarPillButton] peers in a toolbar row.
   toolbar,
+
+  /// A touch-sized action for narrow toolbars.
+  icon,
 }
 
 /// "Ask Botvinnik" launch for a screen. Opens the shell dock with
@@ -40,11 +44,15 @@ class BotvinnikLaunchButton extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final readOnly = SignedOutEventsPresentationScope.maybeOf(context) != null;
-    final enabled = readOnly ||
+    final enabled =
+        readOnly ||
         ChatApi.buildEnabled &&
-        (ref.watch(botvinnikEnabledProvider).valueOrNull ?? true);
+            (ref.watch(botvinnikEnabledProvider).valueOrNull ?? true);
     if (!enabled) return const SizedBox.shrink();
-    void launch() { if (!readOnly) openBotvinnikDock(ref, screenContext: screenContext); }
+    void launch() {
+      if (!readOnly) openBotvinnikDock(ref, screenContext: screenContext);
+    }
+
     final button = switch (variant) {
       BotvinnikLaunchVariant.header => DesktopHeaderActionButton(
         label: 'Ask Botvinnik',
@@ -58,6 +66,20 @@ class BotvinnikLaunchButton extends ConsumerWidget {
         tooltip: tooltip,
         height: toolbarHeight,
         onPress: launch,
+      ),
+      BotvinnikLaunchVariant.icon => SizedBox.square(
+        dimension: toolbarHeight,
+        child: FTheme(
+          data: FThemes.zinc.dark,
+          child: Semantics(
+            label: tooltip,
+            child: FButton.icon(
+              style: FButtonStyle.ghost(),
+              onPress: readOnly ? null : launch,
+              child: const Icon(Icons.forum_outlined),
+            ),
+          ),
+        ),
       ),
     };
     if (leadingGap <= 0) return button;

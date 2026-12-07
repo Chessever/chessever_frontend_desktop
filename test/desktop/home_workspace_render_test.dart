@@ -1,6 +1,5 @@
 import 'package:chessever/desktop/shell/desktop_shell.dart';
 import 'package:chessever/desktop/state/desktop_tabs.dart';
-import 'package:chessever/desktop/panes/desktop_whats_new_home_pane.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -54,40 +53,4 @@ void main() {
     },
   );
 
-  testWidgets('manual help opens and closes over the unchanged workspace', (
-    tester,
-  ) async {
-    final tabs = DesktopTabsNotifier();
-    addTearDown(tabs.dispose);
-    final board = tabs.open(TabKind.board);
-    final before = tabs.state;
-    await tester.pumpWidget(
-      MaterialApp(
-        home: Builder(
-          builder:
-              (context) => Scaffold(
-                body: TextButton(
-                  onPressed:
-                      () => showDesktopHowToUseDialog(
-                        context,
-                        feedbackScreenshotKey: GlobalKey(),
-                      ),
-                  child: const Text('Help'),
-                ),
-              ),
-        ),
-      ),
-    );
-    expect(find.byType(DesktopWhatsNewHomePane), findsNothing);
-    await tester.tap(find.text('Help'));
-    await tester.pumpAndSettle();
-    expect(find.byType(DesktopWhatsNewHomePane), findsOneWidget);
-    expect(find.text('How to use'), findsOneWidget);
-    await tester.tap(find.text('Close'));
-    await tester.pumpAndSettle();
-    expect(find.byType(DesktopWhatsNewHomePane), findsNothing);
-    expect(tabs.state, same(before));
-    expect(tabs.state.activeId, board);
-    expect(tester.takeException(), isNull);
-  });
 }

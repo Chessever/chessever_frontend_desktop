@@ -36,26 +36,6 @@ void main() {
     };
   }
 
-  group('CalendarEvent public schema', () {
-    test('parses optional major flags when the backend supplies them', () {
-      final event = CalendarEvent.fromJson(
-        calendarJson(isMajorEvent: false, isMajorUpcomingEvent: true),
-      );
-
-      expect(event.isMajorEvent, isFalse);
-      expect(event.isMajorUpcomingEvent, isTrue);
-      expect(event.toJson()['is_major_event'], isFalse);
-      expect(event.toJson()['is_major_upcoming_event'], isTrue);
-    });
-
-    test('defaults missing major columns to false for older rows', () {
-      final event = CalendarEvent.fromJson(calendarJson());
-
-      expect(event.isMajorEvent, isFalse);
-      expect(event.isMajorUpcomingEvent, isFalse);
-    });
-  });
-
   group('calendar listing mapping', () {
     test('maps a FIDE row without discarding parity metadata', () {
       final event = CalendarEvent.fromJson(

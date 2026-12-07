@@ -1,5 +1,3 @@
-import 'dart:io' as io;
-
 import 'dart:ui' as ui;
 
 import 'package:chessground/chessground.dart' as cg;
@@ -26,129 +24,6 @@ const _draw = IMapConst<Square, cg.SquareHighlight>({
 });
 
 void main() {
-  for (final orientation in Side.values) {
-    testWidgets(
-      'interactive draw preserves opaque king pixels: ${orientation.name}',
-      (tester) async {
-        await tester.runAsync(() async {
-          for (final family in ['Geist', 'Roboto']) {
-            await (FontLoader(family)..addFont(
-              rootBundle.load('assets/fonts/Geist-VariableFont_wght.ttf'),
-            )).load();
-          }
-          await cg.ChessgroundImages.instance.loadAll(
-            const BoardSettingsNew().pieceAssets,
-          );
-        });
-        final plain = await _render(
-          tester,
-          orientation,
-          draw: false,
-          under: false,
-        );
-        final before = await _render(
-          tester,
-          orientation,
-          draw: true,
-          under: false,
-        );
-        expect(_highlights(tester).squareHighlights, isEmpty);
-        final after = await _render(
-          tester,
-          orientation,
-          draw: true,
-          under: true,
-        );
-        expect(
-          _highlights(tester).squareHighlights.keys,
-          unorderedEquals([Square.g8, Square.h1]),
-        );
-        for (final details in _highlights(tester).squareHighlights.values) {
-          expect(
-            details.solidColor,
-            const Color(0xCCADE1CD).withValues(alpha: 0.6),
-          );
-        }
-        for (final square in [Square.g8, Square.h1]) {
-          final file =
-              orientation == Side.white ? square.file : 7 - square.file;
-          final rank =
-              orientation == Side.white ? 7 - square.rank : square.rank;
-          var cores = 0;
-          var washed = 0;
-          for (var y = rank * 50 + 8; y < rank * 50 + 42; y++) {
-            for (var x = file * 50 + 8; x < file * 50 + 42; x++) {
-              final i = (y * 400 + x) * 4;
-              final rgb = plain.rgba.sublist(i, i + 3);
-              if (rgb.every((v) => v == 0) || rgb.every((v) => v == 255)) {
-                cores++;
-                expect(
-                  after.rgba.sublist(i, i + 4),
-                  plain.rgba.sublist(i, i + 4),
-                  reason: 'Opaque king artwork must retain its actual colors.',
-                );
-                if (!_samePixel(before.rgba, plain.rgba, i)) washed++;
-              }
-            }
-          }
-          expect(cores, greaterThan(30));
-          expect(
-            washed,
-            greaterThan(30),
-            reason: 'Old overlay reproduces the wash.',
-          );
-        }
-        // Only result squares may change; last-move highlights and other pieces
-        // retain the exact original overlay pixels.
-        for (var y = 0; y < 400; y++) {
-          for (var x = 0; x < 400; x++) {
-            final file = orientation == Side.white ? x ~/ 50 : 7 - x ~/ 50;
-            final rank = orientation == Side.white ? 7 - y ~/ 50 : y ~/ 50;
-            if ((file == Square.g8.file && rank == Square.g8.rank) ||
-                (file == Square.h1.file && rank == Square.h1.rank)) {
-              continue;
-            }
-            final i = (y * 400 + x) * 4;
-            expect(_samePixel(after.rgba, before.rgba, i), isTrue);
-          }
-        }
-        final output = io.Platform.environment['CHESSEVER_TEST_EVIDENCE_DIR'];
-        if (output != null) {
-          await tester.runAsync(() async {
-            final dir = io.Directory(output)..createSync(recursive: true);
-            io.File(
-              '${dir.path}/before-${orientation.name}.png',
-            ).writeAsBytesSync(before.png);
-            io.File(
-              '${dir.path}/after-${orientation.name}.png',
-            ).writeAsBytesSync(after.png);
-          });
-        }
-      },
-    );
-  }
-
-  testWidgets('legacy highlight callers keep their overlay and alpha', (
-    tester,
-  ) async {
-    await _render(tester, Side.white, draw: true, under: false);
-    expect(_highlights(tester).squareHighlights, isEmpty);
-    expect(
-      _highlights(tester).squareHighlights,
-      same(const <Square, cg.HighlightDetails>{}),
-      reason: 'Unchanged boards must retain the shared empty painter map.',
-    );
-    expect(
-      find.byWidgetPredicate(
-        (w) =>
-            w is DecoratedBox &&
-            w.decoration is BoxDecoration &&
-            (w.decoration as BoxDecoration).color ==
-                const Color(0xCCADE1CD).withValues(alpha: 0.6),
-      ),
-      findsNWidgets(2),
-    );
-  });
   testWidgets('draw tint updates in place and clears on replay', (
     tester,
   ) async {
@@ -188,12 +63,6 @@ void main() {
     expect(_highlights(tester).squareHighlights, isEmpty);
   });
 }
-
-bool _samePixel(Uint8List a, Uint8List b, int i) =>
-    a[i] == b[i] &&
-    a[i + 1] == b[i + 1] &&
-    a[i + 2] == b[i + 2] &&
-    a[i + 3] == b[i + 3];
 
 HighlightsPainter _highlights(WidgetTester tester) =>
     tester

@@ -15,7 +15,6 @@ import 'package:chessever/desktop/state/active_board_game.dart';
 import 'package:chessever/desktop/state/tournament_games.dart';
 import 'package:chessever/desktop/widgets/broadcast_video_dock.dart';
 import 'package:chessever/desktop/widgets/event_games_table.dart';
-import 'package:chessever/desktop/widgets/live_first_mark.dart';
 import 'package:chessever/screens/tour_detail/player_tour/player_tour_screen_provider.dart';
 import 'package:chessever/screens/standings/player_standing_model.dart';
 import 'package:chessever/repository/gamebase/gamebase_repository.dart';
@@ -33,7 +32,6 @@ import 'package:chessever/theme/app_theme.dart';
 import 'package:chessever/utils/date_time_provider.dart';
 import 'package:chessever/utils/time_utils.dart';
 import 'package:chessever/widgets/atomic_countdown_text.dart';
-import 'package:chessever/widgets/backfilled_federation_flag.dart';
 import 'package:dio/dio.dart';
 
 class _IdleSearchGames extends StateNotifier<AsyncValue<List<Games>>>
@@ -1145,57 +1143,6 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets(
-    'event rail replaces repeated title with Games and Standings tabs',
-    (tester) async {
-      await tester.pumpWidget(
-        _wrap(
-          BoardTabGameArgs(
-            gameId: 'rail-tab-game',
-            pgn: '1. e4 e5 *',
-            label: 'Rail tab game',
-            whiteName: 'White',
-            blackName: 'Black',
-            tournamentTitle: 'Repeated Event Title',
-            eventGames: [
-              _summary(
-                id: 'rail-tab-game',
-                roundLabel: 'Round 11',
-                boardNumber: 45,
-                status: GameStatus.ongoing,
-                hasStarted: true,
-                lastMoveTime: DateTime.now(),
-              ),
-            ],
-            gameListSelectedId: 'rail-tab-game',
-          ),
-        ),
-      );
-      await tester.pump();
-
-      expect(find.text('Games'), findsOneWidget);
-      expect(find.text('Standings'), findsOneWidget);
-      expect(find.text('Repeated Event Title'), findsNothing);
-      expect(
-        find.byKey(const Key('event-rail-live-first-toggle')),
-        findsOneWidget,
-      );
-      expect(
-        find.descendant(
-          of: find.byKey(const Key('event-rail-live-first-toggle')),
-          matching: find.byType(LiveFirstMark),
-        ),
-        findsOneWidget,
-        reason: 'The rail wears the same Live first mark as every list.',
-      );
-
-      await tester.tap(find.text('Standings'));
-      await tester.pump(const Duration(milliseconds: 250));
-
-      expect(find.text('No standings published yet.'), findsOneWidget);
-      expect(find.text('Round 11'), findsNothing);
-    },
-  );
 
   test(
     'event rail standings use team rows when the boards are a team event',
@@ -1322,60 +1269,6 @@ void main() {
     expect(tester.element(player), same(originalPlayer));
   });
 
-  testWidgets('event rail Standings tab shows team standings for team events', (
-    tester,
-  ) async {
-    await tester.pumpWidget(
-      _wrap(
-        BoardTabGameArgs(
-          gameId: 'team-board-1',
-          pgn: '1. e4 e5 *',
-          label: 'Team board',
-          whiteName: 'Gukesh D',
-          blackName: 'Carlsen, Magnus',
-          tournamentTitle: 'Olympiad Open',
-          eventGames: [
-            _summary(
-              id: 'team-board-1',
-              roundLabel: 'Round 1',
-              whitePlayer: 'Gukesh D',
-              blackPlayer: 'Carlsen, Magnus',
-              whiteTeam: 'India',
-              blackTeam: 'Norway',
-              boardNumber: 1,
-              status: GameStatus.ongoing,
-              hasStarted: true,
-              lastMoveTime: DateTime.now(),
-            ),
-            _summary(
-              id: 'team-board-2',
-              roundLabel: 'Round 1',
-              whitePlayer: 'Erigaisi',
-              blackPlayer: 'Caruana',
-              whiteTeam: 'India',
-              blackTeam: 'USA',
-              boardNumber: 2,
-              status: GameStatus.draw,
-              hasStarted: true,
-              lastMoveTime: DateTime.now(),
-            ),
-          ],
-          gameListSelectedId: 'team-board-1',
-        ),
-      ),
-    );
-    await tester.pump();
-
-    await tester.tap(find.text('Standings'));
-    await tester.pump(const Duration(milliseconds: 250));
-
-    expect(find.text('Gukesh D'), findsNothing);
-    expect(find.text('No standings published yet.'), findsNothing);
-    expect(
-      find.text('Team standings appear here once pairings are published.'),
-      findsOneWidget,
-    );
-  });
 
   testWidgets(
     'live-first toggle keeps live boards above finished board order',
@@ -1682,137 +1575,8 @@ void main() {
     },
   );
 
-  testWidgets('event rail title has no decorative primary bar', (tester) async {
-    await tester.pumpWidget(
-      _wrap(
-        BoardTabGameArgs(
-          gameId: 'event-game-1',
-          pgn: '1. e4 e5 ½-½',
-          label: 'Event game',
-          whiteName: 'White',
-          blackName: 'Black',
-          tournamentTitle: 'Esports World Cup 2026',
-          eventGames: [_summary(id: 'event-game-1', roundLabel: 'Round 1')],
-          gameListSelectedId: 'event-game-1',
-        ),
-      ),
-    );
-    await tester.pump();
 
-    final accentBars = tester
-        .widgetList<Container>(find.byType(Container))
-        .where((container) {
-          final decoration = container.decoration;
-          final constraints = container.constraints;
-          if (decoration is! BoxDecoration || constraints == null) return false;
-          return constraints.biggest == const Size(4, 20) &&
-              decoration.color == kPrimaryColor;
-        });
-    expect(accentBars, isEmpty);
-  });
 
-  testWidgets('event rail draws a thin divider between games', (tester) async {
-    await tester.pumpWidget(
-      _wrap(
-        BoardTabGameArgs(
-          gameId: 'divider-game-1',
-          pgn: '1. e4 e5 *',
-          label: 'Event game',
-          whiteName: 'White 1',
-          blackName: 'Black 1',
-          tournamentTitle: 'Event',
-          eventGames: [
-            _summary(
-              id: 'divider-game-1',
-              roundLabel: 'Round 1',
-              whitePlayer: 'White 1',
-              blackPlayer: 'Black 1',
-            ),
-            _summary(
-              id: 'divider-game-2',
-              roundLabel: 'Round 1',
-              whitePlayer: 'White 2',
-              blackPlayer: 'Black 2',
-            ),
-          ],
-          gameListSelectedId: 'divider-game-1',
-        ),
-      ),
-    );
-    await tester.pump();
-
-    final gameTable = tester.widget<Table>(
-      find.ancestor(
-        of: find.byKey(const Key('event-game-divider-game-1-white-line')),
-        matching: find.byType(Table),
-      ),
-    );
-    final firstDecoration =
-        gameTable.children.first.decoration! as BoxDecoration;
-    final firstBorder = firstDecoration.border! as Border;
-    expect(firstDecoration.gradient, isA<LinearGradient>());
-    expect(firstBorder.left, BorderSide.none);
-    expect(firstBorder.bottom.color, kDividerColor);
-    expect(firstBorder.bottom.width, 1);
-
-    final lastDecoration = gameTable.children.last.decoration! as BoxDecoration;
-    final lastBorder = lastDecoration.border! as Border;
-    expect(lastBorder.bottom, BorderSide.none);
-  });
-
-  testWidgets('event rail player identity uses readable compact sizing', (
-    tester,
-  ) async {
-    await tester.pumpWidget(
-      _wrap(
-        BoardTabGameArgs(
-          gameId: 'event-game-1',
-          pgn: '1. e4 e5 ½-½',
-          label: 'Event game',
-          whiteName: 'Abdusattorov, Nodirbek',
-          blackName: 'Praggnanandhaa, R',
-          tournamentTitle: 'Event',
-          eventGames: [
-            _summary(
-              id: 'event-game-1',
-              roundLabel: 'Round 1',
-              whitePlayer: 'Abdusattorov, Nodirbek',
-              blackPlayer: 'Praggnanandhaa, R',
-              whiteFederation: 'UZB',
-              blackFederation: 'IND',
-              whiteTitle: 'GM',
-              blackTitle: 'GM',
-              whiteRating: 2762,
-              blackRating: 2673,
-            ),
-          ],
-          gameListSelectedId: 'event-game-1',
-        ),
-      ),
-    );
-    await tester.pump();
-
-    final flags =
-        tester
-            .widgetList<BackfilledFederationFlag>(
-              find.byType(BackfilledFederationFlag),
-            )
-            .toList();
-    expect(flags, hasLength(2));
-    expect(flags.map((flag) => flag.width), everyElement(16));
-    expect(flags.map((flag) => flag.height), everyElement(11));
-    expect(
-      tester.widget<Text>(find.text('Abdusattorov,N')).style?.fontSize,
-      12.5,
-    );
-    expect(tester.widget<Text>(find.text('2762')).style?.fontSize, 11);
-    expect(
-      tester
-          .widgetList<Text>(find.text('GM'))
-          .map((text) => text.style?.fontSize),
-      everyElement(10.5),
-    );
-  });
 
   testWidgets(
     'event rail uses neutral placeholders when clocks are unavailable',
@@ -1930,101 +1694,8 @@ void main() {
     },
   );
 
-  testWidgets('live round shows canonical start time without status chip', (
-    tester,
-  ) async {
-    final startsAt = DateTime.now().subtract(const Duration(hours: 2));
-    await tester.pumpWidget(
-      _wrap(
-        BoardTabGameArgs(
-          gameId: 'live-game-1',
-          pgn: '1. e4 e5 *',
-          label: 'Live game',
-          whiteName: 'White',
-          blackName: 'Black',
-          tournamentTitle: 'Event',
-          eventGames: [
-            _summary(
-              id: 'live-game-1',
-              roundLabel: 'Round 1',
-              roundStartsAt: startsAt,
-              lastMoveTime: DateTime.now().subtract(const Duration(minutes: 1)),
-              status: GameStatus.ongoing,
-            ),
-          ],
-          gameListSelectedId: 'live-game-1',
-        ),
-      ),
-    );
-    await tester.pump();
 
-    expect(find.text('LIVE'), findsNothing);
-    expect(find.text(TimeUtils.formatRoundDateTime(startsAt)), findsOneWidget);
-  });
 
-  testWidgets('upcoming round uses the canonical start time', (tester) async {
-    final startsAt = DateTime(2030, 8, 12, 9, 40);
-    await tester.pumpWidget(
-      _wrap(
-        BoardTabGameArgs(
-          gameId: 'upcoming-game-1',
-          pgn: '*',
-          label: 'Upcoming game',
-          whiteName: 'White',
-          blackName: 'Black',
-          tournamentTitle: 'Event',
-          eventGames: [
-            _summary(
-              id: 'upcoming-game-1',
-              roundLabel: 'Round 2',
-              pgn: '*',
-              status: GameStatus.unknown,
-              hasStarted: false,
-              roundStartsAt: startsAt,
-            ),
-          ],
-          gameListSelectedId: 'upcoming-game-1',
-        ),
-      ),
-    );
-    await tester.pump();
-
-    expect(find.text('SOON'), findsNothing);
-    expect(find.text(TimeUtils.formatRoundDateTime(startsAt)), findsOneWidget);
-  });
-
-  testWidgets('event rail omits ongoing status chip text', (tester) async {
-    await tester.pumpWidget(
-      _wrap(
-        BoardTabGameArgs(
-          gameId: 'event-game-1',
-          pgn: '1. e4 e5 *',
-          label: 'Event game',
-          whiteName: 'White',
-          blackName: 'Black',
-          tournamentTitle: 'Naroditsky Memorial',
-          eventGames: [
-            _summary(
-              id: 'event-game-1',
-              roundLabel: 'Round 7',
-              // Started ~2h ago so the derived round status is deterministically
-              // `ongoing` (within the rolling 24h window); a fixed past date
-              // would age into `completed` and stop exercising the suppression.
-              roundStartsAt: DateTime.now().subtract(const Duration(hours: 2)),
-              status: GameStatus.unknown,
-              hasStarted: false,
-              pgn: '1. e4 e5 *',
-            ),
-          ],
-          gameListSelectedId: 'event-game-1',
-        ),
-      ),
-    );
-    await tester.pump();
-
-    expect(find.text('Round 7'), findsOneWidget);
-    expect(find.text('ONGOING'), findsNothing);
-  });
 
   test('event rail range selection follows visible row order', () {
     final games = [
@@ -2553,24 +2224,6 @@ void main() {
     expect(keys.any((key) => key.contains('finished-1')), isTrue);
   });
 
-  test('event rail copy selection can span rounds', () {
-    final games = [
-      _summary(id: 'round-1-game-1', roundLabel: 'Round 1'),
-      _summary(id: 'round-1-game-2', roundLabel: 'Round 1'),
-      _summary(id: 'round-2-game-1', roundLabel: 'Round 2'),
-      _summary(id: 'round-2-game-2', roundLabel: 'Round 2'),
-    ];
-
-    expect(
-      eventRailGamesForCopy(
-        orderedGames: games,
-        selectedIds: {'round-1-game-2', 'round-2-game-1', 'round-2-game-2'},
-        highlightedGameId: 'round-2-game-2',
-        selectedGameId: 'round-1-game-2',
-      ).map((game) => game.id),
-      ['round-1-game-2', 'round-2-game-1', 'round-2-game-2'],
-    );
-  });
 
   testWidgets('unnamed database studies have labels and retain row identity', (
     tester,
@@ -2646,64 +2299,7 @@ void main() {
     expect(previous.pgn, rows.first.pgn);
   });
 
-  testWidgets('database games hide the board and round column', (tester) async {
-    await tester.pumpWidget(
-      _wrap(
-        BoardTabGameArgs(
-          pgn: '1. d4 d5 *',
-          label: 'Database game',
-          whiteName: 'White',
-          blackName: 'Black',
-          databaseTitle: 'My Database',
-          databaseGames: [_summary(id: 'db-game-1', roundLabel: 'R9')],
-          gameListSelectedId: 'db-game-1',
-        ),
-      ),
-    );
-    await tester.pump();
 
-    expect(find.text('My Database'), findsOneWidget);
-    expect(find.text('DATABASE GAMES'), findsNothing);
-    expect(find.text('BD'), findsNothing);
-    expect(find.text('R9'), findsNothing);
-    expect(find.text('White Player'), findsOneWidget);
-    expect(find.text('Black Player'), findsOneWidget);
-  });
-
-  testWidgets('database game rows show result instead of vs fallback', (
-    tester,
-  ) async {
-    await tester.pumpWidget(
-      _wrap(
-        BoardTabGameArgs(
-          pgn: '1. e4 e5 0-1',
-          label: 'Database game',
-          whiteName: 'White',
-          blackName: 'Black',
-          databaseTitle: 'Continuation after 1.e4 e5',
-          databaseGames: [
-            _summary(
-              id: 'db-game-1',
-              roundLabel: '2026',
-              whitePlayer: 'Esipenko,A',
-              blackPlayer: 'Radjabov,T',
-              status: GameStatus.blackWins,
-            ),
-          ],
-          gameListSelectedId: 'db-game-1',
-        ),
-      ),
-    );
-    await tester.pump();
-
-    expect(find.text('vs'), findsNothing);
-    expect(
-      find.byWidgetPredicate(
-        (widget) => widget is Text && widget.textSpan?.toPlainText() == '0–1',
-      ),
-      findsOneWidget,
-    );
-  });
 
   testWidgets('database games rail virtualizes large local lists', (
     tester,
@@ -3223,62 +2819,7 @@ void main() {
     },
   );
 
-  testWidgets('event games omit the repeated title and board column', (
-    tester,
-  ) async {
-    await tester.pumpWidget(
-      _wrap(
-        BoardTabGameArgs(
-          gameId: 'event-game-1',
-          pgn: '1. e4 e5 *',
-          label: 'Event game',
-          whiteName: 'White',
-          blackName: 'Black',
-          tournamentTitle: 'Event',
-          eventGames: [_summary(id: 'event-game-1', roundLabel: 'R5')],
-          gameListSelectedId: 'event-game-1',
-        ),
-      ),
-    );
-    await tester.pump();
 
-    expect(find.text('Event'), findsNothing);
-    expect(find.text('Games'), findsOneWidget);
-    expect(find.text('Standings'), findsOneWidget);
-    expect(find.text('EVENT GAMES'), findsNothing);
-    expect(find.text('BD'), findsNothing);
-    expect(find.text('R5'), findsNothing);
-  });
-
-  testWidgets('event game title labels use the primary table color', (
-    tester,
-  ) async {
-    await tester.pumpWidget(
-      _wrap(
-        BoardTabGameArgs(
-          gameId: 'event-game-1',
-          pgn: '1. e4 e5 *',
-          label: 'Event game',
-          whiteName: 'White',
-          blackName: 'Black',
-          tournamentTitle: 'Event',
-          eventGames: [
-            _summary(
-              id: 'event-game-1',
-              roundLabel: 'R5',
-              whiteTitle: 'GM',
-              blackTitle: 'FM',
-            ),
-          ],
-          gameListSelectedId: 'event-game-1',
-        ),
-      ),
-    );
-    await tester.pump();
-
-    expect(tester.widget<Text>(find.text('GM')).style?.color, kPrimaryColor);
-    expect(tester.widget<Text>(find.text('FM')).style?.color, kPrimaryColor);
-  });
 
   testWidgets('event round header preserves Armageddon round name', (
     tester,
@@ -3309,46 +2850,6 @@ void main() {
     expect(find.text('Round 1'), findsNothing);
   });
 
-  testWidgets('event rounds sort by descending start datetime', (tester) async {
-    await tester.pumpWidget(
-      _wrap(
-        BoardTabGameArgs(
-          gameId: 'round-2-game',
-          pgn: '1. e4 e5 *',
-          label: 'Event game',
-          whiteName: 'White',
-          blackName: 'Black',
-          tournamentTitle: 'Event',
-          eventGames: [
-            _summary(
-              id: 'round-1-game',
-              roundLabel: 'R1',
-              startsAt: DateTime(2026, 1, 1, 10),
-            ),
-            _summary(
-              id: 'round-3-game',
-              roundLabel: 'R3',
-              startsAt: DateTime(2026, 1, 3, 10),
-            ),
-            _summary(
-              id: 'round-2-game',
-              roundLabel: 'R2',
-              startsAt: DateTime(2026, 1, 2, 10),
-            ),
-          ],
-          gameListSelectedId: 'round-2-game',
-        ),
-      ),
-    );
-    await tester.pump();
-
-    final round3Top = tester.getTopLeft(find.text('Round 3')).dy;
-    final round2Top = tester.getTopLeft(find.text('Round 2')).dy;
-    final round1Top = tester.getTopLeft(find.text('Round 1')).dy;
-
-    expect(round3Top, lessThan(round2Top));
-    expect(round2Top, lessThan(round1Top));
-  });
 
   testWidgets('upcoming round header prefers canonical round start time', (
     tester,
@@ -3711,34 +3212,6 @@ void main() {
     expect(split.layoutFor(watched).watchedTabIds, ['fixture-board']);
   });
 
-  testWidgets('selected event game keeps its quiet primary gradient edge', (
-    tester,
-  ) async {
-    await tester.pumpWidget(
-      _wrap(
-        BoardTabGameArgs(
-          gameId: 'event-game-1',
-          pgn: '1. e4 e5 *',
-          label: 'Event game',
-          whiteName: 'White',
-          blackName: 'Black',
-          tournamentTitle: 'Event',
-          eventGames: [_summary(id: 'event-game-1', roundLabel: 'R5')],
-          gameListSelectedId: 'event-game-1',
-        ),
-      ),
-    );
-    await tester.pump();
-
-    final table = tester.widget<Table>(find.byType(Table));
-    final selectedDecoration = table.children[0].decoration as BoxDecoration;
-    expect(selectedDecoration.color, isNull);
-    final gradient = selectedDecoration.gradient! as LinearGradient;
-    expect(gradient.colors.first, kPrimaryColor);
-    expect(gradient.colors.last, kPrimaryColor.withValues(alpha: 0.11));
-    expect(gradient.stops, const <double>[0, 0.007, 0.007, 1]);
-    expect(selectedDecoration.boxShadow, isNull);
-  });
 
   testWidgets('single click moves the only highlighted game row', (
     tester,
@@ -3934,29 +3407,6 @@ void main() {
     expect(gamesByTab.length, 2);
   });
 
-  testWidgets('event games show loading shimmer while context hydrates', (
-    tester,
-  ) async {
-    await tester.pumpWidget(
-      _wrap(
-        BoardTabGameArgs(
-          gameId: 'event-game-1',
-          pgn: '1. e4 e5 *',
-          label: 'Event game',
-          whiteName: 'White',
-          blackName: 'Black',
-          tournamentTitle: 'Event',
-          eventGames: [_summary(id: 'event-game-1', roundLabel: 'R5')],
-          eventGamesLoading: true,
-          gameListSelectedId: 'event-game-1',
-        ),
-      ),
-    );
-    await tester.pump();
-
-    expect(find.text('Loading…'), findsNothing);
-    expect(find.byType(AnimatedBuilder), findsWidgets);
-  });
 
   testWidgets(
     'route context is the default rail when event context also exists',

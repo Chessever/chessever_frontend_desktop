@@ -8,6 +8,7 @@ import 'package:flutter/material.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
 import 'package:chessever/desktop/widgets/desktop_compact_player_identity.dart';
+import 'package:chessever/desktop/shell/compact_web_layout.dart';
 import 'package:chessever/desktop/widgets/table_display_value.dart';
 import 'package:chessever/desktop/widgets/cursor_mode.dart';
 import 'package:chessever/desktop/widgets/deferred_pointer_state.dart';
@@ -198,6 +199,7 @@ class DesktopGameCard extends ConsumerWidget {
 
     if (visualPreviewOnly) return card;
     final payload = dragPayload;
+    final compact = isCompactWebLayout(context);
     void openInBackgroundTab() {
       final p = payload;
       if (p == null) {
@@ -214,11 +216,12 @@ class DesktopGameCard extends ConsumerWidget {
         onTap: onTap,
         onDoubleTap: onDoubleTap,
         onContextMenu: onContextMenu,
+        openContextMenuOnLongPress: compact,
         child: card,
       ),
     );
 
-    if (payload == null) return tappable;
+    if (payload == null || compact) return tappable;
 
     // Drag feedback is a compact pill mimicking a tab chip (icon + names)
     // so the strip's drop target reads as "this becomes a tab". Sized to
@@ -243,6 +246,7 @@ class _DesktopGameCardGestureRegion extends StatefulWidget {
     required this.onTap,
     required this.onDoubleTap,
     required this.onContextMenu,
+    required this.openContextMenuOnLongPress,
     required this.child,
   });
 
@@ -251,6 +255,7 @@ class _DesktopGameCardGestureRegion extends StatefulWidget {
   final VoidCallback? onTap;
   final VoidCallback? onDoubleTap;
   final ValueChanged<Offset>? onContextMenu;
+  final bool openContextMenuOnLongPress;
   final Widget child;
 
   @override
@@ -313,6 +318,10 @@ class _DesktopGameCardGestureRegionState
             widget.onContextMenu == null
                 ? null
                 : (details) => widget.onContextMenu!(details.globalPosition),
+        onLongPressStart:
+            widget.openContextMenuOnLongPress && widget.onContextMenu != null
+                ? (details) => widget.onContextMenu!(details.globalPosition)
+                : null,
         onTap: handlesSingleTap ? _handleTap : null,
         onDoubleTap: widget.onDoubleTap == null ? null : _handleDoubleTap,
         child: widget.child,

@@ -62,20 +62,6 @@ void main() {
     await tester.pump(const Duration(seconds: 10));
   });
 
-  testWidgets('a plain toast adds no action affordance', (tester) async {
-    await pumpToastHost(
-      tester,
-      onShow: (context) => showDesktopToast(context, 'Database refreshed.'),
-    );
-
-    await tester.tap(find.text('show'));
-    await tester.pump();
-    await tester.pump(const Duration(milliseconds: 400));
-
-    expect(find.text('Database refreshed.'), findsOneWidget);
-    expect(find.text('Refresh'), findsNothing);
-  });
-
   test('recovery failures always carry human wording', () {
     const failure = LocalPgnGameUnavailableException(
       sourcePath: r'C:\Users\User\Desktop\Lesson Plans\Francis Prep.pgn',

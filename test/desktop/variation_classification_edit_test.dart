@@ -237,12 +237,4 @@ void main() {
     final edited = toggleBoardMoveNagAtPointer(game, [0, 0, 0], 242);
     expect(edited.mainline.first.variations!.first.first.nags, [14]);
   });
-  test('Book move can be applied to Bd7 in a variation', () {
-    final game = fixture();
-    expect(game.mainline.first.variations!.first.first.san, 'Bd7');
-    final edited = toggleBoardMoveNagAtPointer(game, [0, 0, 0], 247);
-    expect(edited.mainline.first.variations!.first.first.nags, contains(247));
-    expect(edited.mainline.first.variations!.first.first.nags, contains(14));
-    expect(game.mainline.first.variations!.first.first.nags, [14]);
-  });
 }

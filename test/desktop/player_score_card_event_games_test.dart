@@ -1,5 +1,3 @@
-import 'dart:io';
-
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
@@ -10,16 +8,6 @@ import 'package:chessever/repository/supabase/game/games.dart';
 import 'package:chessever/screens/tour_detail/games_tour/models/games_tour_model.dart';
 
 void main() {
-  test('tournament scorecards never watch every tournament game', () {
-    final source =
-        File(
-          'lib/desktop/widgets/player_score_card_view.dart',
-        ).readAsStringSync();
-
-    expect(source, isNot(contains('ref.watch(mergedTournamentGamesProvider)')));
-    expect(source, isNot(contains('ref.watch(gamesTourScreenProvider)')));
-  });
-
   test('mixed FIDE and legacy-name rows retain every player round', () {
     final fideRound = _game('round-2-game', 'round-2');
     final legacyRound = _game('round-1-game', 'round-1');

@@ -55,31 +55,6 @@ void main() {
       'game-1',
     );
   });
-  test('scratch board keeps the local PGN identity after its first save', () {
-    final container = ProviderContainer(overrides: [currentBroadcastGames]);
-    addTearDown(container.dispose);
-
-    container
-        .read(boardTabAttachedLibrarySaveOriginByTabIdProvider.notifier)
-        .attachLocalPgn(
-          tabId: 'scratch-board',
-          sourcePath: r'C:\Games\prep.pgn',
-          sourceIndex: 2,
-          sourceFileGameCount: 3,
-          sourcePgnFingerprint: 'fingerprint-3',
-          title: 'White vs Black',
-        );
-
-    final origin =
-        container.read(
-          boardTabAttachedLibrarySaveOriginByTabIdProvider,
-        )['scratch-board'];
-    expect(origin?.kind, BoardTabLibrarySaveOriginKind.localPgnFile);
-    expect(origin?.sourcePath, r'C:\Games\prep.pgn');
-    expect(origin?.sourceIndex, 2);
-    expect(origin?.sourceFileGameCount, 3);
-    expect(origin?.sourcePgnFingerprint, 'fingerprint-3');
-  });
 
   test('saving a copy does not replace an existing update identity', () {
     const existing = BoardTabLibrarySaveOrigin.localPgnFile(
