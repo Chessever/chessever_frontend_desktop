@@ -8,6 +8,7 @@ import 'package:flutter/material.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:motor/motor.dart';
 
+import 'package:chessever/desktop/widgets/app_chessboard.dart';
 import 'package:chessever/desktop/widgets/spring_tokens.dart';
 import 'package:chessever/providers/board_settings_provider_new.dart';
 import 'package:chessever/theme/app_theme.dart';
@@ -192,7 +193,7 @@ class _DesktopChessBoardState extends ConsumerState<DesktopChessBoard> {
         child: Stack(
           fit: StackFit.expand,
           children: [
-            Chessboard(
+            AppChessboard(
               size: widget.size,
               controller: _controller,
               settings: ChessboardSettings(

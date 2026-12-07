@@ -13,6 +13,7 @@ import 'board_painter.dart';
 import 'color_filter.dart';
 import 'geometry.dart';
 import 'highlight.dart';
+import 'renderer.dart';
 import 'shape.dart';
 
 /// A chessboard widget that cannot be interacted with (other than an optional
@@ -36,6 +37,7 @@ class StaticChessboard extends StatefulWidget with ChessboardGeometry {
     this.squareHighlights = const {},
     this.pieceRotations = const {},
     this.onTouchedSquare,
+    this.renderer,
     super.key,
   }) : _size = size;
 
@@ -71,6 +73,10 @@ class StaticChessboard extends StatefulWidget with ChessboardGeometry {
 
   /// Called after a square has been touched, with the touched square.
   final void Function(Square)? onTouchedSquare;
+
+  /// Draws the background, highlights and pieces in place of chessground's
+  /// painters; null (the default) or a renderer returning null keeps them.
+  final ChessboardRenderer? renderer;
 
   @override
   State<StaticChessboard> createState() => _StaticChessboardState();
@@ -370,6 +376,35 @@ class _StaticChessboardState extends State<StaticChessboard>
       highlightImagesLoaded: _highlightImagesLoaded,
     );
 
+    final rendered = widget.renderer?.build(
+      context,
+      ChessboardLayers(
+        size: widget.size,
+        orientation: widget.orientation,
+        colorScheme: settings.colorScheme,
+        pieceAssets: settings.pieceAssets,
+        coordinates: !hasBorder && settings.enableCoordinates,
+        showLastMove: settings.showLastMove,
+        blindfoldMode: settings.blindfoldMode,
+        pieceOrientationBehavior: settings.pieceOrientationBehavior,
+        hue: settings.hue,
+        borderRadius: hasBorder ? BorderRadius.zero : settings.borderRadius,
+        boxShadow: hasBorder ? const [] : settings.boxShadow,
+        squareHighlights: customHighlights,
+        pieceRotations: widget.pieceRotations,
+        highlights: _highlightNotifier,
+        pieces: _piecesNotifier,
+        translatingPieces: _translatingPiecesNotifier,
+        translationOrigins: _translationOrigins,
+        translation: _translationAnimation,
+        fadingPieces: _fadingPiecesNotifier,
+        fade: _fadeAnimation,
+        game: _gameNotifier,
+        draggedPieceSquare: null,
+        pendingPromotion: _noPendingPromotionNotifier,
+      ),
+    );
+
     final List<Widget> highlightedBackground = [
       BrightnessHueFilter(
         hue: settings.hue,
@@ -385,31 +420,35 @@ class _StaticChessboardState extends State<StaticChessboard>
         alignment: Alignment.topLeft,
         clipBehavior: Clip.none,
         children: [
-          if (!hasBorder &&
-              (settings.boxShadow.isNotEmpty ||
-                  settings.borderRadius != BorderRadius.zero))
-            Container(
-              clipBehavior: Clip.hardEdge,
-              decoration: BoxDecoration(
-                borderRadius: settings.borderRadius,
-                boxShadow: settings.boxShadow,
-              ),
-              child: Stack(
-                alignment: Alignment.topLeft,
-                children: highlightedBackground,
-              ),
-            )
-          else
-            ...highlightedBackground,
-          CustomPaint(
-            size: Size.square(widget.size),
-            painter: fadingPiecesPainter,
-          ),
-          CustomPaint(size: Size.square(widget.size), painter: piecesPainter),
-          CustomPaint(
-            size: Size.square(widget.size),
-            painter: translatingPiecesPainter,
-          ),
+          if (rendered != null)
+            rendered
+          else ...[
+            if (!hasBorder &&
+                (settings.boxShadow.isNotEmpty ||
+                    settings.borderRadius != BorderRadius.zero))
+              Container(
+                clipBehavior: Clip.hardEdge,
+                decoration: BoxDecoration(
+                  borderRadius: settings.borderRadius,
+                  boxShadow: settings.boxShadow,
+                ),
+                child: Stack(
+                  alignment: Alignment.topLeft,
+                  children: highlightedBackground,
+                ),
+              )
+            else
+              ...highlightedBackground,
+            CustomPaint(
+              size: Size.square(widget.size),
+              painter: fadingPiecesPainter,
+            ),
+            CustomPaint(size: Size.square(widget.size), painter: piecesPainter),
+            CustomPaint(
+              size: Size.square(widget.size),
+              painter: translatingPiecesPainter,
+            ),
+          ],
           for (final shape in widget.shapes)
             BoardShapeWidget(
               shape: shape,

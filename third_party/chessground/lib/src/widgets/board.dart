@@ -12,6 +12,7 @@ import 'color_filter.dart';
 import 'positioned_square.dart';
 import 'explosion.dart';
 import 'promotion.dart';
+import 'renderer.dart';
 import 'shape.dart';
 import 'board_annotation.dart';
 import 'static_board.dart';
@@ -53,6 +54,7 @@ class Chessboard extends StatefulWidget with ChessboardGeometry {
     this.shapes = const {},
     this.annotations = const {},
     this.backgroundSquareColors = const {},
+    this.renderer,
   }) : _size = size;
 
   final double _size;
@@ -90,6 +92,10 @@ class Chessboard extends StatefulWidget with ChessboardGeometry {
   /// Solid square tints painted by the highlights layer below all pieces.
   /// Empty by default so existing interactive boards retain their rendering.
   final Map<Square, Color> backgroundSquareColors;
+
+  /// Draws the background, highlights and pieces in place of chessground's
+  /// painters; null (the default) or a renderer returning null keeps them.
+  final ChessboardRenderer? renderer;
 
   /// Whether the pieces can be moved by one side or both.
   bool get interactive => controller.interactive;
@@ -254,6 +260,37 @@ class _BoardState extends State<Chessboard> with TickerProviderStateMixin {
       animation: _controller.translationAnimation,
     );
 
+    final rendered = widget.renderer?.build(
+      context,
+      ChessboardLayers(
+        size: widget.size,
+        orientation: widget.orientation,
+        colorScheme: colorScheme,
+        pieceAssets: settings.pieceAssets,
+        coordinates: settings.border == null && settings.enableCoordinates,
+        showLastMove: settings.showLastMove,
+        blindfoldMode: settings.blindfoldMode,
+        pieceOrientationBehavior: settings.pieceOrientationBehavior,
+        hue: settings.hue,
+        borderRadius: settings.border == null
+            ? settings.borderRadius
+            : BorderRadius.zero,
+        boxShadow: settings.border == null ? settings.boxShadow : const [],
+        squareHighlights: highlightsPainter.squareHighlights,
+        pieceRotations: const {},
+        highlights: _controller.highlightNotifier,
+        pieces: _controller.piecesNotifier,
+        translatingPieces: _controller.translatingPiecesNotifier,
+        translationOrigins: _controller.translationOriginsNotifier,
+        translation: _controller.translationAnimation,
+        fadingPieces: _controller.fadingPiecesNotifier,
+        fade: _controller.fadeAnimation,
+        game: _controller.gameNotifier,
+        draggedPieceSquare: _draggedPieceSquareNotifier,
+        pendingPromotion: _controller.pendingPromotionNotifier,
+      ),
+    );
+
     // Background and highlights get their own layer: the coordinate labels
     // are laid out on every paint, and without this boundary each tick of a
     // piece animation re-recorded them along with the highlights.
@@ -285,50 +322,54 @@ class _BoardState extends State<Chessboard> with TickerProviderStateMixin {
           alignment: Alignment.topLeft,
           clipBehavior: Clip.none,
           children: [
-            if (settings.border == null &&
-                (settings.boxShadow.isNotEmpty ||
-                    settings.borderRadius != BorderRadius.zero))
-              Container(
-                clipBehavior: Clip.hardEdge,
-                decoration: BoxDecoration(
-                  borderRadius: settings.borderRadius,
-                  boxShadow: settings.boxShadow,
+            if (rendered != null)
+              rendered
+            else ...[
+              if (settings.border == null &&
+                  (settings.boxShadow.isNotEmpty ||
+                      settings.borderRadius != BorderRadius.zero))
+                Container(
+                  clipBehavior: Clip.hardEdge,
+                  decoration: BoxDecoration(
+                    borderRadius: settings.borderRadius,
+                    boxShadow: settings.boxShadow,
+                  ),
+                  child: Stack(
+                    alignment: Alignment.topLeft,
+                    children: highlightedBackground,
+                  ),
+                )
+              else
+                ...highlightedBackground,
+              // The two animated painters repaint on every animation tick. Each
+              // sits in its own layer so a tick repaints only the moving pieces,
+              // not the background, highlights, shapes and annotations beside it.
+              RepaintBoundary(
+                child: CustomPaint(
+                  size: Size.square(widget.size),
+                  painter: fadingPiecesPainter,
+                  willChange: true,
                 ),
-                child: Stack(
-                  alignment: Alignment.topLeft,
-                  children: highlightedBackground,
+              ),
+              // RepaintBoundary isolates this layer so that animation ticks from the
+              // fading/translating painters and highlight changes do not cause the
+              // static pieces to be re-rasterized. isComplex hints to the raster cache
+              // that this picture (up to 32 drawImageRect calls) is worth keeping.
+              RepaintBoundary(
+                child: CustomPaint(
+                  size: Size.square(widget.size),
+                  isComplex: true,
+                  painter: piecesPainter,
                 ),
-              )
-            else
-              ...highlightedBackground,
-            // The two animated painters repaint on every animation tick. Each
-            // sits in its own layer so a tick repaints only the moving pieces,
-            // not the background, highlights, shapes and annotations beside it.
-            RepaintBoundary(
-              child: CustomPaint(
-                size: Size.square(widget.size),
-                painter: fadingPiecesPainter,
-                willChange: true,
               ),
-            ),
-            // RepaintBoundary isolates this layer so that animation ticks from the
-            // fading/translating painters and highlight changes do not cause the
-            // static pieces to be re-rasterized. isComplex hints to the raster cache
-            // that this picture (up to 32 drawImageRect calls) is worth keeping.
-            RepaintBoundary(
-              child: CustomPaint(
-                size: Size.square(widget.size),
-                isComplex: true,
-                painter: piecesPainter,
+              RepaintBoundary(
+                child: CustomPaint(
+                  size: Size.square(widget.size),
+                  painter: translatingPiecesPainter,
+                  willChange: true,
+                ),
               ),
-            ),
-            RepaintBoundary(
-              child: CustomPaint(
-                size: Size.square(widget.size),
-                painter: translatingPiecesPainter,
-                willChange: true,
-              ),
-            ),
+            ],
             for (final shape in shapes)
               BoardShapeWidget(
                 shape: shape,

@@ -20,6 +20,8 @@ export 'src/core/premove.dart';
 export 'src/fx/shaders.dart';
 export 'src/render/render_board.dart'
     show RenderTesseraBoard, TesseraBoardEvent;
+export 'src/scene.dart'
+    show TesseraSceneBoard, TesseraScenePainter, RenderTesseraScene;
 export 'src/render/shapes.dart' show TesseraShape, TesseraArrow, TesseraRing;
 export 'src/sound.dart';
 export 'src/widgets.dart';

@@ -3,25 +3,20 @@ import 'package:dartchess/dartchess.dart';
 import 'package:flutter/widgets.dart';
 import 'package:tessera_chess/tessera_chess.dart';
 
-/// Whether static boards draw with Tessera instead of chessground.
-///
-/// Off unless the build passes `--dart-define=CHESSEVER_TESSERA_BOARDS=true`.
-/// When off, [AppStaticChessboard] builds chessground's [cg.StaticChessboard]
-/// with the same arguments, and the Tessera path is tree-shaken out.
-const bool kTesseraStaticBoards = bool.fromEnvironment(
-  'CHESSEVER_TESSERA_BOARDS',
-);
+import 'package:chessever/desktop/widgets/tessera_chessground_renderer.dart';
 
 /// A drop-in for chessground's [cg.StaticChessboard]: the same arguments,
-/// drawn by Tessera when [kTesseraStaticBoards] is on.
+/// drawn by Tessera when [kTesseraBoards] is on.
 ///
-/// Tessera draws a board from one render object: one baked surface, one
-/// atlas draw for every piece, no widget state, animation controller or
-/// listener per board. Anything Tessera does not draw the same way yet (a
-/// border, a hue or brightness filter, blindfold mode, upside-down pieces,
-/// shapes, highlight images, a drop as the last move) keeps the
-/// chessground board, so turning the flag on never changes what a board
-/// shows.
+/// A board Tessera can draw on its own (no border, filter, blindfold,
+/// upside-down pieces, shapes, touch callback, highlight image or drop) is
+/// one [TesseraBoard]: one render object, one baked surface, one atlas draw
+/// for every piece, no widget state, animation controller or listener per
+/// board. Every other board is chessground's [cg.StaticChessboard] drawn
+/// through [TesseraChessgroundRenderer]: chessground keeps the border,
+/// filters, shapes and touch handling, Tessera draws the squares,
+/// highlights and pieces. With the flag off the board is chessground's,
+/// unchanged, and the Tessera paths are tree-shaken out.
 class AppStaticChessboard extends StatelessWidget {
   const AppStaticChessboard({
     required this.size,
@@ -48,7 +43,7 @@ class AppStaticChessboard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    if (kTesseraStaticBoards &&
+    if (kTesseraBoards &&
         TesseraChessgroundBridge.supports(
           settings: settings,
           shapes: shapes,
@@ -77,6 +72,7 @@ class AppStaticChessboard extends StatelessWidget {
       squareHighlights: squareHighlights,
       pieceRotations: pieceRotations,
       onTouchedSquare: onTouchedSquare,
+      renderer: kTesseraBoards ? const TesseraChessgroundRenderer() : null,
     );
   }
 }
@@ -141,9 +137,8 @@ abstract final class TesseraChessgroundBridge {
     final move = settings.showLastMove ? lastMove : null;
     Widget board = TesseraBoard(
       fen: fen,
-      orientation: orientation == Side.white
-          ? TesseraSide.white
-          : TesseraSide.black,
+      orientation:
+          orientation == Side.white ? TesseraSide.white : TesseraSide.black,
       lastMove: move is NormalMove ? TesseraMove(move.from, move.to) : null,
       theme: TesseraTheme(
         board: boardTheme(settings, orientation),
@@ -156,14 +151,15 @@ abstract final class TesseraChessgroundBridge {
       borderRadius: radius,
       coordinates: settings.enableCoordinates,
       animate: settings.animationDuration > Duration.zero,
-      squareTints: squareHighlights.isEmpty
-          ? const {}
-          : {
-              for (final MapEntry(key: square, value: highlight)
-                  in squareHighlights.entries)
-                if (highlight.details.solidColor case final color?)
-                  square: color,
-            },
+      squareTints:
+          squareHighlights.isEmpty
+              ? const {}
+              : {
+                for (final MapEntry(key: square, value: highlight)
+                    in squareHighlights.entries)
+                  if (highlight.details.solidColor case final color?)
+                    square: color,
+              },
       pieceRotations: pieceRotations,
     );
     // chessground paints the shadow from a decoration behind the board and
@@ -191,15 +187,30 @@ abstract final class TesseraChessgroundBridge {
     Side orientation,
   ) {
     final scheme = settings.colorScheme;
-    final background = settings.enableCoordinates
-        ? orientation == Side.white
-              ? scheme.whiteCoordBackground
-              : scheme.blackCoordBackground
-        : scheme.background;
-    final image = background is cg.ImageChessboardBackground
-        ? background.image
-        : null;
-    final lastMove = scheme.lastMove.solidColor ?? const Color(0x00000000);
+    final background =
+        settings.enableCoordinates
+            ? orientation == Side.white
+                ? scheme.whiteCoordBackground
+                : scheme.blackCoordBackground
+            : scheme.background;
+    return _theme(
+      background,
+      scheme.lastMove.solidColor ?? const Color(0x00000000),
+    );
+  }
+
+  /// The squares (or texture) and coordinates of [background] alone, for a
+  /// board whose highlights are drawn by someone else
+  /// ([TesseraChessgroundRenderer]).
+  static TesseraBoardTheme surfaceTheme(cg.ChessboardBackground background) =>
+      _theme(background, const Color(0x00000000));
+
+  static TesseraBoardTheme _theme(
+    cg.ChessboardBackground background,
+    Color lastMove,
+  ) {
+    final image =
+        background is cg.ImageChessboardBackground ? background.image : null;
     final key = (
       light: background.lightSquare.toARGB32(),
       dark: background.darkSquare.toARGB32(),
@@ -247,7 +258,9 @@ abstract final class TesseraChessgroundBridge {
     return bySize[key] = TesseraPieceSet.images(
       id: 'chessground:${king.keyName}@$resolution',
       resolution: resolution,
-      image: (kind, {required black}) => assets[_kinds[kind - 1 + (black ? 6 : 0)]]!,
+      image:
+          (kind, {required black}) =>
+              assets[_kinds[kind - 1 + (black ? 6 : 0)]]!,
       motion: TesseraMotion(
         flight: TesseraFlight.straight,
         capture: TesseraCapture.fadeAway,

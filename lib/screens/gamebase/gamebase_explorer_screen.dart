@@ -1,6 +1,8 @@
 import 'dart:async';
 import 'dart:math' as math;
 
+import 'package:chessever/desktop/widgets/app_chessboard.dart';
+import 'package:chessever/desktop/widgets/app_static_chessboard.dart';
 import 'package:chessever/desktop/widgets/desktop_modal.dart';
 import 'package:chessever/e2e/e2e_ids.dart';
 import 'package:chessever/revenue_cat_service/subscribe_state.dart';
@@ -832,7 +834,7 @@ class _GamebaseChessBoardState extends ConsumerState<_GamebaseChessBoard> {
         borderRadius: BorderRadius.circular(4.br),
         child:
             position == null
-                ? StaticChessboard(
+                ? AppStaticChessboard(
                   size: widget.boardSize,
                   settings: StaticChessboardSettings.fromBoardSettings(
                     ChessboardSettings(
@@ -844,7 +846,7 @@ class _GamebaseChessBoardState extends ConsumerState<_GamebaseChessBoard> {
                   orientation: widget.isFlipped ? Side.black : Side.white,
                   fen: widget.fen,
                 )
-                : Chessboard(
+                : AppChessboard(
                   size: widget.boardSize,
                   controller: _controller,
                   settings: ChessboardSettings(
