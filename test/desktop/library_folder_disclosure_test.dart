@@ -3,8 +3,48 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:chessever/desktop/panes/library_pane.dart';
+import 'package:chessever/desktop/shell/compact_web_layout.dart';
 
 void main() {
+  testWidgets('phone catalog fits and opens a database with one tap', (
+    tester,
+  ) async {
+    await tester.binding.setSurfaceSize(const Size(320, 568));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    final actions = <String>[];
+    const name = 'World Championship annotated games and opening files';
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: CompactWebLayout(
+            enabled: true,
+            child: SizedBox(
+              width: 240,
+              child: buildLibraryDatabaseCatalogRowForTest(
+                title: name,
+                onSelect: () => actions.add('select'),
+                onOpen: () => actions.add('open'),
+                onPreview: () => actions.add('preview'),
+                onContextMenu: (_) => actions.add('menu'),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+
+    await tester.tap(find.text(name));
+    expect(actions, ['open']);
+    await tester.tap(find.byIcon(Icons.preview_outlined));
+    await tester.pump(const Duration(milliseconds: 250));
+    expect(actions, ['open', 'preview']);
+    await tester.tap(find.byIcon(Icons.more_horiz_rounded));
+    await tester.pump(const Duration(milliseconds: 250));
+    expect(actions, ['open', 'preview', 'select', 'menu']);
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets(
     'folder row toggles on single click but not on double click or context menu',
     (tester) async {

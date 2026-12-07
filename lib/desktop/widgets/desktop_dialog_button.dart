@@ -83,7 +83,7 @@ class DesktopDialogIconButton extends StatelessWidget {
         child: FButton.icon(
           style: desktopDialogIconButtonStyle(tone: tone),
           onPress: onPress,
-          child: Icon(icon),
+          child: Icon(icon, semanticLabel: tooltip),
         ),
       ),
     );

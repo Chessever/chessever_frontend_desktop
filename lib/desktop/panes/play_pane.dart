@@ -129,51 +129,62 @@ class _PlayTopTabs extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Row(
-      children: [
-        const Icon(
-          Icons.sports_esports_rounded,
-          size: 18,
-          color: kPrimaryColor,
-        ),
-        const SizedBox(width: 10),
-        const Text(
-          'Play',
-          style: TextStyle(
-            color: kWhiteColor,
-            fontSize: 18,
-            fontWeight: FontWeight.w800,
-            height: 1,
-          ),
-        ),
-        const Spacer(),
-        DesktopSegmentedTabs<PlayPaneTab>(
+    const tabs = [
+      DesktopSegmentedTab(
+        value: PlayPaneTab.single,
+        label: 'Single game',
+        icon: Icons.sports_esports_outlined,
+      ),
+      DesktopSegmentedTab(
+        value: PlayPaneTab.tournaments,
+        label: 'Tournaments',
+        icon: Icons.emoji_events_outlined,
+      ),
+      DesktopSegmentedTab(
+        value: PlayPaneTab.events,
+        label: 'Events',
+        icon: Icons.event_available_outlined,
+      ),
+      DesktopSegmentedTab(
+        value: PlayPaneTab.profile,
+        label: 'Profile',
+        icon: Icons.military_tech_outlined,
+      ),
+    ];
+
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final compact = constraints.maxWidth < 590;
+        final tabBar = DesktopSegmentedTabs<PlayPaneTab>(
           selected: selected,
           onChanged: onChanged,
-          tabs: const [
-            DesktopSegmentedTab(
-              value: PlayPaneTab.single,
-              label: 'Single game',
-              icon: Icons.sports_esports_outlined,
+          tabs: tabs,
+          wrap: compact,
+          height: compact ? 44 : 38,
+        );
+        if (compact) return tabBar;
+        return Row(
+          children: [
+            const Icon(
+              Icons.sports_esports_rounded,
+              size: 18,
+              color: kPrimaryColor,
             ),
-            DesktopSegmentedTab(
-              value: PlayPaneTab.tournaments,
-              label: 'Tournaments',
-              icon: Icons.emoji_events_outlined,
+            const SizedBox(width: 10),
+            const Text(
+              'Play',
+              style: TextStyle(
+                color: kWhiteColor,
+                fontSize: 18,
+                fontWeight: FontWeight.w800,
+                height: 1,
+              ),
             ),
-            DesktopSegmentedTab(
-              value: PlayPaneTab.events,
-              label: 'Events',
-              icon: Icons.event_available_outlined,
-            ),
-            DesktopSegmentedTab(
-              value: PlayPaneTab.profile,
-              label: 'Profile',
-              icon: Icons.military_tech_outlined,
-            ),
+            const Spacer(),
+            tabBar,
           ],
-        ),
-      ],
+        );
+      },
     );
   }
 }

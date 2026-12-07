@@ -4,6 +4,12 @@ import 'package:hooks_riverpod/hooks_riverpod.dart';
 
 import 'package:chessever/desktop/shell/command_palette.dart';
 import 'package:chessever/desktop/shell/desktop_pane.dart';
+import 'package:chessever/desktop/state/global_search_query.dart';
+import 'package:chessever/repository/supabase/game/games.dart';
+import 'package:chessever/screens/group_event/model/tour_event_card_model.dart';
+import 'package:chessever/screens/group_event/providers/supabase_combined_search_provider.dart';
+import 'package:chessever/widgets/search/enhanced_group_broadcast_local_storage.dart';
+import 'package:chessever/widgets/search/search_result_model.dart';
 
 void main() {
   testWidgets(
@@ -61,6 +67,134 @@ void main() {
     expect(scrollbar.controller, same(listView.controller));
     expect(listView.primary, isFalse);
     expect(scrollbar.interactive, isTrue);
+  });
+
+  testWidgets(
+    'phone palette scrolls through every result group above the keyboard',
+    (tester) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(320, 568);
+      tester.view.viewInsets = const FakeViewPadding(bottom: 280);
+      addTearDown(tester.view.reset);
+      var dismissals = 0;
+
+      const event = GroupEventCardModel(
+        id: 'test-event',
+        title: 'Rapid Championship',
+        dates: 'Dec 3',
+        maxAvgElo: 2600,
+        timeUntilStart: '',
+        tourEventCategory: TourEventCategory.live,
+        timeControl: 'Rapid',
+        endDate: null,
+        startDate: null,
+      );
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            supabaseCombinedSearchProvider.overrideWith(
+              (_, _) async => EnhancedSearchResult(
+                tournamentResults: List.filled(
+                  10,
+                  const SearchResult(
+                    tournament: event,
+                    score: 90,
+                    matchedText: 'Rapid Championship',
+                    type: SearchResultType.tournament,
+                  ),
+                ),
+                playerResults: const [
+                  SearchResult(
+                    tournament: event,
+                    score: 80,
+                    matchedText: 'Sample Player',
+                    type: SearchResultType.player,
+                    player: SearchPlayer(
+                      id: 'sample-player',
+                      name: 'Sample Player',
+                      tournamentId: 'test-event',
+                      tournamentName: 'Rapid Championship',
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
+          child: MaterialApp(
+            home: CommandPalette(
+              onSelectPane: (_) {},
+              onAction: (_) {},
+              onDismiss: () => dismissals++,
+            ),
+          ),
+        ),
+      );
+      await tester.pump();
+      final field = find.byType(TextField);
+      await tester.enterText(field, 'Rapid');
+      await tester.pump(const Duration(milliseconds: 280));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Rapid Championship').first, findsOneWidget);
+      final list = find.byType(ListView);
+      expect(list, findsOneWidget);
+      expect(tester.getRect(list).bottom, lessThanOrEqualTo(568 - 280));
+      final player = find.text('Sample Player');
+      await tester.scrollUntilVisible(
+        player,
+        120,
+        scrollable:
+            find.descendant(of: list, matching: find.byType(Scrollable)).first,
+      );
+      expect(player.hitTestable(), findsOneWidget);
+      expect(
+        tester.widget<TextField>(field).textInputAction,
+        TextInputAction.search,
+      );
+
+      final clear = find.byIcon(Icons.backspace_outlined);
+      expect(tester.getSize(clear).shortestSide, greaterThan(0));
+      await tester.tap(clear);
+      await tester.pumpAndSettle();
+      expect(tester.widget<TextField>(field).controller?.text, isEmpty);
+      await tester.tap(find.byIcon(Icons.close_rounded));
+      expect(dismissals, 1);
+      expect(tester.takeException(), isNull);
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pump(const Duration(milliseconds: 350));
+    },
+  );
+
+  testWidgets('phone keyboard search opens the full results once', (
+    tester,
+  ) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(393, 852);
+    addTearDown(tester.view.reset);
+    final selected = <DesktopPane>[];
+    var dismissals = 0;
+    await tester.pumpWidget(
+      ProviderScope(
+        child: MaterialApp(
+          home: CommandPalette(
+            onSelectPane: selected.add,
+            onAction: (_) {},
+            onDismiss: () => dismissals++,
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+    await tester.enterText(find.byType(TextField), '  World Cup  ');
+    await tester.testTextInput.receiveAction(TextInputAction.search);
+
+    final container = ProviderScope.containerOf(
+      tester.element(find.byType(CommandPalette)),
+    );
+    expect(container.read(desktopGlobalSearchQueryProvider), 'World Cup');
+    expect(selected, [DesktopPane.tournaments]);
+    expect(dismissals, 1);
+    await tester.pumpWidget(const SizedBox.shrink());
   });
 
   test('command palette routes local intake through PGN import only', () {

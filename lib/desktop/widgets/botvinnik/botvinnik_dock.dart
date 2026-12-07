@@ -48,29 +48,45 @@ const double _kDockGutter = 20;
 /// on the dock surface, still a step below [kWhiteColor70] body copy.
 final Color _captionColor = kWhiteColor.withValues(alpha: 0.55);
 
+final botvinnikDockVisibleProvider = Provider<bool>(
+  (ref) =>
+      ChatApi.buildEnabled &&
+      ref.watch(botvinnikDockProvider.select((dock) => dock.open)) &&
+      (ref.watch(botvinnikEnabledProvider).valueOrNull ?? true),
+);
+
 /// Mounts the Botvinnik dock beside the tab stack. Renders nothing while the
 /// dock is closed, Botvinnik is switched off in Settings, or the build has the
 /// chatbot disabled.
 class BotvinnikDockHost extends ConsumerWidget {
-  const BotvinnikDockHost({super.key, this.visible = true});
+  const BotvinnikDockHost({
+    super.key,
+    this.visible = true,
+    this.compact = false,
+  });
 
   /// False while the board focus mode hides the rest of the shell chrome.
   final bool visible;
+  final bool compact;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final dock = ref.watch(botvinnikDockProvider);
-    final enabled =
-        ChatApi.buildEnabled &&
-        (ref.watch(botvinnikEnabledProvider).valueOrNull ?? true);
-    if (!visible || !dock.open || !enabled) return const SizedBox.shrink();
+    if (!visible || !ref.watch(botvinnikDockVisibleProvider)) {
+      return const SizedBox.shrink();
+    }
+    if (compact) {
+      return const SizedBox.expand(child: BotvinnikDock(compact: true));
+    }
     // The width is the user's drag-resized split, clamped by the notifier.
-    return SizedBox(width: dock.width, child: const BotvinnikDock());
+    final width = ref.watch(botvinnikDockProvider.select((dock) => dock.width));
+    return SizedBox(width: width, child: const BotvinnikDock());
   }
 }
 
 class BotvinnikDock extends ConsumerStatefulWidget {
-  const BotvinnikDock({super.key});
+  const BotvinnikDock({super.key, this.compact = false});
+
+  final bool compact;
 
   @override
   ConsumerState<BotvinnikDock> createState() => _BotvinnikDockState();
@@ -91,7 +107,7 @@ class _BotvinnikDockState extends ConsumerState<BotvinnikDock> {
         unawaited(
           ref.read(botvinnikChatControllerProvider.notifier).ensureLoaded(),
         );
-        _composerFocus.requestFocus();
+        if (!widget.compact) _composerFocus.requestFocus();
       }),
     );
   }
@@ -176,10 +192,12 @@ class _BotvinnikDockState extends ConsumerState<BotvinnikDock> {
 
   @override
   Widget build(BuildContext context) {
-    ref.listen(
-      botvinnikDockProvider.select((dock) => dock.focusRequest),
-      (_, _) => _composerFocus.requestFocus(),
-    );
+    ref.listen(botvinnikDockProvider.select((dock) => dock.focusRequest), (
+      _,
+      _,
+    ) {
+      if (!widget.compact) _composerFocus.requestFocus();
+    });
     final chat = ref.watch(botvinnikChatControllerProvider);
     final controller = ref.read(botvinnikChatControllerProvider.notifier);
     // Select only what the body reads. Watching the whole dock state rebuilt
@@ -215,7 +233,7 @@ class _BotvinnikDockState extends ConsumerState<BotvinnikDock> {
           child: Row(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              const _DockResizeEdge(),
+              if (!widget.compact) const _DockResizeEdge(),
               Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -251,6 +269,7 @@ class _BotvinnikDockState extends ConsumerState<BotvinnikDock> {
                         onDismiss: controller.dismissError,
                       ),
                     _Composer(
+                      compact: widget.compact,
                       controller: controller.draft,
                       focusNode: _composerFocus,
                       access: access,
@@ -1562,6 +1581,7 @@ class _ErrorLine extends StatelessWidget {
 
 class _Composer extends StatelessWidget {
   const _Composer({
+    required this.compact,
     required this.controller,
     required this.focusNode,
     required this.access,
@@ -1574,6 +1594,7 @@ class _Composer extends StatelessWidget {
     required this.onClearContext,
   });
 
+  final bool compact;
   final TextEditingController controller;
   final FocusNode focusNode;
   final ChatComposerAccess access;
@@ -1669,6 +1690,7 @@ class _Composer extends StatelessWidget {
               ],
             ),
           _ComposerField(
+            compact: compact,
             controller: controller,
             focusNode: focusNode,
             canSend: !blocked && !sending,
@@ -1680,17 +1702,21 @@ class _Composer extends StatelessWidget {
             valueListenable: controller,
             builder: (context, value, _) {
               final count = value.text.characters.length;
+              final showCount = count >= kChatComposerMaxLength * 0.8;
+              if (compact && !showCount) return const SizedBox.shrink();
               return Row(
+                mainAxisAlignment: MainAxisAlignment.end,
                 children: [
-                  Expanded(
-                    child: Text(
-                      'Enter to send, Shift+Enter for a new line',
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(color: _captionColor, fontSize: 11),
+                  if (!compact)
+                    Expanded(
+                      child: Text(
+                        'Enter to send, Shift+Enter for a new line',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(color: _captionColor, fontSize: 11),
+                      ),
                     ),
-                  ),
-                  if (count >= kChatComposerMaxLength * 0.8)
+                  if (showCount)
                     Text(
                       '${NumberFormat.decimalPattern().format(count)} / '
                       '${NumberFormat.decimalPattern().format(kChatComposerMaxLength)}',
@@ -1744,6 +1770,7 @@ String? botvinnikComposerNotice(
 
 class _ComposerField extends StatefulWidget {
   const _ComposerField({
+    required this.compact,
     required this.controller,
     required this.focusNode,
     required this.canSend,
@@ -1751,6 +1778,7 @@ class _ComposerField extends StatefulWidget {
     required this.onSend,
   });
 
+  final bool compact;
   final TextEditingController controller;
   final FocusNode focusNode;
   final bool canSend;
@@ -1813,7 +1841,7 @@ class _ComposerFieldState extends State<_ComposerField> {
                 controller: widget.controller,
                 focusNode: widget.focusNode,
                 minLines: 1,
-                maxLines: 8,
+                maxLines: widget.compact ? 3 : 8,
                 maxLength: kChatComposerMaxLength,
                 maxLengthEnforcement: MaxLengthEnforcement.enforced,
                 buildCounter:

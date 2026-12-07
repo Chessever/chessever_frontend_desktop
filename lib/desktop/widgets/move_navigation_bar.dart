@@ -42,6 +42,7 @@ class MoveNavigationBar extends StatelessWidget {
     this.flipBoardShortcutLabel,
     this.previousGameShortcutLabel,
     this.nextGameShortcutLabel,
+    this.compact = false,
   });
 
   final bool canGoBack;
@@ -79,11 +80,83 @@ class MoveNavigationBar extends StatelessWidget {
   final String? flipBoardShortcutLabel;
   final String? previousGameShortcutLabel;
   final String? nextGameShortcutLabel;
+  final bool compact;
 
   @override
   Widget build(BuildContext context) {
+    final size = compact ? 44.0 : _kButtonSize;
+    Widget button(
+      IconData icon,
+      String label,
+      String? shortcut,
+      bool enabled,
+      VoidCallback onTap,
+    ) => _NavButton(
+      icon: icon,
+      tooltip: _tooltipWithShortcut(label, compact ? null : shortcut),
+      enabled: enabled,
+      onTap: onTap,
+      size: size,
+      compact: compact,
+    );
+
+    final first = button(
+      Icons.first_page_rounded,
+      'First move',
+      firstMoveShortcutLabel,
+      canGoBack,
+      onFirst,
+    );
+    final previous = button(
+      Icons.chevron_left_rounded,
+      'Previous move',
+      previousMoveShortcutLabel,
+      canGoBack,
+      onPrevious,
+    );
+    final playPause = onPlayPause;
+    final autoplay =
+        playPause == null
+            ? null
+            : button(
+              isPlaying ? Icons.pause_rounded : Icons.play_arrow_rounded,
+              isPlaying ? 'Pause autoplay' : 'Autoplay',
+              autoReplayShortcutLabel,
+              canGoForward || isPlaying,
+              playPause,
+            );
+    final next = button(
+      Icons.chevron_right_rounded,
+      'Next move',
+      nextMoveShortcutLabel,
+      canStepForward ?? canGoForward,
+      onNext,
+    );
+    final last = _LastMoveButton(
+      enabled: canGoForward,
+      onTap: onLast,
+      showLiveDot: hasUnseenLiveMove,
+      shortcutLabel: compact ? null : lastMoveShortcutLabel,
+      size: size,
+      compact: compact,
+    );
+    final flipBoard = onFlipBoard;
+    final flip =
+        !showFlipBoard || flipBoard == null
+            ? null
+            : button(
+              Icons.flip_camera_android_rounded,
+              'Flip board',
+              flipBoardShortcutLabel,
+              true,
+              flipBoard,
+            );
+
     return Container(
-      padding: const EdgeInsets.fromLTRB(16, 10, 16, 14),
+      padding:
+          compact
+              ? const EdgeInsets.fromLTRB(8, 0, 8, 8)
+              : const EdgeInsets.fromLTRB(16, 10, 16, 14),
       decoration: const BoxDecoration(color: kBackgroundColor),
       child: Column(
         mainAxisSize: MainAxisSize.min,
@@ -99,110 +172,65 @@ class MoveNavigationBar extends StatelessWidget {
                 letterSpacing: 0.2,
               ),
             ),
-            const SizedBox(height: 8),
+            SizedBox(height: compact ? 4 : 8),
           ],
-          Row(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              if (onPreviousGame != null) ...[
-                _NavButton(
-                  icon: Icons.keyboard_double_arrow_left_rounded,
-                  tooltip: _tooltipWithShortcut(
+          if (compact)
+            LayoutBuilder(
+              builder: (context, constraints) {
+                final controls = [
+                  first,
+                  previous,
+                  if (autoplay != null) autoplay,
+                  next,
+                  last,
+                  if (flip != null) flip,
+                ];
+                if (constraints.maxWidth < controls.length * size) {
+                  return Wrap(
+                    alignment: WrapAlignment.center,
+                    spacing: 8,
+                    runSpacing: 8,
+                    children: controls,
+                  );
+                }
+                return Row(
+                  children: [
+                    for (final control in controls)
+                      Expanded(child: Center(child: control)),
+                  ],
+                );
+              },
+            )
+          else
+            Row(
+              mainAxisAlignment: MainAxisAlignment.center,
+              spacing: 8,
+              children: [
+                if (onPreviousGame case final previousGame?)
+                  button(
+                    Icons.keyboard_double_arrow_left_rounded,
                     'Previous game',
                     previousGameShortcutLabel,
+                    true,
+                    previousGame,
                   ),
-                  enabled: true,
-                  onTap: onPreviousGame!,
-                  size: _kButtonSize,
-                ),
-                const SizedBox(width: 8),
-              ],
-              _NavButton(
-                icon: Icons.first_page_rounded,
-                tooltip: _tooltipWithShortcut(
-                  'First move',
-                  firstMoveShortcutLabel,
-                ),
-                enabled: canGoBack,
-                onTap: onFirst,
-                size: _kButtonSize,
-              ),
-              const SizedBox(width: 8),
-              _NavButton(
-                icon: Icons.chevron_left_rounded,
-                tooltip: _tooltipWithShortcut(
-                  'Previous move',
-                  previousMoveShortcutLabel,
-                ),
-                enabled: canGoBack,
-                onTap: onPrevious,
-                size: _kButtonSize,
-              ),
-              if (onPlayPause != null) ...[
-                const SizedBox(width: 8),
-                _NavButton(
-                  icon:
-                      isPlaying
-                          ? Icons.pause_rounded
-                          : Icons.play_arrow_rounded,
-                  tooltip: _tooltipWithShortcut(
-                    isPlaying ? 'Pause autoplay' : 'Autoplay',
-                    autoReplayShortcutLabel,
-                  ),
-                  enabled: canGoForward || isPlaying,
-                  onTap: onPlayPause!,
-                  size: _kButtonSize,
-                ),
-                const SizedBox(width: 8),
-              ] else
-                const SizedBox(width: 8),
-              _NavButton(
-                icon: Icons.chevron_right_rounded,
-                tooltip: _tooltipWithShortcut(
-                  'Next move',
-                  nextMoveShortcutLabel,
-                ),
-                enabled: canStepForward ?? canGoForward,
-                onTap: onNext,
-                size: _kButtonSize,
-              ),
-              const SizedBox(width: 8),
-              _LastMoveButton(
-                enabled: canGoForward,
-                onTap: onLast,
-                showLiveDot: hasUnseenLiveMove,
-                shortcutLabel: lastMoveShortcutLabel,
-              ),
-              if (onNextGame != null) ...[
-                const SizedBox(width: 8),
-                _NavButton(
-                  icon: Icons.keyboard_double_arrow_right_rounded,
-                  tooltip: _tooltipWithShortcut(
+                first,
+                previous,
+                if (autoplay != null) autoplay,
+                next,
+                last,
+                if (onNextGame case final nextGame?)
+                  button(
+                    Icons.keyboard_double_arrow_right_rounded,
                     'Next game',
                     nextGameShortcutLabel,
+                    true,
+                    nextGame,
                   ),
-                  enabled: true,
-                  onTap: onNextGame!,
-                  size: _kButtonSize,
-                ),
+                if (flip != null)
+                  Padding(padding: const EdgeInsets.only(left: 8), child: flip),
               ],
-              if (showFlipBoard && onFlipBoard != null) ...[
-                const SizedBox(width: 16),
-                // Flip board sits separated from the move-step cluster by a
-                // wider gap so it doesn't read as another sibling step.
-                _NavButton(
-                  icon: Icons.flip_camera_android_rounded,
-                  tooltip: _tooltipWithShortcut(
-                    'Flip board',
-                    flipBoardShortcutLabel,
-                  ),
-                  enabled: true,
-                  onTap: onFlipBoard!,
-                  size: _kButtonSize,
-                ),
-              ],
-            ],
-          ),
+            ),
         ],
       ),
     );
@@ -221,12 +249,16 @@ class _LastMoveButton extends StatefulWidget {
     required this.onTap,
     required this.showLiveDot,
     this.shortcutLabel,
+    required this.size,
+    required this.compact,
   });
 
   final bool enabled;
   final VoidCallback onTap;
   final bool showLiveDot;
   final String? shortcutLabel;
+  final double size;
+  final bool compact;
 
   @override
   State<_LastMoveButton> createState() => _LastMoveButtonState();
@@ -268,8 +300,8 @@ class _LastMoveButtonState extends State<_LastMoveButton>
   @override
   Widget build(BuildContext context) {
     return SizedBox(
-      width: _kButtonSize,
-      height: _kButtonSize,
+      width: widget.size,
+      height: widget.size,
       child: Stack(
         clipBehavior: Clip.none,
         children: [
@@ -282,7 +314,8 @@ class _LastMoveButtonState extends State<_LastMoveButton>
               ),
               enabled: widget.enabled,
               onTap: widget.onTap,
-              size: _kButtonSize,
+              size: widget.size,
+              compact: widget.compact,
             ),
           ),
           if (widget.showLiveDot)
@@ -331,6 +364,7 @@ class _NavButton extends StatefulWidget {
     required this.enabled,
     required this.onTap,
     required this.size,
+    required this.compact,
   });
 
   final IconData icon;
@@ -338,6 +372,7 @@ class _NavButton extends StatefulWidget {
   final bool enabled;
   final VoidCallback onTap;
   final double size;
+  final bool compact;
 
   @override
   State<_NavButton> createState() => _NavButtonState();
@@ -357,7 +392,7 @@ class _NavButtonState extends State<_NavButton> {
     final disabled = !widget.enabled;
     final iconSize = widget.size * 0.50;
 
-    return DesktopTooltip(
+    final button = DesktopTooltip(
       message: widget.tooltip,
       child: ClickCursor(
         enabled: !disabled,
@@ -409,7 +444,10 @@ class _NavButtonState extends State<_NavButton> {
                       border = Color.lerp(kDividerColor, _borderHover, h)!;
                       iconColor = Color.lerp(kWhiteColor70, kWhiteColor, h)!;
                       // Rest 1.0, hover 1.012, pressed 0.97.
-                      scale = 1 + 0.012 * hv - 0.042 * pv;
+                      scale =
+                          widget.compact
+                              ? 1 - 0.03 * pv
+                              : 1 + 0.012 * hv - 0.042 * pv;
                     }
                     return MotionScale(
                       scale: scale,
@@ -437,6 +475,12 @@ class _NavButtonState extends State<_NavButton> {
           ),
         ),
       ),
+    );
+    return Semantics(
+      label: widget.tooltip,
+      button: true,
+      enabled: !disabled,
+      child: button,
     );
   }
 }

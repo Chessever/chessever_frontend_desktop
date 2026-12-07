@@ -107,6 +107,7 @@ Remove the storage key and reload to disable sampling.
 | First monthly subscription | $0.99 first month for eligible new subscribers, then the existing monthly price | Checkout verifies purchase history, active USD price and one-time discount server-side. App pricing shows the offer only after a matching server quote. Web and direct-download desktop share the offer and plan selector; guests see explicit first-time-subscriber conditions. Annual and Mac App Store pricing are unchanged. The billing service must be deployed before advertising the offer |
 | Paid collections (22.61.0, Trello #1457) | Same, Stripe Checkout | A collection sold on its own (`offer.mode` `paid` or `paid_discount`) shows its price and one action, "Buy for $X", in the Premium paywall's frame (`collection_purchase_dialog.dart`). The `collection-purchase` edge function creates the Checkout Session and builds the return URLs. Desktop opens Checkout in the system browser after the `checkout.stripe.com` host check, sends `return_to` `desktop` (release) or `desktop-dev`, polls `confirm` every 3 s for up to 3 min while the dialog is open, offers "I've paid, check again", and takes `<urlScheme>://billing/collection-success|collection-cancel`. The browser leaves for Checkout in the same tab (`lib/web/collection_checkout_page*.dart`) and comes back to `/collections/<slug>?purchase=success&session_id=...`; `web_boot.dart` reads and strips those keys before `WebUrlSync` starts, and the signed-in shell confirms them. Only the server's `confirm` answer unlocks or celebrates ("It's yours."). Every collections read sends `offers=stripe`; the Mac App Store edition sends `offers=mac_app_store`, never sees a paid collection and never shows a price or a buy action |
 | Sidebar number shortcuts | Same as desktop | Cmd/Ctrl+1 through 9, then 0 follow the primary sidebar routes from Events to Play; labels and bindings share `desktop_main_routes.dart` |
+| Phone-sized browser | Touch layout on narrow screens and short landscape viewports | The header provides Back, Search and Menu. Events open games with a tap. The game workspace gives the board, moves, round games and available streams their own views. Library previews and single-game Play tools also have separate views. |
 
 ## Packages weighed (pub.dev, 2026-10-28)
 
@@ -124,6 +125,10 @@ Remove the storage key and reload to disable sampling.
 
 ## Still open
 
+- The compact browser presents one board at a time. Open boards remain
+  available under Menu. Simultaneous Round Wall viewing uses the wide layout.
+- The phone layouts have Chrome Wasm widget coverage. A signed-in release
+  check on physical iOS Safari and Android Chrome is still pending.
 - Firefox and real Safari have not been driven: Playwright's Firefox cannot
   start from the agent sandbox here, and Safari needs a visible window.
   WebKit showed event covers black (`texImage2D: the ImageBitmap has been

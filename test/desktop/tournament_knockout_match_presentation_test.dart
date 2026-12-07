@@ -3,13 +3,17 @@ import 'dart:io';
 
 import 'package:chessever/screens/tour_detail/games_tour/models/games_tour_model.dart';
 import 'package:chessever/desktop/panes/tournament_detail_pane.dart';
+import 'package:chessever/desktop/state/combined_tournament.dart';
+import 'package:chessever/desktop/state/signed_out_events_presentation.dart';
 import 'package:chessever/desktop/widgets/tournament_games_view.dart';
 import 'package:chessever/repository/supabase/game/games.dart';
+import 'package:chessever/screens/tour_detail/games_tour/providers/games_tour_screen_provider.dart';
 import 'package:chessever/screens/tour_detail/games_tour/utils/knockout_match_detector.dart';
 import 'package:chessever/theme/app_theme.dart';
 import 'package:chessever/widgets/backfilled_federation_flag.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:hooks_riverpod/hooks_riverpod.dart';
 
 void main() {
   test('optional real Total Chess snapshot preserves every source game', () {
@@ -501,6 +505,66 @@ void main() {
       expect(game.timeStart, '11:40:00');
       expect(header.startsAt, DateTime.utc(2026, 8, 15, 11, 40));
     });
+
+    testWidgets(
+      'phone event controls remain reachable beside the board filters',
+      (tester) async {
+        tester.view.devicePixelRatio = 1;
+        tester.view.physicalSize = const Size(320, 568);
+        addTearDown(tester.view.reset);
+        const tabId = 'knockout';
+        final container = ProviderContainer(
+          overrides: [
+            combinedTournamentSelectedProvider.overrideWith((ref) => false),
+            gamesTourScreenProvider.overrideWith(
+              (ref) => GamesTourScreenProvider.loading(ref: ref),
+            ),
+          ],
+        );
+        addTearDown(container.dispose);
+
+        await tester.pumpWidget(
+          UncontrolledProviderScope(
+            container: container,
+            child: const MaterialApp(
+              home: Scaffold(
+                body: SignedOutEventsPresentationScope(
+                  data: null,
+                  child: TournamentSegmentBarLayout(
+                    compact: true,
+                    navigation: Row(
+                      children: [Text('About'), Text('Games'), Text('Bracket')],
+                    ),
+                    trailing: TournamentGamesHeaderControls(
+                      compact: true,
+                      tabId: tabId,
+                      showKnockoutPresentation: true,
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        );
+
+        final allBoards = find.text('All boards');
+        expect(tester.getTopRight(allBoards).dx, lessThanOrEqualTo(308));
+        expect(
+          tester.getTopLeft(allBoards).dy,
+          greaterThan(tester.getBottomLeft(find.text('Games')).dy),
+        );
+        await tester.tap(allBoards);
+        expect(
+          container.read(
+            tournamentKnockoutGamesPresentationByTabIdProvider(tabId),
+          ),
+          DesktopKnockoutGamesPresentation.allBoards,
+        );
+        tester.view.physicalSize = const Size(844, 390);
+        await tester.pumpAndSettle();
+        expect(tester.takeException(), isNull);
+      },
+    );
 
     testWidgets('keeps all game controls in the event segment bar', (
       tester,

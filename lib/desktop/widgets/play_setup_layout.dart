@@ -75,6 +75,7 @@ class PlaySetupPage extends StatelessWidget {
         final contentWidth = constraints.maxWidth - 2 * inset;
         final header = PlaySetupHeader(title: title, subtitle: subtitle);
         if (contentWidth < stackedBreakpoint) {
+          final startInScroll = constraints.maxHeight < 260;
           return Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
@@ -95,15 +96,20 @@ class PlaySetupPage extends StatelessWidget {
                         _cards(left),
                         const SizedBox(height: _cardGap),
                         _cards(right),
+                        if (startInScroll) ...[
+                          const SizedBox(height: _cardGap),
+                          startBar,
+                        ],
                       ],
                     ),
                   ),
                 ),
               ),
-              Padding(
-                padding: EdgeInsets.fromLTRB(inset, 0, inset, _bottomInset),
-                child: startBar,
-              ),
+              if (!startInScroll)
+                Padding(
+                  padding: EdgeInsets.fromLTRB(inset, 0, inset, _bottomInset),
+                  child: startBar,
+                ),
             ],
           );
         }
@@ -359,18 +365,28 @@ class PlaySetupStartBar extends StatelessWidget {
               ),
               const SizedBox(height: 12),
             ],
-            Row(
-              children: [
-                for (var i = 0; i < facts.length; i++) ...[
-                  if (i > 0) const SizedBox(width: 14),
-                  Expanded(child: _FactView(fact: facts[i])),
-                ],
-                const SizedBox(width: 16),
-                ConstrainedBox(
-                  constraints: const BoxConstraints(minWidth: 168),
-                  child: primaryAction,
-                ),
-              ],
+            LayoutBuilder(
+              builder: (context, constraints) {
+                final stacked = constraints.maxWidth < 390;
+                final factsAndAction = Row(
+                  spacing: 14,
+                  children: [
+                    for (final fact in facts)
+                      Expanded(child: _FactView(fact: fact)),
+                    if (!stacked)
+                      ConstrainedBox(
+                        constraints: const BoxConstraints(minWidth: 168),
+                        child: primaryAction,
+                      ),
+                  ],
+                );
+                if (!stacked) return factsAndAction;
+                return Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  spacing: 12,
+                  children: [factsAndAction, primaryAction],
+                );
+              },
             ),
             if (detail != null) ...[
               const SizedBox(height: 10),

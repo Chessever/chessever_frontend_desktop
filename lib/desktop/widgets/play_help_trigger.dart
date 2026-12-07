@@ -189,6 +189,7 @@ class PlayHelpTrigger extends ConsumerStatefulWidget {
     required this.tabId,
     this.compact = false,
     this.vertical = false,
+    this.height,
     super.key,
   });
 
@@ -201,6 +202,7 @@ class PlayHelpTrigger extends ConsumerStatefulWidget {
   /// A square for the game's tool rail: the glyph with the hint pips under
   /// it, the peek fill rising from the bottom. The label is the tooltip.
   final bool vertical;
+  final double? height;
 
   @override
   ConsumerState<PlayHelpTrigger> createState() => _PlayHelpTriggerState();
@@ -299,7 +301,7 @@ class _PlayHelpTriggerState extends ConsumerState<PlayHelpTrigger> {
       duration: const Duration(milliseconds: 140),
       curve: Curves.easeOutCubic,
       width: vertical ? 40 : null,
-      height: vertical ? (peek ? 40 : 48) : 34,
+      height: widget.height ?? (vertical ? (peek ? 40 : 48) : 34),
       decoration: BoxDecoration(
         color:
             active
@@ -315,6 +317,10 @@ class _PlayHelpTriggerState extends ConsumerState<PlayHelpTrigger> {
       child: ClipRRect(
         borderRadius: BorderRadius.circular(7),
         child: Stack(
+          alignment:
+              widget.height == null
+                  ? AlignmentDirectional.topStart
+                  : Alignment.center,
           children: [
             // Peeking: a fill runs the full width of the pill while it is
             // held, and drains back on release.

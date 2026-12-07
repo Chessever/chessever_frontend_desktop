@@ -43,6 +43,7 @@ import 'package:chessever/desktop/panes/tournaments_pane.dart';
 import 'package:chessever/desktop/services/board_unsaved_analysis_guard.dart';
 import 'package:chessever/desktop/widgets/desktop_dialog.dart';
 import 'package:chessever/desktop/widgets/desktop_dialog_button.dart';
+import 'package:chessever/desktop/widgets/desktop_feedback_dialog.dart';
 import 'package:chessever/desktop/services/local_chess_drop_zone.dart';
 import 'package:chessever/desktop/services/local_chess_file_scanner.dart'
     show LocalChessScanProgress, localChessDatabaseDisplayNameForPaths;
@@ -52,6 +53,8 @@ import 'package:chessever/desktop/services/pgn_file_picker.dart';
 import 'package:chessever/desktop/services/play/play_cloud_sync.dart';
 import 'package:chessever/desktop/services/play/play_tournament_history_repository.dart';
 import 'package:chessever/desktop/shell/command_palette.dart';
+import 'package:chessever/desktop/shell/compact_web_chrome.dart';
+import 'package:chessever/desktop/shell/compact_web_layout.dart';
 import 'package:chessever/desktop/shell/desktop_main_routes.dart';
 import 'package:chessever/desktop/shell/desktop_pane.dart';
 import 'package:chessever/desktop/shell/desktop_pane_navigation.dart';
@@ -93,6 +96,7 @@ import 'package:chessever/screens/group_event/model/tour_event_card_model.dart';
 import 'package:chessever/screens/standings/player_standing_model.dart';
 import 'package:chessever/theme/app_theme.dart';
 import 'package:chessever/utils/host_platform.dart';
+import 'package:chessever/web/web_url_sync_lifecycle.dart';
 import 'package:chessever/desktop/widgets/desktop_spinner.dart';
 
 const _sidebarExpandedPreferenceKey = 'desktop_sidebar_expanded_v1';
@@ -390,15 +394,13 @@ class DesktopShell extends HookConsumerWidget {
       );
     }
 
-    // The shell only needs to know which side of the auto-collapse breakpoint
-    // it is on. A LayoutBuilder here rebuilt the whole shell, and through it
-    // the root of every open tab, on every window-resize frame. The breakpoint
-    // scope re-runs this builder only when the side actually flips.
-    return DesktopWidthBreakpoint(
+    // Only rebuild the persistent shell when a resize changes its layout.
+    final shell = DesktopWidthBreakpoint(
       breakpoint: _sidebarAutoCollapseBreakpoint,
       child: Builder(
         builder: (context) {
           final autoCollapsed = DesktopWidthBreakpoint.isBelow(context);
+          final compactWeb = isCompactWebLayout(context);
           final sidebarExpanded =
               autoCollapsed
                   ? compactSidebarExpanded.value
@@ -412,9 +414,7 @@ class DesktopShell extends HookConsumerWidget {
             setSidebarExpandedPreference(expanded);
           }
 
-          void toggleSidebar() {
-            setSidebarExpanded(!sidebarExpanded);
-          }
+          void toggleSidebar() => setSidebarExpanded(!sidebarExpanded);
 
           // Sidebar tap from the rail. Clicking the icon for the current pane
           // toggles expansion. Other pane selections should not undo the user's
@@ -447,7 +447,70 @@ class DesktopShell extends HookConsumerWidget {
             );
           }
 
+          Future<void> closeTabWithUnsavedAnalysisGuard(String id) async {
+            if (boardTabHasUnsavedAnalysis(tabId: id, read: ref.read)) {
+              if (closeConfirmationOpen.value) return;
+              closeConfirmationOpen.value = true;
+              final confirmed = await confirmDiscardBoardAnalysis(
+                context,
+              ).whenComplete(() => closeConfirmationOpen.value = false);
+              if (!context.mounted || !confirmed) return;
+            }
+            ref.read(desktopTabsProvider.notifier).close(id);
+          }
+
+          Future<void> closeActiveTabWithUnsavedAnalysisGuard() async {
+            final id = ref.read(desktopTabsProvider).activeId;
+            if (id != null) await closeTabWithUnsavedAnalysisGuard(id);
+          }
+
+          void openHelp() =>
+              ref.read(desktopHelpRequestedProvider.notifier).state = true;
+
+          void closeCompactChat() {
+            if (ref.read(botvinnikDockVisibleProvider)) {
+              ref.read(botvinnikDockProvider.notifier).close();
+            }
+          }
+
+          Future<void> openCompactMenu() => showCompactWebMenu(
+            context,
+            currentPane: activeSidebarPane,
+            tabs: ref.read(desktopTabsProvider),
+            onOpenPane: (pane) {
+              closeCompactChat();
+              openPane(pane);
+            },
+            onOpenTab: (id) {
+              closeCompactChat();
+              tabsNotifier.activate(id);
+            },
+            onCloseTab: (id) => unawaited(closeTabWithUnsavedAnalysisGuard(id)),
+            onProfile: () {
+              closeCompactChat();
+              openCurrentUserProfileTab(ref);
+            },
+            onHelp: openHelp,
+            onFeedback:
+                () => unawaited(
+                  DesktopFeedbackDialog.show(
+                    context,
+                    screenshotKey: feedbackScreenshotKey,
+                  ),
+                ),
+            onBotvinnik: () => toggleBotvinnikDock(ref),
+          );
+
+          void goBackFromCompactWorkspace() {
+            if (ref.read(botvinnikDockVisibleProvider)) {
+              closeCompactChat();
+              return;
+            }
+            if (!goBackFromWebWorkspace()) tabsNotifier.showHome();
+          }
+
           Future<void> openCommandPalette({String initialQuery = ''}) {
+            if (compactWeb) closeCompactChat();
             if (searchDialogOpen.value) return Future<void>.value();
             searchDialogOpen.value = true;
             return CommandPalette.show(
@@ -457,7 +520,11 @@ class DesktopShell extends HookConsumerWidget {
               onAction: (action) async {
                 switch (action) {
                   case CommandAction.toggleSidebar:
-                    toggleSidebar();
+                    if (compactWeb) {
+                      await openCompactMenu();
+                    } else {
+                      toggleSidebar();
+                    }
                   case CommandAction.openPreferences:
                     openPane(DesktopPane.settings);
                   case CommandAction.importPgn:
@@ -488,20 +555,6 @@ class DesktopShell extends HookConsumerWidget {
               ref.read(desktopSearchRequestedProvider.notifier).state = false;
               unawaited(openCommandPalette());
             });
-          }
-
-          Future<void> closeActiveTabWithUnsavedAnalysisGuard() async {
-            final id = ref.read(desktopTabsProvider).activeId;
-            if (id == null) return;
-            if (boardTabHasUnsavedAnalysis(tabId: id, read: ref.read)) {
-              if (closeConfirmationOpen.value) return;
-              closeConfirmationOpen.value = true;
-              final confirmed = await confirmDiscardBoardAnalysis(
-                context,
-              ).whenComplete(() => closeConfirmationOpen.value = false);
-              if (!context.mounted || !confirmed) return;
-            }
-            ref.read(desktopTabsProvider.notifier).close(id);
           }
 
           Future<void> pastePgnFromClipboard() async {
@@ -740,7 +793,11 @@ class DesktopShell extends HookConsumerWidget {
                 ),
                 _ToggleSidebarIntent: CallbackAction<_ToggleSidebarIntent>(
                   onInvoke: (_) {
-                    toggleSidebar();
+                    if (compactWeb) {
+                      unawaited(openCompactMenu());
+                    } else {
+                      toggleSidebar();
+                    }
                     return null;
                   },
                 ),
@@ -853,83 +910,74 @@ class DesktopShell extends HookConsumerWidget {
                           // The sidebar animates over the content, which
                           // is re-laid out once per toggle rather than on
                           // every frame of the width animation.
-                          child: DesktopSidebarLayout(
-                            showSidebar: !boardFocusActive,
-                            expanded: sidebarExpanded,
-                            // Own layers: sidebar hovers and tab-bar changes
-                            // must not re-record the pane beside them.
-                            sidebar: RepaintBoundary(
-                              child: DesktopSidebar(
-                                current: activeSidebarPane,
-                                expanded: sidebarExpanded,
-                                autoCollapsed: autoCollapsed,
-                                onToggleExpanded: toggleSidebar,
-                                onSearch: () => unawaited(openCommandPalette()),
-                                onHowToUse:
-                                    () =>
-                                        ref
-                                            .read(
-                                              desktopHelpRequestedProvider
-                                                  .notifier,
-                                            )
-                                            .state = true,
-                                onSelect: handleSidebarSelect,
-                                feedbackScreenshotKey: feedbackScreenshotKey,
+                          child: SafeArea(
+                            left: compactWeb,
+                            top: compactWeb,
+                            right: compactWeb,
+                            bottom: compactWeb,
+                            child: DesktopSidebarLayout(
+                              showSidebar: !compactWeb && !boardFocusActive,
+                              expanded: sidebarExpanded,
+                              // Own layers: sidebar hovers and tab-bar changes
+                              // must not re-record the pane beside them.
+                              sidebar: RepaintBoundary(
+                                child: DesktopSidebar(
+                                  current: activeSidebarPane,
+                                  expanded: sidebarExpanded,
+                                  autoCollapsed: autoCollapsed,
+                                  onToggleExpanded: toggleSidebar,
+                                  onSearch:
+                                      () => unawaited(openCommandPalette()),
+                                  onHowToUse: openHelp,
+                                  onSelect: handleSidebarSelect,
+                                  feedbackScreenshotKey: feedbackScreenshotKey,
+                                ),
                               ),
-                            ),
-                            content: Column(
-                              children: [
-                                if (!boardFocusActive)
-                                  RepaintBoundary(
-                                    child: DesktopTabBar(
-                                      onOpenUserProfile:
-                                          () => openCurrentUserProfileTab(ref),
-                                      showSidebarToggle:
-                                          hostIsMacOS && !sidebarExpanded,
-                                      sidebarAutoCollapsed: autoCollapsed,
-                                      onToggleSidebar: toggleSidebar,
+                              content: Column(
+                                children: [
+                                  if (compactWeb)
+                                    CompactWebToolbar(
+                                      title: switch (tabsState.active?.kind) {
+                                        TabKind.tournaments => 'ChessEver',
+                                        TabKind.tournamentDetail => 'Events',
+                                        _ =>
+                                          tabsState.active?.title ??
+                                              'ChessEver',
+                                      },
+                                      onBack:
+                                          tabsState.isHomeVisible
+                                              ? null
+                                              : goBackFromCompactWorkspace,
+                                      onSearch:
+                                          () => unawaited(openCommandPalette()),
+                                      onMenu:
+                                          () => unawaited(openCompactMenu()),
+                                    )
+                                  else if (!boardFocusActive)
+                                    RepaintBoundary(
+                                      child: DesktopTabBar(
+                                        onOpenUserProfile:
+                                            () =>
+                                                openCurrentUserProfileTab(ref),
+                                        showSidebarToggle:
+                                            hostIsMacOS && !sidebarExpanded,
+                                        sidebarAutoCollapsed: autoCollapsed,
+                                        onToggleSidebar: toggleSidebar,
+                                      ),
+                                    ),
+                                  Expanded(
+                                    child: _ShellWorkspaces(
+                                      tabs: tabsState,
+                                      pageStorageBucket: tabPageStorageBucket,
+                                      feedbackScreenshotKey:
+                                          feedbackScreenshotKey,
+                                      compact: compactWeb,
+                                      boardFocus: boardFocusActive,
+                                      onActivate: tabsNotifier.activate,
                                     ),
                                   ),
-                                Expanded(
-                                  // The Botvinnik dock sits beside the tab
-                                  // stack, outside it, so tab switches never
-                                  // rebuild the conversation.
-                                  child: Row(
-                                    crossAxisAlignment:
-                                        CrossAxisAlignment.stretch,
-                                    children: [
-                                      Expanded(
-                                        child: PageStorage(
-                                          bucket: tabPageStorageBucket,
-                                          // Game rows and Board tabs dropped
-                                          // here split the Board workspace.
-                                          child: BoardSplitDropLayer(
-                                            child: BoardSplitWorkspaceHost(
-                                              builder:
-                                                  (
-                                                    context,
-                                                    split,
-                                                  ) => DesktopWorkspaceStack(
-                                                    tabs: tabsState.tabs,
-                                                    activeId:
-                                                        tabsState.activeId,
-                                                    feedbackScreenshotKey:
-                                                        feedbackScreenshotKey,
-                                                    split: split,
-                                                    onActivateCell:
-                                                        tabsNotifier.activate,
-                                                  ),
-                                            ),
-                                          ),
-                                        ),
-                                      ),
-                                      BotvinnikDockHost(
-                                        visible: !boardFocusActive,
-                                      ),
-                                    ],
-                                  ),
-                                ),
-                              ],
+                                ],
+                              ),
                             ),
                           ),
                         ),
@@ -944,6 +992,66 @@ class DesktopShell extends HookConsumerWidget {
           );
         },
       ),
+    );
+    return CompactWebLayout(child: shell);
+  }
+}
+
+class _ShellWorkspaces extends ConsumerWidget {
+  const _ShellWorkspaces({
+    required this.tabs,
+    required this.pageStorageBucket,
+    required this.feedbackScreenshotKey,
+    required this.compact,
+    required this.boardFocus,
+    required this.onActivate,
+  });
+
+  final DesktopTabsState tabs;
+  final PageStorageBucket pageStorageBucket;
+  final GlobalKey feedbackScreenshotKey;
+  final bool compact;
+  final bool boardFocus;
+  final ValueChanged<String> onActivate;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final chatInForeground = compact && ref.watch(botvinnikDockVisibleProvider);
+    final workspace = Row(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Expanded(
+          child: PageStorage(
+            bucket: pageStorageBucket,
+            child: BoardSplitDropLayer(
+              child: BoardSplitWorkspaceHost(
+                builder:
+                    (context, split) => DesktopWorkspaceStack(
+                      tabs: tabs.tabs,
+                      activeId: tabs.activeId,
+                      feedbackScreenshotKey: feedbackScreenshotKey,
+                      split: compact ? null : split,
+                      onActivateCell: onActivate,
+                    ),
+              ),
+            ),
+          ),
+        ),
+        BotvinnikDockHost(visible: !compact && !boardFocus),
+      ],
+    );
+    return Stack(
+      fit: StackFit.expand,
+      children: [
+        ExcludeFocus(
+          excluding: chatInForeground,
+          child: ExcludeSemantics(
+            excluding: chatInForeground,
+            child: workspace,
+          ),
+        ),
+        if (compact) const BotvinnikDockHost(compact: true),
+      ],
     );
   }
 }

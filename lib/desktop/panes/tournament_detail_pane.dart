@@ -7,6 +7,7 @@ import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:motor/motor.dart';
 
 import 'package:chessever/chat/chat_api.dart';
+import 'package:chessever/desktop/shell/compact_web_layout.dart';
 import 'package:chessever/desktop/state/botvinnik_dock.dart';
 import 'package:chessever/desktop/widgets/botvinnik/botvinnik_launch_button.dart';
 import 'package:chessever/desktop/widgets/desktop_team_standings_view.dart';
@@ -92,6 +93,7 @@ class _TournamentDetailContent extends HookConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final tournament = ref.watch(tournamentForTabProvider(tabId));
     final segment = ref.watch(tournamentDetailSegmentByTabIdProvider(tabId));
+    final compact = isCompactWebLayout(context);
     final selectedBroadcast = ref.watch(selectedBroadcastModelProvider);
     final selectedBroadcastId = selectedBroadcast?.id;
     final detailState = ref.watch(tourDetailScreenProvider);
@@ -158,6 +160,7 @@ class _TournamentDetailContent extends HookConsumerWidget {
     }
 
     final collapseTopChrome =
+        !compact &&
         effectiveSegment == TournamentDetailSegment.games &&
         gamesHeaderCollapsed.value;
 
@@ -181,6 +184,7 @@ class _TournamentDetailContent extends HookConsumerWidget {
                           _DetailHeader(
                             title: tournament.title,
                             dates: tournament.dates,
+                            compact: compact,
                             writerLabel:
                                 ownsSelectedContext
                                     ? ref.watch(
@@ -206,9 +210,11 @@ class _TournamentDetailContent extends HookConsumerWidget {
                           _SegmentBar(
                             segments: visibleSegments,
                             selected: effectiveSegment,
+                            compact: compact,
                             info:
-                                effectiveSegment ==
-                                        TournamentDetailSegment.games
+                                !compact &&
+                                        effectiveSegment ==
+                                            TournamentDetailSegment.games
                                     ? const TournamentGamesCountLabel()
                                     : null,
                             trailing:
@@ -216,6 +222,7 @@ class _TournamentDetailContent extends HookConsumerWidget {
                                         TournamentDetailSegment.games
                                     ? TournamentGamesHeaderControls(
                                       tabId: tabId,
+                                      compact: compact,
                                       showKnockoutPresentation:
                                           layout ==
                                           TournamentDetailLayout
@@ -547,14 +554,67 @@ class _DetailHeader extends StatelessWidget {
     required this.dates,
     required this.writerLabel,
     required this.botvinnikContext,
+    required this.compact,
   });
   final String title;
   final String dates;
   final String writerLabel;
   final ChatScreenContext botvinnikContext;
+  final bool compact;
 
   @override
   Widget build(BuildContext context) {
+    if (compact) {
+      return Padding(
+        padding: const EdgeInsets.fromLTRB(12, 10, 12, 5),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        title,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          color: kWhiteColor,
+                          fontSize: 19,
+                          height: 1.16,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                      const SizedBox(height: 4),
+                      Text(
+                        dates.isEmpty ? writerLabel : '$dates · $writerLabel',
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          color: kWhiteColor70,
+                          fontSize: 11,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                BotvinnikLaunchButton(
+                  screenContext: botvinnikContext,
+                  variant: BotvinnikLaunchVariant.icon,
+                  toolbarHeight: 44,
+                  leadingGap: 4,
+                  tooltip: 'Ask Botvinnik about this event',
+                ),
+              ],
+            ),
+            const TournamentCategorySwitcher(),
+          ],
+        ),
+      );
+    }
+
     return Container(
       padding: const EdgeInsets.fromLTRB(24, 18, 24, 14),
       decoration: const BoxDecoration(
@@ -622,6 +682,7 @@ class _SegmentBar extends StatelessWidget {
     required this.segments,
     required this.selected,
     required this.onSelect,
+    required this.compact,
     this.info,
     this.trailing,
   });
@@ -629,6 +690,7 @@ class _SegmentBar extends StatelessWidget {
   final List<TournamentDetailSegment> segments;
   final TournamentDetailSegment selected;
   final ValueChanged<TournamentDetailSegment> onSelect;
+  final bool compact;
 
   /// Inline info widget rendered right after the tabs, before the spacer.
   /// Use for things like a game count that should sit near the active tab
@@ -648,6 +710,7 @@ class _SegmentBar extends StatelessWidget {
         border: Border(bottom: BorderSide(color: kDividerColor)),
       ),
       child: TournamentSegmentBarLayout(
+        compact: compact,
         navigation: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
@@ -655,6 +718,7 @@ class _SegmentBar extends StatelessWidget {
               _SegmentTab(
                 label: s.label,
                 selected: s == selected,
+                compact: compact,
                 onTap: () => onSelect(s),
               ),
           ],
@@ -671,16 +735,38 @@ class TournamentSegmentBarLayout extends StatelessWidget {
   const TournamentSegmentBarLayout({
     super.key,
     required this.navigation,
+    this.compact = false,
     this.info,
     this.trailing,
   });
 
   final Widget navigation;
+  final bool compact;
   final Widget? info;
   final Widget? trailing;
 
   @override
   Widget build(BuildContext context) {
+    if (compact) {
+      return Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 12),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            SingleChildScrollView(
+              scrollDirection: Axis.horizontal,
+              clipBehavior: Clip.none,
+              child: navigation,
+            ),
+            if (trailing case final actions?)
+              Padding(
+                padding: const EdgeInsets.symmetric(vertical: 6),
+                child: actions,
+              ),
+          ],
+        ),
+      );
+    }
     return Row(
       children: [
         const SizedBox(width: 16),
@@ -704,11 +790,13 @@ class _SegmentTab extends StatefulWidget {
     required this.label,
     required this.selected,
     required this.onTap,
+    required this.compact,
   });
 
   final String label;
   final bool selected;
   final VoidCallback onTap;
+  final bool compact;
 
   @override
   State<_SegmentTab> createState() => _SegmentTabState();
@@ -772,20 +860,23 @@ class _SegmentTabState extends State<_SegmentTab> {
     return Stack(
       children: [
         Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 14),
+          padding: EdgeInsets.symmetric(
+            horizontal: widget.compact ? 10 : 18,
+            vertical: 14,
+          ),
           child: Text(
             widget.label,
             style: TextStyle(
               color: fg,
-              fontSize: 14,
+              fontSize: widget.compact ? 13 : 14,
               fontWeight: selected ? FontWeight.w800 : FontWeight.w600,
               letterSpacing: 0.1,
             ),
           ),
         ),
         Positioned(
-          left: 12,
-          right: 12,
+          left: widget.compact ? 6 : 12,
+          right: widget.compact ? 6 : 12,
           bottom: 0,
           child: Container(
             height: 2.5,

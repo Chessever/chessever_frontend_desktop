@@ -12,9 +12,10 @@ import 'package:chessever/desktop/state/active_tournament.dart';
 import 'package:chessever/screens/tour_detail/games_tour/providers/games_app_bar_provider.dart';
 
 class _HistoryPage {
-  const _HistoryPage(this.tabId, this.path, this.restore);
+  const _HistoryPage(this.tabId, this.path, this.workspaceStart, this.restore);
   final String? tabId;
   final String path;
+  final int workspaceStart;
   final void Function() restore;
 }
 
@@ -34,12 +35,37 @@ class WebUrlSync {
   static final Map<int, _HistoryPage> _pages = {};
   static bool _restoring = false;
   static bool _scheduled = false;
+  static Timer? _workspaceBackPending;
   static int _index = 0;
   static int _generation = 0;
   static String? _pinnedTab;
   static String? _pinnedPath;
   static String? _pinnedGeneratedPath;
   static String _mount = '/';
+
+  /// Return from the current workspace using the browser entries we own.
+  /// A board can append entries for each move or variation in the same tab.
+  /// The shell's Back button returns to the preceding workspace in one tap.
+  static bool goBackFromWorkspace() {
+    if (_onPopState == null || _index <= 0) return false;
+    if (_restoring || _workspaceBackPending != null) return true;
+    final target = (_pages[_index]?.workspaceStart ?? _index) - 1;
+    if (target < 0) return false;
+    // Browser traversal is asynchronous. Ignore a second press until
+    // popstate, with a timeout if the browser suppresses the traversal.
+    _workspaceBackPending = Timer(
+      const Duration(milliseconds: 800),
+      () => _workspaceBackPending = null,
+    );
+    web.window.history.go(target - _index);
+    return true;
+  }
+
+  static bool _isBoardPath(String location) {
+    final path = Uri.parse(location).path;
+    return path == '/analysis' ||
+        path.startsWith('/games/') && path != '/games/search';
+  }
 
   static String _browserPath() => webAppPath(
     '${web.window.location.pathname}${web.window.location.search}',
@@ -66,15 +92,24 @@ class WebUrlSync {
     return generated;
   }
 
-  static _HistoryPage _capture(ProviderContainer container, String path) =>
-      _HistoryPage(
-        container.read(desktopTabsProvider).activeId,
-        path,
-        captureDesktopWebPage(container),
-      );
+  static _HistoryPage _capture(
+    ProviderContainer container,
+    String path,
+    int workspaceStart,
+  ) => _HistoryPage(
+    container.read(desktopTabsProvider).activeId,
+    path,
+    workspaceStart,
+    captureDesktopWebPage(container),
+  );
 
   static void _stamp(String path, {required bool replace}) {
-    final state = {'chessever': true, 'index': _index}.jsify();
+    final state =
+        {
+          'chessever': true,
+          'index': _index,
+          'workspaceStart': _pages[_index]?.workspaceStart ?? _index,
+        }.jsify();
     final url = webBrowserPath(path, _mount);
     if (replace) {
       web.window.history.replaceState(state, '', url);
@@ -104,7 +139,7 @@ class WebUrlSync {
     }
     if (generation != _generation) return;
     final path = _target(container);
-    _pages[0] = _capture(container, path);
+    _pages[0] = _capture(container, path, 0);
     // Stamp even when the path already matches. Otherwise the first Back has
     // no state and is mistaken for a closed tab or a navigation out of the app.
     _stamp(path, replace: true);
@@ -119,9 +154,19 @@ class WebUrlSync {
         if (generation != _generation || _restoring) return;
         final path = _target(container);
         if (_browserPath() == path) return;
+        final previous = _pages[_index];
+        final sameBoard =
+            previous != null &&
+            previous.tabId == container.read(desktopTabsProvider).activeId &&
+            _isBoardPath(previous.path) &&
+            _isBoardPath(path);
         _pages.removeWhere((index, _) => index > _index);
         _index++;
-        _pages[_index] = _capture(container, path);
+        _pages[_index] = _capture(
+          container,
+          path,
+          sameBoard ? previous.workspaceStart : _index,
+        );
         // Browser history remains usable after eviction: reopen its URL.
         _pages.removeWhere((index, _) => index < _index - 100);
         _stamp(path, replace: false);
@@ -153,6 +198,8 @@ class WebUrlSync {
     );
     _onPopState =
         ((web.PopStateEvent event) {
+          _workspaceBackPending?.cancel();
+          _workspaceBackPending = null;
           final uri = _currentUri();
           final state = event.state;
           _restores = _restores.catchError((Object _) {}).then((_) async {
@@ -193,7 +240,16 @@ class WebUrlSync {
         await openDesktopWebLocation(uri, container);
       }
       _pin(container, path);
-      _pages[_index] = _capture(container, path);
+      final savedStart = decoded is Map ? decoded['workspaceStart'] : null;
+      final workspaceStart =
+          savedStart is num && savedStart >= 0 && savedStart <= _index
+              ? savedStart.toInt()
+              : _index;
+      _pages[_index] = _capture(
+        container,
+        path,
+        page?.workspaceStart ?? workspaceStart,
+      );
       _stamp(path, replace: true);
     } finally {
       _restoring = false;
@@ -209,6 +265,8 @@ class WebUrlSync {
     final listener = _onPopState;
     if (listener != null) web.window.removeEventListener('popstate', listener);
     _onPopState = null;
+    _workspaceBackPending?.cancel();
+    _workspaceBackPending = null;
     _scheduled = false;
     _pinnedTab = _pinnedPath = _pinnedGeneratedPath = null;
   }

@@ -78,11 +78,13 @@ class DesktopForYouGamesPreview extends StatelessWidget {
     required this.itemCount,
     required this.itemBuilder,
     this.onLayoutResolved,
+    this.stretchSingleBoard = false,
   });
 
   final DesktopCardLayout layout;
   final int itemCount;
   final IndexedWidgetBuilder itemBuilder;
+  final bool stretchSingleBoard;
 
   /// Called during layout. State changes must be deferred until after frame.
   final ValueChanged<DesktopForYouStripLayout>? onLayoutResolved;
@@ -103,6 +105,9 @@ class DesktopForYouGamesPreview extends StatelessWidget {
           embedded: true,
           itemBuilder: itemBuilder,
         );
+      }
+      if (stretchSingleBoard && strip.visibleCount == 1) {
+        return SizedBox.expand(child: itemBuilder(context, 0));
       }
       return Row(
         crossAxisAlignment: CrossAxisAlignment.stretch,

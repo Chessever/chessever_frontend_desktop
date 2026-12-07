@@ -93,7 +93,7 @@ void main() {
     expect(area.split('BoardResizeHandle(').length, 2);
     expect(area, contains('bottom: bottomRowHeight + _BoardArea.headerGap'));
     expect(area, contains('dimension: 16'));
-    expect(area, contains('pictureInPicture || boardSize < 16'));
+    expect(area, contains('!compact && !pictureInPicture && boardSize >= 16'));
     expect(area, contains('hasHeaders && !focusMode && resizeHandle != null'));
     expect(
       area,
