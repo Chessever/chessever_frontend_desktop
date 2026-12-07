@@ -2,7 +2,8 @@ import { handleSignInPreview } from './signin_preview.js';
 
 // app.chessever.com: the Flutter web build is served straight from static
 // assets; this script only runs for /_img, /_broadcast/, the sign-in preview
-// API and /webapp (run_worker_first in wrangler.web.jsonc).
+// API, /webapp and the content-hashed build files (run_worker_first in
+// wrangler.web.jsonc).
 //
 // The same build is also served at chessever.com/webapp/. The chessever.com
 // Worker (chessever_web_frontend cloudflare-worker.ts) forwards /webapp and
@@ -51,6 +52,18 @@ const MOUNT = '/webapp';
 const ASSET_HEADERS = {
   'Document-Isolation-Policy': 'isolate-and-credentialless',
 };
+// scripts/build_web.sh builds with --web-content-hash: main.dart.* and every
+// file under assets/ carry a hash of their content, so a new build gets new
+// names and a browser may keep each file for a year without asking again.
+// Everything else (index.html, which names the current hashes) keeps the
+// default revalidate-every-time caching, so a deploy is seen on the next load.
+//
+// A hashed name that is not in this deploy (asked for by a tab still running
+// an older build) must be a 404 that is never stored: the SPA fallback would
+// answer index.html with a 200, and a browser would keep that HTML under the
+// name for a year, including after a later build brings the same file back.
+const HASHED_PATH = /^\/(?:main\.dart\.[^/]+|assets\/.+)$/;
+const IMMUTABLE = 'public, max-age=31536000, immutable';
 
 export default {
   async fetch(request, env, ctx) {
@@ -75,9 +88,20 @@ function route(request, url, env, ctx) {
 
 async function serveAsset(request, env) {
   const asset = await env.ASSETS.fetch(request);
+  const hashed = HASHED_PATH.test(new URL(request.url).pathname);
+  if (hashed && asset.headers.get('Content-Type')?.startsWith('text/html')) {
+    return new Response('Not found', {
+      status: 404,
+      headers: { 'Content-Type': 'text/plain', 'Cache-Control': 'no-store' },
+    });
+  }
   const response = new Response(asset.body, asset);
   for (const [name, value] of Object.entries(ASSET_HEADERS)) {
     response.headers.set(name, value);
+  }
+  // A 304 refreshes the stored headers, so it carries the policy too.
+  if (hashed && (asset.ok || asset.status === 304)) {
+    response.headers.set('Cache-Control', IMMUTABLE);
   }
   return response;
 }

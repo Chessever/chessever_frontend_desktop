@@ -44,18 +44,19 @@ PY
 # used by the signed-in UI, leaving controls visually blank.
 # --web-content-hash puts a content hash in the name of main.dart.* and of
 # every file under assets/, and lists them in precache_manifest.json.
-# web/_headers serves those names as immutable, so a returning browser starts
-# the app without a single revalidation request; everything else (index.html,
-# flutter_bootstrap.js, version.json, the web/ copies) keeps Workers' default
-# revalidate-every-time caching, so a deploy is picked up on the next load.
+# web_worker/index.js serves those names as immutable, so a returning browser
+# starts the app without a single revalidation request; everything else
+# (index.html, flutter_bootstrap.js, version.json, the web/ copies) keeps
+# Workers' default revalidate-every-time caching, so a deploy is picked up on
+# the next load.
 flutter build web --wasm --release --no-tree-shake-icons --web-content-hash \
   -t lib/web/web_main.dart \
   --dart-define-from-file="$WEB_PUBLIC_CONFIG" \
   "$@"
 
 # Post-processing. Every file left under assets/ must carry the hash of its
-# own final content: web/_headers serves assets/* as immutable for a year, so
-# a name reused for different bytes would stay stale in browsers.
+# own final content: web_worker/index.js serves assets/* as immutable for a
+# year, so a name reused for different bytes would stay stale in browsers.
 #  1. The desktop Stockfish binaries are bundled assets that never run in a
 #     browser, and each exceeds the 25 MiB per-file limit for Workers assets.
 #  2. The web engine downloads every font in FontManifest before it draws the
@@ -179,7 +180,7 @@ if html.count(marker) != 1:
     raise SystemExit(f'{index} must contain {marker} exactly once')
 index.write_text(html.replace(marker, '\n  '.join(links)))
 
-# Everything under assets/ must be content-hashed (see web/_headers).
+# Everything under assets/ must be content-hashed (see web_worker/index.js).
 unhashed = [str(p.relative_to(web)) for p in (web / 'assets').rglob('*')
             if p.is_file()
             and not re.search(r'\.[0-9a-f]{8}(\.[A-Za-z0-9]+)?$', p.name)]
