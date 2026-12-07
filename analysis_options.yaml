@@ -19,6 +19,9 @@ analyzer:
     - windows/**
     - macos/**
     - linux/**
+    # Standalone packages (e.g. packages/tessera_chess) have their own
+    # pubspec and analysis_options; analyze them from their own directory.
+    - packages/**
 
 linter:
   # The lint rules applied to this project can be customized in the

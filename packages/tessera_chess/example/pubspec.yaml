@@ -1,0 +1,30 @@
+name: tessera_example
+description: Tessera showcase and feed benchmark (Tessera vs chessground).
+publish_to: none
+version: 0.1.0
+
+environment:
+  sdk: ^3.7.0
+
+dependencies:
+  flutter:
+    sdk: flutter
+  tessera_chess:
+    path: ../
+  # The board Tessera is measured against: the app's own vendored copy,
+  # including its drawAtlas optimization, so the comparison is honest.
+  chessground:
+    path: ../../../third_party/chessground
+  dartchess: ^0.13.1
+  audioplayers: ^6.1.0
+
+dev_dependencies:
+  flutter_lints: ^5.0.0
+
+flutter:
+  uses-material-design: false
+  fonts:
+    # Geist (SIL Open Font License 1.1), the app's own UI face.
+    - family: Geist
+      fonts:
+        - asset: fonts/Geist-VariableFont_wght.ttf

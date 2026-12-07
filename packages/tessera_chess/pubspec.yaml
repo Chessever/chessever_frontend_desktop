@@ -1,0 +1,40 @@
+name: tessera_chess
+description: >-
+  A chessboard for Flutter built for feeds of hundreds of boards. One render
+  object and one atlas draw per board, vector pieces rasterized at the exact
+  device-pixel size, baked shader surfaces, and snapshot-driven distortion
+  effects that also run on the web.
+version: 0.1.0-dev.1
+# Not published yet: the package name, license and API are still experimental.
+publish_to: none
+repository: https://github.com/Chessever/chessever_frontend_desktop/tree/main/packages/tessera_chess
+
+environment:
+  sdk: ^3.7.0
+  flutter: ">=3.29.0"
+
+dependencies:
+  flutter:
+    sdk: flutter
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutter_lints: ^5.0.0
+
+flutter:
+  shaders:
+    - shaders/tessera_surface.frag
+    - shaders/tessera_fx.frag
+  assets:
+    - assets/sfx/
+    - assets/sfx/kirigami/
+    - assets/sfx/crossstitch/
+    - assets/sfx/bauhaus/
+    - assets/sfx/marble/
+    - assets/sfx/felt/
+    - assets/sfx/leaded/
+    - assets/sfx/machined/
+    - assets/sfx/cloisonne/
+    - assets/sfx/delft/
+    - assets/sfx/woodcut/

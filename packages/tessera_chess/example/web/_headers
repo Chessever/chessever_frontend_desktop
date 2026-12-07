@@ -1,0 +1,12 @@
+# Response headers for playground.chessever.com (Workers static assets;
+# flutter build copies this file into build/web, and Workers parses it rather
+# than serving it).
+#
+# Skwasm rasterizes on a Web Worker only when the page is cross-origin
+# isolated, and the benchmark measures exactly that setup. The playground
+# embeds nothing cross-origin, so plain COOP + COEP isolate it; credentialless
+# still lets Flutter load its fallback fonts. Safari ignores credentialless
+# and runs Skwasm single-threaded there.
+/*
+  Cross-Origin-Opener-Policy: same-origin
+  Cross-Origin-Embedder-Policy: credentialless

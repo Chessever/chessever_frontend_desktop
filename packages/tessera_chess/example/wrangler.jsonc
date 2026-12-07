@@ -1,0 +1,21 @@
+// playground.chessever.com: the tessera_chess example (playground and feed
+// benchmark) compiled to the web. Static assets only, no Worker script.
+//
+//   cd packages/tessera_chess/example
+//   flutter build web --wasm --release
+//   npx wrangler@4 deploy
+//
+// The custom domain route creates its DNS record and certificate on first
+// deploy, on the account that owns the chessever.com zone.
+{
+  "$schema": "https://unpkg.com/wrangler/config-schema.json",
+  "name": "chessever-playground",
+  "compatibility_date": "2026-08-20",
+  "assets": {
+    "directory": "./build/web",
+    "not_found_handling": "single-page-application"
+  },
+  "routes": [{ "pattern": "playground.chessever.com", "custom_domain": true }],
+  "workers_dev": false,
+  "preview_urls": false
+}
