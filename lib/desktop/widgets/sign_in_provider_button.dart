@@ -159,6 +159,10 @@ class _SignInProviderSurfaceState extends State<SignInProviderSurface> {
                         mainAxisSize: MainAxisSize.min,
                         mainAxisAlignment: MainAxisAlignment.center,
                         children: [
+                          // The mark sits centred in a square as tall as the
+                          // button, so it is as far from the leading edge as
+                          // from the top and bottom, clear of the corner.
+                          SizedBox(width: (height - widget.markWidth) / 2),
                           SizedBox(
                             width: widget.markWidth,
                             height: height,
