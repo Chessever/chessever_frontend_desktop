@@ -13,26 +13,36 @@ import 'package:jovial_svg/jovial_svg.dart';
 /// on each frame costs far more than drawing the small images. ImageCache shares
 /// both pending loads and finished images, bounds retained memory, and owns image
 /// disposal. Changing the display scale or slot size gets a new cache entry.
+///
+/// [borderRadius] rounds the corners inside the cached image, so a rounded flag
+/// draws as one plain image instead of an image under an anti-aliased clip on
+/// every frame (two per game card).
 class RasterCountryFlag extends StatelessWidget {
   const RasterCountryFlag(
     this.countryCode, {
     super.key,
     this.width = 60,
     this.height = 40,
+    this.borderRadius,
   });
 
   final String countryCode;
   final double width;
   final double height;
+  final BorderRadius? borderRadius;
 
   @override
   Widget build(BuildContext context) {
     final flagCode = FlagCode.fromCountryCode(countryCode);
     if (flagCode == null) {
-      return CountryFlag.fromCountryCode(
+      final flag = CountryFlag.fromCountryCode(
         countryCode,
         theme: ImageTheme(width: width, height: height),
       );
+      final radius = borderRadius;
+      return radius == null
+          ? flag
+          : ClipRRect(borderRadius: radius, child: flag);
     }
     return SizedBox(
       width: width,
@@ -42,7 +52,7 @@ class RasterCountryFlag extends StatelessWidget {
           final size = constraints.constrain(Size(width, height));
           if (size.isEmpty) return const SizedBox.shrink();
           return Image(
-            image: _FlagImage(flagCode, size),
+            image: _FlagImage(flagCode, size, borderRadius),
             width: size.width,
             height: size.height,
             fit: BoxFit.fill,
@@ -56,10 +66,11 @@ class RasterCountryFlag extends StatelessWidget {
 }
 
 class _FlagImage extends ImageProvider<_FlagImageKey> {
-  const _FlagImage(this.flagCode, this.size);
+  const _FlagImage(this.flagCode, this.size, this.borderRadius);
 
   final String flagCode;
   final Size size;
+  final BorderRadius? borderRadius;
 
   @override
   Future<_FlagImageKey> obtainKey(ImageConfiguration configuration) {
@@ -68,13 +79,29 @@ class _FlagImage extends ImageProvider<_FlagImageKey> {
       configuration.devicePixelRatio ?? 1,
       1024 / math.max(size.width, size.height),
     );
+    final width = math.max(1, (size.width * scale).ceil());
+    final height = math.max(1, (size.height * scale).ceil());
     return SynchronousFuture(
       _FlagImageKey(
         flagCode,
         configuration.bundle ?? rootBundle,
-        math.max(1, (size.width * scale).ceil()),
-        math.max(1, (size.height * scale).ceil()),
+        width,
+        height,
+        // In image pixels: the image is drawn back over exactly [size]
+        // (BoxFit.fill), so these land on the logical radii of the slot.
+        _scaledRadius(borderRadius, width / size.width, height / size.height),
       ),
+    );
+  }
+
+  static BorderRadius? _scaledRadius(BorderRadius? radius, double x, double y) {
+    if (radius == null || radius == BorderRadius.zero) return null;
+    Radius scaled(Radius r) => Radius.elliptical(r.x * x, r.y * y);
+    return BorderRadius.only(
+      topLeft: scaled(radius.topLeft),
+      topRight: scaled(radius.topRight),
+      bottomLeft: scaled(radius.bottomLeft),
+      bottomRight: scaled(radius.bottomRight),
     );
   }
 
@@ -101,9 +128,16 @@ class _FlagImage extends ImageProvider<_FlagImageKey> {
         key.width / viewport.width,
         key.height / viewport.height,
       );
-      canvas.clipRect(
-        Rect.fromLTWH(0, 0, key.width.toDouble(), key.height.toDouble()),
+      final bounds = Rect.fromLTWH(
+        0,
+        0,
+        key.width.toDouble(),
+        key.height.toDouble(),
       );
+      canvas.clipRect(bounds);
+      if (key.borderRadius case final radius?) {
+        canvas.clipRRect(radius.toRRect(bounds));
+      }
       canvas.translate(
         (key.width - viewport.width * scale) / 2,
         (key.height - viewport.height * scale) / 2,
@@ -121,12 +155,21 @@ class _FlagImage extends ImageProvider<_FlagImageKey> {
 
 @immutable
 class _FlagImageKey {
-  const _FlagImageKey(this.flagCode, this.bundle, this.width, this.height);
+  const _FlagImageKey(
+    this.flagCode,
+    this.bundle,
+    this.width,
+    this.height,
+    this.borderRadius,
+  );
 
   final String flagCode;
   final AssetBundle bundle;
   final int width;
   final int height;
+
+  /// Corner radii in image pixels; null for square corners.
+  final BorderRadius? borderRadius;
 
   @override
   bool operator ==(Object other) =>
@@ -134,8 +177,10 @@ class _FlagImageKey {
       flagCode == other.flagCode &&
       bundle == other.bundle &&
       width == other.width &&
-      height == other.height;
+      height == other.height &&
+      borderRadius == other.borderRadius;
 
   @override
-  int get hashCode => Object.hash(flagCode, bundle, width, height);
+  int get hashCode =>
+      Object.hash(flagCode, bundle, width, height, borderRadius);
 }

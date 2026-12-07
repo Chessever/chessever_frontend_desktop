@@ -72,14 +72,13 @@ class FederationFlag extends StatelessWidget {
       return _empty();
     }
 
-    final child = RasterCountryFlag(
+    // The raster flag rounds its own corners: no clip per flag per frame.
+    return RasterCountryFlag(
       iso2,
       width: width ?? 60,
       height: height ?? 40,
+      borderRadius: borderRadius ?? BorderRadius.circular(3),
     );
-
-    final radius = borderRadius ?? BorderRadius.circular(3);
-    return ClipRRect(borderRadius: radius, child: child);
   }
 
   Widget _ukSubdivisionFlag(BuildContext context, String fideCode) {

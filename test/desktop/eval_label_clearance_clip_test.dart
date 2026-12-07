@@ -4,7 +4,8 @@ import 'package:chessever/desktop/widgets/desktop_eval_midpoint.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 /// The label clearance is recomputed on every frame of the eval spring, so it
-/// avoids a boolean path operation. It must still cover exactly the region
+/// is a rectangle the painter clips out, never a path. The painted region
+/// (the rail outside that rectangle) must still be exactly the region
 /// `Path.combine(difference)` described.
 void main() {
   const size = Size(24, 401);
@@ -32,7 +33,13 @@ void main() {
 
   for (final MapEntry(key: name, value: label) in labels.entries) {
     test('clearance matches the difference region: $name', () {
-      final actual = DesktopEvalLabelClearance(label).getClip(size);
+      final hole = DesktopEvalLabelClearance(label).holeIn(size);
+      final actual = Path()..addRect(Offset.zero & size);
+      if (hole != null) {
+        actual
+          ..fillType = PathFillType.evenOdd
+          ..addRect(hole);
+      }
       final expected = reference(label);
       for (var y = -4.0; y <= size.height + 4; y += 0.5) {
         for (final x in const <double>[-1, 0.5, 5.9, 12, 18.1, 23.5, 25]) {

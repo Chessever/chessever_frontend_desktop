@@ -11,8 +11,22 @@ import 'package:hooks_riverpod/hooks_riverpod.dart';
 const _fen = 'rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq - 0 1';
 
 Finder get _marker => find.byWidgetPredicate(
-  (widget) => widget is ColoredBox && widget.color == const Color(0xFF808080),
+  (widget) =>
+      widget is CustomPaint &&
+      widget.foregroundPainter is DesktopEvalMidpointPainter,
 );
+
+/// The painted reference line, in global coordinates.
+Rect _markerRect(WidgetTester tester) {
+  final painter =
+      tester.widget<CustomPaint>(_marker).foregroundPainter!
+          as DesktopEvalMidpointPainter;
+  final rect = DesktopEvalMidpointPainter.referenceRect(
+    tester.getSize(_marker),
+    painter.axis,
+  );
+  return rect.shift(tester.getTopLeft(_marker));
+}
 
 void main() {
   testWidgets('mini rail midpoint ignores score, flip and fill rotation', (
@@ -64,22 +78,16 @@ void main() {
             // Inspect both the initial/loading frame and resolved evaluation.
             for (var frame = 0; frame < 2; frame++) {
               expect(_marker, findsOneWidget);
-              expect(tester.getSize(_marker), Size(width, 3));
-              expect(
-                tester.getCenter(_marker),
-                tester.getCenter(find.byType(DesktopEvalMidpoint)),
+              final painter =
+                  tester.widget<CustomPaint>(_marker).foregroundPainter!;
+              // Local rail coordinates: the RotatedBox turns the whole rail.
+              final rect = DesktopEvalMidpointPainter.referenceRect(
+                tester.getSize(_marker),
+                (painter as DesktopEvalMidpointPainter).axis,
               );
-              expect(
-                find.ancestor(
-                  of: _marker,
-                  matching: find.byType(IgnorePointer),
-                ),
-                findsOneWidget,
-              );
-              expect(
-                find.ancestor(of: _marker, matching: find.byType(ClipRect)),
-                findsOneWidget,
-              );
+              expect(rect.size, Size(width, 3));
+              expect(rect.center, tester.getSize(_marker).center(Offset.zero));
+              expect(painter.hitTest(rect.center), isFalse);
               await tester.pump();
             }
           }
@@ -110,12 +118,10 @@ void main() {
         ),
       ),
     );
-    expect(tester.getSize(_marker), const Size(3, 3));
-    expect(
-      tester.getCenter(_marker),
-      tester.getCenter(find.byType(DesktopEvalMidpoint)),
-    );
-    await tester.tapAt(tester.getCenter(_marker));
+    final marker = _markerRect(tester);
+    expect(marker.size, const Size(3, 3));
+    expect(marker.center, tester.getCenter(find.byType(DesktopEvalMidpoint)));
+    await tester.tapAt(marker.center);
     expect(taps, 1);
   });
 }
