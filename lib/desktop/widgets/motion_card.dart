@@ -22,10 +22,19 @@ class MotionCard extends StatefulWidget {
     this.enabled = true,
     this.borderRadius = 12,
     this.onTap,
+    this.hoverBuilder,
   });
 
   final Widget child;
   final bool enabled;
+
+  /// Draws the card's own hover treatment (a fill or border easing in) from
+  /// the same eased intensity, 0 at rest and 1 hovered, that drives the shell
+  /// shadow. One pointer listener and one animation then serve both, instead
+  /// of a second hover region and tween inside the card. The builder receives
+  /// [child] already inside its repaint boundary.
+  final Widget Function(BuildContext context, double hover, Widget child)?
+  hoverBuilder;
 
   /// Radius of the subtle shell shadow behind the card.
   final double borderRadius;
@@ -52,6 +61,7 @@ class _MotionCardState extends State<MotionCard>
     if (!widget.enabled) return widget.child;
 
     final content = RepaintBoundary(child: widget.child);
+    final hoverBuilder = widget.hoverBuilder;
     final card = TweenAnimationBuilder<double>(
       duration: const Duration(milliseconds: 140),
       curve: Curves.easeOutCubic,
@@ -75,7 +85,10 @@ class _MotionCardState extends State<MotionCard>
                         ),
                       ],
             ),
-            child: child,
+            child:
+                hoverBuilder == null
+                    ? child
+                    : hoverBuilder(context, intensity, child!),
           ),
       child: content,
     );
