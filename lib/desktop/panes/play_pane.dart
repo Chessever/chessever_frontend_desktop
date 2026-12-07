@@ -249,10 +249,14 @@ class _AchievementClaimOverlayState extends State<_AchievementClaimOverlay>
       0,
     ),
   );
+  // The burst plays three loops and then rests (its pose at the end of a loop
+  // is its pose at the start). Looping until the badge is claimed asked for
+  // a full-window frame at the display's refresh rate while the overlay
+  // waited for a click.
   late final AnimationController _effects = AnimationController(
     vsync: this,
     duration: const Duration(milliseconds: 1800),
-  )..repeat();
+  )..repeat(count: 3);
   bool _claiming = false;
 
   @override
@@ -270,9 +274,9 @@ class _AchievementClaimOverlayState extends State<_AchievementClaimOverlay>
     final primary = definitions.isEmpty ? null : definitions.last;
     if (primary == null) return const SizedBox.shrink();
 
-    // The looping burst only repaints its own layer; the card listens to the
-    // entry spring alone and sits behind a RepaintBoundary, so the 1.8 s
-    // effect loop never rebuilds or re-rasterizes the card's text.
+    // The burst only repaints its own layer; the card listens to the entry
+    // spring alone and sits behind a RepaintBoundary, so the 1.8 s effect
+    // loop never rebuilds or re-rasterizes the card's text.
     return Material(
       color: Colors.transparent,
       child: GestureDetector(
