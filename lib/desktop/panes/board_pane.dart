@@ -1365,6 +1365,41 @@ class _BoardPaneContent extends HookConsumerWidget {
         allowGameAnalysis &&
         reportAccessAllowed &&
         activeReportReveal.isVisibleFor(currentReportRevealKey);
+    // Opened from Discovery › Reports: the reader chose a report, so it shows
+    // once the game's moves have loaded, as pressing Report would. The open
+    // path already passed the report gate. Once per game activation.
+    final revealOnOpen = boardArgs?.revealReportOnOpen == true;
+    final revealedOnOpenFor = useRef<Object?>(null);
+    final gameLoaded = chessGame.value.mainline.isNotEmpty;
+    useEffect(
+      () {
+        if (!revealOnOpen || !gameLoaded) return null;
+        if (!allowGameAnalysis || !reportAccessAllowed) return null;
+        final activation = reportActivation.value;
+        if (identical(revealedOnOpenFor.value, activation)) return null;
+        revealedOnOpenFor.value = activation;
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (!context.mounted ||
+              !identical(reportActivation.value, activation)) {
+            return;
+          }
+          final next = reportRevealState.value.activate((
+            activation,
+            gameReportFingerprint(chessGame.value),
+          ));
+          reportRevealState.value = next.isVisible ? next : next.toggle();
+          reportRevealRevision.value++;
+        });
+        return null;
+      },
+      [
+        revealOnOpen,
+        gameLoaded,
+        allowGameAnalysis,
+        reportAccessAllowed,
+        reportActivation.value,
+      ],
+    );
     final runLiveBoardAnalysis = shouldRunLiveBoardAnalysis(
       isForeground: isForegroundTab,
       reportVisible: gameReportVisible,
@@ -6837,7 +6872,8 @@ class _BoardPaneContent extends HookConsumerWidget {
                                 explorerOpenByDefault:
                                     boardExplorerScope == null &&
                                     isForegroundTab &&
-                                    !inRoundWall && !boardFocusMode &&
+                                    !inRoundWall &&
+                                    !boardFocusMode &&
                                     !boardPaneStacked.value &&
                                     MediaQuery.sizeOf(context).width >= 1000,
                                 explorerScope: boardExplorerScope,

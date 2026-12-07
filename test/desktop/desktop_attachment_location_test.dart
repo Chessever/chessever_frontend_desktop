@@ -1,5 +1,13 @@
 import 'dart:async';
 
+import 'package:chessever/desktop/news/news_providers.dart'
+    show
+        DesktopNewsFeed,
+        desktopNewsFeedProvider,
+        desktopNewsSelectedArticleIdProvider;
+import 'package:chessever/desktop/reports/report_game_type.dart';
+import 'package:chessever/desktop/reports/reports_providers.dart'
+    show reportsDateProvider, reportsGameTypeProvider;
 import 'package:chessever/desktop/services/desktop_attachment_location.dart';
 import 'package:chessever/desktop/services/desktop_build_identity.dart';
 import 'package:chessever/desktop/services/desktop_file_open_service.dart';
@@ -109,11 +117,7 @@ void main() {
       for (final entry
           in {
             'feed': '/app/feed',
-            'news/partners/chess-news/123/a-slug':
-                '/news/partners/chess-news/123/a-slug',
             'calendar?date=2026-11-08': '/app/calendar?date=2026-11-08',
-            'reports/turning-points?date=2026-10-01':
-                '/app/reports/turning-points?date=2026-10-01',
           }.entries) {
         expect(
           await openDesktopAttachment(
@@ -136,6 +140,121 @@ void main() {
           everyElement(Uri.parse('https://chessever.com${entry.value}')),
         );
       }
+    },
+  );
+
+  test(
+    'News and Reports links open their workspace tabs, not the website',
+    () async {
+      final container = ProviderContainer();
+      addTearDown(container.dispose);
+      final website = <Uri>[];
+      Future<bool> open(Uri uri) async {
+        website.add(uri);
+        return true;
+      }
+
+      // A ChessEver article, by public address and by app link.
+      for (final link in [
+        'https://chessever.com/news/828/a-slug',
+        'com.chessever.app://app/news/828',
+      ]) {
+        expect(
+          await openDesktopAttachment(
+            Uri.parse(link),
+            container,
+            openWebsite: open,
+          ),
+          true,
+        );
+        expect(container.read(desktopTabsProvider).active?.kind, TabKind.news);
+        expect(container.read(desktopNewsSelectedArticleIdProvider), '828');
+      }
+      // A partner article keeps its publisher in the key.
+      expect(
+        await openDesktopWebLocation(
+          Uri.parse('/news/partners/rookreview/170140/title'),
+          container,
+          openWebsite: open,
+        ),
+        true,
+      );
+      expect(
+        container.read(desktopNewsSelectedArticleIdProvider),
+        'rookreview:170140',
+      );
+      // The bare list.
+      expect(
+        await openDesktopWebLocation(
+          Uri.parse('/app/news'),
+          container,
+          openWebsite: open,
+        ),
+        true,
+      );
+      expect(container.read(desktopNewsSelectedArticleIdProvider), isNull);
+
+      // Auxiliary News: the list and an article open on the auxiliary feed.
+      expect(
+        await openDesktopWebLocation(
+          Uri.parse('/app/auxnews'),
+          container,
+          openWebsite: open,
+        ),
+        true,
+      );
+      expect(
+        container.read(desktopNewsFeedProvider),
+        DesktopNewsFeed.auxiliary,
+      );
+      expect(
+        await openDesktopAttachment(
+          Uri.parse('https://chessever.com/auxnews/623/a-slug'),
+          container,
+          openWebsite: open,
+        ),
+        true,
+      );
+      expect(
+        container.read(desktopNewsFeedProvider),
+        DesktopNewsFeed.auxiliary,
+      );
+      expect(container.read(desktopNewsSelectedArticleIdProvider), isNotNull);
+      // A main News link switches back.
+      await openDesktopWebLocation(
+        Uri.parse('/news/828'),
+        container,
+        openWebsite: open,
+      );
+      expect(container.read(desktopNewsFeedProvider), DesktopNewsFeed.main);
+
+      // The phone's shared Reports form selects the type and the day.
+      expect(
+        await openDesktopWebLocation(
+          Uri.parse('/app/reports/missed_chance?date=2026-10-01'),
+          container,
+          openWebsite: open,
+        ),
+        true,
+      );
+      expect(container.read(desktopTabsProvider).active?.kind, TabKind.reports);
+      expect(
+        container.read(reportsGameTypeProvider),
+        ReportGameType.missedChance,
+      );
+      expect(container.read(reportsDateProvider), DateTime.utc(2026, 10, 1));
+      // Unknown or retired types open All.
+      expect(
+        await openDesktopWebLocation(
+          Uri.parse('/app/reports/deadlock'),
+          container,
+          openWebsite: open,
+        ),
+        true,
+      );
+      expect(container.read(reportsGameTypeProvider), isNull);
+      expect(container.read(reportsDateProvider), isNull);
+      expect(website, isEmpty);
     },
   );
 

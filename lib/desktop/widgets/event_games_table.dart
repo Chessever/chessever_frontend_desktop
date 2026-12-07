@@ -7116,8 +7116,17 @@ class _DatabaseGameRowState extends State<_DatabaseGameRow> {
         padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
         child: ClickCursor(
           child: MouseRegion(
-            onEnter: (_) => setState(() => _hovered = true),
-            onExit: (_) => setState(() => _hovered = false),
+            onEnter: (_) {
+              if (!scrollHoverSuppressed) setState(() => _hovered = true);
+            },
+            onHover: (_) {
+              if (!_hovered && !scrollHoverSuppressed) {
+                setState(() => _hovered = true);
+              }
+            },
+            onExit: (_) {
+              if (_hovered) setState(() => _hovered = false);
+            },
             child: GestureDetector(
               behavior: HitTestBehavior.opaque,
               onTapDown: _captureGestureModifiers,

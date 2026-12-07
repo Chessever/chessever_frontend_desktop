@@ -12,7 +12,7 @@ import 'package:hooks_riverpod/hooks_riverpod.dart';
 
 void main() {
   test('a column is added only when its cards and gaps fit', () {
-    for (final layout in DesktopCardLayout.values) {
+    for (final layout in [DesktopCardLayout.compact, DesktopCardLayout.grid]) {
       final metrics = DesktopGameCardsFlow.metricsFor(layout);
       final threshold = metrics.targetWidth * 3 + metrics.spacing * 2;
       expect(
@@ -22,14 +22,18 @@ void main() {
       expect(DesktopGameCardsFlow.columnCountForWidth(layout, threshold), 3);
       expect(DesktopGameCardsFlow.columnCountForWidth(layout, 320), 1);
     }
-    expect(
-      DesktopGameCardsFlow.columnCountForWidth(DesktopCardLayout.list, 3840),
-      10,
-    );
+    // Home v3: Card view tiles are at least 270 px wide with 10 px gaps.
     expect(
       DesktopGameCardsFlow.columnCountForWidth(DesktopCardLayout.compact, 3840),
-      12,
+      13,
     );
+    // List view is one full-width column of rows at any width.
+    for (final width in [320.0, 1200.0, 3840.0]) {
+      expect(
+        DesktopGameCardsFlow.columnCountForWidth(DesktopCardLayout.list, width),
+        1,
+      );
+    }
   });
 
   for (final layout in DesktopCardLayout.values) {
@@ -75,7 +79,13 @@ void main() {
             find.byKey(ValueKey('cell-$expected')),
           );
           expect(nextRow.left, closeTo(first.left, 0.001));
-          expect(nextRow.top, greaterThan(first.bottom));
+          // List rows sit edge to edge in their panel; other layouts gap.
+          expect(
+            nextRow.top,
+            layout == DesktopCardLayout.list
+                ? closeTo(first.bottom, 0.001)
+                : greaterThan(first.bottom),
+          );
           final lastInRow = tester.getRect(
             find.byKey(ValueKey('cell-${expected - 1}')),
           );
@@ -146,7 +156,17 @@ void main() {
             final last = tester.getRect(
               find.byKey(ValueKey('game-${resolved!.visibleCount - 1}')),
             );
-            expect(last.bottom, closeTo(preview.bottom, 0.001));
+            // List rows end inside their panel's bottom padding.
+            expect(
+              last.bottom,
+              closeTo(
+                preview.bottom -
+                    (layout == DesktopCardLayout.list
+                        ? kGameListPanelPadding
+                        : 0),
+                0.001,
+              ),
+            );
           }
           await tester.tap(
             find.byKey(ValueKey('game-${resolved!.visibleCount - 1}')),
@@ -165,24 +185,23 @@ void main() {
       gameCount: 12,
       layout: DesktopCardLayout.compact,
     );
-    expect(layout.visibleCount, 12);
+    // floor((1218 + 10) / (270 + 10)) = 4 columns, two rows.
     expect(layout.columns, 4);
-    expect(layout.rows, 3);
+    expect(layout.rows, 2);
+    expect(layout.visibleCount, 8);
     EventGameCardFocus? focus = const EventGameCardFocus(
       eventIndex: 0,
       column: EventGameCardFocusColumn.game,
     );
-    for (final expectedIndex in [4, 8]) {
-      focus = moveEventGameCardFocus(
-        current: focus,
-        key: LogicalKeyboardKey.arrowDown,
-        eventCount: 1,
-        gameCountForEvent: (_) => layout.visibleCount,
-        gameColumnCountForEvent: (_) => layout.columns,
-        hierarchicalGroups: true,
-      );
-      expect(focus!.gameIndex, expectedIndex);
-    }
+    focus = moveEventGameCardFocus(
+      current: focus,
+      key: LogicalKeyboardKey.arrowDown,
+      eventCount: 1,
+      gameCountForEvent: (_) => layout.visibleCount,
+      gameColumnCountForEvent: (_) => layout.columns,
+      hierarchicalGroups: true,
+    );
+    expect(focus!.gameIndex, 4);
   });
 }
 

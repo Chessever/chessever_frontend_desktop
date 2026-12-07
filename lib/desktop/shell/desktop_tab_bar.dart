@@ -2120,6 +2120,12 @@ IconData _iconFor(TabKind kind) {
       return Icons.sports_score_outlined;
     case TabKind.likes:
       return Icons.favorite_border_rounded;
+    case TabKind.news:
+      return Icons.newspaper_outlined;
+    case TabKind.reports:
+      return Icons.insights_outlined;
+    case TabKind.sitePage:
+      return Icons.article_outlined;
     case TabKind.library:
       return Icons.collections_bookmark_outlined;
     case TabKind.databaseWorkspace:

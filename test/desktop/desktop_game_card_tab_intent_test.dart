@@ -470,7 +470,9 @@ void main() {
       ),
     );
 
-    expect(find.text('1 – 0'), findsOneWidget);
+    // Home v3 card view: each player's result boxed at the end of its row.
+    expect(find.text('1'), findsOneWidget);
+    expect(find.text('0'), findsOneWidget);
   });
 }
 

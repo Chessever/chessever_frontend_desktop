@@ -1,6 +1,8 @@
 import 'package:flutter/widgets.dart';
 
 import 'package:chessever/desktop/widgets/deferred_pointer_state.dart';
+import 'package:chessever/desktop/widgets/desktop_scroll_controller.dart'
+    show scrollHoverSuppressed;
 
 /// A quiet hover treatment for desktop cards.
 ///
@@ -79,7 +81,14 @@ class _MotionCardState extends State<MotionCard>
     );
 
     Widget result = MouseRegion(
-      onEnter: (_) => _setHovered(true),
+      // Cards sliding under a resting cursor during a scroll stay quiet; the
+      // next real pointer move restores hover.
+      onEnter: (_) {
+        if (!scrollHoverSuppressed) _setHovered(true);
+      },
+      onHover: (_) {
+        if (!_hovered && !scrollHoverSuppressed) _setHovered(true);
+      },
       onExit: (_) => _setHovered(false),
       child: card,
     );

@@ -3,13 +3,6 @@ import 'package:flutter/material.dart';
 import 'package:chessever/desktop/widgets/desktop_tooltip.dart';
 import 'package:chessever/theme/app_theme.dart';
 
-const ColorFilter _kGreyscale = ColorFilter.matrix(<double>[
-  0.2126, 0.7152, 0.0722, 0, 0, //
-  0.2126, 0.7152, 0.0722, 0, 0, //
-  0.2126, 0.7152, 0.0722, 0, 0, //
-  0, 0, 0, 1, 0, //
-]);
-
 /// How far locked content is dimmed.
 ///
 /// Locked content stays readable: at this value [kWhiteColor70] text keeps
@@ -17,6 +10,17 @@ const ColorFilter _kGreyscale = ColorFilter.matrix(<double>[
 /// locked row can still be browsed, sorted and removed. The greyscale plus the
 /// lock glyph carry the locked signal, not a dim that erases the text.
 const double kDesktopLockedContentOpacity = 0.8;
+
+/// Greyscale with the [kDesktopLockedContentOpacity] dim folded into the
+/// alpha row. One colour-filter layer draws the same pixels as a greyscale
+/// filter over an [Opacity], which is two offscreen passes per locked region
+/// on every frame in the browser renderer (Miniatures cards carry three).
+const ColorFilter _kLockedGreyscale = ColorFilter.matrix(<double>[
+  0.2126, 0.7152, 0.0722, 0, 0, //
+  0.2126, 0.7152, 0.0722, 0, 0, //
+  0.2126, 0.7152, 0.0722, 0, 0, //
+  0, 0, 0, kDesktopLockedContentOpacity, 0, //
+]);
 
 /// Desaturates and dims [child] when [enabled]; otherwise returns it as is.
 ///
@@ -42,10 +46,7 @@ class DesktopDesaturated extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     if (!enabled) return child;
-    return ColorFiltered(
-      colorFilter: _kGreyscale,
-      child: Opacity(opacity: kDesktopLockedContentOpacity, child: child),
-    );
+    return ColorFiltered(colorFilter: _kLockedGreyscale, child: child);
   }
 }
 

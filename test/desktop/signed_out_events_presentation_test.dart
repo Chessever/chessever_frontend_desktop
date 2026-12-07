@@ -183,23 +183,28 @@ void main() {
       final collections = tester.widget<DesktopCollectionCards>(
         find.byType(DesktopCollectionCards),
       );
-      collections.onFavoritesTap();
-      collections.onCountrymenTap();
-      collections.onLikesTap();
+      collections.actions.onFavoritesTap();
+      collections.actions.onCountrymenTap();
+      collections.actions.onLikesTap();
+      collections.actions.onNewsTap();
+      collections.actions.onReportsTap();
+      collections.actions.onEventsTap();
       expect(find.byType(DesktopEventCountdownLine), findsOneWidget);
       expect(find.text('Event A'), findsOneWidget);
-      final shortcuts = [
-        'Favorites',
-        'Countrymen',
-        'Collections',
-        'Likes',
-        'Miniatures',
-      ];
-      final positions =
-          shortcuts
-              .map((title) => tester.getTopLeft(find.text(title)).dx)
-              .toList();
-      expect(positions, orderedEquals([...positions]..sort()));
+      // Home v3: Discovery is a four-by-two grid in the phone's order.
+      final firstRow = ['Favorites', 'Countrymen', 'Collections', 'Likes'];
+      final secondRow = ['News', 'Reports', 'Miniatures', 'Events'];
+      for (final row in [firstRow, secondRow]) {
+        final xs =
+            row.map((title) => tester.getTopLeft(find.text(title)).dx).toList();
+        expect(xs, orderedEquals([...xs]..sort()));
+        final ys = row.map((title) => tester.getTopLeft(find.text(title)).dy);
+        expect(ys.toSet(), hasLength(1));
+      }
+      expect(
+        tester.getTopLeft(find.text('News')).dy,
+        greaterThan(tester.getTopLeft(find.text('Favorites')).dy),
+      );
       final label = desktopRoundStartLabel(
         roundName: 'Round 2',
         startsAt: data.nextRounds[_event.id]!.startsAt,

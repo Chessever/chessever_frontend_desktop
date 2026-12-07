@@ -19,6 +19,9 @@ import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:chessever/desktop/panes/board_editor_pane.dart';
 import 'package:chessever/desktop/panes/board_pane.dart';
 import 'package:chessever/desktop/panes/desktop_likes_pane.dart';
+import 'package:chessever/desktop/panes/desktop_news_pane.dart';
+import 'package:chessever/desktop/panes/desktop_reports_pane.dart';
+import 'package:chessever/desktop/panes/desktop_site_page_pane.dart';
 import 'package:chessever/desktop/panes/desktop_whats_new_home_pane.dart';
 
 import 'package:chessever/desktop/panes/opening_explorer_pane.dart';
@@ -1225,6 +1228,12 @@ Widget resolveDesktopTabContent(
       return DesktopSmartGamesTabContent(tabId: tab.id);
     case TabKind.likes:
       return DesktopLikesPane(tabId: tab.id);
+    case TabKind.news:
+      return DesktopNewsPane(tabId: tab.id);
+    case TabKind.reports:
+      return DesktopReportsPane(tabId: tab.id);
+    case TabKind.sitePage:
+      return DesktopSitePagePane(tabId: tab.id);
     case TabKind.library:
       return const LibraryPane();
     case TabKind.databaseWorkspace:

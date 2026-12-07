@@ -11533,6 +11533,15 @@ class _TwicGamesTable extends StatelessWidget {
                           physics: const DesktopScrollPhysics(),
                           padding: EdgeInsets.zero,
                           itemCount: itemCount,
+                          // Every row has a known height, so a scrollbar drag
+                          // or End jumps without laying out each row between.
+                          itemExtentBuilder:
+                              (i, _) =>
+                                  i >= itemCount
+                                      ? null
+                                      : i >= state.games.length
+                                      ? _kDatabaseWorkspaceTwicRowExtent + 16
+                                      : _kDatabaseWorkspaceTwicRowExtent,
                           itemBuilder: (context, i) {
                             if (i >= state.games.length) {
                               return SizedBox(

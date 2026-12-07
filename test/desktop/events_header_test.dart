@@ -196,13 +196,36 @@ void main() {
       await tester.pump();
       expectHeader(headerRect);
 
-      // The fixed-height collection shelf remains horizontally scrollable.
+      // A narrower pane wraps the Discovery grid; it still sits above the
+      // toolbar with nothing overflowing.
       tester.view.physicalSize = const Size(900, 600);
       await tester.pump();
       expectHeader();
       await tester.pumpWidget(const SizedBox.shrink());
       await tester.pump(const Duration(seconds: 1));
       expect(tester.takeException(), isNull);
+    },
+  );
+
+  test(
+    'Discovery folds only for a list that still scrolls, unfolds at top',
+    () {
+      bool next(bool folded, double pixels, {double max = 2000}) =>
+          nextDiscoveryFolded(
+            folded: folded,
+            pixels: pixels,
+            minScrollExtent: 0,
+            maxScrollExtent: max,
+            foldRoom: 226,
+          );
+      // A small nudge keeps the grid; scrolling on folds it.
+      expect(next(false, 10), isFalse);
+      expect(next(false, 40), isTrue);
+      // Folded stays folded until the very top.
+      expect(next(true, 5), isTrue);
+      expect(next(true, 0), isFalse);
+      // A list that would fit once the grid folds never folds.
+      expect(next(false, 120, max: 200), isFalse);
     },
   );
 }

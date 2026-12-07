@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'package:chessever/desktop/widgets/scroll_settled_entrance.dart';
 import 'package:chessever/desktop/widgets/desktop_compact_player_identity.dart';
 import 'package:chessever/desktop/widgets/desktop_scroll_controller.dart';
 import 'package:chessever/desktop/services/desktop_player_favorite_actions.dart';
@@ -749,34 +750,28 @@ class _FavoritesGamesListState extends ConsumerState<_FavoritesGamesList> {
                 ),
               ),
               if (!_collapsedGroups.contains(groups[groupIndex].key))
-                SliverToBoxAdapter(
-                  child: DesktopGameCardsFlow(
-                    layout: layout,
-                    embedded: true,
-                    onColumnsResolved: (c) => _keyboardColumns = c,
-                    itemCount: groups[groupIndex].games.length,
-                    itemBuilder: (context, i) {
-                      final game = groups[groupIndex].games[i];
-                      return DesktopGroupedGameKeyboardItem(
-                        itemKey: keyForGame(
-                          groups[groupIndex].key,
-                          game.gameId,
-                        ),
-                        groupId: groups[groupIndex].key,
-                        gameId: game.gameId,
-                        onSelect: selectGame,
-                        child: _FavoriteLiveGameCard(
-                          game: game,
-                          layout: layout,
-                          allGames: widget.games,
-                          selected:
-                              selection?.groupId == groups[groupIndex].key &&
-                              selection?.gameId == game.gameId,
-                          streamEnabled: cardStreamingEnabled,
-                        ),
-                      );
-                    },
-                  ),
+                DesktopGameCardsSliverFlow(
+                  layout: layout,
+                  onColumnsResolved: (c) => _keyboardColumns = c,
+                  itemCount: groups[groupIndex].games.length,
+                  itemBuilder: (context, i) {
+                    final game = groups[groupIndex].games[i];
+                    return DesktopGroupedGameKeyboardItem(
+                      itemKey: keyForGame(groups[groupIndex].key, game.gameId),
+                      groupId: groups[groupIndex].key,
+                      gameId: game.gameId,
+                      onSelect: selectGame,
+                      child: _FavoriteLiveGameCard(
+                        game: game,
+                        layout: layout,
+                        allGames: widget.games,
+                        selected:
+                            selection?.groupId == groups[groupIndex].key &&
+                            selection?.gameId == game.gameId,
+                        streamEnabled: cardStreamingEnabled,
+                      ),
+                    );
+                  },
                 ),
             ],
             if (widget.isLoading)
@@ -830,9 +825,13 @@ class _FavoriteLiveGameCard extends ConsumerWidget {
     final streamingEnabled = ref.watch(
       activeTabKindProvider.select((kind) => kind == TabKind.favorites),
     );
-    return Cue.onMount(
-      motion: const CueMotion.smooth(),
-      acts: const [Act.fadeIn(), Act.slideY(from: 0.12)],
+    return ScrollSettledEntrance(
+      entrance:
+          (child) => Cue.onMount(
+            motion: const CueMotion.smooth(),
+            acts: const [Act.fadeIn(), Act.slideY(from: 0.12)],
+            child: child,
+          ),
       child: LiveDesktopGameCard(
         game: game,
         tournamentTitle: 'Favorites',

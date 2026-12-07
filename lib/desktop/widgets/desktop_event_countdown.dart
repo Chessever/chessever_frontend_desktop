@@ -46,7 +46,9 @@ class DesktopEventCountdownLine extends ConsumerWidget {
     var remaining = nextRound.startsAt.difference(now);
     if (remaining <= Duration.zero) return const SizedBox.shrink();
 
-    if (presentation == null && remaining < const Duration(hours: 24)) {
+    final ticking =
+        presentation == null && remaining < const Duration(hours: 24);
+    if (ticking) {
       now = ref.watch(_desktopEventCountdownTickProvider).valueOrNull ?? now;
       remaining = nextRound.startsAt.difference(now);
       if (remaining <= Duration.zero) return const SizedBox.shrink();
@@ -59,7 +61,7 @@ class DesktopEventCountdownLine extends ConsumerWidget {
     );
     if (label.isEmpty) return const SizedBox.shrink();
 
-    final line = Text(
+    final text = Text(
       label,
       maxLines: 1,
       overflow: TextOverflow.ellipsis,
@@ -71,6 +73,9 @@ class DesktopEventCountdownLine extends ConsumerWidget {
         height: 1.2,
       ),
     );
+    // A ticking line repaints on every tick; its own layer keeps that off
+    // the event card around it.
+    final line = ticking ? RepaintBoundary(child: text) : text;
     if (topGap <= 0) return line;
     return Padding(padding: EdgeInsets.only(top: topGap), child: line);
   }

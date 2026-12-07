@@ -87,26 +87,37 @@ void main() {
   );
 
   group('DesktopForYouStripLayout', () {
-    test('fits three Compact rows and two List rows without clipping', () {
-      for (final layout in [
-        DesktopCardLayout.compact,
-        DesktopCardLayout.list,
-      ]) {
-        final metrics = DesktopGameCardsFlow.metricsFor(layout);
-        final result = DesktopForYouStripLayout.compute(
-          available: metrics.targetWidth * 4 + metrics.spacing * 3,
-          gameCount: 30,
-          layout: layout,
-        );
-        expect(result.columns, 4);
-        expect(result.rows, layout == DesktopCardLayout.compact ? 3 : 2);
-        expect(result.visibleCount, result.columns * result.rows);
-        expect(
-          metrics.tileHeight * result.rows +
-              metrics.spacing * (result.rows - 1),
-          DesktopForYouStripLayout.heightFor(layout),
-        );
-      }
+    test('Card view fills columns across two rows; List view is one '
+        'five-row panel, both inside the event height', () {
+      // Card view: 270 px minimum tiles, two rows (Home v3).
+      final card = DesktopGameCardsFlow.metricsFor(DesktopCardLayout.compact);
+      final cards = DesktopForYouStripLayout.compute(
+        available: card.targetWidth * 4 + card.spacing * 3,
+        gameCount: 30,
+        layout: DesktopCardLayout.compact,
+      );
+      expect(cards.columns, 4);
+      expect(cards.rows, 2);
+      expect(cards.visibleCount, 8);
+      expect(
+        card.tileHeight * 2 + card.spacing,
+        DesktopForYouStripLayout.heightFor(DesktopCardLayout.compact),
+      );
+
+      // List view: one full-width column of five rows in a padded panel.
+      final row = DesktopGameCardsFlow.metricsFor(DesktopCardLayout.list);
+      final rows = DesktopForYouStripLayout.compute(
+        available: 1100,
+        gameCount: 30,
+        layout: DesktopCardLayout.list,
+      );
+      expect(rows.columns, 1);
+      expect(rows.rows, 5);
+      expect(rows.visibleCount, 5);
+      expect(
+        row.tileHeight * 5 + kGameListPanelPadding * 2,
+        DesktopForYouStripLayout.heightFor(DesktopCardLayout.list),
+      );
     });
 
     test('empty and invalid widths never allocate visible previews', () {

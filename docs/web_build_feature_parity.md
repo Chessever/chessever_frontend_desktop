@@ -130,6 +130,16 @@ Remove the storage key and reload to disable sampling.
   detached`), unconfirmed in Safari.
 - Leela in the browser would need an ONNX-converted network and a search
   written in Dart.
+- Discovery News (`/app/news`, `/app/auxnews`), Reports (`/app/reports`)
+  and the website's content pages (`/about`, `/faq`, `/privacy-policy`,
+  `/terms-of-use`, `/apps`, `/followchess-alternative`,
+  `/chessbase-alternative`) are full tabs for signed-in readers in both
+  distributions. Under the web sign-in policy above, a signed-out visitor
+  sees the sign-in preview instead, and that preview only draws a Likes
+  destination behind the sheet. chessever.com serves News and these pages
+  publicly, so app.chessever.com can take over those website paths only
+  after a product decision to let signed-out visitors read them (and a
+  preview destination for each).
 
 ## Service dependencies for the ticket fixes
 

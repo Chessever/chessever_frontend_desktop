@@ -18,13 +18,21 @@ class DesktopForYouStripLayout {
   final int columns;
   final int rows;
 
-  /// Keep every preview inside the adjacent event card's height. Compact
-  /// cards occupy three rows; the larger list previews occupy two.
+  /// Rows of game previews beside each event (Home v3): two rows of cards
+  /// in Card view, five list rows in List view.
+  static int rowsFor(DesktopCardLayout layout) =>
+      layout == DesktopCardLayout.list ? 5 : 2;
+
+  /// Keep every preview inside the adjacent event card's height. List rows
+  /// sit in one panel, so its padding and edge count too.
   static double heightFor(DesktopCardLayout layout) {
     if (layout == DesktopCardLayout.grid) return 292;
     final metrics = DesktopGameCardsFlow.metricsFor(layout);
-    final rows = layout == DesktopCardLayout.compact ? 3 : 2;
-    return rows * metrics.tileHeight + (rows - 1) * metrics.spacing;
+    final rows = rowsFor(layout);
+    // The panel's edge is painted, not laid out, so only its padding counts.
+    final panel =
+        layout == DesktopCardLayout.list ? kGameListPanelPadding * 2 : 0;
+    return rows * metrics.tileHeight + (rows - 1) * metrics.spacing + panel;
   }
 
   /// Use the same columns as the shared desktop card flow. Grid mode keeps
@@ -44,7 +52,7 @@ class DesktopForYouStripLayout {
         layout,
         available,
       );
-      final rows = layout == DesktopCardLayout.compact ? 3 : 2;
+      final rows = rowsFor(layout);
       return DesktopForYouStripLayout(
         visibleCount: (columns * rows).clamp(0, gameCount),
         cardWidth: (available - (columns - 1) * metrics.spacing) / columns,

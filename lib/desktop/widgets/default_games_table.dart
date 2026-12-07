@@ -102,6 +102,23 @@ class _DefaultGamesTableState extends ConsumerState<DefaultGamesTable> {
     final rows = List<GamesTourModel>.of(source, growable: false);
     final sort = _sortState;
     if (sort == null) return rows;
+    final String Function(GamesTourModel)? labelKey = switch (sort.field) {
+      GamebaseSortField.event => defaultGameEventLabel,
+      GamebaseSortField.site => defaultGameSite,
+      _ => null,
+    };
+    if (labelKey != null) {
+      // Derive each label once (O(n)) instead of twice per comparison.
+      final keys = Map<GamesTourModel, String>.identity();
+      for (final row in rows) {
+        keys[row] = labelKey(row);
+      }
+      rows.sort((a, b) {
+        final cmp = _compareText(keys[a], keys[b]);
+        return sort.direction == GamebaseSortDirection.asc ? cmp : -cmp;
+      });
+      return rows;
+    }
     rows.sort((a, b) {
       final cmp = _compareGamesForSort(a, b, sort.field);
       return sort.direction == GamebaseSortDirection.asc ? cmp : -cmp;
@@ -807,11 +824,18 @@ String defaultGameTableDisplayValue(Object? raw) {
   return desktopTableDisplayValue(raw);
 }
 
+// Compiled once: these run per row inside sort comparators and cell builds.
+final RegExp _ecoCodePattern = RegExp(r'^[A-E][0-9]{2}$', caseSensitive: false);
+final RegExp _uuidPattern = RegExp(
+  r'^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$',
+  caseSensitive: false,
+);
+final RegExp _hex24Pattern = RegExp(r'^[0-9a-f]{24}$', caseSensitive: false);
+final RegExp _hexIdPattern = RegExp(r'^[0-9a-f]{12,64}$', caseSensitive: false);
+final RegExp _slugSeparatorPattern = RegExp(r'[-_]+');
+
 bool _looksLikeEcoCode(String value) {
-  return RegExp(
-    r'^[A-E][0-9]{2}$',
-    caseSensitive: false,
-  ).hasMatch(value.trim());
+  return _ecoCodePattern.hasMatch(value.trim());
 }
 
 String? _resolveDefaultGameEventName({
@@ -849,21 +873,15 @@ bool _isReadableDefaultGameEventName(String value) {
 bool _looksLikeOpaqueDefaultGameEventId(String? value) {
   final text = value?.trim() ?? '';
   if (text.isEmpty) return false;
-  final uuid = RegExp(
-    r'^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$',
-    caseSensitive: false,
-  );
-  if (uuid.hasMatch(text)) return true;
-  if (RegExp(r'^[0-9a-f]{24}$', caseSensitive: false).hasMatch(text)) {
-    return true;
-  }
-  return RegExp(r'^[0-9a-f]{12,64}$', caseSensitive: false).hasMatch(text);
+  if (_uuidPattern.hasMatch(text)) return true;
+  if (_hex24Pattern.hasMatch(text)) return true;
+  return _hexIdPattern.hasMatch(text);
 }
 
 String _humanizeDefaultGameSlug(String value) {
   if (!value.contains('-') && !value.contains('_')) return value;
   final words =
-      value.split(RegExp(r'[-_]+')).where((s) => s.isNotEmpty).toList();
+      value.split(_slugSeparatorPattern).where((s) => s.isNotEmpty).toList();
   if (words.isEmpty) return value;
   return words
       .map((word) {

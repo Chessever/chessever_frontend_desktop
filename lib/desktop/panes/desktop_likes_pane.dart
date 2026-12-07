@@ -19,6 +19,7 @@ import 'package:chessever/desktop/widgets/game_view_mode_toggle.dart';
 import 'package:chessever/desktop/widgets/desktop_like_count_heart.dart';
 import 'package:chessever/desktop/widgets/desktop_tooltip.dart';
 import 'package:chessever/desktop/widgets/library/library_table_row_style.dart';
+import 'package:chessever/desktop/widgets/live_cards_scroll_pause.dart';
 import 'package:chessever/desktop/widgets/spring_scroll_physics.dart';
 import 'package:chessever/desktop/widgets/tournament_games_view.dart'
     show LiveDesktopGameCard;
@@ -410,7 +411,8 @@ class _RankedGamesView extends ConsumerStatefulWidget {
   ConsumerState<_RankedGamesView> createState() => _RankedGamesViewState();
 }
 
-class _RankedGamesViewState extends ConsumerState<_RankedGamesView> {
+class _RankedGamesViewState extends ConsumerState<_RankedGamesView>
+    with LiveCardsScrollPause<_RankedGamesView> {
   /// The compact scorecard's likes line, and the gap under it.
   static const double _metaHeight = 22;
 
@@ -418,8 +420,20 @@ class _RankedGamesViewState extends ConsumerState<_RankedGamesView> {
   int _columns = 1;
 
   @override
+  String get liveCardsPauseReason => 'desktop_likes_scroll';
+
+  @override
+  void initState() {
+    super.initState();
+    // Cards scrolled past must not start Stockfish or fetch evals mid-fling.
+    _scroll.addListener(markLiveCardsScrolling);
+  }
+
+  @override
   void dispose() {
-    _scroll.dispose();
+    _scroll
+      ..removeListener(markLiveCardsScrolling)
+      ..dispose();
     super.dispose();
   }
 

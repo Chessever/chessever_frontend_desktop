@@ -176,14 +176,19 @@ void main() {
       await _pump(tester, data: _finished, layout: layout, selected: true);
 
       final selectedBorder = find.byWidgetPredicate((widget) {
-        if (widget is! Container) return false;
-        final decoration = widget.decoration;
+        // The border may be a Container's or a DecoratedBox's stroke.
+        final Decoration? decoration = switch (widget) {
+          Container(:final decoration) => decoration,
+          DecoratedBox(:final decoration) => decoration,
+          _ => null,
+        };
         return decoration is BoxDecoration &&
             decoration.border is Border &&
             (decoration.border! as Border).top.color ==
                 kPrimaryColor.withValues(alpha: 0.96);
       });
-      expect(selectedBorder, findsOneWidget);
+      // A Container's border also appears on the DecoratedBox it builds.
+      expect(selectedBorder, findsWidgets);
       expect(
         find.ancestor(of: selectedBorder, matching: find.byType(ColorFiltered)),
         findsNothing,

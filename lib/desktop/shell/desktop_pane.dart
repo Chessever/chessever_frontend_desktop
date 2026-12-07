@@ -74,6 +74,9 @@ DesktopPane? paneForTabKind(TabKind kind) {
     case TabKind.tournamentDetail:
     case TabKind.smartGames:
     case TabKind.likes:
+    case TabKind.news:
+    case TabKind.reports:
+    case TabKind.sitePage:
       // Tournament detail and smart game collection tabs map back to the
       // Tournaments sidebar entry — they're deeper views of the same category.
       return DesktopPane.tournaments;

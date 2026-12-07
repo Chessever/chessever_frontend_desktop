@@ -1,3 +1,12 @@
+import 'package:chessever/desktop/news/news_providers.dart'
+    show
+        DesktopNewsFeed,
+        desktopNewsFeedProvider,
+        desktopNewsSelectedArticleIdProvider,
+        newsLinkOfKey;
+import 'package:chessever/desktop/reports/reports_providers.dart'
+    show reportsDateProvider, reportsGameTypeProvider;
+import 'package:chessever/desktop/site_pages/site_page_state.dart';
 import 'package:chessever/desktop/services/editorial/inbox_provider.dart';
 import 'package:chessever/desktop/state/combined_tournament.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
@@ -50,6 +59,10 @@ String desktopWebBasePath(TabKind kind) => switch (kind) {
   TabKind.collections || TabKind.collectionWorkspace => '/collections',
   TabKind.inbox => '/app/inbox',
   TabKind.likes => '/app/likes',
+  // The website's Discovery links these app paths (lib/discovery.ts).
+  TabKind.news => '/app/news',
+  TabKind.reports => '/app/reports',
+  TabKind.sitePage => '/about',
 };
 
 /// Parse list/tool routes BEFORE the deep-link parser: `settings`, `hubs` and
@@ -85,6 +98,8 @@ TabKind? desktopWebListKind(Uri uri) {
     '/play' => TabKind.play,
     '/collections' => TabKind.collections,
     '/inbox' || '/app/inbox' => TabKind.inbox,
+    '/news' || '/app/news' || '/auxnews' || '/app/auxnews' => TabKind.news,
+    '/reports' || '/app/reports' => TabKind.reports,
     _ => null,
   };
 }
@@ -214,6 +229,33 @@ final desktopWebLocationProvider = Provider<String>((ref) {
       final event = team?.selectedBroadcast;
       if (team == null || event == null) return '/broadcast';
       return '${_pathOf(buildDesktopEventShareUrl(id: event.id, title: event.name))}/team/${Uri.encodeComponent(team.teamName)}';
+    case TabKind.news:
+      // Under /app so a reload stays in the app (the website owns /news).
+      final key = ref.watch(desktopNewsSelectedArticleIdProvider);
+      final link = key == null ? null : newsLinkOfKey(key);
+      if (link != null) return '/app${link.path}';
+      return ref.watch(desktopNewsFeedProvider) == DesktopNewsFeed.auxiliary
+          ? '/app/auxnews'
+          : '/app/news';
+    case TabKind.reports:
+      final type = ref.watch(reportsGameTypeProvider);
+      final day = ref.watch(reportsDateProvider);
+      return Uri(
+        path: type == null ? '/app/reports' : '/app/reports/${type.key}',
+        queryParameters:
+            day == null
+                ? null
+                : {
+                  'date':
+                      '${day.year.toString().padLeft(4, '0')}-${day.month.toString().padLeft(2, '0')}-${day.day.toString().padLeft(2, '0')}',
+                },
+      ).toString();
+    case TabKind.sitePage:
+      final page = sitePageForTab(
+        tab,
+        ref.watch(desktopSitePageByTabIdProvider),
+      );
+      return page?.path ?? '/about';
     case TabKind.inbox:
       final selected = ref.watch(desktopInboxSelectionProvider(tab.id));
       final owner = ref.watch(inboxProvider.select((s) => s.ownerId));

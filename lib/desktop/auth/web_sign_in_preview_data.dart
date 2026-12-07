@@ -149,6 +149,21 @@ class WebSignInPreviewLocation {
       DesktopPane.tournaments,
       'likes',
     ),
+    TabKind.news => const WebSignInPreviewLocation(
+      'News',
+      DesktopPane.tournaments,
+      'news',
+    ),
+    TabKind.reports => const WebSignInPreviewLocation(
+      'Reports',
+      DesktopPane.tournaments,
+      'reports',
+    ),
+    TabKind.sitePage => const WebSignInPreviewLocation(
+      'ChessEver',
+      DesktopPane.tournaments,
+      'site',
+    ),
     TabKind.library || TabKind.databaseWorkspace =>
       const WebSignInPreviewLocation('Library', DesktopPane.library, 'library'),
     TabKind.collections ||

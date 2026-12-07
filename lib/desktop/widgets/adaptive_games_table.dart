@@ -552,6 +552,22 @@ class _SingleTableBodyState<T> extends State<_SingleTableBody<T>> {
     return shiftPressed;
   }
 
+  /// Row hover-enter. While content scrolls under a resting cursor the
+  /// stale highlight clears once instead of chasing every passing row (each
+  /// change rebuilds the table); the next pointer move restores it.
+  void _enterRowHover(int rowIndex) {
+    if (scrollHoverSuppressed) {
+      if (_hoveredIndex != null) _setHover(null);
+      return;
+    }
+    _setHover(rowIndex);
+  }
+
+  void _restoreRowHover(int rowIndex) {
+    if (_hoveredIndex == rowIndex || scrollHoverSuppressed) return;
+    _setHover(rowIndex);
+  }
+
   void _setHover(int? next) {
     if (!widget.enableRowHover) return;
     if (_hoveredIndex == next) return;
@@ -612,6 +628,10 @@ class _SingleTableBodyState<T> extends State<_SingleTableBody<T>> {
         widget.enableRowHover
             ? MouseRegion(onExit: (_) => _setHover(null), child: table)
             : table;
+    // A Table paints every cell with no viewport culling. Its own layer lets
+    // a scroll (internal or an ancestor's) move a cached picture instead of
+    // repainting every row on every scroll frame.
+    content = RepaintBoundary(child: content);
 
     if (widget.useInternalVerticalScroll) {
       final double maxBodyHeight =
@@ -922,7 +942,9 @@ class _SingleTableBodyState<T> extends State<_SingleTableBody<T>> {
     final Widget sublineContent = _draggableRow(
       row,
       MouseRegion(
-        onEnter: widget.enableRowHover ? (_) => _setHover(rowIndex) : null,
+        onEnter: widget.enableRowHover ? (_) => _enterRowHover(rowIndex) : null,
+        onHover:
+            widget.enableRowHover ? (_) => _restoreRowHover(rowIndex) : null,
         child: GestureDetector(
           behavior: HitTestBehavior.opaque,
           onTapDown:
@@ -1037,7 +1059,8 @@ class _SingleTableBodyState<T> extends State<_SingleTableBody<T>> {
     }
 
     return MouseRegion(
-      onEnter: widget.enableRowHover ? (_) => _setHover(rowIndex) : null,
+      onEnter: widget.enableRowHover ? (_) => _enterRowHover(rowIndex) : null,
+      onHover: widget.enableRowHover ? (_) => _restoreRowHover(rowIndex) : null,
       child: GestureDetector(
         behavior: HitTestBehavior.opaque,
         onTapDown:

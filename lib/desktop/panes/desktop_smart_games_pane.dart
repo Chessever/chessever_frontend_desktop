@@ -958,69 +958,62 @@ class _SmartGamesListState extends ConsumerState<_SmartGamesList> {
                 itemKey: keyForGroup(sections[sectionIndex].key),
               ),
               if (!_collapsedGroups.contains(sections[sectionIndex].key))
-                SliverPadding(
+                DesktopGameCardsSliverFlow(
                   padding: const EdgeInsets.symmetric(horizontal: 24),
-                  sliver: SliverToBoxAdapter(
-                    child: DesktopGameCardsFlow(
-                      layout: layout,
-                      embedded: true,
-                      onColumnsResolved: (c) => _keyboardColumns = c,
-                      itemCount: sections[sectionIndex].games.length,
-                      itemBuilder: (context, i) {
-                        final game = sections[sectionIndex].games[i];
-                        return DesktopGroupedGameKeyboardItem(
-                          itemKey: keyForGame(
-                            sections[sectionIndex].key,
-                            game.gameId,
-                          ),
-                          groupId: sections[sectionIndex].key,
-                          gameId: game.gameId,
-                          onSelect: selectGame,
-                          child: LiveDesktopGameCard(
-                            lockedReason:
-                                lockedAtRest(game)
-                                    ? kMiniatureLockedReason
-                                    : null,
-                            game: game,
-                            accessContext: smartGamesAccessContextFor(
-                              widget.type,
-                              game,
-                            ),
-                            onTap:
-                                isMiniatures
-                                    ? () => _openSmartGame(
-                                      context,
-                                      ref,
-                                      game,
-                                      widget.type,
-                                      widget.routeTitle,
-                                      groupedGames,
-                                    )
-                                    : null,
-                            // Its Open entries would bypass the
-                            // Miniatures gate.
-                            enableContextMenu: !isMiniatures,
-                            tournamentTitle: _smartGameTournamentTitle(
-                              game,
-                              widget.routeTitle,
-                            ),
-                            routeTitle: widget.routeTitle,
-                            routeGames: groupedGames,
-                            routeGamesContinuation:
-                                smartGamesBoardContinuationFor(widget.type),
-                            layout: layout,
-                            selected:
-                                selection?.groupId ==
-                                    sections[sectionIndex].key &&
-                                selection?.gameId == game.gameId,
-                            viewSource: ChessboardView.tour,
-                            streamingEnabled: cardStreamingEnabled,
-                            allowStockfishFallback: true,
-                          ),
-                        );
-                      },
-                    ),
-                  ),
+                  layout: layout,
+                  onColumnsResolved: (c) => _keyboardColumns = c,
+                  itemCount: sections[sectionIndex].games.length,
+                  itemBuilder: (context, i) {
+                    final game = sections[sectionIndex].games[i];
+                    return DesktopGroupedGameKeyboardItem(
+                      itemKey: keyForGame(
+                        sections[sectionIndex].key,
+                        game.gameId,
+                      ),
+                      groupId: sections[sectionIndex].key,
+                      gameId: game.gameId,
+                      onSelect: selectGame,
+                      child: LiveDesktopGameCard(
+                        lockedReason:
+                            lockedAtRest(game) ? kMiniatureLockedReason : null,
+                        game: game,
+                        accessContext: smartGamesAccessContextFor(
+                          widget.type,
+                          game,
+                        ),
+                        onTap:
+                            isMiniatures
+                                ? () => _openSmartGame(
+                                  context,
+                                  ref,
+                                  game,
+                                  widget.type,
+                                  widget.routeTitle,
+                                  groupedGames,
+                                )
+                                : null,
+                        // Its Open entries would bypass the
+                        // Miniatures gate.
+                        enableContextMenu: !isMiniatures,
+                        tournamentTitle: _smartGameTournamentTitle(
+                          game,
+                          widget.routeTitle,
+                        ),
+                        routeTitle: widget.routeTitle,
+                        routeGames: groupedGames,
+                        routeGamesContinuation: smartGamesBoardContinuationFor(
+                          widget.type,
+                        ),
+                        layout: layout,
+                        selected:
+                            selection?.groupId == sections[sectionIndex].key &&
+                            selection?.gameId == game.gameId,
+                        viewSource: ChessboardView.tour,
+                        streamingEnabled: cardStreamingEnabled,
+                        allowStockfishFallback: true,
+                      ),
+                    );
+                  },
                 ),
             ],
             if (widget.isLoading)

@@ -90,6 +90,7 @@ class BoardTabGameArgs {
     this.initialBoardFlipped = false,
     this.fenSeed,
     this.initialFen,
+    this.revealReportOnOpen = false,
     this.gameEndingPlyIndex,
     this.sourceGame,
     String? timeControlText,
@@ -156,6 +157,11 @@ class BoardTabGameArgs {
   /// loaded. Used by Opening Explorer / position-game rows so opening a
   /// game lands on the explored position instead of the PGN root.
   final String? initialFen;
+
+  /// Show the game's stamped report as soon as the game loads, as if Report
+  /// were pressed. Set by Discovery › Reports, whose open path already passed
+  /// the report gate.
+  final bool revealReportOnOpen;
 
   /// The mainline index of the move that ended the game, when moves after
   /// it in [pgn] are the reader's analysis rather than the game (a finished
@@ -447,6 +453,7 @@ class BoardTabGameArgs {
     String? fenSeed,
     bool clearFenSeed = false,
     String? initialFen,
+    bool? revealReportOnOpen,
     int? gameEndingPlyIndex,
     GamesTourModel? sourceGame,
     String? timeControlText,
@@ -496,6 +503,7 @@ class BoardTabGameArgs {
       initialBoardFlipped: initialBoardFlipped ?? this.initialBoardFlipped,
       fenSeed: clearFenSeed ? null : fenSeed ?? this.fenSeed,
       initialFen: initialFen ?? this.initialFen,
+      revealReportOnOpen: revealReportOnOpen ?? this.revealReportOnOpen,
       // Belongs to this PGN only: a replaced game must not inherit it.
       gameEndingPlyIndex:
           gameEndingPlyIndex ??

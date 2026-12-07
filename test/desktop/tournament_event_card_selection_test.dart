@@ -20,14 +20,14 @@ void main() {
         expect(classStart, greaterThanOrEqualTo(0));
 
         final nextClass = source.indexOf(
-          '\nclass _TournamentTileMedia',
+          '\nclass _EventCardStatus',
           classStart,
         );
         expect(nextClass, greaterThan(classStart));
         final tileSource = source.substring(classStart, nextClass);
 
-        // Fail mode: Container(clipBehavior: Clip.antiAlias, decoration: border/shadow)
-        // crops the selection ring and glow. Outer shell must not clip.
+        // Fail mode: a clipping shell that also draws the ring crops it at
+        // the rounded corners. The shell must not clip.
         expect(tileSource, isNot(contains('clipBehavior: Clip.antiAlias')));
         expect(tileSource, isNot(contains('clipBehavior: Clip.hardEdge')));
         expect(
@@ -35,32 +35,20 @@ void main() {
           isNot(contains('clipBehavior: Clip.antiAliasWithSaveLayer')),
         );
 
-        // Content rounding is a separate inner clip (For You / desktop_game_card).
-        expect(tileSource, contains('ClipRRect'));
-        expect(tileSource, contains('borderRadius: BorderRadius.circular(9)'));
+        // Home v3: the ring is a foreground stroke painted over the rounded
+        // content clip, so the clip can never shave it.
+        expect(tileSource, contains('position: DecorationPosition.foreground'));
+        expect(tileSource, contains('ClipRRect('));
+        final ringIndex = tileSource.indexOf(
+          'position: DecorationPosition.foreground',
+        );
+        expect(tileSource.indexOf('ClipRRect('), greaterThan(ringIndex));
 
-        // Selected decoration: primary-tinted border width ≥ 2 + soft glow.
+        // Selected: a 2 px primary ring. Hover tints the edge, no glow.
         expect(tileSource, contains('width: widget.selected ? 2 : 1'));
-        expect(
-          tileSource,
-          contains('kPrimaryColor.withValues(alpha: 0.96)'),
-        );
-        expect(
-          tileSource,
-          contains('kPrimaryColor.withValues(alpha: 0.16)'),
-        );
-        expect(tileSource, contains('blurRadius: 8'));
-
-        // Hover chrome shares the same non-clipped shell.
-        expect(
-          tileSource,
-          contains('kWhiteColor.withValues(alpha: 0.12)'),
-        );
-
-        expect(tileSource, contains('decoration: BoxDecoration('));
-        final decorationIndex = tileSource.indexOf('decoration: BoxDecoration(');
-        final clipRRectIndex = tileSource.indexOf('ClipRRect(');
-        expect(clipRRectIndex, greaterThan(decorationIndex));
+        expect(tileSource, contains('kPrimaryColor.withValues(alpha: 0.96)'));
+        expect(tileSource, contains('kPrimaryColor.withValues(alpha: 0.45)'));
+        expect(tileSource, isNot(contains('boxShadow')));
       },
     );
 
@@ -80,27 +68,32 @@ void main() {
   });
 
   group('Current/Past keyboard selection host wiring', () {
-    test('owns arrow keys with Focus + HardwareKeyboard reclaim like For You', () {
-      final source =
-          File('lib/desktop/panes/tournaments_pane.dart').readAsStringSync();
+    test(
+      'owns arrow keys with Focus + HardwareKeyboard reclaim like For You',
+      () {
+        final source =
+            File('lib/desktop/panes/tournaments_pane.dart').readAsStringSync();
 
-      expect(source, contains('class _TournamentEventGridKeyboardHost'));
-      expect(
-        source,
-        contains('HardwareKeyboard.instance.addHandler(_handleGlobalKeyboard)'),
-      );
-      expect(
-        source,
-        contains(
-          'HardwareKeyboard.instance.removeHandler(_handleGlobalKeyboard)',
-        ),
-      );
-      expect(source, contains('nextTournamentEventGridSelectedId('));
-      expect(source, contains('resolveTournamentEventGridSelectionIndex('));
-      expect(source, contains('widget.focusNode.requestFocus()'));
-      expect(source, contains('onTapDown:'));
-      expect(source, contains('_TournamentEventGridKeyboardHost('));
-    });
+        expect(source, contains('class _TournamentEventGridKeyboardHost'));
+        expect(
+          source,
+          contains(
+            'HardwareKeyboard.instance.addHandler(_handleGlobalKeyboard)',
+          ),
+        );
+        expect(
+          source,
+          contains(
+            'HardwareKeyboard.instance.removeHandler(_handleGlobalKeyboard)',
+          ),
+        );
+        expect(source, contains('nextTournamentEventGridSelectedId('));
+        expect(source, contains('resolveTournamentEventGridSelectionIndex('));
+        expect(source, contains('widget.focusNode.requestFocus()'));
+        expect(source, contains('onTapDown:'));
+        expect(source, contains('_TournamentEventGridKeyboardHost('));
+      },
+    );
 
     test(
       'global key handler gates on TickerMode so inactive tabs do not steal keys',
@@ -125,10 +118,7 @@ void main() {
           hostSource,
           contains('shouldTournamentEventGridHandleGlobalKey('),
         );
-        expect(
-          hostSource,
-          contains('TickerMode.valuesOf(context).enabled'),
-        );
+        expect(hostSource, contains('TickerMode.valuesOf(context).enabled'));
         expect(hostSource, contains('tickerModeEnabled:'));
         // Reclaim focus when the tab becomes live again (grouped host pattern).
         expect(hostSource, contains('TickerMode.getValuesNotifier(context)'));
@@ -166,19 +156,22 @@ void main() {
       expect(selectedId, 'dortmund');
     });
 
-    test('selection is not stuck on the initial card when more cards exist', () {
-      const ids = ['a', 'b', 'c'];
-      final next = nextTournamentEventGridSelectedId(
-        ids: ids,
-        selectedId: null,
-        columns: 3,
-        intent: TournamentEventGridNavigationIntent.right,
-        pageRows: 5,
-      );
-      expect(next, isNot(null));
-      expect(next, isNot('a'));
-      expect(next, 'b');
-    });
+    test(
+      'selection is not stuck on the initial card when more cards exist',
+      () {
+        const ids = ['a', 'b', 'c'];
+        final next = nextTournamentEventGridSelectedId(
+          ids: ids,
+          selectedId: null,
+          columns: 3,
+          intent: TournamentEventGridNavigationIntent.right,
+          pageRows: 5,
+        );
+        expect(next, isNot(null));
+        expect(next, isNot('a'));
+        expect(next, 'b');
+      },
+    );
 
     test('returns null for an empty grid', () {
       expect(

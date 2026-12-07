@@ -50,10 +50,20 @@ const Duration _gameCardEvalKeepAliveDuration = Duration(seconds: 4);
 /// thread in a debug build. Enable with -d CHESSEVER_EVAL_TRACE=true.
 const bool _evalTraceEnabled = bool.fromEnvironment('CHESSEVER_EVAL_TRACE');
 
-/// Set by card surfaces while they are actively scrolling. WEB PARITY:
+/// Closed by card surfaces while they are actively scrolling. WEB PARITY:
 /// the web grid does no evaluation I/O for a card that is about to leave
 /// the viewport, so a local-cache miss must not fan out to Gamebase here.
-bool gameCardEvalScrollGate = false;
+///
+/// A read the gate turned away re-runs when it reopens (see
+/// [gameCardEvalCacheOnlyProvider]), so cache-only consumers that never
+/// switch to the Stockfish-fallback provider (tab chips, previews) do not
+/// keep an empty eval from a scroll.
+final ValueNotifier<bool> gameCardEvalScrollGateListenable =
+    ValueNotifier<bool>(false);
+
+bool get gameCardEvalScrollGate => gameCardEvalScrollGateListenable.value;
+set gameCardEvalScrollGate(bool closed) =>
+    gameCardEvalScrollGateListenable.value = closed;
 
 void _keepGameCardEvalAliveBriefly(Ref ref) {
   final link = ref.keepAlive();
@@ -600,18 +610,47 @@ final gameCardEvalCacheOnlyProvider = FutureProvider.family
         return _emptyCloudEval(fen, multiPV: 1);
       }
 
+      var gated = false;
       final cached = await _readGameCardCacheOrRemoteEval(
         ref: ref,
         fen: fen,
         sourceTag: 'gameCardScroll',
+        onGated: () => gated = true,
       );
+      if (cached == null && gated) {
+        rerunWhenGameCardEvalScrollGateOpens(ref);
+      }
       return cached ?? _emptyCloudEval(fen, multiPV: 1);
     });
+
+/// Re-runs [ref]'s provider once the scroll gate reopens, so a remote read
+/// skipped mid-scroll happens after the list settles.
+@visibleForTesting
+void rerunWhenGameCardEvalScrollGateOpens(Ref ref) {
+  var active = true;
+  void listener() {
+    if (!active || gameCardEvalScrollGate) return;
+    active = false;
+    gameCardEvalScrollGateListenable.removeListener(listener);
+    ref.invalidateSelf();
+  }
+
+  ref.onDispose(() {
+    if (!active) return;
+    active = false;
+    gameCardEvalScrollGateListenable.removeListener(listener);
+  });
+  gameCardEvalScrollGateListenable.addListener(listener);
+  // The gate may have reopened while the local read was in flight. Check on
+  // the next event, after this run has published its result.
+  Future<void>(listener);
+}
 
 Future<CloudEval?> _readGameCardCacheOrRemoteEval({
   required Ref ref,
   required String fen,
   required String sourceTag,
+  VoidCallback? onGated,
 }) async {
   const multiPV = 1;
   final local = ref.watch(localEvalCacheProvider);
@@ -630,6 +669,7 @@ Future<CloudEval?> _readGameCardCacheOrRemoteEval({
   }
 
   if (gameCardEvalScrollGate) {
+    onGated?.call();
     return null;
   }
   return _readGamebaseEvalFast(

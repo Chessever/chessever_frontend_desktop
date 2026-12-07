@@ -928,7 +928,9 @@ void main() {
         );
         final a = tester.getTopLeft(find.textContaining('Naka'));
         final b = tester.getTopLeft(find.textContaining('Erdo'));
-        if (layout == DesktopCardLayout.compact) {
+        // List view is a results line (side A on the left); Card and Grid
+        // stack the players (side A on top).
+        if (layout == DesktopCardLayout.list) {
           expect(a.dx, lessThan(b.dx));
         } else {
           expect(a.dy, lessThan(b.dy));
@@ -944,10 +946,11 @@ void main() {
         final white = tester.getTopLeft(find.textContaining('Erdo'));
         final black = tester.getTopLeft(find.textContaining('Naka'));
         switch (layout) {
-          case DesktopCardLayout.compact:
-            expect(white.dx, lessThan(black.dx));
+          // A results line: White on the left.
           case DesktopCardLayout.list:
-            expect(white.dy, lessThan(black.dy));
+            expect(white.dx, lessThan(black.dx));
+          // Card and Grid stack the players as on the board: Black on top.
+          case DesktopCardLayout.compact:
           case DesktopCardLayout.grid:
             expect(black.dy, lessThan(white.dy));
         }
