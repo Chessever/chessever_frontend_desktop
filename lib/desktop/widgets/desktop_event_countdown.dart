@@ -4,15 +4,8 @@ import 'package:hooks_riverpod/hooks_riverpod.dart';
 
 import 'package:chessever/screens/group_event/model/tour_event_card_model.dart';
 import 'package:chessever/theme/app_theme.dart';
+import 'package:chessever/utils/date_time_provider.dart';
 import 'package:chessever/widgets/event_card/event_next_round_provider.dart';
-
-/// One shared clock drives every visible desktop event countdown.
-final _desktopEventCountdownTickProvider = StreamProvider.autoDispose<DateTime>(
-  (ref) => Stream<DateTime>.periodic(
-    const Duration(seconds: 1),
-    (_) => DateTime.now(),
-  ),
-);
 
 class DesktopEventCountdownLine extends ConsumerWidget {
   const DesktopEventCountdownLine({
@@ -42,23 +35,33 @@ class DesktopEventCountdownLine extends ConsumerWidget {
             : ref.watch(eventNextRoundProvider(event.id)).valueOrNull;
     if (nextRound == null) return const SizedBox.shrink();
 
-    var now = presentation?.data?.capturedAt ?? DateTime.now();
-    var remaining = nextRound.startsAt.difference(now);
+    final now = presentation?.data?.capturedAt ?? DateTime.now();
+    final remaining = nextRound.startsAt.difference(now);
     if (remaining <= Duration.zero) return const SizedBox.shrink();
 
     final ticking =
         presentation == null && remaining < const Duration(hours: 24);
-    if (ticking) {
-      now = ref.watch(_desktopEventCountdownTickProvider).valueOrNull ?? now;
-      remaining = nextRound.startsAt.difference(now);
-      if (remaining <= Duration.zero) return const SizedBox.shrink();
-    }
-
-    final label = desktopRoundStartLabel(
-      roundName: nextRound.name,
-      startsAt: nextRound.startsAt,
-      now: now,
-    );
+    // Ticking lines read the app's one 1 Hz clock (the live game clocks use it
+    // too, so they redraw in the same frame) and rebuild only when their text
+    // changes: once a minute while more than an hour is left, every second in
+    // the last hour. Watching the raw tick drew a frame every second for a
+    // label that read "3h 12m" for a minute at a time.
+    final label =
+        ticking
+            ? ref.watch(
+              dateTimeProvider.select(
+                (tick) => desktopRoundStartLabel(
+                  roundName: nextRound.name,
+                  startsAt: nextRound.startsAt,
+                  now: tick.valueOrNull ?? DateTime.now(),
+                ),
+              ),
+            )
+            : desktopRoundStartLabel(
+              roundName: nextRound.name,
+              startsAt: nextRound.startsAt,
+              now: now,
+            );
     if (label.isEmpty) return const SizedBox.shrink();
 
     final text = Text(
@@ -73,8 +76,8 @@ class DesktopEventCountdownLine extends ConsumerWidget {
         height: 1.2,
       ),
     );
-    // A ticking line repaints on every tick; its own layer keeps that off
-    // the event card around it.
+    // A ticking line repaints each time its text changes; its own layer keeps
+    // that off the event card around it.
     final line = ticking ? RepaintBoundary(child: text) : text;
     if (topGap <= 0) return line;
     return Padding(padding: EdgeInsets.only(top: topGap), child: line);
