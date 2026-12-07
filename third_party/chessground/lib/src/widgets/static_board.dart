@@ -376,34 +376,39 @@ class _StaticChessboardState extends State<StaticChessboard>
       highlightImagesLoaded: _highlightImagesLoaded,
     );
 
-    final rendered = widget.renderer?.build(
-      context,
-      ChessboardLayers(
-        size: widget.size,
-        orientation: widget.orientation,
-        colorScheme: settings.colorScheme,
-        pieceAssets: settings.pieceAssets,
-        coordinates: !hasBorder && settings.enableCoordinates,
-        showLastMove: settings.showLastMove,
-        blindfoldMode: settings.blindfoldMode,
-        pieceOrientationBehavior: settings.pieceOrientationBehavior,
-        hue: settings.hue,
-        borderRadius: hasBorder ? BorderRadius.zero : settings.borderRadius,
-        boxShadow: hasBorder ? const [] : settings.boxShadow,
-        squareHighlights: customHighlights,
-        pieceRotations: widget.pieceRotations,
-        highlights: _highlightNotifier,
-        pieces: _piecesNotifier,
-        translatingPieces: _translatingPiecesNotifier,
-        translationOrigins: _translationOrigins,
-        translation: _translationAnimation,
-        fadingPieces: _fadingPiecesNotifier,
-        fade: _fadeAnimation,
-        game: _gameNotifier,
-        draggedPieceSquare: null,
-        pendingPromotion: _noPendingPromotionNotifier,
-      ),
-    );
+    final layers = widget.renderer == null
+        ? null
+        : ChessboardLayers(
+            size: widget.size,
+            orientation: widget.orientation,
+            colorScheme: settings.colorScheme,
+            pieceAssets: settings.pieceAssets,
+            coordinates: !hasBorder && settings.enableCoordinates,
+            showLastMove: settings.showLastMove,
+            blindfoldMode: settings.blindfoldMode,
+            pieceOrientationBehavior: settings.pieceOrientationBehavior,
+            hue: settings.hue,
+            borderRadius: hasBorder ? BorderRadius.zero : settings.borderRadius,
+            boxShadow: hasBorder ? const [] : settings.boxShadow,
+            squareHighlights: customHighlights,
+            pieceRotations: widget.pieceRotations,
+            highlights: _highlightNotifier,
+            pieces: _piecesNotifier,
+            translatingPieces: _translatingPiecesNotifier,
+            translationOrigins: _translationOrigins,
+            translation: _translationAnimation,
+            fadingPieces: _fadingPiecesNotifier,
+            fade: _fadeAnimation,
+            game: _gameNotifier,
+            draggedPieceSquare: null,
+            pendingPromotion: _noPendingPromotionNotifier,
+            shapes: widget.shapes.toList(growable: false),
+          );
+    final rendered = layers == null
+        ? null
+        : widget.renderer!.build(context, layers);
+    final renderedShapes =
+        rendered != null && widget.renderer!.drawsShapes(layers!);
 
     final List<Widget> highlightedBackground = [
       BrightnessHueFilter(
@@ -449,12 +454,13 @@ class _StaticChessboardState extends State<StaticChessboard>
               painter: translatingPiecesPainter,
             ),
           ],
-          for (final shape in widget.shapes)
-            BoardShapeWidget(
-              shape: shape,
-              size: widget.size,
-              orientation: widget.orientation,
-            ),
+          if (!renderedShapes)
+            for (final shape in widget.shapes)
+              BoardShapeWidget(
+                shape: shape,
+                size: widget.size,
+                orientation: widget.orientation,
+              ),
         ],
       ),
     );

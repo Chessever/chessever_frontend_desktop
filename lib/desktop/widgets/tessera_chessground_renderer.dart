@@ -28,6 +28,14 @@ const bool kTesseraBoards = bool.fromEnvironment('CHESSEVER_TESSERA_BOARDS');
 class TesseraChessgroundRenderer extends cg.ChessboardRenderer {
   const TesseraChessgroundRenderer();
 
+  /// Arrows and circles are drawn in the board's own layer, with
+  /// chessground's geometry. A piece shape is an `Image` widget in
+  /// chessground, sized by its asset variant: a board holding one keeps
+  /// chessground's shape widgets for all its shapes, so their order holds.
+  @override
+  bool drawsShapes(cg.ChessboardLayers layers) =>
+      layers.shapes.every((shape) => shape is cg.Arrow || shape is cg.Circle);
+
   @override
   Widget? build(BuildContext context, cg.ChessboardLayers layers) {
     final scheme = layers.colorScheme;
@@ -47,7 +55,10 @@ class TesseraChessgroundRenderer extends cg.ChessboardRenderer {
             ? TesseraSide.white
             : TesseraSide.black;
     final radius = layers.borderRadius.resolve(Directionality.maybeOf(context));
-    final painter = _ChessgroundScenePainter(layers);
+    final painter = _ChessgroundScenePainter(
+      layers,
+      shapes: drawsShapes(layers) ? layers.shapes : const [],
+    );
     Widget result;
     if (layers.hue == 0) {
       result = TesseraSceneBoard(
@@ -107,7 +118,7 @@ class _NothingPainter extends TesseraScenePainter {
 /// in that order into one canvas. Each `paint` below is chessground's own
 /// (`board_painter.dart`), reading the same notifiers.
 class _ChessgroundScenePainter extends TesseraScenePainter {
-  _ChessgroundScenePainter(this.layers)
+  _ChessgroundScenePainter(this.layers, {required this.shapes})
     : super(
         repaint: Listenable.merge([
           layers.highlights,
@@ -125,6 +136,9 @@ class _ChessgroundScenePainter extends TesseraScenePainter {
       );
 
   final cg.ChessboardLayers layers;
+
+  /// The shapes this board draws: none when chessground draws them.
+  final List<cg.Shape> shapes;
 
   double get _sq => layers.squareSize;
   Side get _orientation => layers.orientation;
@@ -145,7 +159,8 @@ class _ChessgroundScenePainter extends TesseraScenePainter {
         a.highlights != b.highlights ||
         a.pieces != b.pieces ||
         a.translation != b.translation ||
-        a.fade != b.fade;
+        a.fade != b.fade ||
+        !_listEquals(shapes, oldPainter.shapes);
   }
 
   // HighlightsPainter.paint
@@ -247,11 +262,98 @@ class _ChessgroundScenePainter extends TesseraScenePainter {
 
   @override
   void paintOver(Canvas canvas, Size size) {
-    if (layers.blindfoldMode) return;
-    final sideToMove = layers.game.value?.sideToMove;
-    _paintFading(canvas, sideToMove);
-    _paintPieces(canvas, sideToMove);
-    _paintTranslating(canvas, sideToMove);
+    if (!layers.blindfoldMode) {
+      final sideToMove = layers.game.value?.sideToMove;
+      _paintFading(canvas, sideToMove);
+      _paintPieces(canvas, sideToMove);
+      _paintTranslating(canvas, sideToMove);
+    }
+    for (final shape in shapes) {
+      switch (shape) {
+        case cg.Arrow(:final color, :final orig, :final dest, :final scale):
+          _paintArrow(canvas, color, orig, dest, scale);
+        case cg.Circle(:final color, :final orig, :final scale):
+          _paintCircle(canvas, color, orig, scale);
+        default:
+          // drawsShapes leaves boards holding other shapes to chessground.
+          break;
+      }
+    }
+  }
+
+  // shape.dart, _ArrowPainter.paint
+  void _paintArrow(
+    Canvas canvas,
+    Color color,
+    Square orig,
+    Square dest,
+    double scale,
+  ) {
+    final squareSize = _sq;
+    final fromOffset = _rect(orig).topLeft;
+    final toOffset = _rect(dest).topLeft;
+    final lineWidth = scale * squareSize / 4;
+    final paint =
+        Paint()
+          ..strokeWidth = lineWidth
+          ..color = color
+          ..style = PaintingStyle.stroke;
+    final shift = Offset(squareSize / 2, squareSize / 2);
+    final margin = squareSize / 3;
+    final angle = math.atan2(
+      toOffset.dy - fromOffset.dy,
+      toOffset.dx - fromOffset.dx,
+    );
+    final fromMarginOffset = Offset(
+      margin * math.cos(angle),
+      margin * math.sin(angle),
+    );
+    final arrowSize = scale * squareSize * 0.48;
+    const arrowAngle = math.pi / 5;
+    final from = fromOffset + shift + fromMarginOffset;
+    final to = toOffset + shift;
+    final path =
+        Path()
+          ..moveTo(
+            to.dx - arrowSize * math.cos(angle - arrowAngle),
+            to.dy - arrowSize * math.sin(angle - arrowAngle),
+          )
+          ..lineTo(to.dx, to.dy)
+          ..lineTo(
+            to.dx - arrowSize * math.cos(angle + arrowAngle),
+            to.dy - arrowSize * math.sin(angle + arrowAngle),
+          )
+          ..close();
+    final arrowHeight = arrowSize * math.sin((math.pi - (arrowAngle * 2)) / 2);
+    final arrowOffset = Offset(
+      arrowHeight * math.cos(angle),
+      arrowHeight * math.sin(angle),
+    );
+    canvas.drawLine(from, to - arrowOffset, paint);
+    paint
+      ..strokeWidth = 0
+      ..style = PaintingStyle.fill;
+    canvas.drawPath(path, paint);
+  }
+
+  // shape.dart, _CirclePainter.paint
+  void _paintCircle(Canvas canvas, Color color, Square orig, double scale) {
+    final squareSize = _sq;
+    final lineWidth = scale * squareSize / 16;
+    final paint =
+        Paint()
+          ..strokeWidth = lineWidth
+          ..color = color
+          ..style = PaintingStyle.stroke;
+    final circle =
+        Path()..addOval(
+          Rect.fromCircle(
+            center:
+                _rect(orig).topLeft + Offset(squareSize / 2, squareSize / 2),
+            radius: squareSize / 2 - lineWidth / 2,
+          ),
+        );
+    canvas.drawPath(circle, paint);
   }
 
   // FadingPiecesPainter.paint
@@ -405,6 +507,15 @@ class _ChessgroundScenePainter extends TesseraScenePainter {
     cg.PieceOrientationBehavior.sideToPlay =>
       sideToMove == _orientation.opposite,
   };
+
+  static bool _listEquals<T>(List<T> a, List<T> b) {
+    if (identical(a, b)) return true;
+    if (a.length != b.length) return false;
+    for (var i = 0; i < a.length; i++) {
+      if (a[i] != b[i]) return false;
+    }
+    return true;
+  }
 
   static bool _mapEquals<K, V>(Map<K, V> a, Map<K, V> b) {
     if (identical(a, b)) return true;

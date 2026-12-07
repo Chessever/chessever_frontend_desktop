@@ -164,14 +164,20 @@ Future<void> _check(
 final GlobalKey _boundary = GlobalKey();
 
 /// The run through the renderer must really be drawn by Tessera, and the
-/// other by chessground's painters alone.
-void _expectDrawnBy({required bool tessera}) {
+/// other by chessground's painters alone. Arrows and circles are Tessera's
+/// too; a piece shape keeps chessground's shape widgets.
+void _expectDrawnBy({required bool tessera, required Set<cg.Shape> shapes}) {
   expect(find.byType(TesseraSceneBoard), tessera ? findsWidgets : findsNothing);
   expect(
     find.byWidgetPredicate(
       (w) => w is CustomPaint && w.painter is cg.PiecesPainter,
     ),
     tessera ? findsNothing : findsOneWidget,
+  );
+  final native = tessera && !shapes.any((shape) => shape is cg.PieceShape);
+  expect(
+    find.byType(cg.BoardShapeWidget),
+    native || shapes.isEmpty ? findsNothing : findsNWidgets(shapes.length),
   );
 }
 
@@ -440,7 +446,7 @@ Future<void> _interactive(
     );
     await _host(tester, ValueKey(tessera), size, board);
     await _settle(tester);
-    _expectDrawnBy(tessera: tessera);
+    _expectDrawnBy(tessera: tessera, shapes: shapes);
     await script(run, game);
     await tester.pumpWidget(const SizedBox());
     game.controller.dispose();
@@ -500,7 +506,7 @@ Future<void> _static(
       ),
     );
     await _settle(tester);
-    _expectDrawnBy(tessera: tessera);
+    _expectDrawnBy(tessera: tessera, shapes: shapes);
     await run.grab('settled');
     if (touch) {
       await run.click(Square.e2);
@@ -607,6 +613,13 @@ Set<cg.Shape> _shapes() => {
     scale: 0.6,
   ),
   const cg.Circle(color: Color(0xAA003088), orig: Square.e4),
+  const cg.Circle(color: Color(0x99E68F00), orig: Square.a8, scale: 0.6),
+  const cg.Arrow(color: Color(0x6615781B), orig: Square.b1, dest: Square.h7),
+};
+
+/// The app's shapes and a piece shape, which only chessground draws.
+Set<cg.Shape> _withPieceShape() => {
+  ..._shapes(),
   cg.PieceShape(
     piece: Piece.whiteQueen,
     orig: Square.h5,
@@ -816,6 +829,22 @@ void main() {
         settings: _desktop(cg.PieceSet.staunty.assets),
         script: (run, game) async {
           await run.grab('start');
+          // Shapes the user drew, kept on the controller. The board's draw
+          // gesture is two-pointer; the controller call is what it ends in.
+          // ignore: invalid_use_of_internal_member
+          game.controller.toggleDrawnShape(
+            const cg.Arrow(
+              color: Color(0xAA15781B),
+              orig: Square.f6,
+              dest: Square.d5,
+            ),
+          );
+          // ignore: invalid_use_of_internal_member
+          game.controller.toggleDrawnShape(
+            const cg.Circle(color: Color(0xAA882020), orig: Square.c4),
+          );
+          await tester.pump();
+          await run.grab('drawn shapes');
           await run.click(Square.c4);
           await run.grab('c4 selected');
           final gesture = await run.dragTo(Square.c4, run.center(Square.d5));
@@ -980,6 +1009,19 @@ void main() {
         'shapes',
         settings: _staticSettings(),
         shapes: _shapes(),
+      );
+      await _static(
+        tester,
+        'shapes, black, blindfold',
+        settings: _staticSettings(blindfold: true, hue: 40),
+        orientation: Side.black,
+        shapes: _shapes(),
+      );
+      await _static(
+        tester,
+        'shapes with a piece shape',
+        settings: _staticSettings(),
+        shapes: _withPieceShape(),
       );
       await _static(
         tester,

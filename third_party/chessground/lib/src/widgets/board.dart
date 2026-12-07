@@ -260,36 +260,41 @@ class _BoardState extends State<Chessboard> with TickerProviderStateMixin {
       animation: _controller.translationAnimation,
     );
 
-    final rendered = widget.renderer?.build(
-      context,
-      ChessboardLayers(
-        size: widget.size,
-        orientation: widget.orientation,
-        colorScheme: colorScheme,
-        pieceAssets: settings.pieceAssets,
-        coordinates: settings.border == null && settings.enableCoordinates,
-        showLastMove: settings.showLastMove,
-        blindfoldMode: settings.blindfoldMode,
-        pieceOrientationBehavior: settings.pieceOrientationBehavior,
-        hue: settings.hue,
-        borderRadius: settings.border == null
-            ? settings.borderRadius
-            : BorderRadius.zero,
-        boxShadow: settings.border == null ? settings.boxShadow : const [],
-        squareHighlights: highlightsPainter.squareHighlights,
-        pieceRotations: const {},
-        highlights: _controller.highlightNotifier,
-        pieces: _controller.piecesNotifier,
-        translatingPieces: _controller.translatingPiecesNotifier,
-        translationOrigins: _controller.translationOriginsNotifier,
-        translation: _controller.translationAnimation,
-        fadingPieces: _controller.fadingPiecesNotifier,
-        fade: _controller.fadeAnimation,
-        game: _controller.gameNotifier,
-        draggedPieceSquare: _draggedPieceSquareNotifier,
-        pendingPromotion: _controller.pendingPromotionNotifier,
-      ),
-    );
+    final layers = widget.renderer == null
+        ? null
+        : ChessboardLayers(
+            size: widget.size,
+            orientation: widget.orientation,
+            colorScheme: colorScheme,
+            pieceAssets: settings.pieceAssets,
+            coordinates: settings.border == null && settings.enableCoordinates,
+            showLastMove: settings.showLastMove,
+            blindfoldMode: settings.blindfoldMode,
+            pieceOrientationBehavior: settings.pieceOrientationBehavior,
+            hue: settings.hue,
+            borderRadius: settings.border == null
+                ? settings.borderRadius
+                : BorderRadius.zero,
+            boxShadow: settings.border == null ? settings.boxShadow : const [],
+            squareHighlights: highlightsPainter.squareHighlights,
+            pieceRotations: const {},
+            highlights: _controller.highlightNotifier,
+            pieces: _controller.piecesNotifier,
+            translatingPieces: _controller.translatingPiecesNotifier,
+            translationOrigins: _controller.translationOriginsNotifier,
+            translation: _controller.translationAnimation,
+            fadingPieces: _controller.fadingPiecesNotifier,
+            fade: _controller.fadeAnimation,
+            game: _controller.gameNotifier,
+            draggedPieceSquare: _draggedPieceSquareNotifier,
+            pendingPromotion: _controller.pendingPromotionNotifier,
+            shapes: [...shapes, if (_shapeAvatar != null) _shapeAvatar!],
+          );
+    final rendered = layers == null
+        ? null
+        : widget.renderer!.build(context, layers);
+    final renderedShapes =
+        rendered != null && widget.renderer!.drawsShapes(layers!);
 
     // Background and highlights get their own layer: the coordinate labels
     // are laid out on every paint, and without this boundary each tick of a
@@ -370,13 +375,14 @@ class _BoardState extends State<Chessboard> with TickerProviderStateMixin {
                 ),
               ),
             ],
-            for (final shape in shapes)
-              BoardShapeWidget(
-                shape: shape,
-                size: widget.size,
-                orientation: widget.orientation,
-              ),
-            if (_shapeAvatar != null)
+            if (!renderedShapes)
+              for (final shape in shapes)
+                BoardShapeWidget(
+                  shape: shape,
+                  size: widget.size,
+                  orientation: widget.orientation,
+                ),
+            if (!renderedShapes && _shapeAvatar != null)
               BoardShapeWidget(
                 shape: _shapeAvatar!,
                 size: widget.size,

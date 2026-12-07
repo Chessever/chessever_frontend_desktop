@@ -24,6 +24,11 @@ abstract class ChessboardRenderer {
 
   /// The widget that draws [layers], or null to let chessground draw them.
   Widget? build(BuildContext context, ChessboardLayers layers);
+
+  /// Whether the widget [build] returned for [layers] also draws
+  /// [ChessboardLayers.shapes], above the pieces. chessground then leaves
+  /// out its own shape widgets. False by default.
+  bool drawsShapes(ChessboardLayers layers) => false;
 }
 
 /// Everything chessground's painters read to draw a board, for a
@@ -58,6 +63,7 @@ class ChessboardLayers {
     required this.game,
     required this.draggedPieceSquare,
     required this.pendingPromotion,
+    this.shapes = const [],
   });
 
   /// Size of the board in logical pixels, excluding any border.
@@ -133,4 +139,8 @@ class ChessboardLayers {
 
   /// The promotion being chosen; its pawn is hidden from the board.
   final ValueListenable<NormalMove?> pendingPromotion;
+
+  /// The shapes over the pieces, in drawing order: the board's, the ones
+  /// the user drew, then the one being drawn.
+  final List<Shape> shapes;
 }
