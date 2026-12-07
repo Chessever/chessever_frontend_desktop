@@ -3,7 +3,8 @@
 // ignore_for_file: avoid_print
 import 'dart:async';
 
-import 'package:flutter/foundation.dart' show kReleaseMode;
+import 'package:flutter/foundation.dart'
+    show debugPrint, kDebugMode, kReleaseMode;
 import 'package:flutter/services.dart' show BrowserContextMenu;
 import 'package:flutter/widgets.dart';
 import 'package:flutter_web_plugins/url_strategy.dart';
@@ -78,15 +79,25 @@ Future<void> _startSentry() async {
       options.attachScreenshot = false;
       options.maxBreadcrumbs = 100;
       options.enableAutoSessionTracking = false;
+      // Engine and eval paths debugPrint many lines a second, and each one
+      // became a breadcrumb built on the main thread. Other breadcrumb
+      // sources are unaffected.
+      options.enablePrintBreadcrumbs = false;
       options.sampleRate = 1.0;
       options.beforeSend =
           (event, hint) => shouldDropDesktopSentryEvent(event) ? null : event;
     });
+    // With print breadcrumbs on, Sentry took debugPrint over outside debug
+    // builds and nothing reached the console. Keep the console as it was,
+    // without the breadcrumb.
+    if (!kDebugMode) debugPrint = _dropDebugPrint;
     print('[web] Sentry ready');
   } catch (e) {
     print('[web] Sentry unavailable: $e');
   }
 }
+
+void _dropDebugPrint(String? message, {int? wrapWidth}) {}
 
 Future<void> _boot() async {
   WidgetsFlutterBinding.ensureInitialized();
