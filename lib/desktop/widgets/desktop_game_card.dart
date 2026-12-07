@@ -1565,56 +1565,6 @@ Color _resultBadgeColor(GameStatus status, bool isWhite) {
   return won ? kPrimaryColor : kRedColor;
 }
 
-class _Pulse extends StatefulWidget {
-  const _Pulse({required this.color});
-  final Color color;
-
-  @override
-  State<_Pulse> createState() => _PulseState();
-}
-
-class _PulseState extends State<_Pulse> with SingleTickerProviderStateMixin {
-  late final AnimationController _c = AnimationController(
-    vsync: this,
-    duration: const Duration(milliseconds: 1400),
-  )..repeat(reverse: true);
-
-  @override
-  void dispose() {
-    _c.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    // Isolate the 1.4 s repeating glow on its own layer: with many live cards
-    // on screen, the per-frame shadow repaint stays an 8×8 px raster instead
-    // of dirtying the card around it.
-    return RepaintBoundary(
-      child: AnimatedBuilder(
-        animation: _c,
-        builder: (context, _) {
-          final t = Curves.easeInOut.transform(_c.value);
-          return Container(
-            width: 8,
-            height: 8,
-            decoration: BoxDecoration(
-              color: widget.color,
-              shape: BoxShape.circle,
-              boxShadow: [
-                BoxShadow(
-                  color: widget.color.withValues(alpha: 0.18 + 0.18 * t),
-                  blurRadius: 4 + 2 * t,
-                ),
-              ],
-            ),
-          );
-        },
-      ),
-    );
-  }
-}
-
 class _NoEvalSplit extends StatelessWidget {
   const _NoEvalSplit();
 
