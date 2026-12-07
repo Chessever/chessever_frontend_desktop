@@ -604,6 +604,84 @@ const List<BoxShadow> _shadow = [
 
 /// Shapes of every kind, as the analysis board and the hover preview set
 /// them.
+/// Runs [script] on the board editor (the board editor pane's settings),
+/// once drawn by chessground and once through the renderer. The editor's
+/// callbacks change its pieces as the pane does.
+Future<void> _editor(
+  WidgetTester tester,
+  String label, {
+  cg.EditorPointerMode mode = cg.EditorPointerMode.drag,
+  Side orientation = Side.white,
+  double size = 400,
+  Square? highlight,
+  required Future<void> Function(_Run run) script,
+}) async {
+  final settings = cg.ChessboardSettings(
+    colorScheme: _appScheme(cg.ChessboardColorScheme.blue),
+    pieceAssets: cg.PieceSet.cburnett.assets,
+    enableCoordinates: true,
+    dragFeedbackScale: 2.0,
+    dragFeedbackOffset: const Offset(0.0, -1.0),
+  );
+  await _load(tester, settings.pieceAssets, settings.colorScheme);
+  final runs = <_Run>[];
+  for (final tessera in [false, true]) {
+    final run = _Run(tester, size: size, orientation: orientation);
+    var pieces = cg.readFen(_fen);
+    final board = StatefulBuilder(
+      builder:
+          (context, setState) => cg.ChessboardEditor(
+            size: size,
+            orientation: orientation,
+            pieces: pieces,
+            pointerMode: mode,
+            settings: settings,
+            squareHighlights:
+                highlight == null
+                    ? const {}
+                    : {
+                      highlight: cg.SquareHighlight(
+                        details: settings.colorScheme.selected,
+                      ),
+                    },
+            renderer: tessera ? const TesseraChessgroundRenderer() : null,
+            onEditedSquare: (square) {
+              run.events.add('edit ${square.name}');
+              setState(() => pieces = {...pieces}..remove(square));
+            },
+            onDroppedPiece: (origin, dest, piece) {
+              run.events.add(
+                'drop ${origin?.name} ${dest.name} ${piece.kind.name}',
+              );
+              setState(() {
+                pieces = {...pieces};
+                if (origin != null) pieces.remove(origin);
+                pieces[dest] = piece;
+              });
+            },
+            onDiscardedPiece: (square) {
+              run.events.add('discard ${square.name}');
+              setState(() => pieces = {...pieces}..remove(square));
+            },
+          ),
+    );
+    await _host(tester, ValueKey(tessera), size, board);
+    await _settle(tester);
+    expect(
+      find.byType(TesseraSceneBoard),
+      tessera ? findsOneWidget : findsNothing,
+    );
+    expect(
+      find.byType(cg.PieceWidget),
+      tessera ? findsNothing : findsNWidgets(pieces.length),
+    );
+    await script(run);
+    await tester.pumpWidget(const SizedBox());
+    runs.add(run);
+  }
+  await _check(tester, label, runs[0], runs[1]);
+}
+
 Set<cg.Shape> _shapes() => {
   const cg.Arrow(color: Color(0xAA15781B), orig: Square.g1, dest: Square.f3),
   const cg.Arrow(
@@ -934,6 +1012,65 @@ void main() {
     }
   });
 
+  group('board editor (BoardEditorPane settings)', () {
+    testWidgets('drag: lift, the drop circle over pieces, drop, discard', (
+      tester,
+    ) async {
+      for (final side in Side.values) {
+        await _editor(
+          tester,
+          'editor ${side.name}',
+          orientation: side,
+          highlight: Square.e2,
+          script: (run) async {
+            await run.grab('start');
+            final gesture = await run.dragTo(Square.e2, run.center(Square.e4));
+            await run.grab('e2 over e4');
+            // Over a piece: the circle runs under it and the pieces of the
+            // squares after it, over the ones before.
+            await gesture.moveTo(run.center(Square.d5));
+            await tester.pump(const Duration(milliseconds: 16));
+            await run.grab('e2 over d5');
+            await gesture.up();
+            await tester.pump();
+            await run.grab('dropped on d5');
+            // Off the board: discarded.
+            final off = await run.dragTo(
+              Square.h8,
+              run.center(Square.h8) + Offset(0, -run.size),
+            );
+            await off.up();
+            await tester.pump();
+            await run.grab('h8 discarded');
+          },
+        );
+      }
+    });
+
+    testWidgets('edit: taps and a sweep', (tester) async {
+      await _editor(
+        tester,
+        'editor edit',
+        mode: cg.EditorPointerMode.edit,
+        script: (run) async {
+          await run.click(Square.e2);
+          await run.grab('e2 edited');
+          final gesture = await tester.startGesture(
+            run.center(Square.a7),
+            kind: PointerDeviceKind.mouse,
+          );
+          for (final square in [Square.b7, Square.c7, Square.d7, Square.e7]) {
+            await gesture.moveTo(run.center(square));
+            await tester.pump(const Duration(milliseconds: 16));
+          }
+          await gesture.up();
+          await tester.pump();
+          await run.grab('swept');
+        },
+      );
+    });
+  });
+
   group('static board drawn through the renderer', () {
     testWidgets('every colour scheme and piece set the app offers', (
       tester,
@@ -1101,6 +1238,39 @@ void main() {
           'r1bqk2r/pp2bppp/2n1pn2/3p4/2PP4/2N1PN2/PP2BPPP/R1BQ1RK1 b kq - 1 1',
           NormalMove(from: Square.e1, to: Square.h1),
         ),
+      );
+    });
+
+    // 3.0x pieces do not fit chessground's sprite sheet: it draws each
+    // piece on its own, and so does the renderer.
+    testWidgets('a ratio of 3', (tester) async {
+      useDpr(3);
+      await _static(
+        tester,
+        'dpr 3',
+        size: 203,
+        settings: _staticSettings(
+          scheme: _appScheme(cg.ChessboardColorScheme.green),
+          assets: cg.PieceSet.staunty.assets,
+        ),
+        lastMove: NormalMove(from: Square.g1, to: Square.f3),
+        next: (
+          'r1bqk2r/pp2bppp/2n1pn2/8/2pP4/2N1PN2/PP2BPPP/R1BQK2R w KQkq - 0 2',
+          NormalMove(from: Square.d5, to: Square.c4),
+        ),
+      );
+      await _interactive(
+        tester,
+        'dpr 3 interactive',
+        fen: _fen,
+        size: 300,
+        settings: _desktop(cg.PieceSet.staunty.assets),
+        script: (run, game) async {
+          await run.grab('start');
+          await run.click(Square.c4);
+          await run.click(Square.d5);
+          await run.frames180('cxd5');
+        },
       );
     });
 

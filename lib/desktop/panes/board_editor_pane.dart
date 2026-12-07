@@ -19,6 +19,7 @@ import 'package:chessever/desktop/services/web_file_intake.dart';
 import 'package:chessever/desktop/state/active_board_game.dart';
 import 'package:chessever/desktop/state/desktop_tabs.dart';
 import 'package:chessever/desktop/state/opening_explorer_seed.dart';
+import 'package:chessever/desktop/widgets/app_chessboard.dart';
 import 'package:chessever/desktop/widgets/board_editor_import_chooser_dialog.dart';
 import 'package:chessever/desktop/widgets/bucketed_layout_builder.dart';
 import 'package:chessever/desktop/widgets/deferred_pointer_state.dart';
@@ -975,7 +976,7 @@ class _BoardWithEvalBar extends ConsumerWidget {
                     .read(boardEditorProvider.notifier)
                     .onEditedSquareWithOppositeColor(square);
               },
-              child: ChessboardEditor(
+              child: AppChessboardEditor(
                 size: boardSize,
                 orientation: editorState.orientation,
                 pieces: editorState.pieces,

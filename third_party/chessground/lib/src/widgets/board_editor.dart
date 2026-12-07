@@ -6,11 +6,14 @@ import '../board_settings.dart';
 import '../images.dart';
 import '../models.dart';
 import '../fen.dart';
+import 'animation.dart';
 import 'board_border.dart';
+import 'board_painter.dart';
 import 'color_filter.dart';
 import 'highlight.dart';
 import 'piece.dart';
 import 'positioned_square.dart';
+import 'renderer.dart';
 
 /// Controls the behavior of pointer events on the board editor.
 enum EditorPointerMode {
@@ -50,6 +53,7 @@ class ChessboardEditor extends StatefulWidget with ChessboardGeometry {
     this.onEditedSquare,
     this.onDroppedPiece,
     this.onDiscardedPiece,
+    this.renderer,
   }) : _size = size;
 
   final double _size;
@@ -74,6 +78,11 @@ class ChessboardEditor extends StatefulWidget with ChessboardGeometry {
   final EditorPointerMode pointerMode;
 
   final Map<Square, SquareHighlight> squareHighlights;
+
+  /// Draws the background, highlights and pieces in place of chessground's
+  /// widgets; null (the default) or a renderer returning null keeps them.
+  /// A board with an image highlight keeps chessground's widgets.
+  final ChessboardRenderer? renderer;
 
   /// Called when the given square was edited by the user.
   ///
@@ -106,9 +115,45 @@ class ChessboardEditor extends StatefulWidget with ChessboardGeometry {
 }
 
 class _BoardEditorState extends State<ChessboardEditor> {
-  Square? draggedPieceOrigin;
+  Square? _draggedPieceOrigin;
+  Square? get draggedPieceOrigin => _draggedPieceOrigin;
+  set draggedPieceOrigin(Square? square) {
+    _draggedPieceOrigin = square;
+    _draggedSquare.value = square;
+  }
+
   bool _isPanning = false;
   Square? _lastEditedSquare;
+
+  // What a renderer reads. The editor draws no move state: these stay empty.
+  final ValueNotifier<Square?> _draggedSquare = ValueNotifier(null);
+  final ValueNotifier<Square?> _dropTarget = ValueNotifier(null);
+  late final ValueNotifier<Pieces> _piecesNotifier = ValueNotifier(
+    widget.pieces,
+  );
+  final BoardHighlightNotifier _highlightNotifier = BoardHighlightNotifier();
+  final ValueNotifier<TranslatingPieces> _noTranslatingPieces = ValueNotifier(
+    const {},
+  );
+  final ValueNotifier<Map<Square, Offset>> _noTranslationOrigins =
+      ValueNotifier(const {});
+  final ValueNotifier<FadingPieces> _noFadingPieces = ValueNotifier(const {});
+  final ValueNotifier<GameData?> _noGame = ValueNotifier(null);
+  final ValueNotifier<NormalMove?> _noPendingPromotion = ValueNotifier(null);
+
+  @override
+  void dispose() {
+    _draggedSquare.dispose();
+    _dropTarget.dispose();
+    _piecesNotifier.dispose();
+    _highlightNotifier.dispose();
+    _noTranslatingPieces.dispose();
+    _noTranslationOrigins.dispose();
+    _noFadingPieces.dispose();
+    _noGame.dispose();
+    _noPendingPromotion.dispose();
+    super.dispose();
+  }
 
   @override
   void initState() {
@@ -121,6 +166,7 @@ class _BoardEditorState extends State<ChessboardEditor> {
   @override
   void didUpdateWidget(covariant ChessboardEditor oldWidget) {
     super.didUpdateWidget(oldWidget);
+    _piecesNotifier.value = widget.pieces;
     if (oldWidget.settings.pieceAssets != widget.settings.pieceAssets &&
         !ChessgroundImages.instance.isAllLoaded(widget.settings.pieceAssets)) {
       _loadImages(widget.settings.pieceAssets);
@@ -139,6 +185,48 @@ class _BoardEditorState extends State<ChessboardEditor> {
 
   @override
   Widget build(BuildContext context) {
+    final settings = widget.settings;
+    final renderer = widget.renderer;
+    final hasBorder = settings.border != null;
+    final rendered =
+        renderer == null ||
+            widget.squareHighlights.values.any((h) => h.details.image != null)
+        ? null
+        : renderer.build(
+            context,
+            ChessboardLayers(
+              size: widget.size,
+              orientation: widget.orientation,
+              colorScheme: settings.colorScheme,
+              pieceAssets: settings.pieceAssets,
+              coordinates: !hasBorder && settings.enableCoordinates,
+              showLastMove: false,
+              // The editor shows its pieces, upright, whatever the settings.
+              blindfoldMode: false,
+              pieceOrientationBehavior: PieceOrientationBehavior.facingUser,
+              hue: settings.hue,
+              borderRadius: hasBorder ? BorderRadius.zero : settings.borderRadius,
+              boxShadow: hasBorder ? const [] : settings.boxShadow,
+              squareHighlights: {
+                for (final MapEntry(key: square, value: highlight)
+                    in widget.squareHighlights.entries)
+                  square: highlight.details,
+              },
+              pieceRotations: const {},
+              highlights: _highlightNotifier,
+              pieces: _piecesNotifier,
+              translatingPieces: _noTranslatingPieces,
+              translationOrigins: _noTranslationOrigins,
+              translation: kAlwaysCompleteAnimation,
+              fadingPieces: _noFadingPieces,
+              fade: kAlwaysCompleteAnimation,
+              game: _noGame,
+              draggedPieceSquare: _draggedSquare,
+              pendingPromotion: _noPendingPromotion,
+              pieceSprites: false,
+              dropTarget: _dropTarget,
+            ),
+          );
     final List<Widget> squareWidgets = Square.values.map((square) {
       final piece = widget.pieces[square];
 
@@ -154,7 +242,8 @@ class _BoardEditorState extends State<ChessboardEditor> {
               alignment: Alignment.topLeft,
               children: [
                 // Show a drop target if a piece is dragged over the square
-                if (candidateData.isNotEmpty)
+                // (drawn by the renderer when there is one).
+                if (candidateData.isNotEmpty && rendered == null)
                   Transform.scale(
                     scale: 2,
                     child: Container(
@@ -183,13 +272,20 @@ class _BoardEditorState extends State<ChessboardEditor> {
                       widget.onDiscardedPiece?.call(square);
                       draggedPieceOrigin = null;
                     },
-                    child: PieceWidget(
-                      piece: piece,
-                      size: widget.squareSize,
-                      pieceAssets: widget.settings.pieceAssets,
-                    ),
+                    // A drop taken by a target off the board ends the drag
+                    // too: the renderer shows the piece again.
+                    onDragEnd: (_) => _draggedSquare.value = null,
+                    // With a renderer the piece is drawn by it; the square
+                    // keeps the piece's size to be grabbed.
+                    child: rendered != null
+                        ? SizedBox.square(dimension: widget.squareSize)
+                        : PieceWidget(
+                            piece: piece,
+                            size: widget.squareSize,
+                            pieceAssets: widget.settings.pieceAssets,
+                          ),
                   )
-                else if (piece != null)
+                else if (piece != null && rendered == null)
                   PieceWidget(
                     piece: piece,
                     size: widget.squareSize,
@@ -198,7 +294,17 @@ class _BoardEditorState extends State<ChessboardEditor> {
               ],
             );
           },
+          // Accepts as a DragTarget without the callback does; tracks the
+          // square for the renderer's drop circle.
+          onWillAcceptWithDetails: (_) {
+            _dropTarget.value = square;
+            return true;
+          },
+          onLeave: (_) {
+            if (_dropTarget.value == square) _dropTarget.value = null;
+          },
           onAcceptWithDetails: (details) {
+            if (_dropTarget.value == square) _dropTarget.value = null;
             widget.onDroppedPiece?.call(
               draggedPieceOrigin,
               square,
@@ -244,7 +350,9 @@ class _BoardEditorState extends State<ChessboardEditor> {
           alignment: Alignment.topLeft,
           clipBehavior: Clip.none,
           children: [
-            if (widget.settings.border == null &&
+            if (rendered != null)
+              rendered
+            else if (widget.settings.border == null &&
                 (widget.settings.boxShadow.isNotEmpty ||
                     widget.settings.borderRadius != BorderRadius.zero))
               Container(

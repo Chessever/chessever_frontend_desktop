@@ -199,6 +199,7 @@ Future<List<_Diff>> _case(
       squareHighlights: highlights,
       lastMove: lastMove,
       onTouchedSquare: null,
+      devicePixelRatio: _dpr,
     ),
     isTrue,
   );
@@ -518,30 +519,28 @@ void main() {
   });
 
   // At a ratio of 3 the 3.0x piece images no longer fit chessground's 2048 px
-  // sprite sheet, and it falls back to drawing each piece on its own, which
-  // samples a piece's edge slightly differently from a sprite sheet. Tessera
-  // keeps its one atlas draw there. The difference is a few levels on edge
-  // pixels: held to that, and to the same squares, coordinates and tints.
-  testWidgets('a ratio of 3: the same board, piece edges filtered alike', (
-    tester,
-  ) async {
+  // sprite sheet, and it draws each piece on its own, which filters a
+  // piece's edge differently from a sprite sheet. Tessera's own board keeps
+  // its one atlas draw, so those boards take the renderer instead
+  // (tessera_renderer_parity_test.dart), which draws them as chessground
+  // does.
+  testWidgets('a ratio of 3 leaves the fast path', (tester) async {
     useDpr(3);
-    final diffs = await _case(
-      tester,
-      size: 203,
-      settings: _settings(
-        _appScheme(cg.ChessboardColorScheme.green),
-        cg.PieceSet.staunty.assets,
-        coordinates: true,
-      ),
-      lastMove: NormalMove(from: Square.g1, to: Square.f3),
+    final settings = _settings(
+      _appScheme(cg.ChessboardColorScheme.green),
+      cg.PieceSet.staunty.assets,
+      coordinates: true,
     );
-    final diff = diffs.single;
-    if (_report) {
-      // ignore: avoid_print
-      print('${'dpr 3.0 edges'.padRight(34)} $diff');
-    }
-    expect(diff.meanDelta, lessThan(1.5), reason: '$diff');
-    expect(diff.visibleShare, lessThan(0.03), reason: '$diff');
+    await _load(tester, settings, Side.white);
+    expect(
+      TesseraChessgroundBridge.spriteSheetFits(settings.pieceAssets, 3),
+      isFalse,
+    );
+    useDpr(2);
+    await _load(tester, settings, Side.white);
+    expect(
+      TesseraChessgroundBridge.spriteSheetFits(settings.pieceAssets, 2),
+      isTrue,
+    );
   });
 }

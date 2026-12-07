@@ -131,6 +131,7 @@ class _ChessgroundScenePainter extends TesseraScenePainter {
           layers.game,
           layers.draggedPieceSquare,
           layers.pendingPromotion,
+          layers.dropTarget,
           cg.ChessgroundImages.instance,
         ]),
       );
@@ -380,6 +381,10 @@ class _ChessgroundScenePainter extends TesseraScenePainter {
 
   // PiecesPainter.paint
   void _paintPieces(Canvas canvas, Side? sideToMove) {
+    if (!layers.pieceSprites) {
+      _paintEditorPieces(canvas);
+      return;
+    }
     final pieces = layers.pieces.value;
     final translating = layers.translatingPieces.value;
     final dragged = layers.draggedPieceSquare?.value;
@@ -424,6 +429,42 @@ class _ChessgroundScenePainter extends TesseraScenePainter {
     }
     if (atlas != null && transforms.isNotEmpty) {
       canvas.drawAtlas(atlas.image, transforms, rects, null, null, null, paint);
+    }
+  }
+
+  // ChessboardEditor: each piece a RawImage in its square (paintImage, no
+  // fit given: scaled down to the square, centred), the square a piece is
+  // dragged over marked under its own piece.
+  void _paintEditorPieces(Canvas canvas) {
+    final pieces = layers.pieces.value;
+    final dragged = layers.draggedPieceSquare?.value;
+    final target = layers.dropTarget?.value;
+    final sq = _sq;
+    for (final square in Square.values) {
+      if (square == target) {
+        // Transform.scale(2) of a square Container with a circle
+        // decoration, as the editor's DragTarget draws it.
+        final center = _rect(square).center;
+        canvas.save();
+        canvas.translate(center.dx, center.dy);
+        canvas.scale(2);
+        canvas.drawCircle(
+          Offset.zero,
+          sq / 2,
+          Paint()..color = const Color(0x33000000),
+        );
+        canvas.restore();
+      }
+      final piece = pieces[square];
+      if (piece == null || square == dragged) continue;
+      final image = _image(piece);
+      if (image == null) continue;
+      paintImage(
+        canvas: canvas,
+        rect: _rect(square),
+        image: image,
+        filterQuality: FilterQuality.medium,
+      );
     }
   }
 

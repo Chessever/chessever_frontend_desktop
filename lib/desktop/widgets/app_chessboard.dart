@@ -52,3 +52,51 @@ class AppChessboard extends StatelessWidget {
     renderer: kTesseraBoards ? const TesseraChessgroundRenderer() : null,
   );
 }
+
+/// A drop-in for chessground's [cg.ChessboardEditor]: the same arguments,
+/// drawn by Tessera when [kTesseraBoards] is on.
+///
+/// The editor keeps its drag targets, draggable pieces and edit gestures;
+/// Tessera draws the squares, highlights, pieces and the drop circle in one
+/// layer instead of 64 square widgets, each with its own image. With the
+/// flag off this is [cg.ChessboardEditor], unchanged.
+class AppChessboardEditor extends StatelessWidget {
+  const AppChessboardEditor({
+    super.key,
+    required this.size,
+    required this.orientation,
+    required this.pieces,
+    this.pointerMode = cg.EditorPointerMode.drag,
+    this.settings = const cg.ChessboardSettings(),
+    this.squareHighlights = const {},
+    this.onEditedSquare,
+    this.onDroppedPiece,
+    this.onDiscardedPiece,
+  });
+
+  /// Size of the board, border included.
+  final double size;
+  final Side orientation;
+  final cg.Pieces pieces;
+  final cg.EditorPointerMode pointerMode;
+  final cg.ChessboardSettings settings;
+  final Map<Square, cg.SquareHighlight> squareHighlights;
+  final void Function(Square square)? onEditedSquare;
+  final void Function(Square? origin, Square destination, Piece piece)?
+  onDroppedPiece;
+  final void Function(Square square)? onDiscardedPiece;
+
+  @override
+  Widget build(BuildContext context) => cg.ChessboardEditor(
+    size: size,
+    orientation: orientation,
+    pieces: pieces,
+    pointerMode: pointerMode,
+    settings: settings,
+    squareHighlights: squareHighlights,
+    onEditedSquare: onEditedSquare,
+    onDroppedPiece: onDroppedPiece,
+    onDiscardedPiece: onDiscardedPiece,
+    renderer: kTesseraBoards ? const TesseraChessgroundRenderer() : null,
+  );
+}

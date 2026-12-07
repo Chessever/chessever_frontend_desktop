@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:chessground/chessground.dart' as cg;
 import 'package:dartchess/dartchess.dart';
 import 'package:flutter/widgets.dart';
@@ -50,6 +52,7 @@ class AppStaticChessboard extends StatelessWidget {
           squareHighlights: squareHighlights,
           lastMove: lastMove,
           onTouchedSquare: onTouchedSquare,
+          devicePixelRatio: MediaQuery.devicePixelRatioOf(context),
         )) {
       return TesseraChessgroundBridge.board(
         context: context,
@@ -81,14 +84,16 @@ class AppStaticChessboard extends StatelessWidget {
 /// draws: its square colours or board texture, its piece images, its
 /// coordinates, its highlight colours and its move animation.
 abstract final class TesseraChessgroundBridge {
-  /// Whether Tessera draws a board with these arguments exactly as
-  /// chessground would.
+  /// Whether Tessera's own board draws a board with these arguments
+  /// exactly as chessground would. The others go through
+  /// [TesseraChessgroundRenderer], which draws them as chessground does.
   static bool supports({
     required cg.StaticChessboardSettings settings,
     required Set<cg.Shape> shapes,
     required Map<Square, cg.SquareHighlight> squareHighlights,
     required Move? lastMove,
     required void Function(Square)? onTouchedSquare,
+    required double devicePixelRatio,
   }) {
     if (settings.border != null ||
         settings.blindfoldMode ||
@@ -103,6 +108,7 @@ abstract final class TesseraChessgroundBridge {
     }
     if (_uniformRadius(settings.borderRadius) == null) return false;
     if (settings.pieceAssets.length != PieceKind.values.length) return false;
+    if (!spriteSheetFits(settings.pieceAssets, devicePixelRatio)) return false;
     final scheme = settings.colorScheme;
     if (scheme.lastMove.image != null) return false;
     for (final highlight in squareHighlights.values) {
@@ -119,6 +125,29 @@ abstract final class TesseraChessgroundBridge {
       }
     }
     return true;
+  }
+
+  /// Whether chessground draws [assets] from its sprite sheet, as Tessera's
+  /// own board always does. The sheet (four tiles a row, each piece with a
+  /// quarter of its size as padding on every side) must fit 2048 px: the
+  /// 2.0x images (256 px) fit, the 3.0x ones (384 px) do not, and
+  /// chessground then draws each piece on its own, filtering its edges
+  /// differently. Before chessground has decoded the images, the ratio
+  /// says which variant it will pick: `AssetImage` takes 2.0x up to a ratio
+  /// of 2.5 (the midpoint to 3.0x) and 3.0x above it.
+  static bool spriteSheetFits(cg.PieceAssets assets, double devicePixelRatio) {
+    var edge = 0;
+    for (final asset in assets.values) {
+      final image = cg.ChessgroundImages.instance.get(asset);
+      if (image == null) return devicePixelRatio <= 2.5;
+      if (image.width != image.height) return false;
+      edge = math.max(edge, image.width);
+    }
+    final padding = math.max(2, (edge / 4).ceil());
+    final tile = edge + padding * 2;
+    final columns = math.min(4, assets.length);
+    final rows = (assets.length / columns).ceil();
+    return tile * columns <= 2048 && tile * rows <= 2048;
   }
 
   /// The Tessera board for arguments [supports] accepted.

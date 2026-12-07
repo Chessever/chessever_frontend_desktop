@@ -64,6 +64,8 @@ class ChessboardLayers {
     required this.draggedPieceSquare,
     required this.pendingPromotion,
     this.shapes = const [],
+    this.pieceSprites = true,
+    this.dropTarget,
   });
 
   /// Size of the board in logical pixels, excluding any border.
@@ -143,4 +145,16 @@ class ChessboardLayers {
   /// The shapes over the pieces, in drawing order: the board's, the ones
   /// the user drew, then the one being drawn.
   final List<Shape> shapes;
+
+  /// Whether pieces are drawn as chessground's board painters draw them:
+  /// from its sprite sheet once a square is 16 px or more. False for the
+  /// `ChessboardEditor`, whose pieces are image widgets (`RawImage`), each
+  /// painted with `paintImage` on its own.
+  final bool pieceSprites;
+
+  /// The editor's square a piece is dragged over, marked with a circle
+  /// twice the square's size, under that square's piece and over the
+  /// pieces of the squares before it (in [Square.values] order). Null on
+  /// boards that have none.
+  final ValueListenable<Square?>? dropTarget;
 }
