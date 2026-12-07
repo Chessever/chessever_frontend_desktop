@@ -754,7 +754,12 @@ class _BoardState extends State<Chessboard> with TickerProviderStateMixin {
     // pointers will cancel any current gesture.
     if (_currentPointerDownEvent != null) {
       _cancelGesture();
-      return;
+      // A mouse has one pointer: a new press means the previous gesture's
+      // release was lost (it happened outside the window, or a remount or
+      // cancel ate it). Start this press fresh instead of swallowing it, or
+      // the user's next drag silently does nothing. Touch keeps the
+      // second-finger-cancels behaviour.
+      if (details.kind != PointerDeviceKind.mouse) return;
     }
 
     // keep a reference to the current pointer down event to handle simultaneous
