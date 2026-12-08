@@ -18,7 +18,6 @@ const _titles = [
   'News',
   'Reports',
   'Miniatures',
-  'Events',
 ];
 
 const _art = {
@@ -27,7 +26,6 @@ const _art = {
   'News': 'assets/pngs/hub_news_simple.webp',
   'Reports': 'assets/pngs/hub_reports_simple.webp',
   'Miniatures': 'assets/pngs/hub_miniatures_icon.webp',
-  'Events': 'assets/pngs/hub_events_simple.webp',
 };
 
 class _Taps {
@@ -47,7 +45,6 @@ class _Taps {
       smart = type;
       hit('Miniatures');
     },
-    onEventsTap: () => hit('Events'),
   );
 }
 
@@ -76,7 +73,7 @@ Finder _tile(String title) =>
     find.ancestor(of: find.text(title), matching: find.byType(DesktopTappable));
 
 void main() {
-  testWidgets('Discovery is a four-by-two grid of equal tiles in phone order', (
+  testWidgets('Discovery is a four-by-two grid with Favorites two rows tall', (
     tester,
   ) async {
     await tester.binding.setSurfaceSize(const Size(1300, 600));
@@ -90,31 +87,39 @@ void main() {
     for (final title in _titles) {
       expect(find.text(title), findsOneWidget);
     }
-    final size = tester.getSize(_tile('Favorites'));
+    expect(find.text('Events'), findsNothing);
+    final size = tester.getSize(_tile('Countrymen'));
     expect(size.height, kDiscoveryTileHeight);
-    for (final title in _titles) {
+    for (final title in _titles.skip(1)) {
       expect(tester.getSize(_tile(title)), size, reason: title);
     }
-    // Row one: Favorites..Likes left to right; row two directly below.
-    for (var i = 1; i < 4; i++) {
+    // Favorites: one column wide, two rows tall.
+    expect(
+      tester.getSize(_tile('Favorites')),
+      Size(size.width, kDiscoveryTileHeight * 2 + kDiscoveryTileGap),
+    );
+    final top = tester.getTopLeft(_tile('Favorites')).dy;
+    final left = tester.getTopLeft(_tile('Favorites')).dx;
+    final step = size.width + kDiscoveryTileGap;
+    // Countrymen..Likes on row one, News..Miniatures on row two, beside it
+    // on the same column lines.
+    const rowOne = ['Countrymen', 'Collections', 'Likes'];
+    const rowTwo = ['News', 'Reports', 'Miniatures'];
+    for (var i = 0; i < 3; i++) {
+      final a = tester.getTopLeft(_tile(rowOne[i]));
+      final b = tester.getTopLeft(_tile(rowTwo[i]));
+      expect(a.dx, closeTo(left + step * (i + 1), 0.01), reason: rowOne[i]);
+      expect(b.dx, closeTo(a.dx, 0.01), reason: rowTwo[i]);
+      expect(a.dy, top, reason: rowOne[i]);
       expect(
-        tester.getTopLeft(_tile(_titles[i])).dx,
-        greaterThan(tester.getTopLeft(_tile(_titles[i - 1])).dx),
-      );
-      expect(
-        tester.getTopLeft(_tile(_titles[i])).dy,
-        tester.getTopLeft(_tile(_titles[0])).dy,
+        b.dy,
+        top + kDiscoveryTileHeight + kDiscoveryTileGap,
+        reason: rowTwo[i],
       );
     }
     expect(
-      tester.getTopLeft(_tile('News')).dx,
-      tester.getTopLeft(_tile('Favorites')).dx,
-    );
-    expect(
-      tester.getTopLeft(_tile('News')).dy,
-      tester.getTopLeft(_tile('Favorites')).dy +
-          kDiscoveryTileHeight +
-          kDiscoveryTileGap,
+      desktopDiscoveryGridHeight(1200),
+      kDiscoveryTileHeight * 2 + kDiscoveryTileGap + kDiscoveryGridBottomGap,
     );
 
     // Each illustrated tile carries the phone tile's art.
@@ -166,9 +171,18 @@ void main() {
       _harness(DesktopCollectionCards(actions: _Taps().actions), width: 600),
     );
     await tester.pump();
+    // Favorites and Countrymen/Collections beside it, then whole rows.
+    expect(
+      tester.getTopLeft(_tile('Likes')).dx,
+      tester.getTopLeft(_tile('Favorites')).dx,
+    );
     expect(
       tester.getTopLeft(_tile('Collections')).dx,
-      tester.getTopLeft(_tile('Favorites')).dx,
+      tester.getTopLeft(_tile('Countrymen')).dx,
+    );
+    expect(
+      tester.getSize(find.byType(DesktopCollectionCards)).height,
+      desktopDiscoveryGridHeight(600),
     );
     expect(
       desktopDiscoveryGridHeight(600),

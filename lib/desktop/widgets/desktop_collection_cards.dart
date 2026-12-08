@@ -26,7 +26,6 @@ class DesktopDiscoveryActions {
     required this.onNewsTap,
     required this.onReportsTap,
     required this.onSmartCollectionTap,
-    required this.onEventsTap,
     // Head to Head is hidden for now; restore with its tile below.
     // required this.onHeadToHeadTap,
   });
@@ -45,9 +44,6 @@ class DesktopDiscoveryActions {
   final VoidCallback onReportsTap;
   final ValueChanged<PremiumGamesType> onSmartCollectionTap;
 
-  /// The events list (the phone's Discovery › Events).
-  final VoidCallback onEventsTap;
-
   // Head to Head is hidden for now, as on the phone. The pane, its tab and
   // its data layer stay in the tree; restore this, the `headToHead` tile and
   // the `/app/head-to-head` routes together to bring it back.
@@ -56,10 +52,19 @@ class DesktopDiscoveryActions {
   // final VoidCallback onHeadToHeadTap;
 }
 
-/// The tile surface: the phone art's own ground (its drawings are made on
-/// #0A0A0A), so a picture fades into the tile with no rectangle where it
-/// begins. A hair under the page ([kBackgroundColor]); the edge sets it off.
-const Color _kTileSurface = Color(0xFF0A0A0A);
+/// The tile surface: one tonal step above the page ([kBackgroundColor]) and
+/// below raised cards ([kBlack2Color]), so the tiles read as set into it.
+const Color _kTileSurface = Color(0xFF141416);
+
+/// The phone art is drawn on #0A0A0A. This lifts that ground to exactly
+/// [_kTileSurface] (0x0A→0x14, 0x0A→0x16) and leaves white where it is, so
+/// a picture sits on the tile with no darker rectangle behind it.
+const ColorFilter _kArtOnTileSurface = ColorFilter.matrix(<double>[
+  0.9592, 0, 0, 0, 10.41, //
+  0, 0.9510, 0, 0, 12.49, //
+  0, 0, 0.9510, 0, 12.49, //
+  0, 0, 0, 1, 0, //
+]);
 
 /// Tile height and the gap between tiles (Home v3).
 const double kDiscoveryTileHeight = 100;
@@ -80,16 +85,24 @@ const double _kTwoColumnBelow = 640;
 /// it into the toolbar dock only when the list below can still scroll after
 /// gaining this much room.
 double desktopDiscoveryGridHeight(double width) {
-  final columns = width >= _kTwoColumnBelow ? 4 : 2;
-  final rows = (_DiscoveryEntry.values.length / columns).ceil();
+  final rows = _discoveryRowCount(width >= _kTwoColumnBelow ? 4 : 2);
   return rows * kDiscoveryTileHeight +
       (rows - 1) * kDiscoveryTileGap +
       kDiscoveryGridBottomGap;
 }
 
+/// Rows the grid takes at [columns]: Favorites spans the first two rows of
+/// the first column, the others fill the cells beside it, then whole rows.
+int _discoveryRowCount(int columns) {
+  final beside = 2 * (columns - 1);
+  final rest = math.max(0, _DiscoveryEntry.values.length - 1 - beside);
+  return 2 + (rest / columns).ceil();
+}
+
 /// The phone Discovery tab's entries, in its order (Feed is phone-only;
-/// Favorites and Countrymen lead, as on desktop. Head to Head is hidden for
-/// now, as on the phone; its tile is commented out below).
+/// Favorites and Countrymen lead, as on desktop. Events is Home itself, so it
+/// has no tile. Head to Head is hidden for now, as on the phone; its tile is
+/// commented out below).
 enum _DiscoveryEntry {
   favorites('Favorites'),
   countrymen('Countrymen'),
@@ -97,8 +110,7 @@ enum _DiscoveryEntry {
   likes('Likes', art: 'assets/pngs/hub_most_liked_icon.webp'),
   news('News', art: 'assets/pngs/hub_news_simple.webp'),
   reports('Reports', art: 'assets/pngs/hub_reports_simple.webp'),
-  miniatures('Miniatures', art: 'assets/pngs/hub_miniatures_icon.webp'),
-  events('Events', art: 'assets/pngs/hub_events_simple.webp');
+  miniatures('Miniatures', art: 'assets/pngs/hub_miniatures_icon.webp');
 
   // headToHead('Head to Head', art: 'assets/pngs/hub_versus_simple.webp');
 
@@ -118,12 +130,12 @@ enum _DiscoveryEntry {
     reports => actions.onReportsTap,
     miniatures =>
       () => actions.onSmartCollectionTap(PremiumGamesType.miniatures),
-    events => actions.onEventsTap,
     // headToHead => actions.onHeadToHeadTap,
   };
 }
 
-/// Home's Discovery: the phone tab's tiles as a four-by-two grid (Home v3).
+/// Home's Discovery: the phone tab's tiles as a four-by-two grid (Home v3),
+/// with Favorites standing two rows tall in the first column.
 ///
 /// Each tile carries the phone's art on its right, faded into the tile from
 /// the left, with the name bottom-left. Favorites shows the reader's starred
@@ -145,34 +157,58 @@ class DesktopCollectionCards extends StatelessWidget {
           final tileWidth =
               (width - kDiscoveryTileGap * (columns - 1)) / columns;
           final entries = _DiscoveryEntry.values;
-          final rows = <Widget>[];
-          for (var start = 0; start < entries.length; start += columns) {
-            if (start > 0) {
-              rows.add(const SizedBox(height: kDiscoveryTileGap));
-            }
-            rows.add(
-              SizedBox(
-                height: kDiscoveryTileHeight,
-                child: Row(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    for (var i = start; i < start + columns; i++) ...[
-                      if (i > start) const SizedBox(width: kDiscoveryTileGap),
-                      Expanded(
-                        child:
-                            i < entries.length
-                                ? _DiscoveryTile(
-                                  entry: entries[i],
-                                  width: tileWidth,
-                                  onTap: entries[i].action(actions),
-                                )
-                                : const SizedBox.shrink(),
-                      ),
-                    ],
-                  ],
-                ),
+          Widget tile(int i, {double? width}) =>
+              i < entries.length
+                  ? _DiscoveryTile(
+                    entry: entries[i],
+                    width: width ?? tileWidth,
+                    onTap: entries[i].action(actions),
+                  )
+                  : const SizedBox.shrink();
+          Widget row(int start, int count) => SizedBox(
+            height: kDiscoveryTileHeight,
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                for (var i = start; i < start + count; i++) ...[
+                  if (i > start) const SizedBox(width: kDiscoveryTileGap),
+                  Expanded(child: tile(i)),
+                ],
+              ],
+            ),
+          );
+          // Favorites stands two rows tall; the next tiles fill the two
+          // rows beside it, on the same column lines as the rows below.
+          final beside = columns - 1;
+          final rows = <Widget>[
+            SizedBox(
+              height: kDiscoveryTileHeight * 2 + kDiscoveryTileGap,
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  SizedBox(width: tileWidth, child: tile(0)),
+                  const SizedBox(width: kDiscoveryTileGap),
+                  Expanded(
+                    child: Column(
+                      children: [
+                        row(1, beside),
+                        const SizedBox(height: kDiscoveryTileGap),
+                        row(1 + beside, beside),
+                      ],
+                    ),
+                  ),
+                ],
               ),
-            );
+            ),
+          ];
+          for (
+            var start = 1 + 2 * beside;
+            start < entries.length;
+            start += columns
+          ) {
+            rows
+              ..add(const SizedBox(height: kDiscoveryTileGap))
+              ..add(row(start, columns));
           }
           return Column(mainAxisSize: MainAxisSize.min, children: rows);
         },
@@ -291,11 +327,11 @@ class _TileFade extends StatelessWidget {
         gradient: LinearGradient(
           colors: [
             _kTileSurface,
-            Color(0xE60A0A0A),
-            Color(0xA60A0A0A),
-            Color(0x590A0A0A),
-            Color(0x1F0A0A0A),
-            Color(0x000A0A0A),
+            Color(0xE6141416),
+            Color(0xA6141416),
+            Color(0x59141416),
+            Color(0x1F141416),
+            Color(0x00141416),
           ],
           stops: [0.22, 0.32, 0.42, 0.52, 0.62, 0.72],
         ),
@@ -369,13 +405,16 @@ class _TileArt extends ConsumerWidget {
               duration: const Duration(milliseconds: 260),
               curve: Curves.easeOutCubic,
               alignment: Alignment.centerRight,
-              child: Image.asset(
-                entry.art!,
-                fit: BoxFit.cover,
-                alignment: Alignment.topCenter,
-                filterQuality: FilterQuality.medium,
-                // Decoded at the drawn width, not the asset's full size.
-                cacheWidth: (artWidth * 1.1 * dpr).round(),
+              child: ColorFiltered(
+                colorFilter: _kArtOnTileSurface,
+                child: Image.asset(
+                  entry.art!,
+                  fit: BoxFit.cover,
+                  alignment: Alignment.topCenter,
+                  filterQuality: FilterQuality.medium,
+                  // Decoded at the drawn width, not the asset's full size.
+                  cacheWidth: (artWidth * 1.1 * dpr).round(),
+                ),
               ),
             ),
           ),
@@ -603,12 +642,15 @@ class _DockChipState extends State<_DockChip> {
           maxWidth: double.infinity,
           child: Transform.translate(
             offset: const Offset(-size * 0.3, 0),
-            child: Image.asset(
-              widget.entry.art!,
-              height: size,
-              fit: BoxFit.fitHeight,
-              filterQuality: FilterQuality.medium,
-              cacheHeight: (size * dpr).round(),
+            child: ColorFiltered(
+              colorFilter: _kArtOnTileSurface,
+              child: Image.asset(
+                widget.entry.art!,
+                height: size,
+                fit: BoxFit.fitHeight,
+                filterQuality: FilterQuality.medium,
+                cacheHeight: (size * dpr).round(),
+              ),
             ),
           ),
         );

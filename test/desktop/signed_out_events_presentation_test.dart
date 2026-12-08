@@ -187,12 +187,12 @@ void main() {
       collections.actions.onLikesTap();
       collections.actions.onNewsTap();
       collections.actions.onReportsTap();
-      collections.actions.onEventsTap();
       expect(find.byType(DesktopEventCountdownLine), findsOneWidget);
       expect(find.text('Event A'), findsOneWidget);
-      // Home v3: Discovery is a four-by-two grid in the phone's order.
-      final firstRow = ['Favorites', 'Countrymen', 'Collections', 'Likes'];
-      final secondRow = ['News', 'Reports', 'Miniatures', 'Events'];
+      // Home v3: Discovery is a four-by-two grid in the phone's order, with
+      // Favorites two rows tall in the first column.
+      final firstRow = ['Countrymen', 'Collections', 'Likes'];
+      final secondRow = ['News', 'Reports', 'Miniatures'];
       for (final row in [firstRow, secondRow]) {
         final xs =
             row.map((title) => tester.getTopLeft(find.text(title)).dx).toList();
@@ -202,7 +202,11 @@ void main() {
       }
       expect(
         tester.getTopLeft(find.text('News')).dy,
-        greaterThan(tester.getTopLeft(find.text('Favorites')).dy),
+        greaterThan(tester.getTopLeft(find.text('Countrymen')).dy),
+      );
+      expect(
+        tester.getTopLeft(find.text('Favorites')).dx,
+        lessThan(tester.getTopLeft(find.text('Countrymen')).dx),
       );
       final label = desktopRoundStartLabel(
         roundName: 'Round 2',
