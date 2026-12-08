@@ -165,6 +165,13 @@ class ForYouNotifier extends StateNotifier<ForYouState> {
   bool _pendingFavoritePlayerOrderHydration = false;
   bool _isRefreshingVisibleTopGameSnapshots = false;
   final Set<String> _handledFinishedTopGameRefreshes = <String>{};
+  // Events whose preview is empty only because the fetch failed or timed
+  // out. They are fetched again with backoff; otherwise an event between
+  // rounds, which no live signal refreshes, kept an empty game row for the
+  // whole session.
+  final Set<String> _unresolvedTopGameEventIds = <String>{};
+  Timer? _unresolvedTopGameRetryTimer;
+  int _unresolvedTopGameRetryAttempt = 0;
   // In-flight `hydrateEvents` ids, so repeated live-first recomputes cannot
   // stack duplicate fetches for the same event.
   final Set<String> _hydratingEventIds = <String>{};
@@ -643,7 +650,10 @@ class ForYouNotifier extends StateNotifier<ForYouState> {
     final cache = ref.read(forYouTopGamesSnapshotCacheProvider);
     final missing = <GroupEventCardModel>[
       for (final event in events)
-        if (event.id.isNotEmpty && !cache.containsKey(event.id)) event,
+        if (event.id.isNotEmpty &&
+            (!cache.containsKey(event.id) ||
+                _unresolvedTopGameEventIds.contains(event.id)))
+          event,
     ];
     if (missing.isEmpty) return;
     await _prefetchTopGameSnapshots(missing, replace: false);
@@ -738,6 +748,7 @@ class ForYouNotifier extends StateNotifier<ForYouState> {
         gamesByEvent: gamesByEvent,
         replace: replace,
       );
+      _markTopGameSnapshotsResolved(eventIds);
     } catch (e, stack) {
       debugPrint('[ForYou] Top-game RPC failed: $e');
       debugPrint('[ForYou] Top-game stack: $stack');
@@ -751,7 +762,67 @@ class ForYouNotifier extends StateNotifier<ForYouState> {
         gamesByEvent: const <String, List<Games>>{},
         replace: replace,
       );
+      _markTopGameSnapshotsUnresolved(eventIds);
     }
+  }
+
+  void _markTopGameSnapshotsResolved(Iterable<String> eventIds) {
+    _unresolvedTopGameEventIds.removeAll(eventIds);
+    if (_unresolvedTopGameEventIds.isEmpty) {
+      _unresolvedTopGameRetryTimer?.cancel();
+      _unresolvedTopGameRetryTimer = null;
+      _unresolvedTopGameRetryAttempt = 0;
+    }
+  }
+
+  /// Marks events whose fetch could not answer. Only events still showing no
+  /// games need another try: merging keeps a good preview over an empty one.
+  void _markTopGameSnapshotsUnresolved(Iterable<String> eventIds) {
+    if (!mounted) return;
+    final cache = ref.read(forYouTopGamesSnapshotCacheProvider);
+    for (final eventId in eventIds) {
+      if (cache[eventId]?.hasGames ?? false) continue;
+      _unresolvedTopGameEventIds.add(eventId);
+    }
+    _scheduleUnresolvedTopGameRetry();
+  }
+
+  void _scheduleUnresolvedTopGameRetry() {
+    if (!mounted ||
+        _unresolvedTopGameEventIds.isEmpty ||
+        (_unresolvedTopGameRetryTimer?.isActive ?? false)) {
+      return;
+    }
+    final delay = forYouTopGameRetryDelay(_unresolvedTopGameRetryAttempt);
+    _unresolvedTopGameRetryAttempt++;
+    _unresolvedTopGameRetryTimer = Timer(delay, () {
+      _unresolvedTopGameRetryTimer = null;
+      unawaited(_retryUnresolvedTopGameSnapshots());
+    });
+  }
+
+  Future<void> _retryUnresolvedTopGameSnapshots() async {
+    if (!mounted) return;
+    final onScreen = <String, GroupEventCardModel>{
+      for (final event in [..._sessionEvents, ...state.events])
+        if (_unresolvedTopGameEventIds.contains(event.id)) event.id: event,
+    };
+    // Events that left the feed no longer need a preview.
+    _unresolvedTopGameEventIds.retainAll(onScreen.keys);
+    if (onScreen.isEmpty) {
+      _markTopGameSnapshotsResolved(const <String>[]);
+      return;
+    }
+    await _prefetchTopGameSnapshots(
+      onScreen.values.toList(growable: false),
+      replace: false,
+    );
+  }
+
+  @override
+  void dispose() {
+    _unresolvedTopGameRetryTimer?.cancel();
+    super.dispose();
   }
 
   void _refreshTopGameSnapshotsForLiveSignal() {
@@ -791,10 +862,14 @@ class ForYouNotifier extends StateNotifier<ForYouState> {
         gamesByEvent: gamesByEvent,
         replace: false,
       );
+      _markTopGameSnapshotsResolved(eventIds);
       if (mounted) {
         bumpForYouEventsRefreshSignal(ref);
       }
     } catch (e, stack) {
+      _markTopGameSnapshotsUnresolved(
+        visibleEvents.map((event) => event.id).where((id) => id.isNotEmpty),
+      );
       if (!shouldReportForYouLiveTopGameRefreshFailure(e)) {
         return;
       }
@@ -1097,6 +1172,20 @@ class ForYouNotifier extends StateNotifier<ForYouState> {
 bool isLiveRefreshingForYouEvent(GroupEventCardModel event) {
   return event.tourEventCategory == TourEventCategory.live ||
       event.tourEventCategory == TourEventCategory.ongoing;
+}
+
+/// Wait before fetching again the previews of events whose fetch could not
+/// answer: quick at first, then every two minutes while any remain.
+@visibleForTesting
+Duration forYouTopGameRetryDelay(int attempt) {
+  const steps = <Duration>[
+    Duration(seconds: 3),
+    Duration(seconds: 10),
+    Duration(seconds: 30),
+    Duration(seconds: 60),
+  ];
+  if (attempt < 0) return steps.first;
+  return attempt < steps.length ? steps[attempt] : const Duration(minutes: 2);
 }
 
 @visibleForTesting
