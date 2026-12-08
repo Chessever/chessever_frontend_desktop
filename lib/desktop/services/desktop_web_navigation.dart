@@ -1,7 +1,7 @@
 import 'dart:async';
 
-import 'package:chessever/desktop/head_to_head/versus_models.dart';
-import 'package:chessever/desktop/head_to_head/versus_provider.dart';
+// import 'package:chessever/desktop/head_to_head/versus_models.dart';
+// import 'package:chessever/desktop/head_to_head/versus_provider.dart';
 import 'package:chessever/desktop/news/news_links.dart';
 import 'package:chessever/desktop/news/news_providers.dart'
     show
@@ -225,16 +225,17 @@ Future<bool> _openWorkspaceLocation(
     };
     return true;
   }
-  if (appSegments.firstOrNull == 'head-to-head') {
-    // `/app/head-to-head[/countries]`: the tab on show. The two sides are
-    // picked in the app and kept for the session.
-    container.read(versusKindProvider.notifier).state =
-        appSegments.elementAtOrNull(1) == 'countries'
-            ? VersusKind.countries
-            : VersusKind.players;
-    container.read(desktopTabsProvider.notifier).open(TabKind.headToHead);
-    return true;
-  }
+  // Head to Head is hidden for now (see DesktopDiscoveryActions).
+  // if (appSegments.firstOrNull == 'head-to-head') {
+  //   // `/app/head-to-head[/countries]`: the tab on show. The two sides are
+  //   // picked in the app and kept for the session.
+  //   container.read(versusKindProvider.notifier).state =
+  //       appSegments.elementAtOrNull(1) == 'countries'
+  //           ? VersusKind.countries
+  //           : VersusKind.players;
+  //   container.read(desktopTabsProvider.notifier).open(TabKind.headToHead);
+  //   return true;
+  // }
   if (appSegments.firstOrNull == 'reports') {
     // The phone's shared form: `/app/reports[/<type>][?date=YYYY-MM-DD]`.
     // Unknown or retired types open All.

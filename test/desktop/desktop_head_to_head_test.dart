@@ -238,12 +238,10 @@ void main() {
     });
   });
 
-  test('web routes name the tab on show', () {
-    expect(
-      desktopWebListKind(Uri.parse('/app/head-to-head')),
-      TabKind.headToHead,
-    );
-    expect(desktopWebListKind(Uri.parse('/head-to-head')), TabKind.headToHead);
+  test('web routes do not open the hidden tab', () {
+    // Head to Head is hidden for now; its routes are commented out.
+    expect(desktopWebListKind(Uri.parse('/app/head-to-head')), isNull);
+    expect(desktopWebListKind(Uri.parse('/head-to-head')), isNull);
     expect(TabKind.headToHead.defaultTitle, 'Head to Head');
   });
 

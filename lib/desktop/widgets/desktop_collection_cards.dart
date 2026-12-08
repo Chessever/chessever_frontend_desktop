@@ -26,7 +26,9 @@ class DesktopDiscoveryActions {
     required this.onNewsTap,
     required this.onReportsTap,
     required this.onSmartCollectionTap,
-    required this.onHeadToHeadTap,
+    required this.onEventsTap,
+    // Head to Head is hidden for now; restore with its tile below.
+    // required this.onHeadToHeadTap,
   });
 
   final VoidCallback onFavoritesTap;
@@ -43,9 +45,15 @@ class DesktopDiscoveryActions {
   final VoidCallback onReportsTap;
   final ValueChanged<PremiumGamesType> onSmartCollectionTap;
 
-  /// The score of two players or two countries (the phone's Discovery ›
-  /// Head to Head).
-  final VoidCallback onHeadToHeadTap;
+  /// The events list (the phone's Discovery › Events).
+  final VoidCallback onEventsTap;
+
+  // Head to Head is hidden for now, as on the phone. The pane, its tab and
+  // its data layer stay in the tree; restore this, the `headToHead` tile and
+  // the `/app/head-to-head` routes together to bring it back.
+  // /// The score of two players or two countries (the phone's Discovery ›
+  // /// Head to Head).
+  // final VoidCallback onHeadToHeadTap;
 }
 
 /// The tile surface: the phone art's own ground (its drawings are made on
@@ -80,8 +88,8 @@ double desktopDiscoveryGridHeight(double width) {
 }
 
 /// The phone Discovery tab's entries, in its order (Feed is phone-only;
-/// Events is Home itself here, so Head to Head, which the phone keeps hidden
-/// for now, takes its slot; Favorites and Countrymen lead, as on desktop).
+/// Favorites and Countrymen lead, as on desktop. Head to Head is hidden for
+/// now, as on the phone; its tile is commented out below).
 enum _DiscoveryEntry {
   favorites('Favorites'),
   countrymen('Countrymen'),
@@ -90,7 +98,9 @@ enum _DiscoveryEntry {
   news('News', art: 'assets/pngs/hub_news_simple.webp'),
   reports('Reports', art: 'assets/pngs/hub_reports_simple.webp'),
   miniatures('Miniatures', art: 'assets/pngs/hub_miniatures_icon.webp'),
-  headToHead('Head to Head', art: 'assets/pngs/hub_versus_simple.webp');
+  events('Events', art: 'assets/pngs/hub_events_simple.webp');
+
+  // headToHead('Head to Head', art: 'assets/pngs/hub_versus_simple.webp');
 
   const _DiscoveryEntry(this.title, {this.art});
 
@@ -108,7 +118,8 @@ enum _DiscoveryEntry {
     reports => actions.onReportsTap,
     miniatures =>
       () => actions.onSmartCollectionTap(PremiumGamesType.miniatures),
-    headToHead => actions.onHeadToHeadTap,
+    events => actions.onEventsTap,
+    // headToHead => actions.onHeadToHeadTap,
   };
 }
 

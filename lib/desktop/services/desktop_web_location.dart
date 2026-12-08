@@ -103,7 +103,8 @@ TabKind? desktopWebListKind(Uri uri) {
     '/inbox' || '/app/inbox' => TabKind.inbox,
     '/news' || '/app/news' || '/auxnews' || '/app/auxnews' => TabKind.news,
     '/reports' || '/app/reports' => TabKind.reports,
-    '/head-to-head' || '/app/head-to-head' => TabKind.headToHead,
+    // Head to Head is hidden for now (see DesktopDiscoveryActions).
+    // '/head-to-head' || '/app/head-to-head' => TabKind.headToHead,
     _ => null,
   };
 }

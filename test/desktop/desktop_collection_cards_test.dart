@@ -18,7 +18,7 @@ const _titles = [
   'News',
   'Reports',
   'Miniatures',
-  'Head to Head',
+  'Events',
 ];
 
 const _art = {
@@ -27,7 +27,7 @@ const _art = {
   'News': 'assets/pngs/hub_news_simple.webp',
   'Reports': 'assets/pngs/hub_reports_simple.webp',
   'Miniatures': 'assets/pngs/hub_miniatures_icon.webp',
-  'Head to Head': 'assets/pngs/hub_versus_simple.webp',
+  'Events': 'assets/pngs/hub_events_simple.webp',
 };
 
 class _Taps {
@@ -47,7 +47,7 @@ class _Taps {
       smart = type;
       hit('Miniatures');
     },
-    onHeadToHeadTap: () => hit('Head to Head'),
+    onEventsTap: () => hit('Events'),
   );
 }
 
