@@ -48,9 +48,10 @@ class DesktopDiscoveryActions {
   final VoidCallback onHeadToHeadTap;
 }
 
-/// The tile surface: one tonal step above the page ([kBackgroundColor]) and
-/// below raised cards ([kBlack2Color]), so the art reads as set into it.
-const Color _kTileSurface = Color(0xFF141416);
+/// The tile surface: the phone art's own ground (its drawings are made on
+/// #0A0A0A), so a picture fades into the tile with no rectangle where it
+/// begins. A hair under the page ([kBackgroundColor]); the edge sets it off.
+const Color _kTileSurface = Color(0xFF0A0A0A);
 
 /// Tile height and the gap between tiles (Home v3).
 const double kDiscoveryTileHeight = 100;
@@ -59,8 +60,10 @@ const double kDiscoveryTileGap = 12;
 /// Space under the grid before the toolbar.
 const double kDiscoveryGridBottomGap = 14;
 
-/// The phone tile art's proportions (768×512).
-const double _kTileArtAspect = 1.5;
+/// A phone tile's width over its height, where the art is composed (the
+/// phone's `HubSeatedSceneBackdrop.pairedAspect`). The picture keeps these
+/// proportions on the tile's right, cropped as the phone crops it.
+const double _kTileArtAspect = 174 / 108;
 
 /// Below this width the grid wraps to two columns.
 const double _kTwoColumnBelow = 640;
@@ -275,8 +278,15 @@ class _TileFade extends StatelessWidget {
     return const DecoratedBox(
       decoration: BoxDecoration(
         gradient: LinearGradient(
-          colors: [_kTileSurface, Color(0x80141416), Color(0x00141416)],
-          stops: [0.28, 0.6, 1],
+          colors: [
+            _kTileSurface,
+            Color(0xE60A0A0A),
+            Color(0xA60A0A0A),
+            Color(0x590A0A0A),
+            Color(0x1F0A0A0A),
+            Color(0x000A0A0A),
+          ],
+          stops: [0.22, 0.32, 0.42, 0.52, 0.62, 0.72],
         ),
       ),
     );
@@ -324,40 +334,73 @@ class _TileArt extends ConsumerWidget {
           top: 0,
           bottom: 0,
           width: width * 0.66,
-          child: FlagFullBackground(readOnlyPresentation: readOnly),
+          child: _FeatherLeft(
+            child: FlagFullBackground(readOnlyPresentation: readOnly),
+          ),
         );
       default:
         final dpr = MediaQuery.devicePixelRatioOf(context);
+        // Seated on the tile's right at full height, as the phone seats it
+        // on a wide card: the subject keeps the phone's scale and crop, and
+        // the picture's own ground carries the rest of the tile.
+        final artWidth = math.min(
+          width,
+          kDiscoveryTileHeight * _kTileArtAspect,
+        );
         return Positioned(
-          right: -width * 0.1,
+          right: 0,
           top: 0,
           bottom: 0,
-          width: kDiscoveryTileHeight * _kTileArtAspect,
-          child: Stack(
-            fit: StackFit.expand,
-            children: [
-              Image.asset(
+          width: artWidth,
+          child: _FeatherLeft(
+            child: AnimatedScale(
+              scale: hovered ? 1.04 : 1,
+              duration: const Duration(milliseconds: 260),
+              curve: Curves.easeOutCubic,
+              alignment: Alignment.centerRight,
+              child: Image.asset(
                 entry.art!,
-                fit: BoxFit.fitHeight,
+                fit: BoxFit.cover,
+                alignment: Alignment.topCenter,
                 filterQuality: FilterQuality.medium,
-                // Decoded at the drawn height, not the asset's full size.
-                cacheHeight: (kDiscoveryTileHeight * dpr).round(),
+                // Decoded at the drawn width, not the asset's full size.
+                cacheWidth: (artWidth * 1.1 * dpr).round(),
               ),
-              // The art carries its own backdrop, a shade off the tile. Fade
-              // its left edge into the surface so no rectangle shows where
-              // the picture begins.
-              const DecoratedBox(
-                decoration: BoxDecoration(
-                  gradient: LinearGradient(
-                    colors: [_kTileSurface, Color(0x00141416)],
-                    stops: [0, 0.45],
-                  ),
-                ),
-              ),
-            ],
+            ),
           ),
         );
     }
+  }
+}
+
+/// Fades a picture's own pixels out toward its left edge over a long, eased
+/// ramp, so it dissolves into the tile's ground with no line where it
+/// begins (a mask, not a veil laid over it).
+class _FeatherLeft extends StatelessWidget {
+  const _FeatherLeft({required this.child});
+
+  final Widget child;
+
+  static const _ramp = LinearGradient(
+    colors: [
+      Color(0x00FFFFFF),
+      Color(0x0DFFFFFF),
+      Color(0x33FFFFFF),
+      Color(0x73FFFFFF),
+      Color(0xB3FFFFFF),
+      Color(0xE6FFFFFF),
+      Color(0xFFFFFFFF),
+    ],
+    stops: [0, 0.08, 0.18, 0.3, 0.42, 0.54, 0.66],
+  );
+
+  @override
+  Widget build(BuildContext context) {
+    return ShaderMask(
+      blendMode: BlendMode.dstIn,
+      shaderCallback: _ramp.createShader,
+      child: child,
+    );
   }
 }
 
