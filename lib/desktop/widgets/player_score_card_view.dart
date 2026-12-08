@@ -28,6 +28,7 @@ import 'package:chessever/desktop/panes/player_score_card_pane.dart'
 import 'package:chessever/desktop/widgets/cursor_mode.dart';
 import 'package:chessever/desktop/widgets/desktop_context_menu.dart';
 import 'package:chessever/desktop/widgets/desktop_header_action_button.dart';
+import 'package:chessever/desktop/widgets/desktop_icon.dart';
 import 'package:chessever/desktop/widgets/desktop_toast.dart';
 import 'package:chessever/desktop/widgets/desktop_tooltip.dart';
 import 'package:chessever/desktop/widgets/motion_card.dart';
@@ -69,6 +70,7 @@ import 'package:chessever/theme/app_theme.dart';
 import 'package:chessever/utils/fide_time_control_pool.dart';
 import 'package:chessever/utils/location_service_provider.dart';
 import 'package:chessever/utils/png_asset.dart';
+import 'package:chessever/utils/svg_asset.dart';
 
 import 'package:chessever/widgets/federation_flag.dart';
 import 'package:chessever/widgets/player_initials_avatar.dart';
@@ -81,12 +83,13 @@ import 'package:chessever/desktop/widgets/motion_translate.dart';
 ///
 /// ```text
 /// ┌──────────────────────────────────────────────────────────────────┐
-/// │ Header  flag · TITLE · Name        [☆]  [Open player profile ›]  │
+/// │ Header  flag · TITLE · Name  ♡                                   │
 /// ├───────────────────────┬──────────────────────────────────────────┤
 /// │  Avatar               │  Round · Opponent · Result · Δ           │
 /// │  ─────────            │  …                                       │
 /// │  Cls / Rapid / Blitz  │  scrollable games list                   │
 /// │  Performance card     │                                          │
+/// │  Open player profile  │                                          │
 /// └───────────────────────┴──────────────────────────────────────────┘
 /// ```
 ///
@@ -932,7 +935,6 @@ class _PlayerScoreCardViewState extends ConsumerState<PlayerScoreCardView>
             player: player,
             hasTournamentContext: selectedBroadcast != null,
             switcherController: _switcherController,
-            onOpenProfile: () => _openProfile(player),
             onToggleFavorite: () => _toggleFavorite(player),
           ),
           const Divider(height: 1, thickness: 1, color: kDividerColor),
@@ -1290,14 +1292,12 @@ class _Header extends ConsumerWidget {
     required this.player,
     required this.hasTournamentContext,
     required this.switcherController,
-    required this.onOpenProfile,
     required this.onToggleFavorite,
   });
 
   final PlayerStandingModel player;
   final bool hasTournamentContext;
   final FPopoverController switcherController;
-  final VoidCallback onOpenProfile;
   final VoidCallback onToggleFavorite;
 
   @override
@@ -1320,6 +1320,8 @@ class _Header extends ConsumerWidget {
       skipLoadingOnRefresh: true,
       skipLoadingOnReload: true,
     );
+    final favoriteLabel =
+        isFavorite ? 'Remove favorite player' : 'Favorite this player';
 
     final flag =
         (player.countryCode.trim().isNotEmpty || validCountry.isNotEmpty)
@@ -1350,17 +1352,19 @@ class _Header extends ConsumerWidget {
           ),
           const SizedBox(width: 8),
         ],
-        ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 480),
-          child: Text(
-            player.name,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: const TextStyle(
-              color: kWhiteColor,
-              fontSize: 15,
-              fontWeight: FontWeight.w700,
-              letterSpacing: -0.1,
+        Flexible(
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 480),
+            child: Text(
+              player.name,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(
+                color: kWhiteColor,
+                fontSize: 15,
+                fontWeight: FontWeight.w700,
+                letterSpacing: -0.1,
+              ),
             ),
           ),
         ),
@@ -1397,18 +1401,30 @@ class _Header extends ConsumerWidget {
       decoration: const BoxDecoration(color: kBackgroundColor),
       child: Row(
         children: [
-          Expanded(
-            child: Align(alignment: Alignment.centerLeft, child: nameWidget),
-          ),
-          DesktopFavoriteButton(
-            selected: isFavorite,
-            onPress: onToggleFavorite,
-          ),
-          const SizedBox(width: 8),
-          DesktopHeaderActionButton(
-            label: 'Open player profile',
-            icon: Icons.person_outline_rounded,
-            onPress: onOpenProfile,
+          Flexible(child: nameWidget),
+          const SizedBox(width: 4),
+          DesktopTooltip(
+            message: favoriteLabel,
+            child: Semantics(
+              label: favoriteLabel,
+              toggled: isFavorite,
+              child: FButton.icon(
+                style: FButtonStyle.ghost(
+                  (style) => style.copyWith(
+                    iconContentStyle: (content) => content.copyWith(
+                      padding: const EdgeInsets.all(8),
+                    ),
+                  ),
+                ),
+                onPress: onToggleFavorite,
+                child: DesktopIcon(
+                  isFavorite
+                      ? SvgAsset.favouriteRedIcon
+                      : SvgAsset.favouriteIcon2,
+                  size: 20,
+                ),
+              ),
+            ),
           ),
         ],
       ),
@@ -1644,6 +1660,13 @@ class _LeftIdentityColumn extends StatelessWidget {
               ),
               const SizedBox(height: 14),
               _PerformanceCard(perf: perf, hasEventContext: hasEventContext),
+              const SizedBox(height: 10),
+              DesktopHeaderActionButton(
+                label: 'Open player profile',
+                icon: Icons.person_outline_rounded,
+                onPress: onOpenProfile,
+                fillWidth: true,
+              ),
             ],
           ),
         ),
