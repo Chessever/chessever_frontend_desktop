@@ -1,5 +1,5 @@
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
@@ -192,7 +192,7 @@ void main() {
     });
   });
 
-  group('the News / Auxiliary switch', () {
+  group('the News pane offers News only', () {
     final mainRows = [
       _mainRow(
         3,
@@ -275,102 +275,41 @@ void main() {
       await tester.pump(const Duration(milliseconds: 300));
     }
 
-    testWidgets('switching shows the Auxiliary list, read lazily, and back', (
+    testWidgets('News is the only list, and Auxiliary is never read', (
       tester,
     ) async {
       final auxReads = <int>[];
       final container = await pump(tester, auxReads: auxReads);
-      expect(find.byKey(const ValueKey('news_feed_switch')), findsOneWidget);
-      expect(find.byKey(const ValueKey('news_row_3')), findsOneWidget);
-      expect(find.textContaining('Main body three.'), findsOneWidget);
-      // Auxiliary News is not read until it is opened.
-      expect(auxReads, isEmpty);
-
-      await tester.tap(find.text('Auxiliary'));
-      await settle(tester);
-      expect(
-        container.read(desktopNewsFeedProvider),
-        DesktopNewsFeed.auxiliary,
-      );
-      expect(auxReads, [0]);
-      expect(find.byKey(const ValueKey('news_row_auxnews:11')), findsOneWidget);
-      expect(find.byKey(const ValueKey('news_row_3')), findsNothing);
-      // The newest Auxiliary story is open, credited as on the website.
-      expect(find.textContaining('Aux body eleven.'), findsOneWidget);
-      expect(find.textContaining('ChessEver Auxiliary News'), findsOneWidget);
-
-      await tester.tap(find.byKey(const ValueKey('news_row_auxnews:10')));
-      await settle(tester);
-      expect(
-        container.read(desktopNewsSelectedArticleIdProvider),
-        'auxnews:10',
-      );
-      expect(find.textContaining('Aux body ten.'), findsOneWidget);
-
-      await tester.sendKeyEvent(LogicalKeyboardKey.arrowUp);
-      await settle(tester);
-      expect(
-        container.read(desktopNewsSelectedArticleIdProvider),
-        'auxnews:11',
-      );
-
-      await tester.tap(find.text('News').first);
-      await settle(tester);
+      expect(find.byKey(const ValueKey('news_feed_switch')), findsNothing);
+      expect(find.text('Auxiliary'), findsNothing);
       expect(container.read(desktopNewsFeedProvider), DesktopNewsFeed.main);
-      expect(container.read(desktopNewsSelectedArticleIdProvider), isNull);
       expect(find.byKey(const ValueKey('news_row_3')), findsOneWidget);
       expect(find.textContaining('Main body three.'), findsOneWidget);
-      // The Auxiliary list kept its pages.
-      expect(auxReads, [0]);
+      expect(auxReads, isEmpty);
     });
 
-    testWidgets('an Auxiliary key opened from a link turns the switch', (
+    testWidgets('an Auxiliary key leaves the News list and reader alone', (
       tester,
     ) async {
-      final container = await pump(tester);
+      final auxReads = <int>[];
+      final container = await pump(tester, auxReads: auxReads);
       container.read(desktopNewsSelectedArticleIdProvider.notifier).state =
           'auxnews:10';
       await settle(tester);
-      expect(
-        container.read(desktopNewsFeedProvider),
-        DesktopNewsFeed.auxiliary,
-      );
-      expect(find.textContaining('Aux body ten.'), findsOneWidget);
-      expect(find.byKey(const ValueKey('news_row_auxnews:10')), findsOneWidget);
-
-      container.read(desktopNewsSelectedArticleIdProvider.notifier).state = '2';
-      await settle(tester);
       expect(container.read(desktopNewsFeedProvider), DesktopNewsFeed.main);
-      expect(find.textContaining('Main body two.'), findsOneWidget);
+      expect(find.byKey(const ValueKey('news_row_3')), findsOneWidget);
+      expect(find.byKey(const ValueKey('news_row_auxnews:10')), findsNothing);
+      expect(find.textContaining('Aux body ten.'), findsNothing);
+      expect(find.textContaining('ChessEver Auxiliary News'), findsNothing);
+      expect(auxReads, isEmpty);
     });
 
-    testWidgets('Copy link copies the /auxnews address', (tester) async {
-      final copied = <String>[];
-      tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
-        SystemChannels.platform,
-        (call) async {
-          if (call.method == 'Clipboard.setData') {
-            copied.add((call.arguments as Map)['text'] as String);
-          }
-          return null;
-        },
-      );
-      addTearDown(
-        () => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
-          SystemChannels.platform,
-          null,
-        ),
-      );
+    testWidgets('a News story still opens in the reader', (tester) async {
       final container = await pump(tester);
-      container.read(desktopNewsFeedProvider.notifier).state =
-          DesktopNewsFeed.auxiliary;
+      await tester.tap(find.byKey(const ValueKey('news_row_2')));
       await settle(tester);
-      await tester.tap(find.text('Copy link'));
-      await settle(tester);
-      expect(copied, [
-        'https://chessever.com/auxnews/11/rudar-gm-round-robin-aleksandrov-wins',
-      ]);
-      await tester.pump(const Duration(seconds: 5));
+      expect(container.read(desktopNewsSelectedArticleIdProvider), '2');
+      expect(find.textContaining('Main body two.'), findsOneWidget);
     });
   });
 }

@@ -35,7 +35,7 @@ void main() {
     for (var id = 90; id >= 61; id--) _row(id, title: 'Aux story $id'),
   ];
 
-  Widget app({required bool shellStorage}) {
+  Widget app({required bool shellStorage, List<int>? auxReads}) {
     Widget pane = const DesktopNewsPane(tabId: 'news');
     if (shellStorage) {
       // As in the shell: one bucket above the tabs and a storage key above
@@ -60,9 +60,10 @@ void main() {
         ),
         desktopAuxNewsCatalogFactoryProvider.overrideWithValue(
           () => AuxNewsCatalogRepository(
-            fetch:
-                (offset, limit) async =>
-                    auxRows.skip(offset).take(limit).toList(),
+            fetch: (offset, limit) async {
+              auxReads?.add(offset);
+              return auxRows.skip(offset).take(limit).toList();
+            },
           ),
         ),
         desktopNewsGroupRepositoryProvider.overrideWithValue(
@@ -107,11 +108,14 @@ void main() {
   Future<ProviderContainer> pump(
     WidgetTester tester, {
     required bool shellStorage,
+    List<int>? auxReads,
   }) async {
     tester.view.physicalSize = const Size(1400, 900);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
-    await tester.pumpWidget(app(shellStorage: shellStorage));
+    await tester.pumpWidget(
+      app(shellStorage: shellStorage, auxReads: auxReads),
+    );
     await settle(tester);
     return ProviderScope.containerOf(
       tester.element(find.byType(DesktopNewsPane)),
@@ -120,10 +124,15 @@ void main() {
 
   for (final shellStorage in [false, true]) {
     final where = shellStorage ? ' under the shell\'s PageStorage' : '';
-    testWidgets('each list keeps its scroll position across the switch$where', (
+    testWidgets('News keeps its position and offers no Auxiliary list$where', (
       tester,
     ) async {
-      final container = await pump(tester, shellStorage: shellStorage);
+      final auxReads = <int>[];
+      final container = await pump(
+        tester,
+        shellStorage: shellStorage,
+        auxReads: auxReads,
+      );
 
       await tester.drag(
         find.byKey(const ValueKey('news_row_60')),
@@ -133,32 +142,14 @@ void main() {
       final mainOffset = listPosition(tester, '50').pixels;
       expect(mainOffset, greaterThan(300));
 
-      await tester.tap(find.text('Auxiliary'));
-      await settle(tester);
-      expect(
-        container.read(desktopNewsFeedProvider),
-        DesktopNewsFeed.auxiliary,
-      );
-      // The Auxiliary list opens at its own top, not at News's offset.
-      expect(listPosition(tester, 'auxnews:90').pixels, 0);
-
-      await tester.drag(
-        find.byKey(const ValueKey('news_row_auxnews:90')),
-        const Offset(0, -300),
-      );
-      await settle(tester);
-      final auxOffset = listPosition(tester, 'auxnews:85').pixels;
-      expect(auxOffset, greaterThan(100));
-      expect(auxOffset, isNot(mainOffset));
-
-      await tester.tap(find.text('News').first);
-      await settle(tester);
+      // Auxiliary News is not offered: no switch, no rows, no reads.
+      expect(find.text('Auxiliary'), findsNothing);
+      expect(find.byKey(const ValueKey('news_feed_switch')), findsNothing);
       expect(container.read(desktopNewsFeedProvider), DesktopNewsFeed.main);
+      expect(find.byKey(const ValueKey('news_row_auxnews:90')), findsNothing);
+      expect(auxReads, isEmpty);
+      // The list did not move.
       expect(listPosition(tester, '50').pixels, mainOffset);
-
-      await tester.tap(find.text('Auxiliary'));
-      await settle(tester);
-      expect(listPosition(tester, 'auxnews:85').pixels, auxOffset);
     });
   }
 
@@ -170,11 +161,6 @@ void main() {
       find.byKey(const ValueKey('news_row_60')),
       const Offset(0, -700),
     );
-    await settle(tester);
-    // A switch away and back saves this offset in the controller.
-    await tester.tap(find.text('Auxiliary'));
-    await settle(tester);
-    await tester.tap(find.text('News').first);
     await settle(tester);
     expect(listPosition(tester, '50').pixels, greaterThan(300));
 

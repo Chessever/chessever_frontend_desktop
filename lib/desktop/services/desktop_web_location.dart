@@ -1,11 +1,7 @@
 import 'package:chessever/desktop/head_to_head/versus_models.dart';
 import 'package:chessever/desktop/head_to_head/versus_provider.dart';
 import 'package:chessever/desktop/news/news_providers.dart'
-    show
-        DesktopNewsFeed,
-        desktopNewsFeedProvider,
-        desktopNewsSelectedArticleIdProvider,
-        newsLinkOfKey;
+    show desktopNewsSelectedArticleIdProvider, newsLinkOfKey;
 import 'package:chessever/desktop/reports/reports_providers.dart'
     show reportsDateProvider, reportsGameTypeProvider;
 import 'package:chessever/desktop/site_pages/site_page_state.dart';
@@ -238,10 +234,11 @@ final desktopWebLocationProvider = Provider<String>((ref) {
       // Under /app so a reload stays in the app (the website owns /news).
       final key = ref.watch(desktopNewsSelectedArticleIdProvider);
       final link = key == null ? null : newsLinkOfKey(key);
-      if (link != null) return '/app${link.path}';
-      return ref.watch(desktopNewsFeedProvider) == DesktopNewsFeed.auxiliary
-          ? '/app/auxnews'
-          : '/app/news';
+      // Auxiliary News is not offered here, so it has no address of its own.
+      if (link != null && !link.publisher.isAuxiliary) {
+        return '/app${link.path}';
+      }
+      return '/app/news';
     case TabKind.headToHead:
       return ref.watch(versusKindProvider) == VersusKind.countries
           ? '/app/head-to-head/countries'

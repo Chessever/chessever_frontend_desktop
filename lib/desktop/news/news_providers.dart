@@ -21,16 +21,24 @@ final desktopNewsSelectedArticleIdProvider = StateProvider<String?>(
   (_) => null,
 );
 
-/// The two lists of the News pane: ChessEver News (with partners), the
-/// website's `/news`, and Auxiliary News, its `/auxnews`.
+/// The lists of the News pane: ChessEver News (with partners), the website's
+/// `/news`, and Auxiliary News, its `/auxnews`.
+///
+/// Only [shown] feeds have a place in the app's News pane. Auxiliary News is
+/// still understood — its rows, addresses and reader work — so an article read
+/// through the data layer is credited correctly, but the desktop app and the
+/// webapp do not offer it and its links land on the main News list.
 enum DesktopNewsFeed {
   main(label: 'News'),
   auxiliary(label: 'Auxiliary');
 
   const DesktopNewsFeed({required this.label});
 
-  /// The switch's label.
+  /// The feed's label, where a feed is named on screen.
   final String label;
+
+  /// The feeds the News pane offers, in the order it offers them.
+  static const List<DesktopNewsFeed> shown = [main];
 
   /// The feed whose list holds the article behind [key].
   static DesktopNewsFeed ofKey(String key) {
@@ -39,10 +47,18 @@ enum DesktopNewsFeed {
     final publisher = NewsPublisher.ofKeyPrefix(key.substring(0, split));
     return publisher != null && publisher.isAuxiliary ? auxiliary : main;
   }
+
+  /// The offered feed whose list holds the article behind [key]; null when
+  /// that feed is not shown, as Auxiliary News is not.
+  static DesktopNewsFeed? shownOfKey(String key) {
+    final feed = ofKey(key);
+    return shown.contains(feed) ? feed : null;
+  }
 }
 
 /// The list the News pane shows. Top level so the shell can mirror it in the
-/// web address (`/app/news`, `/app/auxnews`) and open either from a link.
+/// web address (`/app/news`); Auxiliary News is not offered, so it stays
+/// [DesktopNewsFeed.main].
 final desktopNewsFeedProvider = StateProvider<DesktopNewsFeed>(
   (_) => DesktopNewsFeed.main,
 );
