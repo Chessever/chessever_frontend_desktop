@@ -39,11 +39,11 @@ String movesOnlyPgn(String pgn) {
 }
 
 /// Headers that carry ChessEver's analysis of the game (its Game Report and
-/// move classes), not facts about it. The phone's `movesOnlyPgn` drops the
-/// same two.
+/// move classes and Desktop move overrides), not facts about it.
 const _analysisHeaderKeys = <String>{
   'chesseverreport',
   'chesseverclassification',
+  'chessevermoveoverrides',
 };
 
 final RegExp _comment = RegExp(r'\{[^}]*\}|;[^\r\n]*');

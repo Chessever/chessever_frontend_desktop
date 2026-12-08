@@ -63,7 +63,8 @@ import 'package:chessever/screens/chessboard/game_review/classification_style.da
 import 'package:chessever/screens/chessboard/utils/chessever_annotation.dart'
     hide mergeGameReportAnnotationsForGif;
 import 'package:chessever/screens/chessboard/utils/chessever_report_stamp.dart'
-    show kChesseverReportStampTag;
+    show kChesseverReportStampTag, withoutChesseverReportStamp;
+import 'package:chessever/desktop/services/board_generated_move_edits.dart';
 import 'package:chessever/desktop/services/local_library_game_updater.dart';
 import 'package:chessever/desktop/state/active_board_game.dart';
 import 'package:chessever/desktop/services/board_cut_previous_moves.dart';
@@ -2145,9 +2146,11 @@ class _BoardPaneContent extends HookConsumerWidget {
       // evals already on these moves (see carryForwardLiveReportAnnotations).
       final game =
           isCanonicalBroadcastSource && !clearedAnalysisActive
-              ? carryForwardLiveReportAnnotations(
-                previous: oldGame,
-                incoming: reconciledGame,
+              ? removeClearedGeneratedQualityFromOutput(
+                carryForwardLiveReportAnnotations(
+                  previous: oldGame,
+                  incoming: reconciledGame,
+                ),
               )
               : reconciledGame;
 
@@ -3903,8 +3906,11 @@ class _BoardPaneContent extends HookConsumerWidget {
 
     ChessGame hydrateGameWithReport(ChessGame game) {
       final report = completedReportForCurrentGame();
-      if (report == null) return game;
-      return mergeGameReportAnnotationsForGif(game, report.moves);
+      final hydrated =
+          report == null
+              ? game
+              : mergeGameReportAnnotationsForGif(game, report.moves);
+      return removeClearedGeneratedQualityFromOutput(hydrated);
     }
 
     Map<int, List<int>> currentUserNags() =>
@@ -4317,14 +4323,18 @@ class _BoardPaneContent extends HookConsumerWidget {
       ChessMovePointer target,
       String? comment, {
       bool before = false,
+      bool editFetched = false,
     }) {
       if (target.isEmpty) return;
-      final nextGame = _setMoveCommentAtPointer(
-        chessGame.value,
-        target,
-        comment,
-        before: before,
-      );
+      final nextGame =
+          editFetched
+              ? editBoardFetchedComment(chessGame.value, target.single, comment)
+              : _setMoveCommentAtPointer(
+                chessGame.value,
+                target,
+                comment,
+                before: before,
+              );
       if (identical(nextGame, chessGame.value)) return;
       pushUndoSnapshot();
       chessGame.value = nextGame;
@@ -4359,14 +4369,23 @@ class _BoardPaneContent extends HookConsumerWidget {
     /// Clears a quality symbol stored in imported PGN data, together with its
     /// matching Chess.com analysis-effect marker. Mainline user overlays are
     /// part of the same user gesture, so one undo restores both representations.
-    void clearMoveQualityAnnotation(ChessMovePointer target) {
+    void clearMoveQualityAnnotation(
+      ChessMovePointer target, {
+      bool clearGenerated = false,
+    }) {
       if (target.isEmpty) return;
 
       final currentGame = chessGame.value;
-      final nextGame = _clearImportedMoveQualityAnnotationAtPointer(
+      var nextGame = _clearImportedMoveQualityAnnotationAtPointer(
         currentGame,
         target,
       );
+      if (clearGenerated && target.length == 1) {
+        nextGame = clearBoardGeneratedQuality(nextGame, target.single);
+        if (!identical(nextGame, currentGame)) {
+          nextGame = withoutChesseverReportStamp(nextGame);
+        }
+      }
       final currentUserNags =
           ref.read(userMoveNagsProvider)[editsTabId] ??
           const <int, List<int>>{};
@@ -4420,7 +4439,14 @@ class _BoardPaneContent extends HookConsumerWidget {
       dirtySinceLoad.value = true;
     }
 
-    void clearMoveTextComments(ChessMovePointer target) {
+    void clearMoveTextComments(
+      ChessMovePointer target, {
+      bool clearFetched = false,
+    }) {
+      if (clearFetched) {
+        setMoveComment(target, null, editFetched: true);
+        return;
+      }
       final nextGame = _updateMoveAtPointer(chessGame.value, target, (move) {
         return _withEditableComment(
           _withEditableComment(move, null),
@@ -4437,6 +4463,7 @@ class _BoardPaneContent extends HookConsumerWidget {
     Future<void> editMoveComment(
       ChessMovePointer target, {
       required bool before,
+      LichessMoveAnnotation? fetched,
     }) async {
       final game = chessGame.value;
       final move = _moveAtPointer(game, target);
@@ -4451,7 +4478,15 @@ class _BoardPaneContent extends HookConsumerWidget {
         target,
       ).map((m) => (m.uci, m.fen)).toList(growable: false);
       final path = movePath(game);
-      final initial = _editableCommentForPlacement(move, before);
+      String? fetchedText(ChessGame source) =>
+          before || target.length != 1
+              ? null
+              : boardFetchedComment(
+                boardGeneratedMoveEdits(source)[target.single],
+                fetched,
+              );
+      final generated = fetchedText(game);
+      final initial = generated ?? _editableCommentForPlacement(move, before);
       final next = await showMoveCommentEditor(
         context,
         title: before ? 'Comment before move' : 'Comment after move',
@@ -4470,12 +4505,20 @@ class _BoardPaneContent extends HookConsumerWidget {
       final currentGame = chessGame.value;
       final current = _moveAtPointer(currentGame, target);
       if (current == null ||
-          _editableCommentForPlacement(current, before) != initial ||
+          (fetchedText(currentGame) ??
+                  _editableCommentForPlacement(current, before)) !=
+              initial ||
           !listEquals(path, movePath(currentGame))) {
         return;
       }
       final comment = next.trim();
-      setMoveComment(target, comment.isEmpty ? null : comment, before: before);
+      if (generated != null && comment == initial) return;
+      setMoveComment(
+        target,
+        comment.isEmpty ? null : comment,
+        before: before,
+        editFetched: generated != null,
+      );
       showToast(comment.isEmpty ? 'Comment cleared' : 'Comment saved');
     }
 
@@ -5618,6 +5661,32 @@ class _BoardPaneContent extends HookConsumerWidget {
             );
     final lichessAnnotations =
         annotationsAsync.valueOrNull ?? const <int, LichessMoveAnnotation>{};
+    final generatedMoveEdits = useMemoized(
+      () => boardGeneratedMoveEdits(chessGame.value),
+      [chessGame.value],
+    );
+    final fetchedCommentText = useMemoized(
+      () => <int, String>{
+        for (final ply in {
+          ...lichessAnnotations.keys,
+          ...generatedMoveEdits.keys,
+        })
+          if (boardFetchedComment(
+                generatedMoveEdits[ply],
+                lichessAnnotations[ply],
+              )
+              case final String text)
+            ply: text,
+      },
+      [lichessAnnotations, generatedMoveEdits],
+    );
+    Future<void> editBoardMoveComment(ChessMovePointer target, bool before) =>
+        editMoveComment(
+          target,
+          before: before,
+          fetched:
+              target.length == 1 ? lichessAnnotations[target.single] : null,
+        );
     final completedReport = gameReport.value;
     final reportMatchesGame =
         completedReport != null &&
@@ -5648,23 +5717,30 @@ class _BoardPaneContent extends HookConsumerWidget {
         final pgnChesseverAnnotations = chesseverAnnotationsFromMainline(
           chessGame.value,
         );
-        return mergeReportMoveAnnotations(
-          lichessAnnotations: mergeReportMoveAnnotations(
-            lichessAnnotations: lichessAnnotations,
-            reportAnnotations: pgnChesseverAnnotations,
-          ),
-          reportAnnotations: reportAnnotations,
+        return mergeBoardGeneratedMoveAnnotations(
+          fetched: lichessAnnotations,
+          pgn: pgnChesseverAnnotations,
+          report: reportAnnotations,
           reportAnalyzedPlies: reportAnalyzedPlies,
+          edits: generatedMoveEdits,
         );
       },
       [
         chessGame.value,
         lichessAnnotations,
+        generatedMoveEdits,
         completedReport,
         reportMatchesGame,
         reportOutputVisible,
       ],
     );
+
+    void clearBoardMoveSymbol(ChessMovePointer target) =>
+        clearMoveQualityAnnotation(
+          target,
+          clearGenerated:
+              target.length == 1 && moveAnnotations.containsKey(target.single),
+        );
 
     // Resolve the on-board badge for the current ply. A later user assessment
     // overrides generated quality; otherwise the report owns source quality,
@@ -5926,7 +6002,7 @@ class _BoardPaneContent extends HookConsumerWidget {
           unawaited(saveGameToLibraryAction());
           return true;
         case BoardActionKey.commentAfterMove:
-          unawaited(editMoveComment(pointer.value, before: false));
+          unawaited(editBoardMoveComment(pointer.value, false));
           return true;
         case BoardActionKey.playEngineMove:
           playTopEngineMoveAction();
@@ -6014,7 +6090,7 @@ class _BoardPaneContent extends HookConsumerWidget {
           clearVariationsAndCommentsAction();
           return true;
         case BoardActionKey.commentBeforeMove:
-          unawaited(editMoveComment(pointer.value, before: true));
+          unawaited(editBoardMoveComment(pointer.value, true));
           return true;
         case BoardActionKey.annotateGoodMove:
           setQualityNagAction(1, '!');
@@ -6035,7 +6111,7 @@ class _BoardPaneContent extends HookConsumerWidget {
           setQualityNagAction(6, '?!');
           return true;
         case BoardActionKey.clearAnnotation:
-          clearMoveQualityAnnotation(pointer.value);
+          clearBoardMoveSymbol(pointer.value);
           return true;
         case BoardActionKey.promoteVariation:
           promoteVariationAtCursorAction();
@@ -6348,6 +6424,7 @@ class _BoardPaneContent extends HookConsumerWidget {
         scrollController: scrollController,
         visibleMoveOrderController: visibleNotationMoveOrderController,
         lichessAnnotations: moveAnnotations,
+        fetchedCommentText: fetchedCommentText,
         userNags:
             ref.watch(
               userMoveNagsProvider.select((m) => m[activeTabId ?? '__none__']),
@@ -6373,12 +6450,17 @@ class _BoardPaneContent extends HookConsumerWidget {
         },
         onToggleMoveNag: toggleMoveNag,
         onClearMoveNags: (target) => setMoveNags(target, const <int>[]),
-        onClearMoveQualityAnnotation: clearMoveQualityAnnotation,
+        onClearMoveQualityAnnotation: clearBoardMoveSymbol,
         onClearAllCommentary: clearAllNotationCommentary,
         onSetMoveComment: setMoveComment,
-        onEditPositionedComment:
-            (target, before) => editMoveComment(target, before: before),
-        onClearMoveTextComments: clearMoveTextComments,
+        onEditPositionedComment: editBoardMoveComment,
+        onClearMoveTextComments:
+            (target) => clearMoveTextComments(
+              target,
+              clearFetched:
+                  target.length == 1 &&
+                  fetchedCommentText.containsKey(target.single),
+            ),
         beforeMoveCommentShortcutLabel: shortcutLabelFor(
           BoardActionKey.commentBeforeMove,
         ),
@@ -7296,6 +7378,66 @@ ChessGame mergeUserMainlineNagsForGif(
 /// The report owns the move-quality type and icon, while comments from either
 /// source remain additive annotation data.
 @visibleForTesting
+Map<int, LichessMoveAnnotation> mergeBoardGeneratedMoveAnnotations({
+  required Map<int, LichessMoveAnnotation> fetched,
+  required Map<int, LichessMoveAnnotation> pgn,
+  required Map<int, LichessMoveAnnotation> report,
+  required Set<int> reportAnalyzedPlies,
+  required Map<int, BoardGeneratedMoveEdit> edits,
+}) {
+  final source = <int, LichessMoveAnnotation>{...fetched};
+  for (final entry in fetched.entries) {
+    if (edits[entry.key]?.textOverridden != true) continue;
+    // The replacement already travels as ordinary PGN prose. Only the fetched
+    // text is removed here; its classification remains available to the merge.
+    source[entry.key] = LichessMoveAnnotation(
+      type: entry.value.type,
+      comment: '',
+    );
+  }
+  final merged = {
+    ...mergeReportMoveAnnotations(
+      lichessAnnotations: mergeReportMoveAnnotations(
+        lichessAnnotations: source,
+        reportAnnotations: pgn,
+      ),
+      reportAnnotations: report,
+      reportAnalyzedPlies: reportAnalyzedPlies,
+    ),
+  };
+  for (final entry in edits.entries) {
+    if (!entry.value.qualityCleared) continue;
+    final annotation = merged[entry.key];
+    // A neutral assessment suppresses generated quality but retains its text;
+    // the existing user-NAG override still wins over a neutral assessment.
+    merged[entry.key] = LichessMoveAnnotation(
+      type: annotation?.type ?? LichessMoveAnnotationType.forced,
+      comment: annotation?.comment ?? '',
+      reportOwnsMoveQuality: true,
+    );
+  }
+  return merged;
+}
+
+@visibleForTesting
+ChessGame removeClearedGeneratedQualityFromOutput(ChessGame game) {
+  final cleared = boardGeneratedMoveEdits(game).entries
+      .where((entry) => entry.value.qualityCleared)
+      .map((entry) => entry.key);
+  List<ChessMove>? line;
+  for (final ply in cleared) {
+    final move = game.mainline[ply];
+    if (move.nags?.contains(kChesseverUserQualityOverrideNag) == true) continue;
+    final next = clearImportedMoveQualityAnnotation(move);
+    if (identical(move, next)) continue;
+    (line ??= game.mainline.toList())[ply] = next;
+  }
+  return line == null
+      ? game
+      : withoutChesseverReportStamp(game.copyWith(mainline: line));
+}
+
+@visibleForTesting
 Map<int, LichessMoveAnnotation> mergeReportMoveAnnotations({
   required Map<int, LichessMoveAnnotation> lichessAnnotations,
   required Map<int, LichessMoveAnnotation> reportAnnotations,
@@ -7861,10 +8003,12 @@ ChessGame _mergeBroadcastUpdate(
   }
 
   final detachedRootAnalysis = oldGame.detachedRootAnalysis;
-  var mergedGame = freshGame.copyWith(
-    detachedRootAnalysis: null,
-    overrideDetachedRootAnalysis: true,
-  );
+  var mergedGame = carryBoardGeneratedMoveEdits(
+    current: oldGame,
+    incoming: freshGame,
+    matchedPlies: freshGame.mainline.length,
+    clearStoredQuality: clearImportedMoveQualityAnnotation,
+  ).copyWith(detachedRootAnalysis: null, overrideDetachedRootAnalysis: true);
   if (oldGame.mainline.isNotEmpty) {
     mergedGame = _mergeNonEmptyBroadcastUpdate(oldGame, mergedGame);
   }
@@ -7915,6 +8059,8 @@ _reconcileCanonicalBroadcastLocalAnnotations({
   }
 
   var reconciledGame = freshGame;
+  final previousGeneratedEdits = boardGeneratedMoveEdits(previousGame);
+  final currentGeneratedEdits = boardGeneratedMoveEdits(currentGame);
   final reconciledNags = <int, List<int>>{};
   var hasLocalComment = false;
   var hasLocalVariation = false;
@@ -7933,8 +8079,18 @@ _reconcileCanonicalBroadcastLocalAnnotations({
     }
     matchedCanonicalPlies++;
 
-    final previousComment = _firstEditableComment(previousMove.comments);
-    final currentComment = _firstEditableComment(currentMove.comments);
+    final previousComment = _firstEditableComment(
+      boardCommentsWithoutFetchedReplacement(
+        previousMove,
+        previousGeneratedEdits[ply],
+      ),
+    );
+    final currentComment = _firstEditableComment(
+      boardCommentsWithoutFetchedReplacement(
+        currentMove,
+        currentGeneratedEdits[ply],
+      ),
+    );
     if (currentComment != previousComment) {
       reconciledGame = _setMoveCommentAtPointer(reconciledGame, <int>[
         ply,
@@ -8078,11 +8234,20 @@ _reconcileCanonicalBroadcastLocalAnnotations({
     }
   }
 
+  final withGeneratedEdits = carryBoardGeneratedMoveEdits(
+    current: currentGame,
+    incoming: reconciledGame,
+    matchedPlies: matchedCanonicalPlies,
+    clearStoredQuality: clearImportedMoveQualityAnnotation,
+  );
   return (
-    game: reconciledGame,
+    game: withGeneratedEdits,
     userNags: Map<int, List<int>>.unmodifiable(reconciledNags),
     hasLocalEdits:
-        hasLocalComment || hasLocalVariation || reconciledNags.isNotEmpty,
+        hasLocalComment ||
+        hasLocalVariation ||
+        !identical(withGeneratedEdits, reconciledGame) ||
+        reconciledNags.isNotEmpty,
   );
 }
 
