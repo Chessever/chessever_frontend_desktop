@@ -67,6 +67,14 @@ DateTime? _tryParseRepositoryDateTime(Object? value) {
   return null;
 }
 
+/// `games.is_mirror`: true on every game of a "mirror" tour, such as a
+/// "Combined" section that republishes the real sections' boards as new rows.
+/// Cross-event lists (player history, favorites, countrymen, search, feed,
+/// smart events, date lists) filter it to false so a game never shows twice.
+/// Tour-, round- and id-scoped reads keep mirrors: a mirror tour still opens
+/// with its own rounds and games.
+const String kGameIsMirrorColumn = 'is_mirror';
+
 const String _gameSummarySelectColumns = '''
           id,
           round_id,
@@ -97,6 +105,9 @@ const String _gameSummarySelectColumns = '''
             name,
             avg_elo,
             tc:info->>tc,
+            fide_tc:info->>fideTC,
+            fide_tc_legacy:info->>fideTc,
+            section_name:name,
             group_broadcasts!tours_group_broadcast_id_fkey(
               name,
               max_avg_elo,
@@ -135,8 +146,37 @@ const String _eventRailGameSelectColumns = '''
           opening_name
         ''';
 
+/// One game as [GameRepository.getGamesForUnplayedCheck] reads it.
+typedef UnplayedCheckRow =
+    ({String id, String? status, String? fen, String? lastMove, String? pgn});
+
+@visibleForTesting
+const String unplayedCheckSelectColumns = 'id,status,fen,last_move,pgn';
+
+/// Ids per `in` filter of that read: eight-letter ids, well inside URL limits.
+const int kUnplayedCheckInFilterChunkSize = 150;
+
+/// The row a board opens with: every game column, and what its section says
+/// about its rating list beside the clock text.
+const String _gameWithPgnSelectColumns =
+    '*,tours!games_tour_id_fkey('
+    'tc:info->>tc,'
+    'fide_tc:info->>fideTC,'
+    'fide_tc_legacy:info->>fideTc,'
+    'section_name:name)';
+
 @visibleForTesting
 String get eventRailGameSelectColumnsForTesting => _eventRailGameSelectColumns;
+
+/// Every select that embeds `tours`, for the test that each one asks for the
+/// section's FIDE label and name beside its clock.
+@visibleForTesting
+Map<String, String> get tourEmbeddingGameSelectsForTesting => {
+  'summary': _gameSummarySelectColumns,
+  'list': _gameListSelectColumns,
+  'smartEventDay': _smartEventDaySelectColumns,
+  'gameWithPgn': _gameWithPgnSelectColumns,
+};
 
 @visibleForTesting
 const List<String> eventRailTourOrderColumnsForTesting = <String>[
@@ -253,6 +293,9 @@ const String _smartEventDaySelectColumns = '''
             name,
             avg_elo,
             tc:info->>tc,
+            fide_tc:info->>fideTC,
+            fide_tc_legacy:info->>fideTc,
+            section_name:name,
             group_broadcasts!tours_group_broadcast_id_fkey(
               id,
               name,
@@ -488,6 +531,28 @@ class GameRepository extends BaseRepository {
   }
 
   // Fetch games by round ID
+  /// Combined hall pages omit PGN; opening a board hydrates it on demand.
+  Future<List<Games>> getCombinedRoundGamesPage(
+    String tourId,
+    String roundId, {
+    required int offset,
+    required int limit,
+  }) async {
+    if (offset < 0 || limit < 1 || limit > 1000) {
+      throw ArgumentError('Invalid Combined page');
+    }
+    final rows = await supabase
+        .from('games')
+        .select(_gameSummarySelectColumns)
+        .eq('tour_id', tourId)
+        .eq('round_id', roundId)
+        .eq('is_mirror', false)
+        .order('board_nr', ascending: true, nullsFirst: false)
+        .order('id', ascending: true)
+        .range(offset, offset + limit - 1);
+    return [for (final row in rows) Games.fromJson(row)];
+  }
+
   Future<List<Games>> getGamesByRoundId(String roundId) async {
     return handleApiCall(() async {
       final response = await supabase
@@ -850,12 +915,46 @@ class GameRepository extends BaseRepository {
     return mergeEventPlayerGameQueryResults(byFide: byFide, byName: byName);
   }
 
+  /// The status, position and PGN of a few games as the server has them now.
+  ///
+  /// A tournament list row carries no PGN and keeps the position it was
+  /// loaded with when only its result is patched in, so it cannot tell a
+  /// forfeit from a played game (`isUnplayedGame`). The standings read the
+  /// few rows that look like one again before leaving a game unrated.
+  Future<List<UnplayedCheckRow>> getGamesForUnplayedCheck(
+    List<String> gameIds,
+  ) async {
+    final ids = gameIds.toSet().toList(growable: false);
+    if (ids.isEmpty) return const <UnplayedCheckRow>[];
+    return handleApiCall(() async {
+      final rows = <UnplayedCheckRow>[];
+      for (final chunk in _chunks(ids, kUnplayedCheckInFilterChunkSize)) {
+        final response = await supabase
+            .from('games')
+            .select(unplayedCheckSelectColumns)
+            .inFilter('id', chunk);
+        for (final row in response as List) {
+          final id = row['id'];
+          if (id is! String) continue;
+          rows.add((
+            id: id,
+            status: row['status'] as String?,
+            fen: row['fen'] as String?,
+            lastMove: row['last_move'] as String?,
+            pgn: row['pgn'] as String?,
+          ));
+        }
+      }
+      return rows;
+    });
+  }
+
   Future<Games> getGameWithPGN(String gameId) async {
     return handleApiCall(() async {
       final response =
           await supabase
               .from('games')
-              .select('*,tours!games_tour_id_fkey(tc:info->>tc)')
+              .select(_gameWithPgnSelectColumns)
               .eq('id', gameId)
               .single();
 
@@ -933,6 +1032,7 @@ class GameRepository extends BaseRepository {
           .from('games')
           .select(_gameListSelectColumns)
           .contains('player_fide_ids', [fideIdInt])
+          .eq(kGameIsMirrorColumn, false)
           .order('date_start', ascending: false)
           .order('time_start', ascending: false);
 
@@ -968,6 +1068,7 @@ class GameRepository extends BaseRepository {
           .from('games')
           .select(_gameListSelectColumns)
           .contains('player_fide_ids', [fideIdInt])
+          .eq(kGameIsMirrorColumn, false)
           .order('date_start', ascending: false)
           .order('time_start', ascending: false)
           .range(offset, offset + limit - 1);
@@ -1002,6 +1103,7 @@ class GameRepository extends BaseRepository {
           .or(
             'player_white.eq."$normalizedName",player_black.eq."$normalizedName"',
           )
+          .eq(kGameIsMirrorColumn, false)
           .order('date_start', ascending: false)
           .order('time_start', ascending: false);
 
@@ -1039,6 +1141,7 @@ class GameRepository extends BaseRepository {
           .or(
             'player_white.eq."$normalizedName",player_black.eq."$normalizedName"',
           )
+          .eq(kGameIsMirrorColumn, false)
           .order('date_start', ascending: false)
           .order('time_start', ascending: false)
           .range(offset, offset + limit - 1);
@@ -1069,6 +1172,7 @@ class GameRepository extends BaseRepository {
           .from('games')
           .select(_gameListSelectColumns)
           .contains('player_feds', [normalizedCode])
+          .eq(kGameIsMirrorColumn, false)
           .order('id', ascending: true);
 
       final jsonList =
@@ -1077,6 +1181,53 @@ class GameRepository extends BaseRepository {
       final games = await compute(_decodeGamesInIsolate, jsonList);
 
       return games;
+    });
+  }
+
+  /// One page of the games two players ([fideIds]) or two federations
+  /// ([federations]) played, newest first, without PGN (Head to Head).
+  ///
+  /// [lichessIds] maps a row's id to its relay `lichess_id` where the two
+  /// differ: the federation archive names relay games by either.
+  /// [rawFetched] counts every row read, decoded or not, so a caller knows
+  /// when the last page came back short.
+  Future<
+    ({List<Games> games, Map<String, String> lichessIds, int rawFetched})
+  >
+  getHeadToHeadGamesPage({
+    List<int>? fideIds,
+    List<String>? federations,
+    required int limit,
+    required int offset,
+  }) async {
+    assert((fideIds == null) != (federations == null));
+    return handleApiCall(() async {
+      var query = supabase.from('games').select(_gameSummarySelectColumns);
+      if (fideIds != null) {
+        query = query.contains('player_fide_ids', fideIds);
+      } else {
+        query = query.contains('player_feds', [
+          for (final code in federations!) _normalizeCountryCode(code),
+        ]);
+      }
+      final response = await query
+          .eq(kGameIsMirrorColumn, false)
+          .order('date_start', ascending: false, nullsFirst: false)
+          .order('last_move_time', ascending: false, nullsFirst: false)
+          .order('id', ascending: true)
+          .range(offset, offset + limit - 1);
+      final rows = (response as List).cast<Map<String, dynamic>>();
+      final lichessIds = <String, String>{
+        for (final row in rows)
+          if (row['id'] case final String id)
+            if (row['lichess_id'] case final String alias
+                when alias.isNotEmpty && alias != id)
+              id: alias,
+      };
+      final games = await compute(_decodeGamesInIsolate, [
+        for (final row in rows) json.encode(row),
+      ]);
+      return (games: games, lichessIds: lichessIds, rawFetched: rows.length);
     });
   }
 
@@ -1101,6 +1252,7 @@ class GameRepository extends BaseRepository {
       final response = await supabase
           .from('games')
           .select(_gameListSelectColumns)
+          .eq(kGameIsMirrorColumn, false)
           .order('date_start', ascending: false, nullsFirst: false)
           .order('last_move_time', ascending: false, nullsFirst: false)
           .range(offset, offset + limit - 1);
@@ -1137,6 +1289,7 @@ class GameRepository extends BaseRepository {
           .from('games')
           .select(_gameListSelectColumns)
           .overlaps('player_fide_ids', fideIdInts)
+          .eq(kGameIsMirrorColumn, false)
           .order('date_start', ascending: false, nullsFirst: false)
           .order('last_move_time', ascending: false, nullsFirst: false)
           .range(offset, offset + limit - 1);
@@ -1171,6 +1324,7 @@ class GameRepository extends BaseRepository {
           .from('games')
           .select(_gameListSelectColumns)
           .contains('player_feds', [normalizedCode])
+          .eq(kGameIsMirrorColumn, false)
           .order('date_start', ascending: false, nullsFirst: false)
           .order('last_move_time', ascending: false, nullsFirst: false)
           .range(offset, offset + limit - 1);
@@ -1203,7 +1357,10 @@ class GameRepository extends BaseRepository {
 
       // Fetch more games than needed since we filter by ELO in Dart
       // (JSONB nested field filtering is complex in Supabase)
-      dynamic query = supabase.from('games').select(_gameListSelectColumns);
+      dynamic query = supabase
+          .from('games')
+          .select(_gameListSelectColumns)
+          .eq(kGameIsMirrorColumn, false);
 
       if (onlyLive) {
         query = query.eq('status', '*');
@@ -1296,6 +1453,7 @@ class GameRepository extends BaseRepository {
               .from('games')
               .select(_gameListSelectColumns)
               .inFilter('tour_id', chunk)
+              .eq(kGameIsMirrorColumn, false)
               .order('date_start', ascending: false, nullsFirst: false)
               .order('last_move_time', ascending: false, nullsFirst: false)
               .limit(limit * 2);
@@ -1323,6 +1481,7 @@ class GameRepository extends BaseRepository {
             .from('games')
             .select(_gameListSelectColumns)
             .gte('player_max_rating', minAverageElo)
+            .eq(kGameIsMirrorColumn, false)
             .order('date_start', ascending: false, nullsFirst: false)
             .order('last_move_time', ascending: false, nullsFirst: false)
             .range(rawOffset, rawOffset + rawLimit - 1);
@@ -1555,10 +1714,12 @@ class GameRepository extends BaseRepository {
     GameFilter? extraFilter,
   }) {
     final now = DateTime.now().toUtc();
-    var scoped = query.or(
-      'starts_at.is.null,starts_at.lte.${now.toIso8601String()}',
-      referencedTable: 'rounds',
-    );
+    var scoped = query
+        .eq(kGameIsMirrorColumn, false)
+        .or(
+          'starts_at.is.null,starts_at.lte.${now.toIso8601String()}',
+          referencedTable: 'rounds',
+        );
 
     if (requiresMove) {
       scoped = scoped.not('last_move', 'is', null).neq('last_move', '');
@@ -1964,6 +2125,7 @@ class GameRepository extends BaseRepository {
             .from('games')
             .select(_gameListSelectColumns)
             .inFilter('tour_id', chunk)
+            .eq(kGameIsMirrorColumn, false)
             .order('date_start', ascending: false, nullsFirst: false)
             .order('last_move_time', ascending: false, nullsFirst: false)
             .limit(limit);
@@ -2000,6 +2162,7 @@ class GameRepository extends BaseRepository {
           .from('games')
           .select(_gameListSelectColumns)
           .eq('status', '*')
+          .eq(kGameIsMirrorColumn, false)
           .order('date_start', ascending: false, nullsFirst: false)
           .order('last_move_time', ascending: false, nullsFirst: false)
           .range(offset, offset + limit - 1);
@@ -2043,6 +2206,7 @@ class GameRepository extends BaseRepository {
           .select(_gameListSelectColumns)
           .contains('player_feds', [normalizedCode])
           .gte('player_max_rating', minElo)
+          .eq(kGameIsMirrorColumn, false)
           .order('date_start', ascending: false, nullsFirst: false)
           .order('last_move_time', ascending: false, nullsFirst: false)
           .range(rawOffset, rawOffset + limit - 1);
@@ -2097,6 +2261,7 @@ class GameRepository extends BaseRepository {
           .select(_gameListSelectColumns)
           .eq('status', '*')
           .overlaps('player_fide_ids', fideIdInts)
+          .eq(kGameIsMirrorColumn, false)
           .order('date_start', ascending: false, nullsFirst: false)
           .order('last_move_time', ascending: false, nullsFirst: false)
           .limit(limit);
@@ -2132,6 +2297,7 @@ class GameRepository extends BaseRepository {
           .select(_gameListSelectColumns)
           .eq('status', '*')
           .inFilter('tour_id', eventIds)
+          .eq(kGameIsMirrorColumn, false)
           .order('date_start', ascending: false, nullsFirst: false)
           .order('last_move_time', ascending: false, nullsFirst: false)
           .limit(limit);
@@ -2308,7 +2474,8 @@ class GameRepository extends BaseRepository {
       var query = supabase
           .from('games')
           .select(_gameListSelectColumns)
-          .contains('search', normalizedTerms);
+          .contains('search', normalizedTerms)
+          .eq(kGameIsMirrorColumn, false);
 
       if (status != null && status.isNotEmpty) {
         query = query.eq('status', status);
@@ -2349,7 +2516,10 @@ class GameRepository extends BaseRepository {
       );
 
       // Build the query with ILIKE on the name column
-      var dbQuery = supabase.from('games').select(_gameListSelectColumns);
+      var dbQuery = supabase
+          .from('games')
+          .select(_gameListSelectColumns)
+          .eq(kGameIsMirrorColumn, false);
 
       // If we have a text query, use ILIKE on the name column
       if (trimmedQuery.isNotEmpty) {
@@ -2396,7 +2566,8 @@ class GameRepository extends BaseRepository {
       var dbQuery = supabase
           .from('games')
           .select(_gameSummarySelectColumns)
-          .contains('player_feds', [normalizedCode]);
+          .contains('player_feds', [normalizedCode])
+          .eq(kGameIsMirrorColumn, false);
 
       // Add text search if query provided (searches player names, ECO code, and opening name)
       if (query != null && query.trim().isNotEmpty) {
@@ -2442,7 +2613,8 @@ class GameRepository extends BaseRepository {
       var dbQuery = supabase
           .from('games')
           .select(_gameListSelectColumns)
-          .overlaps('player_fide_ids', fideIdInts);
+          .overlaps('player_fide_ids', fideIdInts)
+          .eq(kGameIsMirrorColumn, false);
 
       // Add text search if query provided (searches player names, ECO code, and opening name)
       if (query != null && query.trim().isNotEmpty) {
@@ -2491,6 +2663,7 @@ class GameRepository extends BaseRepository {
           .from('games')
           .select(_gameListSelectColumns)
           .inFilter('tour_id', tourIds)
+          .eq(kGameIsMirrorColumn, false)
           .order('date_start', ascending: false, nullsFirst: false)
           .order('last_move_time', ascending: false, nullsFirst: false)
           .range(offset, offset + limit - 1);
@@ -2534,6 +2707,7 @@ class GameRepository extends BaseRepository {
           .from('games')
           .select('tour_id,last_move_time,date_start')
           .inFilter('tour_id', tourIds)
+          .eq(kGameIsMirrorColumn, false)
           .inFilter('status', ['*', 'ongoing'])
           .not('last_move_time', 'is', null)
           .order('last_move_time', ascending: false, nullsFirst: false)
@@ -2551,6 +2725,7 @@ class GameRepository extends BaseRepository {
           .from('games')
           .select('tour_id,last_move_time,date_start')
           .inFilter('tour_id', tourIds)
+          .eq(kGameIsMirrorColumn, false)
           .not('last_move_time', 'is', null)
           .order('last_move_time', ascending: false, nullsFirst: false)
           .limit(1);
@@ -2565,8 +2740,9 @@ class GameRepository extends BaseRepository {
       final nowIso = DateTime.now().toUtc().toIso8601String();
       final startedRounds = await supabase
           .from('rounds')
-          .select('tour_id,starts_at')
+          .select('tour_id,starts_at,tours!inner(is_mirror)')
           .inFilter('tour_id', tourIds)
+          .eq('tours.is_mirror', false)
           .not('starts_at', 'is', null)
           .lte('starts_at', nowIso)
           .order('starts_at', ascending: false)
@@ -2581,8 +2757,9 @@ class GameRepository extends BaseRepository {
 
       final upcomingRounds = await supabase
           .from('rounds')
-          .select('tour_id,starts_at')
+          .select('tour_id,starts_at,tours!inner(is_mirror)')
           .inFilter('tour_id', tourIds)
+          .eq('tours.is_mirror', false)
           .not('starts_at', 'is', null)
           .gte('starts_at', nowIso)
           .order('starts_at', ascending: true)
@@ -2770,6 +2947,7 @@ class GameRepository extends BaseRepository {
           .from('games')
           .select('round_id, last_move_time, date_start')
           .inFilter('tour_id', tourIds)
+          .eq(kGameIsMirrorColumn, false)
           .inFilter('status', ['*', 'ongoing'])
           .not('last_move_time', 'is', null)
           .order('last_move_time', ascending: false, nullsFirst: false)
@@ -2795,6 +2973,7 @@ class GameRepository extends BaseRepository {
             .from('games')
             .select('round_id')
             .inFilter('tour_id', tourIds)
+            .eq(kGameIsMirrorColumn, false)
             .not('last_move_time', 'is', null)
             .order('last_move_time', ascending: false)
             .limit(1);
@@ -2814,8 +2993,9 @@ class GameRepository extends BaseRepository {
         try {
           roundResponse = await supabase
               .from('rounds')
-              .select('id, starts_at')
+              .select('id, starts_at, tours!inner(is_mirror)')
               .inFilter('tour_id', tourIds)
+              .eq('tours.is_mirror', false)
               .not('starts_at', 'is', null)
               .gte('starts_at', nowIso)
               .order('starts_at', ascending: true)
@@ -2869,6 +3049,7 @@ class GameRepository extends BaseRepository {
           .from('games')
           .select(_gameListSelectColumns)
           .eq('status', '*')
+          .eq(kGameIsMirrorColumn, false)
           .order('date_start', ascending: false, nullsFirst: false)
           .order('last_move_time', ascending: false, nullsFirst: false)
           .limit(limit);
@@ -2958,6 +3139,7 @@ class GameRepository extends BaseRepository {
           .from('games')
           .select(_gameListSelectColumns)
           .overlaps('player_fide_ids', fideIdInts)
+          .eq(kGameIsMirrorColumn, false)
           .or(dayFilter);
 
       if (eco != null && eco.isNotEmpty) {
@@ -3001,6 +3183,7 @@ class GameRepository extends BaseRepository {
         .select('game_day')
         .contains('player_feds', [countryCode])
         .gte('player_max_rating', minElo)
+        .eq(kGameIsMirrorColumn, false)
         .not('game_day', 'is', null)
         .lte('game_day', todayKey);
     if (before != null) {
@@ -3085,6 +3268,7 @@ class GameRepository extends BaseRepository {
             .from('games')
             .select(_gameSummarySelectColumns)
             .contains('player_feds', [normalizedCode])
+            .eq(kGameIsMirrorColumn, false)
             .eq('game_day', dateStr)
             .gte('player_max_rating', minElo);
         if (eco != null && eco.isNotEmpty) {

@@ -13,18 +13,22 @@ import 'package:chessever/desktop/auth/desktop_access_admission.dart';
 import 'package:chessever/desktop/auth/desktop_past_event_access.dart';
 import 'package:chessever/desktop/panes/library_pane.dart'
     show libraryReadOnlyBoardArgs;
+import 'package:chessever/desktop/services/billing/collection_purchase_client.dart';
 import 'package:chessever/desktop/services/collections_reader.dart';
 import 'package:chessever/desktop/services/desktop_deep_link_router.dart';
 import 'package:chessever/desktop/state/active_board_game.dart';
 import 'package:chessever/desktop/state/desktop_tabs.dart';
+import 'package:chessever/desktop/widgets/collections/collection_purchase_dialog.dart';
 import 'package:chessever/desktop/widgets/collections/collection_text.dart';
 import 'package:chessever/desktop/widgets/desktop_paywall_dialog.dart';
 import 'package:chessever/desktop/widgets/desktop_toast.dart';
 import 'package:chessever/repository/library/models/saved_analysis.dart';
+import 'package:chessever/revenue_cat_service/subscribe_state.dart';
 import 'package:chessever/screens/library/utils/saved_analysis_converters.dart';
 
 /// The provenance a board tab carries for a game opened from a collection.
-/// It is what keeps the game from being copied, saved or exported there.
+/// It is what keeps the game from being copied, saved or exported there,
+/// unless the collection lets this reader (CONTRACT §8).
 const DesktopAccessContext collectionAccessContext = DesktopAccessContext(
   feature: DesktopFeature.collection,
   action: DesktopAction.openContent,
@@ -43,6 +47,13 @@ class CollectionWorkspaceArgs {
   final String slug;
   final String title;
 }
+
+enum CollectionWorkspaceSection { about, games, players }
+
+final collectionWorkspaceSectionProvider =
+    StateProvider.family<CollectionWorkspaceSection?, String>(
+      (ref, tabId) => null,
+    );
 
 final collectionWorkspaceArgsByTabIdProvider =
     StateProvider<Map<String, CollectionWorkspaceArgs>>(
@@ -111,6 +122,17 @@ String openCollectionTab(WidgetRef ref, Collection collection) =>
 /// Puts [row] on the board. [displayed] is the list the reader was looking
 /// at, in its order: the board's previous and next walk exactly that. The
 /// board replays each game's text as it was published.
+///
+/// [canCopy] and [canSave] are the server's verdicts for this reader
+/// (`Collection.canCopy`, `Collection.canSave`, CONTRACT §8). Null (a
+/// gamebase before 1.18.0, which sends no rules) keeps the board's rule from
+/// before the copy and save rules: no Copy PGN, export, Share PGN or Save to
+/// library on a collection game, and Like as the game's source allows.
+///
+/// [collectionCopyLevel] is the collection's `copyRules.analysis`. Each game
+/// of [games] gets its own copy level (its card's `copy`, else that, else
+/// `full`, CONTRACT §10), carried by game id, so stepping to another game
+/// never applies this one's answer.
 Future<void> openCollectionGame(
   WidgetRef ref, {
   required String collectionTitle,
@@ -118,6 +140,9 @@ Future<void> openCollectionGame(
   required SavedAnalysis row,
   required List<SavedAnalysis> displayed,
   String? initialFen,
+  bool? canCopy,
+  bool? canSave,
+  CollectionCopyLevel? collectionCopyLevel,
 }) async {
   final container = ProviderScope.containerOf(ref.context, listen: false);
   final sourceGame = savedAnalysisToCardGame(row);
@@ -156,10 +181,26 @@ Future<void> openCollectionGame(
           container.read(desktopPastEventAccessEnabledProvider)
               ? sourceGame
               : null,
+      allowGameCopy: canCopy,
+      allowGameSave: canSave,
+      gameCopyLevels: collectionGameCopyLevels(
+        games,
+        collection: collectionCopyLevel,
+      ),
     ),
     reuseExisting: false,
   );
 }
+
+/// Each game's copy level by game id (CONTRACT §10): the card's `copy`,
+/// else [collection] (the collection's `analysis`), else `full`.
+Map<String, CollectionCopyLevel> collectionGameCopyLevels(
+  Iterable<CollectionGame> games, {
+  CollectionCopyLevel? collection,
+}) => {
+  for (final game in games)
+    if (game.id.isNotEmpty) game.id: game.card.copyLevelIn(collection),
+};
 
 /// How long each re-read waits for a purchase to reach the server. About
 /// thirty-five seconds in all, as the phone app gives it.
@@ -181,13 +222,15 @@ final collectionConfirmingProvider = StateProvider<Set<String>>(
 /// Re-reads [slug] until the server reports it open for this account, each
 /// read asking it to judge anew. True once it is open (the games and players
 /// are then re-read too); false when every wait passed and it is still
-/// locked.
+/// locked. Serves a Premium membership and a purchase alike: a paid
+/// collection counts as open only on the server's explicit verdict (or its
+/// "owned"), never on a missing one.
 ///
 /// Runs on the container, not on the pressed button's ref: the loop outlives
 /// the button, which the page swaps for a "Confirming" line on the first
 /// read, and it holds the collection itself so a page that scrolls away
 /// between two reads does not drop it.
-Future<bool> confirmCollectionPremium(
+Future<bool> confirmCollectionAccess(
   ProviderContainer container,
   String slug, {
   List<Duration> waits = kCollectionPremiumConfirmWaits,
@@ -206,7 +249,11 @@ Future<bool> confirmCollectionPremium(
         final detail = await container.read(
           collectionDetailProvider(slug).future,
         );
-        if (!(detail.contentLocked ?? false)) {
+        final open =
+            detail.isPaid
+                ? detail.contentLocked == false || detail.owned == true
+                : !(detail.contentLocked ?? false);
+        if (open) {
           container.invalidate(collectionGamesProvider(slug));
           container.invalidate(collectionPlayersProvider(slug));
           return true;
@@ -224,13 +271,50 @@ Future<bool> confirmCollectionPremium(
   }
 }
 
-/// The unlock press on a locked collection: the membership dialog, then the
-/// confirm loop once it reports Premium.
+/// The Premium confirm, as it was named before purchases. Same loop.
+Future<bool> confirmCollectionPremium(
+  ProviderContainer container,
+  String slug, {
+  List<Duration> waits = kCollectionPremiumConfirmWaits,
+}) => confirmCollectionAccess(container, slug, waits: waits);
+
+/// The unlock press on a locked collection, by how it is offered: a paid one
+/// opens the buy dialog (Stripe, or Apple in the Mac App Store edition,
+/// CONTRACT §9), a Premium one the membership dialog and then the confirm
+/// loop once it reports Premium.
 Future<void> unlockCollection(
   BuildContext context,
   Collection collection,
 ) async {
   final container = ProviderScope.containerOf(context, listen: false);
+  final premiumReads = collection.mode.premiumReads;
+  if (collection.isPaid) {
+    final sells = container.read(collectionPurchaseClientProvider).sells;
+    if (premiumReads &&
+        container.read(subscriptionProvider).isSubscribed) {
+      // premium_or_paid and already Premium: nothing to buy. The server is
+      // asked again; a reader whose membership it confirms reads at once.
+      final opened = await confirmCollectionAccess(container, collection.slug);
+      if (opened || !context.mounted) return;
+      showDesktopToast(
+        context,
+        "Couldn't confirm your Premium just now.",
+        error: true,
+        actionLabel: 'Try again',
+        onAction: () => unawaited(unlockCollection(context, collection)),
+      );
+      return;
+    }
+    if (sells) {
+      await showCollectionPurchaseDialog(context, collection);
+      return;
+    }
+    if (!premiumReads) {
+      showDesktopToast(context, 'This collection is not available here.');
+      return;
+    }
+    // Not sold in this edition, but Premium opens it: the membership path.
+  }
   final premium = await showDesktopPremiumPaywall(
     context,
     surface: switch (collection.kind) {
@@ -240,7 +324,7 @@ Future<void> unlockCollection(
     },
   );
   if (!premium || !context.mounted) return;
-  final opened = await confirmCollectionPremium(container, collection.slug);
+  final opened = await confirmCollectionAccess(container, collection.slug);
   if (opened || !context.mounted) return;
   showDesktopToast(
     context,

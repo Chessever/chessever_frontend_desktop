@@ -771,6 +771,26 @@ class GamebaseLibraryBookPublisher implements LibraryBookPublisher {
             host == _testSupabaseHost);
   }
 
+  /// Where this account's own console requests for a collection go (the
+  /// author's offer, CONTRACT §11.3), with the headers that name the
+  /// member. Null when this build must not send them: the same rule as
+  /// book publishing, so a production token only ever reaches a production
+  /// proxy.
+  ({String base, Map<String, String> headers})? memberEndpoint() {
+    final base = _safeBase;
+    if (!isConfigured || base == null || base.isEmpty) return null;
+    final token = _accessToken();
+    if (token == null || token.isEmpty) return null;
+    return (
+      base: base,
+      headers: {
+        'Authorization': 'Bearer $token',
+        if (_anonKey != null && _anonKey.isNotEmpty) 'apikey': _anonKey,
+        'Accept': 'application/json',
+      },
+    );
+  }
+
   @override
   Future<LibraryBookPublication> load(LibraryFolder folder) =>
       _request(folder, 'GET');

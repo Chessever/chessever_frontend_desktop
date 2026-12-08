@@ -8,32 +8,47 @@ import 'package:chessever/providers/board_settings_provider_new.dart';
 import 'package:chessever/screens/tour_detail/games_tour/models/games_tour_model.dart';
 
 void main() {
-  testWidgets(
-    'finished previews do not start animation tickers on scroll mount',
-    (tester) async {
-      for (final status in [GameStatus.blackWins, GameStatus.draw]) {
-        await tester.pumpWidget(
-          MaterialApp(
-            home: Align(
-              alignment: Alignment.topLeft,
-              child: DesktopEndgameBoard(
-                key: ValueKey(status),
-                size: 208,
-                fen: '4R3/3q2pk/8/6Bp/5P1P/1r2N1K1/8/8 w - - 0 1',
-                orientation: Side.white,
-                status: status,
-                settings: const BoardSettingsNew(),
-              ),
+  for (final orientation in Side.values) {
+    testWidgets('draw tint stays under both kings: ${orientation.name}', (
+      tester,
+    ) async {
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Align(
+            alignment: Alignment.topLeft,
+            child: DesktopEndgameBoard(
+              size: 208,
+              fen: '3r4/8/8/8/4k3/6R1/6K1/8 w - - 0 1',
+              orientation: orientation,
+              status: GameStatus.draw,
+              settings: const BoardSettingsNew(),
             ),
           ),
-        );
-        expect(tester.binding.transientCallbackCount, 0);
-        if (status == GameStatus.draw) {
-          expect(find.text('🕊️'), findsNWidgets(2));
-        }
+        ),
+      );
+      final board = tester.widget<cg.StaticChessboard>(
+        find.byType(cg.StaticChessboard),
+      );
+      expect(
+        board.squareHighlights.keys,
+        unorderedEquals([Square.e4, Square.g2]),
+      );
+      for (final highlight in board.squareHighlights.values) {
+        expect(highlight.details.solidColor, const Color(0xCCADE1CD));
       }
-    },
-  );
+      expect(
+        find.byWidgetPredicate(
+          (widget) =>
+              widget is Container && widget.color == const Color(0xCCADE1CD),
+        ),
+        findsNothing,
+        reason: 'a full-cell overlay would wash out the king above the board',
+      );
+      expect(board.pieceRotations, isEmpty);
+      expect(find.text('🕊️'), findsNWidgets(2));
+      expect(tester.binding.transientCallbackCount, 0);
+    });
+  }
   // Regression for the browser report where losing kings vanished from
   // finished mini-boards: the king used to be stripped from the FEN and
   // redrawn by a separate Image overlay, so a failed overlay paint left an
@@ -112,7 +127,12 @@ void main() {
       );
       expect(board.fen, fen);
       expect(board.pieceRotations, isEmpty);
-      expect(board.squareHighlights, isEmpty);
+      expect(
+        board.squareHighlights.keys,
+        status == GameStatus.draw
+            ? unorderedEquals([Square.h7, Square.g3])
+            : isEmpty,
+      );
     }
   });
 }

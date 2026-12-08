@@ -208,8 +208,7 @@ class LocalLibraryWriter {
     return p.join(dir, unique);
   }
 
-  String _normalize(String path) =>
-      hostIsWindows ? path.toLowerCase() : path;
+  String _normalize(String path) => hostIsWindows ? path.toLowerCase() : path;
 }
 
 bool _looksLikePgnFile(String path) =>

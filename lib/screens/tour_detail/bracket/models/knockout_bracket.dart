@@ -50,7 +50,11 @@ class KnockoutMatch {
     required this.minimumBoardOrder,
     required this.isComplete,
     required this.isLive,
-  }) : games = UnmodifiableListView(games);
+    this.isProjected = false,
+    List<String> feederMatchKeys = const [],
+    this.feedsLosers = false,
+  }) : games = UnmodifiableListView(games),
+       feederMatchKeys = UnmodifiableListView(feederMatchKeys);
 
   final String key;
   final String stageKey;
@@ -64,6 +68,22 @@ class KnockoutMatch {
   final int? minimumBoardOrder;
   final bool isComplete;
   final bool isLive;
+
+  /// A future bracket slot with no published games yet.
+  final bool isProjected;
+  final List<String> feederMatchKeys;
+  final bool feedsLosers;
+
+  bool get isUpcoming =>
+      winner == null &&
+      (isProjected ||
+          (!isComplete &&
+              !isLive &&
+              participant1Score == 0 &&
+              participant2Score == 0 &&
+              games.every(
+                (g) => g.lastMove?.isNotEmpty != true && g.lastMoveTime == null,
+              )));
 
   bool get isTied => participant1Score == participant2Score;
   bool get hasUnfinishedGames => !isComplete;
@@ -86,7 +106,11 @@ class KnockoutMatch {
     return null;
   }
 
-  KnockoutMatch copyWith({BracketParticipant? winner}) => KnockoutMatch(
+  KnockoutMatch copyWith({
+    BracketParticipant? winner,
+    List<String>? feederMatchKeys,
+    bool? feedsLosers,
+  }) => KnockoutMatch(
     key: key,
     stageKey: stageKey,
     participant1: participant1,
@@ -99,6 +123,9 @@ class KnockoutMatch {
     minimumBoardOrder: minimumBoardOrder,
     isComplete: isComplete,
     isLive: isLive,
+    isProjected: isProjected,
+    feederMatchKeys: feederMatchKeys ?? this.feederMatchKeys,
+    feedsLosers: feedsLosers ?? this.feedsLosers,
   );
 }
 

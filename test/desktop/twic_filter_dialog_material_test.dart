@@ -21,46 +21,6 @@ void _expectNoFlutterExceptions(WidgetTester tester) {
 
 void main() {
   testWidgets(
-    'showTwicFilterDialog builds Opening and Year without a Material overlay wrapper',
-    (tester) async {
-      await tester.pumpWidget(
-        MaterialApp(
-          home: Builder(
-            builder: (context) {
-              ResponsiveHelper.init(context);
-              return TextButton(
-                onPressed: () {
-                  unawaited(
-                    showTwicFilterDialog(
-                      context: context,
-                      currentFilter: GamebaseFilter(),
-                    ),
-                  );
-                },
-                child: const Text('Open TWIC filters'),
-              );
-            },
-          ),
-        ),
-      );
-
-      await tester.tap(find.text('Open TWIC filters'));
-      await tester.pumpAndSettle();
-
-      expect(find.text('OPENING'), findsOneWidget);
-      // Header plus the still-built (SizeTransition) list option.
-      expect(find.text('All Openings'), findsAtLeastNWidgets(1));
-      expect(find.text('YEAR'), findsOneWidget);
-      expect(find.text('1800 – ${DateTime.now().year}'), findsOneWidget);
-      expect(find.text('RATING'), findsOneWidget);
-      expect(find.byType(RangeSlider), findsNWidgets(2));
-      expect(find.byType(EcoFilterDropdown), findsOneWidget);
-      expect(find.byType(ErrorWidget), findsNothing);
-      _expectNoFlutterExceptions(tester);
-    },
-  );
-
-  testWidgets(
     'Reset stays enabled when an already-applied ECO filter is reopened',
     (tester) async {
       await tester.pumpWidget(

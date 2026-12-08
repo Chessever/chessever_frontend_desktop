@@ -442,23 +442,25 @@ class PlayerStatsRepository {
         preferredRatingTimeControl,
       ),
     );
-    final openings = openingGroups.values
-        .where((group) => group.tally.value.games > 0)
-        .toList()
-      ..sort((a, b) {
-        final byGames = b.tally.value.games.compareTo(a.tally.value.games);
-        return byGames != 0 ? byGames : a.eco.compareTo(b.eco);
-      });
-    final opponents = opponentGroups.values
-        .where((group) => group.tally.value.games > 0)
-        .toList()
-      ..sort((a, b) {
-        final byGames = b.tally.value.games.compareTo(a.tally.value.games);
-        if (byGames != 0) return byGames;
-        return b.tally.wins.compareTo(a.tally.wins);
-      });
-    final years = yearGroups.entries.toList()
-      ..sort((a, b) => a.key.compareTo(b.key));
+    final openings =
+        openingGroups.values
+            .where((group) => group.tally.value.games > 0)
+            .toList()
+          ..sort((a, b) {
+            final byGames = b.tally.value.games.compareTo(a.tally.value.games);
+            return byGames != 0 ? byGames : a.eco.compareTo(b.eco);
+          });
+    final opponents =
+        opponentGroups.values
+            .where((group) => group.tally.value.games > 0)
+            .toList()
+          ..sort((a, b) {
+            final byGames = b.tally.value.games.compareTo(a.tally.value.games);
+            if (byGames != 0) return byGames;
+            return b.tally.wins.compareTo(a.tally.wins);
+          });
+    final years =
+        yearGroups.entries.toList()..sort((a, b) => a.key.compareTo(b.key));
     final timeControlCounts = <String, int>{};
     for (final game in windowed) {
       timeControlCounts.update(
@@ -467,8 +469,9 @@ class PlayerStatsRepository {
         ifAbsent: () => 1,
       );
     }
-    final timeControls = timeControlCounts.entries.toList()
-      ..sort((a, b) => b.value.compareTo(a.value));
+    final timeControls =
+        timeControlCounts.entries.toList()
+          ..sort((a, b) => b.value.compareTo(a.value));
     final averageOpponent =
         opponentRatingCount == 0
             ? null
@@ -513,13 +516,15 @@ class PlayerStatsRepository {
             tally: entry.value.tally.value,
             total: entry.value.total,
             timeControls: <PlayerTimeControlStat>[
-              for (final tc in (entry.value.timeControls.entries.toList()
-                ..sort((a, b) => b.value.compareTo(a.value))))
+              for (final tc
+                  in (entry.value.timeControls.entries.toList()
+                    ..sort((a, b) => b.value.compareTo(a.value))))
                 PlayerTimeControlStat(category: tc.key, count: tc.value),
             ],
             sources: <PlayerSourceStat>[
-              for (final source in (entry.value.sources.entries.toList()
-                ..sort((a, b) => b.value.compareTo(a.value))))
+              for (final source
+                  in (entry.value.sources.entries.toList()
+                    ..sort((a, b) => b.value.compareTo(a.value))))
                 PlayerSourceStat(label: source.key, count: source.value),
             ],
           ),
@@ -1324,10 +1329,7 @@ String? _directPlayerOutcome(String result, String side) {
   return null;
 }
 
-bool _directOutcomeMatches(
-  String? outcome,
-  PlayerStatsOutcomeFilter filter,
-) {
+bool _directOutcomeMatches(String? outcome, PlayerStatsOutcomeFilter filter) {
   return switch (filter) {
     PlayerStatsOutcomeFilter.all => true,
     PlayerStatsOutcomeFilter.win => outcome == 'win',
@@ -1421,10 +1423,11 @@ _directRatingSeries(
     final existing = byDay[key];
     if (existing == null || game.order >= existing.order) byDay[key] = game;
   }
-  final spots = byDay.values
-      .map((game) => PlayerRatingSpot(date: game.date!, rating: game.myElo))
-      .toList()
-    ..sort((a, b) => a.date.compareTo(b.date));
+  final spots =
+      byDay.values
+          .map((game) => PlayerRatingSpot(date: game.date!, rating: game.myElo))
+          .toList()
+        ..sort((a, b) => a.date.compareTo(b.date));
   return (
     spots: _downsample(spots, 400),
     timeControlCategory: selectedCategory,
@@ -1510,7 +1513,8 @@ String defaultPlayerStatsTimeControl({required bool isOnlineSource}) =>
 /// and stored names compare on equal footing.
 String _normalizeName(String value) => playerIdentityNameKey(value);
 
-String _normalizedNameSql(String expression) => playerIdentityNameSql(expression);
+String _normalizedNameSql(String expression) =>
+    playerIdentityNameSql(expression);
 
 String? _normalizeFideId(String? value) {
   final clean = value?.trim().toLowerCase();

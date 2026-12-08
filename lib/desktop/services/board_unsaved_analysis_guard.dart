@@ -46,12 +46,13 @@ String? savedAnalysisBaselineAfterFeed({
 }) {
   final saved = lastSavedAnalysisPgn?.trim();
   if (saved == null || saved.isEmpty) return lastSavedAnalysisPgn;
-  final matchedSave = !shouldConfirmBoardAnalysisDiscard(
-    dirtySinceLoad: true,
-    currentPgn: boardPgnBeforeFeed,
-    lastAppliedPgn: null,
-    lastSavedAnalysisPgn: saved,
-  );
+  final matchedSave =
+      !shouldConfirmBoardAnalysisDiscard(
+        dirtySinceLoad: true,
+        currentPgn: boardPgnBeforeFeed,
+        lastAppliedPgn: null,
+        lastSavedAnalysisPgn: saved,
+      );
   return matchedSave ? boardPgnAfterFeed.trim() : lastSavedAnalysisPgn;
 }
 

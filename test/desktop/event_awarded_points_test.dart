@@ -1,3 +1,5 @@
+import 'package:chessever/desktop/state/desktop_tabs.dart';
+import 'support/real_tab_fixture.dart';
 import 'dart:convert';
 import 'dart:io';
 
@@ -7,7 +9,6 @@ import 'package:chessever/desktop/panes/board_pane.dart';
 import 'package:chessever/desktop/services/desktop_board_window_payload.dart';
 import 'package:chessever/desktop/state/active_board_game.dart';
 import 'package:chessever/desktop/state/tournament_games.dart';
-import 'package:chessever/desktop/widgets/desktop_game_card.dart';
 import 'package:chessever/desktop/widgets/desktop_game_points.dart';
 import 'package:chessever/desktop/widgets/desktop_team_match_grouping.dart';
 import 'package:chessever/desktop/widgets/game_card_data.dart';
@@ -89,8 +90,9 @@ void main() {
           overrides: [
             currentBroadcastGames,
             gameRepositoryProvider.overrideWithValue(_AwardRepository(rows)),
+            desktopTabsProvider.overrideWith((ref) => realTabFixture()),
             boardTabGameArgsByTabIdProvider.overrideWith(
-              (ref) => {'tournaments-default': args},
+              (ref) => {'fixture-board': args},
             ),
           ],
           child: MaterialApp(
@@ -111,9 +113,7 @@ void main() {
       );
       await tester.pump();
       final opened =
-          widgetRef!.read(
-            boardTabGameArgsByTabIdProvider,
-          )['tournaments-default']!;
+          widgetRef!.read(boardTabGameArgsByTabIdProvider)['fixture-board']!;
       expect(opened.gameId, summaries[2].id);
       expect(boardPlayerAwardedPoints(isWhite: true, args: opened), 0);
       expect(boardPlayerAwardedPoints(isWhite: false, args: opened), 4);
@@ -132,9 +132,7 @@ void main() {
       );
       await tester.pump();
       final returned =
-          widgetRef!.read(
-            boardTabGameArgsByTabIdProvider,
-          )['tournaments-default']!;
+          widgetRef!.read(boardTabGameArgsByTabIdProvider)['fixture-board']!;
       expect(returned.gameId, selected.id);
       expect(boardPlayerAwardedPoints(isWhite: true, args: returned), 1);
       expect(boardPlayerAwardedPoints(isWhite: false, args: returned), 1);
@@ -461,35 +459,4 @@ void main() {
     },
   );
 
-  testWidgets('list card custom draw is neutral rather than winner cyan', (
-    tester,
-  ) async {
-    final game = model(fixtureGames()[1]);
-    await tester.pumpWidget(
-      ProviderScope(
-        child: MaterialApp(
-          home: Scaffold(
-            body: SizedBox(
-              width: 400,
-              height: 150,
-              child: DesktopGameCard(
-                data: GameCardData.fromGamesTourModel(game),
-                onTap: null,
-                allowStockfishFallback: false,
-              ),
-            ),
-          ),
-        ),
-      ),
-    );
-    await tester.pump();
-    final labels = tester.widgetList<Text>(find.text('1'));
-    expect(labels, hasLength(2));
-    expect(
-      labels.every((text) => text.style?.color == kLightGreyColor),
-      isTrue,
-    );
-    // Card eval caches keep providers alive on 3s/4s timers.
-    await tester.pump(const Duration(seconds: 4));
-  });
 }

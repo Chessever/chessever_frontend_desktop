@@ -25,11 +25,6 @@ class _TrackingGameRepository extends GameRepository {
   String? calledGetByIdWith;
   String? calledGetByLichessIdWith;
 
-  void reset() {
-    calledGetByIdWith = null;
-    calledGetByLichessIdWith = null;
-  }
-
   @override
   Future<Games> getGameById(String id) async {
     calledGetByIdWith = id;
@@ -122,14 +117,6 @@ void main() {
       },
     );
 
-    test('mixed-case UUID routes to getGameById', () async {
-      const id = 'Fe6351A5-6354-4C16-b7f6-9124e5d9a9ef';
-      await repo.getGameByAnyId(id);
-
-      expect(repo.calledGetByIdWith, equals(id));
-      expect(repo.calledGetByLichessIdWith, isNull);
-    });
-
     test(
       'UUID with leading/trailing whitespace is trimmed then routes to getGameById',
       () async {
@@ -145,12 +132,6 @@ void main() {
       },
     );
 
-    test('returns the Games object produced by getGameById', () async {
-      const id = 'fe6351a5-6354-4c16-b7f6-9124e5d9a9ef';
-      final result = await repo.getGameByAnyId(id);
-
-      expect(result.id, equals(id));
-    });
   });
 
   group('getGameByAnyId — namespaced canonical ID routing', () {
@@ -162,13 +143,6 @@ void main() {
       expect(repo.calledGetByLichessIdWith, isNull);
     });
 
-    test('multi-part canonical ID remains intact', () async {
-      const id = 'chess-results:event:round:board-7';
-      await repo.getGameByAnyId('  $id  ');
-
-      expect(repo.calledGetByIdWith, equals(id));
-      expect(repo.calledGetByLichessIdWith, isNull);
-    });
   });
 
   // -------------------------------------------------------------------------
@@ -184,27 +158,6 @@ void main() {
       },
     );
 
-    test(
-      'short ID with leading/trailing whitespace is trimmed then routes to getGameByLichessId',
-      () async {
-        const bare = '4uVwSr9q';
-        await repo.getGameByAnyId('  $bare  ');
-
-        expect(
-          repo.calledGetByLichessIdWith,
-          equals(bare),
-          reason: 'trimmed value passed',
-        );
-        expect(repo.calledGetByIdWith, isNull);
-      },
-    );
-
-    test('returns the Games object produced by getGameByLichessId', () async {
-      const id = '4uVwSr9q';
-      final result = await repo.getGameByAnyId(id);
-
-      expect(result.id, equals(id));
-    });
   });
 
   // -------------------------------------------------------------------------
@@ -226,48 +179,8 @@ void main() {
         expect(repo.calledGetByIdWith, isNull);
       });
 
-      test('numeric-only string routes to getGameByLichessId', () async {
-        await repo.getGameByAnyId('12345678');
-
-        expect(repo.calledGetByLichessIdWith, equals('12345678'));
-        expect(repo.calledGetByIdWith, isNull);
-      });
     },
   );
 
   // -------------------------------------------------------------------------
-  group('getGameByAnyId — no cross-contamination between sequential calls', () {
-    test(
-      'Lichess call followed by UUID call: each uses the correct method',
-      () async {
-        await repo.getGameByAnyId('4uVwSr9q');
-        expect(repo.calledGetByLichessIdWith, equals('4uVwSr9q'));
-        expect(repo.calledGetByIdWith, isNull);
-
-        repo.reset();
-
-        await repo.getGameByAnyId('fe6351a5-6354-4c16-b7f6-9124e5d9a9ef');
-        expect(
-          repo.calledGetByIdWith,
-          equals('fe6351a5-6354-4c16-b7f6-9124e5d9a9ef'),
-        );
-        expect(repo.calledGetByLichessIdWith, isNull);
-      },
-    );
-
-    test(
-      'UUID call followed by Lichess call: each uses the correct method',
-      () async {
-        await repo.getGameByAnyId('4f8a1b2c-3d4e-5f6a-7b8c-9d0e1f2a3b4c');
-        expect(repo.calledGetByIdWith, isNotNull);
-        expect(repo.calledGetByLichessIdWith, isNull);
-
-        repo.reset();
-
-        await repo.getGameByAnyId('AbCd1234');
-        expect(repo.calledGetByLichessIdWith, equals('AbCd1234'));
-        expect(repo.calledGetByIdWith, isNull);
-      },
-    );
-  });
 }

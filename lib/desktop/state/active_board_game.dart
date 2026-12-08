@@ -16,6 +16,7 @@ import 'package:chessever/desktop/state/board_tab_fen.dart';
 import 'package:chessever/desktop/state/board_pane_session.dart';
 import 'package:chessever/desktop/state/desktop_tabs.dart';
 import 'package:chessever/desktop/state/tournament_games.dart';
+import 'package:chessever/repository/gamebase/collections/collection_copy_rules.dart';
 import 'package:chessever/screens/chessboard/provider/chess_board_screen_provider_new.dart';
 import 'package:chessever/screens/gamebase/providers/gamebase_providers.dart';
 import 'package:chessever/screens/tour_detail/games_tour/models/games_tour_model.dart';
@@ -89,6 +90,8 @@ class BoardTabGameArgs {
     this.initialBoardFlipped = false,
     this.fenSeed,
     this.initialFen,
+    this.revealReportOnOpen = false,
+    this.gameEndingPlyIndex,
     this.sourceGame,
     String? timeControlText,
     this.viewSource = ChessboardView.tour,
@@ -114,6 +117,9 @@ class BoardTabGameArgs {
     this.librarySaveOrigin,
     this.retainedSeedIdentity,
     this.accessContext,
+    this.allowGameCopy,
+    this.allowGameSave,
+    this.gameCopyLevels = const <String, CollectionCopyLevel>{},
   }) : _timeControlText = timeControlText;
 
   /// Supabase game id, when this tab is bound to a tournament game. Null
@@ -151,6 +157,18 @@ class BoardTabGameArgs {
   /// loaded. Used by Opening Explorer / position-game rows so opening a
   /// game lands on the explored position instead of the PGN root.
   final String? initialFen;
+
+  /// Show the game's stamped report as soon as the game loads, as if Report
+  /// were pressed. Set by Discovery › Reports, whose open path already passed
+  /// the report gate.
+  final bool revealReportOnOpen;
+
+  /// The mainline index of the move that ended the game, when moves after
+  /// it in [pgn] are the reader's analysis rather than the game (a finished
+  /// Play game opened with the lines played past its end). A PGN cannot say
+  /// where the game ended, so the Board would show the result at the end of
+  /// the analysis. Null: the PGN's last mainline move ended it.
+  final int? gameEndingPlyIndex;
 
   /// Original tournament/live game row that opened this board tab.
   ///
@@ -260,6 +278,49 @@ class BoardTabGameArgs {
   /// payloads, detached windows and restored state. Null on args built before
   /// provenance existed; [admissionContext] then infers it conservatively.
   final DesktopAccessContext? accessContext;
+
+  /// Whether the board offers copying this game out (Copy PGN, Save PGN to
+  /// file, the PGN in Share, copying rail games). Null: the board's own
+  /// default, which allows it everywhere but a game read from a published
+  /// collection. A collection caller passes the server's `canCopy`
+  /// (CONTRACT §8). A client affordance; the server decides who reads the
+  /// PGN.
+  final bool? allowGameCopy;
+
+  /// Whether the board offers keeping this game (Like, Save to library).
+  /// Null keeps the board's own default, as for [allowGameCopy]; a
+  /// collection caller passes the server's `canSave`.
+  final bool? allowGameSave;
+
+  /// What a copy of each game of a published collection carries, by game id
+  /// (the collection game id, which is [gameListSelectedId] and the rail
+  /// rows' id), CONTRACT §10. Resolved per game when the collection opens
+  /// and kept whole, so every game the board, its rail or a detached window
+  /// steps to reads its own level. Empty everywhere else.
+  final Map<String, CollectionCopyLevel> gameCopyLevels;
+
+  /// The copy level of the game [id]: its entry in [gameCopyLevels], else
+  /// `full` (an older server, or a game that is not a collection's).
+  CollectionCopyLevel copyLevelForGame(String? id) =>
+      (id == null ? null : gameCopyLevels[id]) ?? CollectionCopyLevel.full;
+
+  /// The copy level of the game on this board.
+  CollectionCopyLevel get gameCopyLevel =>
+      copyLevelForGame(gameListSelectedId ?? gameId);
+
+  /// Whether the board offers copying this game out: [allowGameCopy], else
+  /// everywhere but a game read from a published collection; never for a
+  /// game whose copy level is `none`.
+  bool get offersGameCopy =>
+      (allowGameCopy ?? !(accessContext?.isCollectionContent ?? false)) &&
+      gameCopyLevel != CollectionCopyLevel.none;
+
+  /// Whether the board offers keeping this game: [allowGameSave], else
+  /// everywhere but a game read from a published collection; never for a
+  /// game whose copy level is `none`.
+  bool get offersGameSave =>
+      (allowGameSave ?? !(accessContext?.isCollectionContent ?? false)) &&
+      gameCopyLevel != CollectionCopyLevel.none;
 
   /// The request opening this board makes: [accessContext] (or the
   /// conservative inference for legacy args) as an `openContent` action, with
@@ -392,6 +453,8 @@ class BoardTabGameArgs {
     String? fenSeed,
     bool clearFenSeed = false,
     String? initialFen,
+    bool? revealReportOnOpen,
+    int? gameEndingPlyIndex,
     GamesTourModel? sourceGame,
     String? timeControlText,
     ChessboardView? viewSource,
@@ -419,6 +482,9 @@ class BoardTabGameArgs {
     Object? retainedSeedIdentity,
     bool clearRetainedSeedIdentity = false,
     DesktopAccessContext? accessContext,
+    bool? allowGameCopy,
+    bool? allowGameSave,
+    Map<String, CollectionCopyLevel>? gameCopyLevels,
   }) {
     return BoardTabGameArgs(
       gameId: gameId ?? this.gameId,
@@ -437,6 +503,11 @@ class BoardTabGameArgs {
       initialBoardFlipped: initialBoardFlipped ?? this.initialBoardFlipped,
       fenSeed: clearFenSeed ? null : fenSeed ?? this.fenSeed,
       initialFen: initialFen ?? this.initialFen,
+      revealReportOnOpen: revealReportOnOpen ?? this.revealReportOnOpen,
+      // Belongs to this PGN only: a replaced game must not inherit it.
+      gameEndingPlyIndex:
+          gameEndingPlyIndex ??
+          (pgn == null || pgn == this.pgn ? this.gameEndingPlyIndex : null),
       sourceGame: sourceGame ?? this.sourceGame,
       // A same-tab replacement must never inherit the previous game's control.
       timeControlText:
@@ -482,6 +553,11 @@ class BoardTabGameArgs {
       // Provenance is never dropped by a copy; a rail step that changes
       // source passes a new context explicitly.
       accessContext: accessContext ?? this.accessContext,
+      // The collection's verdicts travel with its provenance.
+      allowGameCopy: allowGameCopy ?? this.allowGameCopy,
+      allowGameSave: allowGameSave ?? this.allowGameSave,
+      // Keyed by game, so a copy that changes the game reads the new one's.
+      gameCopyLevels: gameCopyLevels ?? this.gameCopyLevels,
     );
   }
 }
@@ -855,11 +931,15 @@ class BoardGameInsertRequest {
     required this.id,
     required this.pgn,
     required this.sourceLabel,
+    this.keepCurrentPosition = false,
   });
 
   final int id;
   final String pgn;
   final String sourceLabel;
+
+  /// Insert without using the imported tail as the Board's landing position.
+  final bool keepCurrentPosition;
 }
 
 final boardGameInsertRequestProvider = StateProvider<BoardGameInsertRequest?>(

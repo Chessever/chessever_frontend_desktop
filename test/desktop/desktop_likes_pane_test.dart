@@ -7,6 +7,7 @@ import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:chessever/desktop/panes/desktop_likes_pane.dart';
 import 'package:chessever/desktop/services/likes/community_likes_models.dart';
 import 'package:chessever/desktop/services/likes/community_likes_repository.dart';
+import 'package:chessever/desktop/shell/compact_web_layout.dart';
 import 'package:chessever/desktop/state/community_likes_providers.dart';
 import 'package:chessever/desktop/widgets/tournament_games_view.dart';
 import 'package:chessever/desktop/widgets/desktop_game_card.dart';
@@ -194,9 +195,12 @@ Future<_FakeRepository> _pump(
           builder: (context) {
             ResponsiveHelper.init(context);
             return Scaffold(
-              body: DesktopLikesPane(
-                tabId: 'likes-1',
-                readOnlyPresentation: readOnlyPresentation,
+              body: CompactWebLayout(
+                enabled: true,
+                child: DesktopLikesPane(
+                  tabId: 'likes-1',
+                  readOnlyPresentation: readOnlyPresentation,
+                ),
               ),
             );
           },
@@ -462,6 +466,47 @@ void main() {
     await tester.pump(const Duration(seconds: 2));
   });
 
+  testWidgets('phone Likes keeps dates, views, and players tappable', (
+    tester,
+  ) async {
+    final repository = await _pump(
+      tester,
+      width: 320,
+      result: const CommunityLikesResult.notLive(),
+    );
+    await tester.tap(find.text('Month'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 250));
+    expect(repository.queries.last.period, CommunityLikesPeriod.month);
+    await tester.tap(find.byIcon(Icons.chevron_left_rounded));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 250));
+    expect(repository.queries.last.isCurrent(DateTime.now()), isFalse);
+
+    final viewControl = find.descendant(
+      of: find.byType(GameViewModeToggle),
+      matching: find.byIcon(Icons.view_list_rounded),
+    );
+    await tester.tap(viewControl);
+    await tester.pump();
+    final container = ProviderScope.containerOf(
+      tester.element(find.byType(DesktopLikesPane)),
+    );
+    expect(
+      container.read(gamesListViewModeProvider),
+      GamesListViewMode.chessBoard,
+    );
+
+    await tester.tap(find.text('Players'));
+    await tester.pump();
+    expect(
+      container.read(communityLikesSectionProvider),
+      CommunityLikesSection.players,
+    );
+    expect(tester.takeException(), isNull);
+    await tester.pump(const Duration(milliseconds: 350));
+  });
+
   testWidgets("today's ranking draws its cards unlocked", (tester) async {
     final repository = await _pump(tester);
     await tester.tap(find.text('Today'));
@@ -677,14 +722,9 @@ void main() {
     final container = ProviderScope.containerOf(
       tester.element(find.byType(DesktopLikesPane)),
     );
-    final query = CommunityLikesQuery(
-      CommunityLikesPeriod.week,
-      DateTime.now(),
-    );
     byPeriod[CommunityLikesPeriod.week] = const CommunityLikesResult.ranked([]);
-    container.invalidate(communityLikesProvider(query));
-    await tester.pump();
-    await tester.pump(const Duration(milliseconds: 100));
+    await tester.tap(find.byIcon(Icons.refresh_rounded));
+    await tester.pumpAndSettle();
     expect(
       container.read(communityLikesPeriodProvider),
       CommunityLikesPeriod.week,

@@ -299,6 +299,11 @@ class GamesTourScreenProvider
               prev.lastMove != next.lastMove ||
               prev.status != next.status ||
               prev.dateStart != next.dateStart ||
+              // What a game's rating list is read from. A list cached by an
+              // older build has no section label until this swap.
+              prev.timeControlText != next.timeControlText ||
+              prev.fideTimeControl != next.fideTimeControl ||
+              prev.sectionName != next.sectionName ||
               !listEquals(prev.search, next.search)) {
             significantChange = true;
             break;

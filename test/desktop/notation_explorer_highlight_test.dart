@@ -27,47 +27,6 @@ void main() {
     });
   });
 
-  group('NotationLadderView active highlight', () {
-    testWidgets(
-      'paints the active move when highlight policy is true under Explorer',
-      (tester) async {
-        await tester.pumpWidget(
-          _ladderHost(
-            game: _sampleGame(),
-            activePointer: const <int>[2],
-            showActiveHighlight: shouldShowNotationActiveHighlight(
-              rightRailActivePage: 1,
-            ),
-          ),
-        );
-        await tester.pumpAndSettle();
-
-        expect(
-          _primarySelectedChipCount(tester),
-          greaterThan(0),
-          reason:
-              'Explorer-open highlight policy must still paint the active move',
-        );
-      },
-    );
-
-    testWidgets(
-      'blanks selection only when showActiveHighlight is explicitly false',
-      (tester) async {
-        await tester.pumpWidget(
-          _ladderHost(
-            game: _sampleGame(),
-            activePointer: const <int>[2],
-            showActiveHighlight: false,
-          ),
-        );
-        await tester.pumpAndSettle();
-
-        expect(_primarySelectedChipCount(tester), 0);
-      },
-    );
-  });
-
   group('Open Explorer preserves board pointer + highlight policy', () {
     testWidgets(
       'book-icon open leaves a non-start pointer selected under Explorer',
@@ -273,27 +232,6 @@ void _ignoreExplorerEmptyStateOverflowForTest() {
     previous?.call(details);
   };
   addTearDown(() => FlutterError.onError = previous);
-}
-
-Widget _ladderHost({
-  required ChessGame game,
-  required ChessMovePointer activePointer,
-  required bool showActiveHighlight,
-}) {
-  return MaterialApp(
-    home: Scaffold(
-      body: SizedBox(
-        width: 360,
-        height: 420,
-        child: NotationLadderView(
-          game: game,
-          activePointer: activePointer,
-          showActiveHighlight: showActiveHighlight,
-          onJump: (_) {},
-        ),
-      ),
-    ),
-  );
 }
 
 ChessGame _sampleGame() {

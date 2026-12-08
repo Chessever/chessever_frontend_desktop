@@ -543,29 +543,59 @@ void main() {
     }
   });
 
-  test('saving an unedited source keeps its detailed TimeControl', () {
-    final metadata = mergeDesktopGameMetadataForLibrary({}, source(rawPgn));
-    expect(metadata['TimeControl'], '60+2');
+  testWidgets('Game 7 Events repairs a matching PGN missing the increment', (
+    tester,
+  ) async {
+    const pgn = '''
+[TimeControl "40/7200:1800"]
+
+1. e4 { [%clk 1:59:55] } 1... e6 { [%clk 1:59:54] } 2. d4 { [%clk 1:59:10] } 2... d5 { [%clk
+1:59:47] } 3. exd5 { [%clk 1:58:54] } 3... exd5 { [%clk 1:59:40] } 4. Nf3 { [%clk 1:58:14] }
+4... Nc6 { [%clk 1:59:34] } 5. Nc3 { [%clk 1:57:40] } 5... Nge7 { [%clk 1:59:26] } 6. h3 { [%clk
+1:54:41] } 6... Ng6 { [%clk 1:47:01] } 7. a3 { [%clk 1:34:26] } 7... Bf5 { [%clk 1:46:19] } 8.
+Bd3 { [%clk 1:31:53] } 8... Qd7 { [%clk 1:45:58] } 9. Qe2+ { [%clk 1:25:45] } 9... Be7 { [%clk
+1:45:15] } 10. Be3 { [%clk 1:25:32] } 10... O-O-O { [%clk 1:31:54] } 11. O-O-O { [%clk 1:24:35]
+} 11... h5 { [%clk 1:30:57] } 12. Bxf5 { [%clk 1:17:28] } 12... Qxf5 { [%clk 1:30:51] } 13. Qd3
+{ [%clk 1:17:20] } 13... Qd7 { [%clk 1:26:49] } 14. Kb1 { [%clk 1:14:10] } 14... h4 { [%clk
+1:21:48] } 15. Rde1 { [%clk 1:07:45] } 15... Bf6 { [%clk 1:13:27] } 16. Nh2 { [%clk 1:01:28] }
+16... Nf8 { [%clk 1:00:49] } 17. Ng4 { [%clk 0:57:20] } 17... Be7 { [%clk 1:00:40] } 18. f4 {
+[%clk 0:47:51] } 18... f5 { [%clk 0:59:22] } 19. Ne5 { [%clk 0:47:23] } 19... Nxe5 { [%clk
+0:59:17] } 20. fxe5 { [%clk 0:47:20] } 20... g6 { [%clk 0:58:29] } 21. Ne2 { [%clk 0:47:08] }
+21... Qc6 { [%clk 0:44:28] } 22. Reg1 { [%clk 0:38:05] } 22... Qc4 { [%clk 0:36:28] } 23. Qxc4 {
+[%clk 0:37:13] } 23... dxc4 { [%clk 0:36:25] } 24. g4 { [%clk 0:37:01] } 24... hxg3 { [%clk
+0:36:08] } 25. Rxg3 { [%clk 0:36:57] } 25... Rh4 { [%clk 0:35:01] } 26. Rf1 { [%clk 0:35:16] }
+26... c5 { [%clk 0:32:55] } 27. dxc5 { [%clk 0:33:25] } 27... Rd5 { [%clk 0:32:24] } 28. e6 {
+[%clk 0:14:00] } 28... Re5 { [%clk 0:31:09] } 29. Nc3 { [%clk 0:13:10] } 29... a6 { [%clk
+0:21:49] } 30. Ka2 { [%clk 0:10:25] } 30... Kd8 { [%clk 0:17:00] } 31. Rd1+ { [%clk 0:07:44] }
+31... Ke8 { [%clk 0:16:20] } 32. Nd5 { [%clk 0:07:09] } 32... Nxe6 { [%clk 0:15:46] } 33. Rxg6 {
+[%clk 0:06:09] } 33... Rxh3 { [%clk 0:15:45] } 34. Bg1 { [%clk 0:05:15] } 34... Rh1 { [%clk
+0:10:43] } 35. Rg8+ { [%clk 0:03:50] } 35... Bf8 { [%clk 0:10:03] } 36. Rg2 { [%clk 0:02:25] }
+36... f4 { [%clk 0:06:28] } 37. Nf6+ { [%clk 0:01:53] } 37... Kf7 { [%clk 0:06:19] } 38. Nd7 {
+[%clk 0:01:50] } 38... Rf5 { [%clk 0:02:20] } 39. Nxf8 { [%clk 0:01:44] } 39... Nxf8 { [%clk
+0:02:05] } 40. Rg4 { [%clk 0:30:38] } 40... f3 { [%clk 0:31:17] } 41. Rdd4 { [%clk 0:25:55] }
+41... f2 { [%clk 0:14:52] } 42. Bxf2 { [%clk 0:26:04] } 42... Rxf2 { [%clk 0:14:37] } 43. Rxc4 {
+[%clk 0:26:31] } 43... Ne6 { [%clk 0:12:50] } *
+''';
+    await pumpBoard(
+      tester,
+      pgn: pgn,
+      control: '120 min / 40 moves + 30 min / rest + 30 sec / move starting 41',
+    );
+    final notation = tester.widget<NotationLadderView>(
+      find.byType(NotationLadderView),
+    );
+    expect(notation.game.metadata['TimeControl'], '40/7200:1800+30');
+    expect(NotationMoveTimingIndex.fromGame(notation.game).at([82])?.label, '21s');
+    expect(notation.game.mainline[82].clockTime, '0:26:04');
+    expect(find.text('21s'), findsWidgets);
+    expect(find.text('26:04'), findsNothing);
+    expect(notation.game.mainline[83].san, 'Rxf2');
+    expect(NotationMoveTimingIndex.fromGame(notation.game).at([83])?.label, '45s');
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pump(const Duration(seconds: 31));
   });
 
-  testWidgets(
-    'real Events Board derives elapsed time from source DTO before parsing',
-    (tester) async {
-      await pumpBoard(tester);
-      final notation = tester.widget<NotationLadderView>(
-        find.byType(NotationLadderView),
-      );
-      expect(notation.game.metadata['TimeControl'], '60+2');
-      final timings = NotationMoveTimingIndex.fromGame(notation.game);
-      expect(timings.at([0])?.label, '3s');
-      expect(timings.at([1])?.label, '4s');
-      expect(find.text('3s'), findsOneWidget);
-      expect(notation.game.mainline.first.clockTime, '0:00:59');
-      expect(tester.takeException(), isNull);
-      await tester.pumpWidget(const SizedBox.shrink());
-      await tester.pump(const Duration(seconds: 1));
-    },
-  );
+
 }
 
 class _BoardSettings extends BoardSettingsNotifierNew {

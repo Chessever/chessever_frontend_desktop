@@ -155,24 +155,6 @@ void main() {
       expect(notifier.state.premoves, moves);
     });
 
-    test('builds board-pane notation from active play history', () {
-      final notifier = _notifier(startingFen: Chess.initial.fen);
-      addTearDown(notifier.dispose);
-      final afterE4 = notifier.state.position.play(NormalMove.fromUci('e2e4'));
-      final afterE5 = afterE4.play(NormalMove.fromUci('e7e5'));
-      final state = notifier.state.copyWith(
-        position: afterE5,
-        history: const ['e2e4', 'e7e5'],
-        lastMove: NormalMove.fromUci('e7e5'),
-      );
-
-      final game = debugPlayNotationGame(state);
-
-      expect(game.mainline.map((move) => move.san), ['e4', 'e5']);
-      expect(game.mainline.map((move) => move.uci), ['e2e4', 'e7e5']);
-      expect(debugPlayNotationActivePointer(game), [1]);
-    });
-
     test('maps play review plies to notation pointers', () {
       final notifier = _notifier(startingFen: Chess.initial.fen);
       addTearDown(notifier.dispose);
@@ -231,22 +213,6 @@ void main() {
       expect(debugPlayNotationActivePointer(game), [1]);
     });
 
-    test('clearing a starting seed also clears prefilled moves', () {
-      final seeded = PlayConfig.defaults.copyWith(
-        startingFen: Chess.initial.fen,
-        startingMovesUci: const ['e2e4'],
-      );
-
-      final cleared = seeded.copyWith(
-        clearStartingFen: true,
-        clearStartingMoves: true,
-      );
-
-      expect(cleared.startingFen, isNull);
-      expect(cleared.startingMovesUci, isEmpty);
-      expect(cleared.hasStartingPositionSeed, isFalse);
-    });
-
     test('keeps casual game clocks stopped before the first move', () {
       final state = debugInitialPlayState(
         _config(startingFen: Chess.initial.fen),
@@ -254,15 +220,6 @@ void main() {
 
       expect(state.activeClock, isNull);
       expect(state.lastClockTick, isNull);
-    });
-
-    test('starts tournament game clocks immediately', () {
-      final state = debugInitialPlayState(
-        _config(startingFen: Chess.initial.fen, startClockImmediately: true),
-      );
-
-      expect(state.activeClock, Side.white);
-      expect(state.lastClockTick, isNotNull);
     });
 
     test(
@@ -510,7 +467,7 @@ void main() {
     );
 
     test(
-      'defers finished play handoff until notifier listeners complete',
+      'a finished single game stays on the Play board',
       () async {
         final container = ProviderContainer(
           overrides: [playSessionBootEngineProvider.overrideWithValue(false)],
@@ -553,18 +510,17 @@ void main() {
 
         await Future<void>.delayed(Duration.zero);
 
+        // A finished single game stays on its own Play board (same size and
+        // layout) with the post-game brief; the Board opens only on request.
         final tabs = container.read(desktopTabsProvider);
-        final boardArgs =
-            container.read(boardTabGameArgsByTabIdProvider)[tabId];
         expect(tabs.activeId, tabId);
-        expect(tabs.active?.kind, TabKind.board);
+        expect(tabs.active?.kind, TabKind.play);
+        expect(container.read(playSessionArgsByTabIdProvider), contains(tabId));
+        expect(container.read(provider).isGameOver, isTrue);
         expect(
-          container.read(playSessionArgsByTabIdProvider),
-          isNot(contains(tabId)),
+          container.read(boardTabGameArgsByTabIdProvider)[tabId],
+          isNull,
         );
-        expect(boardArgs, isNotNull);
-        expect(boardArgs!.initialBoardFlipped, isTrue);
-        expect(boardArgs.pgn, contains('2. g4 Qh4#'));
       },
     );
   });

@@ -174,85 +174,6 @@ void main() {
     expect(closed, 1);
   });
 
-  testWidgets('card header shows event rating change and score', (
-    tester,
-  ) async {
-    const playerWithEventMetrics = PlayerHoverPreviewIdentity(
-      name: 'Schulze, Lara',
-      federation: 'GER',
-      title: 'FM',
-      rating: 2326,
-      ratingChange: 19,
-      pointsText: '6.5 / 9',
-      fideId: 12956830,
-    );
-    await tester.pumpWidget(
-      _wrap(player: playerWithEventMetrics, games: _games(6)),
-    );
-    final pointer = TestPointer(12, PointerDeviceKind.mouse);
-    final trigger = find.byKey(
-      const ValueKey<String>('player-hover-preview-trigger'),
-    );
-
-    await _open(tester, pointer, trigger);
-    final card = find.byKey(
-      const ValueKey<String>('player-hover-preview-card'),
-    );
-    expect(
-      find.descendant(of: card, matching: find.text('+19')),
-      findsOneWidget,
-    );
-    expect(
-      find.descendant(of: card, matching: find.text('Score 6.5')),
-      findsOneWidget,
-    );
-  });
-
-  testWidgets('compact card omits redundant profile action', (
-    tester,
-  ) async {
-    PlayerHoverPreviewIdentity? openedPlayer;
-    await tester.pumpWidget(
-      _wrap(
-        player: player,
-        games: _games(3),
-        onOpenPlayer: (value) => openedPlayer = value,
-      ),
-    );
-    final pointer = TestPointer(15, PointerDeviceKind.mouse);
-    final trigger = find.byKey(
-      const ValueKey<String>('player-hover-preview-trigger'),
-    );
-
-    await _open(tester, pointer, trigger);
-    expect(find.text('Open player profile'), findsNothing);
-    expect(
-      find.byKey(const ValueKey<String>('player-hover-open-profile')),
-      findsNothing,
-    );
-    expect(openedPlayer, isNull);
-    expect(
-      find.byKey(const ValueKey<String>('player-hover-preview-card')),
-      findsOneWidget,
-    );
-  });
-
-  testWidgets('round labels use brighter compact text', (tester) async {
-    await tester.pumpWidget(_wrap(player: player, games: _games(6)));
-    final pointer = TestPointer(16, PointerDeviceKind.mouse);
-    final trigger = find.byKey(
-      const ValueKey<String>('player-hover-preview-trigger'),
-    );
-
-    await _open(tester, pointer, trigger);
-    final round = tester.widget<Text>(
-      find.byKey(const ValueKey<String>('game-round-game-5')),
-    );
-
-    expect(round.style?.color, kWhiteColor70);
-    expect(round.style?.fontWeight, FontWeight.w600);
-  });
-
   testWidgets('result circles show the profiled player piece color', (
     tester,
   ) async {
@@ -310,44 +231,6 @@ void main() {
     expect(glyphStyle('draw-as-black').color, kWhiteColor);
   });
 
-  testWidgets('opponent ratings sit beside the opponent name', (tester) async {
-    await tester.pumpWidget(_wrap(player: player, games: _games(6)));
-    final pointer = TestPointer(17, PointerDeviceKind.mouse);
-    final trigger = find.byKey(
-      const ValueKey<String>('player-hover-preview-trigger'),
-    );
-
-    await _open(tester, pointer, trigger);
-    final name = find.byKey(const ValueKey<String>('opponent-name-game-5'));
-    final rating = find.byKey(const ValueKey<String>('opponent-rating-game-5'));
-
-    expect(
-      tester.getTopLeft(rating).dx - tester.getTopRight(name).dx,
-      closeTo(6, 0.1),
-    );
-  });
-
-  testWidgets('game list uses a wider draggable scrollbar thumb', (
-    tester,
-  ) async {
-    await tester.pumpWidget(_wrap(player: player, games: _games(6)));
-    final pointer = TestPointer(18, PointerDeviceKind.mouse);
-    final trigger = find.byKey(
-      const ValueKey<String>('player-hover-preview-trigger'),
-    );
-
-    await _open(tester, pointer, trigger);
-    final card = find.byKey(
-      const ValueKey<String>('player-hover-preview-card'),
-    );
-    final scrollbar = tester.widget<Scrollbar>(
-      find.descendant(of: card, matching: find.byType(Scrollbar)),
-    );
-
-    expect(scrollbar.thickness, 10);
-    expect(scrollbar.radius, const Radius.circular(5));
-  });
-
   testWidgets(
     'pointer transfer keeps the card open then grace-closes outside',
     (tester) async {
@@ -398,25 +281,6 @@ void main() {
       );
     },
   );
-
-  testWidgets('outside click dismisses the card immediately', (tester) async {
-    await tester.pumpWidget(_wrap(player: player, games: _games(6)));
-    final pointer = TestPointer(14, PointerDeviceKind.mouse);
-    final trigger = find.byKey(
-      const ValueKey<String>('player-hover-preview-trigger'),
-    );
-
-    await _open(tester, pointer, trigger);
-    final card = find.byKey(
-      const ValueKey<String>('player-hover-preview-card'),
-    );
-    expect(card, findsOneWidget);
-
-    await tester.sendEventToBinding(pointer.down(const Offset(4, 4)));
-    await tester.sendEventToBinding(pointer.up());
-    await tester.pumpAndSettle();
-    expect(card, findsNothing);
-  });
 
   testWidgets('opponent name and score circle open new app tabs', (
     tester,

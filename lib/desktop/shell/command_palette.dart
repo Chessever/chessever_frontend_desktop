@@ -7,6 +7,7 @@ import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:motor/motor.dart';
 
 import 'package:chessever/desktop/widgets/desktop_scroll_controller.dart';
+import 'package:chessever/desktop/shell/compact_web_layout.dart';
 import 'package:chessever/desktop/shell/desktop_main_routes.dart';
 import 'package:chessever/desktop/shell/desktop_pane.dart';
 import 'package:chessever/desktop/utils/list_keyboard_nav.dart';
@@ -15,6 +16,7 @@ import 'package:chessever/desktop/state/active_tournament.dart';
 import 'package:chessever/desktop/state/desktop_smart_games.dart';
 import 'package:chessever/desktop/state/global_search_query.dart';
 import 'package:chessever/desktop/widgets/cursor_mode.dart';
+import 'package:chessever/desktop/widgets/desktop_dialog_button.dart';
 import 'package:chessever/desktop/widgets/motion_translate.dart';
 import 'package:chessever/desktop/widgets/spring_tokens.dart';
 import 'package:chessever/repository/supabase/game/games.dart';
@@ -45,7 +47,10 @@ class CommandPalette extends HookConsumerWidget {
     required this.onSelectPane,
     required this.onAction,
     required this.onDismiss,
+    this.initialQuery = '',
   });
+
+  final String initialQuery;
 
   final ValueChanged<DesktopPane> onSelectPane;
   final ValueChanged<CommandAction> onAction;
@@ -55,6 +60,7 @@ class CommandPalette extends HookConsumerWidget {
     BuildContext context, {
     required ValueChanged<DesktopPane> onSelectPane,
     required ValueChanged<CommandAction> onAction,
+    String initialQuery = '',
   }) {
     return showGeneralDialog<void>(
       context: context,
@@ -64,6 +70,7 @@ class CommandPalette extends HookConsumerWidget {
       transitionDuration: const Duration(milliseconds: 140),
       pageBuilder: (context, _, __) {
         return CommandPalette(
+          initialQuery: initialQuery,
           onSelectPane: onSelectPane,
           onAction: onAction,
           onDismiss: () => Navigator.of(context).pop(),
@@ -101,16 +108,23 @@ class CommandPalette extends HookConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final query = useState<String>('');
-    final debounced = useState<String>('');
+    final compact = isCompactWebViewport(MediaQuery.sizeOf(context));
+    final query = useState(initialQuery);
+    final debounced = useState(initialQuery.trim());
     final highlighted = useState<int?>(null);
-    final controller = useTextEditingController();
+    final controller = useTextEditingController.fromValue(
+      TextEditingValue(
+        text: initialQuery,
+        selection: TextSelection.collapsed(offset: initialQuery.length),
+      ),
+    );
     final focusNode = useFocusNode();
+    final keyboardFocus = useFocusNode(skipTraversal: true);
     final debounceTimer = useRef<Timer?>(null);
 
     useEffect(() {
       WidgetsBinding.instance.addPostFrameCallback((_) {
-        focusNode.requestFocus();
+        if (context.mounted) focusNode.requestFocus();
       });
       return () {
         debounceTimer.value?.cancel();
@@ -237,9 +251,14 @@ class CommandPalette extends HookConsumerWidget {
 
     void onKey(KeyEvent event) {
       if (event is! KeyDownEvent && event is! KeyRepeatEvent) return;
+      final enter =
+          event.logicalKey == LogicalKeyboardKey.enter ||
+          event.logicalKey == LogicalKeyboardKey.numpadEnter;
+      // In the compact palette, TextField handles the browser/IME search
+      // action. One Enter must not dismiss the dialog and open two routes.
+      if (compact && enter) return;
       if (flat.isEmpty) {
-        if (event.logicalKey == LogicalKeyboardKey.enter ||
-            event.logicalKey == LogicalKeyboardKey.numpadEnter) {
+        if (enter) {
           openSearchResultsForQuery();
         } else if (event.logicalKey == LogicalKeyboardKey.escape) {
           onDismiss();
@@ -274,8 +293,7 @@ class CommandPalette extends HookConsumerWidget {
         highlighted.value = 0;
       } else if (event.logicalKey == LogicalKeyboardKey.end) {
         highlighted.value = flat.length - 1;
-      } else if (event.logicalKey == LogicalKeyboardKey.enter ||
-          event.logicalKey == LogicalKeyboardKey.numpadEnter) {
+      } else if (enter) {
         final selected = highlighted.value;
         if (selected == null) {
           openSearchResultsForQuery();
@@ -318,14 +336,14 @@ class CommandPalette extends HookConsumerWidget {
       return null;
     }, [highlighted.value, rowKeys.length]);
 
-    return Align(
-      alignment: const Alignment(0, -0.4),
+    final panel = Align(
+      alignment: compact ? Alignment.topCenter : const Alignment(0, -0.4),
       child: ConstrainedBox(
         constraints: const BoxConstraints(maxWidth: 920, maxHeight: 560),
         child: Material(
           color: Colors.transparent,
           child: KeyboardListener(
-            focusNode: FocusNode(skipTraversal: true),
+            focusNode: keyboardFocus,
             onKeyEvent: onKey,
             child: Container(
               decoration: BoxDecoration(
@@ -348,6 +366,17 @@ class CommandPalette extends HookConsumerWidget {
                     focusNode: focusNode,
                     onChanged: onQueryChanged,
                     isLoading: isRemoteLoading || isRemotePending,
+                    onSubmitted:
+                        compact ? (_) => openSearchResultsForQuery() : null,
+                    onDismiss: compact ? onDismiss : null,
+                    onClear:
+                        compact && query.value.isNotEmpty
+                            ? () {
+                              controller.clear();
+                              onQueryChanged('');
+                              focusNode.requestFocus();
+                            }
+                            : null,
                   ),
                   const Divider(height: 1, color: kDividerColor),
                   Flexible(
@@ -356,6 +385,7 @@ class CommandPalette extends HookConsumerWidget {
                       openings: openingResults,
                       panes: filteredPanes,
                       query: query.value,
+                      compact: compact,
                       isLoading: isRemoteLoading || isRemotePending,
                       hasRemoteQuery: hasRemoteQuery,
                       highlighted: highlighted.value,
@@ -365,13 +395,25 @@ class CommandPalette extends HookConsumerWidget {
                       onOpen: invokeRow,
                     ),
                   ),
-                  const Divider(height: 1, color: kDividerColor),
-                  const _PaletteFooter(),
+                  if (!compact) ...[
+                    const Divider(height: 1, color: kDividerColor),
+                    const _PaletteFooter(),
+                  ],
                 ],
               ),
             ),
           ),
         ),
+      ),
+    );
+    if (!compact) return panel;
+    return SafeArea(
+      minimum: const EdgeInsets.all(12),
+      child: Padding(
+        padding: EdgeInsets.only(
+          bottom: MediaQuery.viewInsetsOf(context).bottom,
+        ),
+        child: panel,
       ),
     );
   }
@@ -381,6 +423,7 @@ class CommandPalette extends HookConsumerWidget {
     required List<OpeningSearchSuggestion> openings,
     required List<_PaletteEntry> panes,
     required String query,
+    required bool compact,
     required bool isLoading,
     required bool hasRemoteQuery,
     int? highlighted,
@@ -491,6 +534,7 @@ class CommandPalette extends HookConsumerWidget {
                 _indexOf(flat, _RowKind.entry, i),
                 _PaletteRow(
                   entry: panes[i],
+                  showShortcut: !compact,
                   selected: highlighted == _indexOf(flat, _RowKind.entry, i),
                   onSelect: () => onSelect(_indexOf(flat, _RowKind.entry, i)),
                   onOpen: () => onOpen(flat[_indexOf(flat, _RowKind.entry, i)]),
@@ -503,7 +547,7 @@ class CommandPalette extends HookConsumerWidget {
 
     return LayoutBuilder(
       builder: (context, constraints) {
-        final useColumns = sections.length > 1 && constraints.maxWidth >= 640;
+        final useColumns = !compact && constraints.maxWidth >= 640;
         final content =
             useColumns
                 ? Row(
@@ -513,12 +557,22 @@ class CommandPalette extends HookConsumerWidget {
                       if (i > 0)
                         const VerticalDivider(width: 1, color: kDividerColor),
                       Expanded(
-                        child: _PaletteSectionColumn(section: sections[i]),
+                        child: _PaletteResultsList(
+                          header: sections[i].header,
+                          children: sections[i].children,
+                        ),
                       ),
                     ],
                   ],
                 )
-                : _PaletteSectionColumn(section: sections.first);
+                : _PaletteResultsList(
+                  children: [
+                    for (final section in sections) ...[
+                      section.header,
+                      ...section.children,
+                    ],
+                  ],
+                );
 
         return Stack(
           children: [
@@ -562,18 +616,21 @@ class _PaletteSection {
   final int count;
   final IconData icon;
   final List<Widget> children;
+
+  Widget get header => _SectionHeader(label: label, count: count, icon: icon);
 }
 
-class _PaletteSectionColumn extends StatefulWidget {
-  const _PaletteSectionColumn({required this.section});
+class _PaletteResultsList extends StatefulWidget {
+  const _PaletteResultsList({this.header, required this.children});
 
-  final _PaletteSection section;
+  final Widget? header;
+  final List<Widget> children;
 
   @override
-  State<_PaletteSectionColumn> createState() => _PaletteSectionColumnState();
+  State<_PaletteResultsList> createState() => _PaletteResultsListState();
 }
 
-class _PaletteSectionColumnState extends State<_PaletteSectionColumn> {
+class _PaletteResultsListState extends State<_PaletteResultsList> {
   late final ScrollController _scrollController;
 
   @override
@@ -590,15 +647,11 @@ class _PaletteSectionColumnState extends State<_PaletteSectionColumn> {
 
   @override
   Widget build(BuildContext context) {
-    final section = widget.section;
+    final header = widget.header;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        _SectionHeader(
-          label: section.label,
-          count: section.count,
-          icon: section.icon,
-        ),
+        if (header != null) header,
         Expanded(
           child: Scrollbar(
             controller: _scrollController,
@@ -608,7 +661,7 @@ class _PaletteSectionColumnState extends State<_PaletteSectionColumn> {
               controller: _scrollController,
               primary: false,
               padding: const EdgeInsets.only(bottom: 6),
-              children: section.children,
+              children: widget.children,
             ),
           ),
         ),
@@ -623,17 +676,27 @@ class _SearchField extends StatelessWidget {
     required this.focusNode,
     required this.onChanged,
     required this.isLoading,
+    this.onSubmitted,
+    this.onDismiss,
+    this.onClear,
   });
 
   final TextEditingController controller;
   final FocusNode focusNode;
   final ValueChanged<String> onChanged;
   final bool isLoading;
+  final ValueChanged<String>? onSubmitted;
+  final VoidCallback? onDismiss;
+  final VoidCallback? onClear;
 
   @override
   Widget build(BuildContext context) {
+    final compact = onDismiss != null;
     return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+      padding:
+          compact
+              ? const EdgeInsets.fromLTRB(14, 4, 4, 4)
+              : const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
       child: Row(
         children: [
           if (isLoading)
@@ -653,17 +716,49 @@ class _SearchField extends StatelessWidget {
               controller: controller,
               focusNode: focusNode,
               onChanged: onChanged,
+              onSubmitted: onSubmitted,
+              textInputAction: compact ? TextInputAction.search : null,
               autofocus: true,
               cursorColor: kPrimaryColor,
               style: const TextStyle(color: kWhiteColor, fontSize: 15),
-              decoration: const InputDecoration(
+              decoration: InputDecoration(
                 isCollapsed: true,
                 border: InputBorder.none,
-                hintText: 'Search players, tournaments, openings, or country…',
-                hintStyle: TextStyle(color: kLightGreyColor, fontSize: 14),
+                hintText:
+                    compact
+                        ? 'Search ChessEver'
+                        : 'Search players, tournaments, openings, or country…',
+                hintStyle: const TextStyle(
+                  color: kLightGreyColor,
+                  fontSize: 14,
+                ),
               ),
             ),
           ),
+          if (onClear != null)
+            Semantics(
+              label: 'Clear search',
+              child: SizedBox.square(
+                dimension: 44,
+                child: DesktopDialogIconButton(
+                  icon: Icons.backspace_outlined,
+                  tooltip: 'Clear search',
+                  onPress: onClear,
+                ),
+              ),
+            ),
+          if (onDismiss != null)
+            Semantics(
+              label: 'Close search',
+              child: SizedBox.square(
+                dimension: 44,
+                child: DesktopDialogIconButton(
+                  icon: Icons.close_rounded,
+                  tooltip: 'Close search',
+                  onPress: onDismiss,
+                ),
+              ),
+            ),
         ],
       ),
     );
@@ -1194,12 +1289,14 @@ class _OpeningRow extends StatelessWidget {
 class _PaletteRow extends StatelessWidget {
   const _PaletteRow({
     required this.entry,
+    required this.showShortcut,
     required this.selected,
     required this.onSelect,
     required this.onOpen,
   });
 
   final _PaletteEntry entry;
+  final bool showShortcut;
   final bool selected;
   final VoidCallback onSelect;
   final VoidCallback onOpen;
@@ -1256,7 +1353,7 @@ class _PaletteRow extends StatelessWidget {
                         ],
                       ),
                     ),
-                    if (entry.shortcut != null)
+                    if (showShortcut && entry.shortcut != null)
                       Container(
                         padding: const EdgeInsets.symmetric(
                           horizontal: 6,

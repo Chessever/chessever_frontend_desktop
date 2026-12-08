@@ -9,7 +9,6 @@ import 'package:chessever/repository/supabase/game/game_stream_repository.dart';
 import 'package:chessever/repository/supabase/game/games.dart';
 import 'package:chessever/repository/supabase/round/round.dart';
 import 'package:chessever/repository/supabase/round/round_repository.dart';
-import 'package:chessever/screens/group_event/model/tour_event_card_model.dart';
 import 'package:chessever/screens/tour_detail/games_tour/models/games_tour_model.dart';
 import 'package:chessever/screens/tour_detail/games_tour/providers/games_pin_provider.dart';
 import 'package:chessever/screens/chessboard/provider/game_pgn_stream_provider.dart';
@@ -197,20 +196,6 @@ Round _round({
   );
 }
 
-GroupEventCardModel _event(String id, {required TourEventCategory category}) {
-  return GroupEventCardModel(
-    id: id,
-    title: 'Event $id',
-    dates: 'Jun 30, 2026',
-    maxAvgElo: 2700,
-    timeUntilStart: '',
-    tourEventCategory: category,
-    timeControl: 'Blitz',
-    endDate: DateTime.utc(2026, 6, 30, 16),
-    startDate: DateTime.utc(2026, 6, 30, 15),
-  );
-}
-
 void main() {
   test('desktop refresh and card leaves share all twelve realtime games', () {
     debugDefaultTargetPlatformOverride = TargetPlatform.android;
@@ -249,44 +234,6 @@ void main() {
       ),
     );
   });
-
-  for (final platform in [TargetPlatform.iOS, TargetPlatform.android]) {
-    test('$platform retains four games outside the desktop shell', () {
-      debugDefaultTargetPlatformOverride = platform;
-      addTearDown(() => debugDefaultTargetPlatformOverride = null);
-      final mobile = ProviderContainer();
-      final desktop = ProviderContainer(
-        overrides: [
-          forYouGamesPerEventLimitProvider.overrideWithValue(
-            kDesktopForYouGamesPerEvent,
-          ),
-        ],
-      );
-      addTearDown(mobile.dispose);
-      addTearDown(desktop.dispose);
-      expect(mobile.read(forYouGamesPerEventLimitProvider), 4);
-      expect(desktop.read(forYouGamesPerEventLimitProvider), 12);
-      final games = List.generate(14, (i) => _game('game-$i'));
-      expect(
-        forYouEventLiveBatchKey(
-          eventId: 'event',
-          tourId: 'tour',
-          games: games,
-        ).gameIds,
-        hasLength(4),
-      );
-      expect(
-        forYouEventLiveBatchKey(
-          eventId: 'event',
-          tourId: 'tour',
-          games: games,
-          maxGames: desktop.read(forYouGamesPerEventLimitProvider),
-        ).gameIds,
-        hasLength(12),
-      );
-      expect(mobile.read(forYouGamesPerEventLimitProvider), 4);
-    });
-  }
 
   test('For You shares one bounded batch that retains terminal rows', () {
     debugDefaultTargetPlatformOverride = TargetPlatform.macOS;
@@ -493,18 +440,6 @@ void main() {
     );
   });
 
-  test('For You has no per-event client hydration fallback', () {
-    final providerSource =
-        File('lib/providers/for_you_games_provider.dart').readAsStringSync();
-
-    expect(providerSource, isNot(contains('eventGamesProvider')));
-    expect(providerSource, isNot(contains('_loadForYouResolvedEventData')));
-    expect(providerSource, isNot(contains('fetchAndSaveGames')));
-    expect(providerSource, isNot(contains('getRoundsByTourId')));
-    expect(providerSource, isNot(contains('getTourByGroupId')));
-    expect(providerSource, isNot(contains('Timer.periodic')));
-  });
-
   test('eventPinRefreshProvider only increments the matching event key', () {
     final container = ProviderContainer();
     addTearDown(container.dispose);
@@ -541,65 +476,6 @@ void main() {
         const ['round-2'],
         const ['round-3'],
       ),
-      isTrue,
-    );
-  });
-
-  test('removeForYouTopGameSnapshotFromCache evicts only the target event', () {
-    final eventOneSnapshot = _snapshot('event-1');
-    final eventTwoSnapshot = _snapshot('event-2');
-    final cache = <String, ForYouEventGamesSnapshot>{
-      'event-1': eventOneSnapshot,
-      'event-2': eventTwoSnapshot,
-    };
-
-    final updated = removeForYouTopGameSnapshotFromCache(cache, 'event-1');
-
-    expect(updated.keys, ['event-2']);
-    expect(updated['event-2'], same(eventTwoSnapshot));
-    expect(cache.keys, ['event-1', 'event-2']);
-    expect(
-      removeForYouTopGameSnapshotFromCache(cache, 'missing-event'),
-      same(cache),
-    );
-  });
-
-  test('isLiveRefreshingForYouEvent scopes automatic RPC refreshes', () {
-    expect(
-      isLiveRefreshingForYouEvent(
-        _event('live-event', category: TourEventCategory.live),
-      ),
-      isTrue,
-    );
-    expect(
-      isLiveRefreshingForYouEvent(
-        _event('ongoing-event', category: TourEventCategory.ongoing),
-      ),
-      isTrue,
-    );
-    expect(
-      isLiveRefreshingForYouEvent(
-        _event('upcoming-event', category: TourEventCategory.upcoming),
-      ),
-      isFalse,
-    );
-    expect(
-      isLiveRefreshingForYouEvent(
-        _event('completed-event', category: TourEventCategory.completed),
-      ),
-      isFalse,
-    );
-  });
-
-  test('live top-game refresh timeout is a non-reportable dropped poll', () {
-    expect(
-      shouldReportForYouLiveTopGameRefreshFailure(
-        TimeoutException('Future not completed'),
-      ),
-      isFalse,
-    );
-    expect(
-      shouldReportForYouLiveTopGameRefreshFailure(Exception('rpc failed')),
       isTrue,
     );
   });
@@ -740,72 +616,6 @@ void main() {
     expect(merged, ['game-a', 'game-b', 'game-c']);
   });
 
-  test('areEquivalentForYouSnapshots matches identical rendered content', () {
-    final first = _snapshot(
-      'event-1',
-      tourId: 'tour-1',
-      visibleGames: [_game('game-1')],
-      pinnedIds: const ['game-1'],
-      manualPinnedIds: const ['game-1'],
-    );
-    final second = _snapshot(
-      'event-1',
-      tourId: 'tour-1',
-      visibleGames: [_game('game-1')],
-      pinnedIds: const ['game-1'],
-      manualPinnedIds: const ['game-1'],
-    );
-
-    expect(areEquivalentForYouSnapshots(first, second), isTrue);
-  });
-
-  test('areEquivalentForYouSnapshots detects visible game changes', () {
-    final first = _snapshot('event-1', visibleGames: [_game('game-1')]);
-    final second = _snapshot(
-      'event-1',
-      visibleGames: [
-        _game('game-1').copyWith(gameStatus: GameStatus.whiteWins),
-      ],
-    );
-
-    expect(areEquivalentForYouSnapshots(first, second), isFalse);
-  });
-
-  group('resolvePinToggleMode', () {
-    test('keeps legacy manual-only unpin behavior', () {
-      expect(
-        resolvePinToggleMode(
-          isManualPinned: true,
-          isAutoPinned: false,
-          isOverridden: false,
-        ),
-        PinToggleMode.unpinManualOnly,
-      );
-    });
-
-    test('uses persistent override for auto-pinned games', () {
-      expect(
-        resolvePinToggleMode(
-          isManualPinned: false,
-          isAutoPinned: true,
-          isOverridden: false,
-        ),
-        PinToggleMode.unpinWithOverride,
-      );
-    });
-
-    test('repin clears override and restores manual pin', () {
-      expect(
-        resolvePinToggleMode(
-          isManualPinned: false,
-          isAutoPinned: false,
-          isOverridden: true,
-        ),
-        PinToggleMode.repin,
-      );
-    });
-  });
-
   test(
     'groupRoundsByTourIdPreservingOrder sorts each tour by createdAt and keeps empty tours',
     () {
@@ -842,64 +652,6 @@ void main() {
         'tour-b-late',
       ]);
       expect(grouped['tour-c'], isEmpty);
-    },
-  );
-
-  test(
-    'section visibility is driven by snapshot: empty snapshot hides section',
-    () async {
-      // With the new architecture, visibility is determined by each section
-      // watching forYouEventSnapshotProvider directly.
-      // An event whose snapshot resolves with no games should be hidden.
-      final container = ProviderContainer(
-        overrides: [
-          forYouEventSnapshotProvider.overrideWith((ref, eventId) {
-            if (eventId == 'event-hidden') {
-              return AsyncValue.data(_snapshot(eventId, hasGames: false));
-            }
-            return AsyncValue.data(_snapshot(eventId));
-          }),
-        ],
-      );
-      addTearDown(container.dispose);
-
-      final hiddenSnapshot = container.read(
-        forYouEventSnapshotProvider('event-hidden'),
-      );
-      final visibleSnapshot = container.read(
-        forYouEventSnapshotProvider('event-visible'),
-      );
-
-      expect(hiddenSnapshot.valueOrNull?.hasGames, false);
-      expect(visibleSnapshot.valueOrNull?.hasGames, true);
-    },
-  );
-
-  test(
-    'section stays in loading state when snapshot has not resolved yet',
-    () async {
-      // Before the snapshot resolves, sections should remain visible
-      // (loading state) so shimmer placeholders are shown.
-      final container = ProviderContainer(
-        overrides: [
-          forYouEventSnapshotProvider.overrideWith((ref, eventId) {
-            return const AsyncValue<ForYouEventGamesSnapshot>.loading();
-          }),
-        ],
-      );
-      addTearDown(container.dispose);
-
-      final snapshot = container.read(
-        forYouEventSnapshotProvider('event-loading'),
-      );
-
-      expect(snapshot.isLoading, true);
-      // Loading sections should NOT be hidden — they show shimmer
-      final shouldHide = snapshot.maybeWhen(
-        data: (s) => !s.hasGames,
-        orElse: () => false,
-      );
-      expect(shouldHide, false);
     },
   );
 

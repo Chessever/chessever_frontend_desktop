@@ -8,12 +8,17 @@ import 'package:flutter/material.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
 import 'package:chessever/desktop/widgets/desktop_compact_player_identity.dart';
+import 'package:chessever/desktop/shell/compact_web_layout.dart';
+import 'package:chessever/desktop/widgets/table_display_value.dart';
 import 'package:chessever/desktop/widgets/cursor_mode.dart';
 import 'package:chessever/desktop/widgets/deferred_pointer_state.dart';
+import 'package:chessever/desktop/widgets/desktop_scroll_controller.dart'
+    show scrollHoverSuppressed;
 import 'package:chessever/desktop/widgets/desktop_endgame_board_overlay.dart';
 import 'package:chessever/desktop/widgets/desktop_like_count_heart.dart';
 import 'package:chessever/desktop/widgets/desktop_locked_content.dart';
 import 'package:chessever/desktop/widgets/game_card_data.dart';
+import 'package:chessever/desktop/widgets/match_play_color_mark.dart';
 import 'package:chessever/desktop/widgets/game_tab_drag_payload.dart';
 import 'package:chessever/desktop/widgets/motion_card.dart';
 import 'package:chessever/desktop/widgets/new_tab_modifier.dart';
@@ -21,7 +26,6 @@ import 'package:chessever/desktop/widgets/new_tab_modifier.dart';
 import 'package:chessever/providers/board_settings_provider_new.dart';
 import 'package:chessever/providers/engine_settings_provider.dart';
 import 'package:chessever/repository/gamebase/gamebase_repository.dart';
-import 'package:chessever/repository/lichess/cloud_eval/cloud_eval.dart';
 import 'package:chessever/screens/chessboard/provider/current_eval_provider.dart';
 import 'package:chessever/screens/chessboard/widgets/evaluation_bar_widget.dart';
 import 'package:chessever/desktop/widgets/desktop_eval_midpoint.dart';
@@ -30,6 +34,8 @@ import 'package:chessever/screens/chessboard/widgets/player_first_row_detail_wid
 import 'package:chessever/screens/library/utils/gamebase_pgn_builder.dart';
 import 'package:chessever/screens/tour_detail/games_tour/models/games_tour_model.dart';
 import 'package:chessever/screens/tour_detail/games_tour/providers/games_list_view_mode_provider.dart';
+import 'package:chessever/screens/tour_detail/games_tour/providers/games_tour_provider.dart'
+    show liveGameCardsPausedProvider;
 import 'package:chessever/screens/tour_detail/games_tour/utils/live_game_position_resolver.dart';
 import 'package:chessever/theme/app_theme.dart';
 import 'package:chessever/widgets/atomic_countdown_text.dart';
@@ -193,6 +199,7 @@ class DesktopGameCard extends ConsumerWidget {
 
     if (visualPreviewOnly) return card;
     final payload = dragPayload;
+    final compact = isCompactWebLayout(context);
     void openInBackgroundTab() {
       final p = payload;
       if (p == null) {
@@ -209,11 +216,12 @@ class DesktopGameCard extends ConsumerWidget {
         onTap: onTap,
         onDoubleTap: onDoubleTap,
         onContextMenu: onContextMenu,
+        openContextMenuOnLongPress: compact,
         child: card,
       ),
     );
 
-    if (payload == null) return tappable;
+    if (payload == null || compact) return tappable;
 
     // Drag feedback is a compact pill mimicking a tab chip (icon + names)
     // so the strip's drop target reads as "this becomes a tab". Sized to
@@ -238,6 +246,7 @@ class _DesktopGameCardGestureRegion extends StatefulWidget {
     required this.onTap,
     required this.onDoubleTap,
     required this.onContextMenu,
+    required this.openContextMenuOnLongPress,
     required this.child,
   });
 
@@ -246,6 +255,7 @@ class _DesktopGameCardGestureRegion extends StatefulWidget {
   final VoidCallback? onTap;
   final VoidCallback? onDoubleTap;
   final ValueChanged<Offset>? onContextMenu;
+  final bool openContextMenuOnLongPress;
   final Widget child;
 
   @override
@@ -308,6 +318,10 @@ class _DesktopGameCardGestureRegionState
             widget.onContextMenu == null
                 ? null
                 : (details) => widget.onContextMenu!(details.globalPosition),
+        onLongPressStart:
+            widget.openContextMenuOnLongPress && widget.onContextMenu != null
+                ? (details) => widget.onContextMenu!(details.globalPosition)
+                : null,
         onTap: handlesSingleTap ? _handleTap : null,
         onDoubleTap: widget.onDoubleTap == null ? null : _handleDoubleTap,
         child: widget.child,
@@ -368,13 +382,7 @@ class _GameDragFeedback extends StatelessWidget {
     );
   }
 
-  static String _shortName(String n) {
-    final t = n.trim();
-    if (t.isEmpty) return '';
-    if (t.contains(',')) return t.split(',').first.trim();
-    final parts = t.split(RegExp(r'\s+'));
-    return parts.length == 1 ? parts.first : parts.last;
-  }
+  static String _shortName(String n) => desktopPlayerSurname(n);
 }
 
 class _ListLayout extends StatefulWidget {
@@ -397,568 +405,182 @@ class _ListLayoutState extends State<_ListLayout>
     with DeferredPointerStateMixin<_ListLayout> {
   bool _hovered = false;
 
+  void _setHovered(bool hovered) {
+    if (_hovered != hovered)
+      setStateAfterPointerEvent(() => _hovered = hovered);
+  }
+
   @override
   Widget build(BuildContext context) {
-    // Editorial list card. Three pieces of furniture only: the position
-    // (board + horizontal eval gauge), two clean player rows separated
-    // by a hairline, and a tiny live pulse in the top-right corner when
-    // the game is in play. No status text, no ECO chip, no footer.
-    // Ambient state tint on the tile surface carries finished/live so
-    // the eye sorts a flow without reading a single chip.
-    // [hover] is the eased 0..1 hover progress; selection is never eased.
-    final restFill = _tileBaseFill(data: widget.data, highlight: false);
-    final hotFill = _tileBaseFill(data: widget.data, highlight: true);
-    Color fillAt(double hover) =>
-        widget.selected ? hotFill : Color.lerp(restFill, hotFill, hover)!;
-    Color borderAt(double hover) =>
+    // A list row reads like a results table: White | result | Black, both
+    // player columns left-aligned so names line up down the list. The
+    // result appears once, in the middle; the winner's name is bold.
+    final data = widget.data;
+    final inPanel = DesktopGameListPanelScope.of(context);
+    final leftIsWhite = _firstSideIsWhite(data);
+    final fill =
         widget.selected
-            ? kPrimaryColor.withValues(alpha: 0.96)
-            : Color.lerp(
-              kDividerColor,
-              kPrimaryColor.withValues(alpha: 0.14),
-              hover,
-            )!;
-    final isLive = widget.data.hasStarted && !widget.data.status.isFinished;
-
-    return MouseRegion(
-      onEnter: (_) => setStateAfterPointerEvent(() => _hovered = true),
-      onExit: (_) => setStateAfterPointerEvent(() => _hovered = false),
-      child: MotionCard(
-        borderRadius: 12,
-        // Hover eases fill and border on the same 140 ms easeOutCubic as
-        // the [MotionCard] shadow, so it reads as one motion instead of a
-        // snap beside a fade. Selection stays immediate.
-        child: TweenAnimationBuilder<double>(
-          duration: const Duration(milliseconds: 140),
-          curve: Curves.easeOutCubic,
-          tween: Tween<double>(end: _hovered ? 1 : 0),
-          builder:
-              (context, hover, content) => Container(
-                decoration: BoxDecoration(
-                  color: fillAt(hover),
-                  borderRadius: BorderRadius.circular(12),
-                  border: Border.all(
-                    color: borderAt(hover),
-                    width: widget.selected ? 2 : 1,
-                  ),
-                  // Selection keeps a persistent shadow; the hover/press shadow is
-                  // now owned by the [MotionCard] dock above.
-                  boxShadow:
-                      widget.selected
-                          ? [
-                            BoxShadow(
-                              color: kPrimaryColor.withValues(alpha: 0.16),
-                              blurRadius: 8,
-                              spreadRadius: 0.5,
-                            ),
-                          ]
-                          : null,
-                ),
-                // Only the shell fill eases per frame; the card body stays cached.
-                child: RepaintBoundary(child: content),
-              ),
-          child: ClipRRect(
-            borderRadius: BorderRadius.circular(11),
-            child: Stack(
-              alignment: Alignment.center,
-              children: [
-                Padding(
-                  padding: EdgeInsets.fromLTRB(12, isLive ? 14 : 12, 12, 12),
-                  child: Row(
-                    crossAxisAlignment: CrossAxisAlignment.center,
-                    children: [
-                      ClipRRect(
-                        borderRadius: BorderRadius.circular(6),
-                        child: SizedBox(
-                          width: 88,
-                          height: 88,
-                          child: _BoardPreview(
-                            data: widget.data,
-                            flipped: false,
-                          ),
-                        ),
-                      ),
-                      const SizedBox(width: 16),
-                      Expanded(
-                        child: Column(
-                          mainAxisAlignment: MainAxisAlignment.center,
-                          crossAxisAlignment: CrossAxisAlignment.stretch,
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            _CleanPlayerRow(data: widget.data, isWhite: true),
-                            const _TileHairline(),
-                            _CleanPlayerRow(data: widget.data, isWhite: false),
-                          ],
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-                if (isLive) ...[
-                  if (widget.showEvaluationBar)
-                    Positioned(
-                      top: 0,
-                      left: 0,
-                      right: 0,
-                      child: _HorizontalEvalBar(
-                        fen: widget.data.fen,
-                        height: 3,
-                        allowStockfishFallback: widget.allowStockfishFallback,
-                      ),
-                    ),
-                  Positioned(
-                    top: 8,
-                    right: 10,
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        const _Pulse(color: kPrimaryColor),
-                        const SizedBox(width: 6),
-                        _LiveEvalScoreText(
-                          fen: widget.data.fen,
-                          allowStockfishFallback: widget.allowStockfishFallback,
-                        ),
-                      ],
-                    ),
-                  ),
-                ],
-              ],
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-/// Tile background fill. Picks a subtle state-aware ambient tint on top
-/// of the base kBlack2/kBlack3 surfaces — green for LIVE, primary for
-/// finished — so cards advertise their state without a billboard pill.
-/// The tints are 4–7% opacity so they read as atmosphere, not a stamp.
-Color _tileBaseFill({required GameCardData data, required bool highlight}) {
-  final base = highlight ? kBlack3Color : kBlack2Color;
-  if (data.hasStarted && !data.status.isFinished) {
-    return Color.alphaBlend(
-      kPrimaryColor.withValues(alpha: highlight ? 0.045 : 0.025),
-      base,
-    );
-  }
-  if (data.status.isFinished) {
-    return Color.alphaBlend(
-      kPrimaryColor.withValues(alpha: highlight ? 0.025 : 0.012),
-      base,
-    );
-  }
-  return base;
-}
-
-/// Hairline divider with a transparent → divider → transparent gradient so
-/// it reads as a typographic seam rather than a hard rule. Used between
-/// the white/black player rows.
-class _TileHairline extends StatelessWidget {
-  const _TileHairline();
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      height: 1,
-      margin: const EdgeInsets.symmetric(vertical: 3),
-      decoration: BoxDecoration(
-        gradient: LinearGradient(
-          colors: [
-            Colors.transparent,
-            kDividerColor.withValues(alpha: 0.65),
-            kDividerColor.withValues(alpha: 0.65),
-            Colors.transparent,
-          ],
-          stops: const [0.0, 0.18, 0.82, 1.0],
-        ),
-      ),
-    );
-  }
-}
-
-/// Editorial player row on list tiles. Three columns, generously
-/// spaced: player name (large, white), rating (small, muted, tabular),
-/// result digit (right-aligned, color-coded). No title chip,
-/// no clock — they cluttered the tile and the user already has the
-/// board to identify the position. Hairline divider between the two
-/// rows is handled by the caller via [_TileHairline].
-class _CleanPlayerRow extends StatelessWidget {
-  const _CleanPlayerRow({required this.data, required this.isWhite});
-
-  final GameCardData data;
-  final bool isWhite;
-
-  @override
-  Widget build(BuildContext context) {
-    final name = isWhite ? data.whiteName : data.blackName;
-    final rating = isWhite ? data.whiteRating : data.blackRating;
-    final fed = isWhite ? data.whiteFederation : data.blackFederation;
-    final fideId = isWhite ? data.whiteFideId : data.blackFideId;
-    final title = isWhite ? data.whiteTitle : data.blackTitle;
-    final result = _resultFor(data, isWhite: isWhite);
-    const nameColor = kWhiteColor;
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 5),
+            ? kPrimaryColor.withValues(alpha: 0.10)
+            : _hovered
+            ? kGameListRowHoverColor
+            : inPanel
+            ? const Color(0x00000000)
+            : kBlack2Color;
+    final row = Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 14),
       child: Row(
         children: [
-          BackfilledFederationFlag(
-            federation: fed,
-            fideId: fideId,
-            width: 18,
-            height: 12,
-            borderRadius: BorderRadius.circular(2),
-          ),
-          if (title.isNotEmpty) ...[
-            const SizedBox(width: 6),
-            DesktopPlainPlayerTitle(title: title, compact: true),
-          ],
-          const SizedBox(width: 8),
-          Expanded(
-            child: DesktopCompactPlayerNameText(
-              name: name,
-              style: const TextStyle(
-                color: nameColor,
-                fontSize: 13.5,
-                fontWeight: FontWeight.w700,
-                letterSpacing: 0.05,
-                height: 1.15,
-              ),
+          Expanded(child: _ListPlayerCell(data: data, isWhite: leftIsWhite)),
+          SizedBox(
+            width: 88,
+            child: _ListResult(
+              data: data,
+              showEvaluationBar: widget.showEvaluationBar,
+              allowStockfishFallback: widget.allowStockfishFallback,
             ),
           ),
-          if (rating > 0) ...[
-            const SizedBox(width: 8),
-            Text(
-              '$rating',
-              style: const TextStyle(
-                color: kLightGreyColor,
-                fontSize: 11.5,
-                fontWeight: FontWeight.w600,
-                letterSpacing: 0.3,
-                fontFeatures: [FontFeature.tabularFigures()],
-              ),
-            ),
-          ],
-          if (result.isNotEmpty) ...[
-            const SizedBox(width: 10),
-            _ResultBadge(
-              label: result,
-              compact: false,
-              color: _resultBadgeColor(data.status, isWhite),
-            ),
+          Expanded(child: _ListPlayerCell(data: data, isWhite: !leftIsWhite)),
+          // On the Likes ranking the board's heart has no board to sit on
+          // here, so it closes the row instead.
+          if (DesktopBoardLikeBadge.maybeOf(context) case final likes?) ...[
+            const SizedBox(width: 12),
+            DesktopLikeCountHeart(likes: likes, size: 30),
           ],
         ],
       ),
     );
-  }
-}
-
-/// One side of the compact face-off tile. Name on top (large, white,
-/// flips to kPrimaryColor when on move). Below the name sits a tight
-/// meta line: federation flag, optional title chip, and rating in
-/// small muted tabular numerals. Black mirrors right-aligned so the
-/// two sides read as opposing teams.
-class _CleanFaceOffBlock extends StatelessWidget {
-  const _CleanFaceOffBlock({
-    required this.data,
-    required this.isWhite,
-    this.locked = false,
-  });
-
-  final GameCardData data;
-  final bool isWhite;
-  final bool locked;
-
-  @override
-  Widget build(BuildContext context) {
-    final name = isWhite ? data.whiteName : data.blackName;
-    final rating = isWhite ? data.whiteRating : data.blackRating;
-    final fed = isWhite ? data.whiteFederation : data.blackFederation;
-    final fideId = isWhite ? data.whiteFideId : data.blackFideId;
-    final title = isWhite ? data.whiteTitle : data.blackTitle;
-    const nameColor = kWhiteColor;
-    final alignment =
-        isWhite ? CrossAxisAlignment.start : CrossAxisAlignment.end;
-    final textAlign = isWhite ? TextAlign.start : TextAlign.end;
-    final mainAlign = isWhite ? MainAxisAlignment.start : MainAxisAlignment.end;
-
-    final meta = <Widget>[
-      BackfilledFederationFlag(
-        federation: fed,
-        fideId: fideId,
-        width: 16,
-        height: 11,
-        borderRadius: BorderRadius.circular(2),
+    return MouseRegion(
+      onEnter: (_) {
+        if (!scrollHoverSuppressed) _setHovered(true);
+      },
+      onHover: (_) {
+        if (!_hovered && !scrollHoverSuppressed) _setHovered(true);
+      },
+      onExit: (_) => _setHovered(false),
+      child: SizedBox(
+        height: _kListTileHeight,
+        child:
+            inPanel
+                // Inside a list panel the panel is the card; the row only
+                // tints on hover and selection.
+                ? ColoredBox(color: fill, child: row)
+                // On its own the row carries the panel's card chrome.
+                : DecoratedBox(
+                  position: DecorationPosition.foreground,
+                  decoration: BoxDecoration(
+                    borderRadius: BorderRadius.circular(12),
+                    border: Border.all(
+                      color:
+                          widget.selected
+                              ? kPrimaryColor.withValues(alpha: 0.96)
+                              : _hovered
+                              ? kPrimaryColor.withValues(alpha: 0.45)
+                              : kGameCardEdgeColor,
+                    ),
+                  ),
+                  child: ClipRRect(
+                    borderRadius: BorderRadius.circular(12),
+                    child: ColoredBox(color: fill, child: row),
+                  ),
+                ),
       ),
-      if (title.isNotEmpty) ...[
-        const SizedBox(width: 5),
-        DesktopPlainPlayerTitle(
-          title: title,
-          compact: true,
-          color: locked ? kWhiteColor70 : kPrimaryColor,
-        ),
-      ],
-      if (rating > 0) ...[
-        const SizedBox(width: 6),
-        Text(
-          '$rating',
-          style: const TextStyle(
-            color: kWhiteColor70,
-            fontSize: 10.5,
-            fontWeight: FontWeight.w600,
-            letterSpacing: 0.3,
-            fontFeatures: [FontFeature.tabularFigures()],
-          ),
-        ),
-      ],
-    ];
-
-    return Column(
-      crossAxisAlignment: alignment,
-      mainAxisAlignment: MainAxisAlignment.center,
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        DesktopCompactPlayerNameText(
-          name: name,
-          textAlign: textAlign,
-          style: const TextStyle(
-            color: nameColor,
-            fontSize: 14,
-            fontWeight: FontWeight.w700,
-            letterSpacing: 0.05,
-            height: 1.15,
-          ),
-        ),
-        const SizedBox(height: 4),
-        Row(
-          mainAxisAlignment: mainAlign,
-          mainAxisSize: MainAxisSize.max,
-          children: isWhite ? meta : meta.reversed.toList(growable: false),
-        ),
-      ],
     );
   }
 }
 
-/// Score panel anchored to the right edge of compact tiles. Renders the
-/// composite final score ("1 – 0", "½ – ½") for finished games and a quiet
-/// face-off placeholder before a game starts. Ongoing games leave this slot
-/// blank because the top-right pulse/eval strip already carries live state;
-/// showing a dash/minus there reads like a wrong result while play is active.
-class _CompactScorePanel extends StatelessWidget {
-  const _CompactScorePanel({required this.data, this.locked = false});
+/// The middle column: "1–0" / "½–½" / "0–1" once decided (left side first),
+/// a quiet "Live" while it is played, "vs" before it starts. Under a played
+/// game, a thin horizontal eval bar sits between the two players, each
+/// colour's share on that player's side.
+class _ListResult extends StatelessWidget {
+  const _ListResult({
+    required this.data,
+    required this.showEvaluationBar,
+    required this.allowStockfishFallback,
+  });
+
   final GameCardData data;
-  final bool locked;
+  final bool showEvaluationBar;
+  final bool allowStockfishFallback;
 
   @override
   Widget build(BuildContext context) {
+    final label = _label();
+    if (!showEvaluationBar || !data.hasStarted) return Center(child: label);
+    // The bar draws White's share on the left; mirror it when the left
+    // player has Black (match play keeps side A on the left).
+    Widget bar = _HorizontalEvalBar(
+      fen: data.fen,
+      height: 3,
+      allowStockfishFallback: allowStockfishFallback,
+    );
+    if (!_firstSideIsWhite(data)) {
+      bar = Transform.flip(flipX: true, child: bar);
+    }
+    return Column(
+      mainAxisAlignment: MainAxisAlignment.center,
+      children: [
+        label,
+        const SizedBox(height: 6),
+        SizedBox(
+          width: 56,
+          child: ClipRRect(borderRadius: BorderRadius.circular(2), child: bar),
+        ),
+      ],
+    );
+  }
+
+  Widget _label() {
     if (data.status.isFinished) {
-      // A greyscaled primary is too dim to read on a locked card, so the score
-      // there is drawn in the neutral tone.
-      final winning =
-          locked
-              ? kWhiteColor70
-              : data.status == GameStatus.draw
-              ? kLightGreyColor
-              : kPrimaryColor;
-      return _ScorePlate(label: _resultLabel(data), color: winning);
+      final leftIsWhite = _firstSideIsWhite(data);
+      return Text(
+        '${_resultFor(data, isWhite: leftIsWhite)}–'
+        '${_resultFor(data, isWhite: !leftIsWhite)}',
+        maxLines: 1,
+        style: const TextStyle(
+          color: kWhiteColor,
+          fontSize: 13,
+          fontWeight: FontWeight.w700,
+          fontFeatures: [FontFeature.tabularFigures()],
+        ),
+      );
     }
     if (data.hasStarted) {
-      return const SizedBox(width: 60);
-    }
-    return _ScorePlate(
-      label: 'vs',
-      color: kLightGreyColor.withValues(alpha: 0.55),
-    );
-  }
-}
-
-/// Standalone score readout used as the center column of the compact
-/// face-off card. No box, no border, no background — just the text
-/// (or dot) sitting on the tile surface. Constrained to a 60 px
-/// minimum width so the score column stays visually stable down a
-/// flow of mixed finished / live / unstarted rows.
-class _ScorePlate extends StatelessWidget {
-  const _ScorePlate({required this.label, required this.color});
-
-  final String label;
-  final Color color;
-
-  @override
-  Widget build(BuildContext context) {
-    return ConstrainedBox(
-      constraints: const BoxConstraints(minWidth: 60),
-      child: Text(
-        label,
-        textAlign: TextAlign.center,
-        style: TextStyle(
-          color: color,
-          fontSize: 14,
-          fontWeight: FontWeight.w800,
-          letterSpacing: 0.7,
-          fontFeatures: const [FontFeature.tabularFigures()],
-        ),
-      ),
-    );
-  }
-}
-
-/// Passive lightweight eval readout shown next to the live pulse:
-/// e.g. "+0.34", "-1.2", or "M5". Watches the same provider chain as
-/// [_HorizontalEvalBar] so there is no second engine call; loading /
-/// error states collapse to an empty box (the pulse alone carries
-/// the "this game is live" signal in that case).
-class _LiveEvalScoreText extends ConsumerWidget {
-  const _LiveEvalScoreText({
-    required this.fen,
-    this.allowStockfishFallback = true,
-  });
-
-  final String? fen;
-  final bool allowStockfishFallback;
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final f = fen?.trim();
-    if (f == null || f.isEmpty) return const SizedBox.shrink();
-    final async =
-        allowStockfishFallback
-            ? ref.watch(gameCardEvalWithStockfishFallbackProvider(f))
-            : ref.watch(gameCardEvalCacheOnlyProvider(f));
-    return async.maybeWhen(
-      data: (cloud) {
-        final pv = cloud.pvs.firstOrNull;
-        if (pv == null) return const SizedBox.shrink();
-        final label = _formatEvalLabel(pv);
-        if (label == null) return const SizedBox.shrink();
-        return Text(
-          label,
-          style: const TextStyle(
-            color: kLightGreyColor,
-            fontSize: 10.5,
-            fontWeight: FontWeight.w600,
-            letterSpacing: 0.3,
-            fontFeatures: [FontFeature.tabularFigures()],
+      return const Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          SizedBox.square(
+            dimension: 6,
+            child: DecoratedBox(
+              decoration: BoxDecoration(
+                color: kGreenColor2,
+                shape: BoxShape.circle,
+              ),
+            ),
           ),
-        );
-      },
-      orElse: () => const SizedBox.shrink(),
-    );
-  }
-}
-
-/// Passive centered eval-score strip pinned just under the top-edge
-/// eval bar on compact tiles. Mirrored at the bottom edge by
-/// [_LiveLastMoveStrip], so the two read as a paired top/bottom
-/// supplemental annotation.
-class _LiveTopInfoStrip extends StatelessWidget {
-  const _LiveTopInfoStrip({
-    required this.fen,
-    this.allowStockfishFallback = true,
-  });
-
-  final String? fen;
-  final bool allowStockfishFallback;
-
-  @override
-  Widget build(BuildContext context) {
-    return SizedBox(
-      height: 12,
-      child: Center(
-        child: _LiveEvalScoreText(
-          fen: fen,
-          allowStockfishFallback: allowStockfishFallback,
-        ),
-      ),
-    );
-  }
-}
-
-/// Passive centered last-move strip pinned right above the bottom
-/// edge of compact tiles. Pairs with [_LiveTopInfoStrip] so the two
-/// supplemental lines sit mirrored — eval at the top, move at the
-/// bottom — and stay clear of the central face-off row.
-class _LiveLastMoveStrip extends StatelessWidget {
-  const _LiveLastMoveStrip({required this.lastMove, required this.fen});
-  final String? lastMove;
-  final String? fen;
-
-  @override
-  Widget build(BuildContext context) {
-    final raw = lastMove?.trim();
-    if (raw == null || raw.isEmpty) return const SizedBox.shrink();
-    final move = _lastMoveNotation(raw, fen);
-    return SizedBox(
-      height: 12,
-      child: Center(
-        child: Text(
-          move,
-          style: const TextStyle(
-            color: kLightGreyColor,
-            fontSize: 10.5,
-            fontWeight: FontWeight.w600,
-            letterSpacing: 0.4,
-            fontFeatures: [FontFeature.tabularFigures()],
+          SizedBox(width: 6),
+          Text(
+            'Live',
+            style: TextStyle(
+              color: kGreenColor2,
+              fontSize: 12,
+              fontWeight: FontWeight.w700,
+            ),
           ),
-        ),
+        ],
+      );
+    }
+    return Text(
+      'vs',
+      style: TextStyle(
+        color: kWhiteColor.withValues(alpha: 0.4),
+        fontSize: 12,
+        fontWeight: FontWeight.w600,
       ),
     );
   }
 }
 
-String? _formatEvalLabel(Pv pv) {
-  if (pv.isMate) {
-    final m = pv.mate;
-    if (m == null) return null;
-    final sign = m >= 0 ? '+' : '−';
-    return '${sign}M${m.abs()}';
-  }
-  final whiteCp = pv.whitePerspective ? pv.cp : -pv.cp;
-  final magnitude = (whiteCp.abs() / 100).toStringAsFixed(1);
-  // A few centipawns either way round to an even position, not "−0.0".
-  if (magnitude == '0.0') return '0.0';
-  final sign = whiteCp >= 0 ? '+' : '−';
-  return '$sign$magnitude';
-}
-
-/// Readable notation for a live card's last move, which arrives as UCI
-/// ("e1d1"). Only the position after the move is known, so captures are not
-/// marked; the piece, destination, castling, promotion and check are.
-String _lastMoveNotation(String uci, String? fenAfter) {
-  final move = _uciToMove(uci);
-  if (move is! NormalMove || fenAfter == null) return uci;
-  try {
-    final position = Chess.fromSetup(Setup.parseFen(fenAfter));
-    final piece = position.board.pieceAt(move.to);
-    if (piece == null) return uci;
-    final fileDelta = move.to.file - move.from.file;
-    final String body;
-    if (piece.role == Role.king && fileDelta.abs() == 2) {
-      body = fileDelta > 0 ? 'O-O' : 'O-O-O';
-    } else if (move.promotion != null) {
-      body = '${move.to.name}=${move.promotion!.uppercaseLetter}';
-    } else if (piece.role == Role.pawn) {
-      // A pawn only changes file when it captures.
-      body =
-          fileDelta == 0
-              ? move.to.name
-              : '${move.from.name[0]}x${move.to.name}';
-    } else {
-      body = '${piece.role.uppercaseLetter}${move.to.name}';
-    }
-    final suffix = position.isCheckmate ? '#' : (position.isCheck ? '+' : '');
-    return '$body$suffix';
-  } catch (_) {
-    return uci;
-  }
-}
-
-/// Horizontal evaluation bar. Used at the bottom of list-tile board
-/// columns and across the top edge of compact tiles. Implemented by
-/// rotating the canonical [EvaluationBarWidgetForGames] 90° so the
-/// engine-cached / Stockfish-fallback math reuses the same provider
-/// path as the vertical rail — no parallel display logic to drift.
 class _HorizontalEvalBar extends StatelessWidget {
   const _HorizontalEvalBar({
     required this.fen,
@@ -996,13 +618,18 @@ class _HorizontalEvalBar extends StatelessWidget {
           return RotatedBox(
             quarterTurns: 1,
             child: DesktopEvalMidpoint(
-              child: EvaluationBarWidgetForGames(
-                width: h,
-                height: w,
+              child: _ScrollGatedEvalFallback(
                 fen: f,
-                playerView: PlayerView.gridView,
-                allowStockfishFallback: allowStockfishFallback,
-                showText: false,
+                allowed: allowStockfishFallback,
+                builder:
+                    (context, allowFallback) => EvaluationBarWidgetForGames(
+                      width: h,
+                      height: w,
+                      fen: f,
+                      playerView: PlayerView.gridView,
+                      allowStockfishFallback: allowFallback,
+                      showText: false,
+                    ),
               ),
             ),
           );
@@ -1012,11 +639,131 @@ class _HorizontalEvalBar extends StatelessWidget {
   }
 }
 
-/// Densest layout — no board preview, thin eval rail, both player rows
-/// stacked. Use when the user is skimming a long folder and wants signal
-/// per pixel; the chessground previews on `_ListLayout` and `_GridLayout`
-/// are heavier than they look (one per row), and dropping them lets us
-/// pack ~50% more rows on a 1440p screen.
+/// One player's column: flag, title, name and rating, left-aligned so names
+/// line up down the list; the clock sits at the column's end while the game
+/// runs. The winner's name is bold, the loser's dimmed.
+class _ListPlayerCell extends StatelessWidget {
+  const _ListPlayerCell({required this.data, required this.isWhite});
+
+  final GameCardData data;
+  final bool isWhite;
+
+  @override
+  Widget build(BuildContext context) {
+    final name = desktopTablePlayerValue(
+      isWhite ? data.whiteName : data.blackName,
+    );
+    final title = isWhite ? data.whiteTitle : data.blackTitle;
+    final rating = isWhite ? data.whiteRating : data.blackRating;
+    final result = _resultFor(data, isWhite: isWhite);
+    final lost = data.status.isFinished && result == '0';
+    final won = data.status.isFinished && result == '1';
+    final clock = _listClock(data, isWhite: isWhite);
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        // A narrow column gives up the rating, then the title, before the
+        // name; the flag and the clock always stay. A running clock needs
+        // its own room, so those give way sooner then.
+        final clockRoom = clock == null ? 0.0 : 84.0;
+        final width = constraints.maxWidth - clockRoom;
+        final showRating = rating > 0 && width >= 190;
+        final showTitle = title.isNotEmpty && width >= 110;
+        return Row(
+          children: [
+            // Match play keeps side A first, so each player shows which
+            // colour they have in this game.
+            if (data.matchPlayAnchorIsWhite != null) ...[
+              MatchPlayColorMark(isWhite: isWhite),
+              const SizedBox(width: 6),
+            ],
+            BackfilledFederationFlag(
+              federation: isWhite ? data.whiteFederation : data.blackFederation,
+              fideId: isWhite ? data.whiteFideId : data.blackFideId,
+              width: 16,
+              height: 11,
+              borderRadius: BorderRadius.circular(2),
+            ),
+            const SizedBox(width: 8),
+            if (showTitle) ...[
+              DesktopPlainPlayerTitle(
+                title: title,
+                compact: true,
+                color: kPrimaryColor,
+              ),
+              const SizedBox(width: 6),
+            ],
+            Flexible(
+              // Outweighs the spacer before a clock, so the name keeps all
+              // the room it needs and the spacer only takes what is left.
+              flex: 1000,
+              child: DesktopCompactPlayerNameText(
+                name: name,
+                style: TextStyle(
+                  color:
+                      lost ? kWhiteColor.withValues(alpha: 0.6) : kWhiteColor,
+                  fontSize: 13,
+                  fontWeight: won ? FontWeight.w700 : FontWeight.w600,
+                ),
+              ),
+            ),
+            if (showRating) ...[
+              const SizedBox(width: 6),
+              Text(
+                '$rating',
+                style: TextStyle(
+                  color: kWhiteColor.withValues(alpha: 0.5),
+                  fontSize: 12,
+                  fontFeatures: const [FontFeature.tabularFigures()],
+                ),
+              ),
+            ],
+            if (clock != null) ...[
+              const Spacer(),
+              const SizedBox(width: 8),
+              clock,
+              const SizedBox(width: 12),
+            ],
+          ],
+        );
+      },
+    );
+  }
+}
+
+/// A running game's clock for one side, as plain figures: the side to move
+/// in the accent, the other muted. Null when the game is not running.
+Widget? _listClock(GameCardData data, {required bool isWhite}) {
+  if (data.status.isFinished || !data.hasStarted) return null;
+  final clockSeconds =
+      isWhite ? data.whiteClockSeconds : data.blackClockSeconds;
+  final clockCentiseconds =
+      isWhite ? data.whiteClockCentiseconds : data.blackClockCentiseconds;
+  if (clockSeconds == null &&
+      clockCentiseconds <= 0 &&
+      data.lastMoveTime == null) {
+    return null;
+  }
+  final onMove =
+      data.activePlayer != null &&
+      ((isWhite && data.activePlayer == Side.white) ||
+          (!isWhite && data.activePlayer == Side.black));
+  final running = onMove && data.lastMoveTime != null;
+  return RepaintBoundary(
+    child: AtomicCountdownText(
+      clockSeconds: clockSeconds,
+      clockCentiseconds: clockCentiseconds,
+      lastMoveTime: data.lastMoveTime,
+      isActive: running,
+      style: TextStyle(
+        color: running ? kPrimaryColor : kWhiteColor.withValues(alpha: 0.55),
+        fontSize: 12,
+        fontWeight: FontWeight.w700,
+        fontFeatures: const [FontFeature.tabularFigures()],
+      ),
+    ),
+  );
+}
+
 class _CompactLayout extends StatefulWidget {
   const _CompactLayout({
     required this.data,
@@ -1039,156 +786,107 @@ class _CompactLayoutState extends State<_CompactLayout>
     with DeferredPointerStateMixin<_CompactLayout> {
   bool _hovered = false;
 
+  void _setHovered(bool hovered) {
+    if (_hovered != hovered)
+      setStateAfterPointerEvent(() => _hovered = hovered);
+  }
+
   @override
   Widget build(BuildContext context) {
-    // Editorial scorecard. One row: White (name / rating) — score —
-    // Black (rating / name, mirrored). No flags, no titles, no clocks,
-    // no opening, no eval bar across the top. A tiny live pulse in the
-    // top-right corner is the only state chrome; ambient tint handles
-    // the rest. Designed to read clearly even at 220 px tile width.
-    const cardHeight = 82.0;
+    // Home v3 card: a thin eval rail, then the two players stacked, each with
+    // its result or clock boxed at the end. The grid card's own rows, set a
+    // size larger for a board-less card.
+    final data = widget.data;
     final locked = widget.lockedReason != null;
-
-    // [hover] is the eased 0..1 hover progress; selection is never eased.
-    final restFill = _tileBaseFill(data: widget.data, highlight: false);
-    final hotFill = _tileBaseFill(data: widget.data, highlight: true);
-    Color fillAt(double hover) =>
-        widget.selected ? hotFill : Color.lerp(restFill, hotFill, hover)!;
-    Color borderAt(double hover) =>
+    final topIsWhite = _gridTopIsWhite(data);
+    final edge =
         widget.selected
             ? kPrimaryColor.withValues(alpha: 0.96)
-            : Color.lerp(
-              kDividerColor,
-              kPrimaryColor.withValues(alpha: 0.14),
-              hover,
-            )!;
-    final isLive = widget.data.hasStarted && !widget.data.status.isFinished;
-
+            : _hovered
+            ? kPrimaryColor.withValues(alpha: 0.45)
+            : kGameCardEdgeColor;
+    const railHeight = _kCompactTileHeight - 20;
     return MouseRegion(
-      onEnter: (_) => setStateAfterPointerEvent(() => _hovered = true),
-      onExit: (_) => setStateAfterPointerEvent(() => _hovered = false),
-      child: MotionCard(
-        borderRadius: 10,
-        // Hover eases fill and border on the same 140 ms easeOutCubic as
-        // the [MotionCard] shadow, so it reads as one motion instead of a
-        // snap beside a fade. Selection stays immediate.
-        child: TweenAnimationBuilder<double>(
-          duration: const Duration(milliseconds: 140),
-          curve: Curves.easeOutCubic,
-          tween: Tween<double>(end: _hovered ? 1 : 0),
-          builder:
-              (context, hover, content) => Container(
-                height: cardHeight,
-                decoration: BoxDecoration(
-                  color: fillAt(hover),
-                  borderRadius: BorderRadius.circular(10),
-                  border: Border.all(
-                    color: borderAt(hover),
-                    width: widget.selected ? 2 : 1,
-                  ),
-                  // Selection keeps a persistent shadow; hover/press shadow is
-                  // now owned by the [MotionCard] dock above.
-                  boxShadow:
-                      widget.selected
-                          ? [
-                            BoxShadow(
-                              color: kPrimaryColor.withValues(alpha: 0.16),
-                              blurRadius: 8,
-                              spreadRadius: 0.5,
+      onEnter: (_) {
+        if (!scrollHoverSuppressed) _setHovered(true);
+      },
+      onHover: (_) {
+        if (!_hovered && !scrollHoverSuppressed) _setHovered(true);
+      },
+      onExit: (_) => _setHovered(false),
+      child: SizedBox(
+        height: _kCompactTileHeight,
+        child: DecoratedBox(
+          // The edge is a foreground stroke over a constant inset, so the
+          // 2 px selected ring never shifts the content.
+          position: DecorationPosition.foreground,
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(12),
+            border: Border.all(color: edge, width: widget.selected ? 2 : 1),
+          ),
+          child: DecoratedBox(
+            decoration: BoxDecoration(
+              color: kBlack2Color,
+              borderRadius: BorderRadius.circular(12),
+            ),
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(10, 10, 12, 10),
+              child: Row(
+                children: [
+                  SizedBox(
+                    width: 4,
+                    height: railHeight,
+                    child:
+                        locked || !widget.showEvaluationBar
+                            ? null
+                            : ClipRRect(
+                              borderRadius: BorderRadius.circular(2),
+                              child: _EvalRail(
+                                fen: data.fen,
+                                width: 4,
+                                height: railHeight,
+                                view: PlayerView.gridView,
+                                flipped: topIsWhite,
+                                allowStockfishFallback:
+                                    widget.allowStockfishFallback,
+                                showText: false,
+                              ),
                             ),
-                          ]
-                          : null,
-                ),
-                // Only the shell fill eases per frame; the card body stays cached.
-                child: RepaintBoundary(child: content),
-              ),
-          child: ClipRRect(
-            borderRadius: BorderRadius.circular(9),
-            child: Stack(
-              alignment: Alignment.center,
-              children: [
-                DesktopDesaturated(
-                  enabled: locked,
-                  child: Padding(
-                    // When live, top padding clears the 3 px top-edge
-                    // eval bar plus the 12 px centered eval-score strip
-                    // beneath it; bottom padding clears the mirrored
-                    // 12 px last-move strip pinned at the bottom edge.
-                    // Non-live tiles keep the calmer 10 px both ways.
-                    padding: EdgeInsets.fromLTRB(
-                      14,
-                      isLive ? 22 : 10,
-                      14,
-                      isLive ? 18 : 10,
-                    ),
-                    child: Row(
-                      crossAxisAlignment: CrossAxisAlignment.center,
-                      children: [
-                        Expanded(
-                          child: _CleanFaceOffBlock(
-                            data: widget.data,
-                            isWhite: true,
-                            locked: locked,
-                          ),
-                        ),
-                        const SizedBox(width: 12),
-                        _CompactScorePanel(data: widget.data, locked: locked),
-                        const SizedBox(width: 12),
-                        Expanded(
-                          child: _CleanFaceOffBlock(
-                            data: widget.data,
-                            isWhite: false,
-                            locked: locked,
-                          ),
-                        ),
-                      ],
-                    ),
                   ),
-                ),
-                if (isLive) ...[
-                  if (widget.showEvaluationBar)
-                    Positioned(
-                      top: 0,
-                      left: 0,
-                      right: 0,
-                      child: _HorizontalEvalBar(
-                        fen: widget.data.fen,
-                        height: 3,
-                        allowStockfishFallback: widget.allowStockfishFallback,
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: DesktopDesaturated(
+                      enabled: locked,
+                      child: Column(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        children: [
+                          _PlayerRow(
+                            data: data,
+                            isWhite: topIsWhite,
+                            result: _resultFor(data, isWhite: topIsWhite),
+                            compact: true,
+                            roomy: true,
+                            locked: locked,
+                          ),
+                          const SizedBox(height: 8),
+                          _PlayerRow(
+                            data: data,
+                            isWhite: !topIsWhite,
+                            result: _resultFor(data, isWhite: !topIsWhite),
+                            compact: true,
+                            roomy: true,
+                            locked: locked,
+                          ),
+                        ],
                       ),
                     ),
-                  Positioned(
-                    top: 5,
-                    left: 12,
-                    right: 12,
-                    child: _LiveTopInfoStrip(
-                      fen: widget.data.fen,
-                      allowStockfishFallback: widget.allowStockfishFallback,
-                    ),
                   ),
-                  Positioned(
-                    bottom: 4,
-                    left: 12,
-                    right: 12,
-                    child: _LiveLastMoveStrip(
-                      lastMove: widget.data.lastMove,
-                      fen: widget.data.fen,
-                    ),
-                  ),
+                  if (widget.lockedReason case final reason?) ...[
+                    const SizedBox(width: 10),
+                    DesktopLockGlyph(reason: reason),
+                  ],
                 ],
-                // The face-off row hugs the top padding, so a finished tile
-                // keeps an empty band under the names: the lock sits there,
-                // right-aligned with Black's name. A live tile fills that band
-                // with the last-move strip, so its lock moves beside the
-                // centred eval strip at the top instead.
-                if (widget.lockedReason case final reason?)
-                  Positioned(
-                    top: isLive ? 5 : null,
-                    bottom: isLive ? null : 10,
-                    right: 14,
-                    child: DesktopLockGlyph(reason: reason),
-                  ),
-              ],
+              ),
             ),
           ),
         ),
@@ -1222,7 +920,16 @@ class _GridLayoutState extends State<_GridLayout>
   @override
   Widget build(BuildContext context) {
     return MouseRegion(
-      onEnter: (_) => setStateAfterPointerEvent(() => _hovered = true),
+      onEnter: (_) {
+        if (!scrollHoverSuppressed) {
+          setStateAfterPointerEvent(() => _hovered = true);
+        }
+      },
+      onHover: (_) {
+        if (!_hovered && !scrollHoverSuppressed) {
+          setStateAfterPointerEvent(() => _hovered = true);
+        }
+      },
       onExit: (_) => setStateAfterPointerEvent(() => _hovered = false),
       child: MotionCard(
         borderRadius: 12,
@@ -1284,8 +991,11 @@ class _GridLayoutState extends State<_GridLayout>
                     enabled: widget.lockedReason != null,
                     child: _PlayerRow(
                       data: widget.data,
-                      isWhite: false,
-                      result: _resultFor(widget.data, isWhite: false),
+                      isWhite: _gridTopIsWhite(widget.data),
+                      result: _resultFor(
+                        widget.data,
+                        isWhite: _gridTopIsWhite(widget.data),
+                      ),
                       compact: true,
                       locked: widget.lockedReason != null,
                     ),
@@ -1353,6 +1063,7 @@ class _GridLayoutState extends State<_GridLayout>
                                       width: railWidth,
                                       height: boardSide,
                                       view: PlayerView.gridView,
+                                      flipped: _gridTopIsWhite(widget.data),
                                       allowStockfishFallback:
                                           widget.allowStockfishFallback,
                                     ),
@@ -1360,7 +1071,9 @@ class _GridLayoutState extends State<_GridLayout>
                                 Expanded(
                                   child: _BoardPreview(
                                     data: widget.data,
-                                    flipped: false,
+                                    // The names sit on the board's edges, so
+                                    // the board turns with them.
+                                    flipped: _gridTopIsWhite(widget.data),
                                   ),
                                 ),
                               ],
@@ -1405,8 +1118,11 @@ class _GridLayoutState extends State<_GridLayout>
                     enabled: widget.lockedReason != null,
                     child: _PlayerRow(
                       data: widget.data,
-                      isWhite: true,
-                      result: _resultFor(widget.data, isWhite: true),
+                      isWhite: !_gridTopIsWhite(widget.data),
+                      result: _resultFor(
+                        widget.data,
+                        isWhite: !_gridTopIsWhite(widget.data),
+                      ),
                       compact: true,
                       locked: widget.lockedReason != null,
                     ),
@@ -1429,13 +1145,21 @@ class _EvalRail extends StatelessWidget {
     required this.width,
     required this.height,
     required this.view,
+    this.flipped = false,
     this.allowStockfishFallback = true,
+    this.showText = true,
   });
 
   final String? fen;
   final double width;
   final double height;
   final PlayerView view;
+
+  /// False for hairline rails too thin to carry the eval label.
+  final bool showText;
+
+  /// White's share on top, matching a board drawn from Black's side.
+  final bool flipped;
 
   /// When false, the evaluation bar suppresses local Stockfish fallback while
   /// keeping cached / server-resolved evaluations. Used to avoid kicking off
@@ -1453,14 +1177,76 @@ class _EvalRail extends StatelessWidget {
     if (!hOk || f == null || f.isEmpty) {
       return const DesktopEvalMidpoint(child: _NoEvalSplit());
     }
-    return EvaluationBarWidgetForGames(
-      width: width,
-      height: height,
+    return _ScrollGatedEvalFallback(
       fen: f,
-      playerView: view,
-      allowStockfishFallback: allowStockfishFallback,
-      railDecorationBuilder: DesktopEvalMidpoint.behindLabel,
+      allowed: allowStockfishFallback,
+      builder:
+          (context, allowFallback) => EvaluationBarWidgetForGames(
+            width: width,
+            height: height,
+            fen: f,
+            playerView: view,
+            isFlipped: flipped,
+            allowStockfishFallback: allowFallback,
+            showText: showText,
+            railDecorationBuilder:
+                showText ? DesktopEvalMidpoint.behindLabel : null,
+          ),
     );
+  }
+}
+
+/// Applies the app-wide "a feed is scrolling" pause to one eval leaf.
+///
+/// Feeds pause live cards while they scroll so cards flying past do not start
+/// local Stockfish work. That pause used to be part of every card's build
+/// input, so each scroll start and stop rebuilt every mounted card in the
+/// grid: players, clocks, mini board and all. It is read here instead, at the
+/// eval leaf, and only changes what this leaf shows when it matters:
+///
+///  * an eval that already resolved through the Stockfish fallback keeps
+///    showing it while scrolling, so the bar neither flickers nor rebuilds;
+///  * a position with no eval yet waits for the scroll to settle before it
+///    may start the engine, then this leaf alone rebuilds.
+///
+/// [allowed] is the card's own permission (visible tab, streaming on, not a
+/// static preview); the pause can only narrow it.
+class _ScrollGatedEvalFallback extends ConsumerStatefulWidget {
+  const _ScrollGatedEvalFallback({
+    required this.fen,
+    required this.allowed,
+    required this.builder,
+  });
+
+  final String fen;
+  final bool allowed;
+  final Widget Function(BuildContext context, bool allowFallback) builder;
+
+  @override
+  ConsumerState<_ScrollGatedEvalFallback> createState() =>
+      _ScrollGatedEvalFallbackState();
+}
+
+class _ScrollGatedEvalFallbackState
+    extends ConsumerState<_ScrollGatedEvalFallback> {
+  bool _allowFallback = false;
+
+  bool _decide({required bool paused}) {
+    if (!widget.allowed) return false;
+    if (!paused) return true;
+    final provider = gameCardEvalWithStockfishFallbackProvider(widget.fen);
+    // Only look at a fallback eval that already exists; reading one that
+    // does not would create it and start the engine mid-scroll.
+    return ref.exists(provider) && ref.read(provider).hasValue;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    ref.listen<bool>(liveGameCardsPausedProvider, (_, paused) {
+      if (_decide(paused: paused) != _allowFallback) setState(() {});
+    });
+    _allowFallback = _decide(paused: ref.read(liveGameCardsPausedProvider));
+    return widget.builder(context, _allowFallback);
   }
 }
 
@@ -1571,6 +1357,7 @@ class _PlayerRow extends StatelessWidget {
     required this.isWhite,
     required this.result,
     this.compact = false,
+    this.roomy = false,
     this.locked = false,
   });
 
@@ -1578,6 +1365,10 @@ class _PlayerRow extends StatelessWidget {
   final bool isWhite;
   final String result; // '1', '0', '½', or empty while ongoing/unknown.
   final bool compact;
+
+  /// Compact geometry with a larger name and rating: the board-less card
+  /// view, where the two rows are the whole card (Home v3).
+  final bool roomy;
 
   /// Drawn inside a locked card: colour-coded title and result take the
   /// neutral tone, since their greyscaled hues fall below readable contrast.
@@ -1590,6 +1381,7 @@ class _PlayerRow extends StatelessWidget {
     final fideId = isWhite ? data.whiteFideId : data.blackFideId;
     final title = isWhite ? data.whiteTitle : data.blackTitle;
     final rating = isWhite ? data.whiteRating : data.blackRating;
+    final displayName = desktopTablePlayerValue(name);
     final clockSeconds =
         isWhite ? data.whiteClockSeconds : data.blackClockSeconds;
     final clockCentiseconds =
@@ -1607,6 +1399,10 @@ class _PlayerRow extends StatelessWidget {
 
     return Row(
       children: [
+        if (data.matchPlayAnchorIsWhite != null) ...[
+          MatchPlayColorMark(isWhite: isWhite),
+          const SizedBox(width: 6),
+        ],
         BackfilledFederationFlag(
           federation: fed,
           fideId: fideId,
@@ -1624,28 +1420,55 @@ class _PlayerRow extends StatelessWidget {
           const SizedBox(width: 6),
         ],
         Expanded(
-          child: DesktopCompactPlayerNameText(
-            name: name,
-            style: TextStyle(
-              color: kWhiteColor,
-              fontSize: compact ? 11.5 : 14,
-              fontWeight: FontWeight.w600,
-              letterSpacing: 0.05,
-            ),
+          child: Row(
+            children: [
+              // Board cards have room for the source's full player name.
+              // Only the name yields when a narrow card needs space for the
+              // adjacent recorded rating and the trailing clock/result.
+              Flexible(
+                child:
+                    roomy
+                        // The card view shortens to "Last, F." when tight.
+                        ? DesktopCompactPlayerNameText(
+                          name: displayName,
+                          style: const TextStyle(
+                            color: kWhiteColor,
+                            fontSize: 13,
+                            fontWeight: FontWeight.w600,
+                            letterSpacing: 0.05,
+                          ),
+                        )
+                        : Text(
+                          displayName.isEmpty ? 'Unknown' : displayName,
+                          maxLines: 1,
+                          softWrap: false,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            color: kWhiteColor,
+                            fontSize: compact ? 11.5 : 14,
+                            fontWeight: FontWeight.w600,
+                            letterSpacing: 0.05,
+                          ),
+                        ),
+              ),
+              if (rating > 0) ...[
+                const SizedBox(width: 4),
+                Text(
+                  '($rating)',
+                  style: TextStyle(
+                    color:
+                        roomy
+                            ? kWhiteColor.withValues(alpha: 0.55)
+                            : kWhiteColor70,
+                    fontSize: roomy ? 12 : (compact ? 10.5 : 12),
+                    fontWeight: FontWeight.w500,
+                    fontFeatures: const [FontFeature.tabularFigures()],
+                  ),
+                ),
+              ],
+            ],
           ),
         ),
-        if (rating > 0) ...[
-          const SizedBox(width: 8),
-          Text(
-            '$rating',
-            style: TextStyle(
-              color: kWhiteColor70,
-              fontSize: compact ? 10.5 : 12,
-              fontWeight: FontWeight.w500,
-              fontFeatures: const [FontFeature.tabularFigures()],
-            ),
-          ),
-        ],
         if (hasClockData && isOngoing) ...[
           const SizedBox(width: 10),
           _ClockPill(
@@ -1689,7 +1512,7 @@ class _ClockPill extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final fg = isActive ? kPrimaryColor : kWhiteColor70;
-    return Container(
+    final pill = Container(
       padding: EdgeInsets.symmetric(
         horizontal: compact ? 5 : 7,
         vertical: compact ? 1.5 : 2.5,
@@ -1719,6 +1542,10 @@ class _ClockPill extends StatelessWidget {
         ),
       ),
     );
+    // The running clock repaints every second. Its own layer keeps that
+    // from repainting the whole card body (names, ratings, badges) with it;
+    // an idle clock never repaints, so it adds no layer.
+    return isActive ? RepaintBoundary(child: pill) : pill;
   }
 }
 
@@ -1839,22 +1666,69 @@ String _resultFor(GameCardData data, {required bool isWhite}) =>
       customPoints: isWhite ? data.whiteCustomPoints : data.blackCustomPoints,
     );
 
-String _resultLabel(GameCardData data) {
-  if (data.status.isFinished) {
-    return '${_resultFor(data, isWhite: true)} – ${_resultFor(data, isWhite: false)}';
-  }
-  return data.status == GameStatus.ongoing ? 'Underway' : '';
-}
+/// Whether the first side of a card (left / top line) is White. Always true
+/// except for a match-play card whose side A has Black in this game.
+bool _firstSideIsWhite(GameCardData data) =>
+    data.matchPlayAnchorIsWhite ?? true;
+
+/// Grid cards put names on the board's edges: Black on top as always, side A
+/// on top in match play (with the board turned to match).
+bool _gridTopIsWhite(GameCardData data) => data.matchPlayAnchorIsWhite ?? false;
 
 /// Per-layout tile sizing for [DesktopGameCardsFlow].
 ///
 /// Compact and list render in a responsive multi-column grid instead of
 /// full-width vertical strips. The available pane width determines how many
 /// readable cards fit, including a single column in narrow panes.
-const double _kListTileTargetWidth = 360;
-const double _kListTileHeight = 138;
-const double _kCompactTileTargetWidth = 300;
-const double _kCompactTileHeight = 82;
+/// List rows span the full width: one column at any pane size.
+const double _kListTileTargetWidth = 1e6;
+const double _kListTileHeight = 48;
+
+/// Card view tiles: at least 270 px wide, two stacked player rows.
+const double _kCompactTileTargetWidth = 270;
+const double _kCompactTileHeight = 68;
+
+/// Card edge and list-row hover, shared by the card and list views.
+const Color kGameCardEdgeColor = Color(0xFF2A2A2D);
+const Color kGameListRowHoverColor = Color(0xFF202023);
+const Color _kGameListDividerColor = Color(0xFF222225);
+
+/// Vertical padding inside a list panel, above the first row and below the
+/// last.
+const double kGameListPanelPadding = 4;
+
+/// Marks a subtree whose list rows sit inside one shared panel, so each row
+/// draws flat (the panel is the card) instead of as its own card.
+class DesktopGameListPanelScope extends InheritedWidget {
+  const DesktopGameListPanelScope({super.key, required super.child});
+
+  static bool of(BuildContext context) =>
+      context.getInheritedWidgetOfExactType<DesktopGameListPanelScope>() !=
+      null;
+
+  @override
+  bool updateShouldNotify(DesktopGameListPanelScope oldWidget) => false;
+}
+
+/// The list view's panel: one card holding every row (Home v3).
+const BoxDecoration kDesktopGameListPanelDecoration = BoxDecoration(
+  color: kBlack2Color,
+  borderRadius: BorderRadius.all(Radius.circular(12)),
+  border: Border.fromBorderSide(BorderSide(color: kGameCardEdgeColor)),
+);
+
+/// A hairline above every list row but the first.
+Widget desktopGameListRowDivider(int index, Widget row) {
+  if (index == 0) return row;
+  return DecoratedBox(
+    position: DecorationPosition.foreground,
+    decoration: const BoxDecoration(
+      border: Border(top: BorderSide(color: _kGameListDividerColor)),
+    ),
+    child: row,
+  );
+}
+
 const double _kGridTileTargetWidth = 280;
 
 /// Responsive multi-column flow for [DesktopGameCard]s. Replaces the legacy
@@ -1933,13 +1807,14 @@ class DesktopGameCardsFlow extends StatelessWidget {
         return const DesktopGameCardsFlowMetrics(
           targetWidth: _kCompactTileTargetWidth,
           tileHeight: _kCompactTileHeight,
-          spacing: 6,
+          spacing: 10,
         );
       case DesktopCardLayout.list:
+        // Rows share one panel; dividers, not gaps, separate them.
         return const DesktopGameCardsFlowMetrics(
           targetWidth: _kListTileTargetWidth,
           tileHeight: _kListTileHeight,
-          spacing: 8,
+          spacing: 0,
         );
       case DesktopCardLayout.grid:
         return const DesktopGameCardsFlowMetrics(
@@ -2000,6 +1875,37 @@ class DesktopGameCardsFlow extends StatelessWidget {
                   .toDouble();
           final cellHeight = mainAxisExtent ?? cellWidth / aspect;
           final rows = (itemCount / columns).ceil();
+          if (layout == DesktopCardLayout.list) {
+            // One panel holds every row; hairlines separate them.
+            return Padding(
+              padding: padding ?? EdgeInsets.zero,
+              child: DesktopGameListPanelScope(
+                child: DecoratedBox(
+                  decoration: kDesktopGameListPanelDecoration,
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(
+                      vertical: kGameListPanelPadding,
+                    ),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      // Rows span the panel's full width.
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        for (var i = 0; i < itemCount; i++)
+                          SizedBox(
+                            height: cellHeight,
+                            child: desktopGameListRowDivider(
+                              i,
+                              itemBuilder(context, i),
+                            ),
+                          ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            );
+          }
           return Padding(
             padding: padding ?? EdgeInsets.zero,
             child: Column(
@@ -2030,6 +1936,24 @@ class DesktopGameCardsFlow extends StatelessWidget {
           );
         }
 
+        if (layout == DesktopCardLayout.list) {
+          return DesktopGameListPanelScope(
+            child: DecoratedBox(
+              decoration: kDesktopGameListPanelDecoration,
+              child: ListView.builder(
+                controller: scrollController,
+                padding: (padding ?? EdgeInsets.zero).add(
+                  const EdgeInsets.symmetric(vertical: kGameListPanelPadding),
+                ),
+                itemExtent: metrics.tileHeight,
+                itemCount: itemCount,
+                itemBuilder:
+                    (context, i) =>
+                        desktopGameListRowDivider(i, itemBuilder(context, i)),
+              ),
+            ),
+          );
+        }
         return GridView.builder(
           controller: embedded ? null : scrollController,
           padding: padding,
@@ -2045,6 +1969,98 @@ class DesktopGameCardsFlow extends StatelessWidget {
           itemBuilder: itemBuilder,
         );
       },
+    );
+  }
+}
+
+/// Sliver form of an embedded [DesktopGameCardsFlow], for card sections that
+/// live directly in a [CustomScrollView].
+///
+/// The embedded flow lays a section out as plain rows, so a section scrolled
+/// into view mounted every one of its cards (mini board, live subscription,
+/// eval reads, hover state) in a single frame. This builds only the cards in
+/// and near the viewport, with the same column math, spacing and cell size.
+class DesktopGameCardsSliverFlow extends StatelessWidget {
+  const DesktopGameCardsSliverFlow({
+    super.key,
+    required this.layout,
+    required this.itemCount,
+    required this.itemBuilder,
+    this.padding,
+    this.onColumnsResolved,
+  });
+
+  final DesktopCardLayout layout;
+  final int itemCount;
+  final IndexedWidgetBuilder itemBuilder;
+  final EdgeInsetsGeometry? padding;
+
+  /// See [DesktopGameCardsFlow.onColumnsResolved]; runs during layout, so it
+  /// must only stash the value.
+  final ValueChanged<int>? onColumnsResolved;
+
+  @override
+  Widget build(BuildContext context) {
+    final resolvedPadding =
+        padding?.resolve(Directionality.of(context)) ?? EdgeInsets.zero;
+    return SliverPadding(
+      padding: resolvedPadding,
+      sliver: SliverLayoutBuilder(
+        builder: (context, constraints) {
+          final metrics = DesktopGameCardsFlow.metricsFor(layout);
+          final columns = DesktopGameCardsFlow.columnCountForWidth(
+            layout,
+            constraints.crossAxisExtent,
+          );
+          onColumnsResolved?.call(columns);
+          final gridDelegate =
+              layout == DesktopCardLayout.grid
+                  ? SliverGridDelegateWithFixedCrossAxisCount(
+                    crossAxisCount: columns,
+                    mainAxisSpacing: metrics.spacing,
+                    crossAxisSpacing: metrics.spacing,
+                    childAspectRatio: 0.95,
+                  )
+                  : SliverGridDelegateWithFixedCrossAxisCount(
+                    crossAxisCount: columns,
+                    mainAxisSpacing: metrics.spacing,
+                    crossAxisSpacing: metrics.spacing,
+                    mainAxisExtent: metrics.tileHeight,
+                  );
+          if (layout == DesktopCardLayout.list) {
+            // One panel holds every row; hairlines separate them.
+            return DesktopGameListPanelScope(
+              child: DecoratedSliver(
+                decoration: kDesktopGameListPanelDecoration,
+                sliver: SliverPadding(
+                  padding: const EdgeInsets.symmetric(
+                    vertical: kGameListPanelPadding,
+                  ),
+                  sliver: SliverFixedExtentList(
+                    itemExtent: metrics.tileHeight,
+                    delegate: SliverChildBuilderDelegate(
+                      (context, i) =>
+                          desktopGameListRowDivider(i, itemBuilder(context, i)),
+                      childCount: itemCount,
+                      addAutomaticKeepAlives: false,
+                    ),
+                  ),
+                ),
+              ),
+            );
+          }
+          return SliverGrid(
+            gridDelegate: gridDelegate,
+            delegate: SliverChildBuilderDelegate(
+              itemBuilder,
+              childCount: itemCount,
+              // Cards hold live subscriptions; the cache window, not
+              // keep-alive, decides which off-screen cards stay mounted.
+              addAutomaticKeepAlives: false,
+            ),
+          );
+        },
+      ),
     );
   }
 }

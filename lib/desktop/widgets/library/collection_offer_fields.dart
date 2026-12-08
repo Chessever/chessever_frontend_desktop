@@ -1,0 +1,798 @@
+/// "How readers get it": the author's offer and copy rules in the publish
+/// dialog (CONTRACT §11). Every mode (free, Premium, free with Premium or
+/// bought, sold, sold with an exclusive Premium price), a price from the
+/// ladder, and who may copy or save the games and how much of a game a copy
+/// holds. Saved on its own through the console route for this collection,
+/// because Library publication never writes these (§2.5).
+library;
+
+import 'dart:async';
+
+import 'package:flutter/material.dart';
+import 'package:forui/forui.dart';
+import 'package:hooks_riverpod/hooks_riverpod.dart';
+
+import 'package:chessever/desktop/services/collection_offer_publisher.dart';
+import 'package:chessever/desktop/widgets/cursor_mode.dart';
+import 'package:chessever/desktop/widgets/desktop_dialog_button.dart';
+import 'package:chessever/repository/gamebase/collections/collection_price_ladder.dart';
+import 'package:chessever/repository/gamebase/collections/collections_models.dart';
+import 'package:chessever/theme/app_theme.dart';
+
+/// What readers see for [settings], in the console's words: "Free",
+/// "Premium", "\$9.99, free with Premium", "Sold, \$29.99",
+/// "Sold, \$29.99 (\$19.99 with Premium)".
+String collectionOfferSummary(CollectionOfferSettings settings) {
+  String? price(int? tier) =>
+      isCollectionLadderTier(tier) ? collectionTierLabel(tier!) : null;
+  final full = price(settings.sentPriceTier);
+  final member = price(settings.sentPremiumPriceTier);
+  return switch (settings.mode) {
+    CollectionMode.free => 'Free',
+    CollectionMode.premium => 'Premium',
+    CollectionMode.premiumOrPaid =>
+      full == null ? 'Free with Premium' : '$full, free with Premium',
+    CollectionMode.paid => full == null ? 'Sold' : 'Sold, $full',
+    CollectionMode.paidDiscount =>
+      full == null
+          ? 'Sold'
+          : member == null
+          ? 'Sold, $full'
+          : 'Sold, $full ($member with Premium)',
+  };
+}
+
+/// What a buyer, a Premium member and a free reader may take off the board
+/// under [rules], in one line for the author.
+String collectionCopySummary(CollectionCopyRules rules) {
+  final groups = rules.copy;
+  final who = [
+    if (groups.free) 'free readers',
+    if (groups.premium) 'Premium members',
+    if (groups.buyers) 'buyers',
+  ];
+  if (who.isEmpty) return 'Nobody can copy the PGN. It stays in ChessEver.';
+  final names =
+      who.length == 1
+          ? who.first
+          : '${who.sublist(0, who.length - 1).join(', ')} and ${who.last}';
+  final what =
+      rules.analysis == CollectionCopyLevel.moves
+          ? 'the moves only'
+          : 'the PGN with its analysis';
+  return '${names[0].toUpperCase()}${names.substring(1)} can copy $what.';
+}
+
+/// Called after a save with what the console now holds, and whether the
+/// mode or a price changed (a published book then went back to review).
+typedef CollectionOfferSaved =
+    void Function(CollectionOfferSettings settings, bool offerChanged);
+
+class CollectionOfferFields extends ConsumerStatefulWidget {
+  const CollectionOfferFields({
+    super.key,
+    required this.bookId,
+    this.enabled = true,
+    this.onSaved,
+  });
+
+  /// The collection the folder became. Null until its details were saved.
+  final String? bookId;
+  final bool enabled;
+  final CollectionOfferSaved? onSaved;
+
+  @override
+  ConsumerState<CollectionOfferFields> createState() =>
+      _CollectionOfferFieldsState();
+}
+
+class _CollectionOfferFieldsState extends ConsumerState<CollectionOfferFields> {
+  CollectionOfferSettings? _saved;
+  CollectionOfferSettings? _draft;
+  bool _loading = false;
+  bool _saving = false;
+  String? _loadError;
+  bool _blocked = false;
+  String? _error;
+  String? _notice;
+
+  /// Bumped whenever the draft is replaced from outside the selects, so
+  /// they show the new value.
+  int _generation = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    unawaited(_load());
+  }
+
+  @override
+  void didUpdateWidget(CollectionOfferFields oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.bookId != widget.bookId) unawaited(_load());
+  }
+
+  Future<void> _load() async {
+    final id = widget.bookId;
+    final publisher = ref.read(collectionOfferPublisherProvider);
+    if (id == null || !publisher.isConfigured) return;
+    setState(() {
+      _loading = true;
+      _loadError = null;
+      _blocked = false;
+    });
+    try {
+      final settings = await publisher.load(id);
+      if (!mounted) return;
+      setState(() {
+        _saved = settings;
+        _draft = settings;
+        _generation++;
+      });
+    } on CollectionOfferException catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _loadError = e.message;
+        _blocked = e.notAllowed || e.unavailable;
+      });
+    } catch (_) {
+      if (!mounted) return;
+      setState(
+        () =>
+            _loadError =
+                "Couldn't load how this collection is offered. Retry when connected.",
+      );
+    } finally {
+      if (mounted) setState(() => _loading = false);
+    }
+  }
+
+  void _edit(CollectionOfferSettings next) => setState(() {
+    _draft = next;
+    _error = null;
+    _notice = null;
+  });
+
+  /// Applies [change] to the draft as it is now, so two edits before the
+  /// next frame never undo each other.
+  void _update(
+    CollectionOfferSettings Function(CollectionOfferSettings draft) change,
+  ) {
+    final draft = _draft;
+    if (draft != null) _edit(change(draft));
+  }
+
+  void _pickMode(CollectionMode mode) {
+    final draft = _draft;
+    if (draft == null || draft.mode == mode) return;
+    var price = draft.priceTier;
+    var member = draft.premiumPriceTier;
+    if (mode.isPaid && !isCollectionLadderTier(price)) price = null;
+    if (mode.hasPremiumPrice &&
+        price != null &&
+        member != null &&
+        member >= price) {
+      member = null;
+    }
+    _edit(
+      draft.copyWith(
+        mode: mode,
+        priceTier: () => price,
+        premiumPriceTier: () => member,
+      ),
+    );
+  }
+
+  Future<void> _save() async {
+    final id = widget.bookId;
+    final before = _saved;
+    final after = _draft;
+    if (id == null || before == null || after == null || _saving) return;
+    final problem = after.problem;
+    if (problem != null) {
+      setState(() => _error = problem);
+      return;
+    }
+    final offerChanged = !after.sameOfferAs(before);
+    setState(() {
+      _saving = true;
+      _error = null;
+      _notice = null;
+    });
+    try {
+      final saved = await ref
+          .read(collectionOfferPublisherProvider)
+          .save(id, before: before, after: after);
+      if (!mounted) return;
+      setState(() {
+        _saved = saved;
+        _draft = saved;
+        _generation++;
+        _notice =
+            offerChanged && before.isPublished
+                ? 'Saved. ChessEver reviews the new offer before readers see '
+                    'it again.'
+                : offerChanged
+                ? 'Saved. ChessEver reviews it with the collection.'
+                : 'Saved. The copy rules apply now.';
+      });
+      widget.onSaved?.call(saved, offerChanged);
+    } on CollectionOfferException catch (e) {
+      if (mounted) setState(() => _error = e.message);
+    } catch (_) {
+      if (mounted) {
+        setState(
+          () =>
+              _error =
+                  "Couldn't save. Your choices are still here. Retry when connected.",
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _saving = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final publisher = ref.watch(collectionOfferPublisherProvider);
+    // A build that cannot reach the console (no account, a test proxy) has
+    // nothing to offer here; the rest of the dialog works as before.
+    if (!publisher.isConfigured) return const SizedBox.shrink();
+    return Padding(
+      key: const ValueKey('collection-offer-fields'),
+      padding: const EdgeInsets.only(top: 8, bottom: 20),
+      child: Container(
+        padding: const EdgeInsets.fromLTRB(18, 16, 18, 18),
+        decoration: BoxDecoration(
+          color: kWhiteColor.withValues(alpha: 0.03),
+          borderRadius: BorderRadius.circular(10),
+          border: Border.all(color: kDividerColor),
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            const Text(
+              'How readers get it',
+              style: TextStyle(
+                color: kWhiteColor,
+                fontSize: 15,
+                height: 1.3,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+            const SizedBox(height: 4),
+            Text(
+              'Who reads it, what it costs, and who may take the PGN off the '
+              'board. ChessEver approves every collection before readers see it.',
+              style: _hintStyle,
+            ),
+            const SizedBox(height: 14),
+            ..._content(),
+          ],
+        ),
+      ),
+    );
+  }
+
+  List<Widget> _content() {
+    if (widget.bookId == null) {
+      return [
+        Text(
+          'Save the collection once to choose how it is offered and who may '
+          'copy its games.',
+          style: _hintStyle,
+        ),
+      ];
+    }
+    if (_loading && _draft == null) {
+      return [Text('Loading…', style: _hintStyle)];
+    }
+    final draft = _draft;
+    final saved = _saved;
+    if (draft == null || saved == null) {
+      return [
+        Text(_loadError ?? '', style: _hintStyle),
+        if (!_blocked) ...[
+          const SizedBox(height: 10),
+          Align(
+            alignment: Alignment.centerLeft,
+            child: DesktopDialogButton(
+              label: 'Retry',
+              onPress: () => unawaited(_load()),
+            ),
+          ),
+        ],
+      ];
+    }
+    final enabled = widget.enabled && !_saving;
+    final modes = [
+      for (final mode in kCollectionOfferModes)
+        if (!mode.isPaid || draft.paidEnabled || saved.mode == mode) mode,
+    ];
+    final offerChanged = !draft.sameOfferAs(saved);
+    final changed = offerChanged || draft.copyRules != saved.copyRules;
+    final tiers = collectionLadderTiers;
+    final price = draft.priceTier;
+    return [
+      _Label('Who reads it'),
+      const SizedBox(height: 8),
+      for (final mode in modes)
+        _ChoiceRow(
+          key: ValueKey('collection-offer-mode-${mode.apiValue}'),
+          title: collectionOfferModeLabel(mode),
+          detail: collectionOfferModeDetail(mode),
+          selected: draft.mode == mode,
+          enabled: enabled && (!mode.isPaid || draft.paidEnabled),
+          onSelect: () => _pickMode(mode),
+        ),
+      if (!draft.paidEnabled) ...[
+        const SizedBox(height: 4),
+        Text(
+          'Selling collections is not open yet. Free and Premium are '
+          'available now.',
+          key: const ValueKey('collection-offer-paid-closed'),
+          style: _hintStyle,
+        ),
+      ],
+      if (draft.mode.isPaid) ...[
+        const SizedBox(height: 16),
+        Wrap(
+          spacing: 12,
+          runSpacing: 12,
+          children: [
+            SizedBox(
+              width: 200,
+              child: FSelect<int>(
+                key: ValueKey('collection-offer-price-$_generation'),
+                label: const Text('Price'),
+                hint: 'Choose a price',
+                enabled: enabled,
+                initialValue: price,
+                onChange: (tier) {
+                  if (tier == null) return;
+                  _update((draft) {
+                    final member = draft.premiumPriceTier;
+                    return draft.copyWith(
+                      priceTier: () => tier,
+                      premiumPriceTier:
+                          () => member != null && member < tier ? member : null,
+                    );
+                  });
+                },
+                items: {for (final t in tiers) collectionTierLabel(t): t},
+              ),
+            ),
+            if (draft.mode.hasPremiumPrice)
+              SizedBox(
+                width: 200,
+                child: FSelect<int>(
+                  key: ValueKey(
+                    'collection-offer-premium-price-$_generation-$price',
+                  ),
+                  label: const Text('Premium price'),
+                  hint:
+                      price == null ? 'Choose the price first' : 'Lower price',
+                  enabled: enabled && price != null && price > 1,
+                  initialValue: draft.premiumPriceTier,
+                  onChange: (tier) {
+                    if (tier == null) return;
+                    _update(
+                      (draft) => draft.copyWith(premiumPriceTier: () => tier),
+                    );
+                  },
+                  items: {
+                    for (final t in tiers)
+                      if (price != null && t < price) collectionTierLabel(t): t,
+                  },
+                ),
+              ),
+          ],
+        ),
+        const SizedBox(height: 8),
+        Text(
+          'Prices in US dollars. Buyers keep it for good; a new price applies '
+          'to new sales only.',
+          style: _hintStyle,
+        ),
+      ],
+      const SizedBox(height: 10),
+      Text(
+        'Readers see: ${collectionOfferSummary(draft)}',
+        key: const ValueKey('collection-offer-summary'),
+        style: const TextStyle(
+          color: kWhiteColor,
+          fontSize: 12.5,
+          fontWeight: FontWeight.w600,
+          fontFeatures: [FontFeature.tabularFigures()],
+        ),
+      ),
+      const SizedBox(height: 20),
+      _Label('Copy and save'),
+      const SizedBox(height: 4),
+      Text(
+        'The PGN is what you protect. Choose who may copy or export it, and '
+        'who may save the games to their Library.',
+        style: _hintStyle,
+      ),
+      const SizedBox(height: 10),
+      _GroupsRow(
+        key: const ValueKey('collection-offer-copy'),
+        title: 'Copy games',
+        groups: draft.copyRules.copy,
+        enabled: enabled,
+        sold: draft.mode.isPaid,
+        onChanged:
+            (groups) => _update(
+              (draft) => draft.copyWith(
+                copyRules: CollectionCopyRules(
+                  copy: groups,
+                  save: draft.copyRules.save,
+                  analysis: draft.copyRules.analysis,
+                ),
+              ),
+            ),
+      ),
+      const SizedBox(height: 10),
+      _GroupsRow(
+        key: const ValueKey('collection-offer-save'),
+        title: 'Save to Library',
+        groups: draft.copyRules.save,
+        enabled: enabled,
+        sold: draft.mode.isPaid,
+        onChanged:
+            (groups) => _update(
+              (draft) => draft.copyWith(
+                copyRules: CollectionCopyRules(
+                  copy: draft.copyRules.copy,
+                  save: groups,
+                  analysis: draft.copyRules.analysis,
+                ),
+              ),
+            ),
+      ),
+      const SizedBox(height: 12),
+      _Label('A copy includes'),
+      const SizedBox(height: 6),
+      Wrap(
+        spacing: 8,
+        runSpacing: 8,
+        children: [
+          for (final level in const [
+            CollectionCopyLevel.full,
+            CollectionCopyLevel.moves,
+          ])
+            SizedBox(
+              width: 220,
+              child: _ChoiceRow(
+                key: ValueKey('collection-offer-analysis-${level.wireName}'),
+                title:
+                    level == CollectionCopyLevel.full
+                        ? 'Moves and analysis'
+                        : 'Moves only',
+                detail:
+                    level == CollectionCopyLevel.full
+                        ? 'Comments, variations and marks'
+                        : 'No comments, variations or marks',
+                selected: draft.copyRules.analysis == level,
+                enabled: enabled,
+                onSelect:
+                    () => _update(
+                      (draft) => draft.copyWith(
+                        copyRules: CollectionCopyRules(
+                          copy: draft.copyRules.copy,
+                          save: draft.copyRules.save,
+                          analysis: level,
+                        ),
+                      ),
+                    ),
+              ),
+            ),
+        ],
+      ),
+      const SizedBox(height: 8),
+      Text(
+        collectionCopySummary(draft.copyRules),
+        key: const ValueKey('collection-offer-copy-summary'),
+        style: _hintStyle,
+      ),
+      Text(
+        'Single games can keep their own level from chessever.com/account.',
+        style: _hintStyle,
+      ),
+      const SizedBox(height: 16),
+      if (offerChanged && saved.isPublished) ...[
+        Container(
+          key: const ValueKey('collection-offer-review-note'),
+          padding: const EdgeInsets.fromLTRB(12, 10, 12, 10),
+          decoration: BoxDecoration(
+            color: kPrimaryColor.withValues(alpha: 0.08),
+            borderRadius: BorderRadius.circular(8),
+            border: Border.all(color: kPrimaryColor.withValues(alpha: 0.3)),
+          ),
+          child: const Text(
+            'This collection is live. Changing who reads it or its price '
+            'takes it out of Collections until ChessEver approves it again. '
+            'Buyers keep their copy. Copy and save changes apply at once.',
+            style: TextStyle(color: kWhiteColor, fontSize: 12.5, height: 1.45),
+          ),
+        ),
+        const SizedBox(height: 12),
+      ],
+      if (_error != null || _notice != null) ...[
+        Semantics(
+          liveRegion: true,
+          child: Text(
+            _error ?? _notice!,
+            style: TextStyle(
+              color: _error != null ? kRedColor : kWhiteColor70,
+              fontSize: 12.5,
+              height: 1.4,
+            ),
+          ),
+        ),
+        const SizedBox(height: 10),
+      ],
+      Align(
+        alignment: Alignment.centerRight,
+        child: Wrap(
+          spacing: 8,
+          children: [
+            if (changed)
+              DesktopDialogButton(
+                label: 'Undo changes',
+                tone: DesktopDialogButtonTone.ghost,
+                onPress:
+                    _saving
+                        ? null
+                        : () => setState(() {
+                          _draft = saved;
+                          _generation++;
+                          _error = null;
+                        }),
+              ),
+            DesktopDialogButton(
+              key: const ValueKey('collection-offer-save-button'),
+              label:
+                  _saving
+                      ? 'Saving…'
+                      : offerChanged && saved.isPublished
+                      ? 'Save and send for review'
+                      : 'Save how readers get it',
+              tone: DesktopDialogButtonTone.primary,
+              onPress:
+                  changed && enabled && widget.bookId != null
+                      ? () => unawaited(_save())
+                      : null,
+            ),
+          ],
+        ),
+      ),
+    ];
+  }
+}
+
+final TextStyle _hintStyle = TextStyle(
+  color: kWhiteColor.withValues(alpha: 0.6),
+  fontSize: 12,
+  height: 1.5,
+);
+
+class _Label extends StatelessWidget {
+  const _Label(this.text);
+  final String text;
+
+  @override
+  Widget build(BuildContext context) => Text(
+    text,
+    style: const TextStyle(
+      color: kWhiteColor,
+      fontSize: 13,
+      fontWeight: FontWeight.w600,
+    ),
+  );
+}
+
+/// One choice of a single-choice list: a radio mark, a title and the line
+/// that says what it means. The selected row wears the accent tint of a
+/// selected sidebar item.
+class _ChoiceRow extends StatefulWidget {
+  const _ChoiceRow({
+    super.key,
+    required this.title,
+    required this.detail,
+    required this.selected,
+    required this.enabled,
+    required this.onSelect,
+  });
+
+  final String title;
+  final String detail;
+  final bool selected;
+  final bool enabled;
+  final VoidCallback onSelect;
+
+  @override
+  State<_ChoiceRow> createState() => _ChoiceRowState();
+}
+
+class _ChoiceRowState extends State<_ChoiceRow> {
+  bool _lit = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final selected = widget.selected;
+    final enabled = widget.enabled;
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 6),
+      child: Semantics(
+        inMutuallyExclusiveGroup: true,
+        checked: selected,
+        enabled: enabled,
+        button: true,
+        label: '${widget.title}. ${widget.detail}',
+        excludeSemantics: true,
+        child: FocusableActionDetector(
+          enabled: enabled,
+          onShowHoverHighlight: (v) => setState(() => _lit = v),
+          onShowFocusHighlight: (v) => setState(() => _lit = v),
+          actions: {
+            ActivateIntent: CallbackAction<ActivateIntent>(
+              onInvoke: (_) {
+                widget.onSelect();
+                return null;
+              },
+            ),
+          },
+          child: CursorAware(
+            mode: CursorMode.hover,
+            enabled: enabled,
+            child: GestureDetector(
+              behavior: HitTestBehavior.opaque,
+              onTap: enabled ? widget.onSelect : null,
+              child: AnimatedContainer(
+                duration: const Duration(milliseconds: 120),
+                padding: const EdgeInsets.fromLTRB(12, 10, 12, 10),
+                decoration: BoxDecoration(
+                  color:
+                      selected
+                          ? kPrimaryColor.withValues(alpha: _lit ? 0.16 : 0.10)
+                          : _lit && enabled
+                          ? kBlack3Color
+                          : Colors.transparent,
+                  borderRadius: BorderRadius.circular(8),
+                  border: Border.all(
+                    color:
+                        selected
+                            ? kPrimaryColor.withValues(alpha: 0.35)
+                            : kDividerColor,
+                  ),
+                ),
+                child: Opacity(
+                  opacity: enabled ? 1 : 0.45,
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Padding(
+                        padding: const EdgeInsets.only(top: 2),
+                        child: Icon(
+                          selected
+                              ? Icons.radio_button_checked_rounded
+                              : Icons.radio_button_unchecked_rounded,
+                          size: 16,
+                          color: selected ? kPrimaryColor : kWhiteColor70,
+                        ),
+                      ),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              widget.title,
+                              style: TextStyle(
+                                color: selected ? kPrimaryColor : kWhiteColor,
+                                fontSize: 13,
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                            const SizedBox(height: 2),
+                            Text(
+                              widget.detail,
+                              style: const TextStyle(
+                                color: kWhiteColor70,
+                                fontSize: 12,
+                                height: 1.4,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// "Copy games" or "Save to Library": one checkbox per reader group.
+class _GroupsRow extends StatelessWidget {
+  const _GroupsRow({
+    super.key,
+    required this.title,
+    required this.groups,
+    required this.enabled,
+    required this.sold,
+    required this.onChanged,
+  });
+
+  final String title;
+  final CollectionActionGroups groups;
+  final bool enabled;
+
+  /// Whether the collection has buyers at all.
+  final bool sold;
+  final ValueChanged<CollectionActionGroups> onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    Widget box(String label, bool value, CollectionActionGroups next) =>
+        FCheckbox(
+          label: Text(label),
+          value: value,
+          enabled: enabled,
+          onChange: (_) => onChanged(next),
+        );
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          title,
+          style: const TextStyle(
+            color: kWhiteColor70,
+            fontSize: 12.5,
+            fontWeight: FontWeight.w600,
+          ),
+        ),
+        const SizedBox(height: 6),
+        Wrap(
+          spacing: 18,
+          runSpacing: 8,
+          children: [
+            box(
+              'Free readers',
+              groups.free,
+              CollectionActionGroups(
+                free: !groups.free,
+                premium: groups.premium,
+                buyers: groups.buyers,
+              ),
+            ),
+            box(
+              'Premium members',
+              groups.premium,
+              CollectionActionGroups(
+                free: groups.free,
+                premium: !groups.premium,
+                buyers: groups.buyers,
+              ),
+            ),
+            box(
+              sold ? 'Buyers' : 'Buyers (only for sold collections)',
+              groups.buyers,
+              CollectionActionGroups(
+                free: groups.free,
+                premium: groups.premium,
+                buyers: !groups.buyers,
+              ),
+            ),
+          ],
+        ),
+      ],
+    );
+  }
+}

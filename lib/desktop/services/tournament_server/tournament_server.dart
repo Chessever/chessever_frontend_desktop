@@ -1710,8 +1710,11 @@ class _TournamentEngine {
 /// snapshot rendering.
 final tournamentServerProvider =
     StateNotifierProvider<TournamentServer, TournamentServerState>((ref) {
-      final server = TournamentServer(canStart: () =>
-        readDesktopAccess(ref.read, desktopPlayAccessContext).isAllowed);
+      final server = TournamentServer(
+        canStart:
+            () =>
+                readDesktopAccess(ref.read, desktopPlayAccessContext).isAllowed,
+      );
       ref.onDispose(() => unawaited(server.stop()));
       // Wire engine resolver from the engineInstallProvider so the conductor
       // can find binaries without taking a Riverpod dependency itself.

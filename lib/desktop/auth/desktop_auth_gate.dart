@@ -14,6 +14,7 @@ import 'package:chessever/web/auth_return_location.dart';
 import 'package:chessever/web/web_url_sync_lifecycle.dart';
 import 'package:chessever/desktop/services/desktop_supabase_init.dart';
 import 'package:chessever/desktop/services/error_reporter.dart';
+import 'package:chessever/desktop/shell/compact_web_layout.dart';
 import 'package:chessever/desktop/shell/desktop_shell.dart';
 import 'package:chessever/desktop/widgets/mandatory_update_gate.dart';
 import 'package:chessever/desktop/widgets/desktop_window_frame.dart';
@@ -36,7 +37,7 @@ enum DesktopGuestBootstrap { idle, inFlight, failed }
 /// failure never swap the shell out for a wall.
 ///
 /// 1. **Restoring** the persisted session: a short loading frame.
-/// 2. **Any session** (guest or permanent) → [DesktopShell].
+/// 2. **Native or permanent browser session** → [DesktopShell].
 /// 3. **No session on web** → sign-in through [DesktopWelcomeScreen].
 /// 4. **No session on native launch** → a guest session is created automatically.
 /// 5. **Native sign-out, or guest creation failed** → [DesktopWelcomeScreen],
@@ -48,8 +49,9 @@ class DesktopAuthGate extends HookConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     if (!DesktopSupabaseInit.isInitialized) {
       if (kIsWeb) {
-        return const DesktopStandaloneWindowChrome(
-          child: WebSignInPreviewGate(),
+        return DesktopStandaloneWindowChrome(
+          framelessContent: isCompactWebLayout(context),
+          child: const WebSignInPreviewGate(),
         );
       }
       // No backend available: surface the shell so panes can still be
@@ -187,8 +189,9 @@ class DesktopAuthGate extends HookConsumerWidget {
         return const DesktopStandaloneWindowChrome(child: _GateLoading());
       case DesktopAuthGateView.welcome:
         if (kIsWeb) {
-          return const DesktopStandaloneWindowChrome(
-            child: WebSignInPreviewGate(),
+          return DesktopStandaloneWindowChrome(
+            framelessContent: isCompactWebLayout(context),
+            child: const WebSignInPreviewGate(),
           );
         }
         return DesktopStandaloneWindowChrome(

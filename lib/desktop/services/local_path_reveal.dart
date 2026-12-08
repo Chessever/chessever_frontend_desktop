@@ -159,8 +159,7 @@ bool localRevealPathIsDirectory(
   }
 }
 
-bool _defaultIsDirectory(String path) =>
-    FileSystemEntity.isDirectorySync(path);
+bool _defaultIsDirectory(String path) => FileSystemEntity.isDirectorySync(path);
 
 /// The reveal target for a stored local record: a directory reveals the folder
 /// itself, anything else reveals the containing folder with the file selected.
@@ -309,9 +308,10 @@ String resolveLocalRevealPath(
   final value = path.trim();
   if (value.isEmpty) return value;
 
-  final isAbsolute = isWindows
-      ? RegExp(r'^([A-Za-z]:[\\/]|\\\\)').hasMatch(value)
-      : value.startsWith('/');
+  final isAbsolute =
+      isWindows
+          ? RegExp(r'^([A-Za-z]:[\\/]|\\\\)').hasMatch(value)
+          : value.startsWith('/');
   if (isAbsolute) return value;
 
   final base = currentDirectory.trim();
@@ -349,9 +349,10 @@ String localPathRevealMissingDirectoryMessage(String path) =>
 String localPathRevealMissingMessageFor(
   LocalPathRevealTarget target,
   String path,
-) => target == LocalPathRevealTarget.directory
-    ? localPathRevealMissingDirectoryMessage(path)
-    : localPathRevealMissingMessage(path);
+) =>
+    target == LocalPathRevealTarget.directory
+        ? localPathRevealMissingDirectoryMessage(path)
+        : localPathRevealMissingMessage(path);
 
 /// Message shown when the file exists but the OS file manager could not be
 /// started.
@@ -429,9 +430,10 @@ Future<LocalPathRevealResult> revealLocalPathInFileManager(
   }
 
   if (windows) {
-    final request = target == LocalPathRevealTarget.directory
-        ? windowsDirectoryRevealRequest(resolved)
-        : windowsRevealRequest(resolved);
+    final request =
+        target == LocalPathRevealTarget.directory
+            ? windowsDirectoryRevealRequest(resolved)
+            : windowsRevealRequest(resolved);
     final started = (runWindowsReveal ?? _executeWindowsReveal)(request);
     if (started) {
       return LocalPathRevealResult(
@@ -446,19 +448,20 @@ Future<LocalPathRevealResult> revealLocalPathInFileManager(
     );
   }
 
-  final commands = target == LocalPathRevealTarget.directory
-      ? localPathDirectoryRevealCommands(
-          path: resolved,
-          isWindows: false,
-          isMacOS: macos,
-          isLinux: linux,
-        )
-      : localPathRevealCommands(
-          path: resolved,
-          isWindows: false,
-          isMacOS: macos,
-          isLinux: linux,
-        );
+  final commands =
+      target == LocalPathRevealTarget.directory
+          ? localPathDirectoryRevealCommands(
+            path: resolved,
+            isWindows: false,
+            isMacOS: macos,
+            isLinux: linux,
+          )
+          : localPathRevealCommands(
+            path: resolved,
+            isWindows: false,
+            isMacOS: macos,
+            isLinux: linux,
+          );
   if (commands.isEmpty) {
     return LocalPathRevealResult(
       outcome: LocalPathRevealOutcome.unavailable,

@@ -3,6 +3,7 @@ import 'package:hooks_riverpod/hooks_riverpod.dart';
 
 import 'package:chessever/desktop/auth/desktop_guest_upgrade_dialog.dart';
 import 'package:chessever/desktop/widgets/desktop_toast.dart';
+import 'package:chessever/desktop/widgets/desktop_like_tag_offer.dart';
 import 'package:chessever/providers/auth_state_provider.dart';
 import 'package:chessever/repository/liked_games/liked_games_provider.dart';
 import 'package:chessever/screens/tour_detail/games_tour/models/games_tour_model.dart';
@@ -19,11 +20,19 @@ Future<bool?> toggleDesktopGameLike({
   required BuildContext context,
   required WidgetRef ref,
   required GamesTourModel game,
+  String? legacyLikeId,
 }) async {
   // Likes live on the account (My Likes on every device, and the community
   // ranking), so a guest or signed-out window signs in first, then the like
   // goes through in the same click. Desktop and the web port share this gate.
   final user = ref.read(currentUserProvider);
+  final listAtPress =
+      user == null || user.isAnonymous ? null : ref.read(likedGamesProvider);
+  final knowsLikes =
+      listAtPress != null &&
+      listAtPress.hasValue &&
+      !listAtPress.isLoading &&
+      !listAtPress.hasError;
   if (user == null || user.isAnonymous) {
     final signedIn = await showDesktopAccountSignIn(
       context,
@@ -48,9 +57,29 @@ Future<bool?> toggleDesktopGameLike({
     }
     return null;
   }
+  if (!context.mounted) return null;
   final notifier = ref.read(likedGamesProvider.notifier);
-  final wasLiked = notifier.isLiked(likeId);
-  final nowLiked = await notifier.toggle(game);
+  final legacyLike =
+      legacyLikeId == null
+          ? null
+          : ref
+              .read(likedGamesProvider)
+              .valueOrNull
+              ?.where((like) => like.sourceGameId == legacyLikeId)
+              .firstOrNull;
+  final canonicalLiked = notifier.isLiked(likeId);
+  final wasLiked = canonicalLiked || legacyLike != null;
+  // An outline pressed during loading or sign-in asked to like this game.
+  if (!knowsLikes && wasLiked) return null;
+  var nowLiked =
+      canonicalLiked || legacyLike == null
+          ? await notifier.toggle(game)
+          : false;
+  // Older app versions could save the same game under the Gamebase ID.
+  // Remove that saved like too when the viewer unlikes from the board.
+  if (!nowLiked && legacyLike != null) {
+    nowLiked = !await notifier.removeAnalysis(legacyLike);
+  }
   if (!context.mounted) return nowLiked == wasLiked ? null : nowLiked;
   if (nowLiked == wasLiked) {
     showDesktopToast(
@@ -60,9 +89,10 @@ Future<bool?> toggleDesktopGameLike({
     );
     return null;
   }
-  showDesktopToast(
-    context,
-    nowLiked ? 'Added to My Likes' : 'Removed from My Likes',
-  );
+  if (nowLiked) {
+    showDesktopLikeTagOffer(context, game);
+  } else {
+    showDesktopToast(context, 'Removed from My Likes');
+  }
   return nowLiked;
 }

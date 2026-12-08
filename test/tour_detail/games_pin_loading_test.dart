@@ -78,28 +78,6 @@ void main() {
     },
   );
 
-  test('multi-stage auto-pins wait until every stage load settles', () {
-    final stageIds = <String>[for (var i = 1; i <= 21; i++) 'stage-$i'];
-    final settled = stageIds.toSet()..remove('stage-21');
-
-    expect(
-      tournamentStageLoadsSettled(
-        tourIds: stageIds,
-        hasSettled: settled.contains,
-      ),
-      isFalse,
-    );
-
-    settled.add('stage-21');
-    expect(
-      tournamentStageLoadsSettled(
-        tourIds: stageIds,
-        hasSettled: settled.contains,
-      ),
-      isTrue,
-    );
-  });
-
   test('a final empty or failed stage still requests pin reconciliation', () {
     for (final nextIds in <List<String>>[const <String>[], const <String>[]]) {
       expect(

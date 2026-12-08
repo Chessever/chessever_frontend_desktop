@@ -1,5 +1,5 @@
 import 'dart:async';
-import 'package:chessever/desktop/widgets/desktop_scroll_controller.dart';
+import 'package:chessever/desktop/widgets/scroll_edge_arrows.dart';
 import 'package:chessever/desktop/auth/desktop_play_access.dart';
 
 import 'package:chessever/desktop/auth/desktop_access_admission.dart';
@@ -28,7 +28,9 @@ import 'package:chessever/desktop/services/tournament_server/eco_library.dart';
 import 'package:chessever/desktop/services/tournament_server/tournament_models.dart';
 import 'package:chessever/desktop/services/tournament_server/tournament_resource_assessor.dart';
 import 'package:chessever/desktop/services/tournament_server/tournament_server.dart';
+import 'package:chessever/desktop/state/play_user_country.dart';
 import 'package:chessever/desktop/state/board_annotations.dart';
+import 'package:chessever/desktop/state/board_tab_sound_mute.dart';
 import 'package:chessever/desktop/state/desktop_tabs.dart';
 import 'package:chessever/desktop/state/play_session.dart';
 import 'package:chessever/desktop/widgets/desktop_chess_board.dart';
@@ -39,6 +41,7 @@ import 'package:chessever/desktop/widgets/desktop_tooltip.dart';
 import 'package:chessever/desktop/widgets/desktop_value_slider.dart';
 import 'package:chessever/desktop/widgets/motion_translate.dart';
 import 'package:chessever/desktop/widgets/play_forui_styles.dart';
+import 'package:chessever/desktop/widgets/play_setup_layout.dart';
 import 'package:chessever/providers/board_settings_provider_new.dart';
 import 'package:chessever/theme/app_theme.dart';
 import 'package:chessever/utils/audio_player_service.dart';
@@ -59,6 +62,10 @@ class _PlayTournamentsPaneState extends ConsumerState<PlayTournamentsPane> {
   String? _focusedGameId;
   bool _userFocusedGame = false;
   _TournamentConsoleTab _tab = _TournamentConsoleTab.live;
+
+  /// Setting up a new event while an earlier one is still on screen. With
+  /// no event at all the setup page shows by itself.
+  bool _creating = false;
 
   @override
   Widget build(BuildContext context) {
@@ -84,23 +91,36 @@ class _PlayTournamentsPaneState extends ConsumerState<PlayTournamentsPane> {
         _syncDefaultHumanBoard(before, after);
       }
     });
+    final snapshot = arena.snapshot;
+    // A tournament is set up on the page, like a single game.
+    if (snapshot == null || _creating) {
+      return _TournamentSetupScreen(
+        arena: arena,
+        onCancel:
+            snapshot == null ? null : () => setState(() => _creating = false),
+        onCreate: (config) async {
+          final started = await _launchTournament(context, ref, config);
+          if (started && mounted) setState(() => _creating = false);
+        },
+      );
+    }
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        _TournamentHeader(state: arena),
+        _TournamentHeader(
+          state: arena,
+          onNewEvent: () => setState(() => _creating = true),
+        ),
         const Divider(height: 1, color: kDividerColor),
         Expanded(
-          child:
-              arena.snapshot == null
-                  ? const _EmptyState()
-                  : _TournamentConsole(
-                    snapshot: arena.snapshot!,
-                    focusedGameId: _focusedGameId,
-                    tabId: widget.tabId,
-                    selectedTab: _tab,
-                    onTabChanged: (tab) => setState(() => _tab = tab),
-                    onFocusGame: _focusGameManually,
-                  ),
+          child: _TournamentConsole(
+            snapshot: snapshot,
+            focusedGameId: _focusedGameId,
+            tabId: widget.tabId,
+            selectedTab: _tab,
+            onTabChanged: (tab) => setState(() => _tab = tab),
+            onFocusGame: _focusGameManually,
+          ),
         ),
       ],
     );
@@ -403,9 +423,10 @@ class _TournamentConsoleTabs extends StatelessWidget {
 }
 
 class _TournamentHeader extends ConsumerWidget {
-  const _TournamentHeader({required this.state});
+  const _TournamentHeader({required this.state, required this.onNewEvent});
 
   final TournamentServerState state;
+  final VoidCallback onNewEvent;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -463,7 +484,7 @@ class _TournamentHeader extends ConsumerWidget {
                 ],
               ),
             ),
-            _TournamentRunControl(state: state),
+            _TournamentRunControl(state: state, onNewEvent: onNewEvent),
             if (snapshot != null) ...[
               const SizedBox(width: 8),
               _TournamentAbortControl(state: state),
@@ -475,7 +496,7 @@ class _TournamentHeader extends ConsumerWidget {
                     state.status == TournamentServerStatus.starting ||
                             state.status == TournamentServerStatus.stopping
                         ? null
-                        : () => _openCreateTournament(context, ref),
+                        : onNewEvent,
                 child: const Text('New event'),
               ),
             ],
@@ -487,9 +508,10 @@ class _TournamentHeader extends ConsumerWidget {
 }
 
 class _TournamentRunControl extends ConsumerWidget {
-  const _TournamentRunControl({required this.state});
+  const _TournamentRunControl({required this.state, required this.onNewEvent});
 
   final TournamentServerState state;
+  final VoidCallback onNewEvent;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -527,7 +549,7 @@ class _TournamentRunControl extends ConsumerWidget {
               ? null
               : () {
                 if (snapshot == null) {
-                  unawaited(_openCreateTournament(context, ref));
+                  onNewEvent();
                 } else if (isRunning) {
                   unawaited(_stopTournamentStream(context, ref));
                 } else if (completed) {
@@ -628,24 +650,24 @@ bool _admitTournament(BuildContext context, DesktopAction action) =>
       surface: 'engine_tournament_${action.name}',
     );
 
-Future<void> _openCreateTournament(BuildContext context, WidgetRef ref) async {
-  final cfg = await showFDialog<TournamentConfig>(
-    context: context,
-    builder:
-        (ctx, _, animation) => _CreateTournamentDialog(animation: animation),
-  );
-  if (cfg == null || !context.mounted) return;
+/// Starts the event set up on the page. Returns whether it started.
+Future<bool> _launchTournament(
+  BuildContext context,
+  WidgetRef ref,
+  TournamentConfig cfg,
+) async {
   // Setup is free; confirm admission before starting any tournament work.
-  if (!_admitTournament(context, DesktopAction.create)) return;
+  if (!_admitTournament(context, DesktopAction.create)) return false;
   final state = ref.read(tournamentServerProvider);
   if (state.status != TournamentServerStatus.running) {
     final ready = await ref.read(tournamentServerProvider.notifier).start();
-    if (!ready || !context.mounted) return;
+    if (!ready || !context.mounted) return false;
   }
   await ref.read(tournamentServerProvider.notifier).launchTournament(cfg);
   unawaited(
     ref.read(playAchievementsProvider.notifier).recordTournamentCreated(cfg),
   );
+  return true;
 }
 
 Future<void> _stopTournamentStream(BuildContext context, WidgetRef ref) async {
@@ -762,52 +784,6 @@ Future<void> _continueTournamentStream(
   await ref.read(tournamentServerProvider.notifier).continueTournamentStream();
 }
 
-class _EmptyState extends StatelessWidget {
-  const _EmptyState();
-
-  @override
-  Widget build(BuildContext context) {
-    return Center(
-      child: Padding(
-        padding: const EdgeInsets.all(32),
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 480),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              const Icon(
-                Icons.emoji_events_outlined,
-                color: kSecondaryTextColor,
-                size: 56,
-              ),
-              const SizedBox(height: 16),
-              const Text(
-                'No tournament running',
-                style: TextStyle(
-                  color: kWhiteColor,
-                  fontSize: 18,
-                  fontWeight: FontWeight.w700,
-                ),
-              ),
-              const SizedBox(height: 8),
-              Text(
-                'Select New event. Include yourself to get playable pairings, '
-                'or run a pure engine stream to watch.',
-                textAlign: TextAlign.center,
-                style: const TextStyle(
-                  color: kSecondaryTextColor,
-                  fontSize: 13,
-                  height: 1.5,
-                ),
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-}
-
 class _LiveBrowser extends StatelessWidget {
   const _LiveBrowser({
     required this.snapshot,
@@ -875,7 +851,7 @@ class _LiveGamesRail extends StatelessWidget {
     final rounds = _roundGroupsForLiveRail(snapshot);
     return Container(
       color: kBlack2Color,
-      child: DesktopScrollHost(
+      child: ScrollEdgeArrows(
         child: ListView.separated(
           padding: const EdgeInsets.all(10),
           itemCount: rounds.length,
@@ -1094,7 +1070,7 @@ class _PairingLine extends StatelessWidget {
           child: ClipRRect(
             borderRadius: BorderRadius.circular(2),
             child:
-                part == null
+                part == null || part.identity.countryCode.isEmpty
                     ? Container(color: kBlack3Color)
                     : CountryFlag.fromCountryCode(part.identity.countryCode),
           ),
@@ -1183,7 +1159,15 @@ class _FocusedGameViewState extends ConsumerState<_FocusedGameView> {
       return;
     }
     final settings = ref.read(boardSettingsProviderNew).valueOrNull;
-    if (settings?.soundEnabled == false) return;
+    // A Play tab left in the background keeps watching its focused game; its
+    // move sounds must not leak into the tab the user is actually reading.
+    if (!shouldPlayTabSound(
+      tabId: widget.tabId,
+      activeTabId: ref.read(desktopTabsProvider).activeId,
+      globallyEnabled: settings?.soundEnabled ?? true,
+    )) {
+      return;
+    }
     _lastSoundKey = key;
     final san = _lastMoveSan(game);
     if (san == null) {
@@ -1580,7 +1564,7 @@ class _ParticipantRow extends StatelessWidget {
           child: ClipRRect(
             borderRadius: BorderRadius.circular(3),
             child:
-                participant == null
+                participant == null || participant!.identity.countryCode.isEmpty
                     ? Container(color: kBlack3Color)
                     : CountryFlag.fromCountryCode(
                       participant!.identity.countryCode,
@@ -1808,7 +1792,7 @@ class _StandingsRailState extends State<_StandingsRail> {
           ),
           const Divider(height: 1, color: kDividerColor),
           Expanded(
-            child: DesktopScrollHost(
+            child: ScrollEdgeArrows(
               child: SingleChildScrollView(
                 padding: const EdgeInsets.symmetric(vertical: 6),
                 child: SizedBox(
@@ -2079,7 +2063,7 @@ class _BracketBoard extends StatelessWidget {
       byRound.putIfAbsent(game.round, () => <TournamentGame>[]).add(game);
     }
     final rounds = byRound.keys.toList()..sort();
-    return DesktopScrollHost(
+    return ScrollEdgeArrows(
       child: ListView.separated(
         padding: const EdgeInsets.all(20),
         scrollDirection: Axis.horizontal,
@@ -2103,7 +2087,7 @@ class _BracketBoard extends StatelessWidget {
                 ),
                 const SizedBox(height: 10),
                 Expanded(
-                  child: DesktopScrollHost(
+                  child: ScrollEdgeArrows(
                     child: ListView.separated(
                       itemCount: games.length,
                       separatorBuilder: (_, __) => const SizedBox(height: 10),
@@ -2496,18 +2480,28 @@ extension _TournamentEngineModeLabel on _TournamentEngineMode {
   };
 }
 
-class _CreateTournamentDialog extends ConsumerStatefulWidget {
-  const _CreateTournamentDialog({required this.animation});
+/// The tournament setup page: the same layout as a single game's, with
+/// the event, its clock, the player's help, the bots and the openings.
+class _TournamentSetupScreen extends ConsumerStatefulWidget {
+  const _TournamentSetupScreen({
+    required this.arena,
+    required this.onCreate,
+    this.onCancel,
+  });
 
-  final Animation<double> animation;
+  final TournamentServerState arena;
+  final Future<void> Function(TournamentConfig config) onCreate;
+
+  /// Back to the event on screen; null when there is none.
+  final VoidCallback? onCancel;
 
   @override
-  ConsumerState<_CreateTournamentDialog> createState() =>
-      _CreateTournamentDialogState();
+  ConsumerState<_TournamentSetupScreen> createState() =>
+      _TournamentSetupScreenState();
 }
 
-class _CreateTournamentDialogState
-    extends ConsumerState<_CreateTournamentDialog> {
+class _TournamentSetupScreenState
+    extends ConsumerState<_TournamentSetupScreen> {
   TournamentFormat _format = TournamentFormat.roundRobin;
   int _participantCount = 8;
   TimeControlCategory _timeCategory = TimeControlCategory.blitz;
@@ -2538,6 +2532,9 @@ class _CreateTournamentDialogState
 
   @override
   Widget build(BuildContext context) {
+    // Keeps the player's federation loaded, so it is ready when the
+    // tournament starts (read in _humanParticipant).
+    ref.watch(playUserCountryCodeProvider);
     final resource = assessTournamentResources(
       participantCount: _participantCount,
       engines:
@@ -2547,214 +2544,202 @@ class _CreateTournamentDialogState
       format: _format,
       participantCount: _participantCount,
     );
-    return FDialog.raw(
-      animation: widget.animation,
-      constraints: const BoxConstraints(maxWidth: 760, maxHeight: 760),
-      builder: (context, _) {
-        return Padding(
-          padding: const EdgeInsets.fromLTRB(24, 22, 24, 20),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              const _CreateTournamentHeader(),
-              const SizedBox(height: 18),
-              Expanded(
-                child: DesktopScrollHost(
-                  child: SingleChildScrollView(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        _DialogSection(
-                          icon: FIcons.trophy,
-                          title: 'Event',
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.stretch,
-                            children: [
-                              FTextField(
-                                controller: _title,
-                                label: const Text('Title'),
-                                hint: 'ChessEver Cup',
-                                clearable: (value) => value.text.isNotEmpty,
-                              ),
-                              const SizedBox(height: 12),
-                              _fieldRow(
-                                _selectField<TournamentFormat>(
-                                  label: 'Format',
-                                  value: _format,
-                                  values: TournamentFormat.values,
-                                  format: (value) => value.displayName,
-                                  onChanged: (value) => _format = value,
-                                ),
-                                _ParticipantsField(
-                                  count: _participantCount,
-                                  onChanged:
-                                      (value) => setState(
-                                        () => _participantCount = value,
-                                      ),
-                                ),
-                              ),
-                              const SizedBox(height: 12),
-                              _IncludeUserSwitch(
-                                selected: _includeUser,
-                                onChanged:
-                                    (value) =>
-                                        setState(() => _includeUser = value),
-                              ),
-                              const SizedBox(height: 12),
-                              _ScheduleMathPreview(summary: schedule),
-                            ],
-                          ),
-                        ),
-                        const SizedBox(height: 14),
-                        _DialogSection(
-                          icon: FIcons.timer,
-                          title: 'Clock',
-                          child: _TimeControlPicker(
-                            category: _timeCategory,
-                            baseSeconds: _baseSeconds,
-                            incrementSeconds: _incrementSeconds,
-                            onCategoryChanged: (cat) {
-                              setState(() {
-                                _timeCategory = cat;
-                                if (cat != TimeControlCategory.custom) {
-                                  final preset =
-                                      kTimeControlPresets[cat]!.first;
-                                  _baseSeconds = preset.baseSeconds;
-                                  _incrementSeconds = preset.incrementSeconds;
-                                }
-                              });
-                            },
-                            onPresetSelected: (preset) {
-                              setState(() {
-                                _timeCategory = preset.category;
-                                _baseSeconds = preset.baseSeconds;
-                                _incrementSeconds = preset.incrementSeconds;
-                              });
-                            },
-                            onBaseChanged: (v) {
-                              setState(() {
-                                _baseSeconds = v.clamp(10, 3600 * 4);
-                                _timeCategory = TimeControlCategory.custom;
-                              });
-                            },
-                            onIncrementChanged: (v) {
-                              setState(() {
-                                _incrementSeconds = v.clamp(0, 180);
-                                _timeCategory = TimeControlCategory.custom;
-                              });
-                            },
-                          ),
-                        ),
-                        const SizedBox(height: 14),
-                        _DialogSection(
-                          icon: FIcons.target,
-                          title: 'Rating',
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.stretch,
-                            children: [
-                              _SliderField(
-                                label: 'Target ELO',
-                                value: _eloCenter,
-                                min: 800,
-                                max: 3200,
-                                onChanged:
-                                    (v) => setState(
-                                      () => _eloCenter = v.clamp(800, 3200),
-                                    ),
-                              ),
-                              const SizedBox(height: 14),
-                              _SliderField(
-                                label: 'ELO spread',
-                                value: _eloJitter,
-                                min: 0,
-                                max: 600,
-                                onChanged:
-                                    (v) => setState(
-                                      () => _eloJitter = v.clamp(0, 600),
-                                    ),
-                              ),
-                            ],
-                          ),
-                        ),
-                        const SizedBox(height: 14),
-                        _DialogSection(
-                          icon: FIcons.bot,
-                          title: 'Bots',
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.stretch,
-                            children: [
-                              _engineControls(),
-                              const SizedBox(height: 12),
-                              _resourcePreview(resource),
-                            ],
-                          ),
-                        ),
-                        if (_format == TournamentFormat.knockout) ...[
-                          const SizedBox(height: 14),
-                          _DialogSection(
-                            icon: FIcons.brackets,
-                            title: 'Knockout rules',
-                            child: _fieldRow(
-                              _selectField<KnockoutTiebreakMode>(
-                                label: 'Tiebreak',
-                                value: _tiebreakMode,
-                                values: KnockoutTiebreakMode.values,
-                                format: (value) => value.displayName,
-                                onChanged: (value) => _tiebreakMode = value,
-                              ),
-                              _selectField<KnockoutReseeding>(
-                                label: 'Seeding',
-                                value: _reseeding,
-                                values: KnockoutReseeding.values,
-                                format: (value) => value.displayName,
-                                onChanged: (value) => _reseeding = value,
-                              ),
-                            ),
-                          ),
-                        ],
-                        const SizedBox(height: 14),
-                        _DialogSection(
-                          icon: FIcons.route,
-                          title: 'Openings',
-                          trailing: _CountPill('${_selectedEcos.length}'),
-                          child: _ecoChips(),
-                        ),
-                      ],
-                    ),
+    final arena = widget.arena;
+    final busy =
+        arena.status == TournamentServerStatus.starting ||
+        arena.status == TournamentServerStatus.stopping;
+    final title =
+        _title.text.trim().isEmpty ? 'ChessEver Cup' : _title.text.trim();
+    return FTheme(
+      data: FThemes.zinc.dark,
+      child: PlaySetupPage(
+        title: 'Tournament',
+        subtitle: 'Run a local event against bots, with or without you.',
+        left: [
+          PlaySetupCard(
+            title: 'Event',
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                FTextField(
+                  controller: _title,
+                  label: const Text('Title'),
+                  hint: 'ChessEver Cup',
+                  clearable: (value) => value.text.isNotEmpty,
+                  onChange: (_) => setState(() {}),
+                ),
+                const SizedBox(height: 12),
+                _fieldRow(
+                  _selectField<TournamentFormat>(
+                    label: 'Format',
+                    value: _format,
+                    values: TournamentFormat.values,
+                    format: (value) => value.displayName,
+                    onChanged: (value) => _format = value,
+                  ),
+                  _ParticipantsField(
+                    count: _participantCount,
+                    onChanged:
+                        (value) => setState(() => _participantCount = value),
                   ),
                 ),
-              ),
-              const SizedBox(height: 14),
-              Row(
-                children: [
-                  Expanded(
-                    child: FButton(
-                      style: playSecondaryActionButtonStyle(),
-                      prefix: const Icon(FIcons.x),
-                      onPress: () => Navigator.of(context).pop(),
-                      child: const Text('Cancel'),
-                    ),
-                  ),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: FButton(
-                      style: playPrimaryActionButtonStyle(),
-                      prefix: const Icon(FIcons.play),
-                      onPress: () {
-                        if (!_admitTournament(context, DesktopAction.create)) {
-                          return;
-                        }
-                        Navigator.of(context).pop(_buildConfig());
-                      },
-                      child: const Text('Create and start'),
-                    ),
-                  ),
-                ],
-              ),
-            ],
+                const SizedBox(height: 12),
+                _IncludeUserSwitch(
+                  selected: _includeUser,
+                  onChanged: (value) => setState(() => _includeUser = value),
+                ),
+                const SizedBox(height: 12),
+                _ScheduleMathPreview(summary: schedule),
+              ],
+            ),
           ),
-        );
-      },
+          PlaySetupCard(
+            title: 'Clock',
+            child: _TimeControlPicker(
+              category: _timeCategory,
+              baseSeconds: _baseSeconds,
+              incrementSeconds: _incrementSeconds,
+              onCategoryChanged: (cat) {
+                setState(() {
+                  _timeCategory = cat;
+                  if (cat != TimeControlCategory.custom) {
+                    final preset = kTimeControlPresets[cat]!.first;
+                    _baseSeconds = preset.baseSeconds;
+                    _incrementSeconds = preset.incrementSeconds;
+                  }
+                });
+              },
+              onPresetSelected: (preset) {
+                setState(() {
+                  _timeCategory = preset.category;
+                  _baseSeconds = preset.baseSeconds;
+                  _incrementSeconds = preset.incrementSeconds;
+                });
+              },
+              onBaseChanged: (v) {
+                setState(() {
+                  _baseSeconds = v.clamp(10, 3600 * 4);
+                  _timeCategory = TimeControlCategory.custom;
+                });
+              },
+              onIncrementChanged: (v) {
+                setState(() {
+                  _incrementSeconds = v.clamp(0, 180);
+                  _timeCategory = TimeControlCategory.custom;
+                });
+              },
+            ),
+          ),
+        ],
+        right: [
+          PlaySetupCard(
+            title: 'Rating',
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                _SliderField(
+                  label: 'Target ELO',
+                  value: _eloCenter,
+                  min: 800,
+                  max: 3200,
+                  onChanged:
+                      (v) => setState(() => _eloCenter = v.clamp(800, 3200)),
+                ),
+                const SizedBox(height: 14),
+                _SliderField(
+                  label: 'ELO spread',
+                  value: _eloJitter,
+                  min: 0,
+                  max: 600,
+                  onChanged:
+                      (v) => setState(() => _eloJitter = v.clamp(0, 600)),
+                ),
+              ],
+            ),
+          ),
+          PlaySetupCard(
+            title: 'Bots',
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                _engineControls(),
+                const SizedBox(height: 12),
+                _resourcePreview(resource),
+              ],
+            ),
+          ),
+          if (_format == TournamentFormat.knockout)
+            PlaySetupCard(
+              title: 'Knockout rules',
+              child: _fieldRow(
+                _selectField<KnockoutTiebreakMode>(
+                  label: 'Tiebreak',
+                  value: _tiebreakMode,
+                  values: KnockoutTiebreakMode.values,
+                  format: (value) => value.displayName,
+                  onChanged: (value) => _tiebreakMode = value,
+                ),
+                _selectField<KnockoutReseeding>(
+                  label: 'Seeding',
+                  value: _reseeding,
+                  values: KnockoutReseeding.values,
+                  format: (value) => value.displayName,
+                  onChanged: (value) => _reseeding = value,
+                ),
+              ),
+            ),
+          PlaySetupCard(
+            title: 'Openings',
+            trailing: _CountPill('${_selectedEcos.length}'),
+            child: _ecoChips(),
+          ),
+        ],
+        startBar: PlaySetupStartBar(
+          heading: title,
+          facts: [
+            PlaySetupFact(
+              value: _clockLabel(_baseSeconds, _incrementSeconds),
+              label: _timeCategory.displayName,
+            ),
+            PlaySetupFact(
+              value: _format.displayName,
+              label: '$_participantCount players',
+            ),
+            PlaySetupFact(
+              value: _includeUser ? 'You play' : 'Bots only',
+              label: _includeUser ? 'Your pairings' : 'For you to watch',
+            ),
+          ],
+          detail:
+              arena.error != null ? _friendlyArenaError(arena.error!) : null,
+          detailIsError: arena.error != null,
+          secondaryAction:
+              widget.onCancel == null
+                  ? null
+                  : FButton(
+                    style: playSecondaryActionButtonStyle(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 10,
+                        vertical: 6,
+                      ),
+                    ),
+                    mainAxisSize: MainAxisSize.min,
+                    prefix: const Icon(Icons.arrow_back_rounded),
+                    onPress: busy ? null : widget.onCancel,
+                    child: const Text('Back to event'),
+                  ),
+          primaryAction: FButton(
+            style: playPrimaryActionButtonStyle(
+              padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 13),
+            ),
+            mainAxisSize: MainAxisSize.min,
+            prefix: const Icon(Icons.play_arrow_rounded),
+            onPress:
+                busy ? null : () => unawaited(widget.onCreate(_buildConfig())),
+            child: Text(busy ? 'Starting…' : 'Start tournament'),
+          ),
+        ),
+      ),
     );
   }
 
@@ -2815,7 +2800,9 @@ class _CreateTournamentDialogState
       identity: BotIdentity(
         firstName: first,
         lastName: last,
-        countryCode: 'US',
+        // The player's own federation: the country they chose for
+        // Countrymen. None chosen: no flag (never a guessed one).
+        countryCode: ref.read(playUserCountryCodeProvider) ?? '',
         elo: profile?.headlineRating ?? 1200,
         nickname: 'you',
       ),
@@ -2988,97 +2975,11 @@ class _CreateTournamentDialogState
   }
 }
 
-class _CreateTournamentHeader extends StatelessWidget {
-  const _CreateTournamentHeader();
-
-  @override
-  Widget build(BuildContext context) {
-    return Row(
-      children: [
-        Container(
-          width: 40,
-          height: 40,
-          decoration: BoxDecoration(
-            color: kPrimaryColor.withValues(alpha: 0.14),
-            border: Border.all(color: kPrimaryColor.withValues(alpha: 0.42)),
-            borderRadius: BorderRadius.circular(8),
-          ),
-          child: const Icon(FIcons.trophy, color: kLightYellowColor, size: 20),
-        ),
-        const SizedBox(width: 12),
-        const Expanded(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                'Create tournament',
-                style: TextStyle(
-                  color: kWhiteColor,
-                  fontSize: 18,
-                  fontWeight: FontWeight.w800,
-                ),
-              ),
-              SizedBox(height: 2),
-              Text(
-                'Local engine arena',
-                style: TextStyle(color: kSecondaryTextColor, fontSize: 12),
-              ),
-            ],
-          ),
-        ),
-      ],
-    );
-  }
-}
-
-class _DialogSection extends StatelessWidget {
-  const _DialogSection({
-    required this.icon,
-    required this.title,
-    required this.child,
-    this.trailing,
-  });
-
-  final IconData icon;
-  final String title;
-  final Widget child;
-  final Widget? trailing;
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      decoration: BoxDecoration(
-        color: kBlack2Color,
-        border: Border.all(color: kWhiteColor.withValues(alpha: 0.10)),
-        borderRadius: BorderRadius.circular(8),
-      ),
-      padding: const EdgeInsets.all(14),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Row(
-            children: [
-              Icon(icon, size: 15, color: kPrimaryColor),
-              const SizedBox(width: 8),
-              Expanded(
-                child: Text(
-                  title,
-                  style: const TextStyle(
-                    color: kWhiteColor,
-                    fontSize: 13,
-                    fontWeight: FontWeight.w800,
-                  ),
-                ),
-              ),
-              if (trailing != null) trailing!,
-            ],
-          ),
-          const SizedBox(height: 12),
-          child,
-        ],
-      ),
-    );
-  }
+/// "3+2", or "45s+1" for a clock that is not whole minutes.
+String _clockLabel(int baseSeconds, int incrementSeconds) {
+  final base =
+      baseSeconds % 60 == 0 ? '${baseSeconds ~/ 60}' : '${baseSeconds}s';
+  return '$base+$incrementSeconds';
 }
 
 class _CountPill extends StatelessWidget {

@@ -1,4 +1,3 @@
-import 'package:chessever/desktop/state/pgn_intake.dart';
 import 'package:chessever/screens/chessboard/analysis/chess_game.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -43,13 +42,5 @@ void main() {
       nf3.variations!.single.first.comments?.join(' '),
       contains('Petrov'),
     );
-  });
-
-  test('PGN imports carry an optional game id for live merge scoping', () {
-    const detached = PgnImport(path: 'file.pgn', pgn: '1. e4 *');
-    const live = PgnImport(path: 'Round 1', pgn: '1. e4 *', gameId: 'g1');
-
-    expect(detached.gameId, isNull);
-    expect(live.gameId, 'g1');
   });
 }

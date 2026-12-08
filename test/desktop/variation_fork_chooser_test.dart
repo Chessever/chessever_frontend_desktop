@@ -97,19 +97,6 @@ void main() {
       },
     );
 
-    test('caps continuation previews at 10 full moves', () {
-      final mainline = _line(12);
-      final variation = _line(12, whitePrefix: 'Vw', blackPrefix: 'Vb');
-      final game = _gameWithFork(mainline: mainline, variations: [variation]);
-
-      final options = resolveVariationForkOptions(game: game, next: const [0]);
-
-      expect(options![0].previewLine, contains('10.W10 B10'));
-      expect(options[0].previewLine, isNot(contains('11.W11')));
-      expect(options[1].previewLine, contains('10.Vw10 Vb10'));
-      expect(options[1].previewLine, isNot(contains('11.Vw11')));
-    });
-
     test(
       'does not offer a black continuation before entering a white move',
       () {

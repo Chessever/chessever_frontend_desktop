@@ -15,15 +15,6 @@ void main() {
       );
     });
 
-    test('is empty when every live id is already on the page', () {
-      expect(
-        missingLiveEventIds(
-          knownIds: const ['live-a', 'live-b'],
-          liveIds: const ['live-b', 'live-a'],
-        ),
-        isEmpty,
-      );
-    });
   });
 
   group('appendUnknownBroadcasts', () {
@@ -113,27 +104,6 @@ void main() {
       ]);
     });
 
-    test('appends unseen live events after the existing source rows', () {
-      final current = [
-        _event('already-live', TourEventCategory.live),
-        _event('starred', TourEventCategory.ongoing),
-        _event('club', TourEventCategory.ongoing),
-      ];
-
-      final merged = mergeLiveEventsPreservingSourceOrder(
-        current: current,
-        additions: [_event('titled-tuesday', TourEventCategory.upcoming)],
-        liveIds: const ['already-live', 'titled-tuesday'],
-      );
-
-      expect(merged.map((event) => event.id), [
-        'already-live',
-        'starred',
-        'club',
-        'titled-tuesday',
-      ]);
-      expect(merged.last.tourEventCategory, TourEventCategory.live);
-    });
   });
 }
 

@@ -46,6 +46,9 @@ enum DesktopAccessReason {
   premiumGameReport('premium_game_report'),
   premiumPgnImport('premium_pgn_import'),
   premiumPgnCopy('premium_pgn_copy'),
+  premiumBoardSplit('premium_board_split'),
+  premiumTobyPrediction('premium_toby_prediction'),
+  premiumHeadToHead('premium_head_to_head'),
   premiumLikes('premium_likes'),
   premiumCommunityLikes('premium_community_likes'),
   quotaPrepOwnAccounts('quota_prep_own_accounts'),
@@ -311,6 +314,20 @@ _Requirement _requirementFor(
   if (context.feature == DesktopFeature.pgnCopy) {
     return const _Requirement.premium(DesktopAccessReason.premiumPgnCopy);
   }
+  // Splitting the Board workspace is Premium on every edition, whatever the
+  // boards show. Removing a board from a split is never gated (handled
+  // above with the other data-stewardship actions).
+  if (context.feature == DesktopFeature.boardSplit) {
+    return const _Requirement.premium(DesktopAccessReason.premiumBoardSplit);
+  }
+  // Toby's prediction is free on every edition, for guests too: Gamebase
+  // decides who may read it (its next-move access setting), so the service
+  // can re-gate it without a client release. A refusal it sends is presented
+  // with [DesktopAccessReason.premiumTobyPrediction] (see
+  // `presentTobyServerGate`).
+  if (context.feature == DesktopFeature.tobyPrediction) {
+    return _free;
+  }
   // The current phone gates every report, including the first and cached
   // reports. Native desktop retains its existing lifetime allowance.
   if (isWebApp && context.feature == DesktopFeature.gameReport) {
@@ -356,7 +373,12 @@ _Requirement _requirementFor(
   switch (context.feature) {
     case DesktopFeature.pgnImport:
     case DesktopFeature.pgnCopy:
-      throw StateError('PGN access is resolved before feature dispatch.');
+    case DesktopFeature.boardSplit:
+    case DesktopFeature.tobyPrediction:
+      throw StateError(
+        'PGN, board split and Toby access are resolved before feature '
+        'dispatch.',
+      );
     case DesktopFeature.eventDiscovery:
       if (context.action == DesktopAction.view) return _free;
       return const _Requirement.premium(
@@ -389,6 +411,12 @@ _Requirement _requirementFor(
       return _miniatureRequirement(context, now);
     case DesktopFeature.communityLikes:
       return _communityLikesRequirement(context, now);
+    case DesktopFeature.headToHead:
+      // Picking sides is a view; the score, its games and every game action
+      // are Premium, as on the phone.
+      return _paidSourceFreeActions.contains(context.action)
+          ? _free
+          : const _Requirement.premium(DesktopAccessReason.premiumHeadToHead);
 
     case DesktopFeature.ownedDocument:
     case DesktopFeature.sharedBook:

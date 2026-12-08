@@ -20,6 +20,7 @@ class PlayerOpeningTreeProgress {
     this.skippedGames = 0,
     this.indexedPositions = 0,
     this.gamesDownloadComplete = false,
+    this.gamesDownloadFailed = false,
     this.totalGames,
     this.priorityColor,
     this.priorityFetchedGames,
@@ -34,6 +35,7 @@ class PlayerOpeningTreeProgress {
   final int skippedGames;
   final int indexedPositions;
   final bool gamesDownloadComplete;
+  final bool gamesDownloadFailed;
   final int? totalGames;
   final String? priorityColor;
   final int? priorityFetchedGames;
@@ -50,6 +52,7 @@ class PlayerOpeningTreeProgress {
     int? skippedGames,
     int? indexedPositions,
     bool? gamesDownloadComplete,
+    bool? gamesDownloadFailed,
     int? totalGames,
     String? priorityColor,
     int? priorityFetchedGames,
@@ -65,6 +68,7 @@ class PlayerOpeningTreeProgress {
       indexedPositions: indexedPositions ?? this.indexedPositions,
       gamesDownloadComplete:
           gamesDownloadComplete ?? this.gamesDownloadComplete,
+      gamesDownloadFailed: gamesDownloadFailed ?? this.gamesDownloadFailed,
       totalGames: totalGames ?? this.totalGames,
       priorityColor: priorityColor ?? this.priorityColor,
       priorityFetchedGames: priorityFetchedGames ?? this.priorityFetchedGames,
@@ -1778,7 +1782,8 @@ bool _sideMatchesIdentity(
     return true;
   }
   if (!_allowsNameFallback(
-    row['${normalizedSide}FideId'], _normalizedFilterValues(fideIds),
+    row['${normalizedSide}FideId'],
+    _normalizedFilterValues(fideIds),
   )) {
     return false;
   }
@@ -1788,7 +1793,8 @@ bool _sideMatchesIdentity(
 
 bool _allowsNameFallback(Object? sideFideId, Set<String> wantedFideIds) {
   final actual = sideFideId?.toString().trim().toLowerCase() ?? '';
-  return wantedFideIds.isEmpty || actual.isEmpty ||
+  return wantedFideIds.isEmpty ||
+      actual.isEmpty ||
       wantedFideIds.contains(actual);
 }
 

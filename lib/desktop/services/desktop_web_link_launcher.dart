@@ -1,4 +1,4 @@
-import 'package:flutter/foundation.dart' show visibleForTesting;
+import 'package:flutter/foundation.dart' show kIsWeb, visibleForTesting;
 import 'package:url_launcher/url_launcher.dart';
 
 const Set<String> _chesseverWebHosts = {'chessever.com', 'www.chessever.com'};
@@ -53,3 +53,10 @@ Uri desktopPricingWebUri({
     'interval': interval,
   });
 }
+
+/// A mobile handoff needs the same browser tab on web, including cold arrivals
+/// where browsers prohibit opening a new window without a user gesture.
+Future<bool> launchDesktopAttachmentWebsite(Uri uri) =>
+    kIsWeb
+        ? launchUrl(uri, webOnlyWindowName: '_self')
+        : launchUrl(uri, mode: LaunchMode.externalApplication);

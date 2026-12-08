@@ -102,11 +102,27 @@ class EngineInstallNotifier extends StateNotifier<EngineInstallState> {
           progress: kIsWeb && _webEnginePath(kind) != null ? 1.0 : 0.0,
         ),
       ) {
-    unawaited(_seed());
+    unawaited(_seedOnce());
   }
 
   final BotEngineKind kind;
   HttpClient? _client;
+  final Completer<void> _seeded = Completer<void>();
+
+  /// Completes once the first look for an installed copy is done (found
+  /// or not), so a caller that needs the binary right away does not read
+  /// the "not installed" placeholder the notifier starts with.
+  Future<void> get seeded => _seeded.future;
+
+  Future<void> _seedOnce() async {
+    try {
+      await _seed();
+    } catch (error) {
+      debugPrint('[EngineInstall] ${kind.name} seed failed: $error');
+    } finally {
+      if (!_seeded.isCompleted) _seeded.complete();
+    }
+  }
 
   /// The browser build ships Stockfish (a Web Worker); Leela and Maia need
   /// native binaries and stay unavailable there.
@@ -115,9 +131,10 @@ class EngineInstallNotifier extends StateNotifier<EngineInstallState> {
           ? EngineInstallStatus.unsupported
           : EngineInstallStatus.installed;
 
-  /// Stockfish runs in a Web Worker; Maia's ONNX model loads straight from
-  /// maiachess.com (it allows any origin, and at 46 MB exceeds what the app
-  /// itself can host). Leela needs a native binary.
+  /// Stockfish runs in a Web Worker; Maia's ONNX model loads from our
+  /// content-addressed mirror on chessever.com (CORS allows app.chessever.com;
+  /// at 46 MB it is too large to ship inside the web build). Leela needs a
+  /// native binary.
   static String? _webEnginePath(BotEngineKind kind) => switch (kind) {
     BotEngineKind.stockfish => kWebStockfishEnginePath,
     BotEngineKind.maia => kEngineCatalog[kind]?.artifacts.first.url,

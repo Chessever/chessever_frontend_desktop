@@ -9,6 +9,11 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import 'inbox_message.dart';
 import 'inbox_repository.dart';
 
+// Selection is scoped to the tab and the reader. A cold arrival can precede
+// session restoration and binds to its first active reader when displayed.
+final desktopInboxSelectionProvider =
+    StateProvider.family<(String?, String)?, String>((ref, tabId) => null);
+
 class InboxState {
   const InboxState({
     this.ownerId,

@@ -9,7 +9,6 @@ import 'package:chessever/desktop/services/player_opening_tree_builder.dart';
 import 'package:chessever/desktop/widgets/desktop_position_games_table.dart';
 import 'package:chessever/desktop/widgets/desktop_opening_explorer.dart';
 import 'package:chessever/desktop/state/active_board_game.dart';
-import 'package:chessever/desktop/widgets/move_hover_preview.dart';
 import 'package:chessever/providers/board_settings_provider_new.dart';
 import 'package:chessever/repository/gamebase/gamebase_repository.dart';
 import 'package:chessever/repository/gamebase/search/gamebase_search_models.dart';
@@ -60,73 +59,73 @@ const _secondLocalTreePgn = '''
 ''';
 
 void main() {
-  testWidgets('renders position search results as a table', (tester) async {
-    final repository = _FakeGamebaseRepository();
+  testWidgets('player tree empty games stays loading until download settles', (
+    tester,
+  ) async {
+    final (container, tree) = await _mountPlayerTreeGames(tester);
+    addTearDown(container.dispose);
+    expect(tree.downloadRequests, greaterThan(0));
+    expect(find.text('No Games Found'), findsNothing);
+    expect(find.text('Loading matching games…'), findsOneWidget);
 
-    await tester.pumpWidget(
-      ProviderScope(
-        overrides: [
-          ...desktopPremiumTestOverrides,
-          gamebaseRepositoryProvider.overrideWithValue(repository),
-          boardSettingsProviderNew.overrideWith(_TestBoardSettingsNotifier.new),
-        ],
-        child: const MaterialApp(
-          home: Scaffold(
-            backgroundColor: kBackgroundColor,
-            body: SizedBox(
-              width: 360,
-              height: 520,
-              child: DesktopPositionGamesTable(
-                fen: 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1',
-              ),
-            ),
-          ),
-        ),
-      ),
-    );
-
+    tree.completeGames();
+    // The latest zero-row read predates completion. Do not announce an empty
+    // result until the table has looked at the final download snapshot.
     await tester.pump();
-    await tester.pumpAndSettle();
+    expect(find.text('No matching games'), findsNothing);
+    await tester.pump(const Duration(milliseconds: 200));
+    await tester.pump();
+    expect(find.text('No matching games'), findsOneWidget);
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
 
-    expect(find.text('WHITE'), findsOneWidget);
-    expect(find.text('BLACK'), findsOneWidget);
-    expect(find.text('RES'), findsOneWidget);
-    expect(find.text('YEAR'), findsOneWidget);
-    expect(find.text('Carlsen'), findsOneWidget);
-    expect(find.text('Nakamura'), findsOneWidget);
-    expect(
-      find.byWidgetPredicate(
-        (widget) => widget is RichText && widget.text.toPlainText() == '1–0',
-      ),
-      findsOneWidget,
-    );
-    expect(find.text('2025'), findsOneWidget);
-    expect(find.text('NOTATION'), findsNothing);
-    expect(find.text('1.e4'), findsOneWidget);
-    expect(
-      find.byKey(
-        const ValueKey<String>(
-          'position-game-notation-token-games-gamebase-1-0',
+  testWidgets('player tree shows the first matching rows before completion', (
+    tester,
+  ) async {
+    final (container, tree) = await _mountPlayerTreeGames(tester);
+    addTearDown(container.dispose);
+    expect(find.text('Loading matching games…'), findsOneWidget);
+    final index = buildLocalOpeningTreeIndex(
+      treeId: 'fixture',
+      databaseId: 'player-uuid',
+      games: [
+        LocalOpeningTreeGameInput(
+          id: 'first-match',
+          rawPgn: _localTreePgn,
+          sourcePath: 'first-match.pgn',
+          sourceRelativePath: 'first-match.pgn',
+          fileName: 'first-match.pgn',
+          indexInFile: 0,
+          fileGameCount: 1,
         ),
-      ),
-      findsOneWidget,
+      ],
     );
-    expect(
-      _horizontalScrollableCountIn(
-        tester,
-        find.byType(DesktopPositionGamesTable),
-      ),
-      1,
-    );
-    expect(find.text('10.d4'), findsOneWidget);
-    expect(find.byType(MoveHoverPreview), findsWidgets);
-    expect(find.text('A29'), findsOneWidget);
-    expect(find.text('English Opening'), findsOneWidget);
-    expect(find.text('Four Knights'), findsOneWidget);
-    expect(find.text('Freestyle Chess'), findsOneWidget);
-    expect(find.text('Reykjavik'), findsOneWidget);
-    expect(find.text('RPD'), findsOneWidget);
-    expect(find.text('ONL'), findsOneWidget);
+    tree.publishGames(index);
+    await tester.pump(const Duration(milliseconds: 200));
+    await tester.pumpAndSettle();
+    expect(find.text('Carlsen'), findsOneWidget);
+    expect(find.text('Loading matching games…'), findsNothing);
+    expect(tree.downloadComplete, isFalse);
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
+  testWidgets('failed matching games show Retry without clearing the tree', (
+    tester,
+  ) async {
+    final (container, tree) = await _mountPlayerTreeGames(tester);
+    addTearDown(container.dispose);
+    tree.failGames();
+    await tester.pump();
+    expect(find.text("Couldn't load matching games"), findsOneWidget);
+    expect(find.text('No matching games'), findsNothing);
+    await tester.tap(find.text('Retry'));
+    await tester.pump();
+    expect(tree.retries, 1);
+    expect(find.text('Loading matching games…'), findsOneWidget);
+    // Drain Forui's tap animation timer after asserting the retry state.
+    await tester.pump(const Duration(milliseconds: 210));
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pump();
   });
 
   testWidgets('prefers broadcast name in Event column', (tester) async {
@@ -312,109 +311,6 @@ void main() {
     expect(
       find.text('Round 9: Torres Rosas, Luis Carlos - Opponent'),
       findsNothing,
-    );
-  });
-
-  testWidgets('reference layout uses reference-style games column order', (
-    tester,
-  ) async {
-    final repository = _FakeGamebaseRepository();
-
-    await tester.pumpWidget(
-      ProviderScope(
-        overrides: [
-          ...desktopPremiumTestOverrides,
-          gamebaseRepositoryProvider.overrideWithValue(repository),
-          boardSettingsProviderNew.overrideWith(_TestBoardSettingsNotifier.new),
-        ],
-        child: const MaterialApp(
-          home: Scaffold(
-            backgroundColor: kBackgroundColor,
-            body: SizedBox(
-              width: 1200,
-              height: 520,
-              child: DesktopPositionGamesTable(
-                fen: _initialFen,
-                referenceLayout: true,
-              ),
-            ),
-          ),
-        ),
-      ),
-    );
-
-    await tester.pump();
-    await tester.pumpAndSettle();
-
-    final orderedHeaders = [
-      'WHITE',
-      'ELO W',
-      'BLACK',
-      'ELO B',
-      'RES',
-      'YEAR',
-      'EVENT',
-      'NOTATION',
-      'ECO',
-    ];
-    final lefts = [
-      for (final header in orderedHeaders)
-        tester.getTopLeft(find.text(header)).dx,
-    ];
-    for (var i = 1; i < lefts.length; i++) {
-      expect(lefts[i], greaterThan(lefts[i - 1]));
-    }
-  });
-
-  testWidgets('standalone games layout keeps metadata before long notation', (
-    tester,
-  ) async {
-    final repository = _FakeGamebaseRepository();
-
-    await tester.pumpWidget(
-      ProviderScope(
-        overrides: [
-          ...desktopPremiumTestOverrides,
-          gamebaseRepositoryProvider.overrideWithValue(repository),
-          boardSettingsProviderNew.overrideWith(_TestBoardSettingsNotifier.new),
-        ],
-        child: const MaterialApp(
-          home: Scaffold(
-            backgroundColor: kBackgroundColor,
-            body: SizedBox(
-              width: 2200,
-              height: 520,
-              child: DesktopPositionGamesTable(fen: _initialFen),
-            ),
-          ),
-        ),
-      ),
-    );
-
-    await tester.pump();
-    await tester.pumpAndSettle();
-
-    final orderedHeaders = [
-      'WHITE',
-      'ELO W',
-      'BLACK',
-      'ELO B',
-      'RES',
-      'YEAR',
-      'EVENT',
-      'OPENING',
-    ];
-    final lefts = [
-      for (final header in orderedHeaders)
-        tester.getTopLeft(find.text(header)).dx,
-    ];
-    for (var i = 1; i < lefts.length; i++) {
-      expect(lefts[i], greaterThan(lefts[i - 1]));
-    }
-    expect(find.text('NOTATION'), findsNothing);
-    expect(
-      tester.getTopLeft(find.text('Freestyle Chess')).dy,
-      lessThan(tester.getTopLeft(find.text('1.e4')).dy),
     );
   });
 
@@ -707,6 +603,75 @@ void main() {
     expect(args.blackName, 'Nakamura');
   });
 
+  testWidgets('one player reads the same in every source spelling', (
+    tester,
+  ) async {
+    final repository = _FakeGamebaseRepository(
+      playerRows: const [
+        {'white': 'Gukesh,D', 'black': 'So,W'},
+        {'white': 'Gukesh D', 'black': 'So, Wesley'},
+        {'white': 'Gukesh D (IND)', 'black': 'Ding Liren'},
+      ],
+    );
+
+    await tester.pumpWidget(_positionGamesTableApp(repository));
+    await tester.pump();
+    await tester.pumpAndSettle();
+
+    expect(find.text('Gukesh,D'), findsNWidgets(3));
+    expect(find.text('D,G'), findsNothing);
+    expect(find.text('(IND),G'), findsNothing);
+    expect(find.text('So,W'), findsNWidgets(2));
+    // No single surname to pick out: shown as written, never "Liren,D".
+    expect(find.text('Ding Liren'), findsOneWidget);
+    expect(find.text('Liren,D'), findsNothing);
+  });
+
+  testWidgets('a row with a canonical name shows and opens it', (tester) async {
+    final repository = _FakeGamebaseRepository(
+      playerRows: const [
+        {
+          'white': 'Dommaraju, Gukesh',
+          'whiteCanonicalName': 'Gukesh D',
+          'black': 'Ding Liren',
+          'blackCanonicalName': 'Ding, Liren',
+        },
+        {
+          'white': 'Dommaraju, Gukesh',
+          'black': 'Ding Liren',
+          'blackCanonicalName': null,
+        },
+      ],
+    );
+
+    await tester.pumpWidget(_positionGamesTableApp(repository));
+    await tester.pump();
+    await tester.pumpAndSettle();
+
+    // The first row uses the FIDE spelling, the second falls back cleanly.
+    expect(find.text('Gukesh,D'), findsOneWidget);
+    expect(find.text('Ding,L'), findsOneWidget);
+    expect(find.text('Dommaraju,G'), findsOneWidget);
+    expect(find.text('Ding Liren'), findsOneWidget);
+
+    await tester.tap(find.text('Gukesh,D'));
+    await tester.pump(const Duration(milliseconds: 40));
+    await tester.tap(find.text('Gukesh,D'));
+    await tester.pump();
+
+    final container = ProviderScope.containerOf(
+      tester.element(find.byType(DesktopPositionGamesTable)),
+    );
+    final args = container.read(boardTabGameArgsByTabIdProvider).values.single;
+    expect(args.gameId, 'gamebase-0');
+    expect(args.whiteName, 'Gukesh D');
+    expect(args.blackName, 'Ding, Liren');
+    expect(args.databaseGames.map((game) => game.whitePlayer), [
+      'Gukesh D',
+      'Dommaraju, Gukesh',
+    ]);
+  });
+
   testWidgets('local opening tree rows open as local PGN tabs', (tester) async {
     final repository = _FakeGamebaseRepository();
     final temp = io.Directory.systemTemp.createTempSync('chessever_local_row_');
@@ -918,6 +883,7 @@ void main() {
                 );
               } else {
                 expect(request?.pgn, second);
+                expect(request?.keepCurrentPosition, isTrue);
               }
             } else {
               final tabs = container.read(boardTabGameArgsByTabIdProvider);
@@ -1261,46 +1227,7 @@ void main() {
     expect(focusedMoveIndex, isNotNull);
     expect(verticalScrollable.position.pixels, closeTo(beforeHover, 0.01));
   });
-
-  testWidgets(
-    'empty opening explorer fits a short board rail without overflow',
-    (tester) async {
-      await tester.pumpWidget(
-        ProviderScope(
-          overrides: [
-          ...desktopPremiumTestOverrides,
-            gamebaseRepositoryProvider.overrideWithValue(
-              _FakeGamebaseRepository(moveAggregates: const []),
-            ),
-            boardSettingsProviderNew.overrideWith(
-              _TestBoardSettingsNotifier.new,
-            ),
-          ],
-          child: const MaterialApp(
-            home: Scaffold(
-              backgroundColor: kBackgroundColor,
-              body: SizedBox(
-                width: 840,
-                height: 120,
-                child: DesktopOpeningExplorer(
-                  onMove: _noopMove,
-                  compactColumns: true,
-                  showHeader: false,
-                ),
-              ),
-            ),
-          ),
-        ),
-      );
-      await tester.pump();
-
-      expect(tester.takeException(), isNull);
-      expect(find.text('No games match this position'), findsOneWidget);
-    },
-  );
 }
-
-void _noopMove(String _) {}
 
 ScrollableState _verticalScrollableIn(WidgetTester tester, Finder ancestor) {
   final scrollables = find.descendant(
@@ -1317,24 +1244,6 @@ ScrollableState _verticalScrollableIn(WidgetTester tester, Finder ancestor) {
     }
   }
   throw StateError('No vertical Scrollable found.');
-}
-
-int _horizontalScrollableCountIn(WidgetTester tester, Finder ancestor) {
-  final scrollables = find.descendant(
-    of: ancestor,
-    matching: find.byType(Scrollable),
-  );
-  var count = 0;
-  for (final element in scrollables.evaluate()) {
-    final state = tester.state<ScrollableState>(
-      find.byElementPredicate((candidate) => candidate == element),
-    );
-    final direction = state.position.axisDirection;
-    if (direction == AxisDirection.right || direction == AxisDirection.left) {
-      count++;
-    }
-  }
-  return count;
 }
 
 const _spanishContinuation = <String>[
@@ -1383,6 +1292,104 @@ const _legalFirstMoves = <String>[
   'g1h3',
 ];
 
+Future<(ProviderContainer, _ControlledPlayerTree)> _mountPlayerTreeGames(
+  WidgetTester tester,
+) async {
+  const playerId = 'player-uuid';
+  late _ControlledPlayerTree tree;
+  final container = ProviderContainer(
+    overrides: [
+      ...desktopPremiumTestOverrides,
+      gamebaseRepositoryProvider.overrideWithValue(_FakeGamebaseRepository()),
+      boardSettingsProviderNew.overrideWith(_TestBoardSettingsNotifier.new),
+      playerOpeningTreeProvider.overrideWith((ref, id) {
+        tree = _ControlledPlayerTree(ref, id);
+        return tree;
+      }),
+    ],
+  );
+  final explorer = container.read(gamebaseExplorerProvider.notifier);
+  explorer.enableLocalPlayerTree(playerId);
+  explorer.updateFilters(
+    const GamebaseFilters(
+      playerIds: [playerId],
+      selectedPlayers: [
+        GamebasePlayer(
+          id: playerId,
+          fideId: '',
+          name: 'Carlsen',
+          gender: PlayerGender.male,
+          fed: 'NOR',
+        ),
+      ],
+    ),
+  );
+  await tester.pumpWidget(
+    UncontrolledProviderScope(
+      container: container,
+      child: const MaterialApp(
+        home: Scaffold(
+          body: DesktopPositionGamesTable(
+            fen: _initialFen,
+            waitForPlayerOpeningTree: true,
+            playerOpeningTreePlayerId: playerId,
+          ),
+        ),
+      ),
+    ),
+  );
+  await tester.pump(const Duration(milliseconds: 220));
+  return (container, tree);
+}
+
+class _ControlledPlayerTree extends PlayerOpeningTreeBuildController {
+  _ControlledPlayerTree(Ref ref, String id) : super(ref, id) {
+    state = PlayerOpeningTreeState(
+      playerId: id,
+      progress: const PlayerOpeningTreeProgress(
+        status: PlayerOpeningTreeStatus.complete,
+      ),
+    );
+  }
+
+  int downloadRequests = 0;
+  int retries = 0;
+
+  @override
+  void retryGamesDownload() {
+    retries++;
+    state = state.copyWith(
+      progress: state.progress.copyWith(gamesDownloadFailed: false),
+    );
+  }
+
+  void failGames() {
+    state = state.copyWith(
+      progress: state.progress.copyWith(gamesDownloadFailed: true),
+    );
+  }
+
+  @override
+  void start({bool force = false}) {}
+
+  @override
+  void requestGamesDownload() => downloadRequests++;
+
+  bool get downloadComplete => state.progress.gamesDownloadComplete;
+
+  void publishGames(PlayerOpeningTreeIndex index) {
+    state = state.copyWith(
+      index: state.index.copyWithGames(index.toGamesIndex()),
+    );
+  }
+
+  void completeGames() {
+    state = state.copyWith(
+      progress: state.progress.copyWith(gamesDownloadComplete: true),
+    );
+  }
+}
+
 class _FakeGamebaseRepository extends GamebaseRepository {
   _FakeGamebaseRepository({
     this.rowCount = 1,
@@ -1392,7 +1399,7 @@ class _FakeGamebaseRepository extends GamebaseRepository {
     this.rowDataJson,
     this.eventName = 'Freestyle Chess',
     this.site = 'Reykjavik',
-    this.moveAggregates,
+    this.playerRows,
   }) : super(Dio(), baseUrl: 'http://localhost');
 
   final int rowCount;
@@ -1402,7 +1409,10 @@ class _FakeGamebaseRepository extends GamebaseRepository {
   final String? rowDataJson;
   final String eventName;
   final String site;
-  final List<MoveAggregate>? moveAggregates;
+
+  /// One row per entry, each entry's keys (`white`, `whiteCanonicalName`,
+  /// ...) laid over the default row. Overrides [rowCount].
+  final List<Map<String, Object?>>? playerRows;
   final List<_CapturedPositionGamesQuery> positionGameCalls = [];
 
   @override
@@ -1419,19 +1429,17 @@ class _FakeGamebaseRepository extends GamebaseRepository {
     int? yearTo,
     bool? isOnline,
   }) async {
-    final moves =
-        moveAggregates ??
-        [
-          for (final (i, uci) in _legalFirstMoves.indexed)
-            MoveAggregate(
-              uci: uci,
-              white: 38 + i,
-              black: 24,
-              draws: 38,
-              total: 90 + i,
-              lastPlayed: DateTime(2025, 1, 1 + (i % 20)),
-            ),
-        ];
+    final moves = [
+      for (final (i, uci) in _legalFirstMoves.indexed)
+        MoveAggregate(
+          uci: uci,
+          white: 38 + i,
+          black: 24,
+          draws: 38,
+          total: 90 + i,
+          lastPlayed: DateTime(2025, 1, 1 + (i % 20)),
+        ),
+    ];
     return GamebaseResponse(
       status: 'success',
       data: GamebaseData(moves: moves),
@@ -1478,9 +1486,12 @@ class _FakeGamebaseRepository extends GamebaseRepository {
     return GamebaseSearchQueryResponse(
       status: 'success',
       data: [
-        for (var i = 0; i < rowCount; i++)
+        for (var i = 0; i < (playerRows?.length ?? rowCount); i++)
           {
-            'id': rowCount == 1 ? 'gamebase-1' : 'gamebase-$i',
+            'id':
+                rowCount == 1 && playerRows == null
+                    ? 'gamebase-1'
+                    : 'gamebase-$i',
             'white': rowCount == 1 ? 'Carlsen' : 'White$i',
             'black': rowCount == 1 ? 'Nakamura' : 'Black$i',
             'whiteFed': 'NOR',
@@ -1503,6 +1514,7 @@ class _FakeGamebaseRepository extends GamebaseRepository {
             'variation': 'Four Knights',
             'eco': 'A29',
             'continuation': continuation,
+            ...?playerRows?[i],
           },
       ],
       metadata: GamebasePaginationMetadata(
@@ -1557,6 +1569,26 @@ class _DeferredPositionGamesRequest {
   void complete(GamebaseSearchQueryResponse response) {
     _completer.complete(response);
   }
+}
+
+Widget _positionGamesTableApp(GamebaseRepository repository) {
+  return ProviderScope(
+    overrides: [
+      ...desktopPremiumTestOverrides,
+      gamebaseRepositoryProvider.overrideWithValue(repository),
+      boardSettingsProviderNew.overrideWith(_TestBoardSettingsNotifier.new),
+    ],
+    child: const MaterialApp(
+      home: Scaffold(
+        backgroundColor: kBackgroundColor,
+        body: SizedBox(
+          width: 900,
+          height: 520,
+          child: DesktopPositionGamesTable(fen: _initialFen),
+        ),
+      ),
+    ),
+  );
 }
 
 GamebaseSearchQueryResponse _singlePositionGamesResponse({

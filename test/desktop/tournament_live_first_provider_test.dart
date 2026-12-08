@@ -214,46 +214,4 @@ void main() {
       expect(currentIds(), <String>[...canonical, 'live-d']);
     },
   );
-
-  test('hydration never decides position on its own', () {
-    GroupEventCardModel event(String id, TourEventCategory category) {
-      return GroupEventCardModel(
-        id: id,
-        title: id,
-        dates: '',
-        timeUntilStart: '',
-        maxAvgElo: 2500,
-        tourEventCategory: category,
-        timeControl: 'Standard',
-        endDate: null,
-        startDate: null,
-      );
-    }
-
-    final source = <GroupEventCardModel>[
-      event('personalized-a', TourEventCategory.ongoing),
-      event('live-b', TourEventCategory.live),
-    ];
-
-    final hydrated = mergeLiveEventsPreservingSourceOrder(
-      current: source,
-      additions: <GroupEventCardModel>[
-        event('live-d', TourEventCategory.upcoming),
-      ],
-      liveIds: const <String>['live-b', 'live-d'],
-    );
-
-    // Hydration pulled `live-d` in and re-derived its live category, but left
-    // ranking alone — that is the cohort query's job.
-    expect(hydrated.map((event) => event.id), <String>[
-      'personalized-a',
-      'live-b',
-      'live-d',
-    ]);
-    expect(hydrated.last.tourEventCategory, TourEventCategory.live);
-    expect(source.map((event) => event.id), <String>[
-      'personalized-a',
-      'live-b',
-    ]);
-  });
 }

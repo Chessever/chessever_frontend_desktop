@@ -1,6 +1,13 @@
 import 'package:desktop_multi_window/desktop_multi_window.dart';
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/services.dart';
 import 'package:window_manager/window_manager.dart';
+
+import 'package:chessever/desktop/services/web_picture_in_picture.dart';
+
+// In the web build the PiP board is a second Flutter view of the same page
+// (WebPictureInPicture), so the calls below that a desktop PiP window sends
+// over a channel are direct calls there.
 
 const _pictureInPictureChannel = WindowMethodChannel(
   'chessever/picture_in_picture',
@@ -126,6 +133,11 @@ Future<bool> replacePictureInPictureGame({
 Future<void> dismissCurrentPictureInPictureWindow({
   bool notifyMainWindow = true,
 }) async {
+  if (kIsWeb) {
+    // Closing the browser window tells the page itself.
+    await WebPictureInPicture.instance.close();
+    return;
+  }
   final controller = await WindowController.fromCurrentEngine();
   await controller.hide();
   if (notifyMainWindow) {
@@ -138,6 +150,10 @@ Future<void> dismissCurrentPictureInPictureWindow({
 Future<void> notifyPictureInPictureGameChanged(String gameId) async {
   final normalized = gameId.trim();
   if (normalized.isEmpty) return;
+  if (kIsWeb) {
+    WebPictureInPicture.instance.reportGameChanged(normalized);
+    return;
+  }
   await _pictureInPictureChannel.invokeMethod<bool>(
     _pictureInPictureGameChangedMethod,
     normalized,
@@ -148,6 +164,11 @@ Future<void> notifyPictureInPictureGameChanged(String gameId) async {
 Future<bool> restoreMainWindowFromPictureInPicture({
   required String encodedBoardPayload,
 }) async {
+  if (kIsWeb) {
+    return WebPictureInPicture.instance.restoreToMainWindow(
+      encodedBoardPayload,
+    );
+  }
   final restored = await _pictureInPictureChannel.invokeMethod<bool>(
     _restoreMainWindowMethod,
     encodedBoardPayload,

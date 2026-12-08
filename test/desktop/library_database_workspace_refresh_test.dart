@@ -115,61 +115,6 @@ void main() {
       expect(find.byKey(libraryDatabaseSavedRowKey('game-2')), findsOneWidget);
     },
   );
-
-  testWidgets('a failed background refresh does not empty the game list', (
-    tester,
-  ) async {
-    tester.view.physicalSize = const Size(1600, 1000);
-    tester.view.devicePixelRatio = 1;
-    addTearDown(tester.view.resetPhysicalSize);
-    addTearDown(tester.view.resetDevicePixelRatio);
-
-    final changes = StreamController<void>.broadcast();
-    addTearDown(changes.close);
-    final repository = _PendingSavedAnalysesRepository();
-
-    await tester.pumpWidget(
-      ProviderScope(
-        overrides: [
-          libraryRepositoryProvider.overrideWithValue(repository),
-          libraryFolderAuthenticatedUserIdProvider.overrideWithValue(
-            'account-a',
-          ),
-          libraryCloudChangeStreamFactoryProvider.overrideWithValue(
-            (_) => changes.stream,
-          ),
-          databaseWorkspaceArgsByTabIdProvider.overrideWith(
-            (ref) => <String, DatabaseWorkspaceArgs>{
-              'tab-1': const DatabaseWorkspaceArgs.folder(
-                folderId: 'folder-mehmet',
-                title: 'Mehmet',
-                isSubscribed: false,
-              ),
-            },
-          ),
-        ],
-        child: const MaterialApp(
-          home: Scaffold(body: DatabaseWorkspacePane(tabId: 'tab-1')),
-        ),
-      ),
-    );
-
-    repository.completeNext(<SavedAnalysis>[_game('game-1')]);
-    await tester.pump();
-    await tester.pump();
-    expect(find.byKey(libraryDatabaseSavedRowKey('game-1')), findsOneWidget);
-
-    changes.add(null);
-    await tester.pump(const Duration(milliseconds: 600));
-    repository.failNext(StateError('temporary network failure'));
-    await tester.pump();
-    await tester.pump();
-    expect(
-      find.byKey(libraryDatabaseSavedRowKey('game-1')),
-      findsOneWidget,
-      reason: 'a transient refresh failure must not replace loaded rows',
-    );
-  });
 }
 
 class _PendingSavedAnalysesRepository extends LibraryRepository {

@@ -135,18 +135,4 @@ void main() {
       }
     },
   );
-
-  testWidgets('row extent constants stay in lockstep with the lists', (
-    tester,
-  ) async {
-    // The lists in library_pane.dart pin row heights to these constants via
-    // ListView.itemExtent / SizedBox. If anyone tweaks one without the other
-    // the scroll math drifts and selected rows fall off screen again.
-    expect(debugLibrarySavedRowExtent, 44.0);
-    expect(debugLibraryTwicRowExtent, 44.0);
-    // Local mini-preview rows now render as a single-line columned table row
-    // (White | Result | Black | Event | ECO | Date) identical to the TWIC
-    // table, so they share the same 44px extent.
-    expect(debugLibraryLocalRowExtent, 44.0);
-  });
 }

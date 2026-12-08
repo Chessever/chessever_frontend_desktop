@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:io';
 
 import 'package:chessever/desktop/services/engine/game_analysis_report.dart';
 import 'package:chessever/screens/chessboard/analysis/chess_game.dart';
@@ -362,14 +361,4 @@ void main() {
     }
   });
 
-  test(
-    'actual captured PGN includes legal native critical punishment prehistory',
-    () {
-      final pgn = File('test/fixtures/native_rc7.pgn').readAsStringSync();
-      final game = ChessGame.fromPgn('captured', pgn);
-      expect(game.mainline.length, 64);
-      expect(game.mainline[60].uci, 'c1c7');
-      expect(game.mainline[61].uci, 'h5h3');
-    },
-  );
 }

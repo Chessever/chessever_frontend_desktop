@@ -110,37 +110,41 @@ bool authorPhotoFits(Size size) =>
 /// window as fractions of the photo (0..1); omitted, the largest centred 2:3
 /// window is used. Refuses a window smaller than 600×900 photo pixels rather
 /// than upscaling it into a blurry cover.
-Future<Uint8List> prepareCollectionCover(Uint8List bytes, {Rect? crop}) =>
-    _prepareFramedImage(
-      bytes,
-      crop: crop,
-      aspectWidth: 2,
-      aspectHeight: 3,
-      outWidth: collectionCoverWidth,
-      outHeight: collectionCoverHeight,
-      minWidth: collectionCoverMinWidth,
-      minHeight: collectionCoverMinHeight,
-      tooSmall:
-          'This photo is too small for a cover. Use one at least 600 × 900 pixels.',
-    );
+Future<Uint8List> prepareCollectionCover(
+  Uint8List bytes, {
+  Rect? crop,
+}) => _prepareFramedImage(
+  bytes,
+  crop: crop,
+  aspectWidth: 2,
+  aspectHeight: 3,
+  outWidth: collectionCoverWidth,
+  outHeight: collectionCoverHeight,
+  minWidth: collectionCoverMinWidth,
+  minHeight: collectionCoverMinHeight,
+  tooSmall:
+      'This photo is too small for a cover. Use one at least 600 × 900 pixels.',
+);
 
 /// Renders [bytes] as an exactly 512×512 PNG author photo (the server
 /// re-encodes to WebP). [crop] is the framed square as fractions of the photo;
 /// omitted, the largest centred square is used. Refuses a window smaller than
 /// 256×256 photo pixels rather than upscaling. Does not touch the cover path.
-Future<Uint8List> prepareAuthorPhoto(Uint8List bytes, {Rect? crop}) =>
-    _prepareFramedImage(
-      bytes,
-      crop: crop,
-      aspectWidth: 1,
-      aspectHeight: 1,
-      outWidth: authorPhotoSize,
-      outHeight: authorPhotoSize,
-      minWidth: authorPhotoMinSize,
-      minHeight: authorPhotoMinSize,
-      tooSmall:
-          'This photo is too small for an author photo. Use one at least 256 × 256 pixels.',
-    );
+Future<Uint8List> prepareAuthorPhoto(
+  Uint8List bytes, {
+  Rect? crop,
+}) => _prepareFramedImage(
+  bytes,
+  crop: crop,
+  aspectWidth: 1,
+  aspectHeight: 1,
+  outWidth: authorPhotoSize,
+  outHeight: authorPhotoSize,
+  minWidth: authorPhotoMinSize,
+  minHeight: authorPhotoMinSize,
+  tooSmall:
+      'This photo is too small for an author photo. Use one at least 256 × 256 pixels.',
+);
 
 /// The shared renderer behind the cover and the author photo. It frames an
 /// [aspectWidth]:[aspectHeight] window of the photo and paints it into an
@@ -173,10 +177,7 @@ Future<Uint8List> _prepareFramedImage(
     }
     // The framed window in photo pixels, kept at exactly the target aspect and
     // inside the photo; by default the largest centred one.
-    final full = math.min(
-      w.toDouble(),
-      h * aspectWidth / aspectHeight,
-    );
+    final full = math.min(w.toDouble(), h * aspectWidth / aspectHeight);
     final cropW =
         crop == null ? full : (crop.width * w).clamp(1.0, full).toDouble();
     final cropH = cropW * aspectHeight / aspectWidth;

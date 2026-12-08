@@ -7,15 +7,18 @@ import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:webview_all/webview_all.dart';
 import 'package:webview_all_windows/webview_all_windows.dart'
     show WindowsWebViewController;
 import 'package:webview_all_wkwebview/webview_all_wkwebview.dart'
     show PlaybackMediaTypes, WebKitWebViewControllerCreationParams;
+import 'package:window_manager/window_manager.dart';
 
 import 'package:chessever/desktop/services/broadcast_video_streams.dart';
 import 'package:chessever/desktop/services/desktop_web_link_launcher.dart';
+import 'package:chessever/desktop/state/board_picture_in_picture_mode.dart';
 import 'package:chessever/desktop/state/broadcast_video_streams_provider.dart';
 import 'package:chessever/desktop/state/broadcast_video_visibility_provider.dart';
 import 'package:chessever/desktop/widgets/broadcast_video_player_retention.dart';
@@ -26,7 +29,7 @@ import 'package:chessever/theme/app_theme.dart';
 import 'package:chessever/utils/host_platform.dart';
 import 'package:chessever/web/broadcast_video_frame.dart';
 
-/// Live-stream panel for the top of the Board pane's right rail.
+/// Inline stream picker and player for the Board workspace.
 ///
 /// Parity port of the web broadcast Board screen's `VideoStreams`: the
 /// editor-curated Twitch / YouTube / Kick list for the game's round (or
@@ -50,6 +53,10 @@ class BroadcastVideoPanel extends ConsumerStatefulWidget {
     required this.tournamentStorageId,
     this.roundId,
     this.active = true,
+    this.maxPlayerHeight,
+    this.surfaceSelected = true,
+    this.onClose,
+    this.onAvailabilityChanged,
   });
 
   /// Tournament that owns the game on the board.
@@ -63,6 +70,14 @@ class BroadcastVideoPanel extends ConsumerStatefulWidget {
   /// short grace so a switch-back keeps the same webview; after that they
   /// blank it so a hidden tab cannot keep a stream (and its audio) playing.
   final bool active;
+
+  /// Optional cap when there are other panels below the player.
+  final double? maxPlayerHeight;
+
+  /// The compact workspace can discover sources before the Watch view opens.
+  final bool surfaceSelected;
+  final VoidCallback? onClose;
+  final ValueChanged<bool>? onAvailabilityChanged;
 
   /// Round of the game on the board, when known. The API resolves stream
   /// inheritance round → tour → group, so the panel asks for the narrowest
@@ -92,10 +107,10 @@ class _BroadcastVideoPanelState extends ConsumerState<BroadcastVideoPanel> {
   bool _toolbarMenuOpen = false;
 
   /// The embed document failed to arrive or did not carry a player (site
-  /// unreachable, route missing): show the external link instead of a
-  /// broken frame.
+  /// unreachable, route missing): show a fallback for the broken frame.
   bool _frameFailed = false;
   bool _analysisRequested = false;
+  bool? _reportedAvailability;
 
   /// A failed frame (site unreachable, page not deployed yet) retries on its
   /// own a few times with growing pauses, and at once from the row's Retry
@@ -116,6 +131,27 @@ class _BroadcastVideoPanelState extends ConsumerState<BroadcastVideoPanel> {
   /// nothing keeps playing from a screen the user is not viewing.
   static const Duration _stopGrace = Duration(seconds: 20);
   Timer? _stopTimer;
+
+  /// Windows only. WebView2 is drawn into a Flutter texture, so when the
+  /// player's own fullscreen button puts an element in full screen, WebView2
+  /// can only size it to the WebView's widget box: the rail slot. While
+  /// `ContainsFullScreenElementChanged` is set, the panel moves the same
+  /// player into a window-filling root overlay and takes the main window
+  /// full screen. macOS needs none of this: WebKit opens a full-screen
+  /// window of its own once the preference is on.
+  ///
+  /// The move goes through [_playerKey], so Flutter carries the player's
+  /// element, State and texture across in one frame: nothing is disposed,
+  /// the WebView2 controller is untouched, and the stream keeps playing. Only
+  /// the reported surface size changes. An unkeyed remount (a new player
+  /// State) is what restarted streams in later Board tabs, and is never
+  /// used here.
+  final GlobalKey _playerKey = GlobalKey(
+    debugLabel: 'desktop-broadcast-video-player',
+  );
+  StreamSubscription<bool>? _windowsFullscreenSubscription;
+  OverlayEntry? _fullscreenEntry;
+  bool _restoreWindowFromFullscreen = false;
 
   void _markFrameFailed() {
     if (!mounted || _frameFailed) return;
@@ -154,6 +190,7 @@ class _BroadcastVideoPanelState extends ConsumerState<BroadcastVideoPanel> {
   void _stopPlaybackNow() {
     if (_loadedEmbedUrl == null) return;
     _loadedEmbedUrl = null;
+    _exitWindowsFullscreen(leavePage: false);
     final controller = _controller;
     if (controller != null) {
       unawaited(
@@ -219,6 +256,11 @@ class _BroadcastVideoPanelState extends ConsumerState<BroadcastVideoPanel> {
     final existing = _controller;
     if (existing != null) return existing;
     final controller = _createController();
+    final platform = controller.platform;
+    if (platform is WindowsWebViewController) {
+      _windowsFullscreenSubscription = platform.containsFullScreenElementChanged
+          .listen(_onWindowsFullscreenChanged, onError: (Object _) {});
+    }
     // Each setter awaits the native WebView. Without the WebView2 runtime, or
     // once the controller is torn down, that future fails, and a discarded
     // failure reached the zone as fatal (CHESSEVER-1ZW/1Z4). The load below
@@ -291,7 +333,7 @@ class _BroadcastVideoPanelState extends ConsumerState<BroadcastVideoPanel> {
   }
 
   /// No WebView2 runtime is a failed frame like any other: the rail offers
-  /// the retry and the external link instead of crashing.
+  /// a retry instead of crashing.
   Future<void> _loadEmbed(Uri url) async {
     try {
       await _ensureController().loadRequest(url);
@@ -322,6 +364,119 @@ class _BroadcastVideoPanelState extends ConsumerState<BroadcastVideoPanel> {
       );
     }
     return WebViewController();
+  }
+
+  void _onWindowsFullscreenChanged(bool fullscreen) {
+    if (!mounted) return;
+    if (fullscreen) {
+      _enterWindowsFullscreen();
+    } else {
+      // The player left full screen itself (its exit button or Esc).
+      _exitWindowsFullscreen(leavePage: false);
+    }
+  }
+
+  void _enterWindowsFullscreen() {
+    if (_fullscreenEntry != null) return;
+    final controller = _controller;
+    // Only the foreground tab's playing player may take the window.
+    if (controller == null || _loadedEmbedUrl == null || !widget.active) {
+      return;
+    }
+    final overlay = Overlay.maybeOf(context, rootOverlay: true);
+    if (overlay == null) return;
+    final entry = OverlayEntry(
+      builder:
+          (_) => Positioned.fill(
+            child: Focus(
+              autofocus: true,
+              // Esc normally reaches WebView2 and the page exits on its own;
+              // this covers the case where Flutter holds keyboard focus.
+              onKeyEvent: (node, event) {
+                if (event is KeyDownEvent &&
+                    event.logicalKey == LogicalKeyboardKey.escape) {
+                  _askPageToLeaveFullscreen();
+                  return KeyEventResult.handled;
+                }
+                return KeyEventResult.ignored;
+              },
+              child: ColoredBox(
+                color: kBlackColor,
+                child: _playerView(controller),
+              ),
+            ),
+          ),
+    );
+    _fullscreenEntry = entry;
+    overlay.insert(entry);
+    // The rail drops its keyed player in the same frame the overlay builds
+    // it, so the GlobalKey moves the player instead of duplicating it.
+    setState(() {});
+    // A detached board window is not the main window: the overlay already
+    // fills it, and window_manager only drives the main window.
+    if (!ref.read(boardPictureInPictureModeProvider)) {
+      unawaited(_takeWindowFullscreen());
+    }
+  }
+
+  /// Returns the player to the rail and restores the window. [leavePage]
+  /// also tells our embed page to leave full screen, for exits the player
+  /// did not start (tab switch, hidden window, stop), so the provider's
+  /// control does not stay in its "exit" state inside the rail.
+  void _exitWindowsFullscreen({bool leavePage = true, bool rebuild = true}) {
+    final entry = _fullscreenEntry;
+    if (entry == null) return;
+    _fullscreenEntry = null;
+    entry.remove();
+    if (rebuild && mounted) setState(() {});
+    if (leavePage) _askPageToLeaveFullscreen();
+    if (_restoreWindowFromFullscreen) {
+      _restoreWindowFromFullscreen = false;
+      unawaited(windowManager.setFullScreen(false).catchError((Object _) {}));
+    }
+  }
+
+  /// Exit requested from inside a build: the overlay cannot be touched until
+  /// this frame is out.
+  void _scheduleExitWindowsFullscreen() {
+    if (_fullscreenEntry == null) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _exitWindowsFullscreen();
+    });
+  }
+
+  /// Runs in our own chessever.com embed document only (the top frame),
+  /// never in the provider's frame.
+  void _askPageToLeaveFullscreen() {
+    final controller = _controller;
+    if (controller == null) return;
+    _ignoreWebViewFailure(
+      controller.runJavaScript(
+        'if (document.fullscreenElement) document.exitFullscreen();',
+      ),
+    );
+  }
+
+  Future<void> _takeWindowFullscreen() async {
+    try {
+      // Already full screen (the user's choice): leave it as it is on exit.
+      if (await windowManager.isFullScreen()) return;
+      // The element may already have left full screen while we asked.
+      if (_fullscreenEntry == null) return;
+      _restoreWindowFromFullscreen = true;
+      await windowManager.setFullScreen(true);
+    } catch (_) {
+      // The overlay already fills the window; OS full screen is the extra.
+    }
+  }
+
+  /// The one player widget. On Windows it carries [_playerKey] so it can move
+  /// between the rail and the fullscreen overlay without a remount; macOS
+  /// never moves it and keeps it unkeyed.
+  Widget _playerView(WebViewController controller) {
+    final view = WebViewWidget(controller: controller);
+    if (!hostIsWindows) return view;
+    return KeyedSubtree(key: _playerKey, child: view);
   }
 
   static bool _isGoogleSignInFrame(Uri uri) {
@@ -369,8 +524,8 @@ class _BroadcastVideoPanelState extends ConsumerState<BroadcastVideoPanel> {
   }
 
   /// The embed document is a bare player; a Next "not found" or error page
-  /// (route not deployed, site down) has no frame at all. Fall back to the
-  /// external link rather than showing that page in the rail.
+  /// (route not deployed, site down) has no frame at all and should be
+  /// hidden from the rail.
   Future<void> _verifyEmbedDocument() async {
     final controller = _controller;
     final expectedUrl = _loadedEmbedUrl;
@@ -407,14 +562,10 @@ class _BroadcastVideoPanelState extends ConsumerState<BroadcastVideoPanel> {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       // A newer selection (or a stop) already claimed the slot in this frame.
       if (!mounted || _loadedEmbedUrl != key) return;
-      final visibility = ref.read(
-        broadcastVideoVisibilityProvider(widget.tournamentStorageId),
-      );
       if (!widget.active ||
+          !widget.surfaceSelected ||
           !ref.read(liveGameStreamingLifecycleProvider) ||
-          visibility.isLoading ||
-          visibility.hasError ||
-          visibility.valueOrNull != true) {
+          !_visibilityAllowsPlayback()) {
         _loadedEmbedUrl = null;
         return;
       }
@@ -422,9 +573,20 @@ class _BroadcastVideoPanelState extends ConsumerState<BroadcastVideoPanel> {
     });
   }
 
+  bool _visibilityAllowsPlayback() {
+    if (widget.onClose != null) return true;
+    final visibility = ref.read(
+      broadcastVideoVisibilityProvider(widget.tournamentStorageId),
+    );
+    return !visibility.isLoading &&
+        !visibility.hasError &&
+        visibility.valueOrNull == true;
+  }
+
   void _scheduleStopPlayback() {
     if (_loadedEmbedUrl == null) return;
     _loadedEmbedUrl = null;
+    _scheduleExitWindowsFullscreen();
     final controller = _controller;
     if (controller == null) return;
     WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -438,6 +600,8 @@ class _BroadcastVideoPanelState extends ConsumerState<BroadcastVideoPanel> {
   void dispose() {
     _retryTimer?.cancel();
     _stopTimer?.cancel();
+    unawaited(_windowsFullscreenSubscription?.cancel());
+    _exitWindowsFullscreen(leavePage: false, rebuild: false);
     final controller = _controller;
     if (controller != null) {
       final platform = controller.platform;
@@ -461,7 +625,7 @@ class _BroadcastVideoPanelState extends ConsumerState<BroadcastVideoPanel> {
   }
 
   void _selectStream(BroadcastVideoStream stream) {
-    _setVisible(true);
+    if (widget.onClose == null) _setVisible(true);
     ref
         .read(broadcastVideoSessionPreferencesProvider.notifier)
         .write(
@@ -526,27 +690,34 @@ class _BroadcastVideoPanelState extends ConsumerState<BroadcastVideoPanel> {
   }
 
   void _togglePin(String streamId) {
+    unawaited(
+      ref
+          .read(broadcastVideoPinsProvider(widget.tournamentStorageId).notifier)
+          .toggle(streamId),
+    );
+  }
+
+  Iterable<Map<String, dynamic>> get _authorSources =>
+      ref
+          .read(
+            gameVideoSourcesProvider((
+              gameId: _analysisRequested ? widget.gameId : '',
+              pgn: _analysisRequested ? widget.gamePgn : null,
+            )),
+          )
+          .valueOrNull ??
+      const <Map<String, dynamic>>[];
+
+  void _toggleAuthorFollow(String streamId) {
     final raw =
-        ref
-            .read(
-              gameVideoSourcesProvider((
-                gameId: widget.gameId,
-                pgn: widget.gamePgn,
-              )),
-            )
-            .valueOrNull
-            ?.where((s) => s['id'] == streamId)
-            .firstOrNull;
-    if (raw?['authorId'] is String) {
+        _authorSources.where((stream) => stream['id'] == streamId).firstOrNull;
+    if (raw?['authorId'] case final String authorId) {
       unawaited(
         ref
             .read(gamebaseRepositoryProvider)
-            .followGameVideoAuthor(
-              raw!['authorId'] as String,
-              raw['followed'] != true,
-            )
+            .followGameVideoAuthor(authorId, raw?['followed'] != true)
             .then((_) {
-              ref.invalidate(gameVideoSourcesProvider);
+              if (mounted) ref.invalidate(gameVideoSourcesProvider);
             })
             .catchError((Object _) {
               if (mounted) {
@@ -558,13 +729,7 @@ class _BroadcastVideoPanelState extends ConsumerState<BroadcastVideoPanel> {
               }
             }),
       );
-      return;
     }
-    unawaited(
-      ref
-          .read(broadcastVideoPinsProvider(widget.tournamentStorageId).notifier)
-          .toggle(streamId),
-    );
   }
 
   List<BroadcastVideoStream> _desktopStreams(
@@ -591,12 +756,20 @@ class _BroadcastVideoPanelState extends ConsumerState<BroadcastVideoPanel> {
     // return that skipped the watch used to drop the listener, refetch on
     // return, and blank the player because `data` looked empty.
     final windowVisible = ref.watch(liveGameStreamingLifecycleProvider);
+    // A tab switch or a hidden window ends the Windows fullscreen overlay
+    // at once; the stop grace below still applies to playback.
+    if (!widget.active || !windowVisible) _scheduleExitWindowsFullscreen();
     final streamsState =
         widget.tourId.isEmpty
             ? const AsyncValue<ResolvedBroadcastVideoStreams>.data(
               ResolvedBroadcastVideoStreams.empty,
             )
-            : ref.watch(broadcastVideoStreamsProvider(_scope));
+            : ref.watch(
+              broadcastVideoGameStreamsProvider((
+                scope: _scope,
+                gameId: widget.gameId,
+              )),
+            );
     if (widget.active) _analysisRequested = true;
     final analyses = ref.watch(
       gameVideoSourcesProvider((
@@ -637,6 +810,17 @@ class _BroadcastVideoPanelState extends ConsumerState<BroadcastVideoPanel> {
               source: broadcast?.source,
             );
     final streams = _desktopStreams(data);
+    if (streams.isNotEmpty ||
+        (!streamsState.isLoading && !analyses.isLoading)) {
+      _reportAvailability(streams.isNotEmpty);
+    }
+    if (!widget.surfaceSelected) {
+      _retryTimer?.cancel();
+      _retryTimer = null;
+      _cancelStopGrace();
+      _scheduleStopPlayback();
+      return const SizedBox.shrink();
+    }
     final selected =
         data == null
             ? null
@@ -651,9 +835,12 @@ class _BroadcastVideoPanelState extends ConsumerState<BroadcastVideoPanel> {
                   languageState.isLoading ? null : languageState.valueOrNull,
               countryCode: preferences.countryCode,
             );
-    final visibility = ref.watch(
-      broadcastVideoVisibilityProvider(widget.tournamentStorageId),
-    );
+    final visibility =
+        widget.onClose != null
+            ? const AsyncData(true)
+            : ref.watch(
+              broadcastVideoVisibilityProvider(widget.tournamentStorageId),
+            );
     // Restore before creating a player; storage errors fail closed. Keep
     // watching the streams above so restoration cannot trigger a refetch.
     if (visibility.isLoading || visibility.hasError || !visibility.hasValue) {
@@ -747,6 +934,19 @@ class _BroadcastVideoPanelState extends ConsumerState<BroadcastVideoPanel> {
     );
   }
 
+  void _reportAvailability(bool available) {
+    if (widget.onAvailabilityChanged == null ||
+        _reportedAvailability == available) {
+      return;
+    }
+    _reportedAvailability = available;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted && _reportedAvailability == available) {
+        widget.onAvailabilityChanged?.call(available);
+      }
+    });
+  }
+
   Widget _toolbar({
     required List<BroadcastVideoStream> streams,
     required BroadcastVideoStream selected,
@@ -763,8 +963,16 @@ class _BroadcastVideoPanelState extends ConsumerState<BroadcastVideoPanel> {
       visible: expanded,
       pins: pins,
       onSelect: _selectStream,
-      onToggle: _toggleVisible,
+      onToggle: widget.onClose ?? _toggleVisible,
       onPin: _togglePin,
+      followedAuthors: {
+        for (final source in _authorSources)
+          if (source['id'] case final String id
+              when source['authorId'] is String)
+            id: source['followed'] == true,
+      },
+      onFollowAuthor: _toggleAuthorFollow,
+      openMenusBelow: widget.maxPlayerHeight != null || widget.onClose != null,
       onMenuVisibilityChanged: _onToolbarMenuVisibilityChanged,
     );
   }
@@ -808,9 +1016,8 @@ class _BroadcastVideoPanelState extends ConsumerState<BroadcastVideoPanel> {
   /// [WebViewWidget] at one tree position, with no [GlobalKey] because it
   /// never moves. A rail too narrow for the provider, or a load that
   /// delivered no frame, hides it in place (an [Offstage] flag flip, not a
-  /// reparent) and shows the external row beneath it. Nothing here may
-  /// unmount or relocate the webview to "park" it: detaching the platform
-  /// view is what restarts the broadcast on every tab but the first.
+  /// reparent) and shows a fallback. Detaching the platform view restarts
+  /// the broadcast on every tab but the first.
   Widget _playerSlot(
     BroadcastVideoStream? stream,
     BroadcastVideoSourceRef? source, {
@@ -842,6 +1049,9 @@ class _BroadcastVideoPanelState extends ConsumerState<BroadcastVideoPanel> {
       builder: (context, constraints) {
         final tooNarrow =
             provider != null && constraints.maxWidth < provider.minWidth;
+        final minHeight = provider?.minHeight ?? 200.0;
+        final heightBudget = widget.maxPlayerHeight;
+        final tooShort = heightBudget != null && heightBudget < minHeight;
         // Hide (never unmount) when the rail cannot show this provider's
         // player, when the last load delivered no frame, or when there is
         // neither a URL nor a kept page to show. A kept player whose scope
@@ -849,6 +1059,7 @@ class _BroadcastVideoPanelState extends ConsumerState<BroadcastVideoPanel> {
         // the stream the spectator was watching.
         final hidePlayer =
             tooNarrow ||
+            tooShort ||
             _frameFailed ||
             (embedPage == null && !_hasPreservedPlayer);
         // Only a visible slot on the foreground surface may load: a hidden
@@ -857,46 +1068,13 @@ class _BroadcastVideoPanelState extends ConsumerState<BroadcastVideoPanel> {
         // URL yet. The loaded page of a kept player is left untouched.
         final embedUrl = hidePlayer || !mayLoad ? null : embedPage;
         if (embedUrl != null) _scheduleEmbedLoad(embedUrl);
-        Widget? row;
-        void openExternal() {
-          final url = stream?.url;
-          if (url != null) unawaited(launchDesktopWebUrl(Uri.parse(url)));
-        }
-
-        if (_frameFailed && provider != null) {
-          row = _OpenExternallyRow(
-            message: 'The player could not load here.',
-            provider: provider,
-            onOpenExternal: openExternal,
-            onRetry: _retryEmbed,
-          );
-        } else if (tooNarrow) {
-          row = _OpenExternallyRow(
-            message: 'Open ${provider.displayName} to watch at this width.',
-            provider: provider,
-            onOpenExternal: openExternal,
-          );
-        } else if (stream != null &&
-            source == null &&
-            provider != null &&
-            !_hasPreservedPlayer) {
-          // The API attaches the resolving scope to every non-empty list;
-          // without it there is no site document to frame the player
-          // through.
-          row = _OpenExternallyRow(
-            message:
-                'This stream can only be watched on ${provider.displayName}.',
-            provider: provider,
-            onOpenExternal: openExternal,
-          );
-        }
         // 16:9 for the rail width, never below the provider's minimum player
         // height, and capped so the notation below keeps a usable share of
         // the rail on short windows.
-        final minHeight = provider?.minHeight ?? 200.0;
+        final maxHeight = math.max(minHeight, heightBudget ?? 340.0);
         final height =
             (constraints.maxWidth * 9 / 16)
-                .clamp(minHeight, math.max(340.0, minHeight))
+                .clamp(minHeight, maxHeight)
                 .toDouble();
         return Column(
           mainAxisSize: MainAxisSize.min,
@@ -908,11 +1086,23 @@ class _BroadcastVideoPanelState extends ConsumerState<BroadcastVideoPanel> {
                 width: double.infinity,
                 child: ColoredBox(
                   color: kBlackColor,
-                  child: WebViewWidget(controller: _ensureController()),
+                  // While the Windows fullscreen overlay holds the player,
+                  // the slot stays black so the rail keeps its layout.
+                  child:
+                      _fullscreenEntry != null
+                          ? null
+                          : _playerView(_ensureController()),
                 ),
               ),
             ),
-            if (row != null) row,
+            if (hidePlayer && stream != null)
+              _VideoPlayerFallback(
+                stream: stream,
+                tooNarrow: tooNarrow,
+                tooShort: tooShort,
+                compact: widget.onClose != null,
+                onRetry: _frameFailed ? _retryEmbed : null,
+              ),
           ],
         );
       },
@@ -920,21 +1110,85 @@ class _BroadcastVideoPanelState extends ConsumerState<BroadcastVideoPanel> {
   }
 }
 
-class _OpenExternallyRow extends StatelessWidget {
-  const _OpenExternallyRow({
-    required this.message,
-    required this.provider,
-    required this.onOpenExternal,
+class _VideoPlayerFallback extends StatelessWidget {
+  const _VideoPlayerFallback({
+    required this.stream,
+    required this.tooNarrow,
+    required this.tooShort,
+    required this.compact,
     this.onRetry,
   });
 
-  final String message;
-  final BroadcastVideoProvider provider;
-  final VoidCallback onOpenExternal;
+  final BroadcastVideoStream stream;
+  final bool tooNarrow;
+  final bool tooShort;
+  final bool compact;
   final VoidCallback? onRetry;
 
   @override
   Widget build(BuildContext context) {
+    final provider = stream.provider;
+    final offersExternalLink = provider != BroadcastVideoProvider.youtube;
+    final String message;
+    if (onRetry != null) {
+      message = 'The player could not load here.';
+    } else if (tooShort) {
+      message = 'Make the window taller to watch the stream here.';
+    } else if (tooNarrow) {
+      message =
+          offersExternalLink
+              ? 'Open ${provider.displayName} to watch at this width.'
+              : 'Widen the panel to watch this video.';
+    } else {
+      message =
+          offersExternalLink
+              ? 'This stream can only be watched on ${provider.displayName}.'
+              : 'This video is unavailable here.';
+    }
+    if (compact) {
+      return Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          spacing: 12,
+          children: [
+            Text(
+              stream.label,
+              style: const TextStyle(
+                color: kWhiteColor,
+                fontSize: 16,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+            if (!tooNarrow || !offersExternalLink)
+              Text(message, style: const TextStyle(color: kWhiteColor70)),
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: [
+                if (onRetry != null)
+                  DesktopToolbarPillButton(
+                    label: 'Retry',
+                    icon: Icons.refresh_rounded,
+                    height: 44,
+                    onPress: onRetry,
+                  ),
+                if (offersExternalLink)
+                  DesktopToolbarPillButton(
+                    label: 'Watch on ${provider.displayName}',
+                    icon: Icons.open_in_new_rounded,
+                    height: 44,
+                    onPress:
+                        () => unawaited(
+                          launchDesktopWebUrl(Uri.parse(stream.url)),
+                        ),
+                  ),
+              ],
+            ),
+          ],
+        ),
+      );
+    }
     return Padding(
       padding: const EdgeInsets.fromLTRB(10, 8, 10, 10),
       child: Row(
@@ -945,21 +1199,23 @@ class _OpenExternallyRow extends StatelessWidget {
               style: const TextStyle(fontSize: 11.5, color: kWhiteColor70),
             ),
           ),
-          if (onRetry != null) ...[
+          if (onRetry != null)
             DesktopToolbarPillButton(
               label: 'Retry',
               icon: Icons.refresh_rounded,
               height: 28,
               onPress: onRetry,
             ),
-            const SizedBox(width: 6),
+          if (offersExternalLink) ...[
+            if (onRetry != null) const SizedBox(width: 6),
+            DesktopToolbarPillButton(
+              label: 'Open ${provider.displayName}',
+              icon: Icons.open_in_new_rounded,
+              height: 28,
+              onPress:
+                  () => unawaited(launchDesktopWebUrl(Uri.parse(stream.url))),
+            ),
           ],
-          DesktopToolbarPillButton(
-            label: 'Open ${provider.displayName}',
-            icon: Icons.open_in_new_rounded,
-            height: 28,
-            onPress: onOpenExternal,
-          ),
         ],
       ),
     );

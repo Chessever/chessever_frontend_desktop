@@ -1,3 +1,4 @@
+import 'package:chessever/desktop/widgets/arrow_move_eval_labels.dart';
 import 'package:chessever/desktop/widgets/desktop_scroll_controller.dart';
 import 'package:chessever/desktop/auth/web_pgn_access.dart';
 import 'package:chessever/desktop/auth/desktop_access_admission.dart';
@@ -39,6 +40,7 @@ import 'package:motor/motor.dart';
 import 'package:window_manager/window_manager.dart' show DragToMoveArea;
 
 import 'package:chessever/desktop/auth/desktop_explorer_access.dart';
+import 'package:chessever/screens/gamebase/providers/gamebase_explorer_state.dart';
 import 'package:chessever/desktop/panes/board_editor_pane.dart';
 import 'package:chessever/desktop/panes/player_score_card_pane.dart';
 import 'package:chessever/desktop/services/board_pgn_clipboard.dart';
@@ -51,6 +53,7 @@ import 'package:chessever/desktop/services/desktop_game_library_saver.dart';
 import 'package:chessever/desktop/services/desktop_board_window_payload.dart';
 import 'package:chessever/desktop/services/desktop_board_window_service.dart';
 import 'package:chessever/desktop/services/desktop_picture_in_picture_channel.dart';
+import 'package:chessever/desktop/services/web_picture_in_picture.dart';
 import 'package:chessever/desktop/services/desktop_share_actions.dart';
 import 'package:chessever/desktop/services/desktop_window.dart';
 import 'package:chessever/desktop/services/engine/game_analysis_report.dart';
@@ -59,19 +62,30 @@ import 'package:chessever/desktop/services/local_pgn_performance_log.dart';
 import 'package:chessever/screens/chessboard/game_review/classification_style.dart';
 import 'package:chessever/screens/chessboard/utils/chessever_annotation.dart'
     hide mergeGameReportAnnotationsForGif;
+import 'package:chessever/screens/chessboard/utils/chessever_report_stamp.dart'
+    show kChesseverReportStampTag, withoutChesseverReportStamp;
+import 'package:chessever/desktop/services/board_generated_move_edits.dart';
 import 'package:chessever/desktop/services/local_library_game_updater.dart';
 import 'package:chessever/desktop/state/active_board_game.dart';
+import 'package:chessever/desktop/services/board_cut_previous_moves.dart';
 import 'package:chessever/desktop/state/active_board_shortcuts.dart';
 import 'package:chessever/desktop/widgets/desktop_board_access_gate.dart';
 import 'package:chessever/desktop/state/active_player.dart';
 import 'package:chessever/desktop/state/board_annotations.dart';
+import 'package:chessever/desktop/state/board_analysis_preferences.dart';
+import 'package:chessever/desktop/state/toby_panel.dart';
+import 'package:chessever/desktop/services/toby/toby_prediction.dart';
 import 'package:chessever/desktop/state/board_eval.dart';
 import 'package:chessever/desktop/state/board_explorer_scope.dart';
 import 'package:chessever/desktop/state/board_focus_mode.dart';
 import 'package:chessever/desktop/state/board_keyboard_shortcuts.dart';
 import 'package:chessever/desktop/state/board_pane_session.dart';
+import 'package:chessever/desktop/services/chessconnect/chessconnect_bridge.dart';
+import 'package:chessever/desktop/services/chessconnect/chessconnect_sources.dart';
+import 'package:chessever/desktop/widgets/chessconnect_slot.dart';
 import 'package:chessever/desktop/services/board_analysis_recovery.dart';
 import 'package:chessever/desktop/state/board_picture_in_picture_mode.dart';
+import 'package:chessever/desktop/state/board_split_view.dart';
 import 'package:chessever/desktop/state/board_tab_fen.dart';
 import 'package:chessever/desktop/state/board_tab_sound_mute.dart';
 import 'package:chessever/desktop/state/cloud_library_refresh.dart';
@@ -85,6 +99,8 @@ import 'package:chessever/desktop/state/player_hover_rounds.dart';
 import 'package:chessever/desktop/state/user_move_nags.dart';
 import 'package:chessever/desktop/utils/mainline_annotation_index.dart';
 import 'package:chessever/desktop/utils/notation_vertical_navigation.dart';
+import 'package:chessever/repository/gamebase/collections/collection_copy_pgn.dart';
+import 'package:chessever/repository/gamebase/collections/collection_copy_rules.dart';
 import 'package:chessever/screens/chessboard/analysis/chess_game.dart';
 import 'package:chessever/screens/chessboard/analysis/chess_game_navigator.dart';
 import 'package:chessever/screens/chessboard/notation/notation_tree.dart'
@@ -92,7 +108,10 @@ import 'package:chessever/screens/chessboard/notation/notation_tree.dart'
 import 'package:chessever/screens/chessboard/utils/pgn_external_compat.dart';
 import 'package:chessever/screens/chessboard/provider/game_pgn_stream_provider.dart';
 
+import 'package:chessever/desktop/widgets/broadcast_video_dock.dart';
 import 'package:chessever/desktop/widgets/broadcast_video_panel.dart';
+import 'package:chessever/desktop/widgets/compact_board_workspace.dart';
+import 'package:chessever/desktop/shell/compact_web_layout.dart';
 import 'package:chessever/desktop/services/play/play_from_here.dart';
 import 'package:chessever/desktop/widgets/board_context_menu.dart';
 import 'package:chessever/desktop/widgets/board_share_dialog.dart';
@@ -110,6 +129,8 @@ import 'package:chessever/desktop/widgets/desktop_toast.dart';
 import 'package:chessever/desktop/widgets/desktop_header_icon_button.dart';
 import 'package:chessever/desktop/widgets/desktop_tooltip.dart';
 import 'package:chessever/desktop/widgets/engine_panel.dart';
+import 'package:chessever/desktop/widgets/toby/toby_bar.dart';
+import 'package:chessever/desktop/widgets/toby/what_toby_thinks.dart';
 import 'package:chessever/desktop/widgets/engine_pv_arrow_palette.dart';
 import 'package:chessever/desktop/widgets/event_games_table.dart';
 import 'package:chessever/desktop/widgets/event_info_popover.dart';
@@ -526,6 +547,7 @@ double desktopBoardColumnFitWidth({
   required bool focusMode,
   required double evalBarReservation,
   required double outerPadding,
+  double tobyBarReservation = 0,
 }) {
   final height = math.max(0.0, vLimit);
   final preferred =
@@ -539,7 +561,8 @@ double desktopBoardColumnFitWidth({
             math.min(height, _maxDesktopBoardSize),
           )
           .toDouble();
-  return (board + evalBarReservation + outerPadding * 2).ceilToDouble();
+  return (board + evalBarReservation + tobyBarReservation + outerPadding * 2)
+      .ceilToDouble();
 }
 
 /// The last full-toolbar and board-fit widths any Board pane measured. A
@@ -553,10 +576,27 @@ final _desktopBoardPlayerPhotoProvider = FutureProvider.autoDispose
       (ref, fideId) => FidePhotoService.getPhotoUrlOrNull('$fideId'),
     );
 
-@visibleForTesting
-bool shouldShowDesktopBoardEvalBar(EngineSettings settings) {
-  return settings.showEngineAnalysis && settings.showEngineGauge;
-}
+/// Whether a board shows its Stockfish eval bar. The watching board and the
+/// play board share this rule.
+bool shouldShowDesktopBoardEvalBar(
+  EngineSettings settings, [
+  BoardAnalysisPreferences preferences = const BoardAnalysisPreferences(),
+]) => !preferences.paused && preferences.stockfishBar(settings);
+
+/// Whether a board shows the Toby bar on its right: Toby on (the account's
+/// switch), the reader's bar setting (both on by default, for everyone) and
+/// a game Toby can read ([variant]). Independent of the engine: Toby is not
+/// Stockfish. Decided from settings and the game alone, never from whether
+/// a reading has arrived, so a reading never moves the board.
+bool shouldShowDesktopBoardTobyBar(
+  EngineSettings settings,
+  String? variant, [
+  BoardAnalysisPreferences preferences = const BoardAnalysisPreferences(),
+]) =>
+    !preferences.paused &&
+    preferences.tobyEnabled &&
+    settings.showTobyBar &&
+    tobyReadsVariant(variant);
 
 @visibleForTesting
 class GameReportRevealState {
@@ -636,15 +676,35 @@ ActiveBoardEvalTarget activeBoardEvalTarget({
 /// retains its theme, orientation, annotations, player bars, and whichever
 /// evaluation-gauge state is on screen.
 @visibleForTesting
+/// [trimRight] logical pixels are cut off the image's right edge: the room
+/// the Toby bar holds beside the board, which the export leaves out (its
+/// numbers never travel without Toby's attribution).
 Future<Uint8List?> captureDesktopBoardShareImage(
   GlobalKey captureKey, {
   required double pixelRatio,
+  double trimRight = 0,
 }) async {
   final renderObject = captureKey.currentContext?.findRenderObject();
   if (renderObject is! RenderRepaintBoundary) return null;
 
-  final image = await renderObject.toImage(pixelRatio: pixelRatio);
+  var image = await renderObject.toImage(pixelRatio: pixelRatio);
   try {
+    final trim = (trimRight * pixelRatio).round();
+    if (trim > 0 && trim < image.width) {
+      final width = image.width - trim;
+      final height = image.height;
+      final recorder = ui.PictureRecorder();
+      final rect = Rect.fromLTWH(0, 0, width.toDouble(), height.toDouble());
+      Canvas(recorder).drawImageRect(image, rect, rect, Paint());
+      final picture = recorder.endRecording();
+      try {
+        final cropped = await picture.toImage(width, height);
+        image.dispose();
+        image = cropped;
+      } finally {
+        picture.dispose();
+      }
+    }
     final byteData = await image.toByteData(format: ui.ImageByteFormat.png);
     return byteData?.buffer.asUint8List();
   } finally {
@@ -766,17 +826,21 @@ bool shouldClearBoardAnnotationsForBoardAreaClick({
 computeBoardAreaChromeMetrics({
   required bool focusMode,
   required bool hasPlayerInfo,
+  bool compact = false,
 }) {
   final hasHeaders = focusMode || hasPlayerInfo;
-  final topRowHeight = hasHeaders ? _BoardArea.headerHeight : _focusButtonSize;
+  final headerHeight = compact ? 44.0 : _BoardArea.headerHeight;
+  final topRowHeight =
+      hasHeaders ? headerHeight : (compact ? 0.0 : _focusButtonSize);
   final bottomRowHeight =
-      hasHeaders ? _BoardArea.headerHeight : _resizeHandleSize;
+      hasHeaders ? headerHeight : (compact ? 0.0 : _resizeHandleSize);
   return (
     hasHeaders: hasHeaders,
     topRowHeight: topRowHeight,
     bottomRowHeight: bottomRowHeight,
     headerGapTotal: _BoardArea.headerGap * 2,
-    outerPadding: focusMode ? _boardFocusPadding : _boardAreaPadding,
+    outerPadding:
+        compact ? 8.0 : (focusMode ? _boardFocusPadding : _boardAreaPadding),
   );
 }
 
@@ -856,11 +920,29 @@ class _BoardPaneSplitView extends StatelessWidget {
     required this.children,
     required this.analysisToolbarWidth,
     required this.boardColumnFitWidth,
+    required this.buildBroadcastVideo,
+    required this.canDockBroadcastVideo,
+    required this.buildCompactBroadcastVideo,
+    required this.compact,
+    required this.gameId,
+    this.inRoundWall = false,
+    this.stackedFlag,
   });
 
   final ResizableSplitViewController controller;
   final String? storageKey;
   final List<SplitChild> children;
+  final Widget Function(double? maxPlayerHeight) buildBroadcastVideo;
+  final bool canDockBroadcastVideo;
+  final CompactBoardVideoBuilder buildCompactBroadcastVideo;
+  final bool compact;
+  final String? gameId;
+
+  /// The main board stacks above notation when the Round Wall is visible.
+  final bool inRoundWall;
+
+  /// Told after each layout whether the panes are stacked.
+  final _StackedFlag? stackedFlag;
 
   /// Width at which the Analysis rail's bottom strip shows every control.
   final ValueListenable<double?> analysisToolbarWidth;
@@ -875,37 +957,105 @@ class _BoardPaneSplitView extends StatelessWidget {
     // handing an empty list to the splitter's own assert.
     if (children.isEmpty) return const SizedBox.shrink();
     if (children.length == 1) return children.single.child;
+    if (compact) {
+      stackedFlag?.value = true;
+      return CompactBoardWorkspace(
+        gameId: gameId,
+        board: children.firstWhere((child) => child.label == 'Board').child,
+        moves: children.firstWhere((child) => child.label == 'Analysis').child,
+        games:
+            children
+                .where((child) => child.label == 'Games')
+                .firstOrNull
+                ?.child,
+        buildVideo: buildCompactBroadcastVideo,
+      );
+    }
 
     return LayoutBuilder(
       builder: (context, constraints) {
+        final stack = shouldStackBoardPane(constraints.maxWidth);
+        Widget dock(Widget content) => BroadcastVideoDock(
+          inGamesRail:
+              canDockBroadcastVideo &&
+              !stack &&
+              !inRoundWall &&
+              children.first.label == 'Games',
+          railHeight: constraints.maxHeight,
+          buildPlayer: buildBroadcastVideo,
+          child: content,
+        );
+        if (inRoundWall) {
+          stackedFlag?.value = true;
+          final main = [
+            for (final child in children)
+              if (child.label != 'Games') child,
+          ];
+          final stage =
+              main.length == 1
+                  ? main.single.child
+                  : Column(
+                    children: [
+                      Expanded(flex: 71, child: main.first.child),
+                      const SizedBox(height: 8),
+                      Expanded(flex: 29, child: main.last.child),
+                    ],
+                  );
+          if (children.first.label != 'Games') return dock(stage);
+          return dock(
+            ResizableSplitView(
+              key: const ValueKey('round-wall-main'),
+              axis: Axis.horizontal,
+              controller: controller,
+              storageKey: storageKey == null ? null : '$storageKey.round-wall',
+              children: [
+                children.first,
+                SplitChild(
+                  minSize: 180,
+                  initialWeight: .76,
+                  label: 'Board',
+                  dismissible: false,
+                  child: stage,
+                ),
+              ],
+            ),
+          );
+        }
         // Too narrow for the panes side by side (their minimums alone are
         // ~660 px), as in a phone-width browser window: stack the board over
         // the notation and engine, and leave the games list out.
-        if (constraints.maxWidth < _kBoardPaneStackedWidth) {
+        stackedFlag?.value = stack;
+        if (stack) {
           final stacked = [
             for (final child in children)
               if (child.label != 'Games') child,
           ];
-          if (stacked.length == 1) return stacked.single.child;
-          return ResizableSplitView(
-            axis: Axis.vertical,
-            controller: controller,
-            storageKey: storageKey == null ? null : '$storageKey.stacked',
-            children: stacked,
+          if (stacked.length == 1) return dock(stacked.single.child);
+          return dock(
+            ResizableSplitView(
+              key: const ValueKey('board-pane-stacked'),
+              axis: Axis.vertical,
+              controller: controller,
+              storageKey: storageKey == null ? null : '$storageKey.stacked',
+              children: stacked,
+            ),
           );
         }
-        return ListenableBuilder(
-          listenable: Listenable.merge([
-            analysisToolbarWidth,
-            boardColumnFitWidth,
-          ]),
-          builder:
-              (context, _) => ResizableSplitView(
-                axis: Axis.horizontal,
-                controller: controller,
-                storageKey: storageKey,
-                children: _sizedToContent(children),
-              ),
+        return dock(
+          ListenableBuilder(
+            listenable: Listenable.merge([
+              analysisToolbarWidth,
+              boardColumnFitWidth,
+            ]),
+            builder:
+                (context, _) => ResizableSplitView(
+                  key: const ValueKey('board-pane-horizontal'),
+                  axis: Axis.horizontal,
+                  controller: controller,
+                  storageKey: storageKey,
+                  children: _sizedToContent(children),
+                ),
+          ),
         );
       },
     );
@@ -934,6 +1084,16 @@ class _BoardPaneSplitView extends StatelessWidget {
 
 const double _kBoardPaneStackedWidth = 660;
 
+/// Whether the Board pane's last layout stacked its panes. A plain holder,
+/// not a notifier: only callbacks read it, nothing rebuilds from it.
+class _StackedFlag {
+  bool value = false;
+}
+
+/// Whether a standalone board is too narrow for side-by-side notation.
+@visibleForTesting
+bool shouldStackBoardPane(double width) => width < _kBoardPaneStackedWidth;
+
 class _BoardPaneContent extends HookConsumerWidget {
   const _BoardPaneContent({this.tabId});
 
@@ -941,6 +1101,7 @@ class _BoardPaneContent extends HookConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    final compactWeb = isCompactWebLayout(context);
     final activeTabId =
         tabId ?? ref.watch(desktopTabsProvider.select((s) => s.activeId));
     final isForegroundTab =
@@ -948,8 +1109,25 @@ class _BoardPaneContent extends HookConsumerWidget {
         ref.watch(
           desktopTabsProvider.select((state) => state.activeId == activeTabId),
         );
-    final isForegroundSurface =
-        isForegroundTab && ref.watch(liveGameStreamingLifecycleProvider);
+    // On screen covers a board in a visible split cell that another cell
+    // holds focus for. Live moves, clocks and the rail follow it; keyboard,
+    // sounds, the engine and the stream player stay with the focused board.
+    final isOnScreen =
+        isForegroundTab ||
+        (activeTabId != null &&
+            ref.watch(boardTabOnScreenProvider(activeTabId)));
+    // Only boards on screen follow the app lifecycle; a hidden tab must not
+    // rebuild each time the window is focused or minimised.
+    final isOnScreenSurface =
+        isOnScreen && ref.watch(liveGameStreamingLifecycleProvider);
+    final isForegroundSurface = isForegroundTab && isOnScreenSurface;
+    final inRoundWall =
+        isForegroundTab &&
+        ref.watch(
+          visibleBoardSplitProvider.select(
+            (group) => group?.contains(activeTabId) ?? false,
+          ),
+        );
     final restoredSession =
         activeTabId == null
             ? null
@@ -1051,6 +1229,14 @@ class _BoardPaneContent extends HookConsumerWidget {
     // useState rebuilt this whole pane, notation included, on every step.
     final explorerPreviewLineStep = useValueNotifier<int>(0);
     final explorerPreviewLineAutoplay = useState<bool>(true);
+    // Toby's per-board state (what-if, hover, pin) and the one arrow it puts
+    // on the board. Owned here so it outlives the Toby view (which mounts
+    // only while its tab is shown), and so only the board listens to the
+    // arrow.
+    final tobyPanel = useMemoized(TobyPanelController.new, [activeTabId]);
+    useEffect(() => tobyPanel.dispose, [tobyPanel]);
+    // Changes only when the reader switches the engine pane's tab.
+    final tobyTab = ref.watch(tobyTabSelectedProvider);
     final threatMode = useState<bool>(false);
     final explorerPreviewSoundKey = useRef<String?>(null);
     final loadedFrom = useState<String?>(restoredSession?.loadedFrom);
@@ -1078,6 +1264,10 @@ class _BoardPaneContent extends HookConsumerWidget {
     // bug. A plain +1 tip append (a single live move while watching) does NOT
     // bump it, so that one-move slide still plays.
     final boardCutEpoch = useRef<int>(0);
+    final cutBroadcastGameId = useRef<String?>(
+      restoredSession?.cutBroadcastGameId,
+    );
+    final cutEditGeneration = useRef<int>(0);
     final dirtySinceLoad = useState<bool>(
       restoredSession?.dirtySinceLoad ?? false,
     );
@@ -1128,7 +1318,10 @@ class _BoardPaneContent extends HookConsumerWidget {
       () => GlobalKey(debugLabel: 'desktop-board-share-capture'),
       const [],
     );
-    final currentReportFingerprint = gameReportFingerprint(chessGame.value);
+    final currentReportFingerprint = useMemoized(
+      () => gameReportFingerprint(chessGame.value),
+      [chessGame.value],
+    );
     final reportActivation = useRef<Object>(Object());
     final savedSourceSeedPgn = useRef(restoredSession?.savedSourceSeedPgn);
     final hasCommittedSave = useRef(restoredSession?.hasCommittedSave ?? false);
@@ -1157,14 +1350,24 @@ class _BoardPaneContent extends HookConsumerWidget {
         reportRevealState.value = const GameReportRevealState();
       },
     );
-    ref.listen(desktopTabsProvider.select((tabs) => tabs.activeId), (
-      previous,
-      next,
-    ) {
-      if (previous != next) {
-        reportRevealState.value = const GameReportRevealState();
-      }
-    });
+    if (activeTabId == null) {
+      ref.listen(desktopTabsProvider.select((tabs) => tabs.activeId), (
+        previous,
+        next,
+      ) {
+        if (previous != next) {
+          reportRevealState.value = const GameReportRevealState();
+        }
+      });
+    } else {
+      // Leaving the screen hides a revealed report. Moving focus between the
+      // cells of a visible split does not.
+      ref.listen<bool>(boardTabOnScreenProvider(activeTabId), (previous, next) {
+        if (previous != next) {
+          reportRevealState.value = const GameReportRevealState();
+        }
+      });
+    }
     final currentReportRevealKey = (
       reportActivation.value,
       currentReportFingerprint,
@@ -1190,6 +1393,41 @@ class _BoardPaneContent extends HookConsumerWidget {
         allowGameAnalysis &&
         reportAccessAllowed &&
         activeReportReveal.isVisibleFor(currentReportRevealKey);
+    // Opened from Discovery › Reports: the reader chose a report, so it shows
+    // once the game's moves have loaded, as pressing Report would. The open
+    // path already passed the report gate. Once per game activation.
+    final revealOnOpen = boardArgs?.revealReportOnOpen == true;
+    final revealedOnOpenFor = useRef<Object?>(null);
+    final gameLoaded = chessGame.value.mainline.isNotEmpty;
+    useEffect(
+      () {
+        if (!revealOnOpen || !gameLoaded) return null;
+        if (!allowGameAnalysis || !reportAccessAllowed) return null;
+        final activation = reportActivation.value;
+        if (identical(revealedOnOpenFor.value, activation)) return null;
+        revealedOnOpenFor.value = activation;
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (!context.mounted ||
+              !identical(reportActivation.value, activation)) {
+            return;
+          }
+          final next = reportRevealState.value.activate((
+            activation,
+            gameReportFingerprint(chessGame.value),
+          ));
+          reportRevealState.value = next.isVisible ? next : next.toggle();
+          reportRevealRevision.value++;
+        });
+        return null;
+      },
+      [
+        revealOnOpen,
+        gameLoaded,
+        allowGameAnalysis,
+        reportAccessAllowed,
+        reportActivation.value,
+      ],
+    );
     final runLiveBoardAnalysis = shouldRunLiveBoardAnalysis(
       isForeground: isForegroundTab,
       reportVisible: gameReportVisible,
@@ -1200,6 +1438,8 @@ class _BoardPaneContent extends HookConsumerWidget {
     // away and back requires another explicit reveal, even for the same game.
     // Controller for the outer board pane split — used so the in-pane
     // close button on the left games rail can collapse the rail itself.
+    // Set by the split view from its last layout: stacked or side by side.
+    final boardPaneStacked = useMemoized(() => _StackedFlag(), const []);
     final mainSplitController = useMemoized<ResizableSplitViewController>(
       () => ResizableSplitViewController(),
       const [],
@@ -1235,12 +1475,19 @@ class _BoardPaneContent extends HookConsumerWidget {
     // (and closure) every time made Flutter re-run its heavy build on each
     // move step, engine-arrow change and live move of the open game.
     final gamesRailTabId = activeTabId ?? 'board-default';
+    // Keyed globally so a rail on screen moves, state and all, when the
+    // pane's split view is rebuilt on entering or leaving a split. A rail
+    // that is collapsed or dropped (stacked) is unmounted, as it always was.
+    final gamesRailKey = useMemoized(GlobalKey.new, const []);
     final gamesRail = useMemoized(
-      () => EventGamesTable(
-        tabId: gamesRailTabId,
-        onClose: () => mainSplitController.collapse(0),
+      () => KeyedSubtree(
+        key: gamesRailKey,
+        child: EventGamesTable(
+          tabId: gamesRailTabId,
+          onClose: compactWeb ? null : () => mainSplitController.collapse(0),
+        ),
       ),
-      [gamesRailTabId],
+      [gamesRailTabId, compactWeb],
     );
     final pictureInPictureMode = ref.watch(boardPictureInPictureModeProvider);
     final pictureInPictureVisibility = ref.watch(
@@ -1406,24 +1653,43 @@ class _BoardPaneContent extends HookConsumerWidget {
             : (latestPgnImport == null
                 ? legacyActiveGameId
                 : latestPgnImport.gameId);
+    bool hasBroadcastCut(String? gameId) =>
+        gameId != null && cutBroadcastGameId.value == gameId;
+
     BoardAnalysisRecoveryOwner recoveryOwner() => (
       tabId: activeTabId ?? 'board-default',
-      game: boardArgs?.gameId ?? activeGameId ??
-          boardArgs?.retainedSeedIdentity ?? boardArgs ?? 'scratch',
+      game:
+          boardArgs?.gameId ??
+          activeGameId ??
+          boardArgs?.retainedSeedIdentity ??
+          boardArgs ??
+          'scratch',
     );
     BoardAnalysisRecovery? currentRecovery() {
       final recovery = ref.read(boardAnalysisRecoveryProvider)[recoveryOwner()];
       return recovery?.game.startingFen == chessGame.value.startingFen
-          ? recovery : null;
+          ? recovery
+          : null;
     }
+
     void putRecovery(BoardAnalysisRecovery? recovery) {
       final owner = recoveryOwner();
-      ref.read(boardAnalysisRecoveryProvider.notifier).update((all) =>
-        recovery == null ? ({...all}..remove(owner)) : {...all, owner: recovery});
+      ref
+          .read(boardAnalysisRecoveryProvider.notifier)
+          .update(
+            (all) =>
+                recovery == null
+                    ? ({...all}..remove(owner))
+                    : {...all, owner: recovery},
+          );
     }
+
     final hasAnalysisRecovery = ref.watch(
-      boardAnalysisRecoveryProvider.select((all) =>
-          all[recoveryOwner()]?.game.startingFen == chessGame.value.startingFen),
+      boardAnalysisRecoveryProvider.select(
+        (all) =>
+            all[recoveryOwner()]?.game.startingFen ==
+            chessGame.value.startingFen,
+      ),
     );
     void followRecoveryThroughBroadcast(String pgn, ChessGame freshGame) {
       final recovery = currentRecovery();
@@ -1435,12 +1701,18 @@ class _BoardPaneContent extends HookConsumerWidget {
         freshGame: freshGame,
         userNags: recovery.userNags,
       );
-      putRecovery(recovery.followBroadcast(
-        game: reconciled.game,
-        userNags: reconciled.userNags,
-        broadcastPgn: pgn,
-      ));
+      putRecovery(
+        recovery.followBroadcast(
+          game: carryForwardLiveReportAnnotations(
+            previous: recovery.game,
+            incoming: reconciled.game,
+          ),
+          userNags: reconciled.userNags,
+          broadcastPgn: pgn,
+        ),
+      );
     }
+
     useEffect(() {
       return () {
         final pending = pendingLiveRegressionConfirmations.value;
@@ -1449,10 +1721,9 @@ class _BoardPaneContent extends HookConsumerWidget {
         }
         pending.clear();
       };
-    }, [activeGameId, isForegroundSurface]);
+    }, [activeGameId, isOnScreenSurface]);
     final boardRenderKey =
         '${_boardRenderKey(activeTabId: activeTabId, activeGameId: activeGameId, boardArgs: boardArgs, latestPgnImport: latestPgnImport, lastAppliedGameId: lastAppliedGameId.value, lastAppliedPgn: lastAppliedPgn.value)}:cut${boardCutEpoch.value}';
-
     final sessionUserNags = ref.watch(
       userMoveNagsProvider.select(
         (state) =>
@@ -1479,6 +1750,7 @@ class _BoardPaneContent extends HookConsumerWidget {
           savedSourceSeedPgn: savedSourceSeedPgn.value,
           hasCommittedSave: hasCommittedSave.value,
           detachedSeedPgn: restoredSession?.detachedSeedPgn,
+          cutBroadcastGameId: cutBroadcastGameId.value,
           userNags: userNags,
         );
     useEffect(
@@ -1510,6 +1782,7 @@ class _BoardPaneContent extends HookConsumerWidget {
         lastSavedAnalysisPgn.value,
         lastBroadcastPgn.value,
         lastAppliedPgn.value,
+        cutBroadcastGameId.value,
         savedSourceSeedPgn.value,
         hasUnseenMoves.value,
       ],
@@ -1615,6 +1888,9 @@ class _BoardPaneContent extends HookConsumerWidget {
       bool canonicalBroadcastUpdate = false,
       bool isInitialSeed = false,
     }) {
+      // Opening seeds, late hydrations and accepted feed updates may all
+      // carry the original game. None can replace this tab's private cut.
+      if (hasBroadcastCut(gameId)) return;
       final trimmed = pgn.trim();
       // A detached transport seed is private working state, not a new live
       // packet. Preserve the separately transferred canonical baseline.
@@ -1642,13 +1918,15 @@ class _BoardPaneContent extends HookConsumerWidget {
           const <int, List<int>>{};
       final clearedAnalysisActive = currentRecovery() != null;
       final canonicalTreeAlreadyMatches =
-          clearedAnalysisActive || !canonicalBroadcastUpdate ||
+          clearedAnalysisActive ||
+          !canonicalBroadcastUpdate ||
           doesGameTreeMatchBroadcastPgn(
             game: chessGame.value,
             broadcastPgn: trimmed,
           );
       final canonicalLocalStateAlreadyClean =
-          clearedAnalysisActive || !canonicalBroadcastUpdate ||
+          clearedAnalysisActive ||
+          !canonicalBroadcastUpdate ||
           !hasUnprovenLiveNotationState(
             userNags: currentUserNags,
             undoStack: undoStack.value,
@@ -1749,6 +2027,26 @@ class _BoardPaneContent extends HookConsumerWidget {
           putIfMissing('BlackElo', tabArgs.blackRating);
         }
       }
+      // Keep the broadcast identity after the share-link rewrite removes
+      // upstream URLs from the working PGN.
+      for (final tag in const [
+        'GameURL',
+        'GameUrl',
+        'gameUrl',
+        'LichessURL',
+        'LichessUrl',
+        'Site',
+        'SiteUrl',
+        'Source',
+      ]) {
+        final ids = LichessMoveAnnotationsService.broadcastIdsFromUrl(
+          updatedMetadata[tag]?.toString(),
+        );
+        if (ids == null) continue;
+        updatedMetadata['LichessId'] = ids.gameId;
+        updatedMetadata['LichessRoundId'] = ids.roundId;
+        break;
+      }
       applyDesktopChessEverPgnLinks(
         updatedMetadata,
         game: tabArgs?.sourceGame,
@@ -1771,9 +2069,23 @@ class _BoardPaneContent extends HookConsumerWidget {
         gameId: gameId,
         pgnResult: finalizedMetadata['Result'],
       );
+      // Where the game ended, when the tab says the moves after it are the
+      // reader's analysis; only for the PGN the tab was opened with.
+      final argsEndingPly =
+          tabArgs != null && tabArgs.pgn.trim() == trimmed
+              ? tabArgs.gameEndingPlyIndex
+              : null;
       final freshGame = parsed
           .copyWith(metadata: finalizedMetadata)
-          .rememberGameEndingPlyIndex(parsed.mainline.length - 1);
+          .rememberGameEndingPlyIndex(
+            argsEndingPly ?? parsed.mainline.length - 1,
+          );
+      if (cutBroadcastGameId.value != null &&
+          gameId != cutBroadcastGameId.value) {
+        cutBroadcastGameId.value = null;
+        cutEditGeneration.value++;
+        undoStack.value.clear();
+      }
       if (isCanonicalBroadcastSource) {
         followRecoveryThroughBroadcast(trimmed, freshGame);
       } else if (!isInitialSeed && gameId == null) {
@@ -1815,10 +2127,11 @@ class _BoardPaneContent extends HookConsumerWidget {
                 userNags: currentUserNags,
               )
               : null;
-      final game =
+      final reconciledGame =
           clearedAnalysisActive && oldGame.startingFen == freshGame.startingFen
               ? restoreClearedBoardAnalysis(
-                checkpoint: oldGame, current: clearGameAnalysis(freshGame),
+                checkpoint: oldGame,
+                current: clearGameAnalysis(freshGame),
               )
               : localAnnotations != null
               ? localAnnotations.game
@@ -1829,6 +2142,17 @@ class _BoardPaneContent extends HookConsumerWidget {
                 preserveExistingAnalysis: true,
               )
               : freshGame;
+      // A bare feed write between two report rewrites keeps the badges and
+      // evals already on these moves (see carryForwardLiveReportAnnotations).
+      final game =
+          isCanonicalBroadcastSource && !clearedAnalysisActive
+              ? removeClearedGeneratedQualityFromOutput(
+                carryForwardLiveReportAnnotations(
+                  previous: oldGame,
+                  incoming: reconciledGame,
+                ),
+              )
+              : reconciledGame;
 
       final keepLocalEdits =
           localAnnotations?.hasLocalEdits ??
@@ -1957,6 +2281,7 @@ class _BoardPaneContent extends HookConsumerWidget {
     }
 
     void applyLiveResultStatus(Map<String, dynamic> data) {
+      if (hasBroadcastCut(activeGameId)) return;
       final rawStatus = (data['status'] as String?)?.trim();
       final currentGame = chessGame.value;
       final metadata = mergeRecognizedLiveStatusMetadata(
@@ -2559,6 +2884,7 @@ class _BoardPaneContent extends HookConsumerWidget {
       LiveGameUpdate update, {
       required String origin,
     }) {
+      if (hasBroadcastCut(gameId)) return;
       final data = update.toLegacyMap();
       final rawPgn = update.pgn?.trim();
       final pgn =
@@ -2590,7 +2916,7 @@ class _BoardPaneContent extends HookConsumerWidget {
     bool focusedGameIsStillActive(String gameId) {
       final tabId = activeTabId;
       if (tabId != null) {
-        return ref.read(desktopTabsProvider).activeId == tabId &&
+        return ref.read(boardTabOnScreenProvider(tabId)) &&
             ref.read(boardTabGameArgsByTabIdProvider)[tabId]?.gameId == gameId;
       }
       return ref.read(tournamentGamesProvider)?.activeGameId == gameId;
@@ -2697,10 +3023,9 @@ class _BoardPaneContent extends HookConsumerWidget {
     // keeps working; the board then sits on its pre-start seed forever with
     // "No move played yet." This handler is refreshed every build below so the
     // timer always calls the current arbitration/apply path.
-    final livePollHandler =
-        useRef<
-          void Function(String, LiveGameUpdate, {required String origin})?
-        >(null);
+    final livePollHandler = useRef<
+      void Function(String, LiveGameUpdate, {required String origin})?
+    >(null);
     final lastLiveUpdateAt = useRef<DateTime?>(null);
 
     void handleLiveUpdate(
@@ -2732,6 +3057,12 @@ class _BoardPaneContent extends HookConsumerWidget {
       final isTabSwitched = currentTabId != lastShapeTabId.value;
       if (activeGameId != lastAppliedGameId.value) {
         final priorGameId = lastAppliedGameId.value;
+        if (cutBroadcastGameId.value != null &&
+            !hasBroadcastCut(activeGameId)) {
+          cutBroadcastGameId.value = null;
+          cutEditGeneration.value++;
+          undoStack.value.clear();
+        }
         if (boardArgs == null) {
           reportActivation.value = Object();
           savedSourceSeedPgn.value = null;
@@ -2767,7 +3098,7 @@ class _BoardPaneContent extends HookConsumerWidget {
     // root pane: every broadcast push would rebuild the board, notation, and
     // engine rail. Player headers watch the freshness-arbitrated base snapshot
     // below, so a rejected out-of-order packet cannot flash a stale clock.
-    if (isForegroundTab && activeGameId != null) {
+    if (isOnScreen && activeGameId != null) {
       // Keep the focused game's shared arbitration snapshot alive for the
       // entire foreground Board lifetime, including while the user reviews an
       // earlier ply and the live-clock leaf is intentionally detached. Exact
@@ -2829,7 +3160,7 @@ class _BoardPaneContent extends HookConsumerWidget {
     // freshness arbitration so a late read can never move the board backwards.
     useEffect(() {
       if (!shouldRunLiveBoardSafetyPoll(
-        isForegroundTab: isForegroundTab,
+        isForegroundTab: isOnScreen,
         gameId: activeGameId,
         args: boardArgs,
       )) {
@@ -2877,7 +3208,7 @@ class _BoardPaneContent extends HookConsumerWidget {
         cancelled = true;
         timer.cancel();
       };
-    }, [activeGameId, isForegroundTab, activeTabId]);
+    }, [activeGameId, isOnScreen, activeTabId]);
 
     // ---- Derive the active line from (chessGame, pointer) -----------
     // This is the single recomputation point. Everything below reads
@@ -2914,18 +3245,30 @@ class _BoardPaneContent extends HookConsumerWidget {
       if (whiteClockRaw != null && blackClockRaw != null) break;
     }
 
-    // Mirror the current FEN into the board-tab FEN map so the tab bar
-    // can render a live eval bar on this Board tab's chip.
+    // Publish the cursor position and metadata without mounting a second
+    // interactive board, notation pane or engine for the watched slot.
+    final watchPreview = (
+      lastMove: currentPly.move,
+      flipped: flipped.value,
+      whiteClock: whiteClockRaw,
+      blackClock: blackClockRaw,
+      result: pgnHeaders.value['Result'],
+    );
     useEffect(() {
       if (activeTabId != null) {
         Future.microtask(() {
+          if (!context.mounted) return;
           ref
               .read(boardTabFenProvider.notifier)
               .setFen(activeTabId, position.fen);
+          ref.read(boardTabWatchPreviewProvider.notifier).update((values) {
+            if (values[activeTabId] == watchPreview) return values;
+            return {...values, activeTabId: watchPreview};
+          });
         });
       }
       return null;
-    }, [activeTabId, position.fen]);
+    }, [activeTabId, position.fen, watchPreview]);
 
     // Whenever the user navigates onto the live mainline tip — by any
     // route (goLast, goNext into the last move, ladder click, the
@@ -2940,6 +3283,15 @@ class _BoardPaneContent extends HookConsumerWidget {
         pointer.value.first == mainlineLen - 1;
     final isLiveGame =
         chessGame.value.metadata[ChessGame.metadataIsLiveKey] == true;
+    // The engine header's picture-in-picture control. In the browser it
+    // needs Document Picture-in-Picture (Chrome, Edge); elsewhere it stays
+    // hidden, as there is no window to float.
+    final pictureInPictureAvailable =
+        !kIsWeb || WebPictureInPicture.instance.isAvailable;
+    final offersPictureInPicture =
+        pictureInPictureAvailable &&
+        boardArgs != null &&
+        (isLiveGame || currentGameIsInPictureInPicture);
     final isLiveAtTip = isLiveGame && isAtMainlineTip;
     // A live broadcast is in nobody's collection yet; only staff attach there.
     // Resolved before the menu opens, so the entry never pops in late.
@@ -3395,13 +3747,35 @@ class _BoardPaneContent extends HookConsumerWidget {
     }
 
     // A game read from a published collection is the author's work: it is
-    // replayed and analysed here, and never copied or saved out of the app.
-    // Same rule as the phone, and it holds for every reader.
-    final collectionGame =
-        boardArgs?.accessContext?.isCollectionContent ?? false;
-    bool refuseCollectionExport() {
-      if (!collectionGame) return false;
-      showToast("Games in a collection can't be copied or saved.");
+    // replayed and analysed here, and copied or saved out of the app only
+    // where the collection allows this reader (CONTRACT §8: the opener
+    // passes the server's canCopy and canSave). Without a verdict nothing
+    // leaves, the rule from before the copy and save rules.
+    final allowGameCopy = boardArgs?.offersGameCopy ?? true;
+    final allowGameSave = boardArgs?.offersGameSave ?? true;
+    // What a copy of this game carries (CONTRACT §10), read for the game on
+    // the board: at `moves`, everything that leaves it (Copy PGN, share,
+    // the file, the Library copy, the like) is the moves-only PGN. The
+    // board itself keeps showing the full analysis.
+    final gameCopyLevel = boardArgs?.gameCopyLevel ?? CollectionCopyLevel.full;
+    String pgnLeavingBoard(String pgn) => collectionCopyPgn(pgn, gameCopyLevel);
+    String refusedExportMessage() =>
+        gameCopyLevel == CollectionCopyLevel.none
+            ? "This game can't be copied or saved."
+            : !allowGameCopy && !allowGameSave
+            ? "Games in a collection can't be copied or saved."
+            : !allowGameCopy
+            ? "Games in this collection can't be copied."
+            : "Games in this collection can't be saved.";
+    bool refuseCollectionCopy() {
+      if (allowGameCopy) return false;
+      showToast(refusedExportMessage());
+      return true;
+    }
+
+    bool refuseCollectionSave() {
+      if (allowGameSave) return false;
+      showToast(refusedExportMessage());
       return true;
     }
 
@@ -3413,7 +3787,9 @@ class _BoardPaneContent extends HookConsumerWidget {
     void restoreAllAnnotations(BoardAnnotations annotations) {
       suppressShapeUndoSnapshot.value = true;
       try {
-        final notifier = ref.read(boardAnnotationsProvider(editsTabId).notifier);
+        final notifier = ref.read(
+          boardAnnotationsProvider(editsTabId).notifier,
+        );
         notifier.clear();
         for (final entry in annotations.positionShapes.entries) {
           notifier.restore(entry.value, positionKey: entry.key);
@@ -3432,9 +3808,17 @@ class _BoardPaneContent extends HookConsumerWidget {
         return;
       }
       final snapshot = stack.removeLast();
+      final rejoinsBroadcast =
+          snapshot.broadcastCut == false && hasBroadcastCut(activeGameId);
+      if (snapshot.broadcastCut case final wasCut?) {
+        cutBroadcastGameId.value = wasCut ? activeGameId : null;
+        cutEditGeneration.value++;
+        boardCutEpoch.value++;
+      }
       chessGame.value = snapshot.game;
       pointer.value = snapshot.pointer;
       dirtySinceLoad.value = snapshot.dirtySinceLoad;
+      if (snapshot.pgnHeaders case final headers?) pgnHeaders.value = headers;
       if (snapshot.restoreRecovery) putRecovery(snapshot.recovery);
       if (snapshot.annotations != null) {
         restoreAllAnnotations(snapshot.annotations!);
@@ -3480,6 +3864,24 @@ class _BoardPaneContent extends HookConsumerWidget {
           if (stack.isNotEmpty) stack.removeLast();
         }
       }
+      if (rejoinsBroadcast && activeGameId != null) {
+        // The shared base row kept receiving accepted packets during the cut.
+        // Resume from that row (not a possibly stale stream/seed packet).
+        final latest = ref.read(baseGameProvider(activeGameId));
+        final pgn = latest?.pgn?.trim();
+        if (latest != null) {
+          if (pgn != null && pgn.isNotEmpty && pgn != lastBroadcastPgn.value) {
+            applyPgn(
+              pgn,
+              origin: 'resume:$activeGameId',
+              gameId: activeGameId,
+              acceptedLiveStatus: latest.gameStatus.displayText,
+              canonicalBroadcastUpdate: true,
+            );
+          }
+          applyLiveResultStatus({'status': latest.gameStatus.displayText});
+        }
+      }
       focusNode.requestFocus();
       showToast('Undo');
     }
@@ -3504,8 +3906,11 @@ class _BoardPaneContent extends HookConsumerWidget {
 
     ChessGame hydrateGameWithReport(ChessGame game) {
       final report = completedReportForCurrentGame();
-      if (report == null) return game;
-      return mergeGameReportAnnotationsForGif(game, report.moves);
+      final hydrated =
+          report == null
+              ? game
+              : mergeGameReportAnnotationsForGif(game, report.moves);
+      return removeClearedGeneratedQualityFromOutput(hydrated);
     }
 
     Map<int, List<int>> currentUserNags() =>
@@ -3540,6 +3945,7 @@ class _BoardPaneContent extends HookConsumerWidget {
           savedSourceSeedPgn: savedSourceSeedPgn.value,
           hasCommittedSave: hasCommittedSave.value,
           detachedSeedPgn: restoredSession?.detachedSeedPgn,
+          cutBroadcastGameId: cutBroadcastGameId.value,
         ),
       );
       readers[tabId] = capture;
@@ -3553,6 +3959,7 @@ class _BoardPaneContent extends HookConsumerWidget {
     ({bool Function() ownsActivation, void Function(String) commit})
     captureBoardSaveCompletion() {
       final activation = reportActivation.value;
+      final cutGeneration = cutEditGeneration.value;
 
       final seed = boardArgs?.retainedSeedIdentity ?? boardArgs;
       final before = mergeUserMainlineNagsForGif(
@@ -3561,6 +3968,7 @@ class _BoardPaneContent extends HookConsumerWidget {
       );
       bool ownsActivation() {
         if (!context.mounted ||
+            cutGeneration != cutEditGeneration.value ||
             !identical(activation, reportActivation.value)) {
           return false;
         }
@@ -3619,7 +4027,7 @@ class _BoardPaneContent extends HookConsumerWidget {
     }
 
     Future<void> copyPgnAction() async {
-      if (refuseCollectionExport()) return;
+      if (refuseCollectionCopy()) return;
       if (!await ensureWebPgnAccess(context, importing: false)) return;
       if (!gameHasMainline()) {
         showToast('No PGN to copy yet — load a game first.');
@@ -3646,7 +4054,7 @@ class _BoardPaneContent extends HookConsumerWidget {
         // ChessEver class travels in the private `[ChessEverClassification …]`
         // header tag, which our own import restores and no other app renders.
         await Clipboard.setData(
-          ClipboardData(text: toExternalCompatiblePgn(pgn)),
+          ClipboardData(text: toExternalCompatiblePgn(pgnLeavingBoard(pgn))),
         );
         showToast('PGN copied to clipboard');
       } catch (e) {
@@ -3710,6 +4118,7 @@ class _BoardPaneContent extends HookConsumerWidget {
         final saveCompletion = captureBoardSaveCompletion();
         final useOpeningSource =
             source != null &&
+            !hasBroadcastCut(activeGameId) &&
             shouldUsePristineEventSourceForLibrarySave(
               canSaveSource: canSaveDesktopGameToLibrary(source),
               dirtySinceLoad: dirtySinceLoad.value,
@@ -3725,7 +4134,8 @@ class _BoardPaneContent extends HookConsumerWidget {
               () => resolveDesktopChessGameForLibrary(ref, source!),
         );
         if (!context.mounted || !saveCompletion.ownsActivation()) return;
-        final pgn = exportGameToPgn(outputGame);
+        final boardPgn = exportGameToPgn(outputGame);
+        final pgn = pgnLeavingBoard(boardPgn);
         final headers = pgnHeaders.value;
         final snapshot = ChessGame.fromPgn(
           activeGameId ??
@@ -3754,7 +4164,8 @@ class _BoardPaneContent extends HookConsumerWidget {
           _ => null,
         };
         final savedResult = metadata['Result']?.toString().trim() ?? '';
-        if (knownResult != null &&
+        if (!hasBroadcastCut(activeGameId) &&
+            knownResult != null &&
             (savedResult.isEmpty || savedResult == '*')) {
           metadata['Result'] = knownResult;
         }
@@ -3785,7 +4196,13 @@ class _BoardPaneContent extends HookConsumerWidget {
         if (!context.mounted || outcome == null || !outcome.didSave) return;
         final committedGame = outcome.committedGame;
         if (committedGame != null) {
-          saveCompletion.commit(exportGameToPgn(committedGame));
+          // A moves-only copy is what was saved, not what the board shows:
+          // the board keeps its analysis and counts it as saved.
+          saveCompletion.commit(
+            gameCopyLevel == CollectionCopyLevel.full
+                ? exportGameToPgn(committedGame)
+                : boardPgn,
+          );
         }
         final localUpdateTarget = outcome.localUpdateTarget;
         final cloudUpdateTarget = outcome.cloudUpdateTarget;
@@ -3853,12 +4270,13 @@ class _BoardPaneContent extends HookConsumerWidget {
         final exportSnapshot = hydrateGameForUserOutput(chessGame.value);
         final edited = await showPgnAttributionDialog(context, exportSnapshot);
         if (edited == null || !saveCompletion.ownsActivation()) return;
-        final pgn = exportGameToPgn(edited);
+        final boardPgn = exportGameToPgn(edited);
+        final pgn = pgnLeavingBoard(boardPgn);
         final headers = pgnHeaders.value;
         final defaultName = _suggestPgnFileName(headers);
         if (kIsWeb) {
           downloadTextFile(defaultName, pgn);
-          saveCompletion.commit(pgn);
+          saveCompletion.commit(boardPgn);
           showToast('Downloaded $defaultName');
           return;
         }
@@ -3872,7 +4290,7 @@ class _BoardPaneContent extends HookConsumerWidget {
         final withExt =
             path.toLowerCase().endsWith('.pgn') ? path : '$path.pgn';
         await io.File(withExt).writeAsString(pgn, flush: true);
-        saveCompletion.commit(pgn);
+        saveCompletion.commit(boardPgn);
         // Guard the toast — the await above pumped the event loop
         // and the pane could have unmounted before the file write
         // completed (tab closed, navigation, etc.).
@@ -3891,22 +4309,32 @@ class _BoardPaneContent extends HookConsumerWidget {
     }
 
     Future<void> saveGameToLibraryAction() async {
-      if (refuseCollectionExport()) return;
+      if (refuseCollectionSave()) return;
       await runBoardSave(saveGameToLibraryActionImpl);
     }
 
     Future<void> savePgnAction() async {
-      if (refuseCollectionExport()) return;
+      // A PGN file is a copy of the game.
+      if (refuseCollectionCopy()) return;
       await runBoardSave(savePgnActionImpl);
     }
 
-    void setMoveComment(ChessMovePointer target, String? comment) {
+    void setMoveComment(
+      ChessMovePointer target,
+      String? comment, {
+      bool before = false,
+      bool editFetched = false,
+    }) {
       if (target.isEmpty) return;
-      final nextGame = _setMoveCommentAtPointer(
-        chessGame.value,
-        target,
-        comment,
-      );
+      final nextGame =
+          editFetched
+              ? editBoardFetchedComment(chessGame.value, target.single, comment)
+              : _setMoveCommentAtPointer(
+                chessGame.value,
+                target,
+                comment,
+                before: before,
+              );
       if (identical(nextGame, chessGame.value)) return;
       pushUndoSnapshot();
       chessGame.value = nextGame;
@@ -3941,14 +4369,23 @@ class _BoardPaneContent extends HookConsumerWidget {
     /// Clears a quality symbol stored in imported PGN data, together with its
     /// matching Chess.com analysis-effect marker. Mainline user overlays are
     /// part of the same user gesture, so one undo restores both representations.
-    void clearMoveQualityAnnotation(ChessMovePointer target) {
+    void clearMoveQualityAnnotation(
+      ChessMovePointer target, {
+      bool clearGenerated = false,
+    }) {
       if (target.isEmpty) return;
 
       final currentGame = chessGame.value;
-      final nextGame = _clearImportedMoveQualityAnnotationAtPointer(
+      var nextGame = _clearImportedMoveQualityAnnotationAtPointer(
         currentGame,
         target,
       );
+      if (clearGenerated && target.length == 1) {
+        nextGame = clearBoardGeneratedQuality(nextGame, target.single);
+        if (!identical(nextGame, currentGame)) {
+          nextGame = withoutChesseverReportStamp(nextGame);
+        }
+      }
       final currentUserNags =
           ref.read(userMoveNagsProvider)[editsTabId] ??
           const <int, List<int>>{};
@@ -4002,19 +4439,86 @@ class _BoardPaneContent extends HookConsumerWidget {
       dirtySinceLoad.value = true;
     }
 
-    Future<void> commentAfterMoveAction() async {
-      final move = _moveAtPointer(chessGame.value, pointer.value);
+    void clearMoveTextComments(
+      ChessMovePointer target, {
+      bool clearFetched = false,
+    }) {
+      if (clearFetched) {
+        setMoveComment(target, null, editFetched: true);
+        return;
+      }
+      final nextGame = _updateMoveAtPointer(chessGame.value, target, (move) {
+        return _withEditableComment(
+          _withEditableComment(move, null),
+          null,
+          before: true,
+        );
+      });
+      if (identical(nextGame, chessGame.value)) return;
+      pushUndoSnapshot();
+      chessGame.value = nextGame;
+      dirtySinceLoad.value = true;
+    }
+
+    Future<void> editMoveComment(
+      ChessMovePointer target, {
+      required bool before,
+      LichessMoveAnnotation? fetched,
+    }) async {
+      final game = chessGame.value;
+      final move = _moveAtPointer(game, target);
       if (move == null) {
         showToast('Select a move before adding a comment.', error: true);
         return;
       }
+      final activation = reportActivation.value;
+      final cutGeneration = cutEditGeneration.value;
+      List<(String, String)> movePath(ChessGame source) => _pathFromPointer(
+        source,
+        target,
+      ).map((m) => (m.uci, m.fen)).toList(growable: false);
+      final path = movePath(game);
+      String? fetchedText(ChessGame source) =>
+          before || target.length != 1
+              ? null
+              : boardFetchedComment(
+                boardGeneratedMoveEdits(source)[target.single],
+                fetched,
+              );
+      final generated = fetchedText(game);
+      final initial = generated ?? _editableCommentForPlacement(move, before);
       final next = await showMoveCommentEditor(
         context,
-        initialComment: _firstEditableComment(move.comments) ?? '',
+        title: before ? 'Comment before move' : 'Comment after move',
+        initialComment: initial ?? '',
       );
-      if (!context.mounted || next == null) return;
+      if (!context.mounted ||
+          next == null ||
+          !identical(activation, reportActivation.value) ||
+          cutGeneration != cutEditGeneration.value) {
+        return;
+      }
+      if (isForegroundTab &&
+          ref.read(desktopTabsProvider).activeId != activeTabId) {
+        return;
+      }
+      final currentGame = chessGame.value;
+      final current = _moveAtPointer(currentGame, target);
+      if (current == null ||
+          (fetchedText(currentGame) ??
+                  _editableCommentForPlacement(current, before)) !=
+              initial ||
+          !listEquals(path, movePath(currentGame))) {
+        return;
+      }
       final comment = next.trim();
-      setMoveComment(pointer.value, comment.isEmpty ? null : comment);
+      if (generated != null && comment == initial) return;
+      setMoveComment(
+        target,
+        comment.isEmpty ? null : comment,
+        before: before,
+        editFetched: generated != null,
+      );
       showToast(comment.isEmpty ? 'Comment cleared' : 'Comment saved');
     }
 
@@ -4076,54 +4580,71 @@ class _BoardPaneContent extends HookConsumerWidget {
       final annotations = ref.read(boardAnnotationsProvider(editsTabId));
       final nags = currentUserNags();
       final selectedPath = [
-        for (final move in _pathFromPointer(currentGame, pointer.value)) move.uci,
+        for (final move in _pathFromPointer(currentGame, pointer.value))
+          move.uci,
       ];
       if (recovery == null &&
           !gameHasClearableAnalysis(currentGame) &&
-          annotations.shapes.isEmpty && annotations.positionShapes.isEmpty &&
-          nags.isEmpty && completedReportForCurrentGame() == null &&
+          annotations.shapes.isEmpty &&
+          annotations.positionShapes.isEmpty &&
+          nags.isEmpty &&
+          completedReportForCurrentGame() == null &&
           !reportRunning.value) {
         showToast('Nothing to clear');
         return;
       }
       // One undo entry for the entire transaction, including all position ink
       // and the row's recovery state. No await/confirmation ownership gap.
-      undoStack.value.add(BoardUndoSnapshot(
-        game: currentGame,
-        pointer: List<int>.unmodifiable(pointer.value),
-        dirtySinceLoad: dirtySinceLoad.value,
-        annotations: annotations,
-        userNags: _cloneNagMap(nags),
-        recovery: recovery,
-        restoreRecovery: true,
-        report: completedReportForCurrentGame(),
-        restoreReport: true,
-      ));
+      undoStack.value.add(
+        BoardUndoSnapshot(
+          game: currentGame,
+          pointer: List<int>.unmodifiable(pointer.value),
+          dirtySinceLoad: dirtySinceLoad.value,
+          annotations: annotations,
+          userNags: _cloneNagMap(nags),
+          recovery: recovery,
+          restoreRecovery: true,
+          report: completedReportForCurrentGame(),
+          restoreReport: true,
+        ),
+      );
       if (undoStack.value.length > 50) undoStack.value.removeAt(0);
       suppressUserNagUndoSnapshot.value = true;
       try {
         if (recovery != null) {
           final restored = restoreClearedBoardAnalysis(
-            checkpoint: recovery.game, current: currentGame,
+            checkpoint: recovery.game,
+            current: currentGame,
           );
           final mergedNags = restoreBoardAnalysisUserNags(
-            checkpoint: recovery, current: restored, userNags: nags,
+            checkpoint: recovery,
+            current: restored,
+            userNags: nags,
           );
           chessGame.value = restored;
           pointer.value = _pointerForLongestSurvivingUciPrefix(
-            restored, recovery.restorePath(selectedPath),
+            restored,
+            recovery.restorePath(selectedPath),
           );
-          restoreAllAnnotations(restoreBoardAnalysisShapes(recovery.annotations, annotations));
-          ref.read(userMoveNagsProvider.notifier).restoreTab(editsTabId, mergedNags);
+          restoreAllAnnotations(
+            restoreBoardAnalysisShapes(recovery.annotations, annotations),
+          );
+          ref
+              .read(userMoveNagsProvider.notifier)
+              .restoreTab(editsTabId, mergedNags);
           // Restore only a previously visible completed report for this exact
           // move fingerprint. Never resume a cancelled job or reveal a stale
           // report after a live append, and never replace a newer report.
           final report = recovery.report;
-          if (gameReport.value == null && report != null &&
+          if (gameReport.value == null &&
+              report != null &&
               report.fingerprint == gameReportFingerprint(restored)) {
             gameReport.value = report;
             reportRevealState.value = GameReportRevealState(
-              gameFingerprint: (reportActivation.value, gameReportFingerprint(restored)),
+              gameFingerprint: (
+                reportActivation.value,
+                gameReportFingerprint(restored),
+              ),
               isVisible: true,
             );
             reportRevealRevision.value++;
@@ -4132,21 +4653,31 @@ class _BoardPaneContent extends HookConsumerWidget {
           showToast('Analysis restored');
         } else {
           final cleared = clearGameAnalysis(currentGame);
-          final clearedPointer = _pointerForLongestSurvivingUciPrefix(cleared, selectedPath);
-          putRecovery(BoardAnalysisRecovery(
-            game: currentGame,
-            annotations: annotations,
-            userNags: nags,
-            selectedPath: selectedPath,
-            clearedPath: [for (final move in _pathFromPointer(cleared, clearedPointer)) move.uci],
-            broadcastPgn: lastBroadcastPgn.value ?? lastAppliedPgn.value,
-            report: completedReportForCurrentGame(),
-          ));
+          final clearedPointer = _pointerForLongestSurvivingUciPrefix(
+            cleared,
+            selectedPath,
+          );
+          putRecovery(
+            BoardAnalysisRecovery(
+              game: currentGame,
+              annotations: annotations,
+              userNags: nags,
+              selectedPath: selectedPath,
+              clearedPath: [
+                for (final move in _pathFromPointer(cleared, clearedPointer))
+                  move.uci,
+              ],
+              broadcastPgn: lastBroadcastPgn.value ?? lastAppliedPgn.value,
+              report: completedReportForCurrentGame(),
+            ),
+          );
           chessGame.value = cleared;
           pointer.value = clearedPointer;
           gameReport.value = null;
           reportRunning.value = false;
-          reportRevealState.value = GameReportRevealState(gameFingerprint: currentReportRevealKey);
+          reportRevealState.value = GameReportRevealState(
+            gameFingerprint: currentReportRevealKey,
+          );
           reportRevealRevision.value++;
           reportResetRevision.value++;
           restoreAllAnnotations(const BoardAnnotations());
@@ -4245,12 +4776,9 @@ class _BoardPaneContent extends HookConsumerWidget {
     }
 
     Future<void> toggleEngineAction() async {
-      final settings = ref.read(engineSettingsProviderNew).valueOrNull;
-      final next = !(settings?.showEngineAnalysis ?? true);
-      await ref
-          .read(engineSettingsProviderNew.notifier)
-          .toggleEngineAnalysis(next);
-      showToast(next ? 'Engine analysis on' : 'Engine analysis off');
+      final next = !ref.read(boardAnalysisPreferencesProvider).paused;
+      ref.read(boardAnalysisPreferencesProvider.notifier).setPaused(next);
+      showToast(next ? 'Analysis paused' : 'Analysis resumed');
     }
 
     // Event-info popover is always rendered next to the action menu;
@@ -4357,7 +4885,12 @@ class _BoardPaneContent extends HookConsumerWidget {
         await dismissCurrentPictureInPictureWindow(notifyMainWindow: false);
       } catch (_) {
         if (context.mounted) {
-          showToast('Couldn’t return to the main window.', error: true);
+          showToast(
+            kIsWeb
+                ? 'Couldn’t return to the ChessEver tab.'
+                : 'Couldn’t return to the main window.',
+            error: true,
+          );
         }
       }
     }
@@ -4399,11 +4932,9 @@ class _BoardPaneContent extends HookConsumerWidget {
       showToast('Returned to parent line');
     }
 
-    Future<void> changeEngineLines(int delta) async {
-      final settings =
-          ref.read(engineSettingsProviderNew).valueOrNull ??
-          const EngineSettings();
-      final current = settings.principalVariationIndex;
+    void changeEngineLines(int delta) {
+      final current =
+          ref.read(boardAnalysisPreferencesProvider).stockfishLineIndex;
       final next = (current + delta).clamp(
         0,
         EngineSettings.principalVariationLabels.length - 1,
@@ -4412,9 +4943,9 @@ class _BoardPaneContent extends HookConsumerWidget {
         showToast(delta > 0 ? 'Maximum engine lines' : 'Minimum engine lines');
         return;
       }
-      await ref
-          .read(engineSettingsProviderNew.notifier)
-          .setPrincipalVariationIndex(next);
+      ref
+          .read(boardAnalysisPreferencesProvider.notifier)
+          .setStockfishLineIndex(next);
       final count = EngineSettings.principalVariationLabels[next];
       if (context.mounted) {
         showToast('$count engine line${count == '1' ? '' : 's'}');
@@ -4424,6 +4955,60 @@ class _BoardPaneContent extends HookConsumerWidget {
     void cutRemainingMovesAction() {
       trimContinuation(pointer.value);
       showToast('Remaining moves cut');
+    }
+
+    void cutPreviousMovesAction(ChessMovePointer target) {
+      final game = chessGame.value;
+      if (!canCutBoardPreviousMoves(game, target)) {
+        showToast('No previous moves to cut');
+        return;
+      }
+      final nags = currentUserNags();
+      final cut = cutBoardPreviousMoves(hydrateGameWithReport(game), target)!;
+      pauseAutoReplayForManualNavigation();
+      final recovery = currentRecovery();
+      final stack = undoStack.value;
+      stack.add(
+        BoardUndoSnapshot(
+          game: game,
+          pointer: List<int>.unmodifiable(pointer.value),
+          dirtySinceLoad: dirtySinceLoad.value,
+          userNags: _cloneNagMap(nags),
+          pgnHeaders: Map<String, String>.unmodifiable(pgnHeaders.value),
+          broadcastCut: hasBroadcastCut(activeGameId),
+          recovery: recovery,
+          restoreRecovery: recovery != null,
+        ),
+      );
+      if (stack.length > 50) stack.removeAt(0);
+      if (recovery != null) putRecovery(null);
+      final nextNags = rebaseCutPreviousUserNags(
+        nags,
+        target,
+        cut.mainline.length,
+      );
+      suppressUserNagUndoSnapshot.value = true;
+      try {
+        ref
+            .read(userMoveNagsProvider.notifier)
+            .restoreTab(editsTabId, nextNags);
+      } finally {
+        suppressUserNagUndoSnapshot.value = false;
+      }
+      // Keep the game rail and tab identity, but stop applying feed moves to
+      // this Board's private working tree. Shared source rows stay unchanged.
+      cutBroadcastGameId.value = activeGameId;
+      cutEditGeneration.value++;
+      chessGame.value = cut;
+      pgnHeaders.value = cut.metadata.map(
+        (key, value) => MapEntry(key, value?.toString() ?? ''),
+      );
+      pointer.value = const <int>[0];
+      dirtySinceLoad.value = true;
+      hasUnseenMoves.value = false;
+      boardCutEpoch.value++;
+      focusNode.requestFocus();
+      showToast('Previous moves cut');
     }
 
     void clearGraphicCommentaryAction() {
@@ -4512,9 +5097,21 @@ class _BoardPaneContent extends HookConsumerWidget {
 
         final pixelRatio =
             MediaQuery.devicePixelRatioOf(context).clamp(1.0, 3.0).toDouble();
+        final shareSettings =
+            ref.read(engineSettingsProviderNew).valueOrNull ??
+            const EngineSettings();
+        final analysisPrefs = ref.read(boardAnalysisPreferencesProvider);
         final liveBoardPngBytes = await captureDesktopBoardShareImage(
           boardShareCaptureKey,
           pixelRatio: pixelRatio,
+          trimRight:
+              shouldShowDesktopBoardTobyBar(
+                    shareSettings,
+                    pgnHeaders.value['Variant'],
+                    analysisPrefs,
+                  )
+                  ? _BoardArea.tobyBarReservation
+                  : 0,
         );
         if (!context.mounted) return;
         if (liveBoardPngBytes == null) {
@@ -4522,10 +5119,14 @@ class _BoardPaneContent extends HookConsumerWidget {
           return;
         }
 
-        final shareEvalState = ref.read(boardEvalProvider(position.fen));
-        final engineSettings =
-            ref.read(engineSettingsProviderNew).valueOrNull ??
-            const EngineSettings();
+        final shareShowsEval = shouldShowDesktopBoardEvalBar(
+          shareSettings,
+          analysisPrefs,
+        );
+        final shareEvalState =
+            shareShowsEval
+                ? ref.read(boardEvalProvider(position.fen))
+                : const BoardEvalState(pvs: [], isEvaluating: false, depth: 0);
         // Share/GIF follows the same activation opt-in as Copy and Save.
         final baseShareGame = chessGame.value;
         final evaluatedShareGame = hydrateGameWithReport(baseShareGame);
@@ -4545,10 +5146,11 @@ class _BoardPaneContent extends HookConsumerWidget {
           evaluation: shareEvalState.evaluation,
           mate: shareEvalState.mate,
           isEvaluating: shareEvalState.isEvaluating,
-          showEvalBar: shouldShowDesktopBoardEvalBar(engineSettings),
+          showEvalBar: shareShowsEval,
           liveBoardPngBytes: liveBoardPngBytes,
           shareUrl: shareUrl,
-          allowPgnCopy: !collectionGame,
+          allowPgnCopy: allowGameCopy,
+          copyLevel: gameCopyLevel,
           whiteFideId:
               boardArgs?.sourceGame?.whitePlayer.fideId ??
               boardArgs?.whiteFideId,
@@ -4651,6 +5253,39 @@ class _BoardPaneContent extends HookConsumerWidget {
 
     final boardPlayerSide =
         showBoardMoveDecorations ? playerSide : cg.PlayerSide.none;
+
+    // Chessconnect (electronic boards, web build): this board reports the
+    // position it shows and takes a physical-board move like a mouse move,
+    // as a new line or variation (adapter spec 4.8). Only the focused board
+    // is attached; previews, the promotion picker and finished positions
+    // refuse moves.
+    final chessconnectOwner = useMemoized(Object.new);
+    final chessconnectApply = useRef<void Function(NormalMove move)?>(null);
+    chessconnectApply.value =
+        (move) => applyMove(move, requestPaneFocus: false);
+    final chessconnectSource = useMemoized(
+      () => BoardChessconnectSource(
+        applyMove: (move) => chessconnectApply.value?.call(move),
+      ),
+    );
+    final chessconnectChanged = chessconnectSource.update(
+      gameKey:
+          'board:${activeTabId ?? ''}:$videoRightGameId:'
+          '${chessGame.value.startingFen}',
+      position: position,
+      orientation: flipped.value ? Side.black : Side.white,
+      acceptsMoves:
+          boardPlayerSide != cg.PlayerSide.none && promotionMove.value == null,
+    );
+    useEffect(() {
+      if (!isForegroundTab) return null;
+      final bridge = ChessconnectBridge.instance;
+      bridge.attach(chessconnectOwner, chessconnectSource);
+      return () => bridge.detach(chessconnectOwner);
+    }, [isForegroundTab]);
+    if (chessconnectChanged && isForegroundTab) {
+      ChessconnectBridge.instance.markChanged();
+    }
 
     // Clears a line preview that can no longer be shown from this position.
     // Deferred because effects reach it while the pane is building.
@@ -4796,9 +5431,11 @@ class _BoardPaneContent extends HookConsumerWidget {
     }
 
     void insertGamePgn(BoardGameInsertRequest request) {
+      final activePointer = pointer.value;
+      final activePath = _pathFromPointer(chessGame.value, activePointer);
       final insertion = insertBoardPgn(
         game: chessGame.value,
-        activePath: _pathFromPointer(chessGame.value, pointer.value),
+        activePath: activePath,
         pgn: request.pgn,
         sourceLabel: request.sourceLabel,
       );
@@ -4809,7 +5446,24 @@ class _BoardPaneContent extends HookConsumerWidget {
         );
         return;
       }
-      final landing = _pointerForUciPath(insertion.game, insertion.landingPath);
+      final targetPath =
+          request.keepCurrentPosition
+              ? activePath.map((move) => move.uci).toList(growable: false)
+              : insertion.landingPath;
+      // Insertion can renumber/reparent variations. Resolve the original line
+      // by its played moves, not just its old notation coordinates.
+      final landing =
+          request.keepCurrentPosition &&
+                  _isPointerValid(insertion.game, activePointer) &&
+                  _uciPathsEqual(
+                    _pathFromPointer(
+                      insertion.game,
+                      activePointer,
+                    ).map((move) => move.uci).toList(growable: false),
+                    targetPath,
+                  )
+              ? activePointer
+              : _pointerForUciPath(insertion.game, targetPath);
       if (landing == null) {
         showToast('Could not insert the complete game.', error: true);
         return;
@@ -4824,7 +5478,7 @@ class _BoardPaneContent extends HookConsumerWidget {
       explorerPreviewLineAutoplay.value = true;
       explorerPreviewSoundKey.value = null;
       chessGame.value = insertion.game;
-      pointer.value = landing;
+      if (!_pointersEqual(pointer.value, landing)) pointer.value = landing;
       dirtySinceLoad.value = true;
       showToast('Game inserted as variation');
     }
@@ -4839,8 +5493,8 @@ class _BoardPaneContent extends HookConsumerWidget {
     });
 
     void playTopEngineMoveAction() {
-      final settings = ref.read(engineSettingsProviderNew).valueOrNull;
-      if (settings?.showEngineAnalysis == false) {
+      final analysis = ref.read(boardAnalysisPreferencesProvider);
+      if (!analysis.stockfishAnalysis || analysis.paused) {
         showToast('Engine analysis is off.', error: true);
         return;
       }
@@ -4933,8 +5587,8 @@ class _BoardPaneContent extends HookConsumerWidget {
     }
 
     void toggleThreatModeAction() {
-      final settings = ref.read(engineSettingsProviderNew).valueOrNull;
-      if (settings?.showEngineAnalysis != true) {
+      final analysis = ref.read(boardAnalysisPreferencesProvider);
+      if (!analysis.stockfishAnalysis || analysis.paused) {
         showToast('Engine analysis is off.', error: true);
         return;
       }
@@ -4960,30 +5614,45 @@ class _BoardPaneContent extends HookConsumerWidget {
     }
 
     // ---- Lichess move annotations -----------------------------------
-    // Keyed off the *original* mainline SANs so the fetch signature
-    // stays stable across variation switches; we just suppress display
-    // when the user is exploring off-mainline.
+    // Variation navigation reuses the same analysis for the mainline SANs.
     final headers = pgnHeaders.value;
-    final originalMainlineSans = <String>[
-      for (final m in chessGame.value.mainline) m.san,
-    ];
+    final originalMainlineSans = useMemoized(
+      () => List<String>.unmodifiable(
+        chessGame.value.mainline.map((move) => move.san),
+      ),
+      [chessGame.value],
+    );
     final isResultLive =
         (headers['Result'] ?? '').trim() == '*' ||
         (headers['Result'] ?? '').isEmpty;
     final lichessGameId = _extractLichessGameId(headers);
     final lichessSiteUrl = _extractLichessSiteUrl(headers);
-    final movesSignature = _buildMovesSignature(originalMainlineSans);
+    final lichessBroadcastRoundId =
+        headers['LichessRoundId'] ??
+        (headers['ChessEverSource'] == 'broadcasting_supabase' &&
+                headers['LichessId'] == lichessGameId
+            ? headers['ChessEverRoundId']
+            : null);
+    final movesSignature = useMemoized(
+      () => _buildMovesSignature(originalMainlineSans),
+      [originalMainlineSans],
+    );
     // We're "on the original mainline" when the pointer is exactly one
     // index deep — anything longer means we've descended into a sub-line.
     final isOnMainline = pointer.value.length == 1;
+    final skipLichessAnnotations =
+        (hasAnalysisRecovery || lichessGameId == null) ||
+        originalMainlineSans.isEmpty ||
+        isResultLive;
     final annotationsAsync =
-        (hasAnalysisRecovery || lichessGameId == null || originalMainlineSans.isEmpty || isResultLive)
+        skipLichessAnnotations
             ? const AsyncValue<Map<int, LichessMoveAnnotation>?>.data(null)
             : ref.watch(
               lichessMoveAnnotationsProvider(
                 LichessMoveAnnotationsParams(
                   lichessGameId: lichessGameId,
                   siteUrl: lichessSiteUrl,
+                  broadcastRoundId: lichessBroadcastRoundId,
                   signature: movesSignature,
                   moveSans: originalMainlineSans,
                   isLiveGame: false,
@@ -4992,39 +5661,86 @@ class _BoardPaneContent extends HookConsumerWidget {
             );
     final lichessAnnotations =
         annotationsAsync.valueOrNull ?? const <int, LichessMoveAnnotation>{};
+    final generatedMoveEdits = useMemoized(
+      () => boardGeneratedMoveEdits(chessGame.value),
+      [chessGame.value],
+    );
+    final fetchedCommentText = useMemoized(
+      () => <int, String>{
+        for (final ply in {
+          ...lichessAnnotations.keys,
+          ...generatedMoveEdits.keys,
+        })
+          if (boardFetchedComment(
+                generatedMoveEdits[ply],
+                lichessAnnotations[ply],
+              )
+              case final String text)
+            ply: text,
+      },
+      [lichessAnnotations, generatedMoveEdits],
+    );
+    Future<void> editBoardMoveComment(ChessMovePointer target, bool before) =>
+        editMoveComment(
+          target,
+          before: before,
+          fetched:
+              target.length == 1 ? lichessAnnotations[target.single] : null,
+        );
     final completedReport = gameReport.value;
     final reportMatchesGame =
         completedReport != null &&
         completedReport.fingerprint == currentReportFingerprint;
     final reportOutputVisible = gameReportVisible;
-    final reportAnalyzedPlies = <int>{
-      if (reportMatchesGame && reportOutputVisible)
-        for (final move in completedReport.moves)
-          if (move.ply > 0) move.ply - 1,
-    };
-    final reportAnnotations = <int, LichessMoveAnnotation>{
-      if (reportMatchesGame && reportOutputVisible)
-        for (final move in completedReport.moves)
-          if (move.classification != null)
-            move.ply - 1: LichessMoveAnnotation(
-              type: _annotationTypeForReportClassification(
-                move.classification!,
-              ),
-              comment: '',
-              useClassificationIcon: true,
-              reportOwnsMoveQuality: true,
-            ),
-    };
-    // PGN-baked ChessEver directives (classic glyphs or legacy product names)
-    // override Lichess annotations for that ply; a live report still wins.
-    final pgnChesseverAnnotations = chesseverAnnotationsFromMainline(
-      chessGame.value,
+    final moveAnnotations = useMemoized(
+      () {
+        final reportAnalyzedPlies = <int>{
+          if (reportMatchesGame && reportOutputVisible)
+            for (final move in completedReport.moves)
+              if (move.ply > 0) move.ply - 1,
+        };
+        final reportAnnotations = <int, LichessMoveAnnotation>{
+          if (reportMatchesGame && reportOutputVisible)
+            for (final move in completedReport.moves)
+              if (move.classification != null)
+                move.ply - 1: LichessMoveAnnotation(
+                  type: _annotationTypeForReportClassification(
+                    move.classification!,
+                  ),
+                  comment: '',
+                  useClassificationIcon: true,
+                  reportOwnsMoveQuality: true,
+                ),
+        };
+        // PGN-baked ChessEver directives (classic glyphs or legacy product names)
+        // override Lichess annotations for that ply; a live report still wins.
+        final pgnChesseverAnnotations = chesseverAnnotationsFromMainline(
+          chessGame.value,
+        );
+        return mergeBoardGeneratedMoveAnnotations(
+          fetched: lichessAnnotations,
+          pgn: pgnChesseverAnnotations,
+          report: reportAnnotations,
+          reportAnalyzedPlies: reportAnalyzedPlies,
+          edits: generatedMoveEdits,
+        );
+      },
+      [
+        chessGame.value,
+        lichessAnnotations,
+        generatedMoveEdits,
+        completedReport,
+        reportMatchesGame,
+        reportOutputVisible,
+      ],
     );
-    final moveAnnotations = mergeReportMoveAnnotations(
-      lichessAnnotations: {...lichessAnnotations, ...pgnChesseverAnnotations},
-      reportAnnotations: reportAnnotations,
-      reportAnalyzedPlies: reportAnalyzedPlies,
-    );
+
+    void clearBoardMoveSymbol(ChessMovePointer target) =>
+        clearMoveQualityAnnotation(
+          target,
+          clearGenerated:
+              target.length == 1 && moveAnnotations.containsKey(target.single),
+        );
 
     // Resolve the on-board badge for the current ply. A later user assessment
     // overrides generated quality; otherwise the report owns source quality,
@@ -5082,6 +5798,82 @@ class _BoardPaneContent extends HookConsumerWidget {
         isAtGameEndingPly
             ? _gameEndingFor(headers['Result'] ?? '', position)
             : null;
+
+    // What Toby reads for this board at a line-preview step. The Toby
+    // Predicts view and the Toby bar both resolve it here, and both watch
+    // its query through `tobyQueryFor`, so one board runs one loop for both.
+    TobyTarget tobyTargetAt(int previewStep) {
+      final view = boardViewAt(previewStep);
+      final tobyHeaders = pgnHeaders.value;
+      final sourceGame = boardArgs?.sourceGame;
+      TobyClockSnapshot? clocksAtPosition() {
+        if (pointer.value.length != 1 || cursor == 0 || cursor != path.length) {
+          return null;
+        }
+        final published =
+            isLiveAtTip && activeGameId != null
+                ? ref.read(baseGameProvider(activeGameId)) ?? sourceGame
+                : null;
+        final live = published?.fen?.trim() == position.fen ? published : null;
+        int? millis(int? seconds) => seconds == null ? null : seconds * 1000;
+        return tobyPostMoveClocks(
+          whiteToMove: position.turn == Side.white,
+          moverMs: millis(parsePgnClockToSeconds(path.last.clockTime)),
+          opponentMs:
+              path.length < 2
+                  ? null
+                  : millis(
+                    parsePgnClockToSeconds(path[path.length - 2].clockTime),
+                  ),
+          publishedWhiteMs: millis(live?.whiteClockSeconds),
+          publishedBlackMs: millis(live?.blackClockSeconds),
+        );
+      }
+
+      return resolveTobyTarget(
+        foreground: isForegroundSurface,
+        previewing:
+            view.position.fen != position.fen || view.evalTarget.isThreatProbe,
+        gameOver: position.isGameOver,
+        variant: tobyHeaders['Variant'],
+        positionKey: position.fen,
+        // Raw game facts: Gamebase derives the ratings, cadence and rating
+        // pool.
+        request:
+            () => TobyRequest(
+              startFen: chessGame.value.startingFen,
+              moves: lineUcis,
+              whiteRating: _tobyRating(
+                sourceGame?.whitePlayer.rating,
+                tobyHeaders['WhiteElo'],
+              ),
+              blackRating: _tobyRating(
+                sourceGame?.blackPlayer.rating,
+                tobyHeaders['BlackElo'],
+              ),
+              timeControl: tobyHeaders['TimeControl'],
+              category: sourceGame?.timeControl,
+              site: tobyHeaders['Site'],
+              event: tobyHeaders['Event'],
+              clocks: clocksAtPosition(),
+            ),
+      );
+    }
+
+    // The game's result for the Toby bar when the board shows a finished
+    // game: the position's own outcome (mate, stalemate, dead position), or
+    // the PGN result at the game's last move (a resignation, a flag). The
+    // bar then shows it and asks nothing.
+    TobyWdl? tobyResultAt(int previewStep) {
+      final shown = boardViewAt(previewStep).position;
+      // Same order as the web's `tobyBarResult`: the PGN result at the
+      // game's last move first, then the board's own outcome anywhere.
+      final atLastMove = isAtGameEndingPly && shown.fen == position.fen;
+      return tobyResultWdl(
+        pgnResult: atLastMove ? headers['Result'] : null,
+        outcome: shown.isGameOver ? (shown.outcome ?? Outcome.draw) : null,
+      );
+    }
 
     // Pull the user's bindings from the sqflite-backed provider. We
     // build the (Activator → Intent) map once per binding-map change
@@ -5210,7 +6002,7 @@ class _BoardPaneContent extends HookConsumerWidget {
           unawaited(saveGameToLibraryAction());
           return true;
         case BoardActionKey.commentAfterMove:
-          unawaited(commentAfterMoveAction());
+          unawaited(editBoardMoveComment(pointer.value, false));
           return true;
         case BoardActionKey.playEngineMove:
           playTopEngineMoveAction();
@@ -5277,10 +6069,10 @@ class _BoardPaneContent extends HookConsumerWidget {
           closeVariationAction();
           return true;
         case BoardActionKey.increaseEngineLines:
-          unawaited(changeEngineLines(1));
+          changeEngineLines(1);
           return true;
         case BoardActionKey.decreaseEngineLines:
-          unawaited(changeEngineLines(-1));
+          changeEngineLines(-1);
           return true;
         case BoardActionKey.scrollNotationUp:
           scrollNotationByPage(-1);
@@ -5292,13 +6084,13 @@ class _BoardPaneContent extends HookConsumerWidget {
           cutRemainingMovesAction();
           return true;
         case BoardActionKey.cutPreviousMoves:
-          showUnsupportedReferenceShortcut('Cut previous moves');
+          cutPreviousMovesAction(pointer.value);
           return true;
         case BoardActionKey.clearVariationsAndComments:
           clearVariationsAndCommentsAction();
           return true;
         case BoardActionKey.commentBeforeMove:
-          showUnsupportedReferenceShortcut('Comment before move');
+          unawaited(editBoardMoveComment(pointer.value, true));
           return true;
         case BoardActionKey.annotateGoodMove:
           setQualityNagAction(1, '!');
@@ -5319,7 +6111,7 @@ class _BoardPaneContent extends HookConsumerWidget {
           setQualityNagAction(6, '?!');
           return true;
         case BoardActionKey.clearAnnotation:
-          clearMoveQualityAnnotation(pointer.value);
+          clearBoardMoveSymbol(pointer.value);
           return true;
         case BoardActionKey.promoteVariation:
           promoteVariationAtCursorAction();
@@ -5372,6 +6164,16 @@ class _BoardPaneContent extends HookConsumerWidget {
           if (kIsWeb) return false;
           unawaited(closeActiveBoardTab(force: false));
           return true;
+        case BoardActionKey.playHelpAll:
+        case BoardActionKey.playHelpEngineLines:
+        case BoardActionKey.playHelpEvalBar:
+        case BoardActionKey.playHelpArrows:
+        case BoardActionKey.playHelpMoveMarks:
+        case BoardActionKey.playHelpExplorer:
+        case BoardActionKey.playHelpTobyPredictions:
+        case BoardActionKey.playHelpTobyBar:
+        case BoardActionKey.playHelpArrowEvals:
+          return false;
       }
     }
 
@@ -5420,8 +6222,11 @@ class _BoardPaneContent extends HookConsumerWidget {
     useEffect(() {
       if (!isForegroundTab) return null;
       WidgetsBinding.instance.addPostFrameCallback((_) {
+        // A press inside this board (its rail, a field) already placed
+        // focus in the pane; only fetch it when it is somewhere else.
         if (context.mounted &&
             focusNode.context != null &&
+            !focusNode.hasFocus &&
             ref.read(desktopTabsProvider).activeId == activeTabId) {
           focusNode.requestFocus();
         }
@@ -5619,6 +6424,7 @@ class _BoardPaneContent extends HookConsumerWidget {
         scrollController: scrollController,
         visibleMoveOrderController: visibleNotationMoveOrderController,
         lichessAnnotations: moveAnnotations,
+        fetchedCommentText: fetchedCommentText,
         userNags:
             ref.watch(
               userMoveNagsProvider.select((m) => m[activeTabId ?? '__none__']),
@@ -5644,12 +6450,30 @@ class _BoardPaneContent extends HookConsumerWidget {
         },
         onToggleMoveNag: toggleMoveNag,
         onClearMoveNags: (target) => setMoveNags(target, const <int>[]),
-        onClearMoveQualityAnnotation: clearMoveQualityAnnotation,
+        onClearMoveQualityAnnotation: clearBoardMoveSymbol,
         onClearAllCommentary: clearAllNotationCommentary,
         onSetMoveComment: setMoveComment,
+        onEditPositionedComment: editBoardMoveComment,
+        onClearMoveTextComments:
+            (target) => clearMoveTextComments(
+              target,
+              clearFetched:
+                  target.length == 1 &&
+                  fetchedCommentText.containsKey(target.single),
+            ),
+        beforeMoveCommentShortcutLabel: shortcutLabelFor(
+          BoardActionKey.commentBeforeMove,
+        ),
+        afterMoveCommentShortcutLabel: shortcutLabelFor(
+          BoardActionKey.commentAfterMove,
+        ),
         onPromoteVariation: promoteVariation,
         onDeleteVariation: deleteVariation,
         onTrimContinuation: trimContinuation,
+        onCutPreviousMoves: cutPreviousMovesAction,
+        cutPreviousMovesShortcutLabel: shortcutLabelFor(
+          BoardActionKey.cutPreviousMoves,
+        ),
         useFigurine: notationUseFigurine,
         pieceAssets: notationPieceAssets,
         layoutModeController: layoutModeController,
@@ -5696,13 +6520,12 @@ class _BoardPaneContent extends HookConsumerWidget {
                 ref.read(boardFocusModeProvider.notifier).state =
                     !boardFocusMode,
         onOpenPictureInPicture:
-            pictureInPictureMode ||
-                    boardArgs == null ||
-                    (!isLiveGame && !currentGameIsInPictureInPicture)
+            pictureInPictureMode || !offersPictureInPicture
                 ? null
                 : () => unawaited(openPictureInPictureAction()),
         showPictureInPictureAction:
             !pictureInPictureMode &&
+            pictureInPictureAvailable &&
             (isLiveGame || currentGameIsInPictureInPicture),
         pictureInPictureSelected: currentGameIsInPictureInPicture,
         onAttachVideo:
@@ -5724,31 +6547,40 @@ class _BoardPaneContent extends HookConsumerWidget {
         onOpenPositionSetup: openPositionSetup,
         restoreAnalysis: hasAnalysisRecovery,
         onClearAnalysis:
-            hasAnalysisRecovery || shouldOfferClearAnalysis(
-                  game: chessGame.value,
-                  hasShapes: hasShapes,
-                  hasUserNags: hasUserNags,
-                  hasGameReport:
-                      completedReportForCurrentGame() != null ||
-                      reportRunning.value,
-                )
+            hasAnalysisRecovery ||
+                    shouldOfferClearAnalysis(
+                      game: chessGame.value,
+                      hasShapes: hasShapes,
+                      hasUserNags: hasUserNags,
+                      hasGameReport:
+                          completedReportForCurrentGame() != null ||
+                          reportRunning.value,
+                    )
                 ? () {
                   if (identical(menuActivation, reportActivation.value)) {
                     unawaited(resetEditsAction());
                   }
                 }
                 : null,
-        canCopyOrSavePgn:
-            chessGame.value.mainline.isNotEmpty && !collectionGame,
+        canCopyOrSavePgn: chessGame.value.mainline.isNotEmpty && allowGameCopy,
+        canSaveGameToLibrary:
+            chessGame.value.mainline.isNotEmpty && allowGameSave,
         boardFocusMode: boardFocusMode,
-        showBoardFocusAction: !pictureInPictureMode,
+        showBoardFocusAction: !pictureInPictureMode && !compactWeb,
         onPlayFromHere: openPlayFromHereDialog,
       );
     }
 
-    final boardLikeGame = desktopLikeableBoardGame(boardArgs?.sourceGame);
+    final boardLikeGame = useMemoized(() => _boardLikeGameForTab(boardArgs), [
+      boardArgs,
+    ]);
+    // A like keeps the game, so a collection whose server verdict refuses
+    // this reader saving shows none (CONTRACT §8). With no verdict the Like
+    // follows the game's source, as before the copy and save rules.
     final boardLikeAction =
-        boardFocusMode || boardLikeGame == null
+        boardFocusMode ||
+                boardLikeGame == null ||
+                boardArgs?.allowGameSave == false
             ? null
             : DesktopBoardLikeButton(
               key: ValueKey('board-like:${boardLikeGame.likeId}'),
@@ -5792,12 +6624,21 @@ class _BoardPaneContent extends HookConsumerWidget {
     final broadcastTourId = (broadcastSourceGame?.tourId ?? '').trim();
     final broadcastRoundId = (broadcastSourceGame?.roundId ?? '').trim();
     final broadcastEventId = (boardArgs?.eventBroadcastId ?? '').trim();
-    final broadcastVideoPanel = BroadcastVideoPanel(
+    final isBroadcastBoard =
+        broadcastEventId.isNotEmpty || broadcastTourId.isNotEmpty;
+    final videoGameId =
+        boardArgs?.gameListSelectedId ?? boardArgs?.gameId ?? '';
+    Widget buildBroadcastVideo(
+      double? maxPlayerHeight, {
+      bool surfaceSelected = true,
+      VoidCallback? onClose,
+      ValueChanged<bool>? onAvailabilityChanged,
+    }) => BroadcastVideoPanel(
       key: ValueKey<String>(
         'broadcast-video:${activeTabId ?? ''}:$broadcastTourId:$broadcastRoundId',
       ),
       tourId: broadcastTourId,
-      gameId: boardArgs?.gameListSelectedId ?? boardArgs?.gameId ?? '',
+      gameId: videoGameId,
       completed: const {
         '1-0',
         '0-1',
@@ -5819,6 +6660,10 @@ class _BoardPaneContent extends HookConsumerWidget {
                   : broadcastTourId)
               : broadcastEventId,
       active: isForegroundSurface,
+      maxPlayerHeight: maxPlayerHeight,
+      surfaceSelected: surfaceSelected,
+      onClose: onClose,
+      onAvailabilityChanged: onAvailabilityChanged,
     );
 
     final boardSplitIndex = showGameRail ? 1 : 0;
@@ -5835,7 +6680,9 @@ class _BoardPaneContent extends HookConsumerWidget {
         context.getInheritedWidgetOfExactType<MediaQuery>()?.data.size.width ??
         double.infinity;
     const smallScreenWidthThreshold = 1400.0;
-    final gameRailInitialCollapsed = screenWidth < smallScreenWidthThreshold;
+    // Round Wall keeps the main game rail available as a drag source.
+    final gameRailInitialCollapsed =
+        screenWidth < smallScreenWidthThreshold && !inRoundWall;
 
     return Shortcuts(
       shortcuts: editableAwareShortcuts(shortcuts),
@@ -5850,9 +6697,23 @@ class _BoardPaneContent extends HookConsumerWidget {
           // shortcuts to be live.
           canRequestFocus: true,
           child: _BoardPaneSplitView(
+            inRoundWall: inRoundWall,
+            compact: compactWeb && !pictureInPictureMode,
+            gameId: videoGameId,
+            stackedFlag: boardPaneStacked,
             controller: mainSplitController,
             analysisToolbarWidth: analysisToolbarWidth,
             boardColumnFitWidth: boardColumnFitWidth,
+            buildBroadcastVideo: buildBroadcastVideo,
+            buildCompactBroadcastVideo:
+                (selected, onClose, onAvailabilityChanged) =>
+                    buildBroadcastVideo(
+                      null,
+                      surfaceSelected: selected,
+                      onClose: onClose,
+                      onAvailabilityChanged: onAvailabilityChanged,
+                    ),
+            canDockBroadcastVideo: isBroadcastBoard && showGameRail,
             // Storage key flips between contextual and scratch modes so the
             // split view keeps independent persisted widths. Event and
             // database/library tabs both carry a left games rail; scratch
@@ -5870,15 +6731,13 @@ class _BoardPaneContent extends HookConsumerWidget {
               // In-context games rail. Event tabs group by round; database
               // and library tabs use the source list that opened the board.
               if (showGameRail)
-                SplitChild(
-                  minSize: 220,
-                  maxSize: 520,
-                  initialWeight: boardPaneContextInitialWeights[0],
-                  label: 'Games',
-                  collapsedIcon: Icons.view_list_rounded,
-                  dismissible: true,
-                  initialCollapsed: gameRailInitialCollapsed,
-                  child: gamesRail,
+                boardGamesRailSplitChild(
+                  games: gamesRail,
+                  initialWeight:
+                      inRoundWall ? .24 : boardPaneContextInitialWeights[0],
+                  initiallyCollapsed: gameRailInitialCollapsed,
+                  inRoundWall: inRoundWall,
+                  hasDockedVideo: isBroadcastBoard && !inRoundWall,
                 ),
               SplitChild(
                 minSize: pictureInPictureMode ? 0 : 380,
@@ -5893,184 +6752,196 @@ class _BoardPaneContent extends HookConsumerWidget {
                 label: 'Board',
                 collapsedIcon: Icons.grid_on_rounded,
                 dismissible: false,
-                child: Column(
-                  children: [
-                    Expanded(
-                      child: GestureDetector(
-                        onSecondaryTapUp: (details) {
-                          // Plain right-click / right-drag belongs to the
-                          // annotation layer (circle / arrow), matching common
-                          // chess-board behaviour. Keep the lower-frequency
-                          // board context menu behind Ctrl/Cmd + right-click.
-                          final pressed =
-                              HardwareKeyboard.instance.logicalKeysPressed;
-                          final contextMenuModifierHeld =
-                              pressed.contains(
-                                LogicalKeyboardKey.controlLeft,
-                              ) ||
-                              pressed.contains(
-                                LogicalKeyboardKey.controlRight,
-                              ) ||
-                              pressed.contains(LogicalKeyboardKey.metaLeft) ||
-                              pressed.contains(LogicalKeyboardKey.metaRight);
-                          if (!contextMenuModifierHeld) return;
-                          openBoardContextMenu(details.globalPosition);
-                        },
-                        child: ValueListenableBuilder<int>(
-                          valueListenable: explorerPreviewLineStep,
-                          builder: (context, previewStep, _) {
-                            final view = boardViewAt(previewStep);
-                            final boardPosition = view.position;
-                            return _BoardArea(
-                              tabId: activeTabId ?? 'board-default',
-                              boardRenderKey: boardRenderKey,
-                              shareCaptureKey: boardShareCaptureKey,
-                              fen: boardPosition.fen,
-                              analysisFen: view.evalTarget.fen,
-                              threatMode: view.evalTarget.isThreatProbe,
-                              flipped: flipped.value,
-                              sideToMove: boardPosition.turn,
-                              playerSide: boardPlayerSide,
-                              validMoves: validMovesFor(boardPosition),
-                              isCheck: boardPosition.isCheck,
-                              lastMove: view.lastMove,
-                              onMove: onMove,
-                              promotionMove: promotionMove.value,
-                              onPromotionSelection: onPromotionSelection,
-                              pgnHeaders: pgnHeaders.value,
-                              pgnShapes:
-                                  showBoardMoveDecorations
-                                      ? pgnShapes
-                                      : const <cg.Shape>[],
-                              onGraphicCommentaryChanged:
-                                  showBoardMoveDecorations
-                                      ? (shapes) => setMoveGraphicCommentary(
-                                        pointer.value,
-                                        shapes,
-                                      )
-                                      : null,
-                              whiteClock: whiteClockRaw,
-                              blackClock: blackClockRaw,
-                              boardAnnotation:
-                                  showBoardMoveDecorations
-                                      ? boardAnnotation
-                                      : null,
-                              boardAnnotationGlyph:
-                                  showBoardMoveDecorations
-                                      ? boardAnnotationGlyph
-                                      : null,
-                              boardAnnotationSquare:
-                                  showBoardMoveDecorations
-                                      ? boardAnnotationSquare
-                                      : null,
-                              gameEnding:
-                                  showBoardMoveDecorations ? gameEnding : null,
-                              showFinishedResult: showFinishedResult,
-                              onWheelStep: stepNotationHorizontally,
-                              isLiveAtTip: isLiveAtTip,
-                              isForegroundTab: isForegroundTab,
-                              activeGameId: activeGameId,
-                              boardArgs: boardArgs,
-                              sourceGame: boardArgs?.sourceGame,
-                              viewSource:
-                                  boardArgs?.viewSource ?? ChessboardView.tour,
-                              focusMode: boardFocusMode,
-                              pictureInPicture: pictureInPictureMode,
-                              onPreviousGame: navigatePreviousGameManually,
-                              onRestoreMainWindow:
-                                  () => unawaited(
-                                    restoreMainWindowFromPictureInPictureAction(),
-                                  ),
-                              onDismissPictureInPicture:
-                                  () => unawaited(
-                                    dismissPictureInPictureAction(),
-                                  ),
-                              onNextGame: navigateNextGameManually,
-
-                              boardSizePreference: boardSizePreference,
-                              onBoardSizeChanged: (size) {
-                                setBoardSizePreference(size);
-                                final settings =
-                                    ref
-                                        .read(engineSettingsProviderNew)
-                                        .valueOrNull ??
-                                    const EngineSettings();
-                                final evalBarReservation =
-                                    shouldShowDesktopBoardEvalBar(settings)
-                                        ? _BoardArea.evalBarReservation
-                                        : 0.0;
-                                final targetColumnSize =
-                                    size + evalBarReservation + 48;
-                                mainSplitController.setSize(
-                                  boardSplitIndex,
-                                  targetColumnSize,
-                                );
-                              },
-                              onBoardSizeReset: () {
-                                setBoardSizePreference(null);
-                              },
-                              onBoardSizeChangeEnd: () {
-                                persistBoardSizePreference();
-                              },
-                              suppressEngineAnalysis: !runLiveBoardAnalysis,
-                              onColumnFitWidthChanged:
-                                  publishBoardColumnFitWidth,
-                            );
-                          },
-                        ),
-                      ),
-                    ),
-                    // Optional move-nav cluster sits directly under the board.
-                    // It is hidden by default so the board reclaims the
-                    // vertical space; keyboard, mouse-wheel, and notation
-                    // navigation remain active regardless of this visual row.
-                    if (!boardFocusMode && showMoveNavigation)
-                      MoveNavigationBar(
-                        canGoBack: canBack,
-                        canGoForward: canForward,
-                        canStepForward: canStepForward,
-                        onFirst: goFirstManually,
-                        onPrevious: goPrevManually,
-                        onNext: () => unawaited(goNextManually()),
-                        onLast: goLastManually,
-                        onPlayPause: toggleAutoReplayAction,
+                child: BoardSurfaceLayout(
+                  compact: compactWeb && !pictureInPictureMode,
+                  board: ValueListenableBuilder<int>(
+                    valueListenable: explorerPreviewLineStep,
+                    builder: (context, previewStep, _) {
+                      final view = boardViewAt(previewStep);
+                      final boardPosition = view.position;
+                      return _BoardArea(
+                        tabId: activeTabId ?? 'board-default',
+                        boardRenderKey: boardRenderKey,
+                        shareCaptureKey: boardShareCaptureKey,
+                        fen: boardPosition.fen,
+                        analysisFen: view.evalTarget.fen,
+                        tobyPanel: tobyPanel,
+                        tobyTarget: tobyTargetAt(previewStep),
+                        tobyResult: tobyResultAt(previewStep),
+                        tobyPositionKey: position.fen,
+                        threatMode: view.evalTarget.isThreatProbe,
+                        flipped: flipped.value,
+                        sideToMove: boardPosition.turn,
+                        playerSide: boardPlayerSide,
+                        validMoves: validMovesFor(boardPosition),
+                        isCheck: boardPosition.isCheck,
+                        lastMove: view.lastMove,
+                        onMove: onMove,
+                        promotionMove: promotionMove.value,
+                        onPromotionSelection: onPromotionSelection,
+                        pgnHeaders: pgnHeaders.value,
+                        pgnShapes:
+                            showBoardMoveDecorations
+                                ? pgnShapes
+                                : const <cg.Shape>[],
+                        onGraphicCommentaryChanged:
+                            showBoardMoveDecorations
+                                ? (shapes) => setMoveGraphicCommentary(
+                                  pointer.value,
+                                  shapes,
+                                )
+                                : null,
+                        whiteClock: whiteClockRaw,
+                        blackClock: blackClockRaw,
+                        boardAnnotation:
+                            showBoardMoveDecorations ? boardAnnotation : null,
+                        boardAnnotationGlyph:
+                            showBoardMoveDecorations
+                                ? boardAnnotationGlyph
+                                : null,
+                        boardAnnotationSquare:
+                            showBoardMoveDecorations
+                                ? boardAnnotationSquare
+                                : null,
+                        gameEnding:
+                            showBoardMoveDecorations ? gameEnding : null,
+                        showFinishedResult: showFinishedResult,
+                        onWheelStep: stepNotationHorizontally,
+                        isLiveAtTip: isLiveAtTip,
+                        isOnScreen: isOnScreen,
+                        activeGameId: activeGameId,
+                        boardArgs: boardArgs,
+                        sourceGame: boardArgs?.sourceGame,
+                        viewSource:
+                            boardArgs?.viewSource ?? ChessboardView.tour,
+                        focusMode: boardFocusMode,
+                        pictureInPicture: pictureInPictureMode,
+                        compact: compactWeb && !pictureInPictureMode,
                         onPreviousGame: navigatePreviousGameManually,
+                        onRestoreMainWindow:
+                            () => unawaited(
+                              restoreMainWindowFromPictureInPictureAction(),
+                            ),
+                        onDismissPictureInPicture:
+                            () => unawaited(dismissPictureInPictureAction()),
                         onNextGame: navigateNextGameManually,
-                        isPlaying: autoReplay.value,
-                        onFlipBoard: () => flipped.value = !flipped.value,
-                        moveLabel: _moveLabel(history, cursor),
-                        hasUnseenLiveMove: hasUnseenMoves.value,
-                        firstMoveShortcutLabel: shortcutLabelFor(
-                          BoardActionKey.firstMove,
-                        ),
-                        previousMoveShortcutLabel: shortcutLabelFor(
-                          BoardActionKey.prevMove,
-                        ),
-                        nextMoveShortcutLabel: shortcutLabelFor(
-                          BoardActionKey.nextMove,
-                        ),
-                        lastMoveShortcutLabel: shortcutLabelFor(
-                          BoardActionKey.lastMove,
-                        ),
-                        autoReplayShortcutLabel: shortcutLabelFor(
-                          BoardActionKey.autoReplay,
-                        ),
-                        flipBoardShortcutLabel: shortcutLabelFor(
-                          BoardActionKey.flipBoard,
-                        ),
-                        previousGameShortcutLabel: shortcutLabelFor(
-                          BoardActionKey.prevGame,
-                        ),
-                        nextGameShortcutLabel: shortcutLabelFor(
-                          BoardActionKey.nextGame,
-                        ),
-                      ),
-                  ],
+
+                        boardSizePreference: boardSizePreference,
+                        onBoardSizeChanged: (size) {
+                          setBoardSizePreference(size);
+                          final settings =
+                              ref.read(engineSettingsProviderNew).valueOrNull ??
+                              const EngineSettings();
+                          final prefs = ref.read(
+                            boardAnalysisPreferencesProvider,
+                          );
+                          final evalBarReservation =
+                              shouldShowDesktopBoardEvalBar(settings, prefs)
+                                  ? _BoardArea.evalBarReservation
+                                  : 0.0;
+                          final tobyBarReservation =
+                              shouldShowDesktopBoardTobyBar(
+                                    settings,
+                                    pgnHeaders.value['Variant'],
+                                    prefs,
+                                  )
+                                  ? _BoardArea.tobyBarReservation
+                                  : 0.0;
+                          final targetColumnSize =
+                              size +
+                              evalBarReservation +
+                              tobyBarReservation +
+                              48;
+                          // Stacked, the split runs top to bottom and
+                          // has no games rail: index and size both
+                          // describe a column that is not there.
+                          if (boardPaneStacked.value) return;
+                          mainSplitController.setSize(
+                            boardSplitIndex,
+                            targetColumnSize,
+                          );
+                        },
+                        onBoardSizeReset: () {
+                          setBoardSizePreference(null);
+                        },
+                        onBoardSizeChangeEnd: () {
+                          persistBoardSizePreference();
+                        },
+                        suppressEngineAnalysis: !runLiveBoardAnalysis,
+                        onColumnFitWidthChanged: publishBoardColumnFitWidth,
+                      );
+                    },
+                  ),
+                  navigation:
+                      (compactWeb && !pictureInPictureMode) ||
+                              (!boardFocusMode && showMoveNavigation)
+                          ? Column(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              MoveNavigationBar(
+                                compact: compactWeb,
+                                canGoBack: canBack,
+                                canGoForward: canForward,
+                                canStepForward: canStepForward,
+                                onFirst: goFirstManually,
+                                onPrevious: goPrevManually,
+                                onNext: () => unawaited(goNextManually()),
+                                onLast: goLastManually,
+                                onPlayPause: toggleAutoReplayAction,
+                                onPreviousGame: navigatePreviousGameManually,
+                                onNextGame: navigateNextGameManually,
+                                isPlaying: autoReplay.value,
+                                onFlipBoard:
+                                    () => flipped.value = !flipped.value,
+                                moveLabel: _moveLabel(history, cursor),
+                                hasUnseenLiveMove: hasUnseenMoves.value,
+                                firstMoveShortcutLabel: shortcutLabelFor(
+                                  BoardActionKey.firstMove,
+                                ),
+                                previousMoveShortcutLabel: shortcutLabelFor(
+                                  BoardActionKey.prevMove,
+                                ),
+                                nextMoveShortcutLabel: shortcutLabelFor(
+                                  BoardActionKey.nextMove,
+                                ),
+                                lastMoveShortcutLabel: shortcutLabelFor(
+                                  BoardActionKey.lastMove,
+                                ),
+                                autoReplayShortcutLabel: shortcutLabelFor(
+                                  BoardActionKey.autoReplay,
+                                ),
+                                flipBoardShortcutLabel: shortcutLabelFor(
+                                  BoardActionKey.flipBoard,
+                                ),
+                                previousGameShortcutLabel: shortcutLabelFor(
+                                  BoardActionKey.prevGame,
+                                ),
+                                nextGameShortcutLabel: shortcutLabelFor(
+                                  BoardActionKey.nextGame,
+                                ),
+                              ),
+                              ChessconnectSlot(owner: chessconnectOwner),
+                            ],
+                          )
+                          // Always mounted: it takes no room until this board
+                          // owns a connected Chessconnect, and the web
+                          // picture-in-picture board may be that owner.
+                          : ChessconnectSlot(owner: chessconnectOwner),
                 ),
               ),
               if (!pictureInPictureMode)
                 SplitChild(
-                  minSize: 280,
+                  // Wide enough for the engine header's controls and its
+                  // Stockfish / Toby Predicts tabs, whole and at least
+                  // nearly full size.
+                  minSize: math.max(
+                    280,
+                    EnginePanel.headerMinWidth(
+                      context,
+                      trailing: true,
+                      pictureInPicture: offersPictureInPicture,
+                    ),
+                  ),
                   initialWeight:
                       boardFocusMode
                           ? _boardFocusRightPaneWeight
@@ -6083,7 +6954,7 @@ class _BoardPaneContent extends HookConsumerWidget {
                     key: rightRailAnalysisKey,
                     child: Column(
                       children: [
-                        broadcastVideoPanel,
+                        const BroadcastVideoDockSlot(inGamesRail: false),
                         Expanded(
                           // Notation is the pass-through child: an autoplay step
                           // rebuilds the explorer, games table and engine panel,
@@ -6092,7 +6963,8 @@ class _BoardPaneContent extends HookConsumerWidget {
                           child: ValueListenableBuilder<int>(
                             valueListenable: explorerPreviewLineStep,
                             child: NotationExportScope(
-                              allowPgnCopy: !collectionGame,
+                              allowPgnCopy: allowGameCopy,
+                              copyLevel: gameCopyLevel,
                               child: buildNotationLadder(
                                 scrollController: notationScrollController,
                                 activePointer: pointer.value,
@@ -6104,8 +6976,37 @@ class _BoardPaneContent extends HookConsumerWidget {
                               final view = boardViewAt(previewStep);
                               final activeEvalTarget = view.evalTarget;
                               final boardPosition = view.position;
+                              final prefs = ref.watch(
+                                boardAnalysisPreferencesProvider,
+                              );
+                              final showToby =
+                                  prefs.tobyAnalysis &&
+                                  tobyReadsVariant(pgnHeaders.value['Variant']);
+                              final tobyTarget = tobyTargetAt(previewStep);
+                              final toby = WhatTobyThinks(
+                                target: tobyTarget,
+                                controller: tobyPanel,
+                                compactPredictions: true,
+                                onPlayUci: playUci,
+                                // Toby's Book classification keeps its own
+                                // access-checked opening-tree lookup.
+                                bookAccess: desktopExplorerAccessContext(
+                                  GamebaseExplorerState(
+                                    currentFen: position.fen,
+                                    game: chessGame.value,
+                                    movePointer: pointer.value,
+                                  ),
+                                ),
+                              );
                               return NotationOpeningPanel(
                                 tabId: activeTabId,
+                                explorerOpenByDefault:
+                                    boardExplorerScope == null &&
+                                    isForegroundTab &&
+                                    !inRoundWall &&
+                                    !boardFocusMode &&
+                                    !boardPaneStacked.value &&
+                                    MediaQuery.sizeOf(context).width >= 1000,
                                 explorerScope: boardExplorerScope,
                                 localOpeningTreeIndex:
                                     boardArgs?.localOpeningTreeIndex,
@@ -6257,20 +7158,16 @@ class _BoardPaneContent extends HookConsumerWidget {
                                 trailingActions: boardActionCluster,
                                 onFullToolbarWidthChanged:
                                     publishAnalysisToolbarWidth,
-                                showEngine: ref.watch(
-                                  engineSettingsProviderNew.select(
-                                    (s) =>
-                                        s.valueOrNull?.showEngineAnalysis ??
-                                        const EngineSettings()
-                                            .showEngineAnalysis,
-                                  ),
-                                ),
+                                showEngine:
+                                    !prefs.paused &&
+                                    (prefs.stockfishAnalysis || showToby),
                                 onRestoreEngine:
                                     () => ref
                                         .read(
-                                          engineSettingsProviderNew.notifier,
+                                          boardAnalysisPreferencesProvider
+                                              .notifier,
                                         )
-                                        .toggleEngineAnalysis(true),
+                                        .setStockfishAnalysis(true),
                                 enginePanel: EnginePanel(
                                   fen: activeEvalTarget.fen,
                                   sideToMove:
@@ -6288,6 +7185,21 @@ class _BoardPaneContent extends HookConsumerWidget {
                                   pvPlayOwner: (activeTabId, chessGame.value),
                                   game: chessGame.value,
                                   headers: pgnHeaders.value,
+                                  // The same facts the board's Toby reading
+                                  // sends, so the Game Report's Toby rating
+                                  // reads the game as the Toby bar does.
+                                  tobyFacts: (
+                                    whiteRating: _tobyRating(
+                                      boardArgs?.sourceGame?.whitePlayer.rating,
+                                      pgnHeaders.value['WhiteElo'],
+                                    ),
+                                    blackRating: _tobyRating(
+                                      boardArgs?.sourceGame?.blackPlayer.rating,
+                                      pgnHeaders.value['BlackElo'],
+                                    ),
+                                    category:
+                                        boardArgs?.sourceGame?.timeControl,
+                                  ),
                                   activePly:
                                       pointer.value.length == 1
                                           ? pointer.value.first + 1
@@ -6314,22 +7226,31 @@ class _BoardPaneContent extends HookConsumerWidget {
                                   isForegroundTab: isForegroundSurface,
                                   autoAnalysisAllowed:
                                       allowGameAnalysis && isForegroundSurface,
-                                  // A browser cannot float a second window over the
-                                  // desktop the way the desktop app does.
                                   onPictureInPicture:
-                                      kIsWeb ||
-                                              boardArgs == null ||
-                                              (!isLiveGame &&
-                                                  !currentGameIsInPictureInPicture)
-                                          ? null
-                                          : () => unawaited(
+                                      offersPictureInPicture
+                                          ? () => unawaited(
                                             openPictureInPictureAction(),
-                                          ),
+                                          )
+                                          : null,
                                   pictureInPictureSelected:
                                       currentGameIsInPictureInPicture,
                                   headerTrailing: _BoardMoreActionsButton(
                                     onPressed: openBoardContextMenu,
                                   ),
+                                  toby: showToby ? toby : null,
+                                  tobyHeaderLabel: TobyHeaderLabel(
+                                    target: tobyTarget,
+                                    controller: tobyPanel,
+                                  ),
+                                  tobyArrowsOnly:
+                                      !showToby &&
+                                              tobyReadsVariant(
+                                                pgnHeaders.value['Variant'],
+                                              )
+                                          ? toby
+                                          : null,
+                                  tobyTabSelected: tobyTab,
+                                  unifiedAnalysis: true,
                                 ),
                               );
                             },
@@ -6415,6 +7336,7 @@ ChessLine _stripCommentsAndNags(ChessLine line) {
     for (final move in line)
       move.copyWith(
         comments: const <String>[],
+        startingComments: const <String>[],
         nags: const <int>[],
         variations: move.variations
             ?.map(_stripCommentsAndNags)
@@ -6455,6 +7377,66 @@ ChessGame mergeUserMainlineNagsForGif(
 ///
 /// The report owns the move-quality type and icon, while comments from either
 /// source remain additive annotation data.
+@visibleForTesting
+Map<int, LichessMoveAnnotation> mergeBoardGeneratedMoveAnnotations({
+  required Map<int, LichessMoveAnnotation> fetched,
+  required Map<int, LichessMoveAnnotation> pgn,
+  required Map<int, LichessMoveAnnotation> report,
+  required Set<int> reportAnalyzedPlies,
+  required Map<int, BoardGeneratedMoveEdit> edits,
+}) {
+  final source = <int, LichessMoveAnnotation>{...fetched};
+  for (final entry in fetched.entries) {
+    if (edits[entry.key]?.textOverridden != true) continue;
+    // The replacement already travels as ordinary PGN prose. Only the fetched
+    // text is removed here; its classification remains available to the merge.
+    source[entry.key] = LichessMoveAnnotation(
+      type: entry.value.type,
+      comment: '',
+    );
+  }
+  final merged = {
+    ...mergeReportMoveAnnotations(
+      lichessAnnotations: mergeReportMoveAnnotations(
+        lichessAnnotations: source,
+        reportAnnotations: pgn,
+      ),
+      reportAnnotations: report,
+      reportAnalyzedPlies: reportAnalyzedPlies,
+    ),
+  };
+  for (final entry in edits.entries) {
+    if (!entry.value.qualityCleared) continue;
+    final annotation = merged[entry.key];
+    // A neutral assessment suppresses generated quality but retains its text;
+    // the existing user-NAG override still wins over a neutral assessment.
+    merged[entry.key] = LichessMoveAnnotation(
+      type: annotation?.type ?? LichessMoveAnnotationType.forced,
+      comment: annotation?.comment ?? '',
+      reportOwnsMoveQuality: true,
+    );
+  }
+  return merged;
+}
+
+@visibleForTesting
+ChessGame removeClearedGeneratedQualityFromOutput(ChessGame game) {
+  final cleared = boardGeneratedMoveEdits(game).entries
+      .where((entry) => entry.value.qualityCleared)
+      .map((entry) => entry.key);
+  List<ChessMove>? line;
+  for (final ply in cleared) {
+    final move = game.mainline[ply];
+    if (move.nags?.contains(kChesseverUserQualityOverrideNag) == true) continue;
+    final next = clearImportedMoveQualityAnnotation(move);
+    if (identical(move, next)) continue;
+    (line ??= game.mainline.toList())[ply] = next;
+  }
+  return line == null
+      ? game
+      : withoutChesseverReportStamp(game.copyWith(mainline: line));
+}
+
 @visibleForTesting
 Map<int, LichessMoveAnnotation> mergeReportMoveAnnotations({
   required Map<int, LichessMoveAnnotation> lichessAnnotations,
@@ -7021,10 +8003,12 @@ ChessGame _mergeBroadcastUpdate(
   }
 
   final detachedRootAnalysis = oldGame.detachedRootAnalysis;
-  var mergedGame = freshGame.copyWith(
-    detachedRootAnalysis: null,
-    overrideDetachedRootAnalysis: true,
-  );
+  var mergedGame = carryBoardGeneratedMoveEdits(
+    current: oldGame,
+    incoming: freshGame,
+    matchedPlies: freshGame.mainline.length,
+    clearStoredQuality: clearImportedMoveQualityAnnotation,
+  ).copyWith(detachedRootAnalysis: null, overrideDetachedRootAnalysis: true);
   if (oldGame.mainline.isNotEmpty) {
     mergedGame = _mergeNonEmptyBroadcastUpdate(oldGame, mergedGame);
   }
@@ -7075,6 +8059,8 @@ _reconcileCanonicalBroadcastLocalAnnotations({
   }
 
   var reconciledGame = freshGame;
+  final previousGeneratedEdits = boardGeneratedMoveEdits(previousGame);
+  final currentGeneratedEdits = boardGeneratedMoveEdits(currentGame);
   final reconciledNags = <int, List<int>>{};
   var hasLocalComment = false;
   var hasLocalVariation = false;
@@ -7093,12 +8079,33 @@ _reconcileCanonicalBroadcastLocalAnnotations({
     }
     matchedCanonicalPlies++;
 
-    final previousComment = _firstEditableComment(previousMove.comments);
-    final currentComment = _firstEditableComment(currentMove.comments);
+    final previousComment = _firstEditableComment(
+      boardCommentsWithoutFetchedReplacement(
+        previousMove,
+        previousGeneratedEdits[ply],
+      ),
+    );
+    final currentComment = _firstEditableComment(
+      boardCommentsWithoutFetchedReplacement(
+        currentMove,
+        currentGeneratedEdits[ply],
+      ),
+    );
     if (currentComment != previousComment) {
       reconciledGame = _setMoveCommentAtPointer(reconciledGame, <int>[
         ply,
       ], currentComment);
+      hasLocalComment = true;
+    }
+    final previousBefore = _editableCommentForPlacement(previousMove, true);
+    final currentBefore = _editableCommentForPlacement(currentMove, true);
+    if (currentBefore != previousBefore) {
+      reconciledGame = _setMoveCommentAtPointer(
+        reconciledGame,
+        <int>[ply],
+        currentBefore,
+        before: true,
+      );
       hasLocalComment = true;
     }
 
@@ -7227,11 +8234,20 @@ _reconcileCanonicalBroadcastLocalAnnotations({
     }
   }
 
+  final withGeneratedEdits = carryBoardGeneratedMoveEdits(
+    current: currentGame,
+    incoming: reconciledGame,
+    matchedPlies: matchedCanonicalPlies,
+    clearStoredQuality: clearImportedMoveQualityAnnotation,
+  );
   return (
-    game: reconciledGame,
+    game: withGeneratedEdits,
     userNags: Map<int, List<int>>.unmodifiable(reconciledNags),
     hasLocalEdits:
-        hasLocalComment || hasLocalVariation || reconciledNags.isNotEmpty,
+        hasLocalComment ||
+        hasLocalVariation ||
+        !identical(withGeneratedEdits, reconciledGame) ||
+        reconciledNags.isNotEmpty,
   );
 }
 
@@ -7324,6 +8340,16 @@ _reconcileCanonicalVariationLists({
     final currentComment = _firstEditableComment(currentMove.comments);
     if (currentComment != previousComment) {
       reconciledMove = _withEditableComment(reconciledMove, currentComment);
+      hasLocalEdits = true;
+    }
+    final previousBefore = _editableCommentForPlacement(previousMove, true);
+    final currentBefore = _editableCommentForPlacement(currentMove, true);
+    if (currentBefore != previousBefore) {
+      reconciledMove = _withEditableComment(
+        reconciledMove,
+        currentBefore,
+        before: true,
+      );
       hasLocalEdits = true;
     }
 
@@ -7562,6 +8588,68 @@ ChessMove _mergeMatchingBroadcastMove(ChessMove oldMove, ChessMove freshMove) {
   );
 }
 
+/// Keeps a live game's ChessEver report on screen between feed writes.
+///
+/// A live row alternates: the broadcast ingester writes the moves bare (clocks
+/// only), then the analysis service rewrites the same moves with a
+/// `$240`–`$247` class, its `$1`–`$6` verdict and `[%eval]` on every move and a
+/// [kChesseverReportStampTag] header. Replacing the tree with each bare write
+/// would wipe every badge until the next report lands a few seconds later.
+///
+/// So while [incoming] carries no report stamp, each mainline move that still
+/// sits on the same UCI path as [previous] keeps the class (and its paired
+/// verdict) and the eval it had, unless the incoming move brings its own.
+/// Moves after the first divergence get nothing. A stamped [incoming] is a
+/// report and replaces everything, so a re-analysis can change or drop a class.
+@visibleForTesting
+ChessGame carryForwardLiveReportAnnotations({
+  required ChessGame previous,
+  required ChessGame incoming,
+}) {
+  if (previous.mainline.isEmpty || incoming.mainline.isEmpty) return incoming;
+  if (_fenPositionKey(previous.startingFen) !=
+      _fenPositionKey(incoming.startingFen)) {
+    return incoming;
+  }
+  final stamp = incoming.metadata[kChesseverReportStampTag]?.toString().trim();
+  if (stamp != null && stamp.isNotEmpty) return incoming;
+
+  List<ChessMove>? carried;
+  final upper = math.min(previous.mainline.length, incoming.mainline.length);
+  for (var i = 0; i < upper; i++) {
+    final oldMove = previous.mainline[i];
+    final freshMove = incoming.mainline[i];
+    if (oldMove.uci != freshMove.uci) break;
+
+    final freshNags = <int>[...?freshMove.nags];
+    final oldNags = <int>[...?oldMove.nags];
+    final oldClasses = oldNags.where(isChesseverClassificationNag).toList();
+    final carryClass =
+        oldClasses.isNotEmpty && !freshNags.any(isChesseverClassificationNag);
+    final carryEval = freshMove.eval == null && oldMove.eval != null;
+    if (!carryClass && !carryEval) continue;
+
+    var nags = freshMove.nags;
+    if (carryClass) {
+      final freshHasVerdict = freshNags.any(moveVerdictNags.contains);
+      nags = List<int>.unmodifiable(<int>[
+        ...freshNags,
+        if (!freshHasVerdict)
+          ...oldNags.where(
+            (nag) => moveVerdictNags.contains(nag) && !freshNags.contains(nag),
+          ),
+        ...oldClasses.where((nag) => !freshNags.contains(nag)),
+      ]);
+    }
+    carried ??= List<ChessMove>.of(incoming.mainline);
+    carried[i] = freshMove.copyWith(
+      nags: nags,
+      eval: carryEval ? oldMove.eval : freshMove.eval,
+    );
+  }
+  return carried == null ? incoming : incoming.copyWith(mainline: carried);
+}
+
 List<T>? _unionBroadcastValues<T>(List<T>? fresh, List<T>? old) {
   if (fresh == null && old == null) return null;
   final merged = <T>[];
@@ -7669,7 +8757,14 @@ bool doesGameTreeMatchBroadcastPgn({
     broadcastPgn,
   );
   if (canonical == null) return false;
-  return _broadcastLinesMatch(game.mainline, canonical.mainline);
+  // Report classes carried across a bare feed write are not local edits.
+  return _broadcastLinesMatch(
+    game.mainline,
+    carryForwardLiveReportAnnotations(
+      previous: game,
+      incoming: canonical,
+    ).mainline,
+  );
 }
 
 // A live move reaches doesGameTreeMatchBroadcastPgn two to four times with
@@ -7712,6 +8807,10 @@ bool _broadcastLinesMatch(ChessLine current, ChessLine canonical) {
         currentMove.clockTime != canonicalMove.clockTime ||
         currentMove.eval != canonicalMove.eval ||
         !_broadcastValuesMatch(currentMove.comments, canonicalMove.comments) ||
+        !_broadcastValuesMatch(
+          currentMove.startingComments,
+          canonicalMove.startingComments,
+        ) ||
         !_broadcastValuesMatch(currentMove.nags, canonicalMove.nags)) {
       return false;
     }
@@ -7903,12 +9002,13 @@ ChessGame _updateMoveAtPointer(
 ChessGame _setMoveCommentAtPointer(
   ChessGame game,
   ChessMovePointer pointer,
-  String? comment,
-) {
+  String? comment, {
+  bool before = false,
+}) {
   return _updateMoveAtPointer(
     game,
     pointer,
-    (move) => _withEditableComment(move, comment),
+    (move) => _withEditableComment(move, comment, before: before),
   );
 }
 
@@ -8086,8 +9186,37 @@ List<int> _toggleNagList(List<int> current, int nag) {
   return List<int>.unmodifiable(next);
 }
 
-ChessMove _withEditableComment(ChessMove move, String? comment) {
+String? _editableCommentForPlacement(ChessMove move, bool before) {
+  if (!before) return _firstEditableComment(move.comments);
+  final text = (move.startingComments ?? const <String>[])
+      .map((comment) => comment.replaceAll(_pgnDirectiveRegex, '').trim())
+      .where((comment) => comment.isNotEmpty)
+      .join('\n');
+  return text.isEmpty ? null : text;
+}
+
+ChessMove _withEditableComment(
+  ChessMove move,
+  String? comment, {
+  bool before = false,
+}) {
   final nextComment = comment?.trim() ?? '';
+  if (before) {
+    if ((_editableCommentForPlacement(move, true) ?? '') == nextComment) {
+      return move;
+    }
+    final directives = <String>[
+      for (final existing in move.startingComments ?? const <String>[])
+        for (final directive in _pgnDirectiveRegex.allMatches(existing))
+          directive[0]!,
+    ];
+    return move.copyWith(
+      startingComments: [
+        ...directives,
+        if (nextComment.isNotEmpty) nextComment,
+      ],
+    );
+  }
   final directives = <String>[];
   for (final existing in move.comments ?? const <String>[]) {
     directives.addAll(_extractNonClockDirectives(existing));
@@ -8811,6 +9940,17 @@ Intent? _intentFor(BoardActionKey action) {
     case BoardActionKey.toggleBoardFocus:
     case BoardActionKey.closeWindow:
       return _BoardActionIntent(action);
+    // Play's help keys belong to a game against a bot, not the Board.
+    case BoardActionKey.playHelpAll:
+    case BoardActionKey.playHelpEngineLines:
+    case BoardActionKey.playHelpEvalBar:
+    case BoardActionKey.playHelpArrows:
+    case BoardActionKey.playHelpMoveMarks:
+    case BoardActionKey.playHelpExplorer:
+    case BoardActionKey.playHelpTobyPredictions:
+    case BoardActionKey.playHelpTobyBar:
+    case BoardActionKey.playHelpArrowEvals:
+      return null;
   }
 }
 
@@ -9065,7 +10205,7 @@ class _PictureInPictureBoardOverlayState
                                     onPress: widget.onPreviousGame,
                                   ),
                                   _PictureInPictureOverlayButton(
-                                    tooltip: 'Return to main window',
+                                    tooltip: _pictureInPictureReturnLabel,
                                     icon: Icons.fullscreen_rounded,
                                     emphasized: true,
                                     onPress: widget.onRestoreMainWindow,
@@ -9115,33 +10255,21 @@ class _PictureInPictureTopController extends StatelessWidget {
         children: [
           const SizedBox(width: 4),
           _PictureInPictureTopBarButton(
-            tooltip: 'Return to main window',
+            tooltip: _pictureInPictureReturnLabel,
             icon: Icons.fullscreen_rounded,
             onPress: onRestoreMainWindow,
           ),
           Expanded(
             child: SizedBox.expand(
-              child: Semantics(
-                label: 'Drag picture in picture window',
-                child: DragToMoveArea(
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 8),
-                    child: const Align(
-                      alignment: Alignment.centerLeft,
-                      child: Text(
-                        'ChessEver',
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
-                          color: kWhiteColor,
-                          fontSize: 12,
-                          fontWeight: FontWeight.w600,
-                        ),
+              // The browser's PiP window is moved by its own title bar;
+              // window_manager has no window to drag there.
+              child:
+                  kIsWeb
+                      ? _pictureInPictureTitle
+                      : Semantics(
+                        label: 'Drag picture in picture window',
+                        child: DragToMoveArea(child: _pictureInPictureTitle),
                       ),
-                    ),
-                  ),
-                ),
-              ),
             ),
           ),
           _PictureInPictureTopBarButton(
@@ -9155,6 +10283,27 @@ class _PictureInPictureTopController extends StatelessWidget {
     );
   }
 }
+
+/// The browser's PiP window returns to the page's tab, not a window.
+const String _pictureInPictureReturnLabel =
+    kIsWeb ? 'Return to the ChessEver tab' : 'Return to main window';
+
+const Widget _pictureInPictureTitle = Padding(
+  padding: EdgeInsets.symmetric(horizontal: 8),
+  child: Align(
+    alignment: Alignment.centerLeft,
+    child: Text(
+      'ChessEver',
+      maxLines: 1,
+      overflow: TextOverflow.ellipsis,
+      style: TextStyle(
+        color: kWhiteColor,
+        fontSize: 12,
+        fontWeight: FontWeight.w600,
+      ),
+    ),
+  ),
+);
 
 class _PictureInPictureTopBarButton extends StatelessWidget {
   const _PictureInPictureTopBarButton({
@@ -9302,6 +10451,56 @@ bool _isPromotionPawnMove(Position position, NormalMove move) {
       (move.to.rank == Rank.eighth && position.turn == Side.white);
 }
 
+GamesTourModel? _boardLikeGameForTab(BoardTabGameArgs? args) {
+  final sourceGame = args?.sourceGame;
+  if (args != null &&
+      sourceGame != null &&
+      (args.accessContext?.isCollectionContent ?? false)) {
+    // A collection game is liked as its copy level lets it out (CONTRACT
+    // §10): the published PGN, or its moves only. Never looked up by id.
+    final level = args.gameCopyLevel;
+    if (level == CollectionCopyLevel.none || !pgnHasMoves(args.pgn)) {
+      return null;
+    }
+    return desktopLikeableBoardGame(
+      sourceGame.copyWith(pgn: collectionCopyPgn(args.pgn, level)),
+    );
+  }
+  if (args == null ||
+      args.accessContext?.origin != DesktopDiscoveryOrigin.miniatures) {
+    return desktopLikeableBoardGame(sourceGame);
+  }
+  // The list carries only a Gamebase ID. Wait for the board's PGN so a
+  // broadcast copy can't display or create a like under the wrong ID.
+  if (!pgnHasMoves(args.pgn)) return null;
+
+  var game = sourceGame;
+  if (game == null) {
+    // Route rail opens and detached boards can have only a summary.
+    final summary =
+        args.routeGames.where((row) => row.id == args.gameId).firstOrNull ??
+        args.eventGames.where((row) => row.id == args.gameId).firstOrNull;
+    if (summary == null) return null;
+    game = gamesTourModelFromTournamentSummary(
+      summary,
+      source: GameSource.gamebase,
+    );
+  }
+  if (game.source != GameSource.gamebase) return desktopLikeableBoardGame(game);
+
+  final headers = PgnGame.parsePgn(args.pgn).headers;
+  final broadcastId =
+      headers['ChessEverSource'] == 'broadcasting_supabase'
+          ? headers['ChessEverGameId']?.trim()
+          : null;
+  return desktopLikeableBoardGame(
+    game.copyWith(
+      pgn: args.pgn,
+      sourceGameId: broadcastId == '' ? null : broadcastId,
+    ),
+  );
+}
+
 /// The game a board's Like button acts on: the phone's likeable sources
 /// (`_isLikeableGameSource`), broadcast, Gamebase, TWIC and saved analyses,
 /// whose like identity is their original game (`GamesTourModel.likeId`).
@@ -9331,7 +10530,8 @@ bool shouldOfferClearAnalysis({
 /// separately by the owning pane.
 @visibleForTesting
 bool gameHasClearableAnalysis(ChessGame game) {
-  return game.rootComments.isNotEmpty || _gameHasVariations(game) ||
+  return game.rootComments.isNotEmpty ||
+      _gameHasVariations(game) ||
       _gameHasComments(game) ||
       _gameHasNags(game) ||
       _gameHasMachineAnnotations(game) ||
@@ -9342,8 +10542,10 @@ bool _gameHasVariations(ChessGame game) =>
     game.mainline.any(_moveHasVariations);
 
 bool _gameHasComments(ChessGame game) => game.mainline.any(
-  (move) => [...?move.comments, ...?move.startingComments]
-      .any((comment) => comment.trim().isNotEmpty),
+  (move) => [
+    ...?move.comments,
+    ...?move.startingComments,
+  ].any((comment) => comment.trim().isNotEmpty),
 );
 
 bool _gameHasNags(ChessGame game) =>
@@ -9424,6 +10626,12 @@ String? _firstClockDisplay(
   return null;
 }
 
+/// A player's rating for Toby: the event row's, else the PGN tag's. Null
+/// when neither is a plausible rating, so Gamebase can mirror the other side
+/// or assume a default.
+int? _tobyRating(int? sourceRating, String? pgnElo) =>
+    tobyRating(sourceRating) ?? tobyRating(int.tryParse((pgnElo ?? '').trim()));
+
 class _BoardArea extends ConsumerWidget {
   const _BoardArea({
     required this.tabId,
@@ -9431,6 +10639,10 @@ class _BoardArea extends ConsumerWidget {
     required this.shareCaptureKey,
     required this.fen,
     required this.analysisFen,
+    required this.tobyPanel,
+    required this.tobyTarget,
+    required this.tobyResult,
+    required this.tobyPositionKey,
     required this.threatMode,
     required this.flipped,
     required this.sideToMove,
@@ -9450,9 +10662,10 @@ class _BoardArea extends ConsumerWidget {
     required this.showFinishedResult,
     required this.onWheelStep,
     required this.isLiveAtTip,
-    required this.isForegroundTab,
+    required this.isOnScreen,
     required this.focusMode,
     required this.pictureInPicture,
+    this.compact = false,
     required this.onPreviousGame,
     required this.onRestoreMainWindow,
     required this.onDismissPictureInPicture,
@@ -9477,6 +10690,20 @@ class _BoardArea extends ConsumerWidget {
   final GlobalKey shareCaptureKey;
   final String fen;
   final String analysisFen;
+
+  /// Toby's per-board state. The board draws its arrow (in
+  /// [_BoardWithAnnotations] only) and drops its hover on a right-click.
+  final TobyPanelController tobyPanel;
+
+  /// What Toby reads for this board (the Toby Predicts view's target too),
+  /// and the game's result when it is over on the board. The Toby bar on
+  /// the board's right draws them.
+  final TobyTarget tobyTarget;
+  final TobyWdl? tobyResult;
+
+  /// The FEN of the board's own position (not a previewed line): the Toby
+  /// bar keeps old values only while they describe it.
+  final String tobyPositionKey;
   final bool threatMode;
   final bool flipped;
   final Side sideToMove;
@@ -9530,7 +10757,10 @@ class _BoardArea extends ConsumerWidget {
   /// against wall-clock (live tip) or render a static PGN-baked figure
   /// (any earlier move, or finished game).
   final bool isLiveAtTip;
-  final bool isForegroundTab;
+
+  /// The board is on screen (focused, or a visible split cell): its clock
+  /// ticks live.
+  final bool isOnScreen;
   final bool suppressEngineAnalysis;
 
   /// `[%cal …]` arrows + `[%csl …]` square circles authored into the
@@ -9560,6 +10790,7 @@ class _BoardArea extends ConsumerWidget {
   final ValueChanged<int> onWheelStep;
   final bool focusMode;
   final bool pictureInPicture;
+  final bool compact;
   final VoidCallback onPreviousGame;
   final VoidCallback onRestoreMainWindow;
   final VoidCallback onDismissPictureInPicture;
@@ -9584,13 +10815,27 @@ class _BoardArea extends ConsumerWidget {
   static const double headerGap = 4.0;
   static const double evalBarReservation = _evalBarWidth + _evalBarGap;
 
+  /// The Toby bar on the board's right: the eval bar's width and gap.
+  static const double _tobyBarWidth = _evalBarWidth;
+  static const double _tobyBarGap = _evalBarGap;
+  static const double tobyBarReservation = _tobyBarWidth + _tobyBarGap;
+
+  double get _barGap => compact ? 6 : _evalBarGap;
+  double get _boardEvalReservation => _evalBarWidth + _barGap;
+  double get _boardTobyReservation => _tobyBarWidth + _barGap;
+
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    final engineSettingsValue = ref.watch(engineSettingsProviderNew);
     final engineSettings =
-        ref.watch(engineSettingsProviderNew).valueOrNull ??
-        const EngineSettings();
+        engineSettingsValue.valueOrNull ?? const EngineSettings();
+    // Until the reader's settings load, the Toby bar holds its (default)
+    // room but asks nothing: a reader who hid it never sends a request.
+    final tobyBarSettled = engineSettingsValue.hasValue;
+    final prefs = ref.watch(boardAnalysisPreferencesProvider);
+    final arrowSource = prefs.arrows(engineSettings);
     final showEngineAnalysis =
-        engineSettings.showEngineAnalysis && !suppressEngineAnalysis;
+        !prefs.paused && prefs.stockfishAnalysis && !suppressEngineAnalysis;
     // [analysisFen] comes from [activeBoardEvalTarget] above the board and
     // right rail, so the gauge and PV list always query the same position.
     // A threat probe can only be active when a legal null move was formed.
@@ -9600,8 +10845,15 @@ class _BoardArea extends ConsumerWidget {
     // a first PV move changed, which at low depth is several times in the
     // first second after each move, while the piece slide is running.
     final engineArrowFen =
-        showEngineAnalysis && engineSettings.showPvArrows ? analysisFen : null;
-    final showEvalBar = shouldShowDesktopBoardEvalBar(engineSettings);
+        showEngineAnalysis && arrowSource == BoardAnalysisArrows.stockfish
+            ? analysisFen
+            : null;
+    final showEvalBar = shouldShowDesktopBoardEvalBar(engineSettings, prefs);
+    final showTobyBar = shouldShowDesktopBoardTobyBar(
+      engineSettings,
+      pgnHeaders['Variant'],
+      prefs,
+    );
     final tournament =
         boardArgs == null ? ref.watch(tournamentGamesProvider) : null;
     final activeTournamentGameId = tournament?.activeGameId;
@@ -9724,6 +10976,7 @@ class _BoardArea extends ConsumerWidget {
     final chromeMetrics = computeBoardAreaChromeMetrics(
       focusMode: focusMode,
       hasPlayerInfo: hasPlayerInfo,
+      compact: compact,
     );
     final hasHeaders = chromeMetrics.hasHeaders;
     // Focus mode still hides the surrounding board toolbar and move-nav
@@ -9779,10 +11032,11 @@ class _BoardArea extends ConsumerWidget {
               trailingControl: null,
               activeGameId: activeGameId,
               historyOwnerId: tabId,
-              useLiveClock: isForegroundTab && isLiveAtTip,
+              useLiveClock: isOnScreen && isLiveAtTip,
               boardArgs: boardArgs,
               sourceGame: sourceGame,
               viewSource: viewSource,
+              compact: compact,
               openAbove: false,
             )
             : null;
@@ -9805,10 +11059,11 @@ class _BoardArea extends ConsumerWidget {
               trailingControl: null,
               activeGameId: activeGameId,
               historyOwnerId: tabId,
-              useLiveClock: isForegroundTab && isLiveAtTip,
+              useLiveClock: isOnScreen && isLiveAtTip,
               boardArgs: boardArgs,
               sourceGame: sourceGame,
               viewSource: viewSource,
+              compact: compact,
               openAbove: true,
             )
             : null;
@@ -9816,8 +11071,10 @@ class _BoardArea extends ConsumerWidget {
     // Player headers eat fixed vertical space; the board takes the square of
     // whatever is left after reserving room for the optional left-side
     // evaluation bar and the button strips.
-    final evalBarReservation =
-        showEvalBar ? _BoardArea.evalBarReservation : 0.0;
+    final evalBarReservation = showEvalBar ? _boardEvalReservation : 0.0;
+    // The Toby bar's room on the right is reserved from settings alone, so
+    // the board never moves when a reading arrives.
+    final tobyBarReservation = showTobyBar ? _boardTobyReservation : 0.0;
 
     // The board subtree for the last layout pass of this build. A resize that
     // leaves the board's own size alone (the common case once the board sits
@@ -9836,7 +11093,9 @@ class _BoardArea extends ConsumerWidget {
             builder: (context, constraints) {
               final hLimit = math.max(
                 0.0,
-                constraints.biggest.width - evalBarReservation,
+                constraints.biggest.width -
+                    evalBarReservation -
+                    tobyBarReservation,
               );
               final vLimit = math.max(
                 0.0,
@@ -9852,7 +11111,9 @@ class _BoardArea extends ConsumerWidget {
               // its limit. Honour the user's stored preference outside of
               // focus so the explicit toggle doesn't clobber it.
               final preferredSize =
-                  focusMode
+                  compact
+                      ? maxBoardSize
+                      : focusMode
                       ? math.min(vLimit, _maxDesktopBoardSize)
                       : (sizePreference ?? defaultSize);
               final minBoardSize = math.min(_minDesktopBoardSize, maxBoardSize);
@@ -9865,15 +11126,18 @@ class _BoardArea extends ConsumerWidget {
                             math.min(maxBoardSize, _maxDesktopBoardSize),
                           )
                           .toDouble();
-              final boardWithBar = boardSize + evalBarReservation;
-              final hasResizeHandle = !(pictureInPicture || boardSize < 16);
+              final boardWithBar =
+                  boardSize + evalBarReservation + tobyBarReservation;
+              final hasResizeHandle =
+                  !compact && !pictureInPicture && boardSize >= 16;
               final reportColumnFit = onColumnFitWidthChanged;
-              if (reportColumnFit != null && !pictureInPicture) {
+              if (reportColumnFit != null && !compact && !pictureInPicture) {
                 final columnFit = desktopBoardColumnFitWidth(
                   vLimit: vLimit,
                   sizePreference: sizePreference,
                   focusMode: focusMode,
                   evalBarReservation: evalBarReservation,
+                  tobyBarReservation: tobyBarReservation,
                   outerPadding: chromeMetrics.outerPadding,
                 );
                 // After layout: the listener rebuilds the split view.
@@ -9894,7 +11158,14 @@ class _BoardArea extends ConsumerWidget {
                   vLimit: vLimit,
                   hasResizeHandle: hasResizeHandle,
                   showEvalBar: showEvalBar,
-                  showEngineAnalysis: showEngineAnalysis,
+                  showTobyBar: showTobyBar,
+                  tobyBarSettled: tobyBarSettled,
+                  showEngineAnalysis: showEvalBar && !suppressEngineAnalysis,
+                  drawTobyArrows:
+                      !prefs.paused &&
+                      !threatActive &&
+                      isOnScreen &&
+                      arrowSource == BoardAnalysisArrows.toby,
                   threatActive: threatActive,
                   engineArrowFen: engineArrowFen,
                   hasHeaders: hasHeaders,
@@ -9923,12 +11194,19 @@ class _BoardArea extends ConsumerWidget {
               return Listener(
                 behavior: HitTestBehavior.opaque,
                 onPointerDown: (event) {
+                  // A right-click on the board (to draw) ends any Toby hover
+                  // left behind, so the reader's shapes come back.
+                  if (event.buttons & kSecondaryMouseButton != 0) {
+                    tobyPanel.clearHover();
+                  }
                   if (event.buttons & kPrimaryMouseButton == 0) return;
                   // Resizing is chrome interaction, not a board-square
                   // click. The overlay is a sibling of the annotation layer;
                   // exclude it here too so starting a drag/reset cannot
                   // erase annotations.
-                  final cornerRight = (constraints.maxWidth + boardWithBar) / 2;
+                  final cornerRight =
+                      (constraints.maxWidth + boardWithBar) / 2 -
+                      tobyBarReservation;
                   final cornerBottom =
                       (constraints.maxHeight + boardSize + extraVertical) / 2 -
                       bottomRowHeight -
@@ -9947,7 +11225,13 @@ class _BoardArea extends ConsumerWidget {
                   final shouldClear =
                       shouldClearBoardAnnotationsForBoardAreaClick(
                         localPosition: event.localPosition,
-                        contentSize: constraints.biggest,
+                        contentSize:
+                            compact && !constraints.hasTightHeight
+                                ? Size(
+                                  constraints.maxWidth,
+                                  boardSize + extraVertical,
+                                )
+                                : constraints.biggest,
                         boardSize: boardSize,
                         boardWithBar: boardWithBar,
                         topRowHeight: topRowHeight,
@@ -9983,7 +11267,10 @@ class _BoardArea extends ConsumerWidget {
     required double vLimit,
     required bool hasResizeHandle,
     required bool showEvalBar,
+    required bool showTobyBar,
+    required bool tobyBarSettled,
     required bool showEngineAnalysis,
+    required bool drawTobyArrows,
     required bool threatActive,
     required String? engineArrowFen,
     required bool hasHeaders,
@@ -10011,7 +11298,7 @@ class _BoardArea extends ConsumerWidget {
                 isFlipped: flipped,
               ),
             ),
-            const SizedBox(width: _evalBarGap),
+            SizedBox(width: _barGap),
           ],
           SizedBox(
             width: boardSize,
@@ -10039,8 +11326,15 @@ class _BoardArea extends ConsumerWidget {
               gameEnding: gameEnding,
               onWheelStep: onWheelStep,
               engineArrowFen: engineArrowFen,
+              moveEvalFen: showEngineAnalysis ? analysisFen : null,
+              tobyArrows: tobyPanel.boardArrows,
+              drawTobyArrows: drawTobyArrows,
             ),
           ),
+          // The Toby bar's room. The bar itself is drawn over it from
+          // outside the share export (see the Stack below): a shared image
+          // carries Toby's numbers nowhere without Toby's attribution.
+          if (showTobyBar) SizedBox(width: _boardTobyReservation),
         ],
       ),
     );
@@ -10064,12 +11358,17 @@ class _BoardArea extends ConsumerWidget {
             )
             : null;
 
+    // The player rows sit over the board alone, clear of both bars.
+    final rowInsets = EdgeInsets.only(
+      left: showEvalBar ? _boardEvalReservation : 0.0,
+      right: showTobyBar ? _boardTobyReservation : 0.0,
+    );
     Widget chromeRow({required double height, required Widget? header}) {
       return SizedBox(
         width: boardWithBar,
         height: height,
-        child: Align(
-          alignment: Alignment.centerRight,
+        child: Padding(
+          padding: rowInsets,
           child: SizedBox(
             width: boardSize,
             child: Row(
@@ -10084,6 +11383,7 @@ class _BoardArea extends ConsumerWidget {
     }
 
     return Center(
+      heightFactor: compact ? 1 : null,
       child: Stack(
         clipBehavior: Clip.none,
         children: [
@@ -10103,13 +11403,37 @@ class _BoardArea extends ConsumerWidget {
               ),
             ),
           ),
+          if (showTobyBar)
+            Positioned(
+              top: topRowHeight + _BoardArea.headerGap,
+              right: 0,
+              width: _tobyBarWidth,
+              height: boardSize,
+              child: SizedBox(
+                key: e2eKey(E2eIds.boardTobyBar),
+                width: _tobyBarWidth,
+                height: boardSize,
+                child: TobyBarSurface(
+                  target:
+                      tobyBarSettled
+                          ? tobyTarget
+                          : const TobyTarget.idle(TobyIdleReason.background),
+                  controller: tobyPanel,
+                  result: tobyResult,
+                  positionKey: tobyPositionKey,
+                  flipped: flipped,
+                  width: _tobyBarWidth,
+                  height: boardSize,
+                ),
+              ),
+            ),
           if (hasHeaders && !focusMode && resizeHandle != null)
             Positioned(
               // Coordinates are inside the squares, not a separate gutter.
               // Keep the target in the extreme 16px corner, away from the
               // piece centre, and outside share exports.
               bottom: bottomRowHeight + _BoardArea.headerGap,
-              right: 0,
+              right: showTobyBar ? _boardTobyReservation : 0.0,
               child: SizedBox.square(dimension: 16, child: resizeHandle),
             ),
         ],
@@ -10195,6 +11519,7 @@ class _BoardMoreActionsButtonState extends State<_BoardMoreActionsButton> {
         key: const ValueKey<String>('desktop-board-more-actions'),
         message: 'More board actions',
         icon: Icons.more_vert_rounded,
+        unboxed: true,
         onPress: _openMenu,
       ),
     );
@@ -10229,6 +11554,9 @@ class _BoardWithAnnotations extends ConsumerWidget {
     required this.gameEnding,
     required this.onWheelStep,
     required this.engineArrowFen,
+    required this.moveEvalFen,
+    required this.tobyArrows,
+    required this.drawTobyArrows,
   });
 
   final String tabId;
@@ -10255,6 +11583,18 @@ class _BoardWithAnnotations extends ConsumerWidget {
 
   /// Position whose engine lines draw arrows, or null when arrows are off.
   final String? engineArrowFen;
+
+  /// Position the engine analyses, or null when analysis is off. Arrows the
+  /// reader draws carry the eval after their move only while it is on.
+  final String? moveEvalFen;
+
+  /// Toby's top three candidates, or the hovered or pinned one. Listened to
+  /// here alone, so a hover rebuilds the chessboard and nothing around it.
+  final ValueListenable<TobyBoardArrows?> tobyArrows;
+
+  /// Whether the Toby tab stands in the engine pane in place of Stockfish's
+  /// lines: the engine's arrows leave the board while it does.
+  final bool drawTobyArrows;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -10297,21 +11637,28 @@ class _BoardWithAnnotations extends ConsumerWidget {
     final engineShapes = _enginePvArrowShapes(
       fen: fen,
       pvs: evalPvs,
-      settings: engineSettings,
+      settings: engineSettings.copyWith(
+        showEngineAnalysis: arrowFen != null,
+        showPvArrows: arrowFen != null,
+      ),
       threatMode: threatMode,
     );
 
     // Merge user-drawn shapes (right-click overlay) with author-baked PGN
-    // arrows/circles and live engine PV arrows.
-    final mergedShapes = <cg.Shape>[
-      ...positionShapes,
-      ...pgnShapes,
-      ...engineShapes,
-    ];
-    final shapes =
-        mergedShapes.isEmpty
-            ? const fic.ISet<cg.Shape>.empty()
-            : fic.ISet<cg.Shape>(mergedShapes);
+    // arrows/circles and live engine PV arrows. Toby's arrows join below,
+    // only while the board shows the position they were read for.
+    fic.ISet<cg.Shape> shapesWith(TobyBoardArrows? toby) {
+      final mergedShapes = <cg.Shape>[
+        ...positionShapes,
+        ...pgnShapes,
+        ...engineShapes,
+        if (drawTobyArrows && toby != null && toby.positionKey == fen)
+          ...toby.arrows,
+      ];
+      return mergedShapes.isEmpty
+          ? const fic.ISet<cg.Shape>.empty()
+          : fic.ISet<cg.Shape>(mergedShapes);
+    }
 
     final highlights =
         gameEnding == null
@@ -10433,24 +11780,64 @@ class _BoardWithAnnotations extends ConsumerWidget {
             positionKey: positionKey,
             persistentShapes: pgnShapes,
             onShapesChanged: onGraphicCommentaryChanged,
-            child: DesktopChessBoard(
-              key: ValueKey<String>(boardRenderKey),
-              size: boardSize,
-              fen: fen,
-              orientation: orientation,
-              playerSide: playerSide,
-              sideToMove: sideToMove,
-              validMoves: validMoves,
-              isCheck: isCheck,
-              lastMove: lastMove,
-              onMove: onMove,
-              promotionMove: promotionMove,
-              onPromotionSelection: onPromotionSelection,
-              shapes: shapes,
-              squareHighlights: highlights,
+            child: ListenableBuilder(
+              listenable: tobyArrows,
+              builder:
+                  (context, _) => DesktopChessBoard(
+                    key: ValueKey<String>(boardRenderKey),
+                    size: boardSize,
+                    fen: fen,
+                    orientation: orientation,
+                    playerSide: playerSide,
+                    sideToMove: sideToMove,
+                    validMoves: validMoves,
+                    isCheck: isCheck,
+                    lastMove: lastMove,
+                    onMove: onMove,
+                    promotionMove: promotionMove,
+                    onPromotionSelection: onPromotionSelection,
+                    shapes: shapesWith(tobyArrows.value),
+                    squareHighlights: highlights,
+                    squareHighlightsUnderPieces: gameEnding?.isDraw ?? false,
+                  ),
             ),
           ),
-          if (badge != null) badge,
+          if (moveEvalFen != null)
+            Positioned.fill(
+              child: ArrowMoveEvalLabels(
+                fen: fen,
+                arrows: [
+                  for (final shape in [...positionShapes, ...pgnShapes])
+                    if (shape is cg.Arrow) shape,
+                ],
+                boardSize: boardSize,
+                orientation: orientation,
+                liveLinesFen: moveEvalFen,
+              ),
+            ),
+          // A hovered or pinned Toby candidate's class mark, drawn as the
+          // report's mark is; it stands in for the report's on that square.
+          ValueListenableBuilder<TobyBoardArrows?>(
+            valueListenable: tobyArrows,
+            builder: (context, toby, _) {
+              final mark =
+                  drawTobyArrows && toby?.positionKey == fen
+                      ? toby?.mark
+                      : null;
+              if (mark == null) return badge ?? const SizedBox.shrink();
+              return Stack(
+                children: [
+                  if (badge != null && boardAnnotationSquare != mark.square)
+                    badge,
+                  _tobyClassBadge(
+                    boardSize: boardSize,
+                    flipped: flipped,
+                    mark: mark,
+                  ),
+                ],
+              );
+            },
+          ),
           if (gameEndOverlay != null) gameEndOverlay,
         ],
       ),
@@ -10500,6 +11887,22 @@ String _firstPvMove(String moves) {
   final separator = trimmed.indexOf(RegExp(r'\s'));
   return separator < 0 ? trimmed : trimmed.substring(0, separator);
 }
+
+/// Stockfish's arrows for [fen] from its lines [pvs], drawn as the
+/// watching board draws them. Play's live help shares them. With
+/// [threatMode], [pvs] are the lines of the null-move position and the
+/// arrows are the Board's red threat arrows.
+List<cg.Shape> boardEnginePvArrowShapes({
+  required String fen,
+  required List<BoardPv> pvs,
+  required EngineSettings settings,
+  bool threatMode = false,
+}) => _enginePvArrowShapes(
+  fen: fen,
+  pvs: pvs,
+  settings: settings.copyWith(showEngineAnalysis: true, showPvArrows: true),
+  threatMode: threatMode,
+);
 
 @visibleForTesting
 List<cg.Shape> debugEnginePvArrowShapes({
@@ -10623,6 +12026,7 @@ class DesktopBoardPlayerHeader extends HookConsumerWidget {
     this.sourceGame,
     this.viewSource = ChessboardView.tour,
     this.openAbove = false,
+    this.compact = false,
   });
 
   final String name;
@@ -10677,6 +12081,7 @@ class DesktopBoardPlayerHeader extends HookConsumerWidget {
 
   /// The lower player row opens over the board; the upper row opens below it.
   final bool openAbove;
+  final bool compact;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -10813,6 +12218,7 @@ class DesktopBoardPlayerHeader extends HookConsumerWidget {
             photoUrl: photoUrl,
           ),
           games: hoverGames,
+          eventTourIds: historyKey?.tourIds ?? const <String>[],
           rounds: hoverRounds,
           isLoading: hoverIsLoading,
           openAbove: openAbove,
@@ -10885,7 +12291,7 @@ class DesktopBoardPlayerHeader extends HookConsumerWidget {
         builder:
             (context, constraints) => Row(
               children: [
-                if (!kIsWeb || constraints.maxWidth >= 360) ...[
+                if (!compact && (!kIsWeb || constraints.maxWidth >= 360)) ...[
                   Container(
                     key: const ValueKey<String>('desktop-board-player-avatar'),
                     width: 42,
@@ -10929,17 +12335,17 @@ class DesktopBoardPlayerHeader extends HookConsumerWidget {
                   federation: federation,
                   fideId: fideId,
                   playerName: name,
-                  width: 24,
-                  height: 17,
+                  width: compact ? 20 : 24,
+                  height: compact ? 14 : 17,
                   borderRadius: BorderRadius.circular(2),
                 ),
-                const SizedBox(width: 8),
+                SizedBox(width: compact ? 5 : 8),
                 if (resolvedTitle.isNotEmpty) ...[
                   Text(
                     resolvedTitle,
-                    style: const TextStyle(
+                    style: TextStyle(
                       color: kPrimaryColor,
-                      fontSize: 14,
+                      fontSize: compact ? 12 : 14,
                       fontWeight: FontWeight.w700,
                     ),
                   ),
@@ -10979,14 +12385,16 @@ class DesktopBoardPlayerHeader extends HookConsumerWidget {
                     isToMove: isToMove,
                     result: result,
                     fallbackText: clockText ?? '',
+                    compact: compact,
                   )
                 else if (hasUsableClockDisplay(clockText) ||
                     result != null) ...[
-                  const SizedBox(width: 10),
+                  SizedBox(width: compact ? 6 : 10),
                   _PlayerClock(
                     text: clockText ?? '',
                     isToMove: isToMove,
                     result: result,
+                    compact: compact,
                     customPoints: boardPlayerAwardedPoints(
                       isWhite: isWhite,
                       sourceGame: sourceGame,
@@ -11239,6 +12647,10 @@ class DesktopBoardPlayerHeader extends HookConsumerWidget {
           librarySaveOrigin: localPgnSaveOrigin,
           // Source provenance only: the next rail game is a fresh request.
           accessContext: args.sourceAccessContext,
+          // The same source, so the same copy and save verdicts.
+          allowGameCopy: args.allowGameCopy,
+          allowGameSave: args.allowGameSave,
+          gameCopyLevels: args.gameCopyLevels,
         ),
         focus: true,
         reuseExisting: false,
@@ -11733,6 +13145,7 @@ class _LiveBoardPlayerClock extends ConsumerWidget {
     required this.isToMove,
     required this.result,
     required this.fallbackText,
+    required this.compact,
   });
 
   final String gameId;
@@ -11741,6 +13154,7 @@ class _LiveBoardPlayerClock extends ConsumerWidget {
   final bool isToMove;
   final DesktopBoardPlayerResult? result;
   final String fallbackText;
+  final bool compact;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -11763,11 +13177,12 @@ class _LiveBoardPlayerClock extends ConsumerWidget {
     return Row(
       mainAxisSize: MainAxisSize.min,
       children: [
-        const SizedBox(width: 10),
+        SizedBox(width: compact ? 6 : 10),
         _PlayerClock(
           text: fallbackText,
           isToMove: isToMove,
           result: result,
+          compact: compact,
           liveClockSeconds: hasRecordedLiveClock ? liveClockSeconds : null,
           liveLastMoveTime: hasRecordedLiveClock ? liveLastMoveTime : null,
           liveCountdownActive:
@@ -11825,6 +13240,7 @@ class _PlayerClock extends StatelessWidget {
     this.liveClockSeconds,
     this.liveLastMoveTime,
     this.liveCountdownActive = false,
+    this.compact = false,
   });
 
   /// PGN-baked clock string for this side at the active pointer
@@ -11832,6 +13248,7 @@ class _PlayerClock extends StatelessWidget {
   /// is present.
   final String text;
   final bool isToMove;
+  final bool compact;
   final DesktopBoardPlayerResult? result;
   final double? customPoints;
 
@@ -11894,10 +13311,17 @@ class _PlayerClock extends StatelessWidget {
                     kWhiteColor70;
         final textStyle = TextStyle(
           color: textColor,
-          fontSize: 16,
+          fontSize: compact ? 14 : 16,
           fontWeight: FontWeight.w700,
           fontFeatures: const [FontFeature.tabularFigures()],
           height: 1.0,
+        );
+        final clockText = _ClockText(
+          countdownActive: countdownActive,
+          liveClockSeconds: liveClockSeconds,
+          liveLastMoveTime: liveLastMoveTime,
+          fallbackText: fallbackText,
+          style: textStyle,
         );
         return Container(
           key: const Key('desktop-board-result-clock-capsule'),
@@ -11925,7 +13349,7 @@ class _PlayerClock extends StatelessWidget {
               if (result != null)
                 Container(
                   key: const Key('desktop-board-result-status'),
-                  width: 52,
+                  width: compact ? 42 : 52,
                   height: 32,
                   color: _desktopBoardResultColor(result!),
                   alignment: Alignment.center,
@@ -11933,9 +13357,9 @@ class _PlayerClock extends StatelessWidget {
                     parseAwardedPoints(customPoints) == null
                         ? _desktopBoardResultLabel(result!)
                         : formatAwardedPoints(customPoints!),
-                    style: const TextStyle(
+                    style: TextStyle(
                       color: kWhiteColor,
-                      fontSize: 12,
+                      fontSize: compact ? 10 : 12,
                       fontWeight: FontWeight.w700,
                       letterSpacing: 0.15,
                       height: 1,
@@ -11946,8 +13370,11 @@ class _PlayerClock extends StatelessWidget {
                 Container(
                   key: const Key('desktop-board-clock-segment'),
                   height: 32,
-                  constraints: const BoxConstraints(minWidth: 72),
-                  padding: const EdgeInsets.symmetric(horizontal: 12),
+                  constraints:
+                      compact
+                          ? const BoxConstraints(minWidth: 58, maxWidth: 72)
+                          : const BoxConstraints(minWidth: 72),
+                  padding: EdgeInsets.symmetric(horizontal: compact ? 6 : 12),
                   color: bg,
                   alignment: Alignment.center,
                   // Plain Text — a clock face should count down in place, not
@@ -11955,13 +13382,10 @@ class _PlayerClock extends StatelessWidget {
                   // springs when the side-to-move flips; only the digits stay
                   // calm. (#461 feedback: "Clock movement in the live game
                   // should be like a normal one.")
-                  child: _ClockText(
-                    countdownActive: countdownActive,
-                    liveClockSeconds: liveClockSeconds,
-                    liveLastMoveTime: liveLastMoveTime,
-                    fallbackText: fallbackText,
-                    style: textStyle,
-                  ),
+                  child:
+                      compact
+                          ? FittedBox(fit: BoxFit.scaleDown, child: clockText)
+                          : clockText,
                 ),
             ],
           ),
@@ -12079,10 +13503,10 @@ String _moveLabel(List<_Ply> history, int cursor) {
 /// segment.
 String? _extractLichessGameId(Map<String, String> headers) {
   final candidates = <String?>[
-    headers['Site'],
     headers['LichessId'],
     headers['LichessGameId'],
     headers['LichessURL'],
+    headers['Site'],
     headers['SiteUrl'],
     headers['Source'],
   ];
@@ -12132,9 +13556,16 @@ bool _shouldPlaySounds(WidgetRef ref, String? tabId) {
   // Default is the same as the model default (true) — if the settings
   // haven't loaded yet, keep sounds on so the first move plays.
   final globallyEnabled = settings?.soundEnabled ?? true;
-  if (!globallyEnabled) return false;
-  if (tabId == null || tabId.isEmpty) return true;
-  return !ref.read(boardTabSoundMuteProvider).contains(tabId);
+  // Hidden tabs keep streaming live games (the shell keeps every tab mounted),
+  // so a Board left open in the background must not announce moves while the
+  // user reads the Events feed or any other tab.
+  return shouldPlayTabSound(
+    tabId: tabId,
+    activeTabId: ref.read(desktopTabsProvider).activeId,
+    globallyEnabled: globallyEnabled,
+    tabMuted:
+        tabId != null && ref.read(boardTabSoundMuteProvider).contains(tabId),
+  );
 }
 
 /// Castling in dartchess is encoded as king-captures-rook; remap to the
@@ -12167,6 +13598,29 @@ LichessMoveAnnotationType? _mapNagToAnnotationType(int nag) {
 LichessMoveAnnotationType _annotationTypeForReportClassification(
   GameMoveClassification classification,
 ) => annotationTypeForClassification(classification);
+
+/// A Toby candidate's report class on its destination square: the report
+/// mark's own badge, size and placement.
+Widget _tobyClassBadge({
+  required double boardSize,
+  required bool flipped,
+  required TobyBoardMark mark,
+}) {
+  final type = annotationTypeForClassification(mark.classification);
+  return _BoardBadge(
+    key: ValueKey<Object>(('toby-class', mark.square, mark.classification)),
+    boardSize: boardSize,
+    square: mark.square,
+    flipped: flipped,
+    color: _annotationColor(type),
+    sizeFactor: 0.40,
+    selfContainedChild: true,
+    child: SvgPicture.asset(
+      _annotationIconAssetPath(type),
+      fit: BoxFit.contain,
+    ),
+  );
+}
 
 String _annotationIconAssetPath(LichessMoveAnnotationType type) =>
     moveAnnotationIconAsset(type);
@@ -12330,6 +13784,7 @@ _GameEndingData? _gameEndingFor(String result, Position position) {
 /// "pops" its annotation.
 class _BoardBadge extends StatelessWidget {
   const _BoardBadge({
+    super.key,
     required this.boardSize,
     required this.square,
     required this.flipped,
@@ -12759,8 +14214,42 @@ ChessMovePointer? _pointerForInitialFen(ChessGame game, String? initialFen) {
   for (var i = 0; i < game.mainline.length; i++) {
     if (_fenPositionKey(game.mainline[i].fen) == targetKey) return <int>[i];
   }
+  // Not on the game's moves: a line played from them (a finished Play game
+  // opened on its analysis board lands where the reader was).
+  return _pointerForFenInVariations(game.mainline, const <int>[], targetKey);
+}
+
+ChessMovePointer? _pointerForFenInVariations(
+  ChessLine line,
+  ChessMovePointer prefix,
+  String targetKey,
+) {
+  for (var i = 0; i < line.length; i++) {
+    final variations = line[i].variations;
+    if (variations == null) continue;
+    for (var v = 0; v < variations.length; v++) {
+      final variation = variations[v];
+      for (var j = 0; j < variation.length; j++) {
+        if (_fenPositionKey(variation[j].fen) == targetKey) {
+          return <int>[...prefix, i, v, j];
+        }
+      }
+      final nested = _pointerForFenInVariations(variation, <int>[
+        ...prefix,
+        i,
+        v,
+      ], targetKey);
+      if (nested != null) return nested;
+    }
+  }
   return null;
 }
+
+@visibleForTesting
+ChessMovePointer? boardPointerForInitialFenForTesting(
+  ChessGame game,
+  String? initialFen,
+) => _pointerForInitialFen(game, initialFen);
 
 /// Best-effort parse of the live clock string into seconds for inheriting
 /// onto a "Play from here" session. Accepts `h:mm:ss`, `m:ss`, or seconds.

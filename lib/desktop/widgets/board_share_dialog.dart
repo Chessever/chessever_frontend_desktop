@@ -19,6 +19,8 @@ import 'package:chessever/desktop/widgets/desktop_dialog.dart';
 import 'package:chessever/desktop/widgets/desktop_dialog_button.dart';
 import 'package:chessever/desktop/widgets/desktop_toast.dart';
 import 'package:chessever/providers/board_settings_provider_new.dart';
+import 'package:chessever/repository/gamebase/collections/collection_copy_pgn.dart';
+import 'package:chessever/repository/gamebase/collections/collection_copy_rules.dart';
 import 'package:chessever/screens/chessboard/analysis/chess_game.dart';
 import 'package:chessever/screens/chessboard/notation/notation_tree.dart'
     show exportGameToPgn;
@@ -52,6 +54,7 @@ class BoardShareDialog extends ConsumerStatefulWidget {
     this.liveBoardPngBytes,
     this.shareUrl,
     this.allowPgnCopy = true,
+    this.copyLevel = CollectionCopyLevel.full,
     this.whiteFideId,
     this.blackFideId,
     this.whitePhotoUrl,
@@ -78,6 +81,10 @@ class BoardShareDialog extends ConsumerStatefulWidget {
   /// Whether the dialog offers "Copy PGN". False for a game read from a
   /// published collection, which is shared as an image and never as text.
   final bool allowPgnCopy;
+
+  /// What "Copy PGN" carries for a collection game (CONTRACT §10): at
+  /// `moves`, the headers and main line only. `full` everywhere else.
+  final CollectionCopyLevel copyLevel;
   final int? whiteFideId;
   final int? blackFideId;
   final String? whitePhotoUrl;
@@ -544,7 +551,9 @@ class _BoardShareDialogState extends ConsumerState<BoardShareDialog> {
     try {
       // The clipboard leaves the app; the GIF job above keeps the native
       // `$240`–`$247` block it renders badges from.
-      await BoardShareService.copyToClipboard(toExternalCompatiblePgn(_pgn));
+      await BoardShareService.copyToClipboard(
+        toExternalCompatiblePgn(collectionCopyPgn(_pgn, widget.copyLevel)),
+      );
       _showToast('PGN copied to clipboard', isError: false);
     } catch (e) {
       _showToast('Failed to copy PGN', isError: true);
@@ -1040,6 +1049,7 @@ Future<void> showBoardShareDialog(
   String? whitePhotoUrl,
   String? blackPhotoUrl,
   bool allowPgnCopy = true,
+  CollectionCopyLevel copyLevel = CollectionCopyLevel.full,
 }) {
   return showDesktopDialog<void>(
     context,
@@ -1058,6 +1068,7 @@ Future<void> showBoardShareDialog(
           liveBoardPngBytes: liveBoardPngBytes,
           shareUrl: shareUrl,
           allowPgnCopy: allowPgnCopy,
+          copyLevel: copyLevel,
           whiteFideId: whiteFideId,
           blackFideId: blackFideId,
           whitePhotoUrl: whitePhotoUrl,

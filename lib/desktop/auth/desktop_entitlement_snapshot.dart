@@ -71,8 +71,7 @@ class DesktopUsage {
       cloudSavedGames: cloudSavedGames ?? this.cloudSavedGames,
       gameReportsOnUtcDay: gameReportsOnUtcDay ?? this.gameReportsOnUtcDay,
       existingReportForRequestedGame:
-          existingReportForRequestedGame ??
-          this.existingReportForRequestedGame,
+          existingReportForRequestedGame ?? this.existingReportForRequestedGame,
     );
   }
 
@@ -232,9 +231,8 @@ class DesktopEntitlementSnapshot {
     entitlementGeneration: generation,
   );
 
-  DesktopEntitlementSnapshot withUsage(DesktopUsage usage) => copyWith(
-    usage: usage,
-  );
+  DesktopEntitlementSnapshot withUsage(DesktopUsage usage) =>
+      copyWith(usage: usage);
 
   DesktopEntitlementSnapshot copyWith({
     String? accountId,

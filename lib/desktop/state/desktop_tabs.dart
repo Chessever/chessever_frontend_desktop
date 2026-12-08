@@ -5,6 +5,15 @@ import 'package:chessever/services/analytics/analytics_service.dart';
 
 const int _maxRouteHistoryEntries = 50;
 
+/// Stable identity for the landing view; never inserted into the tab strip.
+const desktopHomeTabId = 'tournaments-default';
+
+/// Opens the same global search as the shell's keyboard shortcut.
+final desktopSearchRequestedProvider = StateProvider<bool>((ref) => false);
+
+/// Explicit manual help intent, consumed by the shell's dialog host.
+final desktopHelpRequestedProvider = StateProvider<bool>((ref) => false);
+
 /// Identifier for the kind of content a tab hosts. Mapped 1:1 onto the
 /// pre-existing `DesktopPane` enum and extended with the Chrome-style "new
 /// tab" affordances (opening explorer, board editor, watch) the desktop
@@ -76,6 +85,22 @@ enum TabKind {
   /// The community Likes ranking: the most liked games of a day, week, month
   /// or year, and the players in them (the phone's Discovery › Likes).
   likes,
+
+  /// Chess news: the daily feed and partner stories, with a reader
+  /// (the phone's Discovery › News).
+  news,
+
+  /// Annotated game reports: games with a published engine report
+  /// (the phone's Discovery › Reports).
+  reports,
+
+  /// A chessever.com content page (About, FAQ, Privacy, Terms, marketing
+  /// pages). The page lives per tab in `desktopSitePageByTabIdProvider`.
+  sitePage,
+
+  /// Head to Head: the score of two players or two countries, with the
+  /// games behind it (the phone's Discovery › Head to Head).
+  headToHead,
 }
 
 extension TabKindLabel on TabKind {
@@ -86,7 +111,7 @@ extension TabKindLabel on TabKind {
       case TabKind.board:
         return 'Board';
       case TabKind.tournaments:
-        return 'Events';
+        return 'Home';
       case TabKind.tournamentDetail:
         return 'Tournament';
       case TabKind.smartGames:
@@ -133,6 +158,14 @@ extension TabKindLabel on TabKind {
         return 'Collection';
       case TabKind.likes:
         return 'Likes';
+      case TabKind.news:
+        return 'News';
+      case TabKind.reports:
+        return 'Reports';
+      case TabKind.sitePage:
+        return 'ChessEver';
+      case TabKind.headToHead:
+        return 'Head to Head';
     }
   }
 }
@@ -245,8 +278,17 @@ class DesktopTabsState {
   /// than picking a strip neighbor that may be visually adjacent but unrelated.
   final List<String> activationHistory;
 
+  bool get isHomeVisible => activeId == null || activeId == desktopHomeTabId;
+
   DesktopTab? get active {
-    if (activeId == null) return null;
+    if (isHomeVisible) {
+      return const DesktopTab(
+        id: desktopHomeTabId,
+        kind: TabKind.tournaments,
+        title: 'Home',
+        closable: false,
+      );
+    }
     for (final t in tabs) {
       if (t.id == activeId) return t;
     }
@@ -259,20 +301,22 @@ class DesktopTabsState {
 
 class DesktopTabsNotifier extends StateNotifier<DesktopTabsState> {
   DesktopTabsNotifier()
-    : super(
-        const DesktopTabsState(
-          tabs: [
-            DesktopTab(
-              id: 'tournaments-default',
-              kind: TabKind.tournaments,
-              title: 'Events',
-            ),
-          ],
-          activeId: 'tournaments-default',
-        ),
-      );
+    : super(const DesktopTabsState(tabs: [], activeId: desktopHomeTabId));
+
+  /// Show the retained landing view without closing or reparenting any work.
+  void showHome() {
+    if (state.isHomeVisible) return;
+    state = _stateWithActive(tabs: state.tabs, activeId: desktopHomeTabId);
+  }
 
   DesktopTabsState get currentState => state;
+
+  /// Whether the last close that took away the active tab let tab history
+  /// pick the next one (a single [close]), rather than naming it (the pivot
+  /// of [closeOthers] and [closeToTheRight]). Split view only steers focus
+  /// in the first case.
+  bool get lastCloseSuccessorFromHistory => _lastCloseSuccessorFromHistory;
+  bool _lastCloseSuccessorFromHistory = false;
 
   static int _idCounter = 0;
   static String _nextId() => 'tab-${_idCounter++}';
@@ -315,6 +359,12 @@ class DesktopTabsNotifier extends StateNotifier<DesktopTabsState> {
     bool reuseExisting = true,
     bool focus = true,
   }) {
+    if (kind == TabKind.tournaments ||
+        kind == TabKind.calendar ||
+        kind == TabKind.howToUse) {
+      if (focus) showHome();
+      return desktopHomeTabId;
+    }
     if (reuseExisting) {
       for (final tab in state.tabs) {
         if (tab.kind == kind) {
@@ -364,6 +414,12 @@ class DesktopTabsNotifier extends StateNotifier<DesktopTabsState> {
   /// metadata for other route kinds, and the shell's tab-close listener prunes
   /// those maps when tabs close.
   String? navigateActive(TabKind kind, {String? title, String? subtitle}) {
+    if (kind == TabKind.tournaments ||
+        kind == TabKind.calendar ||
+        kind == TabKind.howToUse) {
+      showHome();
+      return desktopHomeTabId;
+    }
     final activeId = state.activeId;
     final route = DesktopTabRoute(
       kind: kind,
@@ -372,11 +428,25 @@ class DesktopTabsNotifier extends StateNotifier<DesktopTabsState> {
     );
     if (activeId == null) {
       // No tab to navigate — fall back to opening one.
-      return open(kind, title: route.title, subtitle: route.subtitle);
+      // Home is not a tab. Allocate a workspace rather than reusing another
+      // tab of this kind and replacing the game or work it already contains.
+      return open(
+        kind,
+        title: route.title,
+        subtitle: route.subtitle,
+        reuseExisting: false,
+      );
     }
     final idx = state.tabs.indexWhere((t) => t.id == activeId);
     if (idx < 0) {
-      return open(kind, title: route.title, subtitle: route.subtitle);
+      // Home is not a tab. Allocate a workspace rather than reusing another
+      // tab of this kind and replacing the game or work it already contains.
+      return open(
+        kind,
+        title: route.title,
+        subtitle: route.subtitle,
+        reuseExisting: false,
+      );
     }
     final old = state.tabs[idx];
     if (old.kind == TabKind.howToUse && kind != TabKind.howToUse) {
@@ -411,6 +481,12 @@ class DesktopTabsNotifier extends StateNotifier<DesktopTabsState> {
   /// Restores an exact browser-history route without adding a shell-history
   /// entry. Page-specific providers are restored by the URL coordinator first.
   void restoreBrowserRoute(String tabId, DesktopTabRoute route) {
+    if (route.kind == TabKind.tournaments ||
+        route.kind == TabKind.calendar ||
+        route.kind == TabKind.howToUse) {
+      showHome();
+      return;
+    }
     if (!state.tabs.any((tab) => tab.id == tabId)) return;
     state = DesktopTabsState(
       tabs: [
@@ -525,6 +601,10 @@ class DesktopTabsNotifier extends StateNotifier<DesktopTabsState> {
   /// Cycles to the next tab, wrapping at the end. Mirrors `Ctrl+Tab` and
   /// Chrome's bracket shortcuts.
   void activateNext() {
+    if (state.isHomeVisible) {
+      if (state.tabs.isNotEmpty) activate(state.tabs.first.id);
+      return;
+    }
     final activeId = state.activeId;
     if (state.tabs.isEmpty || activeId == null) return;
     final idx = state.tabs.indexWhere((t) => t.id == activeId);
@@ -534,6 +614,10 @@ class DesktopTabsNotifier extends StateNotifier<DesktopTabsState> {
 
   /// Cycles to the previous tab, wrapping at the start.
   void activatePrevious() {
+    if (state.isHomeVisible) {
+      if (state.tabs.isNotEmpty) activate(state.tabs.last.id);
+      return;
+    }
     final activeId = state.activeId;
     if (state.tabs.isEmpty || activeId == null) return;
     final idx = state.tabs.indexWhere((t) => t.id == activeId);
@@ -550,6 +634,7 @@ class DesktopTabsNotifier extends StateNotifier<DesktopTabsState> {
     if (idx < 0) return;
     final tab = state.tabs[idx];
     if (!tab.closable) return;
+    _lastCloseSuccessorFromHistory = true;
 
     final remaining = [
       for (var i = 0; i < state.tabs.length; i++)
@@ -567,7 +652,7 @@ class DesktopTabsNotifier extends StateNotifier<DesktopTabsState> {
           return remaining.last.id;
         },
       );
-      if (newActive.isEmpty) newActive = null;
+      if (newActive.isEmpty) newActive = desktopHomeTabId;
     }
 
     state = DesktopTabsState(
@@ -588,13 +673,15 @@ class DesktopTabsNotifier extends StateNotifier<DesktopTabsState> {
   /// Close every closable tab *except* [keepId]. Mirrors Chrome's
   /// "Close other tabs" context-menu action.
   void closeOthers(String keepId) {
+    _lastCloseSuccessorFromHistory = false;
     final previousTabs = state.tabs;
     final keep = <DesktopTab>[
       for (final t in previousTabs)
         if (t.id == keepId || !t.closable) t,
     ];
     if (keep.length == previousTabs.length) return;
-    final activeStillExists = keep.any((t) => t.id == state.activeId);
+    final activeStillExists =
+        state.isHomeVisible || keep.any((t) => t.id == state.activeId);
     final keptIds = keep.map((tab) => tab.id).toSet();
     final nextActiveId = activeStillExists ? state.activeId : keepId;
     state = DesktopTabsState(
@@ -618,6 +705,7 @@ class DesktopTabsNotifier extends StateNotifier<DesktopTabsState> {
   /// Close every closable tab on the right of [pivotId]. Mirrors Chrome's
   /// "Close tabs to the right" action.
   void closeToTheRight(String pivotId) {
+    _lastCloseSuccessorFromHistory = false;
     final previousTabs = state.tabs;
     final idx = previousTabs.indexWhere((t) => t.id == pivotId);
     if (idx < 0) return;
@@ -626,7 +714,8 @@ class DesktopTabsNotifier extends StateNotifier<DesktopTabsState> {
         if (i <= idx || !previousTabs[i].closable) previousTabs[i],
     ];
     if (keep.length == previousTabs.length) return;
-    final activeStillExists = keep.any((t) => t.id == state.activeId);
+    final activeStillExists =
+        state.isHomeVisible || keep.any((t) => t.id == state.activeId);
     final keptIds = keep.map((tab) => tab.id).toSet();
     final nextActiveId = activeStillExists ? state.activeId : pivotId;
     state = DesktopTabsState(

@@ -271,6 +271,39 @@ PlayerHoverPreviewIdentity _previewPlayer(
     .singleWhere((player) => player.name == playerName);
 
 void main() {
+  testWidgets('compact player row fits a long clock and a result', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      const ProviderScope(
+        child: MaterialApp(
+          home: Scaffold(
+            body: SizedBox(
+              width: 196,
+              height: 44,
+              child: DesktopBoardPlayerHeader(
+                name: 'Long Player Name',
+                federation: 'ENG',
+                title: 'GM',
+                rating: 2750,
+                fideId: null,
+                result: DesktopBoardPlayerResult.draw,
+                isWhite: true,
+                isToMove: false,
+                clockText: '2:59:59',
+                compact: true,
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('2:59:59').hitTestable(), findsOneWidget);
+    expect(find.text('DRAW').hitTestable(), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
   test('context board starts with a board-first three-pane layout', () {
     expect(boardPaneContextInitialWeights, const [0.22, 0.53, 0.25]);
     expect(
@@ -1442,12 +1475,12 @@ void main() {
     expect(repository.requestedTourIds, hasLength(4));
   });
 
-  test('desktop board eval bar hides when engine analysis is off', () {
+  test('desktop board eval bar follows its own setting', () {
     expect(
       shouldShowDesktopBoardEvalBar(
         const EngineSettings(showEngineAnalysis: false, showEngineGauge: true),
       ),
-      isFalse,
+      isTrue,
     );
     expect(
       shouldShowDesktopBoardEvalBar(

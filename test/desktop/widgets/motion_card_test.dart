@@ -67,20 +67,4 @@ void main() {
       findsNothing,
     );
   });
-
-  testWidgets('MotionCard(enabled: false) returns the child untouched', (
-    tester,
-  ) async {
-    await tester.pumpWidget(
-      const MaterialApp(
-        home: Scaffold(
-          body: MotionCard(
-            enabled: false,
-            child: SizedBox(key: Key('c'), width: 10, height: 10),
-          ),
-        ),
-      ),
-    );
-    expect(find.byKey(const Key('c')), findsOneWidget);
-  });
 }

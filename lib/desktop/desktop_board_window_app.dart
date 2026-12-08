@@ -21,68 +21,105 @@ class DesktopBoardWindowApp extends ConsumerWidget {
     super.key,
     required this.payload,
     required this.tabId,
+    this.browserWindow = false,
+    this.navigatorKey,
   });
 
   final DesktopBoardWindowPayload payload;
   final String tabId;
 
+  /// Drawn as a second Flutter view of the web page (the browser's
+  /// picture-in-picture window) instead of in its own native engine. The
+  /// browser owns that window's frame, title bar, moving and resizing, and
+  /// the page's engine is shared: the page keeps its document title and the
+  /// app-wide [ResponsiveHelper] sizes.
+  final bool browserWindow;
+
+  /// Defaults to this engine's single board-window navigator.
+  final GlobalKey<NavigatorState>? navigatorKey;
+
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    final navigatorKey = this.navigatorKey ?? _boardWindowNavigatorKey;
     return MaterialApp(
-      title: payload.title,
+      // A title on the web would rename the page's tab; the browser window
+      // gets its own document title instead.
+      title: browserWindow ? null : payload.title,
       debugShowCheckedModeBanner: false,
       theme: AppTheme.darkTheme,
       darkTheme: AppTheme.darkTheme,
       themeMode: ThemeMode.dark,
-      navigatorKey: _boardWindowNavigatorKey,
-      navigatorObservers: [AnalyticsService.instance.routeObserver],
+      navigatorKey: navigatorKey,
+      // One observer serves one navigator, and on the web the page's
+      // navigator already has the shared analytics observer.
+      navigatorObservers:
+          browserWindow
+              ? const <NavigatorObserver>[]
+              : [AnalyticsService.instance.routeObserver],
       builder: (context, child) {
-        ResponsiveHelper.init(context);
+        if (!browserWindow) ResponsiveHelper.init(context);
+        final content = child ?? const SizedBox.shrink();
         return FTheme(
           data: FThemes.zinc.dark,
           child: FToaster(
             child: DesktopPaywallHost(
-              navigatorKey: _boardWindowNavigatorKey,
-              child: DesktopWindowFrame(
-                allowMaximize: !payload.pictureInPicture,
-                framelessContent: payload.pictureInPicture,
-                child: child ?? const SizedBox.shrink(),
-              ),
+              navigatorKey: navigatorKey,
+              child:
+                  browserWindow
+                      ? content
+                      : DesktopWindowFrame(
+                        allowMaximize: !payload.pictureInPicture,
+                        framelessContent: payload.pictureInPicture,
+                        child: content,
+                      ),
             ),
           ),
         );
       },
-      home: _BoardWindowHome(payload: payload, tabId: tabId),
+      home: _BoardWindowHome(
+        payload: payload,
+        tabId: tabId,
+        browserWindow: browserWindow,
+      ),
     );
   }
 }
 
 class _BoardWindowHome extends StatelessWidget {
-  const _BoardWindowHome({required this.payload, required this.tabId});
+  const _BoardWindowHome({
+    required this.payload,
+    required this.tabId,
+    required this.browserWindow,
+  });
 
   final DesktopBoardWindowPayload payload;
   final String tabId;
+  final bool browserWindow;
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      backgroundColor: kBackgroundColor,
-      body: DesktopStandaloneWindowChrome(
-        framelessContent: payload.pictureInPicture,
-        child: SafeArea(
-          top: false,
-          child: _BoardWindowAccountWatcher(
-            child: resolveDesktopTabContent(
-              DesktopTab(
-                id: tabId,
-                kind: payload.kind,
-                title: payload.title,
-                subtitle: payload.subtitle,
-              ),
-            ),
+    final content = SafeArea(
+      top: false,
+      child: _BoardWindowAccountWatcher(
+        child: resolveDesktopTabContent(
+          DesktopTab(
+            id: tabId,
+            kind: payload.kind,
+            title: payload.title,
+            subtitle: payload.subtitle,
           ),
         ),
       ),
+    );
+    return Scaffold(
+      backgroundColor: kBackgroundColor,
+      body:
+          browserWindow
+              ? content
+              : DesktopStandaloneWindowChrome(
+                framelessContent: payload.pictureInPicture,
+                child: content,
+              ),
     );
   }
 }

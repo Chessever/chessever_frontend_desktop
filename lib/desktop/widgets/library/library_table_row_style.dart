@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import 'package:chessever/desktop/widgets/desktop_compact_player_identity.dart';
 import 'package:chessever/desktop/widgets/table_display_value.dart';
 import 'package:chessever/theme/app_theme.dart';
 import 'package:chessever/widgets/backfilled_federation_flag.dart';
@@ -14,38 +15,59 @@ const double _kLibraryPlayerFlagGap = 6;
 const double _kLibraryPlayerTitleGap = 4;
 const double _kLibraryPlayerRatingGap = 5;
 
+/// Whether a White/Black value reads as a person's name rather than a study,
+/// repertoire or variation label.
+///
+/// An imported PGN is not always two people playing: a repertoire keeps the
+/// variation path in White and a label in Black (`Botvinnik / 12.Bf6` against
+/// `Main Line`). Abbreviating those turns a row into `12.Bf6, B.` versus
+/// `Line, M.` and hides which line it is, so anything carrying notation
+/// marks, digits, punctuation-only words or more than three words is left
+/// alone.
+bool libraryPlayerNameIsPersonal(String raw) {
+  final name = desktopTablePlayerValue(raw);
+  if (name.isEmpty) return false;
+  if (name.contains(RegExp(r'''[/\\()\[\]{}!?<>+=*;:"“”]'''))) return false;
+  if (RegExp(r'\d').hasMatch(name)) return false;
+  // TWIC writes "Gukesh,D" with no space: the comma still ends the surname.
+  final tokens =
+      name
+          .replaceAll(',', ', ')
+          .split(RegExp(r'\s+'))
+          .where((t) => t.isNotEmpty)
+          .toList();
+  if (tokens.length > 3) return false;
+  // Every word needs a letter: a stray `-` or `+` between words is a label.
+  final word = RegExp(r"^[A-Za-zÀ-ÖØ-öø-ÿ'’-]+,?\.?$");
+  return tokens.every(word.hasMatch);
+}
+
 /// Standard-table player name abbreviation: `Carlsen, Magnus` → `Carlsen, M.`.
+///
+/// Reads the name with [desktopCompactPlayerNameParts], so "Gukesh D",
+/// "Gukesh,D" and "Gukesh D (IND)" all read `Gukesh, D.`. A name without a
+/// comma and without a single surname is shown as written ("Ding Liren",
+/// never "Liren, D."), since its word order differs by source, and anything
+/// that does not read as a person's name is left as written.
 String libraryStandardTablePlayerName(String raw) {
   final name = desktopTablePlayerValue(raw);
   if (name.isEmpty) return '';
-
-  String initial(String value) {
-    final trimmed = value.trim();
-    if (trimmed.isEmpty) return '';
-    return '${trimmed.characters.first.toUpperCase()}.';
+  if (libraryPlayerNameIsPersonal(name)) {
+    final parts = desktopCompactPlayerNameParts(name);
+    return parts.lastName.isEmpty ? name : parts.displayLabel;
   }
-
-  if (name.contains(',')) {
-    final parts = name.split(',');
-    final last = parts.first.trim();
-    final first = parts.skip(1).join(',').trim();
-    final firstInitial = initial(first);
-    if (last.isEmpty) return firstInitial.isEmpty ? name : firstInitial;
-    return firstInitial.isEmpty ? last : '$last, $firstInitial';
-  }
-
-  final tokens = name.split(RegExp(r'\s+')).where((p) => p.isNotEmpty).toList();
-  if (tokens.length < 2) return name;
-  // FIDE records a mononym player as "Gukesh D": the trailing letter is the
-  // initial, so the name stays "Gukesh, D.", never "D, G.".
-  final trailing = tokens.last.replaceAll('.', '');
-  if (trailing.characters.length == 1) {
-    return '${tokens.take(tokens.length - 1).join(' ')}, ${initial(trailing)}';
-  }
-  final last = tokens.last;
-  final firstInitial = initial(tokens.first);
-  return firstInitial.isEmpty ? last : '$last, $firstInitial';
+  // "Gukesh D (IND)": a federation after a name the rules read. Any other
+  // parenthesis belongs to a study label, which stays as written.
+  final federation = _kLibraryTrailingFederation.firstMatch(name);
+  final rest = federation?.group(1);
+  if (rest == null || !libraryPlayerNameIsPersonal(rest)) return name;
+  final parts = desktopCompactPlayerNameParts(rest);
+  return parts.isAsWritten || parts.lastName.isEmpty ? name : parts.fullLabel;
 }
+
+final RegExp _kLibraryTrailingFederation = RegExp(
+  r'^([^,]*\S)\s*\([A-Z]{2,4}\)$',
+);
 
 /// Federation flag + optional title + abbreviated player name (+ optional
 /// trailing inline rating). This is the canonical library player cell.
@@ -66,17 +88,24 @@ class LibraryTablePlayerCell extends StatelessWidget {
   final String title;
   final String rating;
 
-  /// `Last, F.` for dense two-player rows. Pass false where the name is the
-  /// row's subject and the column has room for it (a player leaderboard).
+  /// `Last, F.` may fall back to the compact form, but never by default: the
+  /// cell shows what the row says whenever its column has room, and only
+  /// shortens a real name when it does not. Pass false where the name must
+  /// never be shortened at all.
   final bool abbreviate;
+
+  static const TextStyle _kNameStyle = TextStyle(
+    color: kWhiteColor,
+    fontSize: 12.5,
+    fontWeight: FontWeight.w500,
+  );
 
   @override
   Widget build(BuildContext context) {
-    final playerName =
-        abbreviate
-            ? libraryStandardTablePlayerName(name)
-            : desktopTablePlayerValue(name);
-    if (playerName.isEmpty) return const SizedBox.shrink();
+    final fullName = desktopTablePlayerValue(name);
+    if (fullName.isEmpty) return const SizedBox.shrink();
+    final compactName =
+        abbreviate ? libraryStandardTablePlayerName(name) : fullName;
     // In a very narrow column the rating, then the title, give way so the
     // name keeps room instead of the row spilling into the next column.
     return LayoutBuilder(
@@ -105,14 +134,20 @@ class LibraryTablePlayerCell extends StatelessWidget {
               const SizedBox(width: _kLibraryPlayerTitleGap),
             ],
             Expanded(
-              child: Text(
-                playerName,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: const TextStyle(
-                  color: kWhiteColor,
-                  fontSize: 12.5,
-                  fontWeight: FontWeight.w500,
+              child: LayoutBuilder(
+                // The room the name actually has, after the flag, title and
+                // rating: `Carlsen, Magnus` stays whole whenever it fits, and
+                // only a column too narrow for it falls back to `Carlsen, M.`.
+                builder: (context, nameConstraints) => Text(
+                  _libraryFittedPlayerName(
+                    full: fullName,
+                    compact: compactName,
+                    available: nameConstraints.maxWidth,
+                    style: _kNameStyle,
+                  ),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: _kNameStyle,
                 ),
               ),
             ),
@@ -132,6 +167,31 @@ class LibraryTablePlayerCell extends StatelessWidget {
       },
     );
   }
+}
+
+/// The full value when the cell has room for it, `Last, F.` when it does not.
+///
+/// Space decides, not the shape of the string: a wide column shows
+/// `Carlsen, Magnus` and a narrow one `Carlsen, M.`. A name the rules cannot
+/// read (`Ding Liren`) and a study label that was never a name
+/// (`Botvinnik / 12.Bf6`) are only ever ellipsized, never rewritten.
+String _libraryFittedPlayerName({
+  required String full,
+  required String compact,
+  required double available,
+  required TextStyle style,
+}) {
+  if (full == compact) return full;
+  if (!available.isFinite) return full;
+  if (available <= 0) return compact;
+  final painter = TextPainter(
+    text: TextSpan(text: full, style: style),
+    maxLines: 1,
+    textDirection: TextDirection.ltr,
+  )..layout();
+  final width = painter.width;
+  painter.dispose();
+  return width <= available ? full : compact;
 }
 
 /// Right-aligned rating cell (`—` when blank).

@@ -132,11 +132,24 @@ Deno.test("book publishing: a member's own folder, as the member", () => {
 
 Deno.test("book publishing: nothing here approves, and nothing else opens", () => {
   const book = `/api/library/folders/${FOLDER}/book`;
+  const own = `/api/superadmin/collections/${FOLDER}`;
   const refused: [string, string][] = [
     // Approval and every other staff decision live on the superadmin console.
     ["POST", "/api/superadmin/collections/c1/publish"],
+    ["POST", `${own}/publish`],
+    ["POST", `${own}/submit`],
+    ["POST", `${own}/request-changes`],
+    ["POST", `${own}/unpublish`],
+    ["POST", `${own}/restore`],
     ["POST", "/api/superadmin/collections/c1/request-changes"],
     ["GET", "/api/superadmin/collections"],
+    ["POST", "/api/superadmin/collections"],
+    ["GET", "/api/superadmin/me"],
+    ["DELETE", own],
+    ["PUT", own],
+    ["GET", `${own}/games`],
+    ["PATCH", "/api/superadmin/collections/c1"],
+    ["PATCH", `${own}/`],
     ["PATCH", "/api/admin/collections/c1"],
     ["POST", "/api/library/author"],
     ["POST", book],
@@ -155,6 +168,13 @@ Deno.test("book publishing: nothing here approves, and nothing else opens", () =
       false,
       `${method} ${path}`,
     );
+  }
+});
+
+Deno.test("collection offer: the author's own book, read and set as the member", () => {
+  const own = `/api/superadmin/collections/${FOLDER}`;
+  for (const method of ["GET", "PATCH"]) {
+    assertEquals(matchGamebaseProxyRoute(method, own)?.member, true, method);
   }
 });
 
@@ -274,7 +294,7 @@ Deno.test("mobile opening metadata stays anonymous and published games carry the
   );
 });
 
-Deno.test("game analysis videos: members submit and check, review stays closed", () => {
+Deno.test("game analysis videos: members search, submit and check, review stays closed", () => {
   assertEquals(
     matchGamebaseProxyRoute("POST", "/api/collections/game-videos")?.viewer,
     true,
@@ -285,6 +305,7 @@ Deno.test("game analysis videos: members submit and check, review stays closed",
       ["PUT", "/api/collections/video-authors/follow"],
       ["POST", "/api/collections/videos"],
       ["POST", "/api/collections/videos/eligibility"],
+      ["POST", "/api/collections/videos/search"],
       ["PUT", "/api/collections/videos/0b6c6c1e-2f4a-4b7e-9d1a-3c5e7f9a1b2c"],
     ] as const
   ) {
@@ -297,6 +318,8 @@ Deno.test("game analysis videos: members submit and check, review stays closed",
         "/api/collections/videos/0b6c6c1e-2f4a-4b7e-9d1a-3c5e7f9a1b2c",
       ],
       ["PUT", "/api/collections/videos/not-a-uuid"],
+      ["GET", "/api/collections/videos/search"],
+      ["POST", "/api/collections/videos/search/other"],
       ["PATCH", "/api/superadmin/game-videos/x"],
       ["GET", "/api/superadmin/game-videos"],
       ["POST", "/api/superadmin/game-videos"],
@@ -304,4 +327,15 @@ Deno.test("game analysis videos: members submit and check, review stays closed",
   ) {
     assertEquals(isAllowedGamebaseProxyRoute(method, path), false, path);
   }
+});
+
+Deno.test("next move predictions accept POST and forward an optional viewer", () => {
+  assertEquals(matchGamebaseProxyRoute("POST", "/api/next-move")?.viewer, true);
+  assertEquals(matchGamebaseProxyRoute("POST", "/api/next-move")?.member, undefined);
+  assertEquals(isAllowedGamebaseProxyRoute("GET", "/api/next-move"), false);
+  assertEquals(isAllowedGamebaseProxyRoute("POST", "/api/next-move/admin"), false);
+  assertEquals(matchGamebaseProxyRoute("POST", "/api/toby-performance")?.viewer, true);
+  assertEquals(matchGamebaseProxyRoute("POST", "/api/toby-performance")?.member, undefined);
+  assertEquals(isAllowedGamebaseProxyRoute("GET", "/api/toby-performance"), false);
+  assertEquals(isAllowedGamebaseProxyRoute("POST", "/api/toby-performance/admin"), false);
 });

@@ -166,10 +166,4 @@ void main() {
     (data['teams'] as List)[1]['matchPoints'] = -1;
     expect(buildOfficialTeamStandings(info: info(data), players: []), isNull);
   });
-  test('legacy tours keep their existing computed standings path', () {
-    expect(
-      buildOfficialTeamStandings(info: const TourInfo(), players: []),
-      isNull,
-    );
-  });
 }

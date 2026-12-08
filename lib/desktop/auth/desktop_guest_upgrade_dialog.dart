@@ -17,6 +17,7 @@ import 'package:chessever/desktop/state/desktop_account_identity.dart';
 import 'package:chessever/desktop/widgets/desktop_dialog_button.dart';
 import 'package:chessever/desktop/widgets/desktop_dialog.dart';
 import 'package:chessever/desktop/widgets/desktop_icon.dart';
+import 'package:chessever/desktop/widgets/sign_in_with_apple_button.dart';
 import 'package:chessever/theme/app_theme.dart';
 import 'package:chessever/utils/svg_asset.dart';
 
@@ -314,16 +315,10 @@ class _GuestAccountBodyState extends ConsumerState<_GuestAccountBody> {
                     : () => unawaited(_signIn(DesktopAccountProvider.google)),
           ),
           const SizedBox(height: 8),
-          DesktopDialogButton(
-            label: 'Continue with Apple',
-            tone: DesktopDialogButtonTone.secondary,
-            fillWidth: true,
-            prefix: const DesktopIcon(
-              SvgAsset.appleIcon,
-              size: 16,
-              color: kWhiteColor,
-            ),
-            onPress:
+          SignInWithAppleButton(
+            // Never smaller than the Google button above it (Apple HIG).
+            height: 40,
+            onPressed:
                 busy
                     ? null
                     : () => unawaited(_signIn(DesktopAccountProvider.apple)),

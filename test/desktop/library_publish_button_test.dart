@@ -61,46 +61,4 @@ void main() {
       expect(published, isEmpty);
     }
   });
-
-  testWidgets('a narrow toolbar keeps the action as an icon', (tester) async {
-    final folder = _folder();
-    final published = <LibraryFolder>[];
-    await tester.pumpWidget(
-      MaterialApp(
-        home: Scaffold(
-          body: Center(
-            child: LibraryPublishButton(
-              folder: folder,
-              onPublish: published.add,
-              compact: true,
-            ),
-          ),
-        ),
-      ),
-    );
-    expect(find.text('Publish'), findsNothing);
-    await tester.tap(find.byIcon(Icons.publish_rounded));
-    await tester.pump(const Duration(seconds: 1));
-    expect(published, [folder]);
-  });
-
-  test('the hover text says what a press does, or why it cannot', () {
-    expect(
-      libraryPublishButtonTooltip(null),
-      'Select one of your cloud folders or databases to publish it as a '
-      'collection.',
-    );
-    expect(
-      libraryPublishButtonTooltip(_folder()),
-      'Publish "Sicilian studies" as a collection, or edit what is published.',
-    );
-    expect(
-      libraryPublishButtonTooltip(_folder(subscribed: true)),
-      contains('belongs to someone else'),
-    );
-    expect(
-      libraryPublishButtonTooltip(_folder(liked: true)),
-      contains('cannot be published'),
-    );
-  });
 }

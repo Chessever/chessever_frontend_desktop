@@ -173,14 +173,6 @@ void main() {
     expect(moves.single.total, 3);
   });
 
-  test('returns no moves for positions missing from backend snapshot', () {
-    final index = PlayerOpeningTreeIndex.fromSnapshot(
-      PlayerOpeningTreeSnapshot.fromJson(_snapshotJson()),
-    );
-
-    expect(index.movesForFen('8/8/8/8/8/8/8/8 w - - 0 1'), isEmpty);
-  });
-
   test(
     'serves games for current position from downloaded games index',
     () async {

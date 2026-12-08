@@ -159,6 +159,15 @@ class GamesTourModel {
   /// `90 min / 40 moves + 30 min + 30 sec / move`. Source for the PGN
   /// `TimeControl` tag, which must be a machine field and not a category.
   final String? timeControlText;
+
+  /// The FIDE list the game's own section declares (`tours.info.fideTC`).
+  /// Rating math reads it through `ratingPoolForGame`, never on its own.
+  final String? fideTimeControl;
+
+  /// The name of the game's section (`tours.name`), read with the two fields
+  /// above by `ratingPoolForGame`. Unlike [tourName], no other source of
+  /// games writes it.
+  final String? sectionName;
   final int? avgElo; // New: average ELO of the tournament
   final bool isOnline;
 
@@ -198,6 +207,8 @@ class GamesTourModel {
     this.openingName,
     this.timeControl,
     this.timeControlText,
+    this.fideTimeControl,
+    this.sectionName,
     this.avgElo,
     this.isOnline = false,
     this.sourceGameId,
@@ -259,6 +270,8 @@ class GamesTourModel {
     String? openingName,
     String? timeControl,
     String? timeControlText,
+    String? fideTimeControl,
+    String? sectionName,
     int? avgElo,
     bool? isOnline,
     String? sourceGameId,
@@ -308,6 +321,8 @@ class GamesTourModel {
       openingName: openingName ?? this.openingName,
       timeControl: timeControl ?? this.timeControl,
       timeControlText: timeControlText ?? this.timeControlText,
+      fideTimeControl: fideTimeControl ?? this.fideTimeControl,
+      sectionName: sectionName ?? this.sectionName,
       avgElo: avgElo ?? this.avgElo,
       isOnline: isOnline ?? this.isOnline,
       sourceGameId: sourceGameId ?? this.sourceGameId,
@@ -455,6 +470,8 @@ class GamesTourModel {
         openingName: resolvedOpening,
         timeControl: game.timeControl,
         timeControlText: game.timeControlText,
+        fideTimeControl: game.fideTimeControl,
+        sectionName: game.sectionName,
         avgElo: game.avgElo,
       );
     } catch (e) {
@@ -672,6 +689,11 @@ class GamesTourModel {
         other.openingName == openingName &&
         other.timeControl == timeControl &&
         other.timeControlText == timeControlText &&
+        // What a game's rating list is read from, beside the two above. A
+        // row cached by an older build has no section label until the
+        // network row replaces it, and must not pass for that row.
+        other.fideTimeControl == fideTimeControl &&
+        other.sectionName == sectionName &&
         other.avgElo == avgElo &&
         other.isOnline == isOnline &&
         other.sourceGameId == sourceGameId;
@@ -709,6 +731,8 @@ class GamesTourModel {
       openingName,
       timeControl,
       timeControlText,
+      fideTimeControl,
+      sectionName,
       avgElo,
       isOnline,
       sourceGameId,
@@ -728,6 +752,14 @@ class PlayerCard {
   final String? gamebasePlayerId;
   final double? customPoints;
 
+  /// The FIDE spelling Gamebase sent for this side (`whiteCanonicalName` /
+  /// `blackCanonicalName`), shown in place of [name] by [displayName]. Null
+  /// for every other source and for servers that do not send it.
+  ///
+  /// Display only: [name] stays the stored spelling, which PGN headers,
+  /// sorting and name-based side matching keep using.
+  final String? canonicalName;
+
   PlayerCard({
     required this.name,
     required this.federation,
@@ -738,6 +770,7 @@ class PlayerCard {
     this.fideId,
     this.gamebasePlayerId,
     this.customPoints,
+    this.canonicalName,
   });
 
   factory PlayerCard.fromPlayer(Player player) {
@@ -769,6 +802,7 @@ class PlayerCard {
     String? gamebasePlayerId,
     double? customPoints,
     bool clearCustomPoints = false,
+    String? canonicalName,
   }) {
     return PlayerCard(
       name: name ?? this.name,
@@ -781,10 +815,16 @@ class PlayerCard {
       gamebasePlayerId: gamebasePlayerId ?? this.gamebasePlayerId,
       customPoints:
           clearCustomPoints ? null : customPoints ?? this.customPoints,
+      canonicalName: canonicalName ?? this.canonicalName,
     );
   }
 
-  String get displayName => name;
+  /// The name to show: [canonicalName] when Gamebase sent one, else [name].
+  String get displayName {
+    final canonical = canonicalName?.trim() ?? '';
+    return canonical.isNotEmpty ? canonical : name;
+  }
+
   String get displayTitle => title.isNotEmpty ? title : '';
   String get displayRating => rating > 0 ? rating.toString() : 'Unrated';
 
@@ -800,7 +840,8 @@ class PlayerCard {
         other.fideId == fideId &&
         other.team == team &&
         other.gamebasePlayerId == gamebasePlayerId &&
-        other.customPoints == customPoints;
+        other.customPoints == customPoints &&
+        other.canonicalName == canonicalName;
   }
 
   @override
@@ -815,6 +856,7 @@ class PlayerCard {
       team,
       gamebasePlayerId,
       customPoints,
+      canonicalName,
     );
   }
 }

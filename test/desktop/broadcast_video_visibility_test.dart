@@ -1,5 +1,3 @@
-import 'dart:io';
-
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -57,28 +55,4 @@ void main() {
     );
   });
 
-  test('toolbar retains camera and language selectors, not external icons', () {
-    final source =
-        File(
-          'lib/desktop/widgets/broadcast_video_toolbar.dart',
-        ).readAsStringSync();
-    final toolbar = source;
-    expect(toolbar, isNot(contains('Icons.open_in_new_rounded')));
-    expect(toolbar, isNot(contains('Icons.grid_view_rounded')));
-    expect(toolbar, contains('Icons.videocam_rounded'));
-    expect(
-      toolbar,
-      matches(
-        RegExp(
-          r'icon:\s*widget\.visible\s*\? Icons\.videocam_off_rounded\s*: Icons\.videocam_rounded',
-        ),
-      ),
-    );
-    expect(
-      toolbar,
-      contains("tooltip: widget.visible ? 'Hide video' : 'Show video'"),
-    );
-    expect(toolbar, contains('_LanguageGroupButton('));
-    expect(toolbar, contains('_PinMenuButton('));
-  });
 }

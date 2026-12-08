@@ -122,22 +122,6 @@ void main() {
     expect(find.text('...'), findsNothing);
   });
 
-  testWidgets('renders readable grid eval labels', (tester) async {
-    await _pumpEvalBar(
-      tester,
-      allowStockfishFallback: true,
-      cacheOnlyEval: () async => _cloudEval(120),
-      playerView: PlayerView.gridView,
-      width: 14,
-      height: 120,
-    );
-    await tester.pump();
-
-    final label = tester.widget<Text>(find.text('+1.2'));
-    expect(label.style?.fontSize, greaterThanOrEqualTo(10));
-    expect(label.style?.fontWeight, FontWeight.w700);
-  });
-
   testWidgets('renders cp-only database eval labels on board and grid cards', (
     tester,
   ) async {

@@ -26,14 +26,17 @@ final ThemeData _appTheme =
         ? AppTheme.darkTheme.copyWith(
           textTheme: AppTheme.darkTheme.textTheme.apply(
             fontFamily: _webFontFamily,
+            fontFamilyFallback: _webFontFallback,
           ),
           primaryTextTheme: AppTheme.darkTheme.primaryTextTheme.apply(
             fontFamily: _webFontFamily,
+            fontFamilyFallback: _webFontFallback,
           ),
         )
         : AppTheme.darkTheme;
 
 const String _webFontFamily = 'packages/forui/Inter';
+const List<String> _webFontFallback = ['Noto Sans Math', 'Noto Sans Symbols 2'];
 
 /// Root navigator of the desktop app. Services without a widget context
 /// (the deep link router) use it to present dialogs and toasts.
@@ -65,7 +68,9 @@ class _DesktopAppState extends ConsumerState<DesktopApp> {
   Future<String?> _convertCbh(String source) async {
     final dialogContext = _desktopNavigatorKey.currentContext;
     if (!mounted || dialogContext == null) {
-      throw const CbhConversionException('Desktop is not ready. Open the CBH again after startup.');
+      throw const CbhConversionException(
+        'ChessEver is starting. Try opening the ChessBase database again shortly.',
+      );
     }
     return showCbhConvertDialog(dialogContext, source);
   }

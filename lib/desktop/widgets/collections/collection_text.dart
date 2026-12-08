@@ -48,8 +48,15 @@ String collectionKindLabel(CollectionKind kind) => switch (kind) {
   CollectionKind.analysis => 'Analysis',
 };
 
-/// What the unlock button of a locked collection says.
-String collectionUnlockLabel(Collection collection) {
+/// What the unlock button of a locked collection says. A paid collection
+/// names the price this viewer pays ("Buy for \$29.99"), except where the
+/// app shows no dollar price ([usdPrices] false, the Mac App Store edition,
+/// whose price comes from the store in the buy dialog).
+String collectionUnlockLabel(Collection collection, {bool usdPrices = true}) {
+  if (collection.isPaid) {
+    final price = usdPrices ? collection.priceForViewer : null;
+    return price == null ? 'Buy this collection' : 'Buy for ${price.label}';
+  }
   final count = collection.gameCount;
   if (collection.kind == CollectionKind.book) {
     if (count <= 0) return 'Read this collection';
@@ -60,6 +67,95 @@ String collectionUnlockLabel(Collection collection) {
   if (count == 1) return 'Replay the game';
   return 'Replay all $count games';
 }
+
+/// The plain-text offer note a catalog row and the About page show for a
+/// paid collection: "Owned" once bought, else its price ("\$9.99, free with
+/// Premium" for one Premium also opens). Null for a free or Premium
+/// collection, and wherever this app does not sell ([sells] false).
+/// Where the app sells but shows no dollar price ([usdPrices] false, the
+/// Mac App Store edition) it says "Sold separately".
+String? collectionOfferNote(
+  Collection collection, {
+  required bool owned,
+  required bool sells,
+  bool usdPrices = true,
+}) {
+  if (!collection.isPaid) return null;
+  if (owned) return 'Owned';
+  if (!sells) return null;
+  final premiumReads = collection.mode.premiumReads;
+  if (!usdPrices) {
+    return premiumReads ? 'Free with Premium' : 'Sold separately';
+  }
+  final price = collection.priceForViewer?.label;
+  if (price == null) return premiumReads ? 'Free with Premium' : null;
+  return premiumReads ? '$price, free with Premium' : price;
+}
+
+/// The About page's line for a paid collection: "Owned",
+/// "Sold separately, \$29.99", or "\$9.99, free with Premium".
+String? collectionAboutOfferLine(
+  Collection collection, {
+  required bool owned,
+  required bool sells,
+  bool usdPrices = true,
+}) {
+  if (!collection.isPaid) return null;
+  if (owned) return 'Owned';
+  if (!sells) return null;
+  final price = usdPrices ? collection.priceForViewer : null;
+  if (collection.mode.premiumReads) {
+    return price == null
+        ? 'Free with Premium, or sold separately'
+        : '${price.label}, free with Premium';
+  }
+  return price == null ? 'Sold separately' : 'Sold separately, ${price.label}';
+}
+
+/// What the lock glyph says it stands for.
+String collectionLockReason(Collection collection) => switch (collection
+    .mode) {
+  CollectionMode.premiumOrPaid => 'Free with Premium, or sold separately',
+  CollectionMode.paid || CollectionMode.paidDiscount => 'Sold separately',
+  _ => 'Premium collection',
+};
+
+/// The badge of a locked collection's header.
+String collectionLockedBadge(Collection collection) => switch (collection
+    .mode) {
+  CollectionMode.premiumOrPaid => 'Premium or buy',
+  CollectionMode.paid || CollectionMode.paidDiscount => 'Sold separately',
+  _ => 'Premium',
+};
+
+/// The buy dialog's one line on what a buyer may take off the board
+/// (CONTRACT §11.6, the §8 buyers group and the §10 copy level). Null when
+/// the server sent no rules, so nothing is promised.
+String? collectionBuyerCopyLine(Collection collection) {
+  final rules = collection.copyRules;
+  if (rules == null) return null;
+  if (!rules.copy.buyers) return 'The PGN stays in ChessEver';
+  if (rules.analysis == CollectionCopyLevel.moves) {
+    return 'You can copy the moves, without the analysis';
+  }
+  return 'You can copy the PGN';
+}
+
+/// A locked game card's row: "GM Tal, Mikhail – Botvinnik, Mikhail".
+String collectionLockedGameTitle(CollectionGameCard card) {
+  String side(CollectionPlayerSide player) {
+    final title = player.title?.trim() ?? '';
+    return title.isEmpty ? player.name : '$title ${player.name}';
+  }
+
+  return '${side(card.white)} – ${side(card.black)}';
+}
+
+/// The muted facts beside it: the result and the opening code.
+String collectionLockedGameFacts(CollectionGameCard card) => [
+  if (card.result.trim().isNotEmpty && card.result != '*') card.result,
+  if (card.eco?.trim().isNotEmpty ?? false) card.eco!.trim(),
+].join(' · ');
 
 /// "Simon & Schuster · 1969", or whichever of the two is known.
 String? collectionEdition(Collection collection) {

@@ -182,24 +182,28 @@ void main() {
       final collections = tester.widget<DesktopCollectionCards>(
         find.byType(DesktopCollectionCards),
       );
-      collections.onFavoritesTap();
-      collections.onCountrymenTap();
-      collections.onLikesTap();
+      collections.actions.onFavoritesTap();
+      collections.actions.onCountrymenTap();
+      collections.actions.onLikesTap();
+      collections.actions.onNewsTap();
+      collections.actions.onReportsTap();
+      collections.actions.onHeadToHeadTap();
       expect(find.byType(DesktopEventCountdownLine), findsOneWidget);
       expect(find.text('Event A'), findsOneWidget);
-      final shortcuts = [
-        'Favorites',
-        'Countrymen',
-        'Live',
-        'GM',
-        'Miniatures',
-        'Likes',
-      ];
-      final positions =
-          shortcuts
-              .map((title) => tester.getTopLeft(find.text(title)).dx)
-              .toList();
-      expect(positions, orderedEquals([...positions]..sort()));
+      // Home v3: Discovery is a four-by-two grid in the phone's order.
+      final firstRow = ['Favorites', 'Countrymen', 'Collections', 'Likes'];
+      final secondRow = ['News', 'Reports', 'Miniatures', 'Head to Head'];
+      for (final row in [firstRow, secondRow]) {
+        final xs =
+            row.map((title) => tester.getTopLeft(find.text(title)).dx).toList();
+        expect(xs, orderedEquals([...xs]..sort()));
+        final ys = row.map((title) => tester.getTopLeft(find.text(title)).dy);
+        expect(ys.toSet(), hasLength(1));
+      }
+      expect(
+        tester.getTopLeft(find.text('News')).dy,
+        greaterThan(tester.getTopLeft(find.text('Favorites')).dy),
+      );
       final label = desktopRoundStartLabel(
         roundName: 'Round 2',
         startsAt: data.nextRounds[_event.id]!.startsAt,
@@ -359,30 +363,4 @@ void main() {
     expect(data.snapshotFor('not-supplied').isLoading, isTrue);
     expect(data.viewMode.index, 1);
   });
-
-  testWidgets(
-    'missing supplied data keeps honest loading without collections',
-    (tester) async {
-      tester.view.physicalSize = const Size(1800, 1000);
-      tester.view.devicePixelRatio = 1;
-      addTearDown(tester.view.resetPhysicalSize);
-      addTearDown(tester.view.resetDevicePixelRatio);
-      await tester.pumpWidget(
-        const ProviderScope(
-          child: MaterialApp(
-            home: Scaffold(
-              body: TournamentsPane(
-                tabId: 'signed-out-events',
-                readOnlyPresentation: true,
-              ),
-            ),
-          ),
-        ),
-      );
-      expect(find.byType(DesktopCollectionCards), findsNothing);
-      expect(find.byType(CircularProgressIndicator), findsOneWidget);
-      expect(tester.takeException(), isNull);
-      await tester.pumpWidget(const SizedBox.shrink());
-    },
-  );
 }

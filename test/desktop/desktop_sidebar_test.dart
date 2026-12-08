@@ -12,10 +12,6 @@ void main() {
     expect(sidebarPaneForActiveTabKind(null), isNull);
   });
 
-  test('board tab selects the Board sidebar pane', () {
-    expect(sidebarPaneForActiveTabKind(TabKind.board), DesktopPane.board);
-  });
-
   test('opened game Board tab leaves the sidebar unselected', () {
     const tab = DesktopTab(
       id: 'database-game-tab',
@@ -50,16 +46,13 @@ void main() {
     expect(sidebarPaneForActiveTab(tab), DesktopPane.board);
   });
 
-  test('Board sidebar entry opens the regular board pane', () {
-    expect(debugDesktopSidebarPaneForLabel('Board'), DesktopPane.board);
-  });
-
-  test('Prepare sidebar entry opens the player preparation workspace', () {
-    expect(debugDesktopSidebarPaneForLabel('Prepare'), DesktopPane.players);
-  });
-
-  test('Rankings sidebar entry keeps the old player index route', () {
-    expect(debugDesktopSidebarPaneForLabel('Rankings'), DesktopPane.rankings);
+  test('discovery destinations are hidden only from the sidebar', () {
+    for (final name in ['Countrymen', 'Favorites', 'Collections', 'Rankings']) {
+      expect(debugDesktopSidebarLabelsInOrder(), isNot(contains(name)));
+      expect(debugDesktopSidebarPaneForLabel(name), isNull);
+      expect(desktopMainRoutes.map((route) => route.label), contains(name));
+      expect(debugDesktopSidebarShortcutForLabel(name, isMacOS: false), isNull);
+    }
   });
 
   test('player detail tabs leave Prepare available in the sidebar', () {
@@ -68,24 +61,12 @@ void main() {
     expect(sidebarPaneForActiveTabKind(TabKind.userProfile), isNull);
   });
 
-  test('Rankings tab highlights Rankings', () {
-    expect(sidebarPaneForActiveTabKind(TabKind.rankings), DesktopPane.rankings);
-  });
-
   test('primary sidebar route shortcuts follow the visual route order', () {
-    const labels = [
-      'Events',
-      'Library',
-      'Collections',
-      'Favorites',
-      'Prepare',
-      'Rankings',
-      'Calendar',
-      'Countrymen',
-      'Board',
-      'Play',
-    ];
-    expect(debugDesktopSidebarLabelsInOrder().take(labels.length), labels);
+    const labels = ['Home', 'Library', 'Prepare', 'Board', 'Play'];
+    expect(
+      debugDesktopSidebarLabelsInOrder().skip(1).take(labels.length),
+      labels,
+    );
     for (var index = 0; index < labels.length; index++) {
       final digit = (index + 1) % 10;
       expect(
@@ -99,51 +80,15 @@ void main() {
     }
   });
 
-  test('Collections sits under Library and takes the third shortcut', () {
-    final labels = debugDesktopSidebarLabelsInOrder();
-
-    expect(labels[labels.indexOf('Library') + 1], 'Collections');
-    expect(
-      debugDesktopSidebarPaneForLabel('Collections'),
-      DesktopPane.collections,
-    );
-    expect(
-      debugDesktopSidebarShortcutForLabel('Collections', isMacOS: false),
-      'Ctrl+3',
-    );
-    expect(
-      debugDesktopSidebarShortcutForLabel('Collections', isMacOS: true),
-      '⌘3',
-    );
-    expect(
-      debugDesktopSidebarShortcutForLabel('Favorites', isMacOS: false),
-      'Ctrl+4',
-    );
-  });
-
-  test('an opened collection keeps Collections highlighted', () {
-    expect(
-      sidebarPaneForActiveTabKind(TabKind.collections),
-      DesktopPane.collections,
-    );
-    expect(
-      sidebarPaneForActiveTabKind(TabKind.collectionWorkspace),
-      DesktopPane.collections,
-    );
-  });
-
   test('numbered route bindings match the visible sidebar labels', () {
     final bindings = desktopMainRouteShortcutBindings().toList();
 
     expect(bindings.map((binding) => binding.pane), [
       DesktopPane.tournaments,
       DesktopPane.library,
-      DesktopPane.collections,
-      DesktopPane.favorites,
+
       DesktopPane.players,
-      DesktopPane.rankings,
-      DesktopPane.calendar,
-      DesktopPane.countrymen,
+
       DesktopPane.board,
       DesktopPane.play,
     ]);
@@ -153,45 +98,10 @@ void main() {
       LogicalKeyboardKey.digit3,
       LogicalKeyboardKey.digit4,
       LogicalKeyboardKey.digit5,
-      LogicalKeyboardKey.digit6,
-      LogicalKeyboardKey.digit7,
-      LogicalKeyboardKey.digit8,
-      LogicalKeyboardKey.digit9,
-      LogicalKeyboardKey.digit0,
     ]);
     for (var index = 0; index < bindings.length; index++) {
-      final label = debugDesktopSidebarLabelsInOrder()[index];
+      final label = debugDesktopSidebarLabelsInOrder()[index + 1];
       expect(bindings[index].pane, debugDesktopSidebarPaneForLabel(label));
     }
-  });
-
-  test('Board Editor is launched from board context, not the sidebar', () {
-    expect(debugDesktopSidebarPaneForLabel('Board Editor'), isNull);
-  });
-  test('Search appears directly under Play', () {
-    final labels = debugDesktopSidebarLabelsInOrder();
-
-    expect(labels[labels.indexOf('Play') + 1], 'Search');
-  });
-
-  test('How to use and Feedback appear directly under Search', () {
-    final labels = debugDesktopSidebarLabelsInOrder();
-
-    expect(labels[labels.indexOf('Search') + 1], 'How to use');
-    expect(labels[labels.indexOf('How to use') + 1], 'Feedback');
-    expect(labels, isNot(contains('Feedback / Report issue')));
-    expect(labels, isNot(contains('Tournaments')));
-  });
-
-  test('Search entry is an action, not a pane route', () {
-    expect(debugDesktopSidebarPaneForLabel('Search'), isNull);
-  });
-
-  test('Feedback entry is an action, not a pane route', () {
-    expect(debugDesktopSidebarPaneForLabel('Feedback'), isNull);
-  });
-
-  test('How to use entry is an action, not a pane route', () {
-    expect(debugDesktopSidebarPaneForLabel('How to use'), isNull);
   });
 }

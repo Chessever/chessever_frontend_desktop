@@ -76,6 +76,7 @@ void main() {
     api = GamebaseRepository(
       Dio()..httpClientAdapter = adapter,
       baseUrl: 'https://proxy.test/functions/v1/gamebase-proxy',
+      collectionOffersChannel: kCollectionOffersStripe,
     );
   });
 
@@ -118,7 +119,67 @@ void main() {
         'authorId': 'account:0123456789abcdef0123456789abcdef',
         'limit': '40',
         'offset': '40',
+        'offers': 'stripe',
       });
+    },
+  );
+
+  test(
+    'a gamebase before 1.17.0 that refuses offers= is asked again without it',
+    () async {
+      // Today's gamebase validates the catalog strictly: an unknown query
+      // key is a 400. The read must still work, once, and not ask twice.
+      adapter
+        ..answer(400, {
+          'status': 'error',
+          'error': {'message': 'Failed to validate request'},
+        })
+        ..answer(
+          200,
+          _ok({
+            'items': [_book('a')],
+            'total': 1,
+            'limit': 40,
+            'offset': 0,
+          }),
+        )
+        ..answer(200, _ok({'items': [], 'total': 0, 'limit': 40, 'offset': 0}));
+
+      final page = await api.searchCollectionBooks(
+        search: const CollectionSearchQuery(),
+      );
+      expect(page.items.map((c) => c.slug), ['a']);
+      expect(adapter.requests, hasLength(2));
+      expect(adapter.requests[0].uri.queryParameters['offers'], 'stripe');
+      expect(
+        adapter.requests[1].uri.queryParameters.containsKey('offers'),
+        isFalse,
+      );
+
+      await api.searchCollectionBooks(search: const CollectionSearchQuery());
+      expect(adapter.requests, hasLength(3));
+      expect(
+        adapter.requests[2].uri.queryParameters.containsKey('offers'),
+        isFalse,
+      );
+    },
+  );
+
+  test(
+    'a 400 that is not about offers= still fails, after one retry',
+    () async {
+      final refusal = {
+        'status': 'error',
+        'error': {'message': 'Failed to validate request'},
+      };
+      adapter
+        ..answer(400, refusal)
+        ..answer(400, refusal);
+      await expectLater(
+        api.searchCollectionBooks(search: const CollectionSearchQuery()),
+        throwsA(isA<CollectionsRequestException>()),
+      );
+      expect(adapter.requests, hasLength(2));
     },
   );
 
@@ -133,7 +194,8 @@ void main() {
         await api.searchCollectionBooks(search: search);
         return Map.of(adapter.requests.last.uri.queryParameters)
           ..remove('limit')
-          ..remove('offset');
+          ..remove('offset')
+          ..remove('offers');
       }
 
       expect(await sent(const CollectionSearchQuery()), isEmpty);
@@ -246,6 +308,7 @@ void main() {
       'include': 'pgn',
       'limit': '200',
       'offset': '0',
+      'offers': 'stripe',
     });
   });
 
@@ -268,6 +331,7 @@ void main() {
         'include': 'pgn',
         'limit': '200',
         'offset': '0',
+        'offers': 'stripe',
       }, reason: sort);
     }
 
@@ -327,10 +391,15 @@ void main() {
   });
 
   test('a bad search keeps its status, so the list can explain it', () async {
-    adapter.answer(400, {
+    // Asked once more without offers= (a gamebase before 1.17.0 refuses
+    // unknown keys); the search is still bad, so the 400 stands.
+    final refusal = {
       'status': 'error',
       'error': {'message': 'Invalid eco'},
-    });
+    };
+    adapter
+      ..answer(400, refusal)
+      ..answer(400, refusal);
 
     await expectLater(
       api.searchCollectionBooks(search: const CollectionSearchQuery(eco: 'ZZ')),

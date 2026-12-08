@@ -3,30 +3,32 @@ import 'package:flutter_test/flutter_test.dart';
 
 void main() {
   group('calculateTournamentEventGridColumns', () {
-    test('uses three columns for wide desktop tournament discovery', () {
-      expect(calculateTournamentEventGridColumns(1200), 3);
-      expect(calculateTournamentEventGridColumns(980), 3);
+    // Home v3: cards are at least 200px wide with 14px gaps, inside 20px of
+    // pane padding on each side.
+    test('adds a column only when a full 200px card and its gap fit', () {
+      // inner = width - 40; columns = floor((inner + 14) / 214).
+      expect(calculateTournamentEventGridColumns(40 + 200), 1);
+      expect(calculateTournamentEventGridColumns(40 + 413), 1);
+      expect(calculateTournamentEventGridColumns(40 + 414), 2);
+      expect(calculateTournamentEventGridColumns(1200), 5);
+      expect(calculateTournamentEventGridColumns(1400), 6);
     });
 
-    test('uses two columns for smaller desktop panes', () {
-      expect(calculateTournamentEventGridColumns(979), 2);
-      expect(calculateTournamentEventGridColumns(640), 2);
-    });
-
-    test('uses one column instead of horizontal scrolling on narrow panes', () {
-      expect(calculateTournamentEventGridColumns(639), 1);
+    test('never fewer than one column, even on very narrow panes', () {
       expect(calculateTournamentEventGridColumns(320), 1);
+      expect(calculateTournamentEventGridColumns(0), 1);
     });
   });
 
-  test('tournamentEventGridChildAspectRatio keeps cards readable', () {
-    final wide = tournamentEventGridChildAspectRatio(width: 1160, columns: 3);
-    final medium = tournamentEventGridChildAspectRatio(width: 760, columns: 2);
-    final narrow = tournamentEventGridChildAspectRatio(width: 460, columns: 1);
-
-    expect(wide, greaterThan(2.9));
-    expect(medium, greaterThan(2.9));
-    expect(narrow, greaterThan(3.5));
+  test('every card in a row is the cover plus the same text block', () {
+    final height = tournamentEventGridCardHeight(
+      width: 1200,
+      columns: 5,
+      coverAspect: 16 / 10,
+      bodyHeight: 108,
+    );
+    // (1160 - 4 * 14) / 5 = 220.8 wide -> 138 cover + 108 text.
+    expect(height, closeTo(246, 0.01));
   });
 
   group('resolveTournamentEventGridSelectionIndex', () {
@@ -266,5 +268,14 @@ void main() {
         isFalse,
       );
     });
+  });
+
+  test('phone-browser event rows never shrink below a readable width', () {
+    // Compact tiles are horizontal rows; the desktop cover-card rule would
+    // put three or four on a landscape phone and cut every title.
+    expect(calculateCompactTournamentEventGridColumns(390), 1);
+    expect(calculateCompactTournamentEventGridColumns(690), 2);
+    expect(calculateCompactTournamentEventGridColumns(900), 2);
+    expect(calculateCompactTournamentEventGridColumns(1000), 3);
   });
 }

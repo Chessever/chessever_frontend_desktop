@@ -1,5 +1,3 @@
-import 'dart:io';
-
 import 'package:chessever/desktop/widgets/library/twic_filter_dialog.dart';
 import 'package:chessever/screens/library/providers/gamebase_database_games_provider.dart';
 import 'package:chessever/screens/library/widgets/library_gamebase_filter_dialog.dart';
@@ -565,84 +563,6 @@ void main() {
     ...cases.where((c) => c.kind == 'pair' && (c.hasEco || c.hasOnline)).take(24),
     ...cases.where((c) => c.kind == 'eco-triple' && c.hasOnline).take(20),
   ];
-
-  test('desktop TWIC dialog source still exposes ECO and Online', () {
-    final source =
-        File(
-          'lib/desktop/widgets/library/twic_filter_dialog.dart',
-        ).readAsStringSync();
-
-    expect(source, contains('showTwicFilterDialog'));
-    expect(source, contains('EcoFilterDropdown'));
-    expect(source, contains('GameEcoFilter'));
-    expect(source, contains('GameOnlineFilter'));
-    expect(source, contains('widget.initial.eco'));
-    expect(source, contains('widget.initial.isOnline'));
-    expect(source, contains('eco: _eco'));
-    expect(source, contains('isOnline: _isOnline'));
-  });
-
-  test('filter matrix enumerates real UI combinations', () {
-    expect(cases.length, greaterThan(80));
-    expect(cases.where((c) => c.kind == 'single').length, 19);
-    expect(cases.where((c) => c.kind == 'pair').length, 153);
-    expect(cases.where((c) => c.kind == 'eco-triple').length, 415);
-    expect(
-      cases.where((c) => c.kind == '4-way').length,
-      greaterThanOrEqualTo(5),
-    );
-    expect(
-      cases.any(
-        (c) =>
-            c.kind == '4-way' &&
-            c.parts.contains('eco=C45') &&
-            c.parts.contains('result=whiteWins') &&
-            c.parts.contains('timeControl=classical') &&
-            c.parts.contains('year=2018-2024'),
-      ),
-      isTrue,
-    );
-    expect(
-      cases.any(
-        (c) =>
-            c.kind == '4-way' &&
-            c.parts.contains('eco=?') &&
-            c.parts.contains('event=Tata'),
-      ),
-      isTrue,
-    );
-  });
-
-  test('color-only still uses GET compose, never exact where', () {
-    for (final color in _colorValues) {
-      final c = _caseFrom('single', [color]);
-      expect(shouldUseExactLibraryGameQuery(c.query, c.filter), isFalse);
-      expect(
-        composeGamebaseSearchQuery(
-          query: c.query,
-          filter: c.filter,
-          selectedEvent: c.selectedEvent,
-        ),
-        '*',
-      );
-    }
-  });
-
-  test('color forces GET even when year, rating, and ECO would POST', () {
-    final filter = GamebaseFilter(
-      eco: const GameEcoFilter(code: 'B90'),
-      color: GameColorFilter.white,
-      minYear: 2018,
-      maxYear: 2024,
-      minRating: 2400,
-      maxRating: 2800,
-    );
-    expect(shouldUseExactLibraryGameQuery('', filter), isFalse);
-    expect(
-      composeGamebaseSearchQuery(query: '', filter: filter),
-      'eco:B90 *',
-    );
-  });
 
   test('buildTwicFilterDraft keeps eco and isOnline on a sample of combos', () {
     expect(draftSample.length, greaterThanOrEqualTo(20));

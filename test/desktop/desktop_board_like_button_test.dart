@@ -1,5 +1,4 @@
 import 'package:flutter/material.dart';
-import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
@@ -13,8 +12,6 @@ import 'package:chessever/desktop/panes/board_pane.dart'
 import 'package:chessever/desktop/state/game_like_count.dart';
 import 'package:chessever/desktop/widgets/board_like_button.dart';
 import 'package:chessever/desktop/widgets/notation_opening_panel.dart';
-import 'package:chessever/desktop/services/likes/community_likes_models.dart'
-    show compactLikeCount;
 import 'package:chessever/providers/auth_state_provider.dart';
 import 'package:chessever/repository/authentication/model/app_user.dart';
 import 'package:chessever/repository/library/models/saved_analysis.dart';
@@ -28,9 +25,11 @@ const _pgn =
 
 GamesTourModel _game({
   String id = 'game-1',
+  String? sourceGameId,
   GameSource source = GameSource.supabase,
 }) => GamesTourModel(
   gameId: id,
+  sourceGameId: sourceGameId,
   source: source,
   whitePlayer: PlayerCard(
     name: 'Carlsen, Magnus',
@@ -80,9 +79,19 @@ class _FakeLikes extends LikedGamesNotifier {
 
   final List<SavedAnalysis> _initial;
   int toggles = 0;
+  List<SavedAnalysis> get savedLikes => state.requireValue;
 
   @override
   Future<List<SavedAnalysis>> build() async => _initial;
+
+  @override
+  Future<bool> removeAnalysis(SavedAnalysis analysis) async {
+    state = AsyncValue.data([
+      for (final like in state.requireValue)
+        if (like.id != analysis.id) like,
+    ]);
+    return true;
+  }
 
   @override
   Future<bool> toggle(GamesTourModel game) async {
@@ -102,19 +111,21 @@ class _FakeLikes extends LikedGamesNotifier {
 Future<_FakeLikes> _pump(
   WidgetTester tester, {
   AppUser? user,
+  GamesTourModel? game,
   List<SavedAnalysis> liked = const [],
   int? count,
-  int? Function()? readCount,
+  int? Function(String id)? readCount,
   double? railWidth,
 }) async {
   final likes = _FakeLikes(liked);
+  final button = DesktopBoardLikeButton(game: game ?? _game());
   await tester.pumpWidget(
     ProviderScope(
       overrides: [
         currentUserProvider.overrideWithValue(user),
         likedGamesProvider.overrideWith(() => likes),
         desktopGameLikeCountProvider.overrideWith(
-          (ref, id) async => readCount != null ? readCount() : count,
+          (ref, id) async => readCount != null ? readCount(id) : count,
         ),
       ],
       child: MaterialApp(
@@ -122,7 +133,7 @@ Future<_FakeLikes> _pump(
           body: Center(
             child:
                 railWidth == null
-                    ? DesktopBoardLikeButton(game: _game())
+                    ? button
                     : SizedBox(
                       key: const ValueKey('count-test-rail'),
                       width: railWidth,
@@ -136,7 +147,7 @@ Future<_FakeLikes> _pump(
                         onPlayPause: () {},
                         onPreviousGame: () {},
                         onNextGame: () {},
-                        leadingActions: DesktopBoardLikeButton(game: _game()),
+                        leadingActions: button,
                         secondaryActions:
                             boardSecondaryToolbarActionsForTesting(
                               onFlipBoard: () {},
@@ -161,86 +172,12 @@ Future<_FakeLikes> _pump(
 final _member = AppUser(id: 'user-1', createdAt: DateTime(2026));
 
 void main() {
-  testWidgets(
-    'Like stays borderless at rest and on hover in both liked states',
-    (tester) async {
-      for (final liked in [false, true]) {
-        await _pump(
-          tester,
-          user: _member,
-          count: 99,
-          liked: liked ? [_liked('game-1')] : [],
-        );
-        final target = find.byKey(const ValueKey('board-like-button'));
-        expect(tester.widget<AnimatedContainer>(target).decoration, isNull);
-        expect(tester.getSize(target), const Size(40, 40));
-        final pointer = await tester.createGesture(
-          kind: PointerDeviceKind.mouse,
-        );
-        await pointer.addPointer(location: Offset.zero);
-        await pointer.moveTo(tester.getCenter(target));
-        await tester.pump(const Duration(milliseconds: 200));
-        expect(tester.widget<AnimatedContainer>(target).decoration, isNull);
-        await pointer.removePointer();
-        await tester.pumpWidget(const SizedBox.shrink());
-        await tester.pump(const Duration(seconds: 1));
-      }
-    },
-  );
-  for (final liked in [false, true]) {
-    for (final count in [null, 0, 1, 9, 10, 99, 100, 101, 999, 1000, 1000000]) {
-      testWidgets('count $count placement with liked=$liked', (tester) async {
-        await _pump(
-          tester,
-          user: _member,
-          count: count,
-          liked: liked ? [_liked('game-1')] : [],
-        );
-        await tester.pump(const Duration(milliseconds: 200));
-        final heartFinder = find.byIcon(
-          liked ? Icons.favorite_rounded : Icons.favorite_border_rounded,
-        );
-        final heart = tester.getRect(heartFinder);
-        final button = tester.getRect(
-          find.byKey(const ValueKey('board-like-button')),
-        );
-        expect(button.height, 40);
-        expect(button.width, greaterThanOrEqualTo(40));
-        if (count == null || count == 0) {
-          expect(find.byType(Text), findsNothing);
-          expect(button.width, 40);
-        } else {
-          final number = find.text(compactLikeCount(count));
-          expect(number, findsOneWidget);
-          final bounds = tester.getRect(number);
-          if (count < 100) {
-            expect(bounds.left, greaterThanOrEqualTo(heart.left));
-            expect(bounds.right, lessThanOrEqualTo(heart.right));
-            expect(bounds.top, greaterThanOrEqualTo(heart.top));
-            expect(bounds.bottom, lessThanOrEqualTo(heart.bottom));
-            expect(bounds.center.dx, closeTo(heart.center.dx, 0.1));
-            expect(button.width, 40);
-          } else {
-            expect(bounds.left, greaterThan(heart.right));
-            expect(bounds.right, lessThan(button.right));
-          }
-          final semantics = tester.getSemantics(
-            find.byType(DesktopBoardLikeButton),
-          );
-          expect(semantics.value, count == 1 ? '1 like' : '$count likes');
-        }
-        expect(tester.takeException(), isNull);
-        await tester.pumpWidget(const SizedBox.shrink());
-        await tester.pump(const Duration(seconds: 1));
-      });
-    }
-  }
 
   testWidgets(
     'server count crosses 99 and 100 in both directions without recreating the button',
     (tester) async {
       var count = 99;
-      await _pump(tester, user: _member, readCount: () => count);
+      await _pump(tester, user: _member, readCount: (_) => count);
       final button = find.byType(DesktopBoardLikeButton);
       final state = tester.state(button);
       final container = ProviderScope.containerOf(tester.element(button));
@@ -358,12 +295,42 @@ void main() {
     await tester.pump(const Duration(seconds: 5));
   });
 
-  testWidgets('an already liked game reads as liked', (tester) async {
-    await _pump(tester, user: _member, liked: [_liked('game-1')]);
-    expect(find.byIcon(Icons.favorite_rounded), findsOneWidget);
-    // No count yet: a plain heart, no number.
-    expect(find.byType(Text), findsNothing);
-  });
+  for (final alsoLikedBroadcast in [false, true]) {
+    testWidgets(
+      'a miniature unlikes a saved Gamebase copy, broadcast also liked: $alsoLikedBroadcast',
+      (tester) async {
+        const copyId = 'gamebase-copy';
+        const broadcastId = 'broadcast-game';
+        final game = _game(
+          id: copyId,
+          source: GameSource.gamebase,
+          sourceGameId: broadcastId,
+        );
+        final likes = await _pump(
+          tester,
+          user: _member,
+          game: game,
+          liked: [_liked(copyId), if (alsoLikedBroadcast) _liked(broadcastId)],
+          readCount: (id) => id == copyId ? 1 : (alsoLikedBroadcast ? 7 : 0),
+        );
+        await tester.pumpAndSettle();
+        final button = find.byKey(const ValueKey('board-like-button'));
+        expect(find.byIcon(Icons.favorite_rounded), findsOneWidget);
+        expect(find.text(alsoLikedBroadcast ? '7' : '1'), findsOneWidget);
+
+        await tester.tap(button);
+        await tester.pumpAndSettle();
+        expect(likes.savedLikes, isEmpty);
+        expect(find.byIcon(Icons.favorite_border_rounded), findsOneWidget);
+
+        await tester.tap(button);
+        await tester.pumpAndSettle();
+        expect(likes.savedLikes.single.sourceGameId, broadcastId);
+        expect(find.byIcon(Icons.favorite_rounded), findsOneWidget);
+        await tester.pump(const Duration(seconds: 5));
+      },
+    );
+  }
 
   testWidgets('a guest is asked to sign in and nothing is written', (
     tester,

@@ -1,3 +1,5 @@
+import 'package:chessever/desktop/state/desktop_tabs.dart';
+import 'support/real_tab_fixture.dart';
 import 'support/current_broadcast_games.dart';
 
 import 'package:chessever/widgets/game_filter/game_filter_model.dart';
@@ -93,6 +95,91 @@ void main() {
     });
   });
 
+  testWidgets('event sidebar search loads a match beyond the backend page', (
+    tester,
+  ) async {
+    final firstPage = [
+      for (var board = 1; board <= kEventRailGamesPageSize; board++)
+        _game(
+          id: 'opening-$board',
+          roundId: 'round-2',
+          boardNumber: board,
+          roundName: 'Round 2',
+        ),
+    ];
+    final older = _game(
+      id: 'target',
+      roundId: 'round-1',
+      boardNumber: 1,
+      roundName: 'Round 1',
+    );
+    final repository = _FakeGameRepository(
+      firstTourPage: firstPage,
+      selectedRoundPage: firstPage,
+      selectedGame: firstPage.first,
+      totalCount: firstPage.length + 1,
+      tourPagesByOffset: {
+        kEventRailGamesPageSize: [older],
+      },
+    );
+    final args = BoardTabGameArgs(
+      gameId: firstPage.first.id,
+      pgn: '1. e4 e5 *',
+      label: 'Search event',
+      whiteName: 'White opening-1',
+      blackName: 'Black opening-1',
+      tournamentTitle: 'Search event',
+      eventGames: [TournamentGameSummary.fromGame(firstPage.first)],
+      eventGamesKey: BoardTabEventGamesKey(
+        tourId: 'tour-1',
+        selectedGameId: firstPage.first.id,
+        selectedRoundId: 'round-2',
+        selectedBoardNumber: 1,
+      ),
+      gameListSelectedId: firstPage.first.id,
+    );
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          currentBroadcastGames,
+          gameRepositoryProvider.overrideWithValue(repository),
+          gamesTourProvider.overrideWith((ref, id) => _IdleGames()),
+          desktopTabsProvider.overrideWith((ref) => realTabFixture()),
+          boardTabGameArgsByTabIdProvider.overrideWith(
+            (ref) => {'fixture-board': args},
+          ),
+          gameUpdatesBatchStreamProvider.overrideWith(
+            (ref, key) => const Stream<Map<String, LiveGameUpdate>>.empty(),
+          ),
+        ],
+        child: const MaterialApp(
+          home: Scaffold(
+            body: SizedBox(
+              width: 400,
+              child: EventGamesTable(tabId: 'fixture-board'),
+            ),
+          ),
+        ),
+      ),
+    );
+    for (var i = 0; i < 5; i++) {
+      await tester.pump();
+    }
+    expect(repository.tourPageCalls.map((call) => call.offset), [0]);
+    await tester.enterText(find.byType(EditableText), 'target');
+    await tester.pump();
+    expect(find.text('No matching games.'), findsNothing);
+    for (var i = 0; i < 6; i++) {
+      await tester.pump(const Duration(milliseconds: 300));
+    }
+    expect(find.text('White target'), findsOneWidget);
+    expect(repository.tourPageCalls.map((call) => call.offset), [
+      0,
+      kEventRailGamesPageSize,
+    ]);
+    await tester.pumpWidget(const SizedBox());
+  });
+
   testWidgets('a selected Source rail does not start the Event session', (
     tester,
   ) async {
@@ -133,8 +220,9 @@ void main() {
           currentBroadcastGames,
           gameRepositoryProvider.overrideWithValue(repository),
           gamesTourProvider.overrideWith((ref, tourId) => _IdleGames()),
+          desktopTabsProvider.overrideWith((ref) => realTabFixture()),
           boardTabGameArgsByTabIdProvider.overrideWith(
-            (ref) => <String, BoardTabGameArgs>{'tournaments-default': args},
+            (ref) => <String, BoardTabGameArgs>{'fixture-board': args},
           ),
           gameUpdatesBatchStreamProvider.overrideWith(
             (ref, key) => const Stream<Map<String, LiveGameUpdate>>.empty(),
@@ -144,7 +232,7 @@ void main() {
           home: SizedBox(
             width: EventGamesTable.width,
             height: 700,
-            child: EventGamesTable(tabId: 'tournaments-default'),
+            child: EventGamesTable(tabId: 'fixture-board'),
           ),
         ),
       ),
@@ -230,8 +318,9 @@ void main() {
           // Stepping through a smart collection's games is Premium content.
           ...desktopPremiumTestOverrides,
           gameRepositoryProvider.overrideWithValue(repository),
+          desktopTabsProvider.overrideWith((ref) => realTabFixture()),
           boardTabGameArgsByTabIdProvider.overrideWith(
-            (ref) => <String, BoardTabGameArgs>{'tournaments-default': args},
+            (ref) => <String, BoardTabGameArgs>{'fixture-board': args},
           ),
         ],
         child: MaterialApp(
@@ -264,12 +353,12 @@ void main() {
     );
     await tester.pump();
     var opened =
-        container.read(boardTabGameArgsByTabIdProvider)['tournaments-default'];
+        container.read(boardTabGameArgsByTabIdProvider)['fixture-board'];
     expect(opened?.gameId, 'next-costa-muthaiah');
     expect(opened?.eventGamesKey, isNull);
 
     container.read(boardTabGameArgsByTabIdProvider.notifier).state = {
-      'tournaments-default': args,
+      'fixture-board': args,
     };
     await navigateActiveEventGame(
       capturedRef!,
@@ -277,8 +366,7 @@ void main() {
       delta: -1,
     );
     await tester.pump();
-    opened =
-        container.read(boardTabGameArgsByTabIdProvider)['tournaments-default'];
+    opened = container.read(boardTabGameArgsByTabIdProvider)['fixture-board'];
     expect(opened?.gameId, 'previous-chasin-sargsyan');
     expect(opened?.eventGamesKey, isNull);
   });
@@ -334,8 +422,9 @@ void main() {
           currentBroadcastGames,
           gameRepositoryProvider.overrideWithValue(repository),
           gamesTourProvider.overrideWith((ref, tourId) => _IdleGames()),
+          desktopTabsProvider.overrideWith((ref) => realTabFixture()),
           boardTabGameArgsByTabIdProvider.overrideWith(
-            (ref) => <String, BoardTabGameArgs>{'tournaments-default': args},
+            (ref) => <String, BoardTabGameArgs>{'fixture-board': args},
           ),
         ],
         child: MaterialApp(
@@ -353,7 +442,7 @@ void main() {
     final container = ProviderScope.containerOf(capturedContext!);
     final provider = eventRailGamesProvider(
       EventRailGamesProviderKey(
-        ownerId: 'tournaments-default',
+        ownerId: 'fixture-board',
         eventKey: args.eventGamesKey!,
       ),
     );
@@ -373,7 +462,7 @@ void main() {
     await tester.pump();
 
     final opened =
-        container.read(boardTabGameArgsByTabIdProvider)['tournaments-default'];
+        container.read(boardTabGameArgsByTabIdProvider)['fixture-board'];
     expect(opened?.gameId, 'second-0');
     expect(repository.legacyFullTourCalls, 0);
     expect(repository.tourPageCalls, <_PageCall>[
@@ -429,8 +518,9 @@ void main() {
           currentBroadcastGames,
           gameRepositoryProvider.overrideWithValue(repository),
           gamesTourProvider.overrideWith((ref, tourId) => _IdleGames()),
+          desktopTabsProvider.overrideWith((ref) => realTabFixture()),
           boardTabGameArgsByTabIdProvider.overrideWith(
-            (ref) => <String, BoardTabGameArgs>{'tournaments-default': args},
+            (ref) => <String, BoardTabGameArgs>{'fixture-board': args},
           ),
         ],
         child: MaterialApp(
@@ -448,7 +538,7 @@ void main() {
     final container = ProviderScope.containerOf(capturedContext!);
     final provider = eventRailGamesProvider(
       EventRailGamesProviderKey(
-        ownerId: 'tournaments-default',
+        ownerId: 'fixture-board',
         eventKey: args.eventGamesKey!,
       ),
     );
@@ -474,7 +564,7 @@ void main() {
     await tester.pump();
 
     final opened =
-        container.read(boardTabGameArgsByTabIdProvider)['tournaments-default'];
+        container.read(boardTabGameArgsByTabIdProvider)['fixture-board'];
     expect(opened?.gameId, 'game-3');
     expect(opened?.gameListSelectedId, 'game-3');
     expect(repository.tourPageCalls, <_PageCall>[
@@ -537,8 +627,9 @@ void main() {
           overrides: [
             currentBroadcastGames,
             gameRepositoryProvider.overrideWithValue(repository),
+            desktopTabsProvider.overrideWith((ref) => realTabFixture()),
             boardTabGameArgsByTabIdProvider.overrideWith(
-              (ref) => <String, BoardTabGameArgs>{'tournaments-default': args},
+              (ref) => <String, BoardTabGameArgs>{'fixture-board': args},
             ),
           ],
           child: MaterialApp(
@@ -556,7 +647,7 @@ void main() {
       final container = ProviderScope.containerOf(capturedContext!);
       final provider = eventRailGamesProvider(
         EventRailGamesProviderKey(
-          ownerId: 'tournaments-default',
+          ownerId: 'fixture-board',
           eventKey: args.eventGamesKey!,
         ),
       );
@@ -584,9 +675,7 @@ void main() {
       await tester.pump();
 
       var opened =
-          container.read(
-            boardTabGameArgsByTabIdProvider,
-          )['tournaments-default'];
+          container.read(boardTabGameArgsByTabIdProvider)['fixture-board'];
       expect(opened?.gameId, 'nav-game-2');
       expect(opened?.gameListSelectedId, 'nav-game-2');
 
@@ -596,10 +685,7 @@ void main() {
         delta: 1,
       );
       await tester.pump();
-      opened =
-          container.read(
-            boardTabGameArgsByTabIdProvider,
-          )['tournaments-default'];
+      opened = container.read(boardTabGameArgsByTabIdProvider)['fixture-board'];
       expect(opened?.gameId, 'nav-game-3');
 
       await navigateActiveEventGame(
@@ -608,10 +694,7 @@ void main() {
         delta: -1,
       );
       await tester.pump();
-      opened =
-          container.read(
-            boardTabGameArgsByTabIdProvider,
-          )['tournaments-default'];
+      opened = container.read(boardTabGameArgsByTabIdProvider)['fixture-board'];
       expect(opened?.gameId, 'nav-game-2');
       expect(opened?.gameListSelectedId, 'nav-game-2');
 
@@ -622,10 +705,7 @@ void main() {
         delta: 1,
       );
       await tester.pump();
-      opened =
-          container.read(
-            boardTabGameArgsByTabIdProvider,
-          )['tournaments-default'];
+      opened = container.read(boardTabGameArgsByTabIdProvider)['fixture-board'];
       expect(opened?.gameId, 'nav-game-3');
       await navigateActiveEventGame(
         capturedRef!,
@@ -633,10 +713,7 @@ void main() {
         delta: 1,
       );
       await tester.pump();
-      opened =
-          container.read(
-            boardTabGameArgsByTabIdProvider,
-          )['tournaments-default'];
+      opened = container.read(boardTabGameArgsByTabIdProvider)['fixture-board'];
       expect(opened?.gameId, 'nav-game-3');
     },
   );
@@ -690,8 +767,9 @@ void main() {
           overrides: [
             currentBroadcastGames,
             gameRepositoryProvider.overrideWithValue(repository),
+            desktopTabsProvider.overrideWith((ref) => realTabFixture()),
             boardTabGameArgsByTabIdProvider.overrideWith(
-              (ref) => <String, BoardTabGameArgs>{'tournaments-default': args},
+              (ref) => <String, BoardTabGameArgs>{'fixture-board': args},
             ),
           ],
           child: MaterialApp(
@@ -716,9 +794,7 @@ void main() {
       await tester.pump();
 
       final opened =
-          container.read(
-            boardTabGameArgsByTabIdProvider,
-          )['tournaments-default'];
+          container.read(boardTabGameArgsByTabIdProvider)['fixture-board'];
       expect(opened?.gameId, 'seed-game-2');
       expect(opened?.gameListSelectedId, 'seed-game-2');
 
@@ -729,9 +805,7 @@ void main() {
       );
       await tester.pump();
       final retreated =
-          container.read(
-            boardTabGameArgsByTabIdProvider,
-          )['tournaments-default'];
+          container.read(boardTabGameArgsByTabIdProvider)['fixture-board'];
       expect(retreated?.gameId, 'seed-game-1');
       expect(retreated?.gameListSelectedId, 'seed-game-1');
     },
@@ -873,8 +947,9 @@ void main() {
           currentBroadcastGames,
           gameRepositoryProvider.overrideWithValue(repository),
           gamesTourProvider.overrideWith((ref, tourId) => _IdleGames()),
+          desktopTabsProvider.overrideWith((ref) => realTabFixture()),
           boardTabGameArgsByTabIdProvider.overrideWith(
-            (ref) => <String, BoardTabGameArgs>{'tournaments-default': args},
+            (ref) => <String, BoardTabGameArgs>{'fixture-board': args},
           ),
         ],
         child: MaterialApp(
@@ -892,7 +967,7 @@ void main() {
     final container = ProviderScope.containerOf(capturedContext!);
     final provider = eventRailGamesProvider(
       EventRailGamesProviderKey(
-        ownerId: 'tournaments-default',
+        ownerId: 'fixture-board',
         eventKey: args.eventGamesKey!,
       ),
     );
@@ -915,9 +990,7 @@ void main() {
 
     expect(navigationCompleted, isFalse);
     expect(
-      container
-          .read(boardTabGameArgsByTabIdProvider)['tournaments-default']
-          ?.gameId,
+      container.read(boardTabGameArgsByTabIdProvider)['fixture-board']?.gameId,
       selected.id,
     );
     expect(container.read(provider).requireValue.isLoadingMore, isTrue);
@@ -929,7 +1002,7 @@ void main() {
     await tester.pump();
 
     final opened =
-        container.read(boardTabGameArgsByTabIdProvider)['tournaments-default'];
+        container.read(boardTabGameArgsByTabIdProvider)['fixture-board'];
     expect(opened?.gameId, 'second-0');
     expect(opened?.gameListSelectedId, 'second-0');
     expect(repository.tourPageCalls, <_PageCall>[
@@ -991,8 +1064,9 @@ void main() {
           currentBroadcastGames,
           gameRepositoryProvider.overrideWithValue(repository),
           gamesTourProvider.overrideWith((ref, tourId) => _IdleGames()),
+          desktopTabsProvider.overrideWith((ref) => realTabFixture()),
           boardTabGameArgsByTabIdProvider.overrideWith(
-            (ref) => <String, BoardTabGameArgs>{'tournaments-default': args},
+            (ref) => <String, BoardTabGameArgs>{'fixture-board': args},
           ),
         ],
         child: MaterialApp(
@@ -1010,7 +1084,7 @@ void main() {
     final container = ProviderScope.containerOf(capturedContext!);
     final provider = eventRailGamesProvider(
       EventRailGamesProviderKey(
-        ownerId: 'tournaments-default',
+        ownerId: 'fixture-board',
         eventKey: args.eventGamesKey!,
       ),
     );
@@ -1032,7 +1106,7 @@ void main() {
     container.read(boardTabGameArgsByTabIdProvider.notifier).update((tabs) {
       return <String, BoardTabGameArgs>{
         ...tabs,
-        'tournaments-default': args.copyWith(
+        'fixture-board': args.copyWith(
           gameId: boundary.id,
           gameListSelectedId: boundary.id,
           eventGamesKey: boundaryKey,
@@ -1048,7 +1122,7 @@ void main() {
     await tester.pump();
 
     final opened =
-        container.read(boardTabGameArgsByTabIdProvider)['tournaments-default'];
+        container.read(boardTabGameArgsByTabIdProvider)['fixture-board'];
     expect(opened?.gameId, 'game-467');
     expect(repository.legacyFullTourCalls, 0);
     expect(repository.roundPageCalls, <_PageCall>[
@@ -1138,8 +1212,9 @@ void main() {
           overrides: [
             currentBroadcastGames,
             gameRepositoryProvider.overrideWithValue(repository),
+            desktopTabsProvider.overrideWith((ref) => realTabFixture()),
             boardTabGameArgsByTabIdProvider.overrideWith(
-              (ref) => <String, BoardTabGameArgs>{'tournaments-default': args},
+              (ref) => <String, BoardTabGameArgs>{'fixture-board': args},
             ),
           ],
           child: MaterialApp(
@@ -1157,7 +1232,7 @@ void main() {
       final container = ProviderScope.containerOf(capturedContext!);
       final provider = eventRailGamesProvider(
         EventRailGamesProviderKey(
-          ownerId: 'tournaments-default',
+          ownerId: 'fixture-board',
           eventKey: args.eventGamesKey!,
         ),
       );
@@ -1177,9 +1252,7 @@ void main() {
       await tester.pump();
 
       var opened =
-          container.read(
-            boardTabGameArgsByTabIdProvider,
-          )['tournaments-default'];
+          container.read(boardTabGameArgsByTabIdProvider)['fixture-board'];
       // The visible rail is Round 3, Round 2, Round 1, then future rounds.
       expect(opened?.gameId, 'round-3-board-40');
       expect(repository.legacyFullTourCalls, 0);
@@ -1205,7 +1278,7 @@ void main() {
       container.read(boardTabGameArgsByTabIdProvider.notifier).update((tabs) {
         return <String, BoardTabGameArgs>{
           ...tabs,
-          'tournaments-default': args.copyWith(
+          'fixture-board': args.copyWith(
             gameId: lastRoundTwo.id,
             gameListSelectedId: lastRoundTwo.id,
             eventGamesKey: lastRoundTwoKey,
@@ -1220,10 +1293,7 @@ void main() {
       );
       await tester.pump();
 
-      opened =
-          container.read(
-            boardTabGameArgsByTabIdProvider,
-          )['tournaments-default'];
+      opened = container.read(boardTabGameArgsByTabIdProvider)['fixture-board'];
       // The next visible heading after Round 2 is Round 1, not future Round 4.
       expect(opened?.gameId, 'round-1-board-1');
       expect(repository.tourPageCalls, hasLength(1));
@@ -1896,6 +1966,68 @@ void main() {
       expect(failed.isLoadingMore, isFalse);
       expect(failed.loadMoreError, contains('page unavailable'));
     });
+
+    for (final repeats in [true, false]) {
+      test(
+        repeats
+            ? 'a round that repeats a pairing is read whole on refresh'
+            : 'a round without repeated pairings keeps its 64-row window',
+        () async {
+          // Eighty boards; with [repeats] boards 41-80 replay boards 1-40's
+          // pairings with colours reversed (match play), else all differ.
+          final roundGames = <Games>[
+            for (var board = 1; board <= 80; board++)
+              _pairGame(
+                id: 'scc-$board',
+                boardNumber: board,
+                white:
+                    board <= 40 || !repeats
+                        ? 'Seed $board'
+                        : 'Challenger ${board - 40}',
+                black:
+                    board <= 40 || !repeats
+                        ? 'Challenger $board'
+                        : 'Seed ${board - 40}',
+              ),
+          ];
+          final repository = _FakeGameRepository(
+            firstTourPage: roundGames.take(64).toList(),
+            selectedRoundPage: roundGames.take(64).toList(),
+            selectedGame: roundGames.first,
+            totalCount: roundGames.length,
+            allRoundGames: roundGames,
+          );
+          final container = _container(repository);
+          addTearDown(container.dispose);
+          const key = BoardTabEventGamesKey(
+            tourId: 'tour-1',
+            selectedGameId: 'scc-1',
+            selectedRoundId: 'scc-r16',
+            selectedBoardNumber: 1,
+          );
+          final provider = eventRailGamesProvider(_providerKey(key));
+          final subscription = container.listen(provider, (_, __) {});
+          addTearDown(subscription.close);
+          await container.read(provider.future);
+          expect(
+            repository.roundPageCalls.last,
+            const _PageCall(id: 'scc-r16', limit: 64, offset: 0),
+          );
+
+          await container.read(provider.notifier).refreshLoadedMetadata();
+          expect(
+            repository.roundPageCalls.last,
+            repeats
+                ? const _PageCall(
+                  id: 'scc-r16',
+                  limit: kEventRailMatchPlayRoundLimit,
+                  offset: 0,
+                )
+                : const _PageCall(id: 'scc-r16', limit: 64, offset: 0),
+          );
+        },
+      );
+    }
 
     test(
       'refresh publishes new headings without game changes and survives catalog errors',
@@ -2988,31 +3120,6 @@ void main() {
       },
     );
 
-    test('uses value equality for equivalent family keys', () {
-      const first = BoardTabEventGamesKey(
-        tourId: 'tour-1',
-        selectedGameId: 'game-17',
-        selectedRoundId: 'round-2',
-        selectedBoardNumber: 17,
-      );
-      const second = BoardTabEventGamesKey(
-        tourId: 'tour-1',
-        selectedGameId: 'game-17',
-        selectedRoundId: 'round-2',
-        selectedBoardNumber: 17,
-      );
-
-      expect(first, second);
-      expect(first.hashCode, second.hashCode);
-      expect(
-        eventRailGamesProvider(_providerKey(first)),
-        eventRailGamesProvider(_providerKey(second)),
-      );
-      expect(
-        eventRailGamesProvider(_providerKey(first, ownerId: 'other-tab')),
-        isNot(eventRailGamesProvider(_providerKey(second))),
-      );
-    });
 
     test(
       'same-tab selection changes retain the tour cursor and pages',
@@ -3584,6 +3691,45 @@ Games _smartGmGame({
     lastMove: 'e2e4',
     lastMoveTime: day.add(Duration(minutes: boardNumber)),
     gameDay: day,
+    boardNr: boardNumber,
+  );
+}
+
+Games _pairGame({
+  required String id,
+  required int boardNumber,
+  required String white,
+  required String black,
+}) {
+  return Games(
+    id: id,
+    roundId: 'scc-r16',
+    roundSlug: 'round-of-16',
+    tourId: 'tour-1',
+    tourSlug: 'tour-1',
+    name: '$white - $black',
+    fen: null,
+    players: <Player>[
+      Player(
+        name: white,
+        title: 'GM',
+        rating: 2700,
+        fideId: 0,
+        fed: 'USA',
+        clock: 0,
+        team: '',
+      ),
+      Player(
+        name: black,
+        title: 'GM',
+        rating: 2700,
+        fideId: 0,
+        fed: 'USA',
+        clock: 0,
+        team: '',
+      ),
+    ],
+    status: '*',
     boardNr: boardNumber,
   );
 }

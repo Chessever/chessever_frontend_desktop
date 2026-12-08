@@ -28,7 +28,10 @@ _flutter.loader.load({
   onEntrypointLoaded: async function (engineInitializer) {
     const appRunner = await engineInitializer.initializeEngine();
     document.getElementById("boot")?.remove();
-    await appRunner.runApp();
+    // Kept for picture in picture: only this object can add the second
+    // Flutter view drawn in the PiP window
+    // (lib/web/browser_picture_in_picture_web.dart).
+    window.__chesseverFlutterApp = await appRunner.runApp();
   },
 }).catch(function (error) {
   console.error(error);

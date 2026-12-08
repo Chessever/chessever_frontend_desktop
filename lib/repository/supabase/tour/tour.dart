@@ -504,6 +504,9 @@ class TourInfo {
   final Map<String, dynamic>? officialTeamStandings;
   final Map<String, dynamic>? officialPlayerStandingsSections;
 
+  /// Confirmed match finals and organizer seed order for shared-round knockouts.
+  final Map<String, dynamic>? matchPlayBracket;
+
   /// A finished event's complete organizer table, pinned by the data hub
   /// (`{url, source, pinnedAt}`): every roster row then carries the
   /// organizer's own rank, score and games count.
@@ -541,6 +544,7 @@ class TourInfo {
     this.standingsUpdatedAt,
     this.officialTeamStandings,
     this.officialPlayerStandingsSections,
+    this.matchPlayBracket,
     this.standingsPin,
     this.customScoring,
     this.teamScoring,
@@ -549,7 +553,8 @@ class TourInfo {
   factory TourInfo.fromJson(Map<String, dynamic> json) {
     return TourInfo(
       tc: json['tc'] as String?,
-      fideTc: json['fideTc'] as String?,
+      // Lichess writes `fideTC`; rows from before 2026 carry `fideTc`.
+      fideTc: _asText(json['fideTC']) ?? _asText(json['fideTc']),
       format: json['format'] as String?,
       players: json['players'] as String?,
       website: json['website'] as String?,
@@ -566,8 +571,11 @@ class TourInfo {
       standingsPin: _asStringKeyMap(json['standingsPin']),
       customScoring: _asStringKeyMap(json['customScoring']),
       teamScoring: _asStringKeyMap(json['teamScoring']),
+      matchPlayBracket: _asStringKeyMap(json['matchPlayBracket']),
     );
   }
+
+  static String? _asText(dynamic value) => value is String ? value : null;
 
   static Map<String, dynamic>? _asStringKeyMap(dynamic value) {
     if (value is Map<String, dynamic>) return value;
@@ -596,6 +604,7 @@ class TourInfo {
         'standingsUpdatedAt': standingsUpdatedAt!.toIso8601String(),
       if (officialTeamStandings != null)
         'officialTeamStandings': officialTeamStandings,
+      if (matchPlayBracket != null) 'matchPlayBracket': matchPlayBracket,
       if (officialPlayerStandingsSections != null)
         'officialPlayerStandingsSections': officialPlayerStandingsSections,
       if (standingsPin != null) 'standingsPin': standingsPin,
@@ -638,6 +647,12 @@ class Tour {
   final String? groupBroadcastId;
   final int? avgElo;
 
+  /// `tours.is_mirror`: this tour republishes other sections' games as its own
+  /// rows (a "Combined" section). It keeps its own pages, but its games are
+  /// left out of cross-event lists and its group tags are not teams. Absent
+  /// on rows read before the column existed, which means false.
+  final bool isMirror;
+
   Tour({
     required this.id,
     required this.name,
@@ -652,6 +667,7 @@ class Tour {
     this.search,
     this.groupBroadcastId,
     this.avgElo,
+    this.isMirror = false,
   });
 
   factory Tour.fromJson(Map<String, dynamic> json) {
@@ -675,6 +691,9 @@ class Tour {
       search: (json['search'] as List?)?.map((e) => e as String).toList(),
       groupBroadcastId: json['group_broadcast_id'] as String?,
       avgElo: _parseInt(json['avg_elo']),
+      isMirror:
+          json['is_mirror'] == true ||
+          (json['info'] as Map<String, dynamic>)['mirror'] == true,
     );
   }
 
@@ -693,6 +712,7 @@ class Tour {
       'search': search,
       'group_broadcast_id': groupBroadcastId,
       'avg_elo': avgElo,
+      'is_mirror': isMirror,
     };
   }
 

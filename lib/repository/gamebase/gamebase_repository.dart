@@ -16,6 +16,7 @@ import 'package:chessever/repository/gamebase/search/gamebase_search_models_extr
 import 'package:chessever/repository/gamebase/memorial_player.dart';
 import 'package:chessever/repository/gamebase/collections/collection_search_query.dart';
 import 'package:chessever/repository/gamebase/collections/collections_models.dart';
+import 'package:chessever/repository/gamebase/collections/collection_offers_channel.dart';
 
 import 'explorer_query.dart';
 
@@ -802,6 +803,12 @@ class GamebaseWireRequest {
   String toString() => 'GamebaseWireRequest($method $url $payload)';
 }
 
+/// What one Toby reading poll got back (see
+/// [GamebaseRepository.getTobyReading]). [statusCode] is null when no HTTP
+/// answer arrived.
+typedef GamebaseTobyReply =
+    ({int? statusCode, Map<String, dynamic>? data, Duration? retryAfter});
+
 class GamebaseRepository {
   final Dio _dio;
   final String _baseUrl;
@@ -814,8 +821,23 @@ class GamebaseRepository {
 
   // All client builds call the Supabase Edge Function proxy so the upstream
   // Gamebase API key stays server-side.
-  GamebaseRepository(this._dio, {String? baseUrl})
-    : _baseUrl = baseUrl ?? _resolveBaseUrl();
+  GamebaseRepository(
+    this._dio, {
+    String? baseUrl,
+    String? collectionOffersChannel,
+  }) : _baseUrl = baseUrl ?? _resolveBaseUrl(),
+       _collectionOffersChannel =
+           collectionOffersChannel ?? currentCollectionOffersChannel();
+
+  /// The sales channel named on every collections request (`offers=`), so
+  /// gamebase sends the `offer` object and leaves out what this build cannot
+  /// sell. See `collection_offers_channel.dart`.
+  final String _collectionOffersChannel;
+
+  /// Set once a gamebase older than 1.17.0 refused `offers` with a 400 and
+  /// the same read worked without it. Such a server sends no `offer`, so
+  /// every collection reads as before.
+  bool _offersUnknownToServer = false;
 
   /// Sentinel base URL used when nothing is configured. Requests against it
   /// fail rather than reaching a baked-in upstream key.
@@ -961,6 +983,102 @@ class GamebaseRepository {
     );
   }
 
+  /// How long one Toby reading request may wait for its answer. Gamebase
+  /// holds a poll for up to 8 s before it answers "pending", so this must
+  /// outlast that on every platform: the browser adapter counts connect and
+  /// receive time together, and has no connect timeout of its own.
+  static const Duration tobyReceiveTimeout = Duration(seconds: 15);
+
+  /// One poll for Toby's reading of a position (`POST /api/next-move`,
+  /// protocol 2). [body] is the whole request, built by the caller.
+  ///
+  /// Returns what came back without judging it: the status code (null when
+  /// no HTTP answer arrived: a lost connection, a timeout or [cancelToken]),
+  /// the JSON body when there was one, and `Retry-After`. [recheckAccess]
+  /// asks the service to read the reader's membership fresh rather than from
+  /// its short-lived cache. The caller sends it once, for a reader the service
+  /// refused while the app believes they have Premium.
+  Future<GamebaseTobyReply> getTobyReading(
+    Map<String, Object?> body,
+    CancelToken cancelToken, {
+    bool recheckAccess = false,
+  }) => _postToby(
+    '/api/next-move',
+    body,
+    cancelToken,
+    recheckAccess: recheckAccess,
+  );
+
+  /// One poll for Toby's estimate of the level each side played at
+  /// (`POST /api/toby-performance`, version 1). [body] is the whole request,
+  /// built by the caller. The answer comes back unjudged, exactly as
+  /// [getTobyReading]'s does: 200 with the estimate, 202 with progress and
+  /// `Retry-After` while Gamebase is still reading the game.
+  Future<GamebaseTobyReply> getTobyPerformance(
+    Map<String, Object?> body,
+    CancelToken cancelToken, {
+    bool recheckAccess = false,
+  }) => _postToby(
+    '/api/toby-performance',
+    body,
+    cancelToken,
+    recheckAccess: recheckAccess,
+  );
+
+  Future<GamebaseTobyReply> _postToby(
+    String path,
+    Map<String, Object?> body,
+    CancelToken cancelToken, {
+    required bool recheckAccess,
+  }) async {
+    try {
+      final response = await _dio.post<Object?>(
+        '$_baseUrl$path',
+        data: body,
+        cancelToken: cancelToken,
+        options: Options(
+          headers: <String, String>{
+            ..._headers,
+            if (recheckAccess) 'Cache-Control': 'no-cache',
+          },
+          receiveTimeout: tobyReceiveTimeout,
+        ),
+      );
+      return (
+        statusCode: response.statusCode,
+        data: _tobyJson(response.data),
+        retryAfter: _retryAfter(response.headers.value('retry-after')),
+      );
+    } on DioException catch (error) {
+      final response = error.response;
+      return (
+        statusCode: response?.statusCode,
+        data: _tobyJson(response?.data),
+        retryAfter: _retryAfter(response?.headers.value('retry-after')),
+      );
+    }
+  }
+
+  static Map<String, dynamic>? _tobyJson(Object? data) {
+    var value = data;
+    if (value is String && value.isNotEmpty) {
+      try {
+        value = jsonDecode(value);
+      } on FormatException {
+        return null;
+      }
+    }
+    return value is Map ? Map<String, dynamic>.from(value) : null;
+  }
+
+  /// `Retry-After` in whole seconds. The HTTP-date form is not used by
+  /// Gamebase and reads as absent.
+  static Duration? _retryAfter(String? header) {
+    final seconds = int.tryParse(header?.trim() ?? '');
+    if (seconds == null || seconds < 0) return null;
+    return Duration(seconds: seconds);
+  }
+
   Future<GamebaseResponse> getMoveAggregates({
     required String fen,
     List<String> moves = const [],
@@ -973,6 +1091,45 @@ class GamebaseRepository {
     int? yearFrom,
     int? yearTo,
     bool? isOnline,
+  }) => _getMoveAggregates(
+    fen: fen,
+    moves: moves,
+    playerId: playerId,
+    timeControl: timeControl,
+    minRating: minRating,
+    maxRating: maxRating,
+    color: color,
+    result: result,
+    yearFrom: yearFrom,
+    yearTo: yearTo,
+    isOnline: isOnline,
+  );
+
+  Future<GamebaseResponse> getEngineMoveAggregates({
+    required String fen,
+    required List<String> moves,
+    required CancelToken cancelToken,
+  }) => _getMoveAggregates(
+    fen: fen,
+    moves: moves,
+    prewarmGames: false,
+    cancelToken: cancelToken,
+  );
+
+  Future<GamebaseResponse> _getMoveAggregates({
+    required String fen,
+    List<String> moves = const [],
+    String? playerId,
+    TimeControl? timeControl,
+    int? minRating,
+    int? maxRating,
+    String? color,
+    String? result,
+    int? yearFrom,
+    int? yearTo,
+    bool? isOnline,
+    bool prewarmGames = true,
+    CancelToken? cancelToken,
   }) async {
     try {
       final body = buildMoveAggregatesQueryBody(
@@ -988,6 +1145,8 @@ class GamebaseRepository {
         yearTo: yearTo,
         isOnline: isOnline,
       );
+
+      if (!prewarmGames) body['prewarmGames'] = false;
 
       if (kDebugMode) {
         debugPrint('[GamebaseRepository] getMoveAggregates:');
@@ -1011,6 +1170,7 @@ class GamebaseRepository {
           response = await _dio.post(
             '$_baseUrl/api/game-position/aggregates/query',
             data: body,
+            cancelToken: cancelToken,
             options: _requestOptions(receiveTimeout: _aggregateReceiveTimeout),
           );
           break;
@@ -1025,6 +1185,7 @@ class GamebaseRepository {
           }
 
           if (e.type == DioExceptionType.receiveTimeout &&
+              cancelToken?.isCancelled != true &&
               attempt < _aggregateReceiveTimeoutRetries) {
             if (kDebugMode) {
               debugPrint(
@@ -1422,6 +1583,7 @@ class GamebaseRepository {
       final response = await _dio.request(
         '$_baseUrl/api/collections/${Uri.encodeComponent(slug)}/${star ? 'star' : 'view'}',
         data: body,
+        queryParameters: _withOffers(null),
         options: Options(method: star ? 'PUT' : 'POST', headers: _headers),
       );
       return Map<String, dynamic>.from(
@@ -1538,6 +1700,7 @@ class GamebaseRepository {
   }) async {
     final response = await _dio.post(
       '$_baseUrl/api/collections/game-videos',
+      queryParameters: _withOffers(null),
       data: {
         if (gameId.isNotEmpty) 'gameId': gameId,
         if (pgn != null && pgn.isNotEmpty && pgn.length <= 250000) 'pgn': pgn,
@@ -1568,19 +1731,33 @@ class GamebaseRepository {
     bool fresh = false,
     String? bearer,
   }) async {
+    Future<Response<dynamic>> read(bool withOffers) => _dio.get(
+      '$_baseUrl$path',
+      queryParameters:
+          withOffers ? _withOffers(queryParameters) : queryParameters,
+      options: Options(
+        headers: {
+          ..._headers,
+          if (bearer != null) 'Authorization': 'Bearer $bearer',
+          if (fresh) ...{'Cache-Control': 'no-cache', 'Pragma': 'no-cache'},
+        },
+        listFormat: ListFormat.multi,
+      ),
+    );
     try {
-      final response = await _dio.get(
-        '$_baseUrl$path',
-        queryParameters: queryParameters,
-        options: Options(
-          headers: {
-            ..._headers,
-            if (bearer != null) 'Authorization': 'Bearer $bearer',
-            if (fresh) ...{'Cache-Control': 'no-cache', 'Pragma': 'no-cache'},
-          },
-          listFormat: ListFormat.multi,
-        ),
-      );
+      Response<dynamic> response;
+      final sendOffers = !_offersUnknownToServer;
+      try {
+        response = await read(sendOffers);
+      } on DioException catch (e) {
+        // A gamebase older than 1.17.0 validates some collection reads
+        // strictly (catalog authors and books, for-opening, catalog games,
+        // stories) and answers an unknown `offers` with a 400. Ask again
+        // without it, and stop sending it for this session once that works.
+        if (!sendOffers || e.response?.statusCode != 400) rethrow;
+        response = await read(false);
+        _offersUnknownToServer = true;
+      }
       return unwrapCollectionsEnvelope(
         response.data,
         statusCode: response.statusCode,
@@ -1593,6 +1770,12 @@ class GamebaseRepository {
       );
     }
   }
+
+  /// [queryParameters] with this build's sales channel added.
+  Map<String, dynamic>? _withOffers(Map<String, dynamic>? queryParameters) =>
+      _offersUnknownToServer
+          ? queryParameters
+          : {...?queryParameters, 'offers': _collectionOffersChannel};
 
   /// Throws what a refused collections request means, when its body says:
   /// Gamebase's own `{status: "error"}` envelope (a 404 slug, a 400 search,
@@ -1684,6 +1867,32 @@ class GamebaseRepository {
     } catch (e) {
       throw Exception('Failed to load search metadata: $e');
     }
+  }
+
+  /// One page of the games two federations played (Head to Head ›
+  /// Countries): exact score groups (`overall`, `tally`) on the first page,
+  /// the broadcast ids the archive already covers, and game previews.
+  /// A later page passes the previous page's `next` as `after`.
+  Future<Map<String, dynamic>> getFederationGames(
+    Map<String, dynamic> query,
+  ) async {
+    final response = await _dio.post<Map<String, dynamic>>(
+      '$_baseUrl/api/search/query',
+      data: {'resource': 'federationGames', ...query},
+      options: _requestOptions(),
+    );
+    final page = response.data;
+    if (page == null ||
+        page['status'] != 'success' ||
+        page['evidencePolicy'] != 'corroborated-v1' ||
+        page['data'] is! List ||
+        (!query.containsKey('after') &&
+            (page['overall'] is! List ||
+                page['tally'] is! List ||
+                page['coveredBroadcastIds'] is! List))) {
+      throw const FormatException('Invalid federation archive response');
+    }
+    return page;
   }
 
   Future<GamebaseSearchQueryResponse> queryResource({

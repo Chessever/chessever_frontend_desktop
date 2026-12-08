@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:chessever/desktop/auth/desktop_access_admission.dart';
 import 'package:chessever/desktop/auth/desktop_access_context.dart';
@@ -27,6 +28,7 @@ import 'package:chessever/desktop/widgets/desktop_opening_explorer.dart';
 import 'package:chessever/desktop/widgets/desktop_position_games_table.dart';
 import 'package:chessever/desktop/widgets/deferred_pointer_state.dart';
 import 'package:chessever/desktop/widgets/desktop_tooltip.dart';
+import 'package:chessever/desktop/widgets/engine_panel.dart' show EnginePanel;
 import 'package:chessever/desktop/widgets/explorer_filter_bar.dart';
 import 'package:chessever/desktop/widgets/explorer_filters_popover.dart';
 import 'package:chessever/desktop/utils/notation_vertical_navigation.dart';
@@ -37,6 +39,7 @@ import 'package:chessever/screens/gamebase/models/move_aggregate.dart';
 import 'package:chessever/screens/gamebase/providers/gamebase_providers.dart';
 import 'package:chessever/theme/app_theme.dart';
 import 'package:chessever/utils/host_platform.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 /// Per-board-tab active page index for the right-rail Notation / Explorer /
 /// Games tab strip. Survives board-tab switches so the user returns to the
@@ -45,6 +48,46 @@ import 'package:chessever/utils/host_platform.dart';
 final rightRailActivePageProvider = StateProvider.family<int, String>(
   (ref, _) => 0,
 );
+
+// Separate from the keyboard's active page and the persisted splitter sizes.
+final _boardExplorerVisibilityProvider =
+    NotifierProvider<_BoardExplorerVisibility, bool?>(
+      _BoardExplorerVisibility.new,
+    );
+
+class _BoardExplorerVisibility extends Notifier<bool?> {
+  static const _key = 'desktop.board.explorer.visible.v1';
+  Future<void> _writes = Future<void>.value();
+  bool _disposed = false;
+
+  @override
+  bool? build() {
+    ref.onDispose(() => _disposed = true);
+    unawaited(_restore());
+    return null;
+  }
+
+  Future<void> _restore() async {
+    bool? stored;
+    try {
+      stored = (await SharedPreferences.getInstance()).getBool(_key);
+    } catch (_) {
+      // Preferences are optional; the wide Board default still applies.
+    }
+    if (!_disposed && state == null) state = stored ?? true;
+  }
+
+  void setVisible(bool visible) {
+    state = visible;
+    _writes = _writes
+        .then((_) async {
+          await (await SharedPreferences.getInstance()).setBool(_key, visible);
+        })
+        .catchError((Object _) {
+          // The explicit choice still applies for the current session.
+        });
+  }
+}
 
 /// Versioned independently from other right-rail layouts so existing users
 /// receive the compact engine default once, while later manual resizing stays
@@ -58,6 +101,17 @@ const double desktopEngineRightRailInitialWeight = 0.1763;
 
 @visibleForTesting
 const double desktopEngineRightRailGutterThickness = 12;
+
+/// The least height of the engine pane and of the notation under it, where
+/// the right rail has room for both.
+@visibleForTesting
+const double desktopEngineRightRailPaneMinimum = 120;
+
+/// What the notation yields to first on a rail too short for both
+/// minimums (its event line and a line of moves), so the engine pane keeps
+/// its own.
+@visibleForTesting
+const double desktopNotationRailFloor = 72;
 
 final localOpeningTreeCatalogProvider =
     FutureProvider.autoDispose<List<LocalOpeningTreeCatalogEntry>>((ref) async {
@@ -142,6 +196,8 @@ class NotationOpeningPanel extends ConsumerStatefulWidget {
     this.onToggleReport,
     this.enginePanel,
     this.showEngine = true,
+    this.showExplorer = true,
+    this.explorerOpenByDefault = false,
     this.onRestoreEngine,
   });
 
@@ -226,9 +282,16 @@ class NotationOpeningPanel extends ConsumerStatefulWidget {
   /// the notation content fills the pane directly.
   final Widget? enginePanel;
 
-  /// Whether engine analysis is on. Drives collapse/restore of the engine
-  /// pane so it reclaims space when both it and the report are off.
+  /// Whether the engine pane has a list to show: engine analysis is on, or
+  /// the reader chose the Toby Predicts tab (which works with the engine
+  /// off). Drives collapse/restore of the engine pane so it reclaims space
+  /// when both it and the report are off.
   final bool showEngine;
+
+  /// Whether the opening explorer (and its toolbar button and `O` key) is
+  /// offered. Play turns it off unless the player chose it as live help.
+  final bool showExplorer;
+  final bool explorerOpenByDefault;
 
   /// Invoked when the collapsed engine rail is restored (turns the engine on).
   final VoidCallback? onRestoreEngine;
@@ -304,6 +367,13 @@ class _NotationOpeningPanelState extends ConsumerState<NotationOpeningPanel> {
   final FocusNode _notationFocusNode = FocusNode(debugLabel: 'notation-page');
   final _explorerSourceController = _ExplorerSourceController();
 
+  /// The engine pane and the notation keep their state, and keyboard focus,
+  /// when the rail switches between the header-only column and the split:
+  /// the engine's power button does that, and so does choosing a tab in the
+  /// engine header while the engine is off.
+  final GlobalKey _enginePaneKey = GlobalKey(debugLabel: 'Engine pane');
+  final GlobalKey _notationContentKey = GlobalKey(debugLabel: 'Notation');
+
   /// Controller for the internal engine ↕ notation split (index 0 = engine).
   final ResizableSplitViewController _railController =
       ResizableSplitViewController();
@@ -366,6 +436,90 @@ class _NotationOpeningPanelState extends ConsumerState<NotationOpeningPanel> {
 
   void _resumeEngineFromRail() => widget.onRestoreEngine?.call();
 
+  /// The engine pane over the notation, in a rail [height] tall.
+  ///
+  /// Each keeps [desktopEngineRightRailPaneMinimum] where the rail has room
+  /// for both. A shorter rail (a short window with the live video above)
+  /// gives way in order: the notation first, down to
+  /// [desktopNotationRailFloor] (it scrolls); then the engine pane, down to
+  /// [EnginePanel.leastHeight], where it still shows its header, one whole
+  /// line and Toby's attribution; then the notation again. Only a rail
+  /// shorter than the engine pane's least height shrinks both.
+  ///
+  /// On choosing the Toby Predicts tab the engine pane, [width] wide, grows
+  /// once toward [EnginePanel.railComfortableHeight] (the header, Toby's
+  /// reading line, three whole rows and the attribution) with height the
+  /// notation can spare above its minimum. After that the split's weights
+  /// decide, as on Stockfish: the pane follows the reader's drags (taller
+  /// and shorter) and shrinks and grows with the window
+  /// ([SplitChild.comfortableOnArrival]); back on Stockfish the split
+  /// returns to where it was unless the reader moved it. Moving through the
+  /// game never moves the split, because that height follows the tab alone.
+  List<SplitChild> _railSplitChildren(
+    double height, {
+    required double width,
+    required Widget enginePane,
+    required Widget notationContent,
+  }) {
+    final track = height - desktopEngineRightRailGutterThickness;
+    var engineMinimum = desktopEngineRightRailPaneMinimum;
+    var notationMinimum = desktopEngineRightRailPaneMinimum;
+    if (track.isFinite && track < engineMinimum + notationMinimum) {
+      notationMinimum = math.max(
+        desktopNotationRailFloor,
+        track - engineMinimum,
+      );
+      if (track < engineMinimum + notationMinimum) {
+        engineMinimum = math.max(
+          math.min(EnginePanel.leastHeight(context), engineMinimum),
+          track - notationMinimum,
+        );
+        if (track < engineMinimum + notationMinimum) {
+          notationMinimum = math.max(0, track - engineMinimum);
+        }
+      }
+    }
+    final engine = widget.enginePanel;
+    final defaultHeight = engine is EnginePanel
+        ? engine.railInitialAnalysisHeight(context, width: width)
+        : null;
+    final engineWeight = defaultHeight != null && track.isFinite && track > 0
+        ? math.max(
+            desktopEngineRightRailInitialWeight,
+            math.min(defaultHeight, math.max(0, track - notationMinimum)) / track,
+          )
+        : desktopEngineRightRailInitialWeight;
+    return [
+      SplitChild(
+        minSize: engineMinimum,
+        initialWeight: engineWeight,
+        label: 'Engine',
+        collapsedIcon: Icons.memory_rounded,
+        onRestore: _resumeEngineFromRail,
+        comfortableOnArrival: true,
+        comfortableSize: switch (widget.enginePanel) {
+          final EnginePanel engine => engine.railComfortableHeight(
+            context,
+            width: width,
+          ),
+          _ => null,
+        },
+        // Stockfish repaints up to 12.5 Hz. Keep it from repainting the
+        // explorer and games tables below.
+        child: enginePane,
+      ),
+      SplitChild(
+        // Compact floor so the report and notation can both be resized
+        // meaningfully on short windows.
+        minSize: notationMinimum,
+        initialWeight: 1 - engineWeight,
+        label: 'Notation',
+        collapsedIcon: Icons.format_list_numbered_rounded,
+        child: notationContent,
+      ),
+    ];
+  }
+
   void _rememberBuiltPage(int page) {
     if (page > 0) _buildExplorerPage = true;
   }
@@ -398,6 +552,9 @@ class _NotationOpeningPanelState extends ConsumerState<NotationOpeningPanel> {
     // tab (or 0 if it hasn't been visited before). Without this the panel
     // would carry over `_page` from the previously-shown board tab.
     if (oldWidget.tabId != widget.tabId) {
+      if (widget.explorerOpenByDefault || oldWidget.explorerOpenByDefault) {
+        _buildExplorerPage = false;
+      }
       final stored = _readStoredPage();
       if (stored != _page) {
         setState(() => _setCurrentPage(stored));
@@ -523,8 +680,22 @@ class _NotationOpeningPanelState extends ConsumerState<NotationOpeningPanel> {
     _go(next);
   }
 
+  bool _isExplorerVisible(bool? preferred) =>
+      widget.showExplorer &&
+      (_buildExplorerPage || _page > 0 || preferred == true);
+
   void _toggleExplorerVisibility() {
-    final explorerVisible = _buildExplorerPage || _page > 0;
+    if (!widget.showExplorer) return;
+    final explorerVisible = _isExplorerVisible(
+      widget.explorerOpenByDefault
+          ? ref.read(_boardExplorerVisibilityProvider)
+          : null,
+    );
+    if (widget.explorerOpenByDefault) {
+      ref
+          .read(_boardExplorerVisibilityProvider.notifier)
+          .setVisible(!explorerVisible);
+    }
     if (explorerVisible) {
       setState(() {
         _buildExplorerPage = false;
@@ -603,7 +774,11 @@ class _NotationOpeningPanelState extends ConsumerState<NotationOpeningPanel> {
       final page = next.clamp(0, 2);
       if (page != _page) _go(page, persist: false);
     });
-    final explorerVisible = _buildExplorerPage || _page > 0;
+    final explorerVisible = _isExplorerVisible(
+      widget.explorerOpenByDefault && widget.showExplorer
+          ? ref.watch(_boardExplorerVisibilityProvider)
+          : null,
+    );
     final buildExplorerPage = explorerVisible;
     final notationPane = FocusScope(
       node: _pageScopes[0],
@@ -657,7 +832,7 @@ class _NotationOpeningPanelState extends ConsumerState<NotationOpeningPanel> {
               : const ColoredBox(color: kBlack2Color),
     );
     final buildTreeScoped = widget.explorerScope != null;
-    final Widget notationContent =
+    final Widget notationStack =
         explorerVisible
             ? ResizableSplitView(
               axis: Axis.vertical,
@@ -685,6 +860,15 @@ class _NotationOpeningPanelState extends ConsumerState<NotationOpeningPanel> {
               ],
             )
             : notationPane;
+    final Widget notationContent = KeyedSubtree(
+      key: _notationContentKey,
+      child: notationStack,
+    );
+    final enginePanel = widget.enginePanel;
+    final Widget? enginePane =
+        enginePanel == null
+            ? null
+            : RepaintBoundary(key: _enginePaneKey, child: enginePanel);
     return Focus(
       onKeyEvent: _handleRailKey,
       child: Container(
@@ -697,7 +881,7 @@ class _NotationOpeningPanelState extends ConsumerState<NotationOpeningPanel> {
             // toolbar pinned and visible.
             Expanded(
               child:
-                  widget.enginePanel == null
+                  enginePane == null
                       ? notationContent
                       : !widget.showEngine && !widget.reportSelected
                       ? Column(
@@ -707,43 +891,32 @@ class _NotationOpeningPanelState extends ConsumerState<NotationOpeningPanel> {
                           // while analysis/report content is off. The previous
                           // collapsed split reserved a blank strip and painted
                           // an engine chip in its center.
-                          RepaintBoundary(child: widget.enginePanel!),
+                          enginePane,
                           Expanded(child: notationContent),
                         ],
                       )
-                      : ResizableSplitView(
-                        axis: Axis.vertical,
-                        controller: _railController,
-                        storageKey: desktopEngineRightRailSplitStorageKey,
-                        // Use the standard divider treatment so resizing stays
-                        // discoverable without an accent line through content.
-                        gutterThickness: desktopEngineRightRailGutterThickness,
-                        gutterColor: kDividerColor,
-                        children: [
-                          SplitChild(
-                            minSize: 120,
-                            initialWeight: desktopEngineRightRailInitialWeight,
-                            label: 'Engine',
-                            collapsedIcon: Icons.memory_rounded,
-                            onRestore: _resumeEngineFromRail,
-                            // Stockfish repaints up to 12.5 Hz. Keep it from
-                            // repainting the explorer and games tables below.
-                            child: RepaintBoundary(child: widget.enginePanel!),
-                          ),
-                          SplitChild(
-                            // Compact floor so the report and notation can
-                            // both be resized meaningfully on short windows.
-                            minSize: 120,
-                            initialWeight:
-                                1 - desktopEngineRightRailInitialWeight,
-                            label: 'Notation',
-                            collapsedIcon: Icons.format_list_numbered_rounded,
-                            child: notationContent,
-                          ),
-                        ],
+                      : LayoutBuilder(
+                        builder:
+                            (context, constraints) => ResizableSplitView(
+                              axis: Axis.vertical,
+                              controller: _railController,
+                              storageKey: desktopEngineRightRailSplitStorageKey,
+                              // A visible neutral line marks the existing
+                              // drag target for revealing more analysis rows.
+                              gutterThickness:
+                                  desktopEngineRightRailGutterThickness,
+                              gutterColor: kLightGreyColor,
+                              children: _railSplitChildren(
+                                constraints.maxHeight,
+                                width: constraints.maxWidth,
+                                enginePane: enginePane,
+                                notationContent: notationContent,
+                              ),
+                            ),
                       ),
             ),
             _SegmentBar(
+              showExplorer: widget.showExplorer,
               explorerOpen: explorerVisible,
               onToggleExplorer: _toggleExplorerVisibility,
               reportSelected: widget.reportSelected,
@@ -1036,6 +1209,7 @@ class _ExplorerSourceButton extends StatelessWidget {
 
 class _SegmentBar extends ConsumerWidget {
   const _SegmentBar({
+    this.showExplorer = true,
     required this.explorerOpen,
     required this.onToggleExplorer,
     required this.reportSelected,
@@ -1070,6 +1244,7 @@ class _SegmentBar extends ConsumerWidget {
     this.hasUnseenLiveMove = false,
   });
 
+  final bool showExplorer;
   final bool explorerOpen;
   final VoidCallback onToggleExplorer;
   final bool reportSelected;
@@ -1124,6 +1299,7 @@ class _SegmentBar extends ConsumerWidget {
         children: [
           if (hasNavigationControls) ...[
             _ExplorerNavigationCluster(
+              compact: true,
               canGoBack: canGoBack,
               canGoForward: canGoForward,
               canStepForward: canStepForward,
@@ -1154,15 +1330,16 @@ class _SegmentBar extends ConsumerWidget {
                     crossAxisAlignment: WrapCrossAlignment.center,
                     children: [
                       if (leadingActions != null) leadingActions!,
-                      _RailIconButton(
-                        icon: Icons.menu_book_outlined,
-                        tooltip: _tooltipWithShortcut(
-                          explorerOpen ? 'Hide Explorer' : 'Open Explorer',
-                          openExplorerShortcutLabel,
+                      if (showExplorer)
+                        _RailIconButton(
+                          icon: Icons.menu_book_outlined,
+                          tooltip: _tooltipWithShortcut(
+                            explorerOpen ? 'Hide Explorer' : 'Open Explorer',
+                            openExplorerShortcutLabel,
+                          ),
+                          selected: explorerOpen,
+                          onTap: onToggleExplorer,
                         ),
-                        selected: explorerOpen,
-                        onTap: onToggleExplorer,
-                      ),
                       if (showReport)
                         _RailIconButton(
                           icon: Icons.analytics_outlined,
@@ -1180,7 +1357,7 @@ class _SegmentBar extends ConsumerWidget {
                           key: const ValueKey('board-explorer-filters'),
                           height: 40,
                           child: ExplorerFiltersPopoverButton(
-                            compact: true,
+                            boardToolbar: true,
                             scopedPlayer: scopedPlayer,
                           ),
                         ),
@@ -1346,9 +1523,11 @@ class _ExplorerNavigationCluster extends StatelessWidget {
     this.previousMoveShortcutLabel,
     this.nextMoveShortcutLabel,
     this.lastMoveShortcutLabel,
+    this.compact = false,
   });
   final bool canGoBack;
   final bool canGoForward;
+  final bool compact;
   final bool? canStepForward;
   final VoidCallback? onFirstMove,
       onPreviousMove,
@@ -1363,6 +1542,8 @@ class _ExplorerNavigationCluster extends StatelessWidget {
       autoReplayShortcutLabel;
   @override
   Widget build(BuildContext context) {
+    final buttonHeight = compact ? 34.0 : 44.0;
+    final glyphSize = compact ? 16.0 : null;
     final controls = <Widget>[
       _RailIconButton(
         icon: Icons.first_page_rounded,
@@ -1371,7 +1552,8 @@ class _ExplorerNavigationCluster extends StatelessWidget {
         onTap: onFirstMove ?? () {},
         quiet: true,
         width: double.infinity,
-        height: 44,
+        height: buttonHeight,
+        glyphSize: glyphSize,
       ),
       _RailIconButton(
         icon: Icons.chevron_left_rounded,
@@ -1383,7 +1565,8 @@ class _ExplorerNavigationCluster extends StatelessWidget {
         onTap: onPreviousMove ?? () {},
         quiet: true,
         width: double.infinity,
-        height: 44,
+        height: buttonHeight,
+        glyphSize: glyphSize,
       ),
       _RailIconButton(
         icon: isPlaying ? Icons.pause_rounded : Icons.play_arrow_rounded,
@@ -1395,7 +1578,8 @@ class _ExplorerNavigationCluster extends StatelessWidget {
         onTap: onPlayPause ?? () {},
         quiet: true,
         width: double.infinity,
-        height: 44,
+        height: buttonHeight,
+        glyphSize: glyphSize,
       ),
       _RailIconButton(
         icon: Icons.chevron_right_rounded,
@@ -1404,7 +1588,8 @@ class _ExplorerNavigationCluster extends StatelessWidget {
         onTap: onNextMove ?? () {},
         quiet: true,
         width: double.infinity,
-        height: 44,
+        height: buttonHeight,
+        glyphSize: glyphSize,
       ),
       _RailIconButton(
         icon: Icons.last_page_rounded,
@@ -1416,7 +1601,8 @@ class _ExplorerNavigationCluster extends StatelessWidget {
         onTap: onLastMove ?? () {},
         quiet: true,
         width: double.infinity,
-        height: 44,
+        height: buttonHeight,
+        glyphSize: glyphSize,
         showLiveDot: hasUnseenLiveMove,
       ),
     ];
@@ -1457,6 +1643,7 @@ class _GameNavigationCluster extends StatelessWidget {
           ),
           onTap: onPreviousGame!,
           label: showLabels ? 'Previous game' : null,
+          glyphSize: 16,
           width: showLabels ? null : 40,
         ),
       if (onNextGame != null)
@@ -1465,6 +1652,7 @@ class _GameNavigationCluster extends StatelessWidget {
           tooltip: _tooltipWithShortcut('Next game', nextGameShortcutLabel),
           onTap: onNextGame!,
           label: showLabels ? 'Next game' : null,
+          glyphSize: 16,
           labelBeforeIcon: true,
           width: showLabels ? null : 40,
         ),
@@ -1491,6 +1679,7 @@ class _RailIconButton extends StatefulWidget {
     this.labelBeforeIcon = false,
     this.quiet = false,
     this.showLiveDot = false,
+    this.glyphSize,
   });
   final IconData icon;
   final String tooltip;
@@ -1498,6 +1687,7 @@ class _RailIconButton extends StatefulWidget {
   final bool selected, enabled, quiet, showLiveDot, labelBeforeIcon;
   final double? width;
   final double height;
+  final double? glyphSize;
   final String? label;
   @override
   State<_RailIconButton> createState() => _RailIconButtonState();
@@ -1570,7 +1760,7 @@ class _RailIconButtonState extends State<_RailIconButton>
             : Color.lerp(kWhiteColor70, kWhiteColor, a)!;
     final icon = Icon(
       widget.icon,
-      size: widget.quiet ? 26 : 21,
+      size: widget.glyphSize ?? (widget.quiet ? 26 : 21),
       color: foreground,
     );
     final caption =
@@ -1791,7 +1981,7 @@ class _OpeningExplorerPageState extends ConsumerState<_OpeningExplorerPage>
     // matches what the provider stores.
     final sanitised = widget.lineUcis
         .map((m) => m.trim().toLowerCase())
-        .where((m) => RegExp(r'^[a-h][1-8][a-h][1-8][qrbn]?$').hasMatch(m))
+        .where((m) => _kExplorerUciPattern.hasMatch(m))
         .toList(growable: false);
     final scopeKey = widget.explorerScope?.identityKey ?? '';
     final localTreeKey = effectiveLocalTree?.treeId ?? '';
@@ -2615,6 +2805,7 @@ class _OpeningExplorerPageState extends ConsumerState<_OpeningExplorerPage>
       positionAutoplaying: widget.positionAutoplaying,
       controller: _gamesController,
       referenceLayout: true,
+      compactRows: true,
       activeContinuationStep: activeContinuationStep,
       activeContinuationAutoplay:
           activeContinuationStep != null &&
@@ -2660,16 +2851,30 @@ class _OpeningExplorerPageState extends ConsumerState<_OpeningExplorerPage>
                     // matching the reference-board mental model.
                     storageKey: 'desktop.board.right-rail.explorer.stack.v1',
                     gutterThickness: 6,
+                    defaultFirstPaneSize: (available) {
+                      if (_moveCount == 0) return 72;
+                      // Only promote to a fourth move when matching games
+                      // still have room for about five rows and their header.
+                      final rowLimit = available >= 304 ? 4 : 3;
+                      return DesktopOpeningExplorer.compactHeightForRows(
+                        math.min(_moveCount, rowLimit),
+                      );
+                    },
                     children: [
                       SplitChild(
                         label: 'Moves',
                         collapsedIcon: Icons.menu_book_outlined,
-                        minSize: 120,
+                        minSize: 54,
                         initialWeight: 0.42,
                         child: Listener(
                           behavior: HitTestBehavior.translucent,
                           onPointerDown: (_) {
-                            if (!widget.active) return;
+                            // On the first drag, revealing an auto-selected row
+                            // would pull the scroll position back to the top.
+                            // Actual row taps pick their focus themselves.
+                            if (!widget.active || widget.activeSection == 0) {
+                              return;
+                            }
                             _focusMovesPane();
                           },
                           child: movesPanel,
@@ -2678,7 +2883,7 @@ class _OpeningExplorerPageState extends ConsumerState<_OpeningExplorerPage>
                       SplitChild(
                         label: 'Games',
                         collapsedIcon: Icons.list_alt_rounded,
-                        minSize: 160,
+                        minSize: 96,
                         initialWeight: 0.58,
                         child: GestureDetector(
                           behavior: HitTestBehavior.translucent,
@@ -3495,3 +3700,6 @@ class _NotationKeyboardAreaState extends State<_NotationKeyboardArea> {
     );
   }
 }
+
+/// A UCI move, checked for every ply of the line on every step.
+final _kExplorerUciPattern = RegExp(r'^[a-h][1-8][a-h][1-8][qrbn]?$');

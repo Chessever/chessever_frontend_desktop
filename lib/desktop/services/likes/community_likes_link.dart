@@ -64,9 +64,10 @@ CommunityLikesLink? parseCommunityLikesLink(Uri uri, {required bool isWeb}) {
     return query.isEmpty ? const CommunityLikesLink() : null;
   }
   if (rest.length != 1) return null;
-  final period = CommunityLikesPeriod.values
-      .where((p) => p.name == rest.first)
-      .firstOrNull;
+  final period =
+      CommunityLikesPeriod.values
+          .where((p) => p.name == rest.first)
+          .firstOrNull;
   if (period == null) return null;
   if (query.keys.any((k) => k != 'date' && k != 'view')) return null;
 

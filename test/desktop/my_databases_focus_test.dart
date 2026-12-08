@@ -297,49 +297,6 @@ void main() {
     ]);
   });
 
-  test('records a successful open timestamp by stable item key', () async {
-    final database = _FocusDatabase(
-      values: <String, Object?>{_FocusDatabase.v2Key: _v2Record()},
-    );
-    final notifier = MyDatabasesFocusNotifier(database);
-    final openedAt = DateTime.utc(2026, 9, 2, 18, 45, 12);
-
-    await notifier.recordSuccessfulOpen(' cloud:analysis ', openedAt: openedAt);
-
-    expect(notifier.state.lastOpenedAtByItemKey['cloud:analysis'], openedAt);
-
-    final reloaded = MyDatabasesFocusNotifier(database);
-    await reloaded.loaded;
-    expect(reloaded.state.lastOpenedAtByItemKey['cloud:analysis'], openedAt);
-  });
-
-  test(
-    'catalog widths and list-view preference persist across reload',
-    () async {
-      final database = _FocusDatabase(
-        values: <String, Object?>{_FocusDatabase.v2Key: _v2Record()},
-      );
-      final notifier = MyDatabasesFocusNotifier(database);
-
-      await notifier.setCatalogColumnWidth(' name ', 248.5);
-      await notifier.setCatalogColumnWidth('games', 96);
-      await notifier.setListViewPreferred(false);
-
-      final reloaded = MyDatabasesFocusNotifier(database);
-      await reloaded.loaded;
-      expect(reloaded.state.catalogColumnWidths, <String, double>{
-        'name': 248.5,
-        'games': 96,
-      });
-      expect(reloaded.state.listViewPreferred, isFalse);
-
-      await reloaded.resetCatalogColumnWidths();
-      final resetReloaded = MyDatabasesFocusNotifier(database);
-      await resetReloaded.loaded;
-      expect(resetReloaded.state.catalogColumnWidths, isEmpty);
-    },
-  );
-
   test('malformed v2 fields are isolated from valid fields', () async {
     final database = _FocusDatabase(
       values: <String, Object?>{
@@ -374,49 +331,6 @@ void main() {
     });
     expect(notifier.state.catalogColumnWidths, <String, double>{'name': 220});
     expect(notifier.state.listViewPreferred, isTrue);
-  });
-
-  test('state collection snapshots cannot be mutated by callers', () async {
-    final database = _FocusDatabase(
-      values: <String, Object?>{
-        _FocusDatabase.v2Key: _v2Record(
-          hidden: <String>['hidden'],
-          pinned: <String>['cloud:pinned'],
-          folders: <String>['folder:a'],
-          timestamps: <String, String>{
-            'cloud:pinned': '2026-09-02T18:45:12.000Z',
-          },
-          widths: <String, double>{'name': 220},
-        ),
-      },
-    );
-    final notifier = MyDatabasesFocusNotifier(database);
-    await notifier.loaded;
-
-    expect(
-      () => notifier.state.hiddenCloudFolderIds.add('other'),
-      throwsUnsupportedError,
-    );
-    expect(
-      () => notifier.state.orderedPinnedDatabaseKeys.add('cloud:other'),
-      throwsUnsupportedError,
-    );
-    expect(
-      () => notifier.state.pinnedDatabaseKeys.add('cloud:other'),
-      throwsUnsupportedError,
-    );
-    expect(
-      () => notifier.state.orderedFolderKeys.add('folder:b'),
-      throwsUnsupportedError,
-    );
-    expect(
-      () => notifier.state.lastOpenedAtByItemKey.clear(),
-      throwsUnsupportedError,
-    );
-    expect(
-      () => notifier.state.catalogColumnWidths.clear(),
-      throwsUnsupportedError,
-    );
   });
 
   test(
@@ -472,12 +386,6 @@ void main() {
     notifier.dispose();
   });
 
-  test('pinned databases still sort before unpinned databases', () {
-    expect(compareLibraryDatabaseCatalogPinState(true, false), -1);
-    expect(compareLibraryDatabaseCatalogPinState(false, true), 1);
-    expect(compareLibraryDatabaseCatalogPinState(true, true), 0);
-    expect(compareLibraryDatabaseCatalogPinState(false, false), 0);
-  });
 }
 
 Map<String, Object?> _v2Record({

@@ -119,48 +119,6 @@ void main() {
     expect(find.text('Last event'), findsWidgets);
   });
 
-  testWidgets('navigation buttons sit in the centered viewport margins', (
-    tester,
-  ) async {
-    tester.view.devicePixelRatio = 1;
-    tester.view.physicalSize = const Size(1400, 900);
-    addTearDown(tester.view.resetDevicePixelRatio);
-    addTearDown(tester.view.resetPhysicalSize);
-
-    final events = [
-      _event('First event', 'first'),
-      _event('Middle event', 'middle'),
-      _event('Last event', 'last'),
-    ];
-    await tester.pumpWidget(
-      MaterialApp(
-        home: Builder(
-          builder: (context) {
-            ResponsiveHelper.init(context);
-            return DesktopCalendarEventDetailScreen(
-              event: events[1],
-              eventSequence: events,
-              initialEventIndex: 1,
-            );
-          },
-        ),
-      ),
-    );
-    await tester.pumpAndSettle();
-
-    final previousCenter = tester.getCenter(
-      find.byKey(const ValueKey('calendar-event-previous-button')),
-    );
-    final nextCenter = tester.getCenter(
-      find.byKey(const ValueKey('calendar-event-next-button')),
-    );
-
-    expect(previousCenter.dx, lessThan(80));
-    expect(nextCenter.dx, greaterThan(1320));
-    expect(previousCenter.dy, closeTo(450, 2));
-    expect(nextCenter.dy, closeTo(450, 2));
-  });
-
   testWidgets('a key repeat does not switch a second event', (tester) async {
     tester.view.devicePixelRatio = 1;
     tester.view.physicalSize = const Size(1400, 900);

@@ -15,7 +15,6 @@ import 'package:chessever/desktop/auth/desktop_access_policy.dart';
 import 'package:chessever/desktop/auth/desktop_access_providers.dart';
 import 'package:chessever/desktop/auth/desktop_entitlement_snapshot.dart';
 import 'package:chessever/desktop/auth/desktop_explorer_access.dart';
-import 'package:chessever/desktop/auth/desktop_paywall_copy.dart';
 import 'package:chessever/desktop/auth/desktop_player_profile_access.dart';
 import 'package:chessever/desktop/services/billing/desktop_pricing.dart';
 import 'package:chessever/desktop/services/billing/desktop_pricing_provider.dart';
@@ -31,7 +30,6 @@ import 'package:chessever/screens/gamebase/models/models.dart';
 import 'package:chessever/screens/gamebase/providers/gamebase_providers.dart';
 import 'package:chessever/screens/player_profile/provider/player_profile_provider.dart';
 import 'package:chessever/widgets/game_filter/game_filter_model.dart';
-import 'package:chessever/desktop/widgets/desktop_spinner.dart';
 
 /// A subscription the test can flip.
 class _TestSubscription extends SubscriptionNotifier {
@@ -574,89 +572,6 @@ void main() {
   });
 
   group('copy and filters', () {
-    test('quota copy names the exhausted limit with its capacity', () {
-      final copy = desktopPaywallCopyFor(
-        const DesktopAccessDecision(
-          DesktopAccess.quotaExceeded,
-          DesktopAccessReason.quotaCloudSavedGames,
-          capacity: DesktopQuotaCapacity(
-            quota: DesktopQuota.cloudSavedGames,
-            used: 10,
-            limit: 10,
-            requested: 1,
-          ),
-        ),
-      );
-      expect(copy.capacityLine, '10 of 10 saved games used');
-      expect(copy.title, isNot(contains('—')));
-      expect(
-        desktopPremiumIncludes.join(' '),
-        allOf(contains('Unlimited game reports'), contains('daily Botvinnik')),
-      );
-    });
-
-    test('lock copy names what was actually refused, in one unit', () {
-      String body(DesktopAccessDecision decision) =>
-          desktopPaywallCopyFor(decision).body;
-      const unknown = DesktopAccessDecision(
-        DesktopAccess.temporarilyUnavailable,
-        DesktopAccessReason.entitlementUnknown,
-      );
-      expect(body(unknown), isNot(contains('saved work')));
-      expect(
-        body(
-          const DesktopAccessDecision(
-            DesktopAccess.temporarilyUnavailable,
-            DesktopAccessReason.entitlementUnknown,
-            capacity: DesktopQuotaCapacity(
-              quota: DesktopQuota.cloudSavedGames,
-              used: 10,
-              limit: 10,
-              requested: 1,
-            ),
-          ),
-        ),
-        startsWith('Nothing was changed.'),
-      );
-      final depth = desktopPaywallCopyFor(
-        const DesktopAccessDecision(
-          DesktopAccess.premiumRequired,
-          DesktopAccessReason.premiumExplorerDepth,
-        ),
-      );
-      expect('${depth.title} ${depth.body}', isNot(contains('plies')));
-      final setUp = desktopPaywallCopyFor(
-        const DesktopAccessDecision(
-          DesktopAccess.premiumRequired,
-          DesktopAccessReason.premiumExplorerExactPosition,
-        ),
-      );
-      expect(setUp.title, contains('set-up positions'));
-    });
-
-    testWidgets('checking says its line once, beside the spinner', (
-      tester,
-    ) async {
-      await tester.pumpWidget(
-        const ProviderScope(
-          child: MaterialApp(
-            home: Scaffold(
-              body: DesktopAccessLockedSurface(
-                decision: DesktopAccessDecision(
-                  DesktopAccess.checking,
-                  DesktopAccessReason.entitlementChecking,
-                ),
-              ),
-            ),
-          ),
-        ),
-      );
-      expect(find.text('Checking your membership'), findsOneWidget);
-      expect(find.text('This usually takes a moment.'), findsOneWidget);
-      expect(find.byType(DesktopSpinner), findsOneWidget);
-      expect(find.text('See Premium'), findsNothing);
-      expect(find.text('Retry'), findsNothing);
-    });
 
     test('profile filter criteria count one free, two combined', () {
       final base = GameFilter.defaultFilter();

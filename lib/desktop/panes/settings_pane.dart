@@ -8,6 +8,8 @@ import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:motor/motor.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
+import 'package:chessever/desktop/site_pages/site_page_model.dart';
+import 'package:chessever/desktop/site_pages/site_page_state.dart';
 import 'package:chessever/desktop/widgets/desktop_scroll_controller.dart';
 import 'package:chessever/desktop/services/auth/desktop_auth_service.dart';
 import 'package:chessever/desktop/services/auth/desktop_guest_upgrade.dart';
@@ -29,6 +31,7 @@ import 'package:chessever/desktop/widgets/desktop_dialog_button.dart';
 import 'package:chessever/desktop/widgets/desktop_delete_account_dialog.dart';
 import 'package:chessever/desktop/widgets/botvinnik/botvinnik_ai_consent_dialog.dart';
 import 'package:chessever/desktop/widgets/keyboard_shortcuts_section.dart';
+import 'package:chessever/desktop/widgets/sign_in_with_apple_button.dart';
 import 'package:chessever/desktop/widgets/spring_scroll_physics.dart';
 import 'package:chessever/desktop/widgets/spring_tokens.dart';
 import 'package:chessever/desktop/services/engine/uci_engine.dart';
@@ -408,9 +411,11 @@ class _AccountSection extends ConsumerWidget {
                   label: signingIn ? 'Signing in…' : 'Sign in with Google',
                   onTap: signingIn ? null : onGoogleSignIn,
                 ),
-                _SecondaryButton(
-                  label: 'Sign in with Apple',
-                  onTap: signingIn ? null : onAppleSignIn,
+                SignInWithAppleButton(
+                  title: SignInWithAppleTitle.signIn,
+                  // Never smaller than the Google button beside it.
+                  height: 36,
+                  onPressed: signingIn ? null : onAppleSignIn,
                 ),
               ],
             ),
@@ -693,42 +698,54 @@ class _BoardSettingsSection extends ConsumerWidget {
 /// The privacy policy has to be reachable from inside the app at all times:
 /// the Board pane's stream panel embeds YouTube and Twitch players, and both
 /// providers' developer terms require an easily accessible policy that
-/// discloses the data those players collect.
-class _LegalSection extends StatelessWidget {
+/// discloses the data those players collect. These pages now open in the
+/// app itself (the website's footer pages), each with its chessever.com
+/// original one click away.
+class _LegalSection extends ConsumerWidget {
   const _LegalSection();
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
+    void open(SitePage page) => openSitePage(
+      ref.read(desktopSitePageByTabIdProvider.notifier),
+      ref.read(desktopTabsProvider.notifier),
+      ref.read(desktopTabsProvider).tabs,
+      page,
+    );
     return _Card(
-      title: 'Privacy & terms',
+      title: 'About ChessEver',
       icon: Icons.policy_outlined,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
+          _SettingsLinkRow(
+            icon: Icons.info_outline_rounded,
+            title: 'About',
+            subtitle: 'Who makes ChessEver, and why.',
+            onTap: () => open(SitePage.about),
+          ),
+          const SizedBox(height: 8),
+          _SettingsLinkRow(
+            icon: Icons.help_outline_rounded,
+            title: 'FAQ',
+            subtitle: 'Premium, platforms, PGNs and more.',
+            onTap: () => open(SitePage.faq),
+          ),
+          const SizedBox(height: 8),
           _SettingsLinkRow(
             icon: Icons.privacy_tip_outlined,
             title: 'Privacy policy',
             subtitle:
                 'What ChessEver collects, and what embedded YouTube, Twitch '
                 'and Kick players receive.',
-            onTap:
-                () => unawaited(
-                  launchDesktopWebUrl(
-                    Uri.https('chessever.com', '/privacy-policy'),
-                  ),
-                ),
+            onTap: () => open(SitePage.privacy),
           ),
           const SizedBox(height: 8),
           _SettingsLinkRow(
             icon: Icons.gavel_outlined,
             title: 'Terms of use',
             subtitle: 'The agreement that governs your use of ChessEver.',
-            onTap:
-                () => unawaited(
-                  launchDesktopWebUrl(
-                    Uri.https('chessever.com', '/terms-of-use'),
-                  ),
-                ),
+            onTap: () => open(SitePage.terms),
           ),
         ],
       ),

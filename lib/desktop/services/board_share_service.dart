@@ -59,16 +59,13 @@ class BoardShareService {
   static Future<void> sharePngBytes(Uint8List bytes, {String? subject}) async {
     if (kIsWeb) {
       // The browser's share sheet takes the bytes; there is no temp file.
-      await Share.shareXFiles(
-        [
-          XFile.fromData(
-            bytes,
-            mimeType: 'image/png',
-            name: 'chessever_position.png',
-          ),
-        ],
-        subject: subject ?? 'ChessEver Position',
-      );
+      await Share.shareXFiles([
+        XFile.fromData(
+          bytes,
+          mimeType: 'image/png',
+          name: 'chessever_position.png',
+        ),
+      ], subject: subject ?? 'ChessEver Position');
       return;
     }
     final tempDir = await getTemporaryDirectory();

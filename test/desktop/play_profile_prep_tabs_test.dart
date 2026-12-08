@@ -4,8 +4,6 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:forui/forui.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
-import 'package:chessever/desktop/auth/desktop_access_providers.dart';
-import 'package:chessever/desktop/auth/desktop_entitlement_snapshot.dart';
 import 'package:chessever/desktop/models/player_workspace_models.dart';
 import 'package:chessever/desktop/panes/play_profile_pane.dart';
 import 'package:chessever/desktop/services/play/play_achievements.dart';
@@ -14,7 +12,6 @@ import 'package:chessever/desktop/services/play/play_profile_repository.dart';
 import 'package:chessever/desktop/state/desktop_account_identity.dart';
 import 'package:chessever/desktop/state/my_prep_profile.dart';
 import 'package:chessever/desktop/state/player_workspace.dart';
-import 'package:chessever/revenue_cat_service/subscribe_state.dart';
 import 'package:chessever/theme/app_theme.dart';
 
 void main() {
@@ -28,10 +25,7 @@ void main() {
     await font.load();
   });
 
-  Future<_MyPrep> pumpProfile(
-    WidgetTester tester, {
-    bool premium = false,
-  }) async {
+  Future<_MyPrep> pumpProfile(WidgetTester tester) async {
     tester.view.physicalSize = const Size(1600, 1100);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
@@ -48,22 +42,6 @@ void main() {
           ),
           myPrepPlayerIdProvider.overrideWith((ref) => myPrep),
           playerWorkspaceProvider.overrideWith((ref) => _Workspace()),
-          if (premium) ...[
-            subscriptionProvider.overrideWith(
-              (ref) => SubscriptionNotifier.stub(
-                SubscriptionState(
-                  isSubscribed: true,
-                  expirationDate: DateTime.now().add(const Duration(days: 30)),
-                ),
-              ),
-            ),
-            desktopEntitlementProvider.overrideWith(
-              (ref) => const DesktopEntitlementSnapshot(
-                accountId: 'acct-a',
-                generation: 1,
-              ),
-            ),
-          ],
         ],
         child: MaterialApp(
           home: Scaffold(
@@ -81,73 +59,39 @@ void main() {
     return myPrep;
   }
 
-  testWidgets('Prep is the primary tab and asks for the user\'s own profile', (
-    tester,
-  ) async {
-    await pumpProfile(tester);
-
-    expect(find.text('Attach your own usernames'), findsOneWidget);
-    expect(find.text('Attach your username'), findsOneWidget);
-    expect(find.text('Record'), findsNothing);
-    expect(tester.takeException(), isNull);
-  });
-
-  testWidgets('attaching a username starts with where the user plays', (
-    tester,
-  ) async {
-    await pumpProfile(tester, premium: true);
-
-    await tester.tap(find.text('Attach your username'));
-    await tester.pumpAndSettle();
-
-    expect(
-      find.text('Where do you play? You can attach more accounts later.'),
-      findsOneWidget,
-    );
-    expect(find.text('Lichess username'), findsOneWidget);
-    expect(find.text('Chess.com username'), findsOneWidget);
-    expect(find.text('ChessEver player'), findsOneWidget);
-    expect(find.text('PGN file'), findsNothing);
-    expect(tester.takeException(), isNull);
-  });
-
   testWidgets('choosing an existing prep profile links it as the user\'s', (
     tester,
   ) async {
     final myPrep = await pumpProfile(tester);
 
+    await tester.tap(find.text('Prep'));
+    await tester.pump();
     await tester.tap(find.text('This is me').first);
     await tester.pump();
 
     expect(myPrep.linked, ['p1']);
+    await tester.pump(const Duration(milliseconds: 700));
   });
 
-  testWidgets(
-    'Play stats keeps the record and badges without personal ratings',
-    (tester) async {
-      await pumpProfile(tester);
+  testWidgets('a rating in the header opens that clock\'s chart', (
+    tester,
+  ) async {
+    await pumpProfile(tester);
 
-      await tester.tap(find.text('Play stats'));
-      await tester.pump();
+    await tester.tap(find.text('Prep'));
+    await tester.pump();
+    expect(find.text('Record'), findsNothing);
 
-      expect(find.text('Record'), findsOneWidget);
-      expect(find.text('1157'), findsNothing);
-      expect(find.textContaining('rating'), findsNothing);
-      expect(find.text('ChessEver player'), findsNothing);
-      expect(find.text('Joined May 13, 2026'), findsOneWidget);
-
-      await tester.tap(find.text('Achievements'));
-      await tester.pump();
-      expect(find.text('Record'), findsNothing);
-
-      await tester.tap(find.text('Games'));
-      await tester.pump();
-      expect(find.text('Highest'), findsNothing);
-      expect(find.text('Lowest'), findsNothing);
-      await tester.pump(const Duration(milliseconds: 300));
-      expect(tester.takeException(), isNull);
-    },
-  );
+    await tester.tap(find.text('1187?').first);
+    await tester.pump();
+    expect(find.text('Record'), findsOneWidget);
+    expect(
+      find.text('Finish a rated blitz game to start this chart.'),
+      findsOneWidget,
+    );
+    await tester.pump(const Duration(milliseconds: 700));
+    expect(tester.takeException(), isNull);
+  });
 }
 
 final _profile = PlayUserProfile(

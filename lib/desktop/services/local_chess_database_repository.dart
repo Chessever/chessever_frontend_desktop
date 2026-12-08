@@ -63,8 +63,7 @@ final class LocalChessPgnSourceChangedDuringAppend implements Exception {
 class LocalChessCacheDatabase {
   LocalChessCacheDatabase._();
 
-  static final LocalChessCacheDatabase instance =
-      LocalChessCacheDatabase._();
+  static final LocalChessCacheDatabase instance = LocalChessCacheDatabase._();
 
   static const String _dbFileName = 'chessever_local_chess.db';
 
@@ -247,8 +246,7 @@ class LocalChessCacheDatabase {
     final dartDefineEnabled = const bool.fromEnvironment(
       _localChessDevelopmentPurgeEnv,
     );
-    final environmentValue =
-        hostEnvironment[_localChessDevelopmentPurgeEnv];
+    final environmentValue = hostEnvironment[_localChessDevelopmentPurgeEnv];
     final flagFileExists = await flagFile.exists();
     final shouldPurge = shouldPurgeLocalChessCacheForDevelopment(
       isReleaseMode: kReleaseMode,
@@ -493,9 +491,7 @@ Future<T> _cancelableLocalChessFuture<T>(
 Future<sqflite.Database> _defaultLegacyLocalChessSqfliteDatabase() =>
     AppDatabase.instance.database;
 
-Future<void> createLocalChessCacheDatabaseSchema(
-  localsql.Database db,
-) async {
+Future<void> createLocalChessCacheDatabaseSchema(localsql.Database db) async {
   // Opening an already-current cache is a hot path for Player downloads and
   // stats. Re-entering the schema transaction used to run the PGN-hash and
   // position backfill queries every time. On a large cache that meant reading

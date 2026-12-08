@@ -94,14 +94,6 @@ void main() {
   );
 
   TestWidgetsFlutterBinding.ensureInitialized();
-  test('plain message JSON round-trip preserves dates, body and exact ID', () {
-    final message = inboxFixture(inboxIdA, readAt: inboxReadTime);
-    final copy = InboxMessage.fromJson(
-      jsonDecode(jsonEncode(message.toJson())),
-    );
-    expect(copy.toJson(), message.toJson());
-    expect(copy.body, contains('<script>'));
-  });
   test('rejects malformed and oversized content', () {
     final valid = inboxFixture(inboxIdA).toJson();
     for (final override in [

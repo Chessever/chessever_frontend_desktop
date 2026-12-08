@@ -1,9 +1,14 @@
 import 'dart:convert';
+import 'package:flutter/services.dart';
+
+import 'package:chessever/providers/game_video_sources_provider.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
 
 import 'package:chessever/desktop/services/broadcast_video_streams.dart';
 import 'package:chessever/desktop/state/broadcast_video_streams_provider.dart';
 import 'package:chessever/desktop/widgets/broadcast_video_panel.dart';
 import 'package:chessever/widgets/persistent_tab_state.dart';
+import 'package:country_flags/country_flags.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
@@ -25,9 +30,64 @@ import 'package:webview_platform_interface/webview_platform_interface.dart';
 /// * only the 20s stop-grace blanks a background player; returning after
 ///   the grace reloads on the same controller.
 void main() {
-  setUpAll(() {
+  setUpAll(() async {
+    TestWidgetsFlutterBinding.ensureInitialized().defaultBinaryMessenger
+        .setMockMessageHandler(
+          'com.abandoft.pigeon.webview_all_windows.WindowsWebViewHostApi.ensureEnvironment',
+          (_) async =>
+              const StandardMessageCodec().encodeMessage(<Object?>[null]),
+        );
     WebViewPlatform.instance = _FakeWebViewPlatform();
     SharedPreferences.setMockInitialValues(<String, Object>{});
+    await Supabase.initialize(
+      url: 'https://catalog.example.test',
+      anonKey: 'test-key',
+      httpClient: MockClient((request) async {
+        final rows =
+            request.url.queryParameters['id'] == 'eq.mirror-game'
+                ? <Object?>[
+                  <String, Object?>{
+                    'id': 'mirror-game',
+                    'tour_id': 'combined',
+                    'round_id': 'combined-r2',
+                    'player_white': 'White Player',
+                    'player_black': 'Black Player',
+                    'round': <String, Object?>{
+                      'starts_at': '2026-11-11T12:30:00Z',
+                    },
+                    'tour': <String, Object?>{
+                      'group_broadcast_id': 'event',
+                      'is_mirror': true,
+                    },
+                  },
+                ]
+                : <Object?>[
+                  <String, Object?>{
+                    'id':
+                        request.url.path.endsWith('/rounds')
+                            ? 'group-c-r2'
+                            : 'original-game',
+                    'tour_id': 'group-c',
+                    'round_id': 'group-c-r2',
+                    'player_white': 'White Player',
+                    'player_black': 'Black Player',
+                    'round': <String, Object?>{
+                      'starts_at': '2026-11-11T12:30:00Z',
+                    },
+                    'tour': <String, Object?>{
+                      'group_broadcast_id': 'event',
+                      'is_mirror': false,
+                    },
+                  },
+                ];
+        return http.Response(
+          jsonEncode(rows),
+          200,
+          headers: const {'content-type': 'application/json'},
+          request: request,
+        );
+      }),
+    );
   });
 
   setUp(_FakeWebViewPlatform.reset);
@@ -38,6 +98,206 @@ void main() {
     await tester.pumpWidget(const SizedBox());
     await tester.pump(const Duration(milliseconds: 1));
   }
+
+  testWidgets('analysis-only panels show flags and play without a link row', (
+    tester,
+  ) async {
+    addTearDown(() => disposeTree(tester));
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          gameVideoSourcesProvider.overrideWith(
+            (ref, key) async => [
+              for (final (name, id) in [
+                ('A Chess', 'abcdefghijk'),
+                ('B Chess', 'bcdefghijkl'),
+              ])
+                {
+                  'id': 'analysis-$id',
+                  'label': name,
+                  'provider': 'youtube',
+                  'sourceId': id,
+                  'url': 'https://www.youtube.com/watch?v=$id',
+                  'kind': 'analysis',
+                  'authorName': name,
+                  'language': 'tr',
+                },
+            ],
+          ),
+        ],
+        child: MaterialApp(
+          theme: ThemeData.dark().copyWith(platform: TargetPlatform.android),
+          home: const Scaffold(
+            body: SizedBox(
+              width: 500,
+              child: BroadcastVideoPanel(
+                tourId: '',
+                roundId: '',
+                gameId: 'recap-game',
+                tournamentStorageId: 'recap-event',
+                completed: true,
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    await _pumpUntilLoads(tester, 1);
+
+    final flags = find.byType(CountryFlag);
+    expect(flags, findsNWidgets(2));
+    final loads = _FakeWebViewPlatform.controllers.single.loads;
+    expect(loads.single.path, '/embed/analysis-video');
+    expect(loads.single.queryParameters['url'], contains('abcdefghijk'));
+    expect(find.byType(WebViewWidget), findsOneWidget);
+    expect(find.text('Open YouTube'), findsNothing);
+    expect(find.textContaining('can only be watched'), findsNothing);
+
+    await tester.tap(
+      find.byKey(
+        const ValueKey(
+          'desktop-broadcast-video-language-stream:analysis-bcdefghijkl',
+        ),
+      ),
+    );
+    await tester.pump(const Duration(milliseconds: 100));
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(loads.last.queryParameters['url'], contains('bcdefghijkl'));
+    expect(find.byType(WebViewWidget), findsOneWidget);
+    expect(find.text('Open YouTube'), findsNothing);
+  });
+
+  testWidgets('Combined plays the selected game original-group video', (
+    tester,
+  ) async {
+    addTearDown(() => disposeTree(tester));
+    final paths = <String>[];
+    // Theme matches the existing fake-player harness.
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          gameVideoSourcesProvider.overrideWith((ref, key) async => []),
+          broadcastVideoStreamsClientProvider.overrideWithValue(
+            BroadcastVideoStreamsClient(
+              httpClient: MockClient((request) async {
+                paths.add(request.url.path);
+                final original = request.url.path.contains('/group-c-r2/');
+                return http.Response(
+                  jsonEncode({
+                    'streams':
+                        original
+                            ? [
+                              {
+                                'id': 'kick-commentary',
+                                'label': 'Commentary',
+                                'provider': 'kick',
+                                'sourceId': 'commentary',
+                                'url': 'https://kick.com/commentary',
+                                'language': 'en',
+                              },
+                            ]
+                            : [],
+                    'source':
+                        original ? {'scope': 'tour', 'id': 'group-c'} : null,
+                  }),
+                  200,
+                );
+              }),
+            ),
+          ),
+        ],
+        child: MaterialApp(
+          theme: ThemeData.dark().copyWith(platform: TargetPlatform.android),
+          home: const Scaffold(
+            body: SizedBox(
+              width: 500,
+              child: BroadcastVideoPanel(
+                tourId: 'combined',
+                roundId: 'combined-r2',
+                gameId: 'mirror-game',
+                tournamentStorageId: 'event',
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    await _pumpUntilLoads(tester, 1);
+    expect(paths, contains('/api/broadcast/round/group-c-r2/video-streams'));
+    expect(
+      _FakeWebViewPlatform.controllers.single.loads.single,
+      broadcastVideoEmbedPageUri(
+        scope: 'tour',
+        scopeId: 'group-c',
+        streamId: 'kick-commentary',
+        play: true,
+      ),
+    );
+    expect(
+      find.byKey(const ValueKey<String>('desktop-broadcast-video-toggle')),
+      findsOneWidget,
+    );
+  });
+
+  testWidgets('compact Watch discovers sources and loads only on selection', (
+    tester,
+  ) async {
+    addTearDown(() => disposeTree(tester));
+    var selected = false;
+    late StateSetter setSurfaceState;
+    final availability = <bool>[];
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          gameVideoSourcesProvider.overrideWith(
+            (ref, key) async => [
+              {
+                'id': 'phone-analysis',
+                'label': 'Game recap',
+                'provider': 'youtube',
+                'sourceId': 'abcdefghijk',
+                'url': 'https://www.youtube.com/watch?v=abcdefghijk',
+                'kind': 'analysis',
+                'authorName': 'ChessEver',
+              },
+            ],
+          ),
+        ],
+        child: MaterialApp(
+          home: Scaffold(
+            body: StatefulBuilder(
+              builder: (context, setState) {
+                setSurfaceState = setState;
+                return BroadcastVideoPanel(
+                  tourId: '',
+                  gameId: 'phone-game',
+                  tournamentStorageId: 'phone-event',
+                  surfaceSelected: selected,
+                  onAvailabilityChanged: availability.add,
+                  onClose: () => setState(() => selected = false),
+                );
+              },
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(availability, [true]);
+    expect(_FakeWebViewPlatform.controllers, isEmpty);
+
+    setSurfaceState(() => selected = true);
+    await _pumpUntilLoads(tester, 1);
+    final controller = _FakeWebViewPlatform.controllers.single;
+    expect(controller.loads.single.path, '/embed/analysis-video');
+
+    await tester.tap(
+      find.byKey(const ValueKey<String>('desktop-broadcast-video-toggle')),
+    );
+    await tester.pump(const Duration(milliseconds: 250));
+    expect(selected, isFalse);
+    expect(controller.loads.last, Uri.parse('about:blank'));
+  });
 
   testWidgets('tab switches keep every broadcast player loaded', (
     tester,
@@ -208,14 +468,16 @@ void main() {
     final rail = tester.getRect(
       find.byKey(const ValueKey<String>('desktop-broadcast-video-languages')),
     );
-    final actions = tester.getRect(
-      find.byKey(const ValueKey<String>('desktop-broadcast-video-actions')),
+    final toggle = tester.getRect(
+      find.byKey(const ValueKey<String>('desktop-broadcast-video-toggle')),
     );
     final player = tester.getRect(find.byType(WebViewWidget));
 
     expect(rail.bottom, lessThanOrEqualTo(player.top));
-    expect(actions.bottom, lessThanOrEqualTo(player.top));
-    expect(find.text('⋯'), findsOneWidget);
+    expect(toggle.bottom, lessThanOrEqualTo(player.top));
+    // Web #890: the camera leads the rail, and the pin menu it replaced is gone.
+    expect(toggle.right, lessThanOrEqualTo(rail.left));
+    expect(find.text('⋯'), findsNothing);
     addTearDown(() => disposeTree(tester));
   });
 
@@ -235,9 +497,10 @@ void main() {
         of: find.byKey(
           const ValueKey<String>('desktop-broadcast-video-toggle'),
         ),
-        matching: find.byIcon(Icons.videocam_off_rounded),
+        matching: find.byIcon(Icons.videocam_rounded),
       ),
       findsOneWidget,
+      reason: 'a visible video shows the un-slashed camera',
     );
 
     await tester.tap(
@@ -256,9 +519,10 @@ void main() {
         of: find.byKey(
           const ValueKey<String>('desktop-broadcast-video-toggle'),
         ),
-        matching: find.byIcon(Icons.videocam_rounded),
+        matching: find.byIcon(Icons.videocam_off_rounded),
       ),
       findsOneWidget,
+      reason: 'a hidden video shows the slashed camera',
     );
 
     await tester.tap(
@@ -273,9 +537,10 @@ void main() {
         of: find.byKey(
           const ValueKey<String>('desktop-broadcast-video-toggle'),
         ),
-        matching: find.byIcon(Icons.videocam_off_rounded),
+        matching: find.byIcon(Icons.videocam_rounded),
       ),
       findsOneWidget,
+      reason: 'showing the player restores the camera icon',
     );
     addTearDown(() => disposeTree(tester));
   });

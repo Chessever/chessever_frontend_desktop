@@ -1,3 +1,16 @@
+import 'package:chessever/desktop/head_to_head/versus_models.dart';
+import 'package:chessever/desktop/head_to_head/versus_provider.dart';
+import 'package:chessever/desktop/news/news_providers.dart'
+    show
+        DesktopNewsFeed,
+        desktopNewsFeedProvider,
+        desktopNewsSelectedArticleIdProvider,
+        newsLinkOfKey;
+import 'package:chessever/desktop/reports/reports_providers.dart'
+    show reportsDateProvider, reportsGameTypeProvider;
+import 'package:chessever/desktop/site_pages/site_page_state.dart';
+import 'package:chessever/desktop/services/editorial/inbox_provider.dart';
+import 'package:chessever/desktop/state/combined_tournament.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
 import 'package:chessever/desktop/panes/library_pane.dart';
@@ -33,7 +46,7 @@ String desktopWebBasePath(TabKind kind) => switch (kind) {
   TabKind.favorites => '/favorites',
   TabKind.players => '/players',
   TabKind.rankings => '/rankings',
-  TabKind.calendar => '/calendar',
+  TabKind.calendar => '/broadcast',
   TabKind.countrymen => '/countrymen',
   TabKind.settings => '/broadcast/settings',
   TabKind.howToUse => '/learn',
@@ -48,6 +61,11 @@ String desktopWebBasePath(TabKind kind) => switch (kind) {
   TabKind.collections || TabKind.collectionWorkspace => '/collections',
   TabKind.inbox => '/app/inbox',
   TabKind.likes => '/app/likes',
+  // The website's Discovery links these app paths (lib/discovery.ts).
+  TabKind.news => '/app/news',
+  TabKind.reports => '/app/reports',
+  TabKind.headToHead => '/app/head-to-head',
+  TabKind.sitePage => '/about',
 };
 
 /// Parse list/tool routes BEFORE the deep-link parser: `settings`, `hubs` and
@@ -83,6 +101,9 @@ TabKind? desktopWebListKind(Uri uri) {
     '/play' => TabKind.play,
     '/collections' => TabKind.collections,
     '/inbox' || '/app/inbox' => TabKind.inbox,
+    '/news' || '/app/news' || '/auxnews' || '/app/auxnews' => TabKind.news,
+    '/reports' || '/app/reports' => TabKind.reports,
+    '/head-to-head' || '/app/head-to-head' => TabKind.headToHead,
     _ => null,
   };
 }
@@ -120,7 +141,13 @@ final desktopWebLocationProvider = Provider<String>((ref) {
           args?.sourceGame != null
               ? buildDesktopGameShareUrl(game: args!.sourceGame)
               : buildDesktopGameShareUrl(gameId: args?.gameId);
-      final query = <String, String>{};
+      final query = <String, String>{
+        if (args != null &&
+            hasCombinedTournamentSources(
+              args.eventGames.map((game) => game.tourId),
+            ))
+          'combined': '1',
+      };
       final currentSession =
           session != null &&
                   (args?.gameId == null ||
@@ -163,9 +190,17 @@ final desktopWebLocationProvider = Provider<String>((ref) {
         path = '$path/round/${Uri.encodeComponent(round.roundId)}';
       }
       final segment = ref.watch(tournamentDetailSegmentByTabIdProvider(tab.id));
-      return segment == TournamentDetailSegment.games
-          ? path
-          : '$path?tab=${segment.name}';
+      final combined = ref
+          .watch(combinedTournamentSelectionProvider)
+          .contains(event.id);
+      final query = <String, String>{
+        if (segment != TournamentDetailSegment.games) 'tab': segment.name,
+        if (combined) 'combined': '1',
+      };
+      return Uri(
+        path: path,
+        queryParameters: query.isEmpty ? null : query,
+      ).toString();
     case TabKind.playerProfile:
       final player = ref.watch(playerProfileByTabIdProvider)[tab.id];
       final identity =
@@ -198,12 +233,52 @@ final desktopWebLocationProvider = Provider<String>((ref) {
       final event = team?.selectedBroadcast;
       if (team == null || event == null) return '/broadcast';
       return '${_pathOf(buildDesktopEventShareUrl(id: event.id, title: event.name))}/team/${Uri.encodeComponent(team.teamName)}';
+    case TabKind.news:
+      // Under /app so a reload stays in the app (the website owns /news).
+      final key = ref.watch(desktopNewsSelectedArticleIdProvider);
+      final link = key == null ? null : newsLinkOfKey(key);
+      if (link != null) return '/app${link.path}';
+      return ref.watch(desktopNewsFeedProvider) == DesktopNewsFeed.auxiliary
+          ? '/app/auxnews'
+          : '/app/news';
+    case TabKind.headToHead:
+      return ref.watch(versusKindProvider) == VersusKind.countries
+          ? '/app/head-to-head/countries'
+          : '/app/head-to-head';
+    case TabKind.reports:
+      final type = ref.watch(reportsGameTypeProvider);
+      final day = ref.watch(reportsDateProvider);
+      return Uri(
+        path: type == null ? '/app/reports' : '/app/reports/${type.key}',
+        queryParameters:
+            day == null
+                ? null
+                : {
+                  'date':
+                      '${day.year.toString().padLeft(4, '0')}-${day.month.toString().padLeft(2, '0')}-${day.day.toString().padLeft(2, '0')}',
+                },
+      ).toString();
+    case TabKind.sitePage:
+      final page = sitePageForTab(
+        tab,
+        ref.watch(desktopSitePageByTabIdProvider),
+      );
+      return page?.path ?? '/about';
+    case TabKind.inbox:
+      final selected = ref.watch(desktopInboxSelectionProvider(tab.id));
+      final owner = ref.watch(inboxProvider.select((s) => s.ownerId));
+      return selected == null || selected.$1 != owner
+          ? '/app/inbox'
+          : '/app/inbox/${Uri.encodeComponent(selected.$2)}';
     case TabKind.collectionWorkspace:
       final collection =
           ref.watch(collectionWorkspaceArgsByTabIdProvider)[tab.id];
-      return collection == null
-          ? '/collections'
-          : '/collections/${Uri.encodeComponent(collection.slug)}';
+      if (collection == null) return '/collections';
+      final section = ref.watch(collectionWorkspaceSectionProvider(tab.id));
+      return Uri(
+        pathSegments: ['', 'collections', collection.slug],
+        queryParameters: section == null ? null : {'tab': section.name},
+      ).toString();
     case TabKind.databaseWorkspace:
       final database = ref.watch(databaseWorkspaceArgsByTabIdProvider)[tab.id];
       if (database == null) return '/databases';
@@ -267,6 +342,10 @@ void Function() captureDesktopWebPage(ProviderContainer container) {
   final boards = container.read(boardTabGameArgsByTabIdProvider);
   final sessions = container.read(boardPaneSessionByTabIdProvider);
   final events = container.read(tournamentByTabIdProvider);
+  final event = tab == null ? null : events[tab.id];
+  final combined =
+      event != null &&
+      container.read(combinedTournamentSelectionProvider).contains(event.id);
   final players = container.read(playerProfileByTabIdProvider);
   final playerSections = container.read(playerProfileSectionByTabIdProvider);
   final scorecards = container.read(playerScoreCardByTabIdProvider);
@@ -274,6 +353,14 @@ void Function() captureDesktopWebPage(ProviderContainer container) {
     playerScoreCardContextByTabIdProvider,
   );
   final teams = container.read(teamScoreCardByTabIdProvider);
+  final collectionSection =
+      tab?.kind == TabKind.collectionWorkspace
+          ? container.read(collectionWorkspaceSectionProvider(tab!.id))
+          : null;
+  final inboxSelection =
+      tab?.kind == TabKind.inbox
+          ? container.read(desktopInboxSelectionProvider(tab!.id))
+          : null;
   final collections = container.read(collectionWorkspaceArgsByTabIdProvider);
   final databases = container.read(databaseWorkspaceArgsByTabIdProvider);
   final smartTypes = container.read(desktopSmartGamesTypeByTabIdProvider);
@@ -345,6 +432,15 @@ void Function() captureDesktopWebPage(ProviderContainer container) {
     restore(playerScoreCardByTabIdProvider, scorecards);
     restore(playerScoreCardContextByTabIdProvider, scorecardContexts);
     restore(teamScoreCardByTabIdProvider, teams);
+    if (tab.kind == TabKind.inbox) {
+      container.read(desktopInboxSelectionProvider(tab.id).notifier).state =
+          inboxSelection;
+    }
+    if (tab.kind == TabKind.collectionWorkspace) {
+      container
+          .read(collectionWorkspaceSectionProvider(tab.id).notifier)
+          .state = collectionSection;
+    }
     restore(collectionWorkspaceArgsByTabIdProvider, collections);
     restore(databaseWorkspaceArgsByTabIdProvider, databases);
     restore(desktopSmartGamesTypeByTabIdProvider, smartTypes);
@@ -374,6 +470,12 @@ void Function() captureDesktopWebPage(ProviderContainer container) {
     }
     if (tab.kind == TabKind.tournamentDetail) {
       container.read(userSelectedRoundProvider.notifier).state = round;
+      if (event != null) {
+        // Apply synchronously before history snapshots the restored page.
+        container
+            .read(combinedTournamentSelectionProvider.notifier)
+            .select(event.id, combined);
+      }
     }
     if (miniatureSection != null) {
       container

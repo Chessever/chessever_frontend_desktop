@@ -1,5 +1,8 @@
 import 'dart:async';
+import 'dart:math' as math;
+import 'package:chessever/desktop/widgets/cut_item_fade.dart';
 import 'package:chessever/desktop/widgets/desktop_scroll_controller.dart';
+import 'package:chessever/desktop/utils/text_line_metrics.dart';
 import 'package:chessever/desktop/state/engine_formatted_display.dart';
 import 'package:chessever/desktop/auth/desktop_access_policy.dart';
 import 'package:chessever/desktop/auth/desktop_access_decision.dart';
@@ -7,10 +10,10 @@ import 'package:chessever/desktop/state/desktop_account_identity.dart';
 import 'package:chessever/desktop/widgets/desktop_paywall_dialog.dart';
 
 import 'package:chessever/desktop/services/engine/pv_san_formatter.dart';
-import 'package:flutter/foundation.dart' show kIsWeb, visibleForTesting;
+import 'package:flutter/foundation.dart'
+    show kIsWeb, visibleForTesting, listEquals;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import 'package:flutter_svg/flutter_svg.dart';
 import 'package:forui/forui.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:motor/motor.dart';
@@ -21,24 +24,33 @@ import 'package:chessever/desktop/services/engine/game_analysis_report.dart';
 import 'package:chessever/desktop/services/engine/game_report_request_coordinator.dart';
 import 'package:chessever/desktop/services/engine/game_report_book_lookup.dart';
 import 'package:chessever/desktop/services/engine/server_game_report.dart';
+import 'package:chessever/desktop/state/board_analysis_preferences.dart';
 import 'package:chessever/desktop/state/board_eval.dart';
+import 'package:chessever/desktop/services/toby/toby_label.dart'
+    show kTobyAttribution, kTobyFeatureLabel;
+import 'package:chessever/desktop/services/toby/toby_performance.dart';
+import 'package:chessever/desktop/services/toby/toby_prediction.dart'
+    show tobyReadsVariant;
 import 'package:chessever/screens/chessboard/game_review/classification_style.dart';
 import 'package:chessever/screens/chessboard/game_review/evaluation_graph_markers.dart';
 import 'package:chessever/desktop/widgets/cursor_mode.dart';
 import 'package:chessever/desktop/widgets/desktop_header_icon_button.dart';
 import 'package:chessever/desktop/widgets/desktop_tooltip.dart';
+import 'package:chessever/desktop/widgets/move_classification_icon.dart';
 import 'package:chessever/desktop/widgets/engine_settings_popover.dart';
 import 'package:chessever/desktop/widgets/move_hover_preview.dart';
 import 'package:chessever/desktop/widgets/resizable_split_view.dart';
 import 'package:chessever/desktop/widgets/spring_scroll_physics.dart';
 import 'package:chessever/desktop/widgets/spring_tokens.dart';
+import 'package:chessever/desktop/widgets/toby/what_toby_thinks.dart'
+    show TobyHeaderLabel, TobyLeadHosted, TobyViewTabs, WhatTobyThinks;
 import 'package:chessever/providers/engine_settings_provider.dart';
 import 'package:chessever/repository/gamebase/gamebase_repository.dart';
 import 'package:chessever/revenue_cat_service/subscribe_state.dart';
 import 'package:chessever/screens/chessboard/analysis/chess_game.dart';
-import 'package:chessever/screens/chessboard/provider/stockfish_singleton.dart';
 import 'package:chessever/theme/app_theme.dart';
 import 'package:chessever/widgets/auth/auth_upgrade_sheet.dart';
+import 'package:chessever/desktop/services/engine/stockfish_version.dart';
 
 import 'package:supabase_flutter/supabase_flutter.dart' show Supabase;
 
@@ -85,6 +97,13 @@ class EnginePanel extends ConsumerStatefulWidget {
     this.onPictureInPicture,
     this.pictureInPictureSelected = false,
     this.headerTrailing,
+    this.toby,
+    this.tobyFacts,
+    this.tobyHeaderLabel,
+    this.tobyTabSelected = false,
+    this.unifiedAnalysis = false,
+    this.tobyArrowsOnly,
+    this.showSettings = true,
   });
 
   final String fen;
@@ -148,6 +167,38 @@ class EnginePanel extends ConsumerStatefulWidget {
   /// Optional action clustered with the engine gear (board more-actions).
   final Widget? headerTrailing;
 
+  /// The "Toby Predicts" view. With it, the engine's name in the header
+  /// becomes two tabs ([TobyViewTabs]), "Stockfish" and "Toby Predicts";
+  /// without it (picture in picture, other hosts) the header is unchanged.
+  /// Built outside this panel's engine-tick builder, so a Stockfish update
+  /// never rebuilds it.
+  final Widget? toby;
+
+  /// The game facts the board's own Toby reading takes from its source game
+  /// (ratings and speed category). The Game Report's Toby rating sends the
+  /// same; without them it reads the PGN headers alone.
+  final TobyGameFacts? tobyFacts;
+  /// "Toby Predicts" for the header of the split ([dualAnalysisMinWidth]
+  /// and wider, Stockfish and Toby side by side): a [TobyHeaderLabel] built
+  /// from the same target and controller as [toby], so its card's what-if
+  /// inputs read Toby's one request. Null draws the name as plain text.
+  final Widget? tobyHeaderLabel;
+
+  /// Whether the reader chose the Toby Predicts tab. Its view then takes
+  /// the list area in place of Stockfish's lines, with
+  /// the engine on or off, and the live-engine half of the split when the
+  /// report is open. The engine keeps analysing: its score stays in the
+  /// header.
+  final bool tobyTabSelected;
+  final bool unifiedAnalysis;
+  final Widget? tobyArrowsOnly;
+
+  /// Whether the header carries the engine & board settings gear. Play
+  /// keeps its own choices (its Live help section) and hides it.
+  final bool showSettings;
+
+  static const double dualAnalysisMinWidth = 480;
+
   /// Test seam for driving report lifecycle transitions without spawning a
   /// real Stockfish process. The controller must remain stable for this
   /// widget's lifetime and is owned by the caller when supplied.
@@ -162,9 +213,125 @@ class EnginePanel extends ConsumerStatefulWidget {
   @visibleForTesting
   final Future<List<String>> Function(Map<String, String>)? pvSanFormatter;
 
+  /// The least width at which the header holds its controls and Toby's
+  /// tabs, whole, at [kEngineHeaderTabsMinScale] of their size or more.
+  /// [trailing] and [pictureInPicture] say whether the host adds the
+  /// more-actions button ([headerTrailing]) and the picture-in-picture
+  /// control ([onPictureInPicture]). The board's right rail keeps at least
+  /// this width, so the labels never shrink past that floor.
+  static double headerMinWidth(
+    BuildContext context, {
+    required bool trailing,
+    required bool pictureInPicture,
+  }) =>
+      _kHeaderPadding.horizontal +
+      (trailing ? _kHeaderControl + _kHeaderTrailingGap : 0) +
+      _kHeaderControl +
+      _kHeaderNameGap -
+      TobyViewTabs.labelInset +
+      TobyViewTabs.widthOf(context, compact: true) * kEngineHeaderTabsMinScale +
+      _kHeaderPowerGap +
+      _kHeaderControl +
+      _kHeaderEndGap +
+      (pictureInPicture ? _kHeaderControl + _kHeaderEndGap : 0);
+
+  /// The least height at which the pane still reads: its header closed up,
+  /// one whole line, and on the Toby Predicts tab Toby's attribution
+  /// under it. The board's right rail keeps at least this for the pane
+  /// whenever it can, before the notation under it.
+  static double leastHeight(BuildContext context) =>
+      _kCompactHeaderPadding.vertical +
+      math.max(_kHeaderControl, _EngineScoreDepthReadout.lineHeight(context)) +
+      WhatTobyThinks.leastHeight(context);
+
+  /// The height the board's right rail gives this pane, [width] wide,
+  /// whenever the notation under it can spare it; null for none.
+  ///
+  /// On the Toby Predicts tab: the header, Toby's reading line, three
+  /// whole rows and the attribution ([WhatTobyThinks.comfortableHeight]),
+  /// with the game report's least share under them while the report is
+  /// open. On the Stockfish tab: none, the rail's split alone decides.
+  /// A wide unified pane may show the split instead, where the header
+  /// carries Toby's name and the view has no reading line: whether the
+  /// engine is on is not known here, so this keeps the reading line and
+  /// errs a line tall rather than cut the third row.
+  /// It changes with the tab, never with the position, so moving through a
+  /// game never resizes the rail. The rail applies it once, as the tab is
+  /// chosen ([SplitChild.comfortableOnArrival]); the reader's drags and the
+  /// window's size decide after that.
+  double? railComfortableHeight(BuildContext context, {required double width}) {
+    if (toby == null || !tobyTabSelected) return null;
+    return _kHeaderPadding.vertical +
+        math.max(
+          _kHeaderControl,
+          _EngineScoreDepthReadout.lineHeight(context),
+        ) +
+        WhatTobyThinks.comfortableHeight(
+          context,
+          width: width,
+          compactPredictions: unifiedAnalysis,
+        ) +
+        (reportVisible
+            ? desktopEngineReportGutterThickness + _kReportMinHeight
+            : 0);
+  }
+
+  /// A fresh Board rail starts tall enough for three compact engine rows.
+  /// This seeds the split's initial weights only, never a saved height.
+  /// Wide enough for the split, Toby's half (the left one) is counted
+  /// without its reading line: the header carries its name, so its rows
+  /// start level with Stockfish's.
+  double? railInitialAnalysisHeight(BuildContext context, {required double width}) {
+    if (!unifiedAnalysis || reportVisible) return null;
+    final rowHeight = 14 + math.max(
+      16.0,
+      desktopTextLineSize(context, '1…Nf6', _PvTokensLine._style).height,
+    );
+    final stockfishHeight = 3 * rowHeight + 2 * _kLineGap + 12;
+    final tobyHeight = toby != null && width >= dualAnalysisMinWidth
+        ? WhatTobyThinks.comfortableHeight(
+            context,
+            width: width / 2,
+            compactPredictions: true,
+            leadHosted: true,
+          )
+        : 0.0;
+    return _kHeaderPadding.vertical +
+        math.max(_kHeaderControl, _EngineScoreDepthReadout.lineHeight(context)) +
+        math.max(stockfishHeight, tobyHeight);
+  }
+
   @override
   ConsumerState<EnginePanel> createState() => _EnginePanelState();
 }
+
+/// The least share of their size Toby's tabs are drawn at in the engine
+/// header, wherever the pane is at least [EnginePanel.headerMinWidth] wide.
+const double kEngineHeaderTabsMinScale = 0.9;
+
+/// The header's padding, its 28 px controls, and the gaps between them.
+const EdgeInsets _kHeaderPadding = EdgeInsets.fromLTRB(16, 12, 8, 12);
+const double _kHeaderControl = 28;
+const double _kHeaderTrailingGap = 4;
+const double _kHeaderNameGap = 8;
+const double _kHeaderPowerGap = 6;
+const double _kHeaderEndGap = 4;
+
+/// Where an engine line's text starts in its pane: the list's 16 px inset,
+/// the row's 1 px border and its 8 px padding. The split puts "Stockfish"
+/// over it.
+const double _kLineTextInset = 16 + 1 + 8;
+
+/// A pane shorter than the right rail's least engine pane (120 px, which
+/// only a rail too short for every pane's minimum hands out) closes its
+/// header up, so the lines keep room for one whole line.
+const double _kCompactHeaderBelow = 119;
+const EdgeInsets _kCompactHeaderPadding = EdgeInsets.fromLTRB(16, 6, 8, 6);
+
+/// The least heights of the list area and the game report while both are
+/// open, one over the other.
+const double _kReportListMinHeight = 80;
+const double _kReportMinHeight = 140;
 
 class _EnginePanelState extends ConsumerState<EnginePanel> {
   late final GameAnalysisReportController _reportController;
@@ -186,6 +353,11 @@ class _EnginePanelState extends ConsumerState<EnginePanel> {
   GameReportRequestResult? _requestNotice;
   bool _requesting = false;
   bool Function()? _reportOwnerIsCurrent;
+
+  /// The Toby rating query of the report on screen, rebuilt only when the
+  /// report, the game, its rating and source headers or the account change.
+  TobyPerformanceQuery? _tobyQuery;
+  Object? _tobyQueryInputs;
 
   @override
   void initState() {
@@ -372,6 +544,68 @@ class _EnginePanelState extends ConsumerState<EnginePanel> {
     setState(() => _requestNotice = notice.isBlocked ? notice : null);
   }
 
+  /// Toby's estimate for the completed report on screen, or null when there
+  /// is none to show (no report, or a variant Toby does not read). Watching
+  /// it only while the report is visible means leaving the report cancels the
+  /// request.
+  TobyPerformanceState? _watchTobyPerformance(
+    GameReportState reportState, {
+    required bool visible,
+  }) {
+    final report = reportState.report;
+    final game = widget.game;
+    if (!visible ||
+        reportState.status != GameReportStatus.completed ||
+        report == null ||
+        game == null ||
+        game.mainline.isEmpty ||
+        // A report still on screen for the previous game reads nothing.
+        report.fingerprint != _gameFingerprint ||
+        !tobyReadsVariant(widget.headers['Variant'])) {
+      return null;
+    }
+    final accountId = ref.watch(desktopAccountIdentityProvider).userId;
+    final headers = widget.headers;
+    final facts = widget.tobyFacts;
+    // Report and game compare by identity; the header facts and the board's
+    // facts by value, so a parent rebuilding its header map does not rebuild
+    // the request.
+    final inputs = (
+      report,
+      game,
+      accountId,
+      facts,
+      headers['WhiteElo'],
+      headers['BlackElo'],
+      headers['TimeControl'],
+      headers['Site'],
+      headers['Event'],
+    );
+    var query = _tobyQuery;
+    if (query == null || _tobyQueryInputs != inputs) {
+      query = TobyPerformanceQuery(
+        fingerprint: report.fingerprint,
+        accountId: accountId,
+        request: TobyPerformanceRequest.forReport(
+          report,
+          startFen: game.startingFen,
+          moves: [for (final move in game.mainline) move.uci],
+          whiteRating:
+              facts == null ? _headerRating('WhiteElo') : facts.whiteRating,
+          blackRating:
+              facts == null ? _headerRating('BlackElo') : facts.blackRating,
+          timeControl: headers['TimeControl'],
+          category: facts?.category,
+          site: headers['Site'],
+          event: headers['Event'],
+        ),
+      );
+      _tobyQuery = query;
+      _tobyQueryInputs = inputs;
+    }
+    return ref.watch(tobyPerformanceProvider(query));
+  }
+
   int? _headerRating(String key) {
     final raw = widget.headers[key]?.replaceAll(RegExp(r'[^0-9]'), '');
     return raw == null ? null : int.tryParse(raw);
@@ -399,7 +633,6 @@ class _EnginePanelState extends ConsumerState<EnginePanel> {
     ) {
       if (before != null && before != after) _reportController.invalidate();
     });
-    ref.watch(desktopAccountIdentityProvider);
     final reportAccess =
         !kIsWeb ||
         desktopPremiumAccess(ref.watch(subscriptionProvider)) ==
@@ -414,9 +647,19 @@ class _EnginePanelState extends ConsumerState<EnginePanel> {
     }
     final asyncSettings = ref.watch(engineSettingsProviderNew);
     final settings = asyncSettings.valueOrNull;
-    final engineOn =
-        settings?.showEngineAnalysis ??
-        const EngineSettings().showEngineAnalysis;
+    final prefs = widget.unifiedAnalysis
+        ? ref.watch(boardAnalysisPreferencesProvider)
+        : const BoardAnalysisPreferences();
+    final engineSettings = settings ?? const EngineSettings();
+    final stockfishOn = widget.unifiedAnalysis
+        ? prefs.stockfishAnalysis
+        : engineSettings.showEngineAnalysis;
+    final engineOn = !prefs.paused && stockfishOn;
+    final tobyReady = !widget.unifiedAnalysis || asyncSettings.hasValue;
+    final toby = prefs.paused || !tobyReady ? null : widget.toby;
+    final wantsTobyArrows = widget.unifiedAnalysis && tobyReady && !prefs.paused &&
+        widget.isForegroundTab &&
+        prefs.arrows(engineSettings) == BoardAnalysisArrows.toby;
     final reportOn = widget.reportVisible;
     final reportState =
         reportAccess && (_reportOwnerIsCurrent?.call() ?? true)
@@ -429,17 +672,14 @@ class _EnginePanelState extends ConsumerState<EnginePanel> {
       reportRunning: reportState.isRunning,
     );
 
-    // The engine readout (live dot / score / depth) only means anything once
-    // Stockfish can search this position. When it can't we still keep the
-    // header on screen so both independent toggles stay reachable.
-    final engineReady = StockfishSingleton().isEngineHealthy;
-    final engineActive =
-        engineOn &&
-        runLiveBoardAnalysis &&
-        (engineReady || widget.fen.isNotEmpty);
+    // A position starts the bundled engine on demand. An idle panel says
+    // nothing about engine availability; keep its controls reachable.
+    final engineActive = engineOn && asyncSettings.hasValue &&
+        runLiveBoardAnalysis && widget.fen.isNotEmpty;
 
     final reportContent = GameReportView(
       state: reportState,
+      tobyPerformance: _watchTobyPerformance(reportState, visible: reportOn),
       progressController: _reportController,
       game: widget.game,
       headers: widget.headers,
@@ -448,6 +688,13 @@ class _EnginePanelState extends ConsumerState<EnginePanel> {
       onCancel: _reportController.cancel,
       onJumpToPly: widget.onJumpToPly,
       requestNotice: _requestNotice,
+    );
+    // Built once per panel build, outside the engine-tick builder below, so a
+    // Stockfish update reuses this exact widget and never rebuilds Toby.
+    final tobyDriver = toby ?? (wantsTobyArrows ? widget.tobyArrowsOnly : null);
+    final tobyView = tobyDriver == null ? null : KeyedSubtree(
+      key: const ValueKey('toby-live-analysis'),
+      child: RepaintBoundary(child: tobyDriver),
     );
     // Engine ticks do not rebuild the report or schedule automatic analysis.
     return ListenableBuilder(
@@ -475,14 +722,14 @@ class _EnginePanelState extends ConsumerState<EnginePanel> {
               void playCurrent(String uci) {
                 if (!mounted ||
                     !widget.isForegroundTab ||
+                    (widget.unifiedAnalysis &&
+                        ref.read(boardAnalysisPreferencesProvider).paused) ||
                     widget.fen != targetFen ||
                     generation != _targetGeneration ||
                     !identical(_display.reading, sourceReading) ||
-                    ref
-                            .read(engineSettingsProviderNew)
-                            .valueOrNull
-                            ?.showEngineAnalysis !=
-                        true ||
+                    !(widget.unifiedAnalysis
+                        ? ref.read(boardAnalysisPreferencesProvider).stockfishAnalysis
+                        : ref.read(engineSettingsProviderNew).valueOrNull?.showEngineAnalysis == true) ||
                     !identical(
                       ref.read(boardEvalProvider(targetFen)),
                       sourceReading,
@@ -494,7 +741,9 @@ class _EnginePanelState extends ConsumerState<EnginePanel> {
 
               final engineContent =
                   liveAnalysisPausedForReport
-                      ? const _EnginePausedForReport()
+                      ? const _EngineStatusMessage(
+                        'Live analysis paused while the game report runs.',
+                      )
                       : engineActive
                       ? _EngineLinesSurface(
                         fen: _display.fen ?? widget.fen,
@@ -512,10 +761,14 @@ class _EnginePanelState extends ConsumerState<EnginePanel> {
                                 ? playCurrent
                                 : null,
                       )
-                      : const _EngineNotReady();
+                      : _EngineStatusMessage(
+                        widget.isForegroundTab
+                            ? 'Select a position to start analysis.'
+                            : 'Live analysis resumes when this tab is active.',
+                      );
 
-              final Widget? body =
-                  engineOn && reportOn
+              Widget? bodyFor(double width, Widget? listContent, bool tobyVisible) =>
+                  listContent != null && reportOn
                       ? ResizableSplitView(
                         axis: Axis.vertical,
                         storageKey: desktopEngineReportSplitStorageKey,
@@ -523,14 +776,28 @@ class _EnginePanelState extends ConsumerState<EnginePanel> {
                         gutterColor: kPrimaryColor,
                         children: [
                           SplitChild(
-                            minSize: 80,
+                            minSize: _kReportListMinHeight,
                             initialWeight: 0.40,
-                            label: 'Live engine',
+                            label:
+                                tobyVisible
+                                    ? kTobyFeatureLabel
+                                    : 'Live engine',
                             dismissible: false,
-                            child: engineContent,
+                            // Grows once on choosing Toby, then follows
+                            // drags and resizes like Stockfish's half.
+                            comfortableOnArrival: true,
+                            comfortableSize:
+                                tobyVisible
+                                    ? WhatTobyThinks.comfortableHeight(
+                                      context,
+                                      width: width,
+                                      compactPredictions: widget.unifiedAnalysis,
+                                    )
+                                    : null,
+                            child: listContent,
                           ),
                           SplitChild(
-                            minSize: 140,
+                            minSize: _kReportMinHeight,
                             initialWeight: 0.60,
                             label: 'Game report',
                             dismissible: false,
@@ -538,26 +805,97 @@ class _EnginePanelState extends ConsumerState<EnginePanel> {
                           ),
                         ],
                       )
-                      : engineOn
-                      ? engineContent
-                      : reportOn
-                      ? reportContent
-                      : null;
+                      : listContent ?? (reportOn ? reportContent : null);
 
               // Engine lines and the report remain independently toggled; when both
               // are visible, either can be resized without moving the notation boundary.
               return Container(
                 color: kBlack2Color,
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    _buildHeader(
-                      engineOn: engineOn,
-                      engineActive: engineActive,
-                      reading: reading,
-                    ),
-                    if (body != null) Expanded(child: body),
-                  ],
+                child: LayoutBuilder(
+                  builder: (context, constraints) {
+                    final width = constraints.maxWidth;
+                    final split = widget.unifiedAnalysis && engineOn &&
+                        toby != null && !reportOn && width >= EnginePanel.dualAnalysisMinWidth;
+                    final tobyVisible = toby != null &&
+                        (split || widget.tobyTabSelected || (widget.unifiedAnalysis && !engineOn));
+                    final stockfishVisible = engineOn && (!tobyVisible || split);
+                    final keepToby = tobyView != null && (tobyVisible || wantsTobyArrows);
+                    final hasLiveBody = stockfishVisible || tobyVisible;
+                    final Widget? listContent = !hasLiveBody ? null : Stack(
+                      fit: StackFit.expand,
+                      children: [
+                        // In the split Stockfish takes the right half, under
+                        // its score; Toby the left. The divider runs through
+                        // the header too (drawn over the whole pane below).
+                        if (stockfishVisible)
+                          Positioned.fill(left: split ? width / 2 + 1 : 0, child: engineContent),
+                        if (keepToby)
+                          Positioned.fill(
+                            key: const ValueKey('toby-analysis-slot'),
+                            right: split ? width / 2 : 0,
+                            child: Offstage(
+                              offstage: !tobyVisible,
+                              child: ExcludeFocus(
+                                excluding: !tobyVisible,
+                                // In the split the header carries Toby's
+                                // name, so the view drops its reading line.
+                                child: TobyLeadHosted(hosted: split, child: tobyView),
+                              ),
+                            ),
+                          ),
+                      ],
+                    );
+                    final body = bodyFor(width, listContent, tobyVisible);
+                    final content = Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        _buildHeader(
+                          engineOn: engineOn,
+                          engineActive: engineActive,
+                          reading: reading,
+                          withToby: toby != null && !split &&
+                              (!widget.unifiedAnalysis || engineOn),
+                          tobyOnly: widget.unifiedAnalysis && tobyVisible && !engineOn,
+                          analysisPaused: prefs.paused,
+                          compact: constraints.maxHeight < _kCompactHeaderBelow,
+                          splitWidth: split ? width : null,
+                        ),
+                        if (body != null) Expanded(child: body),
+                      ],
+                    );
+                    // One Stack in every mode, so the content keeps its
+                    // place (and Toby's view its state) as the pane crosses
+                    // into and out of the split. Passthrough: the content is
+                    // laid out exactly as if it were returned alone.
+                    return Stack(
+                      fit: StackFit.passthrough,
+                      children: [
+                        content,
+                        // The split's two equal panes: one divider from the
+                        // header's top to the pane's bottom.
+                        if (split)
+                          Positioned(
+                            top: 0,
+                            bottom: 0,
+                            left: width / 2,
+                            child: const VerticalDivider(
+                              width: 1,
+                              thickness: 1,
+                              color: kDividerColor,
+                            ),
+                          ),
+                        // Arrow source is independent of the selected panel.
+                        // An offstage driver shares the exact same keyed
+                        // reading as the visible Toby view and board bar,
+                        // without another request.
+                        if (keepToby && !hasLiveBody)
+                          Positioned(
+                            left: 0, top: 0, width: 240, height: 100,
+                            child: Offstage(child: ExcludeFocus(child: tobyView)),
+                          ),
+                      ],
+                    );
+                  },
                 ),
               );
             },
@@ -568,65 +906,345 @@ class _EnginePanelState extends ConsumerState<EnginePanel> {
   /// Persistent header carrying the engine toggle, optional PiP control,
   /// engine gear, and optional trailing chrome. The engine readout collapses
   /// away when the engine is off so the report can own the panel alone.
+  ///
+  /// With Toby, the engine's name becomes the two tabs, in the same place
+  /// and the same row. The tabs are never cut: in a narrow pane the readout
+  /// yields first, the depth and then the score (the eval bar beside the
+  /// board still shows it); the controls stay.
   Widget _buildHeader({
     required bool engineOn,
     required bool engineActive,
     required BoardEvalState reading,
+    required bool withToby,
+    required bool tobyOnly,
+    required bool analysisPaused,
+    bool compact = false,
+    double? splitWidth,
   }) {
+    if (splitWidth != null) {
+      return _buildSplitHeader(
+        width: splitWidth,
+        engineOn: engineOn,
+        reading: engineActive ? reading : null,
+        analysisPaused: analysisPaused,
+        compact: compact,
+      );
+    }
     return Padding(
-      padding: const EdgeInsets.fromLTRB(16, 12, 8, 12),
+      padding: compact ? _kCompactHeaderPadding : _kHeaderPadding,
       child: Row(
         children: [
-          if (widget.headerTrailing != null) ...[
-            SizedBox.square(dimension: 28, child: widget.headerTrailing!),
-            const SizedBox(width: 4),
-          ],
-          const EngineSettingsPopover(dimension: 28),
-          const SizedBox(width: 8),
-          Expanded(
-            // A clipped "St…" reads as broken; in a narrow rail the score and
-            // controls say enough, so the name steps aside instead.
-            child: LayoutBuilder(
-              builder:
-                  (context, constraints) =>
-                      constraints.maxWidth < 64
-                          ? const SizedBox.shrink()
-                          : Text(
-                            'Stockfish',
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: TextStyle(
-                              color: engineOn ? kWhiteColor : kWhiteColor70,
-                              fontSize: 13,
-                              fontWeight: FontWeight.w600,
-                            ),
-                          ),
-            ),
+          ..._headerLeadingControls(),
+          // The first tab's label lands where the engine's name stood.
+          SizedBox(
+            width:
+                withToby
+                    ? _kHeaderNameGap - TobyViewTabs.labelInset
+                    : _kHeaderNameGap,
           ),
-          if (engineActive) ...[
+          Expanded(
+            child:
+                withToby
+                    ? _TabsAndReadout(
+                      reading: engineActive ? reading : null,
+                      showTobyAboutOnHover: widget.unifiedAnalysis,
+                    )
+                    // A clipped "St…" reads as broken; in a narrow rail the
+                    // score and controls say enough, so the name steps aside
+                    // instead.
+                    : LayoutBuilder(
+                      builder:
+                          (context, constraints) =>
+                              constraints.maxWidth < 64
+                                  ? const SizedBox.shrink()
+                                  : Text(
+                                    tobyOnly || analysisPaused
+                                        ? 'Analysis'
+                                        : kStockfishShortLabel,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: TextStyle(
+                                      color:
+                                          engineOn
+                                              ? kWhiteColor
+                                              : kWhiteColor70,
+                                      fontSize: 13,
+                                      fontWeight: FontWeight.w600,
+                                    ),
+                                  ),
+                    ),
+          ),
+          if (!withToby && engineActive) ...[
             const SizedBox(width: 8),
             _EngineScoreDepthReadout(snapshot: reading),
           ],
-          const SizedBox(width: 6),
-          _EngineQuickToggle(enabled: engineOn),
-          const SizedBox(width: 4),
+          const SizedBox(width: _kHeaderPowerGap),
+          _EngineQuickToggle(
+            enabled: widget.unifiedAnalysis ? !analysisPaused : engineOn,
+            master: widget.unifiedAnalysis,
+          ),
+          const SizedBox(width: _kHeaderEndGap),
           if (widget.onPictureInPicture != null) ...[
             _EnginePictureInPictureButton(
               selected: widget.pictureInPictureSelected,
               onPress: widget.onPictureInPicture!,
             ),
-            const SizedBox(width: 4),
+            const SizedBox(width: _kHeaderEndGap),
           ],
         ],
+      ),
+    );
+  }
+
+  /// The header's leading controls: the more-actions button and the gear.
+  List<Widget> _headerLeadingControls() => [
+    if (widget.headerTrailing != null) ...[
+      SizedBox.square(
+        dimension: _kHeaderControl,
+        child: widget.headerTrailing!,
+      ),
+      const SizedBox(width: _kHeaderTrailingGap),
+    ],
+    if (widget.showSettings)
+      EngineSettingsPopover(
+        dimension: _kHeaderControl,
+        unifiedAnalysis: widget.unifiedAnalysis,
+      ),
+  ];
+
+  /// The header of the split, [width] wide, Toby's rows on the left half
+  /// and Stockfish's lines on the right, under the engine's score: the two
+  /// names on one line, each over its own pane ("Toby Predicts" after the
+  /// leading controls, "Stockfish" where its lines' text starts), and the
+  /// readout, the power toggle and picture in picture at the right end,
+  /// where they are in every header. The names are never cut: as room runs
+  /// out the depth goes first, then the score (the eval bar beside the
+  /// board still shows it); the controls stay.
+  Widget _buildSplitHeader({
+    required double width,
+    required bool engineOn,
+    required BoardEvalState? reading,
+    required bool analysisPaused,
+    required bool compact,
+  }) {
+    final padding = compact ? _kCompactHeaderPadding : _kHeaderPadding;
+    final stockfishLeft = width / 2 + 1 + _kLineTextInset;
+    final score =
+        reading == null
+            ? null
+            : _EngineScoreDepthReadout.scoreSize(context, reading);
+    final depth =
+        reading == null
+            ? 0.0
+            : _DepthChip.widthOf(
+              context,
+              depth: reading.depth,
+              isEvaluating: reading.isEvaluating,
+            );
+    const gap = _TabsAndReadout._gap;
+    return Padding(
+      padding: padding,
+      child: ConstrainedBox(
+        // The row keeps the score's height whether it shows or not, so the
+        // lines under the header never jump.
+        constraints: BoxConstraints(minHeight: score?.height ?? 0),
+        child: Row(
+          children: [
+            SizedBox(
+              width: math.max(0, stockfishLeft - padding.left),
+              child: Row(
+                children: [
+                  ..._headerLeadingControls(),
+                  const SizedBox(width: _kHeaderNameGap),
+                  widget.tobyHeaderLabel ??
+                      const Text(
+                        kTobyFeatureLabel,
+                        maxLines: 1,
+                        softWrap: false,
+                        style: TobyHeaderLabel.style,
+                      ),
+                ],
+              ),
+            ),
+            Text(
+              TobyViewTabs.stockfishLabel,
+              maxLines: 1,
+              softWrap: false,
+              style: TobyHeaderLabel.style.copyWith(
+                color: engineOn ? kWhiteColor : kWhiteColor70,
+              ),
+            ),
+            Expanded(
+              child: LayoutBuilder(
+                builder: (context, constraints) {
+                  final room = constraints.maxWidth;
+                  final showScore =
+                      score != null && gap + score.width <= room;
+                  final showDepth =
+                      showScore &&
+                      depth > 0 &&
+                      gap + score.width + gap + depth <= room;
+                  if (!showScore) return const SizedBox.shrink();
+                  return Align(
+                    alignment: Alignment.centerRight,
+                    child: _EngineScoreDepthReadout(
+                      snapshot: reading!,
+                      showDepth: showDepth,
+                    ),
+                  );
+                },
+              ),
+            ),
+            const SizedBox(width: _kHeaderPowerGap),
+            _EngineQuickToggle(
+              enabled: widget.unifiedAnalysis ? !analysisPaused : engineOn,
+              master: widget.unifiedAnalysis,
+            ),
+            const SizedBox(width: _kHeaderEndGap),
+            if (widget.onPictureInPicture != null) ...[
+              _EnginePictureInPictureButton(
+                selected: widget.pictureInPictureSelected,
+                onPress: widget.onPictureInPicture!,
+              ),
+              const SizedBox(width: _kHeaderEndGap),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// The header's middle with Toby: the two tabs, and the engine's readout at
+/// the end. The tabs always keep their whole labels. As room runs out the
+/// depth goes first; then the labels move closer together, which keeps the
+/// score; then the score goes (the eval bar beside the board still shows
+/// it). While the engine shows a reading the row keeps the score's height
+/// either way, so the lines under the header never jump when the score
+/// comes and goes.
+///
+/// Only a pane narrower than [EnginePanel.headerMinWidth] (a split that
+/// cannot honour its minimums) scales the labels below
+/// [kEngineHeaderTabsMinScale]; they still shrink whole rather than clip.
+class _TabsAndReadout extends StatelessWidget {
+  const _TabsAndReadout({
+    required this.reading,
+    required this.showTobyAboutOnHover,
+  });
+
+  final bool showTobyAboutOnHover;
+
+  /// The engine's reading, or null when it shows none (engine off, paused).
+  final BoardEvalState? reading;
+
+  /// Between the tabs and the readout, and inside the readout.
+  static const double _gap = 8;
+
+  @override
+  Widget build(BuildContext context) {
+    final reading = this.reading;
+    final score =
+        reading == null
+            ? null
+            : _EngineScoreDepthReadout.scoreSize(context, reading);
+    final depth =
+        reading == null
+            ? 0.0
+            : _DepthChip.widthOf(
+              context,
+              depth: reading.depth,
+              isEvaluating: reading.isEvaluating,
+            );
+    return ConstrainedBox(
+      constraints: BoxConstraints(minHeight: score?.height ?? 0),
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          final room = constraints.maxWidth;
+          final full = TobyViewTabs.widthOf(context);
+          final compact = TobyViewTabs.widthOf(context, compact: true);
+          bool fits(
+            double tabs, {
+            bool withScore = false,
+            bool withDepth = false,
+          }) =>
+              tabs +
+                  (withScore ? _gap + score!.width : 0) +
+                  (withDepth ? _gap + depth : 0) <=
+              room;
+
+          // The labels close up as soon as the tabs and the score no longer
+          // fit side by side, and stay close as the pane narrows further.
+          final compactTabs = !fits(full, withScore: score != null);
+          final tabsWidth = compactTabs ? compact : full;
+          final showScore = score != null && fits(tabsWidth, withScore: true);
+          final showDepth =
+              showScore &&
+              depth > 0 &&
+              fits(tabsWidth, withScore: true, withDepth: true);
+          final Widget tabs =
+              compactTabs && compact > room
+                  ? Flexible(
+                    child: FittedBox(
+                      fit: BoxFit.scaleDown,
+                      alignment: Alignment.centerLeft,
+                      child: TobyViewTabs(
+                        compact: true,
+                        showAboutOnHover: showTobyAboutOnHover,
+                      ),
+                    ),
+                  )
+                  : TobyViewTabs(
+                      compact: compactTabs,
+                      showAboutOnHover: showTobyAboutOnHover,
+                    );
+          return Row(
+            children: [
+              tabs,
+              if (showScore) ...[
+                const Spacer(),
+                _EngineScoreDepthReadout(
+                  snapshot: reading!,
+                  showDepth: showDepth,
+                ),
+              ],
+            ],
+          );
+        },
       ),
     );
   }
 }
 
 class _EngineScoreDepthReadout extends StatelessWidget {
-  const _EngineScoreDepthReadout({required this.snapshot});
+  const _EngineScoreDepthReadout({
+    required this.snapshot,
+    this.showDepth = true,
+  });
 
   final BoardEvalState snapshot;
+
+  /// Whether the depth shows beside the score. A narrow header with Toby's
+  /// tabs lets it go first.
+  final bool showDepth;
+
+  static const TextStyle _scoreStyle = TextStyle(
+    color: kPrimaryColor,
+    fontSize: 22,
+    fontWeight: FontWeight.w700,
+    fontFeatures: [FontFeature.tabularFigures()],
+  );
+
+  /// The score's size for [snapshot], laid out as it is here.
+  static Size scoreSize(BuildContext context, BoardEvalState snapshot) =>
+      desktopTextLineSize(
+        context,
+        _formatScore(snapshot.evaluation, snapshot.mate),
+        _scoreStyle,
+      );
+
+  /// The score's line height, whatever the score.
+  static double lineHeight(BuildContext context) =>
+      desktopTextLineSize(context, '+0.00', _scoreStyle).height;
 
   @override
   Widget build(BuildContext context) {
@@ -635,15 +1253,17 @@ class _EngineScoreDepthReadout extends StatelessWidget {
       children: [
         Text(
           _formatScore(snapshot.evaluation, snapshot.mate),
-          style: const TextStyle(
-            color: kPrimaryColor,
-            fontSize: 22,
-            fontWeight: FontWeight.w700,
-            fontFeatures: [FontFeature.tabularFigures()],
-          ),
+          maxLines: 1,
+          softWrap: false,
+          style: _scoreStyle,
         ),
-        const SizedBox(width: 8),
-        _DepthChip(depth: snapshot.depth, isEvaluating: snapshot.isEvaluating),
+        if (showDepth) ...[
+          const SizedBox(width: 8),
+          _DepthChip(
+            depth: snapshot.depth,
+            isEvaluating: snapshot.isEvaluating,
+          ),
+        ],
       ],
     );
   }
@@ -689,7 +1309,10 @@ class _EngineLinesSnapshot {
       Object.hash(isEvaluating, statusText, Object.hashAll(pvs));
 }
 
-class _EngineLinesSurface extends ConsumerWidget {
+/// Between two engine lines.
+const double _kLineGap = 6;
+
+class _EngineLinesSurface extends StatefulWidget {
   const _EngineLinesSurface({
     required this.fen,
     required this.onPlayUci,
@@ -708,9 +1331,44 @@ class _EngineLinesSurface extends ConsumerWidget {
   final Object playOwner;
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final snapshot = _EngineLinesSnapshot.fromState(state);
+  State<_EngineLinesSurface> createState() => _EngineLinesSurfaceState();
+}
+
+class _EngineLinesSurfaceState extends State<_EngineLinesSurface> {
+  final _rows = <int, _PvLine>{};
+
+  // Cached rows must use the newest reading's play guard, even when their
+  // own score and moves did not change on this engine tick.
+  void _play(String uci) => widget.onPlayUci?.call(uci);
+
+  Widget _row(int index) {
+    final old = _rows[index];
+    final pv = widget.state.pvs[index];
+    final san = widget.sanLines[index];
+    if (old != null &&
+        old.pv == pv &&
+        old.fen == widget.fen &&
+        old.playOwner == widget.playOwner &&
+        old.interactive == widget.interactive &&
+        (old.onPlayUci != null) == (widget.onPlayUci != null) &&
+        listEquals(old.formattedSan, san)) {
+      return old;
+    }
+    return _rows[index] = _PvLine(
+      pv: pv,
+      fen: widget.fen,
+      onPlayUci: widget.onPlayUci == null ? null : _play,
+      playOwner: widget.playOwner,
+      interactive: widget.interactive,
+      formattedSan: san,
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final snapshot = _EngineLinesSnapshot.fromState(widget.state);
     final pvs = snapshot.pvs;
+    _rows.removeWhere((index, _) => index >= pvs.length);
     if (pvs.isEmpty) {
       return Padding(
         padding: const EdgeInsets.fromLTRB(16, 0, 8, 12),
@@ -725,23 +1383,41 @@ class _EngineLinesSurface extends ConsumerWidget {
         ),
       );
     }
-    return DesktopScrollHost(
-      child: ListView.separated(
-        physics: const DesktopScrollPhysics(),
-        padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
-        itemCount: pvs.length,
-        separatorBuilder: (_, __) => const SizedBox(height: 6),
-        itemBuilder:
-            (context, index) => _PvLine(
-              rank: index + 1,
-              pv: pvs[index],
-              fen: fen,
-              onPlayUci: onPlayUci,
-              playOwner: playOwner,
-              interactive: interactive,
-              formattedSan: sanLines[index],
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Expanded(
+          // A line the pane's bottom edge cuts dissolves into the pane, as
+          // in the Toby Predicts tab, instead of losing its glyphs'
+          // lower half to the edge.
+          child: CutItemFade(
+            child: DesktopScrollHost(
+              child: ListView(
+                physics: const DesktopScrollPhysics(),
+                padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
+                children: [
+                  CutFadeItems(
+                    gap: _kLineGap,
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        for (var index = 0; index < pvs.length; index++)
+                          Padding(
+                            padding: EdgeInsets.only(
+                              bottom: index == pvs.length - 1 ? 0 : _kLineGap,
+                            ),
+                            // Each line repaints on its own engine ticks.
+                            child: RepaintBoundary(child: _row(index)),
+                          ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
             ),
-      ),
+          ),
+        ),
+      ],
     );
   }
 }
@@ -758,9 +1434,14 @@ class GameReportView extends StatefulWidget {
     required this.onJumpToPly,
     this.progressController,
     this.requestNotice,
+    this.tobyPerformance,
   });
 
   final GameReportState state;
+
+  /// Toby's estimate for the completed report. Null hides the Toby rating
+  /// row, as does an unavailable estimate; loading shows a placeholder.
+  final TobyPerformanceState? tobyPerformance;
 
   /// Optional live source for the running progress bar. When provided, only the
   /// bar re-renders on each engine tick (via a scoped ListenableBuilder) so the
@@ -940,7 +1621,12 @@ class _GameReportViewState extends State<GameReportView> {
             ),
           ],
           const SizedBox(height: 10),
-          _ReportMetrics(white: white, black: black, report: report),
+          _ReportMetrics(
+            white: white,
+            black: black,
+            report: report,
+            toby: widget.tobyPerformance,
+          ),
           const SizedBox(height: 12),
           _ReportEvaluationGraph(
             report: report,
@@ -1192,11 +1878,13 @@ class _ReportMetrics extends StatelessWidget {
     required this.white,
     required this.black,
     required this.report,
+    this.toby,
   });
 
   final String white;
   final String black;
   final GameAnalysisReport report;
+  final TobyPerformanceState? toby;
 
   @override
   Widget build(BuildContext context) {
@@ -1232,6 +1920,23 @@ class _ReportMetrics extends StatelessWidget {
               '${report.blackEstimatedRating}',
             ),
           ],
+          if (tobyRatingCells(toby) case final cells?) ...[
+            const SizedBox(height: 5),
+            Semantics(
+              container: true,
+              label: tobyRatingSemanticsLabel(toby, white: white, black: black),
+              child: ExcludeSemantics(
+                child: _metric(
+                  cells.white,
+                  kTobyPerformanceLabel,
+                  cells.black,
+                  muted: cells.loading,
+                  labelTooltip:
+                      '$kTobyPerformanceDescription\n$kTobyAttribution',
+                ),
+              ),
+            ),
+          ],
         ],
       ),
     );
@@ -1254,12 +1959,19 @@ class _ReportMetrics extends StatelessWidget {
     String label,
     String right, {
     String suffix = '',
+    bool muted = false,
+    String? labelTooltip,
   }) {
-    const valueStyle = TextStyle(
-      color: kWhiteColor,
+    final valueStyle = TextStyle(
+      color: muted ? kWhiteColor70 : kWhiteColor,
       fontSize: 13,
       fontWeight: FontWeight.w700,
-      fontFeatures: [FontFeature.tabularFigures()],
+      fontFeatures: const [FontFeature.tabularFigures()],
+    );
+    final labelText = Text(
+      label,
+      textAlign: TextAlign.center,
+      style: const TextStyle(color: kWhiteColor70, fontSize: 9),
     );
     return Row(
       children: [
@@ -1272,11 +1984,10 @@ class _ReportMetrics extends StatelessWidget {
         ),
         SizedBox(
           width: 76,
-          child: Text(
-            label,
-            textAlign: TextAlign.center,
-            style: const TextStyle(color: kWhiteColor70, fontSize: 9),
-          ),
+          child:
+              labelTooltip == null
+                  ? labelText
+                  : _MetricHint(message: labelTooltip, child: labelText),
         ),
         Expanded(
           child: Text(
@@ -1288,6 +1999,135 @@ class _ReportMetrics extends StatelessWidget {
       ],
     );
   }
+}
+
+/// A metric label whose explanation opens on hover, on keyboard focus, and
+/// on a tap (touch screens on app.chessever.com have no hover).
+class _MetricHint extends StatefulWidget {
+  const _MetricHint({required this.message, required this.child});
+
+  final String message;
+  final Widget child;
+
+  @override
+  State<_MetricHint> createState() => _MetricHintState();
+}
+
+class _MetricHintState extends State<_MetricHint>
+    with SingleTickerProviderStateMixin {
+  late final FTooltipController _tip = FTooltipController(vsync: this);
+  bool _focused = false;
+
+  void _onFocus(bool focused) {
+    setState(() => _focused = focused);
+    if (focused) {
+      _tip.show();
+    } else {
+      _tip.hide();
+    }
+  }
+
+  @override
+  void dispose() {
+    _tip.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Focus(
+      onFocusChange: _onFocus,
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        // FTooltip hides its tip on every pointer down, after a zero delay;
+        // toggling after that same delay lets a tap open a closed tip and
+        // close an open one.
+        onTap:
+            () => unawaited(
+              Future<void>.delayed(Duration.zero, () {
+                if (mounted && !_tip.disposed) return _tip.toggle();
+              }),
+            ),
+        child: DesktopTooltip(
+          controller: _tip,
+          message: widget.message,
+          child: Container(
+            // Keyboard focus: a solid ring in the label's own soft white,
+            // drawn over the label so the row never moves.
+            foregroundDecoration:
+                _focused
+                    ? BoxDecoration(
+                      border: Border.all(color: kWhiteColor70),
+                      borderRadius: BorderRadius.circular(3),
+                    )
+                    : null,
+            padding: const EdgeInsets.symmetric(vertical: 1),
+            child: widget.child,
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+const String _tobyRatingPlaceholder = '\u2014';
+
+/// What the Toby rating row shows, or null when it is hidden: nothing asked
+/// yet, or known up front to have no estimate. While Gamebase is still
+/// reading the game both cells hold the placeholder. A request that then
+/// ends without an estimate keeps the placeholder rather than removing the
+/// row, so the summary never shrinks under the reader; a side with too few
+/// moves to estimate holds it for good.
+@visibleForTesting
+({String white, String black, bool loading})? tobyRatingCells(
+  TobyPerformanceState? state,
+) {
+  const placeholder = _tobyRatingPlaceholder;
+  if (state == null) return null;
+  switch (state.status) {
+    case TobyPerformanceStatus.loading:
+      return (white: placeholder, black: placeholder, loading: true);
+    case TobyPerformanceStatus.unavailable:
+      return null;
+    case TobyPerformanceStatus.failed:
+      return (white: placeholder, black: placeholder, loading: false);
+    case TobyPerformanceStatus.ready:
+      final performance = state.performance;
+      if (performance == null || !performance.hasEstimate) return null;
+      return (
+        white: performance.white?.display ?? placeholder,
+        black: performance.black?.display ?? placeholder,
+        loading: false,
+      );
+  }
+}
+
+/// The row as a screen reader hears it: the state in words, never the
+/// placeholder glyph.
+@visibleForTesting
+String tobyRatingSemanticsLabel(
+  TobyPerformanceState? state, {
+  required String white,
+  required String black,
+}) {
+  const unavailable = 'not available';
+  final String whiteValue;
+  final String blackValue;
+  switch (state?.status) {
+    case TobyPerformanceStatus.loading:
+      whiteValue = 'loading';
+      blackValue = 'loading';
+    case TobyPerformanceStatus.ready:
+      whiteValue = state?.performance?.white?.display ?? unavailable;
+      blackValue = state?.performance?.black?.display ?? unavailable;
+    case TobyPerformanceStatus.unavailable:
+    case TobyPerformanceStatus.failed:
+    case null:
+      whiteValue = unavailable;
+      blackValue = unavailable;
+  }
+  return '$kTobyPerformanceLabel: $white $whiteValue, $black $blackValue. '
+      '$kTobyPerformanceDescription $kTobyAttribution';
 }
 
 class _ReportEvaluationGraph extends StatefulWidget {
@@ -1657,20 +2497,8 @@ class _GameReportClassificationIcon extends StatelessWidget {
   final double size;
 
   @override
-  Widget build(BuildContext context) {
-    // Badge SVG already carries its own coloured disc — render bare, no circle.
-    return DesktopTooltip(
-      message: classification.label,
-      child: SizedBox(
-        width: size,
-        height: size,
-        child: SvgPicture.asset(
-          classificationIconAsset(classification),
-          fit: BoxFit.contain,
-        ),
-      ),
-    );
-  }
+  Widget build(BuildContext context) =>
+      MoveClassificationIcon(classification: classification, size: size);
 }
 
 Color _classificationColor(GameMoveClassification classification) =>
@@ -1686,7 +2514,6 @@ Widget enginePvLineForTesting({
   bool interactive = true,
   Future<List<String>> Function(Map<String, String>)? formatSan,
 }) => _PvLine(
-  rank: 1,
   pv: pv,
   fen: fen,
   onPlayUci: onPlayUci,
@@ -1697,7 +2524,6 @@ Widget enginePvLineForTesting({
 
 class _PvLine extends StatefulWidget {
   const _PvLine({
-    required this.rank,
     this.interactive = true,
     required this.pv,
     required this.fen,
@@ -1707,7 +2533,6 @@ class _PvLine extends StatefulWidget {
     this.formattedSan,
   });
 
-  final int rank;
   final BoardPv pv;
   final bool interactive;
   final String fen;
@@ -1995,14 +2820,7 @@ class _PvLineState extends State<_PvLine> {
           return Container(
             padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
             decoration: BoxDecoration(
-              color:
-                  widget.rank == 1
-                      ? Color.lerp(
-                        kBlack3Color,
-                        kBlack2Color.withValues(alpha: 0.6),
-                        h,
-                      )
-                      : kBlack3Color.withValues(alpha: kBlack3Color.a * h),
+              color: kBlack3Color.withValues(alpha: kBlack3Color.a * h),
               borderRadius: BorderRadius.circular(4),
               border: Border.all(
                 color: kPrimaryColor.withValues(alpha: 0.4 * h),
@@ -2144,33 +2962,52 @@ class _DepthChip extends StatelessWidget {
   final int depth;
   final bool isEvaluating;
 
+  static const double _height = 28;
+  static const double _minWidth = 28;
+  static const double _padding = 6;
+  static const TextStyle _style = TextStyle(
+    fontSize: 10,
+    fontWeight: FontWeight.w700,
+    letterSpacing: 0.4,
+    fontFeatures: [FontFeature.tabularFigures()],
+  );
+
+  static String? _label(int depth, bool isEvaluating) {
+    if (depth <= 0 && !isEvaluating) return null;
+    final visible = depth.clamp(0, 99).toInt();
+    return visible > 0 ? 'd$visible' : '…';
+  }
+
+  /// The chip's width, or 0 when it shows nothing.
+  static double widthOf(
+    BuildContext context, {
+    required int depth,
+    required bool isEvaluating,
+  }) {
+    final label = _label(depth, isEvaluating);
+    if (label == null) return 0;
+    final width = desktopTextLineWidth(context, label, _style) + 2 * _padding;
+    return width < _minWidth ? _minWidth : width;
+  }
+
   @override
   Widget build(BuildContext context) {
-    if (depth <= 0 && !isEvaluating) {
+    final label = _label(depth, isEvaluating);
+    if (label == null) {
       return const SizedBox.shrink();
     }
-    final visible = depth.clamp(0, 99).toInt();
-    final label = visible > 0 ? 'd$visible' : '…';
+    // Web unboxed readout: no chip edge or fill, just the depth in the row's
+    // quiet ink. Kept at 28px so the header never shifts when it appears.
     return Container(
-      height: 28,
-      constraints: const BoxConstraints(minWidth: 28),
+      height: _height,
+      constraints: const BoxConstraints(minWidth: _minWidth),
       alignment: Alignment.center,
-      padding: const EdgeInsets.symmetric(horizontal: 6),
-      decoration: BoxDecoration(
-        color: kBlack3Color,
-        borderRadius: BorderRadius.circular(4),
-        border: Border.all(color: kDividerColor),
-      ),
+      padding: const EdgeInsets.symmetric(horizontal: _padding),
       child: Text(
         label,
-        style: TextStyle(
-          // Readable on the chip (about 1.9:1 before); still a step below
-          // the score beside it.
+        style: _style.copyWith(
+          // Still a step below the score beside it.
           color: isEvaluating ? kWhiteColor70 : kLightGreyColor,
-          fontSize: 10,
-          fontWeight: FontWeight.w700,
-          letterSpacing: 0.4,
-          fontFeatures: const [FontFeature.tabularFigures()],
         ),
       ),
     );
@@ -2194,6 +3031,7 @@ class _EnginePictureInPictureButton extends StatelessWidget {
       message: tooltip,
       icon: Icons.picture_in_picture_alt_rounded,
       selected: selected,
+      unboxed: true,
       onPress: onPress,
     );
   }
@@ -2225,61 +3063,38 @@ class _MenuRow extends StatelessWidget {
 /// out. Single global Stockfish process; toggling here pauses/resumes the
 /// search for whichever board tab is focused (#461).
 class _EngineQuickToggle extends ConsumerWidget {
-  const _EngineQuickToggle({required this.enabled});
+  const _EngineQuickToggle({required this.enabled, required this.master});
 
   final bool enabled;
+  final bool master;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     return DesktopHeaderIconButton(
-      message: enabled ? 'Pause engine' : 'Resume engine',
+      message: master
+          ? (enabled ? 'Pause all analysis' : 'Resume analysis')
+          : (enabled ? 'Pause engine' : 'Resume engine'),
       icon:
           enabled
               ? Icons.power_settings_new_rounded
               : Icons.power_settings_new_outlined,
       selected: enabled,
+      unboxed: true,
       onPress: () {
-        ref
-            .read(engineSettingsProviderNew.notifier)
-            .toggleEngineAnalysis(!enabled);
+        if (master) {
+          ref.read(boardAnalysisPreferencesProvider.notifier).setPaused(enabled);
+        } else {
+          ref.read(engineSettingsProviderNew.notifier).toggleEngineAnalysis(!enabled);
+        }
       },
     );
   }
 }
 
-class _EngineNotReady extends StatelessWidget {
-  const _EngineNotReady();
+class _EngineStatusMessage extends StatelessWidget {
+  const _EngineStatusMessage(this.message);
 
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      color: kBlack2Color,
-      padding: const EdgeInsets.all(16),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: const [
-          Text(
-            'Engine off',
-            style: TextStyle(
-              color: kWhiteColor,
-              fontSize: 13,
-              fontWeight: FontWeight.w600,
-            ),
-          ),
-          SizedBox(height: 8),
-          Text(
-            'Open Settings → Engine to initialize Stockfish, '
-            'or install via brew (macOS) / put on PATH.',
-            style: TextStyle(color: kWhiteColor70, fontSize: 12, height: 1.4),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class _EnginePausedForReport extends StatelessWidget {
-  const _EnginePausedForReport();
+  final String message;
 
   @override
   Widget build(BuildContext context) {
@@ -2287,9 +3102,9 @@ class _EnginePausedForReport extends StatelessWidget {
       color: kBlack2Color,
       padding: const EdgeInsets.all(16),
       alignment: Alignment.topLeft,
-      child: const Text(
-        'Live analysis paused while the game report runs.',
-        style: TextStyle(color: kWhiteColor70, fontSize: 12, height: 1.4),
+      child: Text(
+        message,
+        style: const TextStyle(color: kWhiteColor70, fontSize: 12, height: 1.4),
       ),
     );
   }
@@ -2323,27 +3138,28 @@ class _PvTokensLine extends StatelessWidget {
   final bool expanded;
   final ValueChanged<int> onPreviewToken;
 
+  static const _spacing = 5.0;
+  static const _style = TextStyle(
+    color: kWhiteColor70,
+    fontSize: 12,
+    height: 1.35,
+    fontFeatures: [FontFeature.tabularFigures()],
+  );
+
   @override
   Widget build(BuildContext context) {
+    final children = [
+      for (var i = 0; i < tokens.length; i++)
+        MouseRegion(
+          onEnter: (_) => onPreviewToken(i),
+          child: Text(tokens[i].san, style: _style),
+        ),
+    ];
     final line = Wrap(
-      spacing: 5,
+      spacing: _spacing,
       runSpacing: 2,
       crossAxisAlignment: WrapCrossAlignment.center,
-      children: [
-        for (var i = 0; i < tokens.length; i++)
-          MouseRegion(
-            onEnter: (_) => onPreviewToken(i),
-            child: Text(
-              tokens[i].san,
-              style: const TextStyle(
-                color: kWhiteColor70,
-                fontSize: 12,
-                height: 1.35,
-                fontFeatures: [FontFeature.tabularFigures()],
-              ),
-            ),
-          ),
-      ],
+      children: children,
     );
 
     if (expanded) return line;

@@ -19,7 +19,7 @@ REPO_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
 cd "$REPO_ROOT"
 
 # The Linux Stockfish engine asset is intentionally NOT listed in pubspec.yaml
-# (assets are shared across platforms — listing it would bundle the 78 MB
+# (assets are shared across platforms — listing it would bundle the 103 MB
 # binary into the macOS/Windows apps too). Inject it here so only the Linux
 # build carries it. Idempotent; the binary is committed at the path below.
 LINUX_ENGINE_ASSET='    - assets/engine/linux/stockfish'
@@ -108,6 +108,7 @@ fi
 flutter config --enable-linux-desktop
 export FLUTTER_ROOT="${FLUTTER_ROOT:-$(cd "$(dirname "$(command -v flutter)")/.." && pwd)}"
 rm -rf dist
+python3 scripts/ci/stage_onnxruntime.py linux
 dart run desktop_updater:release linux --release "${DART_DEFINES[@]}"
 
 echo "Linux release bundle staged under dist/"

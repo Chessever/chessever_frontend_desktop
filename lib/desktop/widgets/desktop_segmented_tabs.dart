@@ -5,17 +5,23 @@ import 'package:chessever/desktop/widgets/desktop_tooltip.dart';
 import 'package:chessever/theme/app_theme.dart';
 
 const double _kCompactExpandedSegmentWidth = 112;
+const double _kSegmentedTabsHeight = 38;
 
 class DesktopSegmentedTab<T> {
   const DesktopSegmentedTab({
     required this.value,
     required this.label,
     this.icon,
+    this.mark,
   });
 
   final T value;
   final String label;
   final IconData? icon;
+
+  /// A drawn glyph used instead of [icon], such as `LiveFirstMark`. It reads
+  /// the segment's colour and size from the ambient icon theme.
+  final Widget? mark;
 }
 
 /// forui-backed segmented control for desktop pane chrome.
@@ -31,12 +37,14 @@ class DesktopSegmentedTabs<T> extends StatelessWidget {
     required this.onChanged,
     this.expand = false,
     this.wrap = false,
+    this.height = _kSegmentedTabsHeight,
   });
 
   final List<DesktopSegmentedTab<T>> tabs;
   final T selected;
   final ValueChanged<T> onChanged;
   final bool expand;
+  final double height;
 
   /// When true, render pills inside a [Wrap] sized to their content so they
   /// flow onto multiple lines in narrow rails instead of overflowing.
@@ -67,13 +75,22 @@ class DesktopSegmentedTabs<T> extends StatelessWidget {
     return Wrap(
       spacing: 6,
       runSpacing: 6,
-      children: [for (final tab in tabs) _segmentButton(tab: tab)],
+      children: [
+        for (final tab in tabs)
+          if (height > _kSegmentedTabsHeight)
+            ConstrainedBox(
+              constraints: BoxConstraints(minHeight: height),
+              child: _segmentButton(tab: tab),
+            )
+          else
+            _segmentButton(tab: tab),
+      ],
     );
   }
 
   Widget _segmentedRow({required bool compact}) {
     return Container(
-      height: 38,
+      height: height,
       padding: const EdgeInsets.all(3),
       decoration: BoxDecoration(
         color: kBlack2Color,
@@ -82,6 +99,10 @@ class DesktopSegmentedTabs<T> extends StatelessWidget {
       ),
       child: Row(
         mainAxisSize: expand ? MainAxisSize.max : MainAxisSize.min,
+        crossAxisAlignment:
+            height > _kSegmentedTabsHeight
+                ? CrossAxisAlignment.stretch
+                : CrossAxisAlignment.center,
         children: [
           for (var i = 0; i < tabs.length; i++) ...[
             if (i > 0) const SizedBox(width: 3),
@@ -100,7 +121,7 @@ class DesktopSegmentedTabs<T> extends StatelessWidget {
     bool compact = false,
   }) {
     final isSelected = tab.value == selected;
-    final icon = tab.icon;
+    final icon = tab.mark ?? (tab.icon == null ? null : Icon(tab.icon));
     if (compact && icon != null) {
       return DesktopTooltip(
         message: tab.label,
@@ -114,27 +135,61 @@ class DesktopSegmentedTabs<T> extends StatelessWidget {
               compact: true,
             ),
             mainAxisSize: MainAxisSize.max,
+            selected: isSelected,
             onPress: () => onChanged(tab.value),
-            child: Icon(icon),
+            child: icon,
           ),
         ),
       );
     }
 
+    final label = _StableWeightLabel(tab.label);
+    final stretched = expand && !wrap;
     return FButton(
       style: desktopSegmentButtonStyle(
         selected: isSelected,
         wrap: wrap,
         compact: compact,
       ),
-      mainAxisSize: (expand && !wrap) ? MainAxisSize.max : MainAxisSize.min,
+      mainAxisSize: stretched ? MainAxisSize.max : MainAxisSize.min,
+      selected: isSelected,
       onPress: () => onChanged(tab.value),
-      prefix: icon == null ? null : Icon(icon),
+      prefix: icon,
+      child: stretched ? Flexible(child: label) : label,
+    );
+  }
+}
+
+/// A segment's label, as wide as its bold (selected) weight in either
+/// state. Selecting a segment then only restyles it: no segment, and no
+/// control beside the strip, moves by a pixel when the selection changes.
+class _StableWeightLabel extends StatelessWidget {
+  const _StableWeightLabel(this.label);
+
+  final String label;
+
+  @override
+  Widget build(BuildContext context) {
+    final style = DefaultTextStyle.of(context).style;
+    final painter = TextPainter(
+      text: TextSpan(
+        text: label,
+        style: style.copyWith(fontWeight: FontWeight.w700),
+      ),
+      textDirection: Directionality.maybeOf(context) ?? TextDirection.ltr,
+      textScaler: MediaQuery.maybeTextScalerOf(context) ?? TextScaler.noScaling,
+      maxLines: 1,
+    )..layout();
+    final width = painter.width.ceilToDouble();
+    painter.dispose();
+    return ConstrainedBox(
+      constraints: BoxConstraints(minWidth: width),
       child: Text(
-        tab.label,
+        label,
         maxLines: 1,
         overflow: TextOverflow.ellipsis,
         softWrap: false,
+        textAlign: TextAlign.center,
       ),
     );
   }

@@ -1,8 +1,12 @@
+import 'package:chessever/desktop/services/desktop_web_navigation.dart'
+    show desktopAttachmentDeliveryProvider;
+import 'package:chessever/desktop/state/prep_profiles_cloud.dart';
 import 'package:chessever/desktop/state/desktop_web_board_position.dart';
 import 'package:chessever/desktop/panes/inbox_pane.dart';
 import 'dart:async';
 import 'package:chessever/desktop/auth/web_pgn_access.dart';
 
+import 'package:chessever/desktop/services/billing/store_collection_purchase.dart';
 import 'package:chessever/desktop/services/desktop_global_search_intent.dart';
 import 'package:chessever/desktop/auth/desktop_explorer_access.dart';
 import 'package:chessever/desktop/shell/browser_safe_shortcuts.dart';
@@ -15,8 +19,12 @@ import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:chessever/desktop/panes/board_editor_pane.dart';
 import 'package:chessever/desktop/panes/board_pane.dart';
 import 'package:chessever/desktop/panes/desktop_likes_pane.dart';
+import 'package:chessever/desktop/panes/desktop_news_pane.dart';
+import 'package:chessever/desktop/panes/desktop_head_to_head_pane.dart';
+import 'package:chessever/desktop/panes/desktop_reports_pane.dart';
+import 'package:chessever/desktop/panes/desktop_site_page_pane.dart';
 import 'package:chessever/desktop/panes/desktop_whats_new_home_pane.dart';
-import 'package:chessever/desktop/panes/calendar_pane.dart';
+
 import 'package:chessever/desktop/panes/opening_explorer_pane.dart';
 import 'package:chessever/desktop/panes/countrymen_pane.dart';
 import 'package:chessever/desktop/panes/favorites_pane.dart';
@@ -37,14 +45,20 @@ import 'package:chessever/desktop/panes/team_score_card_pane.dart';
 import 'package:chessever/desktop/panes/tournament_detail_pane.dart';
 import 'package:chessever/desktop/panes/tournaments_pane.dart';
 import 'package:chessever/desktop/services/board_unsaved_analysis_guard.dart';
-import 'package:chessever/desktop/services/desktop_how_to_use_onboarding.dart';
+import 'package:chessever/desktop/widgets/desktop_dialog.dart';
+import 'package:chessever/desktop/widgets/desktop_dialog_button.dart';
+import 'package:chessever/desktop/widgets/desktop_feedback_dialog.dart';
 import 'package:chessever/desktop/services/local_chess_drop_zone.dart';
 import 'package:chessever/desktop/services/local_chess_file_scanner.dart'
     show LocalChessScanProgress, localChessDatabaseDisplayNameForPaths;
 import 'package:chessever/desktop/widgets/paywall/desktop_billing_issue_dialog.dart';
 import 'package:chessever/desktop/services/library_pgn_import_picker.dart';
 import 'package:chessever/desktop/services/pgn_file_picker.dart';
+import 'package:chessever/desktop/services/play/play_cloud_sync.dart';
+import 'package:chessever/desktop/services/play/play_tournament_history_repository.dart';
 import 'package:chessever/desktop/shell/command_palette.dart';
+import 'package:chessever/desktop/shell/compact_web_chrome.dart';
+import 'package:chessever/desktop/shell/compact_web_layout.dart';
 import 'package:chessever/desktop/shell/desktop_main_routes.dart';
 import 'package:chessever/desktop/shell/desktop_pane.dart';
 import 'package:chessever/desktop/shell/desktop_pane_navigation.dart';
@@ -57,6 +71,8 @@ import 'package:chessever/desktop/widgets/botvinnik/botvinnik_dock.dart';
 import 'package:chessever/desktop/widgets/desktop_toast.dart';
 import 'package:chessever/desktop/widgets/desktop_width_breakpoint.dart';
 import 'package:chessever/desktop/widgets/editable_aware_shortcut_activator.dart';
+import 'package:chessever/desktop/shell/board_split_workspace.dart';
+import 'package:chessever/desktop/state/board_split_view.dart';
 import 'package:chessever/desktop/widgets/pane_keyboard_scroll.dart';
 import 'package:chessever/desktop/state/active_board_game.dart';
 import 'package:chessever/desktop/state/active_board_shortcuts.dart';
@@ -71,19 +87,20 @@ import 'package:chessever/desktop/state/user_move_nags.dart';
 import 'package:chessever/desktop/state/active_tournament.dart';
 import 'package:chessever/desktop/state/board_tab_fen.dart';
 import 'package:chessever/desktop/state/board_tab_sound_mute.dart';
+import 'package:chessever/desktop/state/botvinnik_dock.dart';
 import 'package:chessever/desktop/state/desktop_tabs.dart';
 import 'package:chessever/desktop/state/local_chess_library.dart';
 import 'package:chessever/desktop/state/player_workspace.dart';
 import 'package:chessever/desktop/state/play_session.dart';
 import 'package:chessever/screens/chessboard/analysis/chess_game.dart';
 import 'package:chessever/repository/sqlite/app_database.dart';
-import 'package:chessever/providers/app_version_provider.dart';
+
 import 'package:chessever/screens/gamebase/providers/gamebase_providers.dart';
 import 'package:chessever/screens/group_event/model/tour_event_card_model.dart';
 import 'package:chessever/screens/standings/player_standing_model.dart';
 import 'package:chessever/theme/app_theme.dart';
-import 'package:chessever/widgets/persistent_tab_state.dart';
 import 'package:chessever/utils/host_platform.dart';
+import 'package:chessever/web/web_url_sync_lifecycle.dart';
 import 'package:chessever/desktop/widgets/desktop_spinner.dart';
 
 const _sidebarExpandedPreferenceKey = 'desktop_sidebar_expanded_v1';
@@ -104,13 +121,46 @@ class DesktopShell extends HookConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    useEffect(() {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (context.mounted) {
+          ref.read(desktopAttachmentDeliveryProvider).ready();
+        }
+      });
+      return null;
+    }, const []);
+    // Prep profiles in step with the reader's phone (main window only).
+    ref.watch(prepCloudSyncProvider);
+    // Played Play-mode events uploaded and merged per account.
+    ref.watch(playTournamentCloudSyncProvider);
+    // Play games, ratings, profile and rewards uploaded and merged per account.
+    ref.watch(playCloudSyncProvider);
+    // Mac App Store edition only: a collection purchase the server has not
+    // credited yet is claimed once per account, a few seconds after start.
+    ref.watch(storeCollectionPurchaseRecoveryProvider);
+    // A game against a bot starts without the Botvinnik chat beside it,
+    // however it was started (setup, rematch, tournament, Play from here).
+    // The player can still open it during the game.
+    ref.listen<Map<String, PlaySessionArgs>>(playSessionArgsByTabIdProvider, (
+      previous,
+      next,
+    ) {
+      if (botvinnikClosesForNewGame(previous, next)) {
+        ref.read(botvinnikDockProvider.notifier).close();
+      }
+    });
     final tabsState = ref.watch(desktopTabsProvider);
     final tabsNotifier = ref.read(desktopTabsProvider.notifier);
     final boardArgsByTabId = ref.watch(boardTabGameArgsByTabIdProvider);
-    final activeSidebarPane = sidebarPaneForActiveTab(
+    final derivedSidebarPane = sidebarPaneForActiveTab(
       tabsState.active,
       boardArgsByTabId: boardArgsByTabId,
     );
+    final activeSidebarPane =
+        !tabsState.isHomeVisible &&
+                derivedSidebarPane == DesktopPane.tournaments
+            ? null
+            : derivedSidebarPane;
     final shellDropZoneEnabled =
         activeSidebarPane != DesktopPane.library &&
         activeSidebarPane != DesktopPane.boardEditor;
@@ -145,8 +195,6 @@ class DesktopShell extends HookConsumerWidget {
     final tabPageStorageBucket = useMemoized(PageStorageBucket.new);
     final feedbackScreenshotKey = useMemoized(GlobalKey.new);
     final closeConfirmationOpen = useRef<bool>(false);
-    final howToUseDismissed = useRef<bool>(false);
-    final appVersion = ref.watch(appVersionProvider).valueOrNull;
 
     useEffect(() {
       var disposed = false;
@@ -159,26 +207,30 @@ class DesktopShell extends HookConsumerWidget {
       return () => disposed = true;
     }, const []);
 
+    final searchRequested = ref.watch(desktopSearchRequestedProvider);
+    final searchDialogOpen = useRef(false);
+    final helpRequested = ref.watch(desktopHelpRequestedProvider);
+    final helpDialogOpen = useRef(false);
     useEffect(() {
-      final currentVersion = appVersion?.trim();
-      if (currentVersion == null || currentVersion.isEmpty) {
-        return null;
+      if (helpRequested && !helpDialogOpen.value) {
+        WidgetsBinding.instance.addPostFrameCallback((_) async {
+          if (!context.mounted || helpDialogOpen.value) return;
+          helpDialogOpen.value = true;
+          try {
+            await showDesktopHowToUseDialog(
+              context,
+              feedbackScreenshotKey: feedbackScreenshotKey,
+            );
+          } finally {
+            helpDialogOpen.value = false;
+            if (context.mounted) {
+              ref.read(desktopHelpRequestedProvider.notifier).state = false;
+            }
+          }
+        });
       }
-      var active = true;
-      unawaited(
-        maybeAutoOpenDesktopHowToUse(
-          tabs: tabsNotifier,
-          currentVersion: currentVersion,
-          loadDismissedVersion:
-              () => AppDatabase.instance.getString(
-                desktopHowToUseDismissedVersionKey,
-              ),
-          isStillActive: () => active,
-          wasDismissed: () => howToUseDismissed.value,
-        ),
-      );
-      return () => active = false;
-    }, [appVersion]);
+      return null;
+    }, [helpRequested]);
 
     void setSidebarExpandedPreference(bool expanded) {
       sidebarPreferenceTouched.value = true;
@@ -193,30 +245,19 @@ class DesktopShell extends HookConsumerWidget {
     // args don't accumulate forever.
     ref.listen<DesktopTabsState>(desktopTabsProvider, (prev, next) {
       if (prev == null) return;
-      if (didCloseDesktopHowToUse(prev, next)) {
-        howToUseDismissed.value = true;
-        unawaited(() async {
-          try {
-            final currentVersion = await ref.read(appVersionProvider.future);
-            await persistDesktopHowToUseDismissalIfClosed(
-              previous: prev,
-              next: next,
-              currentVersion: currentVersion,
-              persistDismissedVersion:
-                  (version) => AppDatabase.instance.setString(
-                    desktopHowToUseDismissedVersionKey,
-                    version,
-                  ),
-            );
-          } catch (_) {
-            // Onboarding persistence must never interrupt normal tab closing.
-          }
-        }());
-      }
+
       final liveIds = <String>{for (final t in next.tabs) t.id};
       for (final t in prev.tabs) {
         if (!liveIds.contains(t.id)) {
           ref.read(boardTabFenProvider.notifier).clear(t.id);
+          ref
+              .read(boardTabWatchPreviewProvider.notifier)
+              .update(
+                (values) =>
+                    values.containsKey(t.id)
+                        ? ({...values}..remove(t.id))
+                        : values,
+              );
           ref.read(boardTabSoundMuteProvider.notifier).clear(t.id);
           ref.read(boardPaneSessionByTabIdProvider.notifier).clear(t.id);
           ref
@@ -357,15 +398,13 @@ class DesktopShell extends HookConsumerWidget {
       );
     }
 
-    // The shell only needs to know which side of the auto-collapse breakpoint
-    // it is on. A LayoutBuilder here rebuilt the whole shell, and through it
-    // the root of every open tab, on every window-resize frame. The breakpoint
-    // scope re-runs this builder only when the side actually flips.
-    return DesktopWidthBreakpoint(
+    // Only rebuild the persistent shell when a resize changes its layout.
+    final shell = DesktopWidthBreakpoint(
       breakpoint: _sidebarAutoCollapseBreakpoint,
       child: Builder(
         builder: (context) {
           final autoCollapsed = DesktopWidthBreakpoint.isBelow(context);
+          final compactWeb = isCompactWebLayout(context);
           final sidebarExpanded =
               autoCollapsed
                   ? compactSidebarExpanded.value
@@ -379,16 +418,16 @@ class DesktopShell extends HookConsumerWidget {
             setSidebarExpandedPreference(expanded);
           }
 
-          void toggleSidebar() {
-            setSidebarExpanded(!sidebarExpanded);
-          }
+          void toggleSidebar() => setSidebarExpanded(!sidebarExpanded);
 
           // Sidebar tap from the rail. Clicking the icon for the current pane
           // toggles expansion. Other pane selections should not undo the user's
           // manual desktop-width preference; compact widths still collapse after
           // navigation because the rail behaves like a temporary drawer.
           void handleSidebarSelect(DesktopPane pane, {required bool inNewTab}) {
-            if (!inNewTab && pane == activeSidebarPane) {
+            if (!inNewTab &&
+                pane == activeSidebarPane &&
+                pane != DesktopPane.tournaments) {
               toggleSidebar();
               return;
             }
@@ -412,35 +451,7 @@ class DesktopShell extends HookConsumerWidget {
             );
           }
 
-          Future<void> openCommandPalette() {
-            return CommandPalette.show(
-              context,
-              onSelectPane: openPane,
-              onAction: (action) async {
-                switch (action) {
-                  case CommandAction.toggleSidebar:
-                    toggleSidebar();
-                  case CommandAction.openPreferences:
-                    openPane(DesktopPane.settings);
-                  case CommandAction.importPgn:
-                    await PgnFilePicker(
-                      ref,
-                      onError: showPgnOpenError,
-                    ).pickAndLoad();
-                  case CommandAction.openLocalChessFiles:
-                    final path = await pickAndOpenLibraryPgnDatabase(ref);
-                    if (path != null) openPane(DesktopPane.library);
-                  case CommandAction.flipBoard:
-                    // Owned by the Board pane via the F shortcut.
-                    break;
-                }
-              },
-            );
-          }
-
-          Future<void> closeActiveTabWithUnsavedAnalysisGuard() async {
-            final id = ref.read(desktopTabsProvider).activeId;
-            if (id == null) return;
+          Future<void> closeTabWithUnsavedAnalysisGuard(String id) async {
             if (boardTabHasUnsavedAnalysis(tabId: id, read: ref.read)) {
               if (closeConfirmationOpen.value) return;
               closeConfirmationOpen.value = true;
@@ -450,6 +461,104 @@ class DesktopShell extends HookConsumerWidget {
               if (!context.mounted || !confirmed) return;
             }
             ref.read(desktopTabsProvider.notifier).close(id);
+          }
+
+          Future<void> closeActiveTabWithUnsavedAnalysisGuard() async {
+            final id = ref.read(desktopTabsProvider).activeId;
+            if (id != null) await closeTabWithUnsavedAnalysisGuard(id);
+          }
+
+          void openHelp() =>
+              ref.read(desktopHelpRequestedProvider.notifier).state = true;
+
+          void closeCompactChat() {
+            if (ref.read(botvinnikDockVisibleProvider)) {
+              ref.read(botvinnikDockProvider.notifier).close();
+            }
+          }
+
+          Future<void> openCompactMenu() => showCompactWebMenu(
+            context,
+            currentPane: activeSidebarPane,
+            tabs: ref.read(desktopTabsProvider),
+            onOpenPane: (pane) {
+              closeCompactChat();
+              openPane(pane);
+            },
+            onOpenTab: (id) {
+              closeCompactChat();
+              tabsNotifier.activate(id);
+            },
+            onCloseTab: (id) => unawaited(closeTabWithUnsavedAnalysisGuard(id)),
+            onProfile: () {
+              closeCompactChat();
+              openCurrentUserProfileTab(ref);
+            },
+            onHelp: openHelp,
+            onFeedback:
+                () => unawaited(
+                  DesktopFeedbackDialog.show(
+                    context,
+                    screenshotKey: feedbackScreenshotKey,
+                  ),
+                ),
+            onBotvinnik: () => toggleBotvinnikDock(ref),
+          );
+
+          void goBackFromCompactWorkspace() {
+            if (ref.read(botvinnikDockVisibleProvider)) {
+              closeCompactChat();
+              return;
+            }
+            if (!goBackFromWebWorkspace()) tabsNotifier.showHome();
+          }
+
+          Future<void> openCommandPalette({String initialQuery = ''}) {
+            if (compactWeb) closeCompactChat();
+            if (searchDialogOpen.value) return Future<void>.value();
+            searchDialogOpen.value = true;
+            return CommandPalette.show(
+              context,
+              initialQuery: initialQuery,
+              onSelectPane: openPane,
+              onAction: (action) async {
+                switch (action) {
+                  case CommandAction.toggleSidebar:
+                    if (compactWeb) {
+                      await openCompactMenu();
+                    } else {
+                      toggleSidebar();
+                    }
+                  case CommandAction.openPreferences:
+                    openPane(DesktopPane.settings);
+                  case CommandAction.importPgn:
+                    await PgnFilePicker(
+                      ref,
+                      onError: showPgnOpenError,
+                    ).pickAndLoad();
+                  case CommandAction.openLocalChessFiles:
+                    final path = await pickAndOpenLibraryPgnDatabase(
+                      ref,
+                      onError: showPgnOpenError,
+                    );
+                    if (path != null) openPane(DesktopPane.library);
+                  case CommandAction.flipBoard:
+                    // Owned by the Board pane via the F shortcut.
+                    break;
+                }
+              },
+            ).whenComplete(() => searchDialogOpen.value = false);
+          }
+
+          if (searchRequested) {
+            WidgetsBinding.instance.addPostFrameCallback((_) {
+              if (!context.mounted ||
+                  !ref.read(desktopSearchRequestedProvider)) {
+                return;
+              }
+              ref.read(desktopSearchRequestedProvider.notifier).state = false;
+              unawaited(openCommandPalette());
+            });
           }
 
           Future<void> pastePgnFromClipboard() async {
@@ -621,6 +730,8 @@ class DesktopShell extends HookConsumerWidget {
           final boardBindings = boardShortcutMap;
           if (dispatcher != null && boardBindings != null) {
             for (final action in BoardActionKey.values) {
+              // Play's help keys are read by the Play pane alone.
+              if (action.isPlayHelp) continue;
               for (final chord in boardBindings.chordsFor(action)) {
                 // Match the shell's dual meta/control registration for pane
                 // shortcuts: cross-platform board chords (prev/next game, …)
@@ -686,14 +797,20 @@ class DesktopShell extends HookConsumerWidget {
                 ),
                 _ToggleSidebarIntent: CallbackAction<_ToggleSidebarIntent>(
                   onInvoke: (_) {
-                    toggleSidebar();
+                    if (compactWeb) {
+                      unawaited(openCompactMenu());
+                    } else {
+                      toggleSidebar();
+                    }
                     return null;
                   },
                 ),
                 DesktopGlobalSearchIntent:
                     CallbackAction<DesktopGlobalSearchIntent>(
-                      onInvoke: (_) {
-                        openCommandPalette();
+                      onInvoke: (intent) {
+                        unawaited(
+                          openCommandPalette(initialQuery: intent.initialQuery),
+                        );
                         return null;
                       },
                     ),
@@ -797,63 +914,74 @@ class DesktopShell extends HookConsumerWidget {
                           // The sidebar animates over the content, which
                           // is re-laid out once per toggle rather than on
                           // every frame of the width animation.
-                          child: DesktopSidebarLayout(
-                            showSidebar: !boardFocusActive,
-                            expanded: sidebarExpanded,
-                            // Own layers: sidebar hovers and tab-bar changes
-                            // must not re-record the pane beside them.
-                            sidebar: RepaintBoundary(
-                              child: DesktopSidebar(
-                                current: activeSidebarPane,
-                                expanded: sidebarExpanded,
-                                autoCollapsed: autoCollapsed,
-                                onToggleExpanded: toggleSidebar,
-                                onSearch: () => unawaited(openCommandPalette()),
-                                onHowToUse:
-                                    () => tabsNotifier.open(TabKind.howToUse),
-                                onSelect: handleSidebarSelect,
-                                feedbackScreenshotKey: feedbackScreenshotKey,
+                          child: SafeArea(
+                            left: compactWeb,
+                            top: compactWeb,
+                            right: compactWeb,
+                            bottom: compactWeb,
+                            child: DesktopSidebarLayout(
+                              showSidebar: !compactWeb && !boardFocusActive,
+                              expanded: sidebarExpanded,
+                              // Own layers: sidebar hovers and tab-bar changes
+                              // must not re-record the pane beside them.
+                              sidebar: RepaintBoundary(
+                                child: DesktopSidebar(
+                                  current: activeSidebarPane,
+                                  expanded: sidebarExpanded,
+                                  autoCollapsed: autoCollapsed,
+                                  onToggleExpanded: toggleSidebar,
+                                  onSearch:
+                                      () => unawaited(openCommandPalette()),
+                                  onHowToUse: openHelp,
+                                  onSelect: handleSidebarSelect,
+                                  feedbackScreenshotKey: feedbackScreenshotKey,
+                                ),
                               ),
-                            ),
-                            content: Column(
-                              children: [
-                                if (!boardFocusActive)
-                                  RepaintBoundary(
-                                    child: DesktopTabBar(
-                                      onOpenUserProfile:
-                                          () => openCurrentUserProfileTab(ref),
-                                      showSidebarToggle:
-                                          hostIsMacOS && !sidebarExpanded,
-                                      sidebarAutoCollapsed: autoCollapsed,
-                                      onToggleSidebar: toggleSidebar,
+                              content: Column(
+                                children: [
+                                  if (compactWeb)
+                                    CompactWebToolbar(
+                                      title: switch (tabsState.active?.kind) {
+                                        TabKind.tournaments => 'ChessEver',
+                                        TabKind.tournamentDetail => 'Events',
+                                        _ =>
+                                          tabsState.active?.title ??
+                                              'ChessEver',
+                                      },
+                                      onBack:
+                                          tabsState.isHomeVisible
+                                              ? null
+                                              : goBackFromCompactWorkspace,
+                                      onSearch:
+                                          () => unawaited(openCommandPalette()),
+                                      onMenu:
+                                          () => unawaited(openCompactMenu()),
+                                    )
+                                  else if (!boardFocusActive)
+                                    RepaintBoundary(
+                                      child: DesktopTabBar(
+                                        onOpenUserProfile:
+                                            () =>
+                                                openCurrentUserProfileTab(ref),
+                                        showSidebarToggle:
+                                            hostIsMacOS && !sidebarExpanded,
+                                        sidebarAutoCollapsed: autoCollapsed,
+                                        onToggleSidebar: toggleSidebar,
+                                      ),
+                                    ),
+                                  Expanded(
+                                    child: _ShellWorkspaces(
+                                      tabs: tabsState,
+                                      pageStorageBucket: tabPageStorageBucket,
+                                      feedbackScreenshotKey:
+                                          feedbackScreenshotKey,
+                                      compact: compactWeb,
+                                      boardFocus: boardFocusActive,
+                                      onActivate: tabsNotifier.activate,
                                     ),
                                   ),
-                                Expanded(
-                                  // The Botvinnik dock sits beside the tab
-                                  // stack, outside it, so tab switches never
-                                  // rebuild the conversation.
-                                  child: Row(
-                                    crossAxisAlignment:
-                                        CrossAxisAlignment.stretch,
-                                    children: [
-                                      Expanded(
-                                        child: PageStorage(
-                                          bucket: tabPageStorageBucket,
-                                          child: _DesktopTabStack(
-                                            tabs: tabsState.tabs,
-                                            activeId: tabsState.activeId,
-                                            feedbackScreenshotKey:
-                                                feedbackScreenshotKey,
-                                          ),
-                                        ),
-                                      ),
-                                      BotvinnikDockHost(
-                                        visible: !boardFocusActive,
-                                      ),
-                                    ],
-                                  ),
-                                ),
-                              ],
+                                ],
+                              ),
                             ),
                           ),
                         ),
@@ -868,6 +996,66 @@ class DesktopShell extends HookConsumerWidget {
           );
         },
       ),
+    );
+    return CompactWebLayout(child: shell);
+  }
+}
+
+class _ShellWorkspaces extends ConsumerWidget {
+  const _ShellWorkspaces({
+    required this.tabs,
+    required this.pageStorageBucket,
+    required this.feedbackScreenshotKey,
+    required this.compact,
+    required this.boardFocus,
+    required this.onActivate,
+  });
+
+  final DesktopTabsState tabs;
+  final PageStorageBucket pageStorageBucket;
+  final GlobalKey feedbackScreenshotKey;
+  final bool compact;
+  final bool boardFocus;
+  final ValueChanged<String> onActivate;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final chatInForeground = compact && ref.watch(botvinnikDockVisibleProvider);
+    final workspace = Row(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Expanded(
+          child: PageStorage(
+            bucket: pageStorageBucket,
+            child: BoardSplitDropLayer(
+              child: BoardSplitWorkspaceHost(
+                builder:
+                    (context, split) => DesktopWorkspaceStack(
+                      tabs: tabs.tabs,
+                      activeId: tabs.activeId,
+                      feedbackScreenshotKey: feedbackScreenshotKey,
+                      split: compact ? null : split,
+                      onActivateCell: onActivate,
+                    ),
+              ),
+            ),
+          ),
+        ),
+        BotvinnikDockHost(visible: !compact && !boardFocus),
+      ],
+    );
+    return Stack(
+      fit: StackFit.expand,
+      children: [
+        ExcludeFocus(
+          excluding: chatInForeground,
+          child: ExcludeSemantics(
+            excluding: chatInForeground,
+            child: workspace,
+          ),
+        ),
+        if (compact) const BotvinnikDockHost(compact: true),
+      ],
     );
   }
 }
@@ -993,45 +1181,70 @@ String _localProgressTitle(String? phase) {
   return 'Loading PGN...';
 }
 
-class _DesktopTabStack extends StatelessWidget {
-  const _DesktopTabStack({
+/// Home is a retained sibling of real tabs, never an item in their strip.
+class DesktopWorkspaceStack extends StatelessWidget {
+  const DesktopWorkspaceStack({
+    super.key,
     required this.tabs,
     required this.activeId,
     required this.feedbackScreenshotKey,
+    this.contentBuilder,
+    this.split,
+    this.onActivateCell,
   });
-
   final List<DesktopTab> tabs;
   final String? activeId;
   final GlobalKey feedbackScreenshotKey;
+  final Widget Function(DesktopTab tab)? contentBuilder;
+
+  /// The active board's Round Wall. Every member must be an open tab.
+  final BoardSplitLayout? split;
+
+  /// Promotes a watched board to the main pane.
+  final ValueChanged<String>? onActivateCell;
 
   @override
   Widget build(BuildContext context) {
-    if (tabs.isEmpty || activeId == null) {
-      return DesktopWhatsNewHomePane(
-        feedbackScreenshotKey: feedbackScreenshotKey,
-      );
-    }
-
     final activeIndex = tabs.indexWhere((tab) => tab.id == activeId);
-    if (activeIndex < 0) {
-      return const PlaceholderPane(
-        title: 'No tab',
-        description: 'Open a tab from the sidebar to start.',
-      );
-    }
-
-    return PersistentIndexedStack(
-      index: activeIndex,
-      sizing: StackFit.expand,
-      children: [
-        for (final tab in tabs)
-          KeyedSubtree(
-            key: ValueKey<String>('desktop-tab:${tab.id}:${tab.kind.name}'),
+    Widget content(DesktopTab tab) =>
+        contentBuilder?.call(tab) ??
+        resolveDesktopTabContent(
+          tab,
+          feedbackScreenshotKey: feedbackScreenshotKey,
+        );
+    const home = DesktopTab(
+      id: desktopHomeTabId,
+      kind: TabKind.tournaments,
+      title: 'Home',
+      closable: false,
+    );
+    final pages = [home, ...tabs];
+    final openIds = {for (final tab in tabs) tab.id};
+    final candidate = split;
+    final visibleSplit =
+        candidate != null &&
+                candidate.isSplit &&
+                candidate.contains(activeId ?? '') &&
+                candidate.tabIds.every(openIds.contains)
+            ? candidate
+            : null;
+    return DesktopWorkspaceSlots(
+      activeIndex: activeIndex < 0 ? 0 : activeIndex + 1,
+      split: visibleSplit,
+      onActivateCell: onActivateCell,
+      pages: [
+        for (final tab in pages)
+          DesktopWorkspacePage(
+            slotId: 'desktop-tab:${tab.id}:${tab.kind.name}',
+            tabId: tab.id,
             child: PaneKeyboardScroll(
-              child: resolveDesktopTabContent(
-                tab,
-                feedbackScreenshotKey: feedbackScreenshotKey,
-              ),
+              // In a split several panes run tickers at once; only the
+              // focused one keeps the keyboard scroll fallback.
+              active:
+                  visibleSplit != null && visibleSplit.contains(tab.id)
+                      ? tab.id == activeId
+                      : null,
+              child: content(tab),
             ),
           ),
       ],
@@ -1039,15 +1252,65 @@ class _DesktopTabStack extends StatelessWidget {
   }
 }
 
+Future<void> showDesktopHowToUseDialog(
+  BuildContext context, {
+  required GlobalKey feedbackScreenshotKey,
+}) {
+  final size = MediaQuery.sizeOf(context);
+  return showDesktopDialog<void>(
+    context,
+    builder:
+        (dialogContext) => Center(
+          child: Container(
+            width: size.width > 1000 ? 1000 : size.width - 32,
+            height: size.height * 0.88,
+            decoration: BoxDecoration(
+              color: kBlack2Color,
+              border: Border.all(color: kDividerColor),
+              borderRadius: BorderRadius.circular(12),
+            ),
+            clipBehavior: Clip.antiAlias,
+            child: Column(
+              children: [
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(20, 12, 12, 8),
+                  child: Row(
+                    children: [
+                      const Expanded(
+                        child: Text(
+                          'How to use',
+                          style: TextStyle(
+                            color: kWhiteColor,
+                            fontSize: 16,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                      ),
+                      DesktopDialogButton(
+                        label: 'Close',
+                        onPress: () => Navigator.of(dialogContext).pop(),
+                      ),
+                    ],
+                  ),
+                ),
+                Expanded(
+                  child: DesktopWhatsNewHomePane(
+                    feedbackScreenshotKey: feedbackScreenshotKey,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+  );
+}
+
 Widget resolveDesktopTabContent(
   DesktopTab? tab, {
   GlobalKey? feedbackScreenshotKey,
 }) {
   if (tab == null) {
-    return const PlaceholderPane(
-      title: 'No tab',
-      description: 'Open a tab from the sidebar to start.',
-    );
+    return const TournamentsPane(tabId: desktopHomeTabId);
   }
   switch (tab.kind) {
     case TabKind.inbox:
@@ -1074,6 +1337,14 @@ Widget resolveDesktopTabContent(
       return DesktopSmartGamesTabContent(tabId: tab.id);
     case TabKind.likes:
       return DesktopLikesPane(tabId: tab.id);
+    case TabKind.news:
+      return DesktopNewsPane(tabId: tab.id);
+    case TabKind.reports:
+      return DesktopReportsPane(tabId: tab.id);
+    case TabKind.headToHead:
+      return DesktopHeadToHeadPane(tabId: tab.id);
+    case TabKind.sitePage:
+      return DesktopSitePagePane(tabId: tab.id);
     case TabKind.library:
       return const LibraryPane();
     case TabKind.databaseWorkspace:
@@ -1087,15 +1358,14 @@ Widget resolveDesktopTabContent(
     case TabKind.rankings:
       return const RankingsPane();
     case TabKind.calendar:
-      return const CalendarPane();
+      // Compatibility-only route: Calendar is disabled in the workspace.
+      return const TournamentsPane(tabId: desktopHomeTabId);
     case TabKind.countrymen:
       return const CountrymenPane();
     case TabKind.settings:
       return const SettingsPane();
     case TabKind.howToUse:
-      return DesktopWhatsNewHomePane(
-        feedbackScreenshotKey: feedbackScreenshotKey ?? GlobalKey(),
-      );
+      return const TournamentsPane(tabId: desktopHomeTabId);
     case TabKind.openingExplorer:
       // Desktop-native master/detail layout — board on the left,
       // move-stats table in the middle, persistent filter panel on the

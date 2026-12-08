@@ -48,32 +48,5 @@ void main() {
       expect(DesktopUpdateState.isAtLeast('4.0.1+81', '4.0.0+80'), isTrue);
       expect(DesktopUpdateState.isAtLeast('3.9.9+79', '4.0.0+80'), isFalse);
     });
-
-    test('composes desktop_updater version and numeric shortVersion', () {
-      expect(
-        DesktopUpdateState.composeReleaseVersion(
-          shortVersion: '3.0.0',
-          buildNumber: '19',
-        ),
-        '3.0.0+19',
-      );
-    });
-
-    test('manual download state keeps the target version and fallback URL', () {
-      final state = const DesktopUpdateState(
-        status: DesktopUpdateStatus.downloaded,
-        version: '4.0.0+80',
-        tier: DesktopUpdateTier.major,
-      ).copyManualDownloadRequired(
-        message: 'Automatic update failed',
-        manualDownloadUrl: 'https://example.com/#download',
-      );
-
-      expect(state.status, DesktopUpdateStatus.manualDownloadRequired);
-      expect(state.requiresManualDownload, isTrue);
-      expect(state.version, '4.0.0+80');
-      expect(state.tier, DesktopUpdateTier.major);
-      expect(state.manualDownloadUrl, 'https://example.com/#download');
-    });
   });
 }

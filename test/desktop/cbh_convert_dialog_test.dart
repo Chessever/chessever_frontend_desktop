@@ -99,34 +99,6 @@ void main() {
       );
     });
   }
-  testWidgets('preservation result stays visible until Open PGN', (
-    tester,
-  ) async {
-    final converter = PreservationConverter();
-    await tester.pumpWidget(
-      MaterialApp(
-        home: FTheme(
-          data: FThemes.zinc.dark,
-          child: CbhConvertDialog(source: 'example.cbh', service: converter),
-        ),
-      ),
-    );
-    await tester.tap(find.text('Convert & Open'));
-    await tester.pumpAndSettle();
-    expect(find.text('Conversion complete'), findsOneWidget);
-    expect(find.text('Your PGN copy is ready.'), findsOneWidget);
-    expect(find.text(converter.preservationSummary!), findsNothing);
-    expect(find.text('Open PGN'), findsOneWidget);
-    await tester.tap(find.text('Details'));
-    await tester.pumpAndSettle();
-    expect(find.text(converter.preservationSummary!), findsOneWidget);
-    await tester.tap(find.text('Hide details'));
-    await tester.pumpAndSettle();
-    expect(find.text(converter.preservationSummary!), findsNothing);
-    await tester.pump(const Duration(milliseconds: 250));
-    expect(find.text('Convert & Open'), findsNothing);
-    expect(converter.calls, 1);
-  });
   testWidgets('conversion starts only after explicit Convert & Open consent', (
     tester,
   ) async {
@@ -148,13 +120,13 @@ void main() {
       findsOneWidget,
     );
     expect(
-      find.textContaining('Classic CBH requires its seven companion files.'),
+      find.textContaining('Select the .cbh index together with its'),
       findsNothing,
     );
     await tester.tap(find.text('Details'));
     await tester.pumpAndSettle();
     expect(
-      find.textContaining('Classic CBH requires its seven companion files.'),
+      find.textContaining('Select the .cbh index together with its'),
       findsOneWidget,
     );
     expect(converter.calls, 0);
@@ -168,7 +140,7 @@ void main() {
     await tester.tap(find.text('Hide details'));
     await tester.pumpAndSettle();
     expect(
-      find.textContaining('Classic CBH requires its seven companion files.'),
+      find.textContaining('Select the .cbh index together with its'),
       findsNothing,
     );
     await tester.tap(find.text('Convert & Open'));

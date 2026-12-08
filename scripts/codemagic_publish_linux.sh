@@ -256,6 +256,7 @@ EOF
 Type=Application
 Name=Chessever
 Exec=/usr/bin/chessever %U
+MimeType=x-scheme-handler/chessever;
 Icon=chessever
 Categories=Game;BoardGame;
 Terminal=false

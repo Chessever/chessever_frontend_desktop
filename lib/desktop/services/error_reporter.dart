@@ -16,11 +16,7 @@ class ErrorReporter {
   /// Report an exception. Captures to Sentry unconditionally. Echoes to the
   /// console only in debug builds — release builds never print the raw error
   /// (only an opaque tag, so phase logging still works without leaking).
-  static void report(
-    Object error, {
-    StackTrace? stackTrace,
-    String? tag,
-  }) {
+  static void report(Object error, {StackTrace? stackTrace, String? tag}) {
     try {
       unawaited(
         Sentry.captureException(

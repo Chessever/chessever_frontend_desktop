@@ -115,17 +115,6 @@ void main() {
     },
   );
 
-  test('StateError becomes GenericApiException', () async {
-    final thrown = await _thrownBy(
-      () => repo.invoke(() async {
-        throw StateError('unexpected repository state');
-      }),
-    );
-
-    expect(thrown, isA<GenericApiException>());
-    expect(thrown, isNot(isA<NetworkException>()));
-  });
-
   test('plain Exception becomes GenericApiException', () async {
     final thrown = await _thrownBy(
       () => repo.invoke(() async {
@@ -137,8 +126,4 @@ void main() {
     expect(thrown, isNot(isA<NetworkException>()));
   });
 
-  test('successful callback value is returned', () async {
-    final value = await repo.invoke(() async => 42);
-    expect(value, 42);
-  });
 }

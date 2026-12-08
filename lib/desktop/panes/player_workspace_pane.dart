@@ -347,11 +347,39 @@ class PlayerWorkspacePane extends HookConsumerWidget {
         (tabs) => activeTabId == null || tabs.activeId == activeTabId,
       ),
     );
+    final navigationGeneration = useRef(0);
+    ref.listen(
+      desktopTabsProvider.select((tabs) {
+        final active = tabs.active;
+        return (tabs.activeId, active?.kind, active?.subtitle);
+      }),
+      (_, __) => navigationGeneration.value++,
+    );
     _PlayerWorkspaceTab initialProfileTab() =>
         !kIsWeb || readDesktopAccess(ref.read, webPrepContentAccess).isAllowed
             ? _PlayerWorkspaceTab.overview
             : _PlayerWorkspaceTab.accounts;
     final tab = useState(initialProfileTab());
+    final attachment =
+        activeTabId == null
+            ? null
+            : ref.watch(linkedPrepSectionProvider(activeTabId));
+    useEffect(() {
+      if (attachment == null || activeTabId == null) return null;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!context.mounted ||
+            ref.read(linkedPrepSectionProvider(activeTabId)) != attachment) {
+          return;
+        }
+        tab.value = switch (attachment) {
+          LinkedPrepSection.about => _PlayerWorkspaceTab.overview,
+          LinkedPrepSection.games => _PlayerWorkspaceTab.games,
+          LinkedPrepSection.buildTree => _PlayerWorkspaceTab.buildTree,
+        };
+        ref.read(linkedPrepSectionProvider(activeTabId).notifier).state = null;
+      });
+      return null;
+    }, [activeTabId, attachment]);
     final gamesFilter = useState(LocalChessGameFilter());
     final gamesSourcePath = useState<String?>(null);
     final gamesFilterNonce = useState(0);
@@ -426,6 +454,7 @@ class PlayerWorkspacePane extends HookConsumerWidget {
                     ? _PlayerLibraryHome(
                       players: players,
                       error: error,
+                      isActive: isActiveTab,
                       onAddPlayer:
                           () => unawaited(
                             _showAddPlayerDialog(
@@ -434,6 +463,34 @@ class PlayerWorkspacePane extends HookConsumerWidget {
                               onOpenPlayer: openPlayer,
                             ),
                           ),
+                      onAddFromSearch: (query, player) async {
+                        if (activeTabId != null &&
+                            ref.read(desktopTabsProvider).activeId != activeTabId) {
+                          return;
+                        }
+                        final generation = navigationGeneration.value;
+                        final notifier = ref.read(
+                          playerWorkspaceProvider.notifier,
+                        );
+                        final id =
+                            player == null
+                                ? await notifier.addManualPlayer(query)
+                                : await notifier.addChessEverPlayer(player);
+                        if (!context.mounted ||
+                            generation != navigationGeneration.value) {
+                          return;
+                        }
+                        await _openAddedPlayer(
+                          context,
+                          ref,
+                          _AddPlayerResult(
+                            playerId: id,
+                            connectUsernames: player != null,
+                          ),
+                          openPlayer,
+                          navigationGeneration: () => navigationGeneration.value,
+                        );
+                      },
                       onOpenPlayer: openPlayer,
                       onRenamePlayer:
                           (player) => unawaited(
@@ -611,6 +668,8 @@ class _PlayerLibraryHome extends HookWidget {
     required this.players,
     required this.error,
     required this.onAddPlayer,
+    required this.onAddFromSearch,
+    required this.isActive,
     required this.onOpenPlayer,
     required this.onRenamePlayer,
     required this.onRemovePlayer,
@@ -619,6 +678,9 @@ class _PlayerLibraryHome extends HookWidget {
   final List<PlayerWorkspacePlayer> players;
   final String? error;
   final VoidCallback onAddPlayer;
+  final Future<void> Function(String query, GamebasePlayer? player)
+      onAddFromSearch;
+  final bool isActive;
   final ValueChanged<String> onOpenPlayer;
   final ValueChanged<PlayerWorkspacePlayer> onRenamePlayer;
   final ValueChanged<PlayerWorkspacePlayer> onRemovePlayer;
@@ -627,6 +689,27 @@ class _PlayerLibraryHome extends HookWidget {
   Widget build(BuildContext context) {
     final searchController = useTextEditingController();
     final query = useState('');
+    final adding = useState(false);
+    final addError = useState<String?>(null);
+    final cleanQuery = query.value.trim();
+
+    Future<void> addFromSearch(GamebasePlayer? player) async {
+      if (adding.value) return;
+      adding.value = true;
+      addError.value = null;
+      try {
+        await onAddFromSearch(cleanQuery, player);
+      } on DesktopPremiumRequiredException {
+        // The existing mutation guard presents the paywall.
+      } catch (error) {
+        if (context.mounted && query.value.trim() == cleanQuery) {
+          addError.value = _stageErrorText(error);
+        }
+      } finally {
+        if (context.mounted) adding.value = false;
+      }
+    }
+
     final filtered =
         players
             .where((player) => _matchesPlayerQuery(player, query.value))
@@ -642,32 +725,43 @@ class _PlayerLibraryHome extends HookWidget {
             _LibraryErrorBanner(message: error!),
             const SizedBox(height: 12),
           ],
-          if (players.isEmpty)
-            Expanded(child: _EmptyPlayerWorkspace(onAddPlayer: onAddPlayer))
-          else ...[
-            _PlayerLibraryToolbar(
-              players: players,
-              controller: searchController,
-              onSearchChanged: (value) => query.value = value,
-            ),
+          _PlayerLibraryToolbar(
+            players: players,
+            controller: searchController,
+            onSearchChanged: (value) {
+              addError.value = null;
+              query.value = value;
+            },
+          ),
+          const SizedBox(height: 12),
+          if (addError.value case final message?) ...[
+            _LibraryErrorBanner(message: message),
             const SizedBox(height: 12),
-            Expanded(
-              child:
-                  filtered.isEmpty
-                      ? _NoMatchingPlayers(
-                        onClear: () {
-                          searchController.clear();
-                          query.value = '';
-                        },
-                      )
-                      : _PlayerLibraryList(
-                        players: filtered,
-                        onOpenPlayer: onOpenPlayer,
-                        onRenamePlayer: onRenamePlayer,
-                        onRemovePlayer: onRemovePlayer,
-                      ),
-            ),
           ],
+          Expanded(
+            child: filtered.isNotEmpty
+                ? _PlayerLibraryList(
+                  players: filtered,
+                  onOpenPlayer: onOpenPlayer,
+                  onRenamePlayer: onRenamePlayer,
+                  onRemovePlayer: onRemovePlayer,
+                )
+                : cleanQuery.isEmpty
+                ? _EmptyPlayerWorkspace(onAddPlayer: onAddPlayer)
+                : cleanQuery.length < 2
+                ? const _InlineEmpty(
+                  icon: Icons.search_outlined,
+                  title: 'No saved match',
+                  subtitle: 'Type at least two characters to search ChessEver.',
+                )
+                : !isActive
+                ? const SizedBox.shrink()
+                : _ChessEverLibrarySearch(
+                  key: ValueKey(cleanQuery),
+                  query: cleanQuery,
+                  onAdd: adding.value ? null : addFromSearch,
+                ),
+          ),
         ],
       ),
     );
@@ -734,7 +828,7 @@ class _PlayerLibraryToolbar extends StatelessWidget {
           builder: (context, constraints) {
             final search = DesktopSearchField(
               controller: controller,
-              hintText: 'Search imported players',
+              hintText: 'Search players',
               maxWidth: constraints.maxWidth < 920 ? double.infinity : 360,
               onChanged: onSearchChanged,
               onClear: () => onSearchChanged(''),
@@ -1349,19 +1443,119 @@ class _SourceChip extends StatelessWidget {
   }
 }
 
-class _NoMatchingPlayers extends StatelessWidget {
-  const _NoMatchingPlayers({required this.onClear});
+class _ChessEverLibrarySearch extends ConsumerWidget {
+  const _ChessEverLibrarySearch({super.key, required this.query, this.onAdd});
 
-  final VoidCallback onClear;
+  final String query;
+  final ValueChanged<GamebasePlayer?>? onAdd;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final decision = ref.watch(
+      desktopAccessDecisionProvider(_prepareCreateAccess),
+    );
+    if (!decision.isAllowed) {
+      return DesktopAccessLockedSurface(
+        decision: decision,
+        accessContext: _prepareCreateAccess,
+        surface: 'prepare_library_player_search',
+      );
+    }
+    return _ChessEverLibraryMatches(
+      onSearch: () => ref
+          .read(playerWorkspaceProvider.notifier)
+          .searchChessEverPlayers(query),
+      onAdd: onAdd,
+    );
+  }
+}
+
+class _ChessEverLibraryMatches extends HookWidget {
+  const _ChessEverLibraryMatches({required this.onSearch, this.onAdd});
+
+  final Future<List<GamebasePlayer>> Function() onSearch;
+  final ValueChanged<GamebasePlayer?>? onAdd;
 
   @override
   Widget build(BuildContext context) {
-    return _InlineEmpty(
-      icon: Icons.search_off_rounded,
-      title: 'No matching players',
-      subtitle: 'Clear search to return to the full player library.',
-      actionLabel: 'Clear search',
-      onAction: onClear,
+    // The parent is keyed by query. Replacing it cancels the debounce and
+    // invalidates any response that was already in flight.
+    final result = useState<AsyncValue<List<GamebasePlayer>>>(
+      const AsyncLoading(),
+    );
+    final attempt = useState(0);
+    useEffect(() {
+      var active = true;
+      final timer = Timer(const Duration(milliseconds: 240), () async {
+        final response = await AsyncValue.guard(onSearch);
+        if (active) result.value = response;
+      });
+      return () {
+        active = false;
+        timer.cancel();
+      };
+    }, [attempt.value]);
+
+    final snapshot = result.value;
+    if (snapshot.isLoading) {
+      return const Center(child: DesktopSpinner(color: kPrimaryColor));
+    }
+    if (snapshot.hasError) {
+      return _InlineEmpty(
+        icon: Icons.error_outline_rounded,
+        title: 'Could not search ChessEver',
+        subtitle: 'Try searching again.',
+        actionLabel: 'Retry',
+        onAction: () {
+          result.value = const AsyncLoading();
+          attempt.value++;
+        },
+      );
+    }
+    final players = snapshot.requireValue;
+    if (players.isEmpty) {
+      return _InlineEmpty(
+        icon: Icons.person_off_outlined,
+        title: 'No ChessEver match',
+        subtitle: 'No saved or ChessEver player matched this name.',
+        actionLabel: 'Create manual player',
+        onAction: onAdd == null ? null : () => onAdd!(null),
+      );
+    }
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        const Padding(
+          padding: EdgeInsets.fromLTRB(4, 0, 4, 8),
+          child: Text(
+            'From ChessEver',
+            style: TextStyle(
+              color: kWhiteColor,
+              fontWeight: FontWeight.w800,
+            ),
+          ),
+        ),
+        Expanded(
+          child: DesktopScrollHost(
+            child: ListView.separated(
+              itemCount: players.length,
+              separatorBuilder: (_, __) => const SizedBox(height: 8),
+              itemBuilder: (context, index) {
+                final player = players[index];
+                return _ChessEverPlayerResult(
+                  player: player,
+                  action: DesktopDialogButton(
+                    label: 'Add & connect',
+                    icon: Icons.add_link_outlined,
+                    tone: DesktopDialogButtonTone.primary,
+                    onPress: onAdd == null ? null : () => onAdd!(player),
+                  ),
+                );
+              },
+            ),
+          ),
+        ),
+      ],
     );
   }
 }
@@ -4846,11 +5040,15 @@ class _ManualPgnDialogState extends State<_ManualPgnDialog> {
     if (_working) return;
     if (!await ensureWebPgnAccess(context, importing: true)) return;
     if (kIsWeb) {
-      final paths = await pickWebChessFilesIntoAppStorage(
-        dialogTitle: 'Import player PGN',
-        allowedExtensions: localChessPickerExtensions,
-      );
-      if (paths != null) await _importPaths(paths);
+      try {
+        final paths = await pickWebChessFilesIntoAppStorage(
+          dialogTitle: 'Import player PGN',
+          allowedExtensions: localChessPickerExtensions,
+        );
+        if (paths != null) await _importPaths(paths);
+      } catch (error) {
+        if (mounted) setState(() => _error = localChessOpenErrorMessage(error));
+      }
       return;
     }
     final result = await FilePicker.platform.pickFiles(
@@ -4876,8 +5074,12 @@ class _ManualPgnDialogState extends State<_ManualPgnDialog> {
     if (_working) return;
     if (!await ensureWebPgnAccess(context, importing: true)) return;
     if (kIsWeb) {
-      final directory = await pickWebChessFolderIntoAppStorage();
-      if (directory != null) await _importPaths(<String>[directory]);
+      try {
+        final picked = await pickWebChessFolderIntoAppStorage();
+        if (picked != null) await _importPaths([picked.directory]);
+      } catch (error) {
+        if (mounted) setState(() => _error = localChessOpenErrorMessage(error));
+      }
       return;
     }
     final path = await FilePicker.platform.getDirectoryPath(
@@ -6305,14 +6507,29 @@ Future<void> _showAddPlayerDialog(
         ),
   );
   if (result == null || !context.mounted) return;
+  await _openAddedPlayer(context, ref, result, onOpenPlayer);
+}
+
+Future<void> _openAddedPlayer(
+  BuildContext context,
+  WidgetRef ref,
+  _AddPlayerResult result,
+  ValueChanged<String> onOpenPlayer, {
+  int Function()? navigationGeneration,
+}) async {
   onOpenPlayer(result.playerId);
   if (!result.connectUsernames || !context.mounted) return;
+  final generation = navigationGeneration?.call();
   // Make sure the just-created player is the selected one before the connect
   // dialog attaches usernames to it.
   await ref
       .read(playerWorkspaceProvider.notifier)
       .selectPlayer(result.playerId);
-  if (!context.mounted) return;
+  if (!context.mounted ||
+      generation != navigationGeneration?.call() ||
+      ref.read(playerWorkspaceProvider).selectedPlayer?.id != result.playerId) {
+    return;
+  }
   await _showAddAccountChoiceDialog(context, ref);
 }
 
@@ -6728,10 +6945,11 @@ class _AddPlayerDialogState extends ConsumerState<_AddPlayerDialog> {
 }
 
 class _ChessEverPlayerResult extends StatelessWidget {
-  const _ChessEverPlayerResult({required this.player, required this.onTap});
+  const _ChessEverPlayerResult({required this.player, this.onTap, this.action});
 
   final GamebasePlayer player;
-  final VoidCallback onTap;
+  final VoidCallback? onTap;
+  final Widget? action;
 
   @override
   Widget build(BuildContext context) {
@@ -6788,6 +7006,10 @@ class _ChessEverPlayerResult extends StatelessWidget {
                   fontWeight: FontWeight.w900,
                 ),
               ),
+            if (action case final button?) ...[
+              const SizedBox(width: 12),
+              button,
+            ],
           ],
         ),
       ),

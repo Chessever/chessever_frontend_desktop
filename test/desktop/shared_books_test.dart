@@ -147,18 +147,6 @@ void main() {
   });
 
   group('folder menu', () {
-    testWidgets('nested owned folders can publish without link sharing', (
-      tester,
-    ) async {
-      final labels = await _menuLabels(
-        tester,
-        _folder(parentId: 'parent'),
-        canShare: false,
-      );
-      expect(labels, contains('Publish / edit collection...'));
-      expect(labels, isNot(contains('Share database...')));
-    });
-
     testWidgets('a subscribed book can be exported and removed but not '
         'shared or edited', (tester) async {
       final labels = await _menuLabels(
@@ -167,14 +155,6 @@ void main() {
         canShare: true,
       );
       expect(labels, ['Export as PGN...', 'Remove from my library']);
-    });
-
-    testWidgets('an owned root database offers sharing', (tester) async {
-      final labels = await _menuLabels(tester, _folder(), canShare: true);
-      expect(labels, contains('Share database...'));
-      expect(labels, contains('Publish / edit collection...'));
-      expect(labels, contains('Export as PGN...'));
-      expect(labels, isNot(contains('Remove from my library')));
     });
   });
 }

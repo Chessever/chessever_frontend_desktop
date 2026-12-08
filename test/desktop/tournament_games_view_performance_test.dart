@@ -1,28 +1,127 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:forui/forui.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
 import 'package:chessever/desktop/shell/desktop_shell.dart';
 import 'package:chessever/desktop/widgets/desktop_game_card.dart';
+import 'package:chessever/desktop/widgets/desktop_grouped_game_keyboard_focus.dart';
+import 'package:chessever/desktop/widgets/round_header_card.dart';
 import 'package:chessever/desktop/widgets/tournament_games_view.dart';
 import 'package:chessever/providers/board_settings_provider_new.dart';
 import 'package:chessever/providers/engine_settings_provider.dart';
 import 'package:chessever/repository/supabase/game/game_stream_repository.dart';
+import 'package:chessever/repository/supabase/game/games.dart';
 import 'package:chessever/screens/tour_detail/games_tour/models/games_app_bar_view_model.dart';
 import 'package:chessever/screens/tour_detail/games_tour/models/games_tour_model.dart';
 import 'package:chessever/screens/tour_detail/games_tour/providers/games_tour_grouped_provider.dart';
 import 'package:chessever/screens/tour_detail/games_tour/providers/games_tour_provider.dart';
 import 'package:chessever/screens/tour_detail/games_tour/providers/games_tour_screen_provider.dart';
+import 'package:chessever/screens/tour_detail/games_tour/utils/knockout_match_detector.dart';
 import 'package:chessever/utils/responsive_helper.dart';
+import 'package:chessever/theme/app_theme.dart';
 
 final _searchFocusGroupedStateProvider = StateProvider<GroupedGamesData>(
   (ref) => throw UnimplementedError(),
 );
 
 void main() {
+  testWidgets('the championship opener appears first and starts expanded', (
+    tester,
+  ) async {
+    final rounds = [
+      for (final (number, date) in [
+        (14, DateTime.utc(2099, 12, 11, 14)),
+        (1, DateTime.utc(2099, 11, 24, 14)),
+      ])
+        GamesAppBarModel(
+          id: 'world-match-$number',
+          name: 'Game $number',
+          startsAt: date,
+          roundStatus: RoundStatus.upcoming,
+        ),
+    ];
+    final games = [
+      for (final round in rounds)
+        GamesTourModel(
+          gameId: 'game-${round.id}',
+          whitePlayer: _player('Sindarov, Javokhir'),
+          blackPlayer: _player('Gukesh D'),
+          whiteTimeDisplay: '120:00',
+          blackTimeDisplay: '120:00',
+          whiteClockCentiseconds: 720000,
+          blackClockCentiseconds: 720000,
+          gameStatus: GameStatus.ongoing,
+          roundId: round.id,
+          tourId: '',
+        ),
+    ];
+    final grouped = GroupedGamesData(
+      filteredRounds: rounds,
+      gamesByRound: {
+        for (final game in games) game.roundId: [game],
+      },
+      upcomingPairingRoundIds: {for (final round in rounds) round.id},
+      matchFormatHeader: KnockoutMatchDetector.createMatchHeader(
+        'match',
+        games,
+      ),
+      isKnockoutTournament: false,
+      isMultiStageKnockout: false,
+      isLoading: false,
+      rounds: rounds,
+      allGames: games,
+      providerGameCount: games.length,
+    );
+
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          gamesTourGroupedProvider.overrideWith((ref) => grouped),
+          gamesTourScreenProvider.overrideWith(
+            (ref) => _SearchFocusGamesNotifier(ref),
+          ),
+          boardSettingsProviderNew.overrideWith(_EvaluationBarOffNotifier.new),
+          engineSettingsProviderNew.overrideWith(
+            _EngineSettingsOffNotifier.new,
+          ),
+          gameStreamRepositoryProvider.overrideWithValue(
+            _TrackingGameStreamRepository(),
+          ),
+        ],
+        child: const MaterialApp(
+          home: Scaffold(
+            body: TournamentGamesView(
+              tabId: 'world-match-tab',
+              tournamentId: 'world-match-tour',
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+
+    final firstHeader = tester.widget<RoundHeaderCard>(
+      find.byType(RoundHeaderCard).first,
+    );
+    expect(firstHeader.round.name, 'Game 1');
+    expect(firstHeader.expanded, isTrue);
+    expect(find.text('2 games · Upcoming'), findsOneWidget);
+
+    await tester.tap(find.text('Game 1'));
+    await tester.pumpAndSettle();
+    expect(
+      tester
+          .widget<RoundHeaderCard>(find.byType(RoundHeaderCard).first)
+          .expanded,
+      isFalse,
+    );
+  });
+
   test('only the current top round expands on first paint', () {
     expect(
       shouldInitiallyExpandTournamentRound(
@@ -426,6 +525,402 @@ void main() {
       await tester.pump();
     },
   );
+  testWidgets('one click beside the search folds and opens every round', (
+    tester,
+  ) async {
+    GamesTourModel game(String id, String roundId) => GamesTourModel(
+      gameId: id,
+      whitePlayer: _player('White $id'),
+      blackPlayer: _player('Black $id'),
+      whiteTimeDisplay: '05:00',
+      blackTimeDisplay: '05:00',
+      whiteClockCentiseconds: 30000,
+      blackClockCentiseconds: 30000,
+      gameStatus: GameStatus.whiteWins,
+      roundId: roundId,
+      tourId: '',
+    );
+    final rounds = [
+      GamesAppBarModel(
+        id: 'round-2',
+        name: 'Round 2',
+        startsAt: DateTime.utc(2026, 7, 25, 12),
+        roundStatus: RoundStatus.completed,
+      ),
+      GamesAppBarModel(
+        id: 'round-1',
+        name: 'Round 1',
+        startsAt: DateTime.utc(2026, 7, 24, 12),
+        roundStatus: RoundStatus.completed,
+      ),
+    ];
+    final games = {
+      'round-2': [game('g2', 'round-2')],
+      'round-1': [game('g1', 'round-1')],
+    };
+    final grouped = GroupedGamesData(
+      filteredRounds: rounds,
+      gamesByRound: games,
+      isKnockoutTournament: false,
+      isMultiStageKnockout: false,
+      isLoading: false,
+      rounds: rounds,
+      allGames: [for (final list in games.values) ...list],
+      providerGameCount: 2,
+    );
+    final container = ProviderContainer(
+      overrides: [
+        gamesTourGroupedProvider.overrideWith((ref) => grouped),
+        gamesTourScreenProvider.overrideWith(
+          (ref) => _SearchFocusGamesNotifier(ref),
+        ),
+        boardSettingsProviderNew.overrideWith(_EvaluationBarOffNotifier.new),
+        engineSettingsProviderNew.overrideWith(_EngineSettingsOffNotifier.new),
+        gameStreamRepositoryProvider.overrideWithValue(
+          _TrackingGameStreamRepository(),
+        ),
+      ],
+    );
+    addTearDown(container.dispose);
+
+    await tester.pumpWidget(
+      UncontrolledProviderScope(
+        container: container,
+        child: const MaterialApp(
+          home: Scaffold(
+            body: TournamentGamesView(
+              tabId: 'collapse-all-tab',
+              tournamentId: 'collapse-all-tour',
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+
+    List<bool> expanded() => [
+      for (final header in tester.widgetList<RoundHeaderCard>(
+        find.byType(RoundHeaderCard),
+      ))
+        header.expanded,
+    ];
+    final toggle = find.byKey(
+      const ValueKey<String>('tournament-games-collapse-all'),
+    );
+
+    // Only the top round opens on first paint, so the control collapses.
+    expect(expanded(), [true, false]);
+    expect(find.byIcon(Icons.unfold_less_rounded), findsOneWidget);
+
+    await tester.tap(toggle);
+    await tester.pump();
+    expect(expanded(), [false, false]);
+    expect(find.byIcon(Icons.unfold_more_rounded), findsOneWidget);
+
+    await tester.tap(toggle);
+    await tester.pump();
+    expect(expanded(), [true, true]);
+    expect(find.byIcon(Icons.unfold_less_rounded), findsOneWidget);
+
+    // Tab from the search lands on the control as one stop, and Enter and
+    // Space press it like the click.
+    await tester.tap(find.byType(EditableText));
+    await tester.pump();
+    await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+    await tester.pump();
+    final focused = FocusManager.instance.primaryFocus!.context!;
+    expect(
+      find.descendant(
+        of: find.byElementPredicate((element) => identical(element, focused)),
+        matching: toggle,
+      ),
+      findsOneWidget,
+      reason: 'The stop wraps the whole control, its tooltip included.',
+    );
+    // The glyph is unboxed, so keyboard focus has to draw its own ring.
+    final ring = find.ancestor(
+      of: toggle,
+      matching: find.byType(FFocusedOutline),
+    );
+    expect(ring, findsOneWidget);
+    expect(tester.widget<FFocusedOutline>(ring).focused, isTrue);
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+    await tester.pump();
+    expect(expanded(), [false, false]);
+    await tester.sendKeyEvent(LogicalKeyboardKey.space);
+    await tester.pump();
+    expect(expanded(), [true, true]);
+    // The next Tab leaves the control instead of stopping on its tooltip.
+    await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+    await tester.pump();
+    final next = FocusManager.instance.primaryFocus!.context!;
+    expect(
+      find.descendant(
+        of: toggle,
+        matching: find.byElementPredicate(
+          (element) => identical(element, next),
+        ),
+      ),
+      findsNothing,
+    );
+
+    await tester.pumpWidget(const SizedBox.shrink());
+    // Drain the tooltip's exit timer the taps started.
+    await tester.pump(const Duration(seconds: 1));
+  });
+
+  testWidgets(
+    'Total Chess days fold independently without removing their scores',
+    (tester) async {
+      tester.view.physicalSize = const Size(1600, 1800);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      final alpha = _player('Alpha, Anna');
+      final beta = _player('Beta, Boris');
+      final games = [
+        for (final (id, slug) in [
+          ('day-one-game', 'game-1-blitz'),
+          ('day-two-game', 'game-8-blitz'),
+          ('arm-game', 'armageddon'),
+        ])
+          _game(0).copyWith(
+            gameId: id,
+            tourId: 'qEXour3L',
+            roundId: 'source-$slug',
+            roundSlug: slug,
+            whitePlayer: alpha,
+            blackPlayer: beta,
+            gameStatus: GameStatus.whiteWins,
+          ),
+      ];
+      final round = GamesAppBarModel(
+        id: 'semifinal-stage',
+        name: 'Semifinals',
+        startsAt: DateTime.utc(2026, 11, 17, 12),
+        roundStatus: RoundStatus.completed,
+      );
+      final grouped = GroupedGamesData(
+        filteredRounds: [round],
+        gamesByRound: {round.id: games},
+        isKnockoutTournament: true,
+        isMultiStageKnockout: false,
+        isLoading: false,
+        rounds: [round],
+        allGames: games,
+        providerGameCount: games.length,
+      );
+      final container = ProviderContainer(
+        overrides: [
+          gamesTourGroupedProvider.overrideWith((ref) => grouped),
+          gamesTourScreenProvider.overrideWith(
+            (ref) => _SearchFocusGamesNotifier(ref),
+          ),
+          gamesTourProvider.overrideWith((ref, id) => _NoPollingGames()),
+          boardSettingsProviderNew.overrideWith(_EvaluationBarOffNotifier.new),
+          engineSettingsProviderNew.overrideWith(
+            _EngineSettingsOffNotifier.new,
+          ),
+          gameStreamRepositoryProvider.overrideWithValue(
+            _TrackingGameStreamRepository(),
+          ),
+        ],
+      );
+      addTearDown(container.dispose);
+      await tester.pumpWidget(
+        UncontrolledProviderScope(
+          container: container,
+          child: const MaterialApp(
+            home: Scaffold(
+              body: TournamentGamesView(
+                tabId: 'daily-disclosures',
+                tournamentId: 'qEXour3L',
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pump();
+      Set<String> mountedIds() => {
+        for (final card in tester.widgetList<DesktopGameCard>(
+          find.byType(DesktopGameCard),
+        ))
+          card.data.id,
+      };
+      expect(mountedIds(), {'day-one-game', 'day-two-game', 'arm-game'});
+      expect(find.text('1–0'), findsNWidgets(2));
+      final score = tester.widget<Text>(find.text('1–0').first);
+      final scoreSpan = score.textSpan as TextSpan?;
+      expect(
+        scoreSpan?.children
+                ?.whereType<TextSpan>()
+                .map((span) => span.style?.color)
+                .toList() ??
+            [score.style?.color],
+        [kPrimaryColor, kWhiteColor70, kRedColor],
+        reason: 'Each daily score side uses its own numeric result color.',
+      );
+      await tester.tap(find.text('Day 1'));
+      await tester.pump();
+      expect(mountedIds(), {'day-two-game', 'arm-game'});
+      expect(
+        tester
+            .widget<DesktopGroupedGameKeyboardFocus>(
+              find.byType(DesktopGroupedGameKeyboardFocus),
+            )
+            .groups
+            .expand((group) => group.games)
+            .map((game) => game.gameId)
+            .toSet(),
+        {'day-two-game', 'arm-game'},
+        reason: 'Keyboard navigation must not enter a folded day.',
+      );
+      expect(
+        find.text('1–0'),
+        findsNWidgets(2),
+        reason: 'Folded weighted daily scores remain visible.',
+      );
+      await tester.tap(find.text('Day 2'));
+      await tester.pump();
+      expect(mountedIds(), {'arm-game'});
+      await tester.tap(find.text('Day 1'));
+      await tester.pump();
+      expect(mountedIds(), {'day-one-game', 'arm-game'});
+      // A parent fold/reopen retains the independently folded Day 2.
+      await tester.tap(find.text('Alpha, Anna').first);
+      await tester.pump();
+      expect(mountedIds(), isEmpty);
+      await tester.tap(find.text('Alpha, Anna').first);
+      await tester.pump();
+      expect(mountedIds(), {'day-one-game', 'arm-game'});
+      await tester.tap(find.text('Semifinals'));
+      await tester.pump();
+      expect(mountedIds(), isEmpty);
+      await tester.tap(find.text('Semifinals'));
+      await tester.pump();
+      expect(mountedIds(), {'day-one-game', 'arm-game'});
+      // The header is one keyboard stop; Enter and Space mirror clicking.
+      await tester.tap(find.byType(EditableText));
+      await tester.pump();
+      final dayFocusRing = find.ancestor(
+        of: find.text('Day 1'),
+        matching: find.byType(FFocusedOutline),
+      );
+      for (
+        var stop = 0;
+        stop < 24 && !tester.widget<FFocusedOutline>(dayFocusRing).focused;
+        stop++
+      ) {
+        await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+        await tester.pump();
+      }
+      expect(tester.widget<FFocusedOutline>(dayFocusRing).focused, isTrue);
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await tester.pump();
+      expect(mountedIds(), {'arm-game'});
+      await tester.sendKeyEvent(LogicalKeyboardKey.space);
+      await tester.pump();
+      expect(mountedIds(), {'day-one-game', 'arm-game'});
+      await tester.tap(find.text('Armageddon'));
+      await tester.pump();
+      expect(mountedIds(), {'day-one-game'});
+      await tester.tap(find.text('Armageddon'));
+      await tester.pump();
+      expect(mountedIds(), {'day-one-game', 'arm-game'});
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pump(const Duration(seconds: 1));
+    },
+  );
+
+  testWidgets(
+    'a knockout match shorter than a row sits centered under its pairing',
+    (tester) async {
+      tester.view.physicalSize = const Size(1600, 1000);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+
+      final alpha = _player('Alpha, Anna');
+      final beta = _player('Beta, Boris');
+      GamesTourModel game(String id, PlayerCard white, PlayerCard black) =>
+          GamesTourModel(
+            gameId: id,
+            whitePlayer: white,
+            blackPlayer: black,
+            whiteTimeDisplay: '05:00',
+            blackTimeDisplay: '05:00',
+            whiteClockCentiseconds: 30000,
+            blackClockCentiseconds: 30000,
+            gameStatus: GameStatus.draw,
+            roundId: 'final',
+            roundSlug: 'final',
+            tourId: '',
+          );
+      final games = [game('m1', alpha, beta), game('m2', beta, alpha)];
+      final round = GamesAppBarModel(
+        id: 'final',
+        name: 'Final',
+        startsAt: DateTime.utc(2026, 11, 15, 12),
+        roundStatus: RoundStatus.completed,
+      );
+      final grouped = GroupedGamesData(
+        filteredRounds: [round],
+        gamesByRound: {round.id: games},
+        isKnockoutTournament: true,
+        isMultiStageKnockout: false,
+        isLoading: false,
+        rounds: [round],
+        allGames: games,
+        providerGameCount: games.length,
+      );
+      final container = ProviderContainer(
+        overrides: [
+          gamesTourGroupedProvider.overrideWith((ref) => grouped),
+          gamesTourScreenProvider.overrideWith(
+            (ref) => _SearchFocusGamesNotifier(ref),
+          ),
+          boardSettingsProviderNew.overrideWith(_EvaluationBarOffNotifier.new),
+          engineSettingsProviderNew.overrideWith(
+            _EngineSettingsOffNotifier.new,
+          ),
+          gameStreamRepositoryProvider.overrideWithValue(
+            _TrackingGameStreamRepository(),
+          ),
+        ],
+      );
+      addTearDown(container.dispose);
+
+      await tester.pumpWidget(
+        UncontrolledProviderScope(
+          container: container,
+          child: const MaterialApp(
+            home: Scaffold(
+              body: TournamentGamesView(
+                tabId: 'sparse-match-tab',
+                tournamentId: 'sparse-match-tour',
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pump();
+
+      final cards = [
+        for (final element in find.byType(DesktopGameCard).evaluate())
+          tester.getRect(find.byWidget(element.widget)),
+      ];
+      expect(cards, hasLength(2));
+      final separator = tester.getRect(find.text('–').first);
+      final cardsLeft = cards.map((rect) => rect.left).reduce(math.min);
+      final cardsRight = cards.map((rect) => rect.right).reduce(math.max);
+      expect((cardsLeft + cardsRight) / 2, closeTo(separator.center.dx, 1));
+      expect(
+        cardsLeft,
+        greaterThan(tester.getRect(find.byType(RoundHeaderCard)).left + 100),
+      );
+
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pump(const Duration(seconds: 1));
+    },
+  );
 }
 
 class _SearchFocusGamesNotifier extends GamesTourScreenProvider {
@@ -556,4 +1051,21 @@ class _EngineSettingsOffNotifier extends EngineSettingsNotifierNew {
     state = const AsyncValue.data(settings);
     return settings;
   }
+}
+
+class _NoPollingGames extends StateNotifier<AsyncValue<List<Games>>>
+    implements GamesTourNotifier {
+  _NoPollingGames() : super(const AsyncData([]));
+
+  @override
+  void setDesktopPollingConsumer({
+    required String consumerId,
+    required bool active,
+  }) {}
+
+  @override
+  void removeDesktopPollingConsumer(String consumerId) {}
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }

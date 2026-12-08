@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
@@ -9,7 +10,6 @@ import 'package:chessever/desktop/state/play_session.dart';
 import 'package:chessever/desktop/widgets/board_resize_handle.dart';
 import 'package:chessever/desktop/widgets/desktop_chess_board.dart';
 import 'package:chessever/desktop/widgets/resizable_split_view.dart';
-import 'package:chessever/providers/board_settings_provider_new.dart';
 
 /// Space a tall window hands the Play pane's board column at the default
 /// 64/36 split, after the shell chrome and the column's own 16px padding.
@@ -40,10 +40,6 @@ void main() {
       );
       expect(without.boardSize, 500);
       expect(withBar.boardSize, 468);
-    });
-
-    test('the Play eval bar setting is off by default', () {
-      expect(const BoardSettingsNew().showPlayEvalBar, isFalse);
     });
 
     test('spends every spare pixel of height on the board', () {
@@ -110,32 +106,64 @@ void main() {
   });
 
   group('play board layout renders', () {
-    testWidgets('lays out board, player rows and split gutter without overflow',
-        (tester) async {
-      await tester.binding.setSurfaceSize(const Size(1440, 900));
-      addTearDown(() => tester.binding.setSurfaceSize(null));
+    for (final viewport in [const Size(320, 568), const Size(667, 375)]) {
+      testWidgets('compact web Play gives Board and Tools room at $viewport', (
+        tester,
+      ) async {
+        tester.view.devicePixelRatio = 1;
+        tester.view.physicalSize = viewport;
+        addTearDown(tester.view.reset);
+        await tester.pumpWidget(_playHarness());
+        await tester.pump(const Duration(seconds: 5));
 
-      await tester.pumpWidget(_playHarness());
-      // Drain the board-size preference read's timeout timer.
-      await tester.pump(const Duration(seconds: 5));
+        final board = find.byType(DesktopChessBoard).hitTestable();
+        expect(board, findsOneWidget);
+        final size = tester.getSize(board);
+        expect(size.width, size.height);
+        expect(size.width, greaterThan(200));
+        expect(find.byType(ResizableSplitView), findsNothing);
+        expect(find.byType(BoardResizeHandle), findsNothing);
+        await tester.tap(find.byKey(const ValueKey('compact-board-tools')));
+        await tester.pump(const Duration(milliseconds: 250));
+        expect(find.text('Resign').hitTestable(), findsOneWidget);
+        expect(find.text('Abort').hitTestable(), findsOneWidget);
+        expect(find.text('Help style').hitTestable(), findsOneWidget);
+        await tester.tap(find.byKey(const ValueKey('compact-board-board')));
+        await tester.pump(const Duration(milliseconds: 250));
+        expect(board, findsOneWidget);
+        expect(tester.takeException(), isNull);
+      }, skip: !kIsWeb);
+    }
 
-      // The split view is what makes the pane resizable — a plain Row here
-      // would mean the board is stuck at whatever flex it was given.
-      expect(find.byType(ResizableSplitView), findsOneWidget);
-      // The corner grip is the second half of the promise: an explicit,
-      // persisted board size on top of the draggable gutter.
-      expect(find.byType(BoardResizeHandle), findsOneWidget);
+    testWidgets(
+      'lays out board, player rows and split gutter without overflow',
+      (tester) async {
+        await tester.binding.setSurfaceSize(const Size(1440, 900));
+        addTearDown(() => tester.binding.setSurfaceSize(null));
 
-      // The regression this whole change exists for: the old layout squeezed
-      // the player rows and the move-nav bar inside one 720px square, leaving
-      // roughly a 520px board on this exact surface.
-      final boardSize = tester.getSize(find.byType(DesktopChessBoard));
-      expect(boardSize.width, boardSize.height);
-      expect(boardSize.width, greaterThan(700));
-    });
+        await tester.pumpWidget(_playHarness());
+        // Drain the board-size preference read's timeout timer.
+        await tester.pump(const Duration(seconds: 5));
 
-    testWidgets('both clocks sit flush with the board right edge',
-        (tester) async {
+        // The split view is what makes the pane resizable — a plain Row here
+        // would mean the board is stuck at whatever flex it was given.
+        expect(find.byType(ResizableSplitView), findsOneWidget);
+        // The corner grip is the second half of the promise: an explicit,
+        // persisted board size on top of the draggable gutter.
+        expect(find.byType(BoardResizeHandle), findsOneWidget);
+
+        // The regression this whole change exists for: the old layout squeezed
+        // the player rows and the move-nav bar inside one 720px square, leaving
+        // roughly a 520px board on this exact surface.
+        final boardSize = tester.getSize(find.byType(DesktopChessBoard));
+        expect(boardSize.width, boardSize.height);
+        expect(boardSize.width, greaterThan(700));
+      },
+    );
+
+    testWidgets('both clocks sit flush with the board right edge', (
+      tester,
+    ) async {
       await tester.binding.setSurfaceSize(const Size(1440, 900));
       addTearDown(() => tester.binding.setSurfaceSize(null));
 
@@ -144,8 +172,7 @@ void main() {
 
       // A Flexible name column beside a Spacer split the row's free space in
       // half, parking each clock mid-row at a name-dependent offset.
-      final boardRight =
-          tester.getTopRight(find.byType(DesktopChessBoard)).dx;
+      final boardRight = tester.getTopRight(find.byType(DesktopChessBoard)).dx;
       for (final side in ['white', 'black']) {
         final clock = find.byKey(ValueKey('play-clock-$side'));
         expect(clock, findsOneWidget);

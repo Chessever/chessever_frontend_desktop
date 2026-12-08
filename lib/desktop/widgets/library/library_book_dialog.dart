@@ -12,7 +12,9 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import 'package:chessever/desktop/widgets/desktop_scroll_controller.dart';
+import 'package:chessever/desktop/services/collection_offer_publisher.dart';
 import 'package:chessever/desktop/services/library_book_publication.dart';
+import 'package:chessever/desktop/widgets/library/collection_offer_fields.dart';
 import 'package:chessever/desktop/services/local_chess_drop_zone.dart'
     show chessFileDropHolds;
 import 'package:chessever/desktop/widgets/desktop_tooltip.dart';
@@ -2548,9 +2550,35 @@ class _LibraryBookDialogState extends ConsumerState<LibraryBookDialog> {
             limit: 300,
           ),
           _coverPicker(stage),
+          // Who reads it, what it costs, who may copy the PGN (CONTRACT
+          // §11), saved on its own once the collection exists.
+          CollectionOfferFields(
+            bookId: _publication?.bookId,
+            enabled: !_busy && !_frozen(stage),
+            onSaved: _offerSaved,
+          ),
         ],
       ),
     );
+  }
+
+  /// A new mode or price sends a published collection back to review: the
+  /// stage band follows, unless the author is mid-edit (their fields stay).
+  void _offerSaved(CollectionOfferSettings settings, bool offerChanged) {
+    if (!offerChanged || _dirty || _busy) return;
+    unawaited(_refreshStage());
+  }
+
+  Future<void> _refreshStage() async {
+    try {
+      final value = await ref
+          .read(libraryBookPublisherProvider)
+          .load(widget.folder);
+      if (!mounted || _dirty || _busy) return;
+      _setPublication(value);
+    } catch (_) {
+      // The stage band catches up on the next open.
+    }
   }
 
   /// The dialog's foot never scrolls away: where the collection stands, what

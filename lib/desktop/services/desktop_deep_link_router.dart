@@ -1,3 +1,6 @@
+import 'package:chessever/repository/gamebase/gamebase_repository.dart';
+import 'package:chessever/screens/library/utils/gamebase_pgn_builder.dart';
+import 'package:chessever/desktop/services/desktop_attachment_location.dart';
 import 'dart:async';
 
 import 'package:flutter/foundation.dart';
@@ -69,7 +72,13 @@ class DesktopBroadcastDeepLink {
 
 @visibleForTesting
 class DesktopGameDeepLink {
-  const DesktopGameDeepLink({required this.id, this.tour, this.round});
+  const DesktopGameDeepLink({
+    required this.id,
+    this.tour,
+    this.round,
+    this.fromGamebase = false,
+  });
+  final bool fromGamebase;
 
   /// Tail identifier from `/games/<id>`.
   ///
@@ -112,6 +121,7 @@ DesktopGameDeepLink? parseDesktopGameDeepLink(Uri uri) {
     }
     return DesktopGameDeepLink(
       id: uri.pathSegments[1],
+      fromGamebase: uri.queryParameters['src'] == 'gamebase',
       tour: _nonEmptyQueryValue(uri, 'tour'),
       round: _nonEmptyQueryValue(uri, 'round'),
     );
@@ -120,6 +130,7 @@ DesktopGameDeepLink? parseDesktopGameDeepLink(Uri uri) {
   if (uri.host != 'games' || uri.pathSegments.isEmpty) return null;
   return DesktopGameDeepLink(
     id: uri.pathSegments.first,
+    fromGamebase: uri.queryParameters['src'] == 'gamebase',
     tour: _nonEmptyQueryValue(uri, 'tour'),
     round: _nonEmptyQueryValue(uri, 'round'),
   );
@@ -229,7 +240,6 @@ String? _trimmedOrNull(String? value) {
 
 /// Parses every link shape the desktop app routes, following the phone's
 /// parser and dispatch priority exactly.
-@visibleForTesting
 DesktopIncomingLink? parseDesktopIncomingLink(Uri uri) {
   // chessever.com/webapp/<path> is the web app at app.chessever.com/<path>.
   uri = normalizeChesseverComWebAppUri(uri);
@@ -407,7 +417,7 @@ List<Uri> desktopDeepLinkUrisFromArguments(Iterable<String> arguments) {
   final seen = <String>{};
   for (final raw in arguments) {
     final uri = Uri.tryParse(raw.trim());
-    if (uri == null || parseDesktopIncomingLink(uri) == null) {
+    if (uri == null || desktopAttachmentLocation(uri) == null) {
       continue;
     }
     final key = uri.toString();
@@ -416,10 +426,9 @@ List<Uri> desktopDeepLinkUrisFromArguments(Iterable<String> arguments) {
   return uris;
 }
 
-/// True when [uri] is a web link the desktop app can route internally.
+/// True when [uri] is a web link the desktop app can open or hand off to the public site.
 bool isDesktopRoutableWebDeepLink(Uri uri) {
-  if (!_isChesseverWebUri(uri)) return false;
-  return parseDesktopIncomingLink(uri) != null;
+  return _isChesseverWebUri(uri) && desktopAttachmentLocation(uri) != null;
 }
 
 const _linkFetchTimeout = Duration(seconds: 12);
@@ -437,6 +446,7 @@ class DesktopDeepLinkRouter {
     Uri uri,
     ProviderContainer container, {
     bool browserNavigation = false,
+    void Function(String tabId)? onContentOpened,
   }) async {
     // Browser history is an explicit revisit, including a tab just closed.
     // Keep the native duplicate-delivery guard for app links and OS events.
@@ -460,9 +470,14 @@ class DesktopDeepLinkRouter {
         openCommunityLikesLink(link.likes!, container);
         return true;
       case DesktopIncomingLinkTarget.game:
-        return _handleGame(uri, link.game!, container);
+        return _handleGame(uri, link.game!, container, onContentOpened);
       case DesktopIncomingLinkTarget.broadcast:
-        return _handleBroadcast(uri, link.broadcast!, container);
+        return _handleBroadcast(
+          uri,
+          link.broadcast!,
+          container,
+          onContentOpened,
+        );
       case DesktopIncomingLinkTarget.book:
         return _route(
           uri,
@@ -806,6 +821,7 @@ class DesktopDeepLinkRouter {
     Uri uri,
     DesktopBroadcastDeepLink broadcast,
     ProviderContainer container,
+    void Function(String tabId)? onOpened,
   ) async {
     if (_shouldIgnoreDuplicateOrBusy(uri)) {
       _trackDeepLink(
@@ -823,7 +839,8 @@ class DesktopDeepLinkRouter {
     _markRouting(uri);
 
     try {
-      await _openBroadcast(broadcast, container);
+      final id = await _openBroadcast(broadcast, container);
+      if (id != null) onOpened?.call(id);
       _trackDeepLink(
         'Desktop Deep Link Completed',
         uri,
@@ -849,6 +866,7 @@ class DesktopDeepLinkRouter {
     Uri uri,
     DesktopGameDeepLink game,
     ProviderContainer container,
+    void Function(String tabId)? onOpened,
   ) async {
     if (_shouldIgnoreDuplicateOrBusy(uri)) {
       _trackDeepLink(
@@ -866,7 +884,8 @@ class DesktopDeepLinkRouter {
     _markRouting(uri);
 
     try {
-      await _openGame(game, container);
+      final id = await _openGame(game, container);
+      if (id != null && id.isNotEmpty) onOpened?.call(id);
       _trackDeepLink(
         'Desktop Deep Link Completed',
         uri,
@@ -970,10 +989,53 @@ class DesktopDeepLinkRouter {
     }
   }
 
-  Future<void> _openGame(
+  Future<String?> _openGame(
     DesktopGameDeepLink link,
     ProviderContainer container,
   ) async {
+    if (link.fromGamebase) {
+      const access = DesktopAccessContext(
+        feature: DesktopFeature.gamebase,
+        action: DesktopAction.openContent,
+        origin: DesktopDiscoveryOrigin.gamebase,
+      );
+      if (!await requireDesktopAction(
+        container,
+        access,
+        surface: 'game_link',
+      )) {
+        return null;
+      }
+      final game = await container
+          .read(gamebaseRepositoryProvider)
+          .getGameWithPgn(link.id)
+          .timeout(_linkFetchTimeout);
+      final pgn = game?.pgn?.trim();
+      final notation =
+          pgn == null || pgn.isEmpty
+              ? buildPgnFromGamebaseData(game?.data)
+              : pgn;
+      if (game == null || notation == null || notation.isEmpty) {
+        _notify("Couldn't find that game.", error: true);
+        return null;
+      }
+      final white = game.whiteName ?? 'White';
+      final black = game.blackName ?? 'Black';
+      return openBoardGameTabFromContainer(
+        container,
+        BoardTabGameArgs(
+          gameId: game.id,
+          pgn: notation,
+          label: '$white vs $black',
+          whiteName: white,
+          blackName: black,
+          whiteRating: game.whiteElo ?? 0,
+          blackRating: game.blackElo ?? 0,
+          tournamentTitle: game.event ?? '',
+          accessContext: access,
+        ),
+      );
+    }
     final gameRow = await container
         .read(gameRepositoryProvider)
         .getGameByAnyId(link.id)
@@ -990,7 +1052,7 @@ class DesktopDeepLinkRouter {
       ),
     );
     if (!await requireDesktopAction(container, access, surface: 'game_link')) {
-      return;
+      return null;
     }
 
     final args = BoardTabGameArgs(
@@ -1019,7 +1081,7 @@ class DesktopDeepLinkRouter {
 
     container.read(chessboardViewFromProviderNew.notifier).state =
         ChessboardView.tour;
-    openBoardGameTabFromContainer(
+    return openBoardGameTabFromContainer(
       container,
       args,
       focus: true,

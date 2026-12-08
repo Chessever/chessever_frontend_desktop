@@ -99,8 +99,10 @@ CollectionGameCard sampleCard(
   String black = 'Larsen, Bent',
   String result = '1-0',
   String? sectionId,
+  CollectionCopyLevel? copy,
 }) => CollectionGameCard(
   id: 'g$index',
+  copy: copy,
   orderIndex: index,
   sectionId: sectionId,
   white: CollectionPlayerSide(
@@ -198,6 +200,10 @@ class FakeCollectionsReader implements CollectionsReader {
   /// Slugs the server reports locked for this viewer.
   Set<String> lockedSlugs;
 
+  /// Each game card's `copy` (CONTRACT §10), by game id. Absent: the card
+  /// carries none, as from an older server.
+  Map<String, CollectionCopyLevel> gameCopy = const {};
+
   final List<CollectionSearchQuery> bookQueries = [];
   final List<String> detailReads = [];
   final List<String> gameReads = [];
@@ -230,6 +236,19 @@ class FakeCollectionsReader implements CollectionsReader {
 
   @override
   bool isFreshAccess(String slug) => _holds.containsKey(slug);
+
+  /// The game cards a locked collection shows, by slug (none by default).
+  Map<String, List<CollectionGameCard>> lockedCards = const {};
+  final List<String> cardReads = [];
+
+  @override
+  Future<List<CollectionGameCard>> fetchGameCards(
+    String slug, {
+    int limit = 60,
+  }) async {
+    cardReads.add(slug);
+    return lockedCards[slug] ?? const <CollectionGameCard>[];
+  }
 
   @override
   Future<CollectionsPage> searchBooks(
@@ -339,6 +358,10 @@ class FakeCollectionsReader implements CollectionsReader {
           location: 'Argentina',
         ),
       ],
+      // The viewer's copy and save verdicts, as the detail carries them.
+      copyRules: base.copyRules,
+      canCopy: base.canCopy,
+      canSave: base.canSave,
     );
   }
 
@@ -369,13 +392,14 @@ class FakeCollectionsReader implements CollectionsReader {
     }
     final book = slug != 'candidates-1962';
     final cards = [
-      sampleCard(0, sectionId: book ? 's1' : 'r1'),
+      sampleCard(0, sectionId: book ? 's1' : 'r1', copy: gameCopy['g0']),
       sampleCard(
         1,
         white: 'Tal, Mikhail',
         black: 'Fischer, Robert James',
         result: '1/2-1/2',
         sectionId: book ? 's1' : 'r2',
+        copy: gameCopy['g1'],
       ),
       if (book)
         sampleCard(
@@ -384,6 +408,7 @@ class FakeCollectionsReader implements CollectionsReader {
           black: 'Tal, Mikhail',
           result: '0-1',
           sectionId: 's2',
+          copy: gameCopy['g2'],
         ),
     ];
     final matching = [

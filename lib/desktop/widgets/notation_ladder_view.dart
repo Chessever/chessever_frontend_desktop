@@ -2,7 +2,7 @@ import 'package:chessever/desktop/widgets/desktop_scroll_controller.dart';
 import 'package:chessever/desktop/auth/web_pgn_access.dart';
 import 'package:chessground/chessground.dart' show PieceAssets;
 import 'package:flutter/foundation.dart'
-    show ValueListenable, listEquals, mapEquals, setEquals;
+    show ValueListenable, kIsWeb, listEquals, mapEquals, setEquals;
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart' show RenderAbstractViewport;
 import 'package:flutter/services.dart';
@@ -21,6 +21,9 @@ import 'package:chessever/desktop/utils/notation_vertical_navigation.dart';
 import 'package:chessever/desktop/utils/notation_variation_placement.dart';
 import 'package:chessever/desktop/utils/notation_move_timing.dart';
 import 'package:chessever/desktop/widgets/spring_scroll_physics.dart';
+import 'package:chessever/desktop/services/board_cut_previous_moves.dart';
+import 'package:chessever/repository/gamebase/collections/collection_copy_pgn.dart';
+import 'package:chessever/repository/gamebase/collections/collection_copy_rules.dart';
 import 'package:chessever/screens/chessboard/analysis/chess_game.dart';
 import 'package:chessever/screens/chessboard/analysis/chess_game_navigator.dart';
 import 'package:chessever/screens/chessboard/notation/notation_pointer.dart';
@@ -63,8 +66,9 @@ class NotationVariationCollapseController {
 }
 
 typedef _TranspositionIndex = Map<String, List<ChessMovePointer>>;
+typedef _NotationPositionAspect = ({String pointer, String position});
 
-class _NotationPositionMarkers extends InheritedWidget {
+class _NotationPositionMarkers extends InheritedModel<_NotationPositionAspect> {
   const _NotationPositionMarkers({
     required this.positionArrowKeys,
     required this.timings,
@@ -78,8 +82,14 @@ class _NotationPositionMarkers extends InheritedWidget {
   final _TranspositionIndex transpositions;
   final ValueChanged<ChessMovePointer> onJump;
 
-  static _NotationPositionMarkers? maybeOf(BuildContext context) =>
-      context.dependOnInheritedWidgetOfExactType<_NotationPositionMarkers>();
+  static _NotationPositionMarkers? forMove(
+    BuildContext context,
+    ChessMovePointer pointer,
+    String position,
+  ) => InheritedModel.inheritFrom<_NotationPositionMarkers>(
+    context,
+    aspect: (pointer: NotationPointer.encode(pointer), position: position),
+  );
 
   @override
   bool updateShouldNotify(covariant _NotationPositionMarkers oldWidget) {
@@ -87,6 +97,31 @@ class _NotationPositionMarkers extends InheritedWidget {
         !setEquals(positionArrowKeys, oldWidget.positionArrowKeys) ||
         transpositions != oldWidget.transpositions ||
         onJump != oldWidget.onJump;
+  }
+
+  @override
+  bool updateShouldNotifyDependent(
+    covariant _NotationPositionMarkers oldWidget,
+    Set<_NotationPositionAspect> dependencies,
+  ) {
+    if (onJump != oldWidget.onJump) return true;
+    for (final aspect in dependencies) {
+      final pointer = NotationPointer.decode(aspect.pointer);
+      final before = oldWidget.timings.at(pointer);
+      final after = timings.at(pointer);
+      if (before?.elapsed != after?.elapsed ||
+          before?.remaining != after?.remaining ||
+          before?.isRecorded != after?.isRecorded ||
+          oldWidget.positionArrowKeys.contains(aspect.position) !=
+              positionArrowKeys.contains(aspect.position) ||
+          !notationPointerListsEqual(
+            oldWidget.transpositions[aspect.position] ?? const [],
+            transpositions[aspect.position] ?? const [],
+          )) {
+        return true;
+      }
+    }
+    return false;
   }
 }
 
@@ -167,9 +202,16 @@ NotationHeaderMetadata notationHeaderMetadataFromPgn(
   return NotationHeaderMetadata(
     event: broadcastName ?? header('Event'),
     round: header('Round'),
-    date: header('Date'),
+    date: _notationDateLabel(header('Date')),
     eco: header('ECO'),
   );
+}
+
+final _partialNotationDateYear = RegExp(r'^([0-9]{4})[.-]');
+
+String? _notationDateLabel(String? date) {
+  if (date == null || !date.contains('?')) return date;
+  return _partialNotationDateYear.firstMatch(date)?.group(1);
 }
 
 /// Whether the notation under this scope may hand out the game's PGN.
@@ -182,10 +224,15 @@ class NotationExportScope extends InheritedWidget {
   const NotationExportScope({
     super.key,
     required this.allowPgnCopy,
+    this.copyLevel = CollectionCopyLevel.full,
     required super.child,
   });
 
   final bool allowPgnCopy;
+
+  /// What "Copy PGN" carries for a collection game (CONTRACT §10): at
+  /// `moves`, the headers and main line only.
+  final CollectionCopyLevel copyLevel;
 
   static bool allowsPgnCopy(BuildContext context) =>
       context
@@ -193,9 +240,14 @@ class NotationExportScope extends InheritedWidget {
           ?.allowPgnCopy ??
       true;
 
+  static CollectionCopyLevel copyLevelOf(BuildContext context) =>
+      context.getInheritedWidgetOfExactType<NotationExportScope>()?.copyLevel ??
+      CollectionCopyLevel.full;
+
   @override
   bool updateShouldNotify(NotationExportScope oldWidget) =>
-      oldWidget.allowPgnCopy != allowPgnCopy;
+      oldWidget.allowPgnCopy != allowPgnCopy ||
+      oldWidget.copyLevel != copyLevel;
 }
 
 /// Vertical ladder rendering of a [ChessGame] tree with arbitrary-depth
@@ -216,6 +268,7 @@ class NotationLadderView extends StatefulWidget {
     required this.onJump,
     this.showActiveHighlight = true,
     this.lichessAnnotations = const <int, LichessMoveAnnotation>{},
+    this.fetchedCommentText,
     this.userNags = const <int, List<int>>{},
     this.onSetUserQualityNag,
     this.onToggleUserNag,
@@ -225,9 +278,15 @@ class NotationLadderView extends StatefulWidget {
     this.onClearMoveQualityAnnotation,
     this.onClearAllCommentary,
     this.onSetMoveComment,
+    this.onEditPositionedComment,
+    this.onClearMoveTextComments,
+    this.beforeMoveCommentShortcutLabel,
+    this.afterMoveCommentShortcutLabel,
     this.onPromoteVariation,
     this.onDeleteVariation,
     this.onTrimContinuation,
+    this.onCutPreviousMoves,
+    this.cutPreviousMovesShortcutLabel = '[',
     this.autoCollapseDepth = 1 << 30,
     this.autoCollapseMoveThreshold = 1 << 30,
     this.scrollController,
@@ -282,6 +341,9 @@ class NotationLadderView extends StatefulWidget {
   /// entries here.
   final Map<int, LichessMoveAnnotation> lichessAnnotations;
 
+  /// Editable fetched text, separate from the merged symbol/report annotation.
+  final Map<int, String>? fetchedCommentText;
+
   /// User-applied NAGs (`!`/`?`/...) keyed by the same zero-based mainline
   /// half-move index. Same scope as [lichessAnnotations] — mainline only.
   /// Sideline NAGs are stored directly on the selected [ChessMove].
@@ -316,6 +378,11 @@ class NotationLadderView extends StatefulWidget {
   /// empty string clears the rendered comment block.
   final void Function(ChessMovePointer pointer, String? comment)?
   onSetMoveComment;
+  final Future<void> Function(ChessMovePointer pointer, bool before)?
+  onEditPositionedComment;
+  final ValueChanged<ChessMovePointer>? onClearMoveTextComments;
+  final String? beforeMoveCommentShortcutLabel;
+  final String? afterMoveCommentShortcutLabel;
 
   /// Promote a variation to the mainline. Pointer is the head move of
   /// the variation (depth ≥ 3, i.e. `[…, varIdx, 0]`).
@@ -327,6 +394,10 @@ class NotationLadderView extends StatefulWidget {
 
   /// Trim everything after [pointer] in the current line.
   final void Function(ChessMovePointer pointer)? onTrimContinuation;
+
+  /// Keep the continuation after this exact move's position.
+  final void Function(ChessMovePointer pointer)? onCutPreviousMoves;
+  final String? cutPreviousMovesShortcutLabel;
 
   /// Variations are unfolded by default on desktop; callers may pass finite
   /// thresholds to opt back into mobile-style auto-collapse.
@@ -465,7 +536,8 @@ class _NotationLadderViewState extends State<NotationLadderView> {
       _activeKey = GlobalKey();
       _scrollActiveIntoView();
     }
-    if (!identical(old.game, widget.game)) {
+    if (old.game.gameId != widget.game.gameId ||
+        old.game.startingFen != widget.game.startingFen) {
       _inlineMoveCache.clear();
       _rowCache.clear();
       _activeSlotKey = null;
@@ -540,9 +612,13 @@ class _NotationLadderViewState extends State<NotationLadderView> {
 
   Future<void> _copyPgnToClipboard() async {
     if (!await ensureWebPgnAccess(context, importing: false)) return;
+    if (!mounted) return;
+    final level = NotationExportScope.copyLevelOf(context);
     await Clipboard.setData(
       ClipboardData(
-        text: toExternalCompatiblePgn(exportGameToPgn(widget.game)),
+        text: toExternalCompatiblePgn(
+          collectionCopyPgn(exportGameToPgn(widget.game), level),
+        ),
       ),
     );
   }
@@ -1379,6 +1455,17 @@ class _LadderNagPaletteCellState extends State<_LadderNagPaletteCell>
   Widget build(BuildContext context) {
     final display = getNagDisplay(widget.item.nag);
     final classificationType = widget.item.classificationType;
+    final iconAsset =
+        classificationType != null
+            ? moveAnnotationIconAsset(classificationType)
+            : kIsWeb && widget.item.kind == _LadderNagKind.quality
+            ? manualQualityIconAsset(widget.item.symbol)
+            : null;
+    final tooltip =
+        widget.item.tooltip ??
+        (display == null
+            ? widget.item.symbol
+            : _nagMenuLabel(widget.item.nag, display));
     final enabled =
         widget.enabled && (display != null || classificationType != null);
     final active = widget.active;
@@ -1412,7 +1499,7 @@ class _LadderNagPaletteCellState extends State<_LadderNagPaletteCell>
         border: Border.all(color: border),
       ),
       child:
-          classificationType == null
+          iconAsset == null
               // The glyph colour eases with the fill above instead of
               // snapping while the background is still fading.
               ? TweenAnimationBuilder<Color?>(
@@ -1439,17 +1526,20 @@ class _LadderNagPaletteCellState extends State<_LadderNagPaletteCell>
               : Padding(
                 padding: const EdgeInsets.all(2),
                 child: SvgPicture.asset(
-                  moveAnnotationIconAsset(classificationType),
+                  iconAsset,
                   fit: BoxFit.contain,
+                  semanticsLabel: kIsWeb ? tooltip : null,
+                  colorFilter:
+                      kIsWeb && !enabled
+                          ? const ColorFilter.mode(
+                            Colors.white38,
+                            BlendMode.modulate,
+                          )
+                          : null,
                 ),
               ),
     );
 
-    final tooltip =
-        widget.item.tooltip ??
-        (display == null
-            ? widget.item.symbol
-            : _nagMenuLabel(widget.item.nag, display));
     final wrapped = DesktopTooltip(message: tooltip, child: cell);
     if (!enabled) return wrapped;
 
@@ -1545,7 +1635,9 @@ class _LineBlock extends StatelessWidget {
   Widget build(BuildContext context) {
     final children = <Widget>[];
     final owner = context.findAncestorStateOfType<_NotationLadderViewState>();
-    if (isMainlineRoot && depth == 0 && !(owner?._annotationsHidden ?? false)) {
+    final annotationsHidden = owner?._annotationsHidden ?? false;
+    final mainlineRoot = depth == 0 && isMainlineRoot;
+    if (mainlineRoot && !annotationsHidden) {
       final roots = _cleanPgnComments(owner?.widget.game.rootComments);
       if (roots.isNotEmpty) {
         children.add(_MoveComments(depth: 0, comments: roots));
@@ -1567,7 +1659,9 @@ class _LineBlock extends StatelessWidget {
         whiteMove = line[i];
         whitePointer = [...pointerPrefix, i];
         if (i + 1 < line.length &&
-            notationVariationsAfterMove(line, i).isEmpty) {
+            notationVariationsAfterMove(line, i).isEmpty &&
+            (annotationsHidden ||
+                _cleanPgnComments(line[i + 1].startingComments).isEmpty)) {
           blackMove = line[i + 1];
           blackPointer = [...pointerPrefix, i + 1];
         }
@@ -1635,7 +1729,6 @@ class _LineBlock extends StatelessWidget {
             baseNags: blackMove?.nags ?? const <int>[],
             userNags: userNags[blackPointer.last] ?? const <int>[],
           );
-      final mainlineRoot = depth == 0 && isMainlineRoot;
       final result = showResultInBlackSlot ? gameResult : null;
       final variationHeadPointer =
           depth > 0 ? <int>[...pointerPrefix, 0] : null;
@@ -1792,36 +1885,44 @@ class _LineBlock extends StatelessWidget {
           onActiveChanged: owner._setActiveSlot,
           builder: buildRow,
         );
+        if (owner._rowCache.length >= 2048) {
+          owner._rowCache.remove(owner._rowCache.keys.first);
+        }
         owner._rowCache[rowCacheKey] = (rowSignature, row);
       } else {
         final activeNow =
             whiteIsActive ? whiteKey : (blackIsActive ? blackKey : null);
         row = buildRow(activeNow, activeKey);
       }
+      if (!annotationsHidden) {
+        final before = _cleanPgnComments(
+          (whiteMove ?? blackMove)?.startingComments,
+        );
+        if (before.isNotEmpty) {
+          pairChildren.add(_MoveComments(depth: depth, comments: before));
+        }
+      }
       pairChildren.add(row);
       if (showResultInBlackSlot) resultShown = true;
 
-      void appendMoveComments(ChessMove? move) {
-        if (move == null ||
-            (context
-                    .findAncestorStateOfType<_NotationLadderViewState>()
-                    ?._annotationsHidden ??
-                false)) {
-          return;
-        }
+      void appendMoveComments(
+        ChessMove? move,
+        LichessMoveAnnotation? annotation,
+      ) {
+        if (move == null || annotationsHidden) return;
         final sourceLabel = _sourceLabelFromComments(move.comments);
         if (sourceLabel != null) {
           pairChildren.add(
             _MoveSourceMetadata(depth: depth, sourceLabel: sourceLabel),
           );
         }
-        final comments = _cleanPgnComments(move.comments);
+        final comments = _notationMoveComments(move, annotation);
         if (comments.isEmpty) return;
         pairChildren.add(_MoveComments(depth: depth, comments: comments));
       }
 
-      appendMoveComments(whiteMove);
-      appendMoveComments(blackMove);
+      appendMoveComments(whiteMove, whiteAnnotation);
+      appendMoveComments(blackMove, blackAnnotation);
 
       // Display after the replaced move, but retain the original owner and
       // pointer for clicks, editing, collapse state and saved PGN identity.
@@ -2420,7 +2521,9 @@ class _InlineNotationBlock extends StatelessWidget {
       final isVariationHead = depth > 0 && i == 0;
 
       final separatesPreviousWhiteMove =
-          i > 0 && ply.isOdd && notationVariationsAfterMove(line, i - 1).isNotEmpty;
+          i > 0 &&
+          ply.isOdd &&
+          notationVariationsAfterMove(line, i - 1).isNotEmpty;
       final prefix = _inlineMovePrefix(
         ply,
         isLineStart: i == 0,
@@ -2577,6 +2680,9 @@ class _InlineNotationBlock extends StatelessWidget {
             onActiveChanged: owner._setActiveSlot,
             builder: (selectedKey, key) => buildMove(selectedKey != null, key),
           );
+          if (owner._inlineMoveCache.length >= 4096) {
+            owner._inlineMoveCache.remove(owner._inlineMoveCache.keys.first);
+          }
           owner._inlineMoveCache[cacheKey] = (signature, spanChild);
         } else {
           spanChild = buildMove(selected, activeKey);
@@ -2591,7 +2697,7 @@ class _InlineNotationBlock extends StatelessWidget {
       );
 
       if (!annotationsHidden) {
-        for (final comment in _cleanPgnComments(move.comments)) {
+        for (final comment in _notationMoveComments(move, annotation)) {
           // Bare text — flows with the move stream and breaks at word
           // boundaries when the column wraps, instead of forcing its own row.
           spans.add(TextSpan(text: '$comment ', style: commentStyle));
@@ -2623,7 +2729,11 @@ class _InlineNotationBlock extends StatelessWidget {
         for (final placement in vars) {
           final v = placement.variationIndex;
           final variationLine = placement.line;
-          final variationPrefix = <int>[...pointerPrefix, placement.ownerIndex, v];
+          final variationPrefix = <int>[
+            ...pointerPrefix,
+            placement.ownerIndex,
+            v,
+          ];
           final variationHeadId = NotationPointer.encode(<int>[
             ...variationPrefix,
             0,
@@ -3357,14 +3467,16 @@ class _PgnMetadataHeader extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    if (!metadata.hasAny) return const SizedBox.shrink();
+    final round = metadata.round == null ? null : 'Rd ${metadata.round}';
+    final primary = metadata.event ?? metadata.date ?? metadata.eco;
+    final title = primary ?? round;
+    if (title == null) return const SizedBox.shrink();
 
-    final event = metadata.event ?? metadata.date ?? metadata.eco!;
     final chips = <Widget>[
-      if (metadata.round != null) _MetadataChip(label: 'Rd ${metadata.round}'),
+      if (primary != null && round != null) _MetadataChip(label: round),
       if (metadata.date != null && metadata.event != null)
         _MetadataChip(label: metadata.date!),
-      if (metadata.eco != null && metadata.eco != event)
+      if (metadata.eco != null && metadata.eco != title)
         _MetadataChip(label: metadata.eco!),
     ];
 
@@ -3375,7 +3487,7 @@ class _PgnMetadataHeader extends StatelessWidget {
           children: [
             Expanded(
               child: Text(
-                event,
+                title,
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
                 style: TextStyle(
@@ -3778,12 +3890,56 @@ class _LadderChipState extends State<_LadderChip>
     final canTrim = widget.onTrimFromHere != null;
     final notationState =
         context.findAncestorStateOfType<_NotationLadderViewState>();
+    final cutGame = notationState?.widget.game;
+    final cutPointer = widget.pointer;
+    final positionedEditor = notationState?.widget.onEditPositionedComment;
+    final clearTextComments = notationState?.widget.onClearMoveTextComments;
+    final fetchedComments = notationState?.widget.fetchedCommentText;
+    final fetchedText =
+        cutPointer.length != 1
+            ? null
+            : fetchedComments == null
+            ? widget.annotationComment?.trim()
+            : fetchedComments[cutPointer.single];
+    final hasFetchedComment = fetchedText?.isNotEmpty == true;
+    final editorText = hasFetchedComment ? fetchedText : widget.commentText;
+    final commentActions = <DesktopContextMenuItem<Object>>[
+      if (positionedEditor != null) ...[
+        DesktopContextMenuItem<Object>(
+          value: _LadderAction.editCommentBefore,
+          icon: Icons.add_comment_outlined,
+          label: 'Comment before move',
+          shortcut: notationState?.widget.beforeMoveCommentShortcutLabel,
+        ),
+        DesktopContextMenuItem<Object>(
+          value: _LadderAction.editComment,
+          icon: Icons.add_comment_outlined,
+          label: hasFetchedComment ? 'Edit comment' : 'Comment after move',
+          shortcut: notationState?.widget.afterMoveCommentShortcutLabel,
+        ),
+      ] else if (canComment)
+        DesktopContextMenuItem<Object>(
+          value: _LadderAction.editComment,
+          icon: Icons.add_comment_outlined,
+          label:
+              (editorText ?? '').trim().isEmpty
+                  ? 'Add comment'
+                  : 'Edit comment',
+        ),
+    ];
+    final canCutPrevious =
+        notationState?.widget.onCutPreviousMoves != null &&
+        cutGame != null &&
+        canCutBoardPreviousMoves(cutGame, cutPointer);
     final clearStoredQuality =
         notationState?.widget.onClearMoveQualityAnnotation;
     final canClearQuality =
         (widget.userHasQualityNag &&
             (canSetQuality || clearStoredQuality != null)) ||
-        (widget.hasStoredQualityNag && clearStoredQuality != null);
+        (clearStoredQuality != null &&
+            (widget.hasStoredQualityNag ||
+                widget.nags.any(_isMoveQualityNag) ||
+                widget.annotation?.useClassificationIcon == true));
     final canAnnotate = canQualityAnnotate || canClearQuality;
     final canClearAllCommentary =
         notationState?.widget.onClearAllCommentary != null;
@@ -3817,6 +3973,7 @@ class _LadderChipState extends State<_LadderChip>
           label: 'Copy FEN',
         ),
         if (canTrim ||
+            canCutPrevious ||
             canDeleteVariation ||
             canComment ||
             canAnnotate ||
@@ -3843,12 +4000,12 @@ class _LadderChipState extends State<_LadderChip>
                 enabled: canTrim,
                 destructive: true,
               ),
-              const DesktopContextMenuItem<Object>(
+              DesktopContextMenuItem<Object>(
                 value: _LadderAction.deletePreviousMoves,
                 icon: Icons.keyboard_tab_rounded,
                 label: 'Delete Previous Moves',
-                shortcut: '[',
-                enabled: false,
+                shortcut: notationState?.widget.cutPreviousMovesShortcutLabel,
+                enabled: canCutPrevious,
                 destructive: true,
               ),
               const DesktopContextMenuDivider<Object>(),
@@ -3864,7 +4021,7 @@ class _LadderChipState extends State<_LadderChip>
                 value: _LadderAction.deleteTextCommentary,
                 icon: Icons.subject_rounded,
                 label: 'Delete Text Commentary',
-                enabled: canComment,
+                enabled: canComment || clearTextComments != null,
                 destructive: true,
               ),
             ],
@@ -3878,17 +4035,9 @@ class _LadderChipState extends State<_LadderChip>
             label: 'Promote to mainline',
           ),
         ],
-        if (canAnnotate) ...[
+        if (canAnnotate || commentActions.isNotEmpty) ...[
           const DesktopContextMenuDivider<Object>(),
-          if (canComment)
-            DesktopContextMenuItem<Object>(
-              value: _LadderAction.editComment,
-              icon: Icons.add_comment_outlined,
-              label:
-                  (widget.commentText ?? '').trim().isEmpty
-                      ? 'Add comment'
-                      : 'Edit comment',
-            ),
+          ...commentActions,
           DesktopContextMenuItem<Object>(
             value: _LadderAction.toggleAllAnnotations,
             icon:
@@ -3912,27 +4061,6 @@ class _LadderChipState extends State<_LadderChip>
               icon: Icons.clear_rounded,
               label: 'Clear move symbol',
             ),
-        ] else if (canComment) ...[
-          const DesktopContextMenuDivider<Object>(),
-          DesktopContextMenuItem<Object>(
-            value: _LadderAction.editComment,
-            icon: Icons.add_comment_outlined,
-            label:
-                (widget.commentText ?? '').trim().isEmpty
-                    ? 'Add comment'
-                    : 'Edit comment',
-          ),
-          DesktopContextMenuItem<Object>(
-            value: _LadderAction.toggleAllAnnotations,
-            icon:
-                (notationState?._annotationsHidden ?? false)
-                    ? Icons.visibility_outlined
-                    : Icons.visibility_off_outlined,
-            label:
-                (notationState?._annotationsHidden ?? false)
-                    ? 'Show All Annotations'
-                    : 'Hide All Annotations',
-          ),
         ],
       ],
     );
@@ -3977,29 +4105,47 @@ class _LadderChipState extends State<_LadderChip>
           widget.onClearNags?.call();
         }
       case _LadderAction.deleteTextCommentary:
-        widget.onSetComment?.call(null);
+        if (clearTextComments == null) {
+          widget.onSetComment?.call(null);
+        } else if (identical(notationState?.widget.game, cutGame)) {
+          clearTextComments(cutPointer);
+        }
       case _LadderAction.clearAnnotation:
+        if (!identical(notationState?.widget.game, cutGame)) return;
         if (clearStoredQuality != null) {
-          clearStoredQuality(widget.pointer);
+          clearStoredQuality(cutPointer);
         } else {
           widget.onSetUserQualityNag?.call(null);
         }
       case _LadderAction.toggleAllAnnotations:
         notationState?._toggleAllAnnotationsFromMenu();
+      case _LadderAction.editCommentBefore:
       case _LadderAction.editComment:
-        if (!context.mounted) return;
+        if (!context.mounted ||
+            !identical(notationState?.widget.game, cutGame)) {
+          return;
+        }
+        if (positionedEditor != null) {
+          await positionedEditor(
+            cutPointer,
+            selected == _LadderAction.editCommentBefore,
+          );
+          return;
+        }
         final next = await showMoveCommentEditor(
           context,
-          initialComment: widget.commentText ?? '',
+          initialComment: editorText ?? '',
         );
-        if (next != null) {
+        if (mounted &&
+            next != null &&
+            identical(notationState?.widget.game, cutGame)) {
           widget.onSetComment?.call(next.trim().isEmpty ? null : next.trim());
         }
       case _LadderAction.deletePreviousMoves:
-        // Present for parity with reference database menus. The current desktop
-        // notation model can safely delete variations and continuations; keeping
-        // this disabled avoids rewriting the game's starting position/FENs.
-        return;
+        // The originating tree may have changed while the menu was open.
+        if (canCutPrevious && identical(notationState?.widget.game, cutGame)) {
+          notationState?.widget.onCutPreviousMoves?.call(cutPointer);
+        }
     }
   }
 
@@ -4018,9 +4164,13 @@ class _LadderChipState extends State<_LadderChip>
   @override
   Widget build(BuildContext context) {
     final isVariation = widget.depth > 0;
-    final timing = _NotationPositionMarkers.maybeOf(
+    final positionKey = _notationFenPositionKey(widget.fen);
+    final markers = _NotationPositionMarkers.forMove(
       context,
-    )?.timings.at(widget.pointer);
+      widget.pointer,
+      positionKey,
+    );
+    final timing = markers?.timings.at(widget.pointer);
     final elapsedLabel = timing?.label;
     final fg =
         widget.selected
@@ -4126,8 +4276,6 @@ class _LadderChipState extends State<_LadderChip>
       ),
     );
 
-    final markers = _NotationPositionMarkers.maybeOf(context);
-    final positionKey = _notationFenPositionKey(widget.fen);
     final hasPositionArrows =
         markers?.positionArrowKeys.contains(positionKey) ?? false;
     final transpositionPointers = markers?.transpositions[positionKey];
@@ -4138,8 +4286,11 @@ class _LadderChipState extends State<_LadderChip>
     final transpositionCount = transpositionPointers?.length ?? 0;
 
     // Timing is presentation-only; stored remaining clocks stay unchanged.
-    // Elapsed time leads; the remaining clock shows only when it is unknown.
-    final clockText = elapsedLabel == null ? widget.clockText : null;
+    // Do not switch units halfway through a game when bonus timing is unclear.
+    final clockText =
+        elapsedLabel == null && timing?.isPeriodTransition != true
+            ? widget.clockText
+            : null;
     final children = <Widget>[
       if (widget.compact) sanText else Flexible(child: sanText),
       if (classificationType != null) ...[
@@ -4441,6 +4592,7 @@ enum _LadderAction {
   clearAnnotation,
   toggleAllAnnotations,
   editComment,
+  editCommentBefore,
 }
 
 enum _LadderNagKind { quality, evaluation, idea }
@@ -4455,10 +4607,11 @@ class _LadderNagAction {
 Future<String?> showMoveCommentEditor(
   BuildContext context, {
   required String initialComment,
+  String title = 'Move comment',
 }) {
   return showDesktopModal<String>(
     context,
-    title: 'Move comment',
+    title: title,
     maxWidth: 520,
     builder: (_) => _MoveCommentEditor(initialComment: initialComment),
   );
@@ -5113,11 +5266,28 @@ List<String> _cleanPgnComments(List<String>? comments) {
   return cleanPgnComments(comments);
 }
 
+List<String> _notationMoveComments(
+  ChessMove move,
+  LichessMoveAnnotation? annotation,
+) {
+  final comments = _cleanPgnComments(move.comments);
+  final advice = annotation?.comment;
+  if (advice == null || advice.isEmpty) return comments;
+  return [
+    ...comments,
+    for (final comment in cleanPgnComments(advice.split('\n')).toSet())
+      if (!comments.contains(comment)) comment,
+  ];
+}
+
 String? _sourceLabelFromComments(List<String>? comments) {
   if (comments == null || comments.isEmpty) return null;
   for (final comment in comments) {
+    // Runs for every move on every step; most comments are only `[%clk]`.
+    if (!_mayHoldSourceDirective(comment)) continue;
     final match = _sourceDirectiveRegex.firstMatch(comment);
-    final label = match?.group(1)?.replaceAll(RegExp(r'\s+'), ' ').trim();
+    final label =
+        match?.group(1)?.replaceAll(_sourceLabelWhitespace, ' ').trim();
     if (label != null && label.isNotEmpty) return label;
   }
   return null;
@@ -5136,6 +5306,17 @@ String _sourceMetadataDisplay(String sourceLabel) {
 String? _firstPgnComment(List<String>? comments) => firstPgnComment(comments);
 
 final _sourceDirectiveRegex = pgnSourceCreditDirective;
+final _sourceLabelWhitespace = RegExp(r'\s+');
+
+/// Cheap pre-check for [_sourceDirectiveRegex]: a `%src` tag, in any case.
+bool _mayHoldSourceDirective(String comment) {
+  var i = comment.indexOf('%');
+  while (i >= 0 && i + 3 < comment.length) {
+    if (comment.substring(i + 1, i + 4).toLowerCase() == 'src') return true;
+    i = comment.indexOf('%', i + 1);
+  }
+  return false;
+}
 
 /// Structured game-header payload encoded by the explorer/games-table when
 /// it inserts a continuation into the active board. Carries the data needed
@@ -5314,6 +5495,22 @@ void _noClearUserNags(int ply) {}
 void _noPointerAction(ChessMovePointer pointer) {}
 void _noSetMoveComment(ChessMovePointer pointer, String? comment) {}
 
+/// Move data used by a token and its menus. A live PGN refresh re-parses the
+/// unchanged prefix into fresh objects. Variations are built by the enclosing
+/// notation block and do not invalidate this move's presentation.
+bool _sameMovePresentation(ChessMove a, ChessMove b) =>
+    identical(a, b) ||
+    (a.num == b.num &&
+        a.fen == b.fen &&
+        a.san == b.san &&
+        a.uci == b.uci &&
+        a.turn == b.turn &&
+        a.clockTime == b.clockTime &&
+        a.eval == b.eval &&
+        listEquals(a.comments, b.comments) &&
+        listEquals(a.startingComments, b.startingComments) &&
+        listEquals(a.nags, b.nags));
+
 /// Everything an [_InlineMove] draws, compared by value, so an unchanged move
 /// keeps its widget instance from the previous build.
 @immutable
@@ -5365,7 +5562,7 @@ class _InlineMoveSignature {
   @override
   bool operator ==(Object other) =>
       other is _InlineMoveSignature &&
-      identical(move, other.move) &&
+      _sameMovePresentation(move, other.move) &&
       prefix == other.prefix &&
       selected == other.selected &&
       identical(activeKey, other.activeKey) &&
@@ -5381,7 +5578,7 @@ class _InlineMoveSignature {
           mapEquals(pieceAssets, other.pieceAssets));
 
   @override
-  int get hashCode => Object.hash(move, prefix, selected, depth);
+  int get hashCode => Object.hash(move.fen, move.san, prefix, selected, depth);
 }
 
 @immutable
@@ -5475,7 +5672,7 @@ class _InlineMoveSlotState extends State<_InlineMoveSlot> {
   }
 }
 
-/// Value equality over a ladder row's inputs: moves by identity, lists and
+/// Value equality over a ladder row's inputs: move presentation, lists and
 /// maps by content, engine annotations by their fields.
 @immutable
 class _RowSignature {
@@ -5490,7 +5687,7 @@ class _RowSignature {
     if (a is LichessMoveAnnotation && b is LichessMoveAnnotation) {
       return _InlineMoveSignature._sameAnnotation(a, b);
     }
-    if (a is ChessMove || b is ChessMove) return false;
+    if (a is ChessMove && b is ChessMove) return _sameMovePresentation(a, b);
     return a == b;
   }
 

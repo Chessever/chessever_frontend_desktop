@@ -130,7 +130,7 @@ class WebSignInPreviewLocation {
       'board',
     ),
     TabKind.tournaments => const WebSignInPreviewLocation(
-      'Events',
+      'Home',
       DesktopPane.tournaments,
       'events',
     ),
@@ -148,6 +148,26 @@ class WebSignInPreviewLocation {
       'Likes',
       DesktopPane.tournaments,
       'likes',
+    ),
+    TabKind.news => const WebSignInPreviewLocation(
+      'News',
+      DesktopPane.tournaments,
+      'news',
+    ),
+    TabKind.reports => const WebSignInPreviewLocation(
+      'Reports',
+      DesktopPane.tournaments,
+      'reports',
+    ),
+    TabKind.headToHead => const WebSignInPreviewLocation(
+      'Head to Head',
+      DesktopPane.tournaments,
+      'head-to-head',
+    ),
+    TabKind.sitePage => const WebSignInPreviewLocation(
+      'ChessEver',
+      DesktopPane.tournaments,
+      'site',
     ),
     TabKind.library || TabKind.databaseWorkspace =>
       const WebSignInPreviewLocation('Library', DesktopPane.library, 'library'),
@@ -173,9 +193,9 @@ class WebSignInPreviewLocation {
       'players',
     ),
     TabKind.calendar => const WebSignInPreviewLocation(
-      'Calendar',
-      DesktopPane.calendar,
-      'calendar',
+      'Home',
+      DesktopPane.tournaments,
+      'events',
     ),
     TabKind.countrymen => const WebSignInPreviewLocation(
       'Countrymen',
@@ -213,9 +233,9 @@ class WebSignInPreviewLocation {
       'private',
     ),
     TabKind.howToUse => const WebSignInPreviewLocation(
-      'How to use',
+      'Home',
       DesktopPane.tournaments,
-      'private',
+      'events',
     ),
     TabKind.playerProfile || TabKind.playerScoreCard =>
       const WebSignInPreviewLocation('Player', DesktopPane.players, 'players'),
@@ -285,9 +305,9 @@ class WebSignInPreviewLocation {
     }
     if (first == 'calendar') {
       return const WebSignInPreviewLocation(
-        'Calendar',
-        DesktopPane.calendar,
-        'calendar',
+        'Home',
+        DesktopPane.tournaments,
+        'events',
       );
     }
     if (first == 'collections') {
@@ -347,13 +367,13 @@ class WebSignInPreviewLocation {
     }
     if (first == 'learn') {
       return const WebSignInPreviewLocation(
-        'How to use',
+        'Home',
         DesktopPane.tournaments,
-        'private',
+        'events',
       );
     }
     return const WebSignInPreviewLocation(
-      'Events',
+      'Home',
       DesktopPane.tournaments,
       'events',
     );

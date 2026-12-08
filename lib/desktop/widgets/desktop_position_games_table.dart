@@ -1,3 +1,4 @@
+import 'package:chessever/desktop/widgets/game_tab_drag_payload.dart';
 import 'package:chessever/desktop/widgets/desktop_scroll_controller.dart';
 import 'package:chessever/desktop/services/local_pgn_source.dart';
 import 'dart:async';
@@ -29,6 +30,7 @@ import 'package:chessever/desktop/state/active_board_game.dart';
 import 'package:chessever/desktop/state/tournament_games.dart';
 import 'package:chessever/desktop/widgets/adaptive_games_table.dart';
 import 'package:chessever/desktop/widgets/cursor_mode.dart';
+import 'package:chessever/desktop/widgets/desktop_compact_player_identity.dart';
 import 'package:chessever/desktop/widgets/desktop_context_menu.dart';
 import 'package:chessever/desktop/widgets/move_hover_preview.dart';
 import 'package:chessever/desktop/widgets/table_display_value.dart';
@@ -43,6 +45,7 @@ import 'package:chessever/screens/library/utils/gamebase_pgn_builder.dart';
 import 'package:chessever/screens/player_profile/utils/twic_event_identity.dart';
 import 'package:chessever/theme/app_theme.dart';
 import 'package:chessever/utils/figurine_notation.dart';
+import 'package:chessever/utils/gamebase_row_player_name.dart';
 import 'package:chessever/widgets/federation_flag.dart';
 import 'package:chessever/desktop/widgets/desktop_spinner.dart';
 
@@ -213,6 +216,7 @@ class DesktopPositionGamesTable extends ConsumerStatefulWidget {
     this.externalScrollController,
     this.controller,
     this.referenceLayout = false,
+    this.compactRows = false,
     this.onFocusRowIndex,
     this.onPreviewContinuation,
     this.onActivateContinuationStep,
@@ -280,6 +284,9 @@ class DesktopPositionGamesTable extends ConsumerStatefulWidget {
   /// Explorer split. The column schema stays shared with the standalone
   /// Games tab; this only tightens player cells and row metrics.
   final bool referenceLayout;
+
+  /// Denser single-line rows for the Board Explorer split only.
+  final bool compactRows;
 
   /// When `true`, the games table renders without its own vertical scroll
   /// view — the host scroll view owns scrolling. Used by the combined
@@ -349,6 +356,7 @@ class _DesktopPositionGamesTableState
   bool _hasMore = true;
   int _nextPageNumber = 0;
   int _requestToken = 0;
+  PlayerOpeningTreeState? _settledPlayerGamesSnapshot;
   String? _lastTappedRowId;
   DateTime? _lastTapAt;
   int _insertRequestId = 0;
@@ -417,7 +425,9 @@ class _DesktopPositionGamesTableState
       !widget.useFixedRowAlignment &&
       widget.externalScrollController == null;
 
-  double get _lazyRowExtent => 12 + MediaQuery.textScalerOf(context).scale(22);
+  double get _lazyRowExtent =>
+      (widget.compactRows ? 6 : 12) +
+      MediaQuery.textScalerOf(context).scale(22);
 
   // Shared by the header and every visible row. Long metadata uses the
   // existing ellipsis treatment; the user can still resize every column.
@@ -438,13 +448,23 @@ class _DesktopPositionGamesTableState
     'mode': 70,
   };
 
+  static final _compactLazyColumnWidths =
+      Map<String, double>.unmodifiable(<String, double>{
+        ..._lazyColumnWidths,
+        'white': 98,
+        'whiteElo': 54,
+        'black': 98,
+        'blackElo': 54,
+        // Leave room for the full label and its active sort arrow.
+        'year': 64,
+      });
+
   Map<String, double> get _scaledLazyColumnWidths {
+    final widths =
+        widget.compactRows ? _compactLazyColumnWidths : _lazyColumnWidths;
     final scale = MediaQuery.textScalerOf(context).scale(12) / 12;
-    if (scale == 1) return _lazyColumnWidths;
-    return {
-      for (final entry in _lazyColumnWidths.entries)
-        entry.key: entry.value * scale,
-    };
+    if (scale == 1) return widths;
+    return {for (final entry in widths.entries) entry.key: entry.value * scale};
   }
 
   @override
@@ -470,6 +490,9 @@ class _DesktopPositionGamesTableState
     final localTreeChanged =
         old.localOpeningTreeIndex != widget.localOpeningTreeIndex ||
         old.localOpeningTreeTitle != widget.localOpeningTreeTitle;
+    final playerTreeScopeChanged =
+        old.waitForPlayerOpeningTree != widget.waitForPlayerOpeningTree ||
+        old.playerOpeningTreePlayerId != widget.playerOpeningTreePlayerId;
     final activeChanged = old.active != widget.active;
     final scrollChanged =
         old.externalScrollController != widget.externalScrollController;
@@ -497,7 +520,8 @@ class _DesktopPositionGamesTableState
         movesChanged ||
         uciChanged ||
         modeChanged ||
-        localTreeChanged) {
+        localTreeChanged ||
+        playerTreeScopeChanged) {
       // A move filter picked on this position (the list icon), or a switch
       // between the move-line and exact-position search, is a deliberate
       // pick: asked at once. Navigation waits out the dwell below.
@@ -514,7 +538,9 @@ class _DesktopPositionGamesTableState
         _loadingFullContinuations.clear();
         return;
       }
-      if (localTreeChanged) {
+      if (localTreeChanged || playerTreeScopeChanged) {
+        _settledPlayerGamesSnapshot = null;
+        _localTreeRefreshDebounce?.cancel();
         _clearRowsForPendingReset();
         _scheduleResetFetch(delay: Duration.zero);
         return;
@@ -605,9 +631,12 @@ class _DesktopPositionGamesTableState
 
   /// Whether the rows on screen answer [query] (page 0) from the current
   /// source, whether as a current answer or a saved copy being checked.
-  bool _rowsAnswer(GamebasePositionGamesQuery query) {
+  bool _rowsAnswer(GamebasePositionGamesQuery query) =>
+      _rows.isNotEmpty && _responseAnswers(query);
+
+  bool _responseAnswers(GamebasePositionGamesQuery query) {
     final last = _lastSuccessfulQuery;
-    if (last == null || _rows.isEmpty) return false;
+    if (last == null) return false;
     return _lastSuccessfulSourceKey == _sourceKey &&
         _rowsExactFenSearch == widget.exactFenSearch &&
         last.withPage(0) == query;
@@ -1008,6 +1037,13 @@ class _DesktopPositionGamesTableState
           'sort=${query.sortBy.name}/${query.sortDirection.name}',
         );
       }
+      final treePlayerId = _scopedTreePlayerId(
+        ref.read(gamebaseExplorerProvider).filters,
+      );
+      final playerGamesSnapshot =
+          reset && treePlayerId != null
+              ? ref.read(playerOpeningTreeProvider(treePlayerId))
+              : null;
       final page = await fetchDesktopPositionGamesPage(
         ref,
         query,
@@ -1042,7 +1078,10 @@ class _DesktopPositionGamesTableState
       }
 
       setState(() {
-        if (reset) _preparedNotations.clear();
+        if (reset) {
+          _preparedNotations.clear();
+          _settledPlayerGamesSnapshot = playerGamesSnapshot;
+        }
         _rows
           ..clear()
           ..addAll(merged);
@@ -1200,16 +1239,24 @@ class _DesktopPositionGamesTableState
     _fetchPage(reset: true);
   }
 
+  String? _scopedTreePlayerId(GamebaseFilters filters) {
+    if (!widget.waitForPlayerOpeningTree || widget.localOpeningTreeIndex != null) {
+      return null;
+    }
+    final scopedId = widget.playerOpeningTreePlayerId?.trim();
+    final playerId =
+        scopedId != null && scopedId.isNotEmpty
+            ? scopedId
+            : filters.requestPlayerId?.trim();
+    return playerId == null || playerId.isEmpty ? null : playerId;
+  }
+
   String? _playerTreeWaitMessage() {
     if (widget.localOpeningTreeIndex != null) return null;
     if (!widget.waitForPlayerOpeningTree) return null;
     final filters = ref.read(gamebaseExplorerProvider).filters;
-    final scopedPlayerId = widget.playerOpeningTreePlayerId?.trim();
-    final playerId =
-        scopedPlayerId != null && scopedPlayerId.isNotEmpty
-            ? scopedPlayerId
-            : filters.requestPlayerId?.trim() ?? '';
-    if (playerId.isEmpty) {
+    final playerId = _scopedTreePlayerId(filters);
+    if (playerId == null) {
       _logPlayerTreeWait('no player id available for Build Tree wait gate');
       return null;
     }
@@ -1553,6 +1600,7 @@ class _DesktopPositionGamesTableState
         id: ++_insertRequestId,
         pgn: pgn,
         sourceLabel: _sourceLabelFromRow(row),
+        keepCurrentPosition: true,
       );
     } catch (e) {
       if (!mounted) return;
@@ -1567,11 +1615,11 @@ class _DesktopPositionGamesTableState
   String _sourceLabelFromRow(Map<String, dynamic> row) {
     final result = _normalizeResult((row['result']?.toString() ?? '').trim());
     final white = _compactPlayerCitation(
-      row['white']?.toString() ?? row['whiteName']?.toString() ?? '',
+      gamebaseRowPlayerName(row, isWhite: true),
       _readInt(row['whiteElo']),
     );
     final black = _compactPlayerCitation(
-      row['black']?.toString() ?? row['blackName']?.toString() ?? '',
+      gamebaseRowPlayerName(row, isWhite: false),
       _readInt(row['blackElo']),
     );
     final event = _displayEventForRow(row);
@@ -1590,15 +1638,12 @@ class _DesktopPositionGamesTableState
     return '';
   }
 
+  /// The player as the table cell names them, plus the rating.
   String _compactPlayerCitation(String rawName, int rating) {
-    final clean = rawName.replaceAll(RegExp(r'\s+'), ' ').trim();
-    if (clean.isEmpty) return '';
-    final parts =
-        clean.split(RegExp(r'[ ,]+')).where((p) => p.isNotEmpty).toList();
-    final last = parts.isEmpty ? clean : parts.first;
-    final initial = parts.length >= 2 ? ',${parts[1].substring(0, 1)}' : '';
+    final name = desktopPositionTablePlayerName(rawName);
+    if (name.isEmpty) return '';
     final ratingText = rating > 0 ? ' ($rating)' : '';
-    return '$last$initial$ratingText';
+    return '$name$ratingText';
   }
 
   String _normalizeResult(String result) {
@@ -1744,6 +1789,21 @@ class _DesktopPositionGamesTableState
     });
   }
 
+  /// Lets a row be dragged onto the tab strip or beside the board. The drop
+  /// opens it exactly like Cmd/Ctrl-click does.
+  GameTabDragPayload? _dragPayloadFor(Map<String, dynamic> row) {
+    final id = row['id']?.toString().trim() ?? '';
+    if (id.isEmpty) return null;
+    return GameTabDragPayload(
+      id: id,
+      label: gameDragLabel(
+        gamebaseRowPlayerName(row, isWhite: true),
+        gamebaseRowPlayerName(row, isWhite: false),
+      ),
+      spawn: (_, {required focus}) => _openGame(row, focus: focus),
+    );
+  }
+
   Future<void> _openGame(
     Map<String, dynamic> row, {
     bool focus = true,
@@ -1773,8 +1833,8 @@ class _DesktopPositionGamesTableState
       (candidate) => (candidate['id']?.toString().trim() ?? '') == id,
       orElse: () => Map<String, dynamic>.from(row),
     );
-    final whiteName = (openedRow['white']?.toString() ?? '').trim();
-    final blackName = (openedRow['black']?.toString() ?? '').trim();
+    final whiteName = gamebaseRowPlayerName(openedRow, isWhite: true);
+    final blackName = gamebaseRowPlayerName(openedRow, isWhite: false);
     final initialFen = _initialFenForOpenedGame(
       openedRow,
       continuationStep: continuationStep,
@@ -2001,23 +2061,27 @@ class _DesktopPositionGamesTableState
     final filters = ref.watch(
       gamebaseExplorerProvider.select((s) => s.filters),
     );
-    final playerId = filters.requestPlayerId?.trim();
-    if (widget.localOpeningTreeIndex == null &&
+    final scopedTreePlayerId = _scopedTreePlayerId(filters);
+    final playerTree =
+        widget.active && scopedTreePlayerId != null
+            ? ref.watch(playerOpeningTreeProvider(scopedTreePlayerId))
+            : null;
+    final playerId = scopedTreePlayerId ?? filters.requestPlayerId?.trim();
+    if (widget.active && widget.localOpeningTreeIndex == null &&
         playerId != null &&
         playerId.isNotEmpty) {
       ref.listen<PlayerOpeningTreeState>(playerOpeningTreeProvider(playerId), (
         previous,
         next,
       ) {
-        if (previous?.index == next.index &&
-            previous?.progress.status == next.progress.status) {
-          return;
-        }
+        final downloadSettled =
+            previous?.progress.gamesDownloadComplete !=
+            next.progress.gamesDownloadComplete;
         final previousGameCount = previous?.index.downloadedGameCount ?? 0;
         final nextGameCount = next.index.downloadedGameCount;
         final gamesChanged = previousGameCount != nextGameCount;
         final statusChanged = previous?.progress.status != next.progress.status;
-        if (!gamesChanged && !statusChanged) return;
+        if (!gamesChanged && !statusChanged && !downloadSettled) return;
         _scheduleLocalTreeRefresh();
       });
     }
@@ -2026,7 +2090,9 @@ class _DesktopPositionGamesTableState
         (s) => s.valueOrNull ?? const BoardSettingsNew(),
       ),
     );
-    final body = RepaintBoundary(child: _buildBody(boardSettings));
+    final body = RepaintBoundary(
+      child: _buildBody(boardSettings, playerTree, scopedTreePlayerId),
+    );
     // Host-driven scroll (combined moves+games explorer) supplies its own
     // outer scroll view; the table must size to its content so the outer
     // sliver knows how tall to render it. Otherwise the table fills the
@@ -2047,7 +2113,11 @@ class _DesktopPositionGamesTableState
     );
   }
 
-  Widget _buildBody(BoardSettingsNew boardSettings) {
+  Widget _buildBody(
+    BoardSettingsNew boardSettings,
+    PlayerOpeningTreeState? playerTree,
+    String? scopedTreePlayerId,
+  ) {
     if (_waitingForTreeMessage != null && _rows.isEmpty) {
       return _Empty(
         icon: Icons.account_tree_outlined,
@@ -2055,7 +2125,21 @@ class _DesktopPositionGamesTableState
         message: _waitingForTreeMessage!,
       );
     }
-    if (_isInitialLoading && _rows.isEmpty) {
+    if (_rows.isEmpty &&
+        !_queryLocked &&
+        scopedTreePlayerId != null &&
+        playerTree?.progress.gamesDownloadFailed == true) {
+      return _Empty(
+        icon: Icons.cloud_off_outlined,
+        title: "Couldn't load matching games",
+        message: 'The opening tree is still available.',
+        actionLabel: 'Retry',
+        onAction: () => ref
+            .read(playerOpeningTreeProvider(scopedTreePlayerId).notifier)
+            .retryGamesDownload(),
+      );
+    }
+    if (_isInitialLoading && _rows.isEmpty && playerTree == null) {
       return const Center(
         child: SizedBox(
           width: 18,
@@ -2086,6 +2170,24 @@ class _DesktopPositionGamesTableState
       );
     }
     if (_rows.isEmpty) {
+      if (playerTree != null &&
+          (_isInitialLoading ||
+              !playerTree.progress.gamesDownloadComplete ||
+              !identical(_settledPlayerGamesSnapshot, playerTree) ||
+              !_responseAnswers(_buildQuery(pageNumber: 0)))) {
+        return const _Empty(
+          icon: Icons.sync_rounded,
+          title: 'Loading matching games…',
+          message: 'Games will appear as they load.',
+        );
+      }
+      if (playerTree != null) {
+        return const _Empty(
+          icon: Icons.menu_book_outlined,
+          title: 'No matching games',
+          message: 'No games match this position and the current filters.',
+        );
+      }
       return const _Empty(
         icon: Icons.menu_book_outlined,
         title: 'No Games Found',
@@ -2106,13 +2208,15 @@ class _DesktopPositionGamesTableState
     final table = AdaptiveGamesTable<Map<String, dynamic>>(
       columns: _buildColumns(boardSettings, selectedRowId),
       rows: _rows,
+      rowDragPayload: _dragPayloadFor,
       enableColumnResizing: widget.referenceLayout,
       lazyRowExtent: _usesLazyRows ? _lazyRowExtent : null,
       lazyColumnWidths: _usesLazyRows ? _scaledLazyColumnWidths : null,
       scrollController: _scroll,
       horizontalScrollController: _horizontalScroll,
       useFixedRowAlignment: widget.useFixedRowAlignment,
-      rowMinHeight: widget.referenceLayout ? 30 : 32,
+      rowMinHeight:
+          widget.compactRows ? 28 : (widget.referenceLayout ? 30 : 32),
       headerHeight: 24,
       padding:
           widget.referenceLayout
@@ -2284,7 +2388,7 @@ class _DesktopPositionGamesTableState
         sortField: GamebaseSortField.whiteName,
         cellBuilder:
             (_, row) => _CompactPlayerName(
-              name: _rowText(row, const ['white', 'whiteName']),
+              name: gamebaseRowPlayerName(row, isWhite: true),
               federation: _rowText(row, const ['whiteFed']),
               title: _rowText(row, const ['whiteTitle']),
               showFlag: showPlayerChrome,
@@ -2298,7 +2402,7 @@ class _DesktopPositionGamesTableState
         sortField: GamebaseSortField.blackName,
         cellBuilder:
             (_, row) => _CompactPlayerName(
-              name: _rowText(row, const ['black', 'blackName']),
+              name: gamebaseRowPlayerName(row, isWhite: false),
               federation: _rowText(row, const ['blackFed']),
               title: _rowText(row, const ['blackTitle']),
               showFlag: showPlayerChrome,
@@ -2340,7 +2444,8 @@ class _DesktopPositionGamesTableState
         ),
       AdaptiveColumn<Map<String, dynamic>>(
         id: 'whiteElo',
-        label: 'ELO W',
+        label: widget.compactRows ? 'ELO' : 'ELO W',
+        tooltip: widget.compactRows ? 'White rating' : null,
         sortField: GamebaseSortField.whiteElo,
         headerAlignment: Alignment.centerRight,
         cellAlignment: Alignment.centerRight,
@@ -2348,7 +2453,8 @@ class _DesktopPositionGamesTableState
       ),
       AdaptiveColumn<Map<String, dynamic>>(
         id: 'blackElo',
-        label: 'ELO B',
+        label: widget.compactRows ? 'ELO' : 'ELO B',
+        tooltip: widget.compactRows ? 'Black rating' : null,
         sortField: GamebaseSortField.blackElo,
         headerAlignment: Alignment.centerRight,
         cellAlignment: Alignment.centerRight,
@@ -2507,6 +2613,17 @@ class _DesktopPositionGamesTableState
   }
 }
 
+/// A player as the position games table names them: `Surname,I` by the
+/// shared rules of [desktopCompactPlayerNameParts]. "Gukesh,D", "Gukesh D"
+/// and "Gukesh D (IND)" all read `Gukesh,D`. A name with no comma and no
+/// single surname ("Ding Liren") is shown as written, never turned around.
+String desktopPositionTablePlayerName(String raw) {
+  final parts = desktopCompactPlayerNameParts(raw);
+  if (parts.isAsWritten) return parts.name;
+  if (parts.firstInitial.isEmpty) return parts.lastName;
+  return '${parts.lastName},${parts.firstInitial}';
+}
+
 /// Player-name cell kept database-tight: "Surname,I" by default, with
 /// optional flag/title chrome in the wider standalone Games tab.
 class _CompactPlayerName extends StatelessWidget {
@@ -2526,27 +2643,9 @@ class _CompactPlayerName extends StatelessWidget {
   final bool showTitle;
   final double maxWidth;
 
-  static String _compact(String raw) {
-    final trimmed = desktopTablePlayerValue(raw);
-    if (trimmed.isEmpty) return '';
-    if (trimmed.contains(',')) {
-      final parts = trimmed.split(',');
-      final surname = parts.first.trim();
-      final given = parts.length > 1 ? parts[1].trim() : '';
-      if (surname.isEmpty) return trimmed;
-      if (given.isEmpty) return surname;
-      return '$surname,${given.substring(0, 1)}';
-    }
-    final parts = trimmed.split(RegExp(r'\s+'));
-    if (parts.length < 2) return trimmed;
-    final given = parts.first;
-    final surname = parts.last;
-    return '$surname,${given.substring(0, 1)}';
-  }
-
   @override
   Widget build(BuildContext context) {
-    final compactName = _compact(name);
+    final compactName = desktopPositionTablePlayerName(name);
     if (compactName.isEmpty) return const SizedBox.shrink();
     final label = Text(
       compactName,
@@ -3409,11 +3508,11 @@ String? _sourceLabelForRow(Map<String, dynamic> row) {
   }
 
   put('result', _trimmedString(row['result']));
-  put('white', _trimmedString(row['white']));
+  put('white', _trimmedString(gamebaseRowPlayerName(row, isWhite: true)));
   put('whiteElo', _intString(row['whiteElo']));
   put('whiteTitle', _trimmedString(row['whiteTitle']));
   put('whiteFed', _trimmedString(row['whiteFed']));
-  put('black', _trimmedString(row['black']));
+  put('black', _trimmedString(gamebaseRowPlayerName(row, isWhite: false)));
   put('blackElo', _intString(row['blackElo']));
   put('blackTitle', _trimmedString(row['blackTitle']));
   put('blackFed', _trimmedString(row['blackFed']));

@@ -16,7 +16,7 @@ publish_to: 'none' # Remove this line if you wish to publish to pub.dev
 # https://developer.apple.com/library/archive/documentation/General/Reference/InfoPlistKeyReference/Articles/CoreFoundationKeys.html
 # In Windows, build-name is used as the major, minor, and patch parts
 # of the product and file versions while build-number is used as the build suffix.
-version: 22.42.4+612
+version: 22.64.13+740
 environment:
   sdk: ^3.7.2
 
@@ -27,6 +27,7 @@ environment:
 # the latest version available on pub.dev. To see which dependencies have newer
 # versions available, run `flutter pub outdated`.
 dependencies:
+  html: ^0.15.6
   flutter:
     sdk: flutter
   flutter_localizations:
@@ -199,8 +200,10 @@ dependencies:
   # Local chess database driver (native FFI on desktop, WASM on web).
   # web/sqlite/sqlite3-<version>.wasm must match the locked version.
   sqlite3: 3.8.0
+  fastlottie: ^1.0.0
 
 dev_dependencies:
+  fake_async: ^1.3.3
   flutter_test:
     sdk: flutter
 
@@ -236,6 +239,8 @@ dependency_overrides:
     path: third_party/desktop_updater
   webview_all_wkwebview:
     path: third_party/webview_all_wkwebview
+  webview_all_windows:
+    path: third_party/webview_all_windows
   # 1.1.31 stops re-setting Path.fillType on every paint, which frees a
   # native path still in use under the web renderer (skwasm) and crashes the
   # browser build. It declares xml ^7 only for a dependency refresh;
@@ -272,6 +277,7 @@ flutter:
     - assets/svgs/hamburger/
     - assets/pngs/
     - assets/play/achievements/
+    - assets/play/lottie/
     - assets/sfx/
     - assets/sounds/
     - assets/sounds/standard/

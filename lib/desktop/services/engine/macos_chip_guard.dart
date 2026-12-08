@@ -25,18 +25,13 @@ Future<String> defaultMacOsHostMachine() async {
 /// Pure decision: should we block/warn about a wrong Mac package.
 @immutable
 class MacOsChipMismatch {
-  const MacOsChipMismatch({
-    required this.buildFlavor,
-    required this.hostArch,
-  });
+  const MacOsChipMismatch({required this.buildFlavor, required this.hostArch});
 
   final MacOsReleaseArch buildFlavor;
   final MacOsReleaseArch hostArch;
 
-  String get message => wrongMacOsChipMessage(
-    buildFlavor: buildFlavor,
-    hostArch: hostArch,
-  );
+  String get message =>
+      wrongMacOsChipMessage(buildFlavor: buildFlavor, hostArch: hostArch);
 
   Uri get recoveryDownloadUri => hostArch.downloadUri;
 }
@@ -61,10 +56,7 @@ Future<MacOsChipMismatch?> detectMacOsChipMismatch({
   if (!hostIsMacOS) return null;
   final flavor = buildFlavor ?? macosReleaseArchFromDefine();
   final machine = await machineResolver();
-  return evaluateMacOsChipMismatch(
-    buildFlavor: flavor,
-    hostMachine: machine,
-  );
+  return evaluateMacOsChipMismatch(buildFlavor: flavor, hostMachine: machine);
 }
 
 /// Modal shown when the installed package's engine arch cannot run here.

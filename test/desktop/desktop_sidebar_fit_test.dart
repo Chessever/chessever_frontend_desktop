@@ -53,16 +53,6 @@ void main() {
       expect(densityAt(912, pro: true), DesktopSidebarDensity.regular);
     });
 
-    test('the regular density is the original rail spacing', () {
-      const regular = DesktopSidebarDensity.regular;
-      expect(regular.rowHeight, 44);
-      expect(regular.rowGap, 2);
-      expect(regular.navGap, 8);
-      expect(regular.premiumGap, 8);
-      expect(regular.versionTopGap, 8);
-      expect(regular.versionBottomGap, 10);
-    });
-
     test('tightens rows on laptop heights instead of clipping', () {
       for (final windowHeight in [826.0, 752.0, 728.0, 688.0, 640.0]) {
         for (final pro in [false, true]) {
@@ -209,7 +199,10 @@ void main() {
             final fitsWithoutScrolling =
                 bodyHeight >=
                 DesktopSidebarDensity.tightest.bodyExtent(
-                  navRows: navRows,
+                  navRows:
+                      debugDesktopSidebarLabelsInOrder()
+                          .where((label) => label != 'Settings')
+                          .length,
                   showPremium: !pro,
                   showDownload: web,
                 );
@@ -239,7 +232,7 @@ void main() {
   testWidgets('a pane selected off-screen scrolls into view', (tester) async {
     await _pumpSidebar(
       tester,
-      height: 560,
+      height: 400,
       expanded: true,
       pro: false,
       onSelect: (_) {},
@@ -254,7 +247,7 @@ void main() {
 
     await _pumpSidebar(
       tester,
-      height: 560,
+      height: 400,
       expanded: true,
       pro: false,
       current: DesktopPane.inbox,

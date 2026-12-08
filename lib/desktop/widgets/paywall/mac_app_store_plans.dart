@@ -8,6 +8,7 @@ import 'package:chessever/desktop/auth/desktop_guest_upgrade_dialog.dart';
 import 'package:chessever/desktop/services/billing/mac_app_store_billing.dart';
 import 'package:chessever/desktop/services/desktop_subscription_stub.dart';
 import 'package:chessever/desktop/widgets/desktop_dialog_button.dart';
+import 'package:chessever/desktop/widgets/paywall/web_premium_paywall.dart';
 import 'package:chessever/desktop/state/desktop_window_role.dart';
 import 'package:chessever/revenue_cat_service/subscribe_state.dart';
 import 'package:chessever/theme/app_theme.dart';
@@ -160,13 +161,27 @@ class _MacAppStorePlansState extends ConsumerState<MacAppStorePlans> {
                 'Loading App Store prices…',
                 style: TextStyle(color: kWhiteColor70),
               )
-            else
+            else ...[
+              // App Review 3.1.2(c): say what the price buys before the
+              // purchase button — the subscription, its length, its price
+              // and what it unlocks.
+              const Text(
+                'ChessEver Premium is an auto-renewable subscription. '
+                'Every plan includes:',
+                style: TextStyle(
+                  color: kWhiteColor,
+                  fontSize: 13,
+                  fontWeight: FontWeight.w600,
+                  height: 1.4,
+                ),
+              ),
+              const SizedBox(height: 10),
+              for (final benefit in kPremiumPlanBenefits)
+                PremiumPlanBenefit(benefit),
+              const SizedBox(height: 10),
               for (final package in packages) ...[
                 DesktopDialogButton(
-                  label:
-                      '${package.packageType == PackageType.annual ? 'Annual' : 'Monthly'}: '
-                      '${package.storeProduct.priceString} '
-                      '${package.packageType == PackageType.annual ? 'per year' : 'per month'}',
+                  label: _MacAppStorePlan.of(package).choiceLabel,
                   tone:
                       selected == package
                           ? DesktopDialogButtonTone.primary
@@ -178,11 +193,27 @@ class _MacAppStorePlansState extends ConsumerState<MacAppStorePlans> {
                 ),
                 const SizedBox(height: 8),
               ],
+              if (selected != null) ...[
+                const SizedBox(height: 4),
+                Text(
+                  _MacAppStorePlan.of(selected).summary,
+                  style: const TextStyle(
+                    color: kWhiteColor70,
+                    fontSize: 12,
+                    height: 1.5,
+                  ),
+                ),
+              ],
+            ],
             if (!subscribed) ...[
               const SizedBox(height: 12),
               DesktopDialogButton(
                 label:
-                    _busy ? 'Waiting for App Store…' : 'Subscribe with Apple',
+                    _busy
+                        ? 'Waiting for App Store…'
+                        : selected == null
+                        ? 'Subscribe'
+                        : _MacAppStorePlan.of(selected).subscribeLabel,
                 tone: DesktopDialogButtonTone.primary,
                 fillWidth: true,
                 onPress:
@@ -193,9 +224,11 @@ class _MacAppStorePlansState extends ConsumerState<MacAppStorePlans> {
             ],
             const SizedBox(height: 12),
             const Text(
-              'Payment is charged to your Apple Account. The subscription renews '
-              'automatically unless cancelled at least 24 hours before the current '
-              'period ends. Manage or cancel in your App Store account settings.',
+              'Payment is charged to your Apple Account at confirmation of '
+              'purchase. The subscription renews automatically at the same '
+              'price for the same period unless cancelled at least 24 hours '
+              'before the current period ends. Manage or cancel in your App '
+              'Store account settings.',
               style: TextStyle(color: kWhiteColor70, fontSize: 12, height: 1.5),
             ),
             const SizedBox(height: 12),
@@ -238,5 +271,64 @@ class _MacAppStorePlansState extends ConsumerState<MacAppStorePlans> {
         );
       },
     );
+  }
+}
+
+/// Names one App Store package in plain terms: the subscription, its length
+/// and the localized price Apple bills, plus any introductory offer.
+class _MacAppStorePlan {
+  const _MacAppStorePlan({
+    required this.name,
+    required this.length,
+    required this.unit,
+    required this.price,
+    this.introOffer,
+  });
+
+  factory _MacAppStorePlan.of(Package package) {
+    final annual = package.packageType == PackageType.annual;
+    final product = package.storeProduct;
+    final intro = product.introductoryPrice;
+    return _MacAppStorePlan(
+      name: annual ? 'ChessEver Premium Annual' : 'ChessEver Premium Monthly',
+      length: annual ? '1 year' : '1 month',
+      unit: annual ? 'year' : 'month',
+      price: product.priceString,
+      introOffer:
+          intro == null
+              ? null
+              : intro.price == 0
+              ? 'Free for ${_period(intro.periodNumberOfUnits, intro.periodUnit)}'
+              : '${intro.priceString} for the first '
+                  '${_period(intro.periodNumberOfUnits * intro.cycles, intro.periodUnit)}',
+    );
+  }
+
+  final String name;
+  final String length;
+  final String unit;
+  final String price;
+  final String? introOffer;
+
+  String get choiceLabel =>
+      '${unit == 'year' ? 'Annual' : 'Monthly'}: $price per $unit';
+
+  String get subscribeLabel => 'Subscribe for $price per $unit';
+
+  String get summary {
+    final offer = introOffer == null ? '' : '$introOffer, then ';
+    return '$name: $length of ChessEver Premium, $offer$price per $unit. '
+        'Renews automatically every $unit until cancelled.';
+  }
+
+  static String _period(int count, PeriodUnit unit) {
+    final word = switch (unit) {
+      PeriodUnit.day => 'day',
+      PeriodUnit.week => 'week',
+      PeriodUnit.month => 'month',
+      PeriodUnit.year => 'year',
+      PeriodUnit.unknown => 'period',
+    };
+    return '$count $word${count == 1 ? '' : 's'}';
   }
 }

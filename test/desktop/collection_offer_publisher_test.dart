@@ -1,0 +1,623 @@
+// CONTRACT §11.2 and §11.3: the author's offer (five modes, the ladder, an
+// exclusive Premium price) and copy rules, set on the console route for one
+// collection, and the publish dialog's "How readers get it" section.
+import 'dart:convert';
+import 'dart:typed_data';
+
+import 'package:chessever/desktop/services/collection_offer_publisher.dart';
+import 'package:chessever/desktop/widgets/library/collection_offer_fields.dart';
+import 'package:chessever/repository/gamebase/collections/collections_models.dart';
+import 'package:dio/dio.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:forui/forui.dart';
+import 'package:hooks_riverpod/hooks_riverpod.dart';
+
+const _bookId = '11111111-2222-4333-8444-555555555555';
+
+Map<String, Object?> _console({
+  String mode = 'premium',
+  int? priceTier,
+  int? premiumPriceTier,
+  bool paidEnabled = true,
+  String status = 'draft',
+  Map<String, Object?>? copyRules,
+}) => {
+  'id': _bookId,
+  'status': status,
+  'access': mode == 'free' ? 'free' : 'premium',
+  'mode': mode,
+  'priceTier': priceTier,
+  'premiumPriceTier': premiumPriceTier,
+  'paidEnabled': paidEnabled,
+  'copyRules':
+      copyRules ??
+      {
+        'copy': {'free': false, 'premium': false, 'buyers': true},
+        'save': {'free': false, 'premium': false, 'buyers': true},
+        'analysis': 'full',
+      },
+};
+
+class _Adapter implements HttpClientAdapter {
+  _Adapter(this.answer);
+
+  ResponseBody Function(RequestOptions options) answer;
+  final List<RequestOptions> requests = [];
+
+  @override
+  Future<ResponseBody> fetch(
+    RequestOptions options,
+    Stream<Uint8List>? requestStream,
+    Future<void>? cancelFuture,
+  ) async {
+    requests.add(options);
+    return answer(options);
+  }
+
+  @override
+  void close({bool force = false}) {}
+}
+
+ResponseBody _json(Object body, [int status = 200]) => ResponseBody.fromString(
+  jsonEncode(body),
+  status,
+  headers: {
+    Headers.contentTypeHeader: [Headers.jsonContentType],
+  },
+);
+
+GamebaseCollectionOfferPublisher _publisher(_Adapter adapter) =>
+    GamebaseCollectionOfferPublisher(
+      dio: Dio()..httpClientAdapter = adapter,
+      endpoint:
+          () => (
+            base: 'https://proxy.test/functions/v1/gamebase-proxy',
+            headers: const {
+              'Authorization': 'Bearer member',
+              'Accept': 'application/json',
+            },
+          ),
+    );
+
+class _FakePublisher implements CollectionOfferPublisher {
+  _FakePublisher(this.settings);
+
+  CollectionOfferSettings settings;
+  final List<Map<String, Object?>> patches = [];
+  CollectionOfferException? refuse;
+
+  @override
+  bool get isConfigured => true;
+
+  @override
+  Future<CollectionOfferSettings> load(String bookId) async => settings;
+
+  @override
+  Future<CollectionOfferSettings> save(
+    String bookId, {
+    required CollectionOfferSettings before,
+    required CollectionOfferSettings after,
+  }) async {
+    final refusal = refuse;
+    if (refusal != null) throw refusal;
+    patches.add(after.patchFrom(before));
+    // As gamebase does: a new mode or price of a live book returns it to
+    // review (a draft again).
+    return settings = CollectionOfferSettings(
+      mode: after.mode,
+      priceTier: after.sentPriceTier,
+      premiumPriceTier: after.sentPremiumPriceTier,
+      copyRules: after.copyRules,
+      paidEnabled: after.paidEnabled,
+      status: after.sameOfferAs(before) ? before.status : 'draft',
+    );
+  }
+}
+
+void main() {
+  group('the settings', () {
+    test('read from the console detail', () {
+      final s = CollectionOfferSettings.fromConsoleJson(
+        _console(mode: 'paid_discount', priceTier: 5, premiumPriceTier: 2),
+      );
+      expect(s.mode, CollectionMode.paidDiscount);
+      expect(s.priceTier, 5);
+      expect(s.premiumPriceTier, 2);
+      expect(s.paidEnabled, isTrue);
+      expect(s.copyRules, CollectionCopyRules.defaults);
+      // A mode keeps only the prices it has.
+      final premium = CollectionOfferSettings.fromConsoleJson(
+        _console(priceTier: 5, premiumPriceTier: 2),
+      );
+      expect(premium.priceTier, isNull);
+      expect(premium.premiumPriceTier, isNull);
+      final orPaid = CollectionOfferSettings.fromConsoleJson(
+        _console(mode: 'premium_or_paid', priceTier: 1, premiumPriceTier: 1),
+      );
+      expect(orPaid.priceTier, 1);
+      expect(orPaid.premiumPriceTier, isNull);
+    });
+
+    test('an older server with access only reads as that access', () {
+      final s = CollectionOfferSettings.fromConsoleJson({'access': 'free'});
+      expect(s.mode, CollectionMode.free);
+      expect(s.paidEnabled, isFalse);
+    });
+
+    test('the checks mirror invalid_offer and paid_disabled', () {
+      const base = CollectionOfferSettings(
+        mode: CollectionMode.paid,
+        paidEnabled: true,
+      );
+      expect(base.problem, 'Choose a price.');
+      expect(base.copyWith(priceTier: () => 3).problem, isNull);
+      final discount = base.copyWith(
+        mode: CollectionMode.paidDiscount,
+        priceTier: () => 3,
+      );
+      expect(discount.problem, 'Choose the Premium price.');
+      expect(
+        discount.copyWith(premiumPriceTier: () => 3).problem,
+        'The Premium price must be lower than the price.',
+      );
+      expect(discount.copyWith(premiumPriceTier: () => 2).problem, isNull);
+      const closed = CollectionOfferSettings(
+        mode: CollectionMode.premiumOrPaid,
+        priceTier: 1,
+      );
+      expect(closed.problem, contains('not open yet'));
+      for (final mode in [CollectionMode.free, CollectionMode.premium]) {
+        expect(CollectionOfferSettings(mode: mode).problem, isNull);
+      }
+    });
+
+    test('the body sends the offer triple only when it changed', () {
+      const before = CollectionOfferSettings(
+        mode: CollectionMode.premium,
+        paidEnabled: true,
+      );
+      final sold = before.copyWith(
+        mode: CollectionMode.paidDiscount,
+        priceTier: () => 3,
+        premiumPriceTier: () => 1,
+      );
+      expect(sold.patchFrom(before), {
+        'access': 'paid_discount',
+        'priceTier': 3,
+        'premiumPriceTier': 1,
+      });
+      // Back to Premium clears both prices.
+      expect(before.patchFrom(sold), {
+        'access': 'premium',
+        'priceTier': null,
+        'premiumPriceTier': null,
+      });
+      // A copy-only change keeps a published book published: no access.
+      final moves = before.copyWith(
+        copyRules: const CollectionCopyRules(
+          copy: CollectionActionGroups(
+            free: false,
+            premium: true,
+            buyers: false,
+          ),
+          save: CollectionActionGroups.buyersOnly,
+          analysis: CollectionCopyLevel.moves,
+        ),
+      );
+      expect(moves.patchFrom(before), {
+        'copyRules': {
+          'copy': {'free': false, 'premium': true, 'buyers': false},
+          'save': {'free': false, 'premium': false, 'buyers': true},
+          'analysis': 'moves',
+        },
+      });
+      expect(before.patchFrom(before), isEmpty);
+    });
+
+  });
+
+  group('the console route', () {
+    test('load reads this one collection, as the member', () async {
+      final adapter = _Adapter(
+        (_) => _json({
+          'status': 'success',
+          'data': _console(mode: 'premium_or_paid', priceTier: 2),
+        }),
+      );
+      final settings = await _publisher(adapter).load(_bookId);
+      expect(settings.mode, CollectionMode.premiumOrPaid);
+      expect(settings.priceTier, 2);
+      final request = adapter.requests.single;
+      expect(request.method, 'GET');
+      expect(
+        request.uri.toString(),
+        'https://proxy.test/functions/v1/gamebase-proxy/api/superadmin/collections/$_bookId',
+      );
+      expect(request.headers['Authorization'], 'Bearer member');
+    });
+
+    test('save PATCHes what changed, then reads the console again', () async {
+      final adapter = _Adapter(
+        (options) => _json({
+          'status': 'success',
+          'data':
+              options.method == 'PATCH'
+                  ? {}
+                  : _console(mode: 'paid', priceTier: 4, status: 'draft'),
+        }),
+      );
+      const before = CollectionOfferSettings(
+        mode: CollectionMode.premium,
+        paidEnabled: true,
+        status: 'published',
+      );
+      final saved = await _publisher(adapter).save(
+        _bookId,
+        before: before,
+        after: before.copyWith(mode: CollectionMode.paid, priceTier: () => 4),
+      );
+      expect(adapter.requests.map((r) => r.method), ['PATCH', 'GET']);
+      expect(adapter.requests.first.data, {
+        'access': 'paid',
+        'priceTier': 4,
+        'premiumPriceTier': null,
+      });
+      expect(saved.mode, CollectionMode.paid);
+      expect(saved.status, 'draft');
+    });
+
+    test('nothing changed: nothing is sent', () async {
+      final adapter = _Adapter((_) => _json({}));
+      const same = CollectionOfferSettings(mode: CollectionMode.free);
+      await _publisher(adapter).save(_bookId, before: same, after: same);
+      expect(adapter.requests, isEmpty);
+    });
+
+    test('an offer gamebase would refuse is never sent', () async {
+      final adapter = _Adapter((_) => _json({}));
+      const before = CollectionOfferSettings(
+        mode: CollectionMode.premium,
+        paidEnabled: true,
+      );
+      await expectLater(
+        _publisher(adapter).save(
+          _bookId,
+          before: before,
+          after: before.copyWith(mode: CollectionMode.paid),
+        ),
+        throwsA(isA<CollectionOfferException>()),
+      );
+      expect(adapter.requests, isEmpty);
+    });
+
+    for (final (status, body, words) in [
+      (
+        422,
+        {
+          'error': {'code': 'paid_disabled'},
+        },
+        'Selling collections is not open yet',
+      ),
+      (
+        422,
+        {
+          'error': {
+            'code': 'invalid_offer',
+            'message': 'The Premium price must be lower.',
+          },
+        },
+        'The Premium price must be lower.',
+      ),
+      (
+        403,
+        {
+          'error': {'code': 'forbidden_field'},
+        },
+        'ChessEver sets the mode and price',
+      ),
+      (
+        403,
+        {
+          'error': {'code': 'not_superadmin'},
+        },
+        'Ask ChessEver to make you a publisher',
+      ),
+      (403, {'error': 'route_not_allowed'}, 'not available here yet'),
+      (401, <String, Object?>{}, 'Sign in again'),
+    ]) {
+      test('$status ${jsonEncode(body)} reads as words', () async {
+        final adapter = _Adapter((_) => _json(body, status));
+        const before = CollectionOfferSettings(mode: CollectionMode.premium);
+        try {
+          await _publisher(adapter).save(
+            _bookId,
+            before: before,
+            after: before.copyWith(mode: CollectionMode.free),
+          );
+          fail('expected a refusal');
+        } on CollectionOfferException catch (e) {
+          expect(e.message, contains(words));
+        }
+      });
+    }
+
+    test('no book yet, or no session: nothing leaves', () async {
+      final adapter = _Adapter((_) => _json({}));
+      await expectLater(
+        _publisher(adapter).load('book-1'),
+        throwsA(isA<CollectionOfferException>()),
+      );
+      final unsigned = GamebaseCollectionOfferPublisher(
+        dio: Dio()..httpClientAdapter = adapter,
+        endpoint: () => null,
+      );
+      await expectLater(
+        unsigned.load(_bookId),
+        throwsA(isA<CollectionOfferException>()),
+      );
+      expect(adapter.requests, isEmpty);
+    });
+  });
+
+  group('How readers get it', () {
+    Future<_FakePublisher> pump(
+      WidgetTester tester,
+      CollectionOfferSettings settings, {
+      String? bookId = _bookId,
+      List<(CollectionOfferSettings, bool)>? saved,
+    }) async {
+      tester.view.physicalSize = const Size(900, 2400);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      final fake = _FakePublisher(settings);
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [collectionOfferPublisherProvider.overrideWithValue(fake)],
+          child: MaterialApp(
+            home: FTheme(
+              data: FThemes.zinc.dark,
+              child: Scaffold(
+                body: SingleChildScrollView(
+                  child: CollectionOfferFields(
+                    bookId: bookId,
+                    onSaved: (s, changed) => saved?.add((s, changed)),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      return fake;
+    }
+
+    String text(WidgetTester tester, String key) =>
+        tester.widget<Text>(find.byKey(ValueKey(key))).data!;
+
+    testWidgets('selling closed: Free and Premium only, and why', (
+      tester,
+    ) async {
+      await pump(
+        tester,
+        const CollectionOfferSettings(mode: CollectionMode.premium),
+      );
+      expect(find.text('Free for everyone'), findsOneWidget);
+      expect(find.text('Premium members'), findsWidgets);
+      expect(find.text('Free with Premium, or buy it'), findsNothing);
+      expect(find.text('Sold to everyone'), findsNothing);
+      expect(find.text('Sold, Premium pays less'), findsNothing);
+      expect(
+        find.byKey(const ValueKey('collection-offer-paid-closed')),
+        findsOneWidget,
+      );
+    });
+
+    testWidgets('selling open: all five modes, and a price for sold ones', (
+      tester,
+    ) async {
+      await pump(
+        tester,
+        const CollectionOfferSettings(
+          mode: CollectionMode.premiumOrPaid,
+          priceTier: 1,
+          paidEnabled: true,
+        ),
+      );
+      for (final mode in kCollectionOfferModes) {
+        expect(
+          find.byKey(ValueKey('collection-offer-mode-${mode.apiValue}')),
+          findsOneWidget,
+        );
+      }
+      expect(find.text('Price'), findsOneWidget);
+      expect(find.text('Premium price'), findsNothing);
+      expect(
+        text(tester, 'collection-offer-summary'),
+        r'Readers see: $9.99, free with Premium',
+      );
+      // The exclusive Premium price appears for paid_discount only.
+      await tester.tap(
+        find.byKey(const ValueKey('collection-offer-mode-paid_discount')),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('Premium price'), findsOneWidget);
+      await tester.tap(
+        find.byKey(const ValueKey('collection-offer-mode-free')),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('Price'), findsNothing);
+      expect(text(tester, 'collection-offer-summary'), 'Readers see: Free');
+    });
+
+    testWidgets('a live book: the review note, then the offer is sent', (
+      tester,
+    ) async {
+      final saved = <(CollectionOfferSettings, bool)>[];
+      final fake = await pump(
+        tester,
+        const CollectionOfferSettings(
+          mode: CollectionMode.premium,
+          paidEnabled: true,
+          status: 'published',
+        ),
+        saved: saved,
+      );
+      expect(
+        find.byKey(const ValueKey('collection-offer-review-note')),
+        findsNothing,
+      );
+      await tester.tap(
+        find.byKey(const ValueKey('collection-offer-mode-free')),
+      );
+      await tester.pumpAndSettle();
+      expect(
+        find.byKey(const ValueKey('collection-offer-review-note')),
+        findsOneWidget,
+      );
+      await tester.tap(find.text('Save and send for review'));
+      await tester.pumpAndSettle();
+      expect(fake.patches.single, {
+        'access': 'free',
+        'priceTier': null,
+        'premiumPriceTier': null,
+      });
+      expect(saved.single.$2, isTrue);
+      expect(
+        find.textContaining('ChessEver reviews the new offer'),
+        findsOneWidget,
+      );
+    });
+
+    testWidgets('a sold mode without a price is not sent', (tester) async {
+      final fake = await pump(
+        tester,
+        const CollectionOfferSettings(
+          mode: CollectionMode.premium,
+          paidEnabled: true,
+        ),
+      );
+      await tester.tap(
+        find.byKey(const ValueKey('collection-offer-mode-paid')),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(
+        find.byKey(const ValueKey('collection-offer-save-button')),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('Choose a price.'), findsOneWidget);
+      expect(fake.patches, isEmpty);
+    });
+
+    testWidgets('copy rules: who copies, who saves, what a copy holds', (
+      tester,
+    ) async {
+      final saved = <(CollectionOfferSettings, bool)>[];
+      final fake = await pump(
+        tester,
+        const CollectionOfferSettings(
+          mode: CollectionMode.paid,
+          priceTier: 3,
+          paidEnabled: true,
+          status: 'published',
+        ),
+        saved: saved,
+      );
+      expect(
+        text(tester, 'collection-offer-copy-summary'),
+        'Buyers can copy the PGN with its analysis.',
+      );
+      // Buyers may be refused the PGN even on a sold book.
+      await tester.tap(
+        find.descendant(
+          of: find.byKey(const ValueKey('collection-offer-copy')),
+          matching: find.text('Buyers'),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(
+        text(tester, 'collection-offer-copy-summary'),
+        'Nobody can copy the PGN. It stays in ChessEver.',
+      );
+      await tester.tap(
+        find.descendant(
+          of: find.byKey(const ValueKey('collection-offer-copy')),
+          matching: find.text('Premium members'),
+        ),
+      );
+      await tester.tap(
+        find.byKey(const ValueKey('collection-offer-analysis-moves')),
+      );
+      await tester.pumpAndSettle();
+      expect(
+        text(tester, 'collection-offer-copy-summary'),
+        'Premium members can copy the moves only.',
+      );
+      await tester.tap(
+        find.descendant(
+          of: find.byKey(const ValueKey('collection-offer-save')),
+          matching: find.text('Free readers'),
+        ),
+      );
+      await tester.pumpAndSettle();
+      // Copy-only: no review note, and the book stays published.
+      expect(
+        find.byKey(const ValueKey('collection-offer-review-note')),
+        findsNothing,
+      );
+      await tester.tap(find.text('Save how readers get it'));
+      await tester.pumpAndSettle();
+      expect(fake.patches.single, {
+        'copyRules': {
+          'copy': {'free': false, 'premium': true, 'buyers': false},
+          'save': {'free': true, 'premium': false, 'buyers': true},
+          'analysis': 'moves',
+        },
+      });
+      expect(saved.single.$2, isFalse);
+      expect(fake.settings.status, 'published');
+      expect(find.text('Saved. The copy rules apply now.'), findsOneWidget);
+    });
+
+    testWidgets('a refusal is shown and the choices stay', (tester) async {
+      final fake = await pump(
+        tester,
+        const CollectionOfferSettings(
+          mode: CollectionMode.premium,
+          paidEnabled: true,
+        ),
+      );
+      fake.refuse = const CollectionOfferException(
+        'Selling collections is not open yet. Choose Free or Premium.',
+        code: 'paid_disabled',
+      );
+      await tester.tap(
+        find.byKey(const ValueKey('collection-offer-mode-free')),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Save how readers get it'));
+      await tester.pumpAndSettle();
+      expect(
+        find.text(
+          'Selling collections is not open yet. Choose Free or Premium.',
+        ),
+        findsOneWidget,
+      );
+      expect(text(tester, 'collection-offer-summary'), 'Readers see: Free');
+    });
+
+    testWidgets('before the first save: a line, no choices', (tester) async {
+      await pump(
+        tester,
+        const CollectionOfferSettings(mode: CollectionMode.premium),
+        bookId: null,
+      );
+      expect(find.textContaining('Save the collection once'), findsOneWidget);
+      expect(
+        find.byKey(const ValueKey('collection-offer-mode-free')),
+        findsNothing,
+      );
+    });
+  });
+}

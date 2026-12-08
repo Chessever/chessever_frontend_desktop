@@ -18,6 +18,7 @@ import 'package:chessever/desktop/state/active_board_game.dart';
 import 'package:chessever/desktop/state/desktop_tabs.dart';
 import 'package:chessever/desktop/state/tab_kind_restore.dart';
 import 'package:chessever/desktop/state/tournament_games.dart';
+import 'package:chessever/repository/gamebase/collections/collection_copy_rules.dart';
 import 'package:chessever/screens/chessboard/provider/chess_board_screen_provider_new.dart';
 import 'package:chessever/screens/player_profile/player_profile_data_source.dart';
 import 'package:chessever/screens/player_profile/provider/player_profile_provider.dart';
@@ -110,6 +111,7 @@ class DesktopBoardWindowPayload {
           'committed': session.hasCommittedSave,
           'savedSeed': session.savedSourceSeedPgn,
           'detachedSeed': pgn.trim(),
+          'cutBroadcastGameId': session.cutBroadcastGameId,
         },
         'attachedOrigin': _librarySaveOriginToJson(attachedOrigin),
       },
@@ -145,6 +147,7 @@ class DesktopBoardWindowPayload {
             hasCommittedSave: data['committed'] == true,
             savedSourceSeedPgn: data['savedSeed'] as String?,
             detachedSeedPgn: data['detachedSeed'] as String?,
+            cutBroadcastGameId: data['cutBroadcastGameId'] as String?,
           ),
         );
     final origin = _librarySaveOriginFromJson(metadata['attachedOrigin']);
@@ -229,6 +232,7 @@ Map<String, Object?> _argsToJson(BoardTabGameArgs args) => <String, Object?>{
   'initialBoardFlipped': args.initialBoardFlipped,
   'fenSeed': args.fenSeed,
   'initialFen': args.initialFen,
+  'gameEndingPlyIndex': args.gameEndingPlyIndex,
   'timeControlText': args.timeControlText,
   'viewSource': args.viewSource.name,
   'eventBroadcastId': args.eventBroadcastId,
@@ -252,6 +256,17 @@ Map<String, Object?> _argsToJson(BoardTabGameArgs args) => <String, Object?>{
   // before freemium; the decoder then leaves it null and the board infers it
   // conservatively from the args shape.
   if (args.accessContext != null) 'accessContext': args.accessContext!.toJson(),
+  // A collection's copy and save verdicts (CONTRACT §8). Absent means the
+  // board's default, as on payloads from builds before them.
+  if (args.allowGameCopy != null) 'allowGameCopy': args.allowGameCopy,
+  if (args.allowGameSave != null) 'allowGameSave': args.allowGameSave,
+  // Each game's copy level (CONTRACT §10), so a detached window keeps every
+  // game's own answer. Absent: every game is `full`.
+  if (args.gameCopyLevels.isNotEmpty)
+    'gameCopyLevels': {
+      for (final entry in args.gameCopyLevels.entries)
+        entry.key: entry.value.wireName,
+    },
 };
 
 BoardTabGameArgs _argsFromJson(Map<String, Object?> json) {
@@ -273,6 +288,7 @@ BoardTabGameArgs _argsFromJson(Map<String, Object?> json) {
     initialBoardFlipped: json['initialBoardFlipped'] == true,
     fenSeed: _nullableString(json['fenSeed']),
     initialFen: _nullableString(json['initialFen']),
+    gameEndingPlyIndex: _nullableInt(json['gameEndingPlyIndex']),
     timeControlText: _nullableString(json['timeControlText']),
     viewSource: _viewSource(json['viewSource']),
     eventBroadcastId: _nullableString(json['eventBroadcastId']),
@@ -297,7 +313,22 @@ BoardTabGameArgs _argsFromJson(Map<String, Object?> json) {
     gameListSelectedId: _nullableString(json['gameListSelectedId']),
     librarySaveOrigin: _librarySaveOriginFromJson(json['librarySaveOrigin']),
     accessContext: _accessContextFromJson(json['accessContext']),
+    allowGameCopy: _nullableBool(json['allowGameCopy']),
+    allowGameSave: _nullableBool(json['allowGameSave']),
+    gameCopyLevels: _gameCopyLevelsFromJson(json['gameCopyLevels']),
   );
+}
+
+bool? _nullableBool(Object? value) => value is bool ? value : null;
+
+Map<String, CollectionCopyLevel> _gameCopyLevelsFromJson(Object? value) {
+  if (value is! Map) return const <String, CollectionCopyLevel>{};
+  final levels = <String, CollectionCopyLevel>{};
+  value.forEach((key, raw) {
+    final level = CollectionCopyLevel.tryParse(raw);
+    if (key is String && key.isNotEmpty && level != null) levels[key] = level;
+  });
+  return levels;
 }
 
 DesktopAccessContext? _accessContextFromJson(Object? value) {

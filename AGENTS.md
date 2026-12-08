@@ -218,7 +218,7 @@ On demand — read `docs/agents/package-changes.md` before working on this area.
 ## 5. Stockfish replacement (the hard one)
 
 On demand — read `docs/agents/stockfish-replacement.md` before working on this area. Gist: Pub package `stockfish` is mobile-only because it bundles native libs for Android/iOS.
-Never add `assets/engine/linux/stockfish` to `pubspec.yaml` — the Linux build script injects it so mac/Windows downloads stay 78 MB lighter.
+Never add `assets/engine/linux/stockfish` to `pubspec.yaml` — the Linux build script injects it so mac/Windows downloads stay 103 MB lighter.
 
 ## 6. Auth (the second-hardest)
 
@@ -303,9 +303,10 @@ native builds take the same branch as before.
 ### Web port parity and synchronized updates
 
 **app.chessever.com is the web port of this desktop app, with full feature
-parity as the goal.** The same deploy is also served at `chessever.com/webapp/`
-(see "Second address" in `docs/web_build_feature_parity.md`); never write a
-root-absolute same-origin path in web code, go through `lib/web/web_mount.dart`. This repository owns its Flutter source and deployment:
+parity as the goal.** Link to https://app.chessever.com/ for the browser
+app. The site Worker permanently redirects old bookmarks to the browser app.
+Use `lib/web/web_mount.dart` for same-origin paths. This repository owns its
+Flutter source and deployment:
 `lib/web/web_main.dart` boots the shared `lib/desktop/` shell. The sibling
 `../chessever_web_frontend` repository owns the separate Next.js site at
 chessever.com, not the app.chessever.com deployment. Keep this policy in both
@@ -356,7 +357,243 @@ from Developer ID signing assets, and out of source, Dart defines and artifacts.
 
 ---
 
+## Prep profiles sync with the mobile app
+
+The Players workspace and its files are stored on this machine. What makes a
+profile (name, the reader's own or an opponent, its Lichess / Chess.com /
+ChessEver database sources and their download options) is also kept in
+`public.prep_profiles`, one row per profile, so this app and the mobile
+app's My Prep hold the same profiles. Games are never sent; each device
+downloads them. Manual PGN and Combined sources stay local.
+
+- **The rules live in one file shared byte for byte with the mobile app:**
+  `lib/desktop/services/prep_cloud_sync.dart` here,
+  `lib/screens/my_prep/services/prep_cloud_sync.dart` in `chessever-frontend`.
+  Change one, copy it to the other, and run
+  `test/desktop/prep_cloud_sync_test.dart` in both. The row's JSON shape is
+  documented at the top of that file; the table's migration is in the mobile
+  repo (`supabase/migrations/20261112120000_prep_profiles.sql`).
+- This app's side is `lib/desktop/state/prep_profiles_cloud.dart`
+  (`prepCloudSyncProvider`, watched from `DesktopShell`, main window only).
+  It changes the roster only through `addSyncedPlayer`, `updateSyncedPlayer`
+  and `removeSyncedAccount` on `PlayerWorkspaceNotifier`, which skip the
+  access and capacity guards: they bring over profiles the reader already
+  made. Downloading games stays behind the guards.
+- A profile from mobile arrives connected and not downloaded.
+- Mobile's own profile is the My Prep pointer (`myPrepPlayerIdProvider`).
+- Mobile's rolling date ranges read here as all dates and are written back
+  untouched unless the reader changes the options here.
+- **Never drop a key you do not understand when writing a row**, never
+  change a player's id, never delete rows (a deleted profile keeps its row
+  with `deleted_at`), and never sync before `isRosterLoaded`.
+
+Play data on Supabase: docs/play_supabase_schema.md is the contract; change it with the code.
+
+## Rating changes: the game's own section decides the FIDE list
+
+A rating change needs the FIDE list a game belongs to (`standard`, `rapid`,
+`blitz`): it picks the K-factor and the rating. The event's label
+(`group_broadcasts.time_control`) is one value for every section of an event
+and is never used alone for rating math. The rule, its order and its known
+limits are the mobile app's: read "Rating changes: the section decides the
+list, never the event label alone" in `chessever-frontend` `AGENTS.md` before
+changing anything here.
+
+- **The resolver is one file shared byte for byte with the mobile app:**
+  `lib/utils/fide_time_control_pool.dart` in both repos (`cmp` must report no
+  difference). Change one, copy it to the other, and run
+  `test/utils/fide_time_control_pool_test.dart` in both; only the test's
+  package import differs.
+- The game-level rule is `lib/screens/standings/utils/fide_rating_change.dart`
+  (`ratingPoolForGame`, `isUnplayedGame`), ported line for line from the same
+  path on the phone. Nothing else may decide a game's list.
+- A game carries what its section says: `fideTimeControl` and `sectionName`
+  beside `timeControlText`, on `Games` (JSON and disk cache included) and on
+  `GamesTourModel`. Every select that embeds `tours` asks for
+  `fide_tc:info->>fideTC`, `fide_tc_legacy:info->>fideTc` and
+  `section_name:name` (`test/repository/supabase/game_section_select_test.dart`).
+- Unlike on the phone, the two fields are part of `GamesTourModel ==`, as the
+  clock text, tour name and event name already were here: a row cached by an
+  older build must not pass for the network row that replaces it. The checks
+  over `Games` rows name them too: `_sameListGame` (Combined), the Games
+  tab's change check, `standingsGamesSignature` and the list's safety refresh.
+- **Score card** (`player_score_card_view.dart`, through `scoreCardRatingPools`
+  and `scoreCardMetricGames` into `calculateScorecardMetrics`): each row is
+  rated on its own list, with that list's K and the rating published with the
+  game. A card on more than one list shows an estimate for each list and no
+  total, and the tile of a list in use is marked.
+- **Standings and team average:** `standingsFallbackRatingDiff` (the event
+  change shown when the source publishes none) and `teamRatingPool`.
+- **A game Black never moved in scores in the event and is not rated.** The
+  score card's rows carry their PGN, so they are read as on the phone. The
+  tournament list loads no PGN and its safety refresh patches a result into a
+  row that keeps the position it was loaded with, so a list row is never
+  called a forfeit on its position alone (`isUnplayedListGame`). The standings
+  read those few rows again (`getGamesForUnplayedCheck`); a row that cannot be
+  read is rated, as before.
+- Est. perf. is still the linear estimate this card shares with chessever.com,
+  not FIDE's table, so it differs from the phone by a few points.
+- The browser build runs the same code. Fixture and tests:
+  `test/desktop/player_score_card_rating_list_test.dart` (Kuru, Croatian Team
+  Championship 2026: nine games, total -3 where the label gave +11),
+  `test/standings/`, `test/games_fide_time_control_test.dart`.
+
+## Match-play knockouts
+
+A knockout round where one player pair has 2+ games inside one source round.
+Speed Chess Championship publishes a whole stage in ONE round: game 1 and 2
+of every match as 0-move `*` shells, then each match grows game by game (one
+match a day) to ~200 boards. Only such rounds change; every other round, team
+event, Combined view, non-repeating knockout and For You renders as before.
+
+- **Gate:** the event is a knockout (`knockoutTournamentStateProvider`) AND
+  `isMatchPlayRound`. Callers opt in; the defaults keep today's code paths.
+- **Identity:** unordered FIDE-id pair, else normalized name pair. Never
+  `board_nr` (the ingest renumbers it every cycle to follow the source file)
+  and never PGN `[Board]` tags.
+- **Game index:** PGN `[Round]` `S.NN` -> NN, `S.SET.G` -> (SET, G). Board
+  rail rows carry no PGN, so there: finished games by last move time, then
+  the game in play, then shells by board number, then id.
+- **Side A** is White of game 1. It stays first (left / top) in the header
+  and every row and card, never swapped to the leader; each player shows a
+  White/Black square (`MatchPlayColorMark`). Grid cards turn the board.
+- **Score:** A–B over every finished game of the round, either colour.
+- **Live** only with a move and no result; a shell is never live and its
+  header shows no start time.
+- **Order:** live matches first, then played ones newest first, then the
+  rest in bracket order (board of game 1). Inside a match: the game in play,
+  finished newest first, then shells.
+- **Focus-follow** (`decideMatchPlayFocusFollow`, run by the board rail):
+  when the board's game is finished and a later game of the same match gets
+  its first move while the reader watches, open it in that Board tab. Once
+  per transition; never on first load, never after the reader opened an older
+  game while a newer one had started, never while the board has unsaved
+  analysis.
+- **Data:** the rail reads the whole selected round (up to
+  `kEventRailMatchPlayRoundLimit`) once its rows repeat a pairing; the Games
+  tab merges a match-play stage's named shells into synthetic stage rows
+  (`hasMatchPlayPairing`).
+
+**Three copies, one rule.** Here: `lib/desktop/knockout/match_play.dart`
+(used by `event_games_table.dart`, `tournament_games_view.dart`,
+`desktop_game_card.dart`), tested in `test/desktop/match_play_knockout_test.dart`.
+chessever.com: `chessever_web_frontend` `src/broadcast/components/knockout.ts`.
+Phone: `chessever-frontend` `knockout_match_detector.dart` and
+`games_tour_flattened_layout.dart`. Change one, change all three, each with
+its tests. Check against SCC XI (tour `fqCjSUpE`, round `60IswAYI`).
+
+## Paid collections (Trello #1457)
+
+A collection is free, Premium, or sold (`premium_or_paid`, `paid`,
+`paid_discount`). The binding contract is `chessever-frontend`
+`docs/collections-marketplace/CONTRACT.md` §5 and §11.
+
+- **`premium_or_paid` (CONTRACT §11.1)** is a sold mode Premium also opens
+  (`CollectionMode.premiumReads`): a Premium member reads it and never sees
+  the buy dialog (`showCollectionPurchaseDialog` re-reads the collection
+  instead, and a `409 premium_included` or a status with `premium_eligible`
+  does the same); anyone else gets "Buy for \$X" and "Get Premium, read
+  free". Labels read "\$X, free with Premium". The lock guesses it like a
+  Premium one until the server's verdict arrives.
+- **The author's offer** (mode, ladder price, the exclusive Premium price,
+  copy rules and what a copy holds) is the "How readers get it" block of the
+  publish dialog (`collection_offer_fields.dart`), saved on its own through
+  `GET`/`PATCH /api/superadmin/collections/:id` (`collection_offer_publisher.dart`,
+  the gamebase proxy's two member routes for one book). Sold modes are
+  listed only while the console says `paidEnabled`. The offer triple is sent
+  only when the mode or a price changed (that sends a live book back to
+  review, and the dialog says so); a copy-only change keeps it published.
+  The ladder is `collection_price_ladder.dart` (40 tiers, \$9.99 to
+  \$399.99).
+- **The buy dialog (CONTRACT §11.6)** is one layout for Stripe and the Mac
+  App Store (`_PurchaseLayout`): cover mark, title, author, the price large,
+  the Premium line, the accent Buy plate, Get Premium as the second plate,
+  Restore purchase and Not now as quiet links, the buyer's copy rule in one
+  line, and the USD note (Stripe only). A locked collection lists its game
+  cards (no PGN) when the server shows them; a tap opens the dialog.
+
+- **Every collections read sends `offers=<channel>`**
+  (`collection_offers_channel.dart`, through `GamebaseRepository`): `stripe`
+  in the browser and the website downloads, `mac_app_store` in the Mac App
+  Store edition (`kIsWeb` first). Gamebase leaves paid collections out for
+  `mac_app_store` until that channel is in its `COLLECTION_SALES_CHANNELS`
+  (CONTRACT §9). A row with no `offer` reads exactly as before.
+- **The lock** is `isCollectionLocked`: free is open; owned (the detail's
+  `owned`, or `user_collection_ownership` through
+  `ownedCollectionIdsProvider`) is open in every mode; a paid collection is
+  open only on the server's explicit `contentLocked: false`. Premium never
+  opens it, and a missing verdict stays locked.
+- **Buying** is `showCollectionPurchaseDialog` against the
+  `collection-purchase` edge function (`collection_purchase_client.dart`):
+  `checkout` returns a `https://checkout.stripe.com` page or nothing.
+  Desktop opens it in the browser (`return_to` `desktop`, or `desktop-dev`
+  for non-release builds), polls `confirm` every 3 s for up to 3 min while
+  the dialog is open, and takes `<urlScheme>://billing/collection-success`
+  and `/collection-cancel` (`desktop_main.dart`). The browser leaves in the
+  same tab and comes back to `/collections/<slug>?purchase=…`, read and
+  stripped in `web_boot.dart` before `WebUrlSync` starts.
+- **Only the server's `confirm` answer unlocks or celebrates.** A return
+  link carries a session id and nothing else that counts.
+- Premium is the `Chessever Subscription` entitlement only
+  (`subscribe_state.dart`); a collection purchase carries no entitlement.
+- **Mac App Store edition (CONTRACT §9)** buys through Apple, never Stripe:
+  the same dialog frame (`StoreCollectionPurchaseView`), the store's
+  `priceString` only (no dollar figure anywhere in that edition:
+  `collectionChannelShowsUsd`), and the phone's path in
+  `store_collection_purchase.dart`: `status`, `intent` (channel
+  `mac_app_store`), the `mac_col_…` product bought by `StoreProduct` through
+  `MacAppStoreBilling.purchaseCollection` (never the Premium `purchase`),
+  the persisted pair (`CollectionPurchaseLedger`), `claim` at 1, 2, 4, 8,
+  16 s, then the celebration. The shell runs
+  `storeCollectionPurchaseRecoveryProvider` once per permanent account, and
+  it asks the server only for a persisted pair or an unconfirmed `mac_col_`
+  transaction. It reads the RevenueCat SDK only when this Mac has bought a
+  collection for the account or the SDK is already set up that session
+  (`CollectionStore.sdkReady`): reading it configures RevenueCat, which a
+  plain Mac App Store start never does. `checkout` and `confirm` throw
+  there; `intent`, `claim` and `reconcile` throw everywhere else.
+- **Copy and save rules (CONTRACT §8).** A collection detail carries
+  `canCopy` and `canSave`; only an explicit `true` allows.
+  `openCollectionGame` puts them on the board args (`allowGameCopy`,
+  `allowGameSave`), which travel through copies, the collection's own rail
+  and detached windows. The board reads `offersGameCopy` (Copy PGN, Save PGN
+  to file, the PGN in Share, rail copy) and `offersGameSave` (Like, Save to
+  library). Null keeps the old rule: everything but a collection game.
+- **What a copy holds (CONTRACT §10).** Each game's copy level (`full`,
+  `moves`, `none`) is the card's `copy`, else `copyRules.analysis`, else
+  `full`; `openCollectionGame` puts them all on the board args by game id
+  (`gameCopyLevels`), so the rail and detached windows read each game's
+  own. `none` turns `offersGameCopy` and `offersGameSave` off. At `moves`,
+  everything leaving the board (Copy PGN, notation Copy PGN, Share, Save
+  PGN to file, Save to library, Like, rail copy) goes through
+  `collectionCopyPgn` / `movesOnlyPgn`
+  (`lib/repository/gamebase/collections/collection_copy_pgn.dart`); the
+  board keeps the full analysis. Desktop reads games with `include=pgn`
+  and never the `/pgn` route, so `X-Collection-Copy` is not read here.
+
 ## Forui
 
 On demand — read `docs/agents/forui.md` before working on this area. Gist: This repo pins `forui: ^0.16.0` (`pubspec.yaml`).
 forui.dev documents the latest release — check every API against 0.16 and never blind-bump forui (0.24+ removed `FThemes.zinc.dark`, which the whole shell uses).
+
+
+### Confirmed match finals before the next pairing exists
+
+`tours.info.matchPlayBracket` carries `seeds` (one `roundId` plus `fideIds`,
+an ordered array of player pairs) and `results` (one `roundId`, `fideIds`,
+`scores` in that identity order, `gameCount`, `winnerFideId`, and source audit
+fields `sourceUrl`/`finishedAt`). A confirmed final must match the entire
+loaded match's identities, terminal game count and aggregate score. Duplicate
+records, partial reads, new games or corrected results invalidate it. A pause
+between games is never a finalization signal. This metadata is written only
+from a confirmed organizer result, not inferred from a score lead.
+
+A validated complete seed order reserves the entire future tree immediately,
+with TBD opponents and pale arrows. Published pairings fill their reserved
+slots without shifting the tree; conflicting pairings are never guessed into
+a slot. Planned routes are separate from winner evidence. Semifinals feed the
+final directly; third place sits below the final and takes semifinal losers
+through dashed arrows. Projected cards are view-only: no fake game rows,
+scores, live status or board navigation. Match finals are independent of the
+rest of a shared stage. Keep this contract and its SCC 12–8 regression fixture
+in all three apps.

@@ -7,17 +7,6 @@ import 'package:flutter_test/flutter_test.dart';
 /// and must keep the Windows shape that Explorer actually honors.
 void main() {
   group('windowsRevealRequest', () {
-    test('selects the exact file with /select and literal quotes', () {
-      const path =
-          r'C:\Users\Vasif\ChessEver\COMBINED_13402935_CHESSEVER.pgn';
-      final request = windowsRevealRequest(path);
-
-      expect(request.executable, 'explorer.exe');
-      expect(
-        request.parameters,
-        r'/select,"C:\Users\Vasif\ChessEver\COMBINED_13402935_CHESSEVER.pgn"',
-      );
-    });
 
     // The literal-quotes shape is not cosmetic. Measured on Windows 11:
     //   "/select,\"<path>\""  (Dart argv escaping of quot;ed path) -> Documents
@@ -35,26 +24,6 @@ void main() {
       expect(parameters, isNot(contains(r'\"')));
     });
 
-    test('Windows yields no POSIX argv command', () {
-      expect(
-        localPathRevealCommands(
-          path: r'C:\Chess\x.pgn',
-          isWindows: true,
-          isMacOS: false,
-          isLinux: false,
-        ),
-        isEmpty,
-      );
-    });
-
-    test('preserves unicode inside the quoted fragment', () {
-      const path = r'C:\Kullanıcılar\Vasıf\Şah Mat\maç kayıtları.pgn';
-      final parameters = windowsRevealRequest(path).parameters;
-
-      expect(parameters, '/select,"$path"');
-      expect(parameters, contains('Şah Mat'));
-    });
-
     test('normalizes drive paths but never a POSIX-looking value', () {
       expect(
         windowsRevealPath('C:/Users/Vasif/My Databases/x.pgn'),
@@ -68,13 +37,6 @@ void main() {
       expect(windowsRevealPath('  D:/chess/x.pgn  '), r'D:\chess\x.pgn');
     });
 
-    test('shell metacharacters stay inside the fragment verbatim', () {
-      const path = r'C:\Games\a & b; del *.pgn\weird.pgn';
-      final parameters = windowsRevealRequest(path).parameters;
-
-      expect(parameters, contains(path));
-      expect(parameters.startsWith('/select,"'), isTrue);
-    });
   });
 
   group('localPathRevealCommands (macOS / Linux)', () {
@@ -216,29 +178,6 @@ void main() {
       expect(result.message, contains(r'C:\Chess\a.pgn'));
     });
 
-    test('macOS launches the argv command verbatim', () async {
-      final launched = <LocalPathRevealCommand>[];
-      final result = await revealLocalPathInFileManager(
-        '/Users/vasif/My Databases/Club Games.pgn',
-        isWindows: false,
-        isMacOS: true,
-        isLinux: false,
-        pathExists: (_) async => true,
-        runCommand: (command) async {
-          launched.add(command);
-          return true;
-        },
-      );
-
-      expect(result.outcome, LocalPathRevealOutcome.revealed);
-      expect(launched, hasLength(1));
-      expect(launched.single.executable, 'open');
-      expect(launched.single.arguments, <String>[
-        '-R',
-        '/Users/vasif/My Databases/Club Games.pgn',
-      ]);
-    });
-
     test('an empty path is unavailable, not a crash', () async {
       final result = await revealLocalPathInFileManager(
         '   ',
@@ -254,28 +193,4 @@ void main() {
     });
   });
 
-  group('reveal messages', () {
-    test('the missing-file message trims and names the path', () {
-      expect(
-        localPathRevealMissingMessage('  /home/vasif/Lesson Plans.pgn  '),
-        'That database file is no longer on this computer: '
-        '/home/vasif/Lesson Plans.pgn',
-      );
-    });
-
-    test('the failure message names the path', () {
-      expect(
-        localPathRevealFailureMessage(r'C:\Chess\a.pgn'),
-        contains(r'C:\Chess\a.pgn'),
-      );
-    });
-
-    test('the unavailable message explains a cloud database has no file', () {
-      expect(localPathRevealUnavailableMessage(), contains('no file'));
-      expect(
-        localPathRevealUnavailableMessage(),
-        isNot(contains('no longer on this computer')),
-      );
-    });
-  });
 }

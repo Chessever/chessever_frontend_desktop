@@ -36,6 +36,10 @@ Future<void> showBoardContextMenu(
   required VoidCallback onOpenPositionSetup,
   required bool canCopyOrSavePgn,
   required bool boardFocusMode,
+  // Save to library, when it differs from [canCopyOrSavePgn] (a collection
+  // that lets a reader save its games but not copy them, or the reverse).
+  // Null: the same as [canCopyOrSavePgn], as before.
+  bool? canSaveGameToLibrary,
   VoidCallback? onAttachVideo,
   VoidCallback? onClearAnalysis,
   bool restoreAnalysis = false,
@@ -114,7 +118,7 @@ Future<void> showBoardContextMenu(
         icon: Icons.library_add_outlined,
         label: 'Save to library…',
         shortcut: hintFor(BoardActionKey.saveGameToLibrary),
-        enabled: canCopyOrSavePgn,
+        enabled: canSaveGameToLibrary ?? canCopyOrSavePgn,
       ),
       DesktopContextMenuItem(
         value: _BoardContextAction.savePgn,

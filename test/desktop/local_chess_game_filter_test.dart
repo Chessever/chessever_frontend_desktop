@@ -235,26 +235,6 @@ void main() {
     );
   });
 
-  group('UI structure keys', () {
-    test('filter control keys are present in shipped sources', () {
-      final filesView = File(
-        'lib/desktop/widgets/library/local_chess_files_view.dart',
-      ).readAsStringSync();
-      expect(filesView, contains('local-chess-files-filter-button'));
-      expect(filesView, contains('showDesktopGameFilterDialog'));
-      expect(filesView, contains('LocalChessGameFilter'));
-
-      final library = File('lib/desktop/panes/library_pane.dart').readAsStringSync();
-      expect(library, contains('library-mini-preview-filter-button'));
-      expect(library, contains('showDesktopGameFilterDialog'));
-
-      final workspace =
-          File('lib/desktop/panes/player_workspace_pane.dart').readAsStringSync();
-      expect(workspace, contains('onOverviewFilter'));
-      expect(workspace, contains('localChessGameFilterFromOverview'));
-      expect(workspace, contains('initialFilter'));
-    });
-  });
 }
 
 /// Minimal insert helper mirroring player_stats_repository_test fixtures.

@@ -56,7 +56,8 @@ void main() {
     expect(boardLayout, contains("label: 'Preview database'"));
     expect(boardLayout, contains("label: 'Open full database'"));
     expect(boardLayout, contains("label: 'Remove from Library Home'"));
-    expect(boardLayout, contains("label: 'Delete from computer'"));
+    expect(boardLayout, contains("'Delete from computer'"));
+    expect(boardLayout, contains("'Delete from this browser'"));
     expect(boardLayout, contains("'Pin database'"));
     expect(boardLayout, contains("'Unpin database'"));
     expect(boardLayout, contains('compareLibraryDatabaseCatalogPinState'));

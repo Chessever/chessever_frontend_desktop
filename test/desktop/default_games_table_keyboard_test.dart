@@ -6,18 +6,20 @@ import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:chessever/desktop/widgets/default_games_table.dart';
 import 'package:chessever/screens/tour_detail/games_tour/models/games_tour_model.dart';
 import 'package:chessever/theme/app_theme.dart';
-import 'package:chessever/widgets/federation_flag.dart';
 
 void main() {
   test(
     'formats compact table player names as last name plus first initial',
     () {
-      expect(defaultGamePlayerName('Sam Shankland'), 'Shankland, S.');
+      // No comma and no single surname: word order differs by source, so
+      // the name is shown as written rather than turned around.
+      expect(defaultGamePlayerName('Sam Shankland'), 'Sam Shankland');
       expect(
         defaultGamePlayerName('Martinez Ramirez, Leandro'),
         'Martinez Ramirez, L.',
       );
-      expect(defaultGamePlayerName('IM Fernando Peralta'), 'Peralta, F.');
+      expect(defaultGamePlayerName('IM Fernando Peralta'), 'Fernando Peralta');
+      expect(defaultGamePlayerName('Gukesh D'), 'Gukesh, D.');
       expect(defaultGamePlayerName('White0'), 'White0');
     },
   );
@@ -76,95 +78,30 @@ void main() {
     expect(defaultGameResultText(game.gameStatus), '');
   });
 
-  testWidgets('does not paint missing values or placeholders in table rows', (
+  testWidgets('names a player by the FIDE spelling Gamebase sent', (
     tester,
   ) async {
     final controller = ScrollController();
     addTearDown(controller.dispose);
-    final game = GamesTourModel(
-      gameId: 'blank-row',
+    final broadcast = _game(0).copyWith(
       whitePlayer: _player(
-        'White',
-        federation: '',
-        countryCode: '',
-        title: '',
-        rating: 0,
-      ),
-      blackPlayer: _player(
-        'Black',
-        federation: '',
-        countryCode: '',
-        title: '',
-        rating: 0,
-      ),
-      whiteTimeDisplay: '',
-      blackTimeDisplay: '',
-      whiteClockCentiseconds: 0,
-      blackClockCentiseconds: 0,
-      gameStatus: GameStatus.unknown,
-      roundId: '?',
-      tourId: 'library',
-      tourSlug: '—',
-      eco: '?',
-      openingName: 'Unknown opening',
+        'Dommaraju, Gukesh',
+      ).copyWith(canonicalName: 'Gukesh D'),
+      blackPlayer: _player('So, Wesley'),
     );
+    // An older server sends no canonical name: the stored name shows.
+    final twic = _game(
+      1,
+    ).copyWith(whitePlayer: _player('Gukesh,D'), blackPlayer: _player('So,W'));
 
     await tester.pumpWidget(
-      _wrap(controller: controller, onOpen: (_) {}, games: [game]),
+      _wrap(controller: controller, onOpen: (_) {}, games: [broadcast, twic]),
     );
     await tester.pump();
 
-    for (final placeholder in const [
-      '—',
-      '–',
-      '-',
-      '?',
-      '*',
-      'White',
-      'Black',
-    ]) {
-      expect(find.text(placeholder), findsNothing);
-    }
-  });
-
-  testWidgets('can hide host-specific metadata columns', (tester) async {
-    final controller = ScrollController();
-    addTearDown(controller.dispose);
-
-    await tester.pumpWidget(
-      _wrap(
-        controller: controller,
-        onOpen: (_) {},
-        hiddenColumnIds: const {'round', 'site'},
-      ),
-    );
-    await tester.pump();
-
-    expect(find.text('ROUND'), findsNothing);
-    expect(find.text('SITE'), findsNothing);
-    expect(find.text('EVENT'), findsOneWidget);
-    expect(find.text('ECO'), findsOneWidget);
-  });
-
-  testWidgets('renders raw FID and FIDE markers as compact-table FIDE flags', (
-    tester,
-  ) async {
-    final controller = ScrollController();
-    addTearDown(controller.dispose);
-    final game = _game(0).copyWith(
-      whitePlayer: _player('White FID', federation: 'FID'),
-      blackPlayer: _player('Black FIDE', federation: 'FIDE'),
-    );
-
-    await tester.pumpWidget(
-      _wrap(controller: controller, onOpen: (_) {}, games: [game]),
-    );
-    await tester.pump();
-
-    final flags = tester.widgetList<FederationFlag>(
-      find.byType(FederationFlag),
-    );
-    expect(flags.map((flag) => flag.federation).toList(), ['FID', 'FIDE']);
+    expect(find.text('Gukesh, D.'), findsNWidgets(2));
+    expect(find.text('Dommaraju, G.'), findsNothing);
+    expect(broadcast.whitePlayer.name, 'Dommaraju, Gukesh');
   });
 
   testWidgets(

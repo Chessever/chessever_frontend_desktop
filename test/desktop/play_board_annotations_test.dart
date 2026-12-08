@@ -1,3 +1,4 @@
+import 'package:chessever/desktop/widgets/play_tool_rail.dart';
 import 'package:chessever/desktop/panes/play_active_game.dart';
 import 'package:chessever/desktop/services/play/bot_identity.dart';
 import 'package:chessever/desktop/services/play/play_models.dart';
@@ -237,8 +238,13 @@ void main() {
       await tester.pump();
       expect(_displayedShapes(tester), hasLength(1));
 
-      await tester.ensureVisible(find.text('Abort'));
-      await tester.tap(find.text('Abort'));
+      // Abort sits at the foot of the tool rail beside the board.
+      final abort = find.descendant(
+        of: find.byType(PlayToolRail),
+        matching: find.byIcon(Icons.close_rounded),
+      );
+      await tester.ensureVisible(abort);
+      await tester.tap(abort);
       await tester.pump();
       await tester.tap(find.text('Confirm'));
       await tester.pump();

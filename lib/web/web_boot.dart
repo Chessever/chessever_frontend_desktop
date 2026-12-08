@@ -4,8 +4,8 @@
 import 'dart:async';
 
 import 'package:flutter/foundation.dart' show kReleaseMode;
-import 'package:flutter/material.dart';
 import 'package:flutter/services.dart' show BrowserContextMenu;
+import 'package:flutter/widgets.dart';
 import 'package:flutter_web_plugins/url_strategy.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:sqflite/sqflite.dart' show databaseFactory;
@@ -13,17 +13,26 @@ import 'package:sqflite_common_ffi_web/sqflite_ffi_web.dart';
 
 import 'package:chessever/desktop/auth/desktop_player_profile_access.dart';
 import 'package:chessever/desktop/desktop_app.dart';
+import 'package:chessever/desktop/services/billing/collection_checkout_return.dart';
+import 'package:chessever/desktop/services/converted_database_names.dart';
 import 'package:chessever/desktop/services/desktop_env.dart';
+import 'package:chessever/desktop/services/desktop_board_window_service.dart';
 import 'package:chessever/desktop/services/desktop_push_isolation.dart';
 import 'package:chessever/desktop/services/desktop_sentry_filter.dart';
 import 'package:chessever/desktop/services/desktop_subscription_stub.dart';
 import 'package:chessever/desktop/services/desktop_supabase_init.dart';
 import 'package:chessever/desktop/services/error_reporter.dart';
+import 'package:chessever/desktop/services/web_picture_in_picture.dart';
+import 'package:chessever/desktop/state/desktop_window_role.dart';
+import 'package:chessever/desktop/web_picture_in_picture_host.dart';
 import 'package:chessever/providers/board_settings_provider_new.dart';
 import 'package:chessever/providers/for_you_games_provider.dart';
 import 'package:chessever/repository/sqlite/app_database.dart';
 import 'package:chessever/utils/audio_player_service.dart';
 import 'package:chessever/utils/chessground_image_cache.dart';
+import 'package:chessever/web/collection_checkout_page.dart';
+import 'package:chessever/web/shims/local_sqlite_web.dart' show webSqliteWasmUri;
+import 'package:chessever/web/chessconnect_adapter_web.dart';
 import 'package:chessever/web/web_file_system.dart';
 import 'package:chessever/web/web_storage_notice.dart';
 import 'package:chessever/web/web_frame_stats.dart';
@@ -86,6 +95,11 @@ Future<void> _boot() async {
   // and history. Flutter's own strategy would add its sentinel entry and
   // answer Back by itself, fighting the entries WebUrlSync pushes.
   setUrlStrategy(null);
+  // A return from a collection's Stripe Checkout
+  // (/collections/<slug>?purchase=success&session_id=…). Read and strip it
+  // before anything routes the address, so WebUrlSync never pins those keys
+  // and a reload never replays them. The signed-in shell confirms it.
+  PendingCollectionCheckoutReturn.set(takeWebCollectionCheckoutReturn());
   // Right-click belongs to the app, as on desktop: the board draws arrows and
   // rows, cards and panes open their own menus. The browser's menu would
   // cover them, and while it is enabled text fields defer to it instead of
@@ -108,6 +122,7 @@ Future<void> _boot() async {
   // live in an IndexedDB-backed filesystem mounted before anything opens one.
   await WebFileSystem.mount();
   PathProviderPlatform.instance = WebPathProvider();
+  await initializeConvertedDatabaseNames();
   print('[web] file system mounted (${elapsed()})');
 
   // The worker-backed factory needs a SharedWorker, which some browsers lack
@@ -118,7 +133,12 @@ Future<void> _boot() async {
     print('[web] sqlite ready (${elapsed()})');
   } catch (e) {
     print('[web] sqlite worker unavailable ($e); using main thread');
-    databaseFactory = databaseFactoryFfiWebNoWebWorker;
+    // This path uses the app's Dart SQLite bindings. The root sqlite3.wasm
+    // is paired with the separately compiled sqflite worker.
+    databaseFactory = createDatabaseFactoryFfiWeb(
+      noWebWorker: true,
+      options: SqfliteFfiWebOptions(sqlite3WasmUri: webSqliteWasmUri),
+    );
     try {
       await AppDatabase.instance.database;
       print('[web] sqlite ready (main thread, ${elapsed()})');
@@ -128,15 +148,39 @@ Future<void> _boot() async {
     }
   }
 
-  final container = ProviderContainer(
-    overrides: [
-      desktopSubscriptionOverride,
-      desktopPlayerProfileGamesOverride,
-      forYouGamesPerEventLimitProvider.overrideWithValue(
-        kDesktopForYouGamesPerEvent,
-      ),
-      ...desktopPushIsolationOverrides,
-    ],
+  List<Override> webOverrides() => [
+    desktopSubscriptionOverride,
+    desktopPlayerProfileGamesOverride,
+    forYouGamesPerEventLimitProvider.overrideWithValue(
+      kDesktopForYouGamesPerEvent,
+    ),
+    ...desktopPushIsolationOverrides,
+  ];
+  final container = ProviderContainer(overrides: webOverrides());
+
+  // Picture in picture: the browser's PiP window draws a board with its own
+  // providers, as the desktop PiP window does with its own engine.
+  WebPictureInPicture.instance.configure(
+    mainContainer: container,
+    createContainer:
+        () => ProviderContainer(
+          overrides: [
+            ...webOverrides(),
+            // Board windows never prompt about the account.
+            desktopWindowRoleProvider.overrideWithValue(
+              DesktopWindowRole.detached,
+            ),
+          ],
+        ),
+    onHidden:
+        () =>
+            container
+                .read(desktopBoardWindowServiceProvider)
+                .markPictureInPictureHidden(),
+    onGameChanged:
+        (gameId) => container
+            .read(desktopBoardWindowServiceProvider)
+            .markPictureInPictureVisible(gameId),
   );
 
   // Board settings come from SQLite and preload the saved piece set; that
@@ -163,9 +207,15 @@ Future<void> _boot() async {
 
   print('[web] running app (${elapsed()})');
   runApp(
-    UncontrolledProviderScope(container: container, child: const DesktopApp()),
+    WebPictureInPictureHost(
+      child: UncontrolledProviderScope(
+        container: container,
+        child: const DesktopApp(),
+      ),
+    ),
   );
   WebFrameStats.startIfEnabled();
+  installChessconnectAdapter();
   // Board sounds are a few small files; fetch them once the shell has drawn.
   WidgetsBinding.instance.addPostFrameCallback((_) {
     watchWebFileStorage();

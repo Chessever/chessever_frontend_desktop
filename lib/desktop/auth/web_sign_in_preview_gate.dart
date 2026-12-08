@@ -12,6 +12,7 @@ import 'package:chessever/desktop/state/desktop_tabs.dart';
 
 import 'package:chessever/desktop/auth/desktop_welcome_screen.dart';
 import 'package:chessever/desktop/auth/web_sign_in_preview_data.dart';
+import 'package:chessever/desktop/shell/compact_web_layout.dart';
 import 'package:chessever/desktop/shell/desktop_chrome_metrics.dart';
 import 'package:chessever/desktop/shell/desktop_sidebar.dart';
 import 'package:chessever/desktop/widgets/desktop_game_card.dart';
@@ -19,6 +20,7 @@ import 'package:chessever/desktop/widgets/desktop_like_count_heart.dart';
 import 'package:chessever/desktop/widgets/desktop_segmented_tabs.dart';
 import 'package:chessever/providers/board_settings_provider_new.dart';
 import 'package:chessever/providers/engine_settings_provider.dart';
+import 'package:chessever/screens/tour_detail/games_tour/providers/games_list_view_mode_provider.dart';
 import 'package:chessever/theme/app_theme.dart';
 import 'package:chessever/widgets/federation_flag.dart';
 import 'package:chessever/web/web_mount.dart';
@@ -105,6 +107,7 @@ class _WebSignInPreviewGateState extends State<WebSignInPreviewGate> {
 
   @override
   Widget build(BuildContext context) {
+    final compact = isCompactWebViewport(MediaQuery.sizeOf(context));
     final location = WebSignInPreviewLocation.fromUri(
       widget.location ?? webAppUri(Uri.base, webMountPath),
     );
@@ -151,15 +154,28 @@ class _WebSignInPreviewGateState extends State<WebSignInPreviewGate> {
                       boardSettingsProviderNew.overrideWith(
                         _PreviewBoardSettings.new,
                       ),
+                      gamesListViewModeProvider.overrideWithValue(
+                        GamesListViewMode.chessBoardGrid,
+                      ),
                       engineSettingsProviderNew.overrideWith(
                         _PreviewEngineSettings.new,
                       ),
                     ],
-                    child: ColoredBox(
-                      color: kBackgroundColor,
-                      child: LayoutBuilder(
-                        builder:
-                            (context, constraints) => Row(
+                    child: CompactWebLayout(
+                      // This preview is only entered from the web sign-in gate.
+                      enabled: true,
+                      child: ColoredBox(
+                        color: kBackgroundColor,
+                        child: LayoutBuilder(
+                          builder: (context, constraints) {
+                            final destination = _destination(location);
+                            if (compact) {
+                              return SafeArea(
+                                bottom: false,
+                                child: destination,
+                              );
+                            }
+                            return Row(
                               children: [
                                 DesktopSidebar(
                                   current: location.pane,
@@ -181,12 +197,14 @@ class _WebSignInPreviewGateState extends State<WebSignInPreviewGate> {
                                         )
                                       else
                                         _PreviewTabs(title: location.title),
-                                      Expanded(child: _destination(location)),
+                                      Expanded(child: destination),
                                     ],
                                   ),
                                 ),
                               ],
-                            ),
+                            );
+                          },
+                        ),
                       ),
                     ),
                   ),
@@ -221,12 +239,14 @@ class _WebSignInPreviewGateState extends State<WebSignInPreviewGate> {
                 }
                 return KeyEventResult.handled;
               },
-              child: Center(
+              child: Align(
+                alignment: compact ? Alignment.bottomCenter : Alignment.center,
                 child: SingleChildScrollView(
                   padding: const EdgeInsets.all(20),
                   child: Semantics(
                     scopesRoute: true,
                     namesRoute: true,
+                    explicitChildNodes: true,
                     label: 'Sign in to explore ChessEver',
                     child: const DesktopWelcomeScreen(compact: true),
                   ),
@@ -242,25 +262,28 @@ class _WebSignInPreviewGateState extends State<WebSignInPreviewGate> {
 
 /// In-memory destination tabs only. Never restores or mutates a previous
 /// account's tabs, and never calls navigation/analytics admission methods.
+DesktopTabsState publicSignInPreviewTabsState(
+  WebSignInPreviewLocation location,
+) {
+  final kind = location.kind == 'likes' ? TabKind.likes : TabKind.tournaments;
+  if (kind == TabKind.tournaments) {
+    return const DesktopTabsState(tabs: [], activeId: desktopHomeTabId);
+  }
+  return DesktopTabsState(
+    tabs: [
+      DesktopTab(
+        id: 'public-signin-destination',
+        kind: kind,
+        title: location.title,
+      ),
+    ],
+    activeId: 'public-signin-destination',
+  );
+}
+
 class _PublicDestinationTabs extends DesktopTabsNotifier {
   _PublicDestinationTabs(WebSignInPreviewLocation location) {
-    final kind = location.kind == 'likes' ? TabKind.likes : TabKind.tournaments;
-    state = DesktopTabsState(
-      tabs: [
-        if (kind != TabKind.tournaments)
-          const DesktopTab(
-            id: 'public-signin-events',
-            kind: TabKind.tournaments,
-            title: 'Events',
-          ),
-        DesktopTab(
-          id: 'public-signin-destination',
-          kind: kind,
-          title: location.title,
-        ),
-      ],
-      activeId: 'public-signin-destination',
-    );
+    state = publicSignInPreviewTabsState(location);
   }
 }
 
@@ -272,7 +295,12 @@ class _PreviewBoardSettings extends BoardSettingsNotifierNew {
 class _PreviewEngineSettings extends EngineSettingsNotifierNew {
   @override
   Future<EngineSettings> build() async =>
-      const EngineSettings(showEngineGauge: false, showEngineAnalysis: false);
+  // No Toby bar either: the decorative backdrop asks Toby nothing.
+  const EngineSettings(
+    showEngineGauge: false,
+    showTobyBar: false,
+    showEngineAnalysis: false,
+  );
 }
 
 class _PreviewTabs extends StatelessWidget {
@@ -383,9 +411,29 @@ class _PreviewPage extends StatelessWidget {
       );
     }
     final likes = location.kind == 'likes';
+    final compact = isCompactWebViewport(MediaQuery.sizeOf(context));
     final games =
         data?.games(likes ? location.period : 'week') ??
         const <WebSignInPreviewGame>[];
+    final content = switch (location.kind) {
+      'private' || 'library' || 'collections' => _PrivateLayout(
+        title: location.title,
+        kind: location.kind,
+      ),
+      'players' => _PlayersPreview(games: games),
+      'calendar' => _CalendarPreview(
+        date: (data?.capturedAt ?? DateTime.now()).toLocal(),
+        eventNames:
+            games
+                .map((game) => game.card.title)
+                .where((name) => name.isNotEmpty)
+                .toSet()
+                .toList(),
+      ),
+      'board' => _BoardPreview(games: games, compact: compact),
+      _ => _GamesPreview(games: games, showLikes: likes),
+    };
+    if (compact) return content;
     final sections = switch (location.kind) {
       'likes' || 'games' => const ['About', 'Games', 'Players'],
       'events' => const ['For You', 'Current', 'Past', 'Search'],
@@ -502,26 +550,7 @@ class _PreviewPage extends StatelessWidget {
               ],
             ),
           ),
-        Expanded(
-          child: switch (location.kind) {
-            'private' || 'library' || 'collections' => _PrivateLayout(
-              title: location.title,
-              kind: location.kind,
-            ),
-            'players' => _PlayersPreview(games: games),
-            'calendar' => _CalendarPreview(
-              date: (data?.capturedAt ?? DateTime.now()).toLocal(),
-              eventNames:
-                  games
-                      .map((g) => g.card.title)
-                      .where((name) => name.isNotEmpty)
-                      .toSet()
-                      .toList(),
-            ),
-            'board' => _BoardPreview(games: games),
-            _ => _GamesPreview(games: games, showLikes: likes),
-          },
-        ),
+        Expanded(child: content),
       ],
     );
   }
@@ -732,8 +761,9 @@ class _PlayersPreview extends StatelessWidget {
 }
 
 class _BoardPreview extends StatelessWidget {
-  const _BoardPreview({required this.games});
+  const _BoardPreview({required this.games, required this.compact});
   final List<WebSignInPreviewGame> games;
+  final bool compact;
   @override
   Widget build(BuildContext context) => LayoutBuilder(
     builder:
@@ -743,9 +773,15 @@ class _BoardPreview extends StatelessWidget {
             children: [
               Expanded(
                 flex: 3,
-                child: Center(
+                child: Align(
+                  alignment: compact ? Alignment.topCenter : Alignment.center,
                   child: SizedBox(
-                    width: math.min(c.maxHeight * .85, c.maxWidth * .66),
+                    width: math.min(
+                      c.maxHeight * .85,
+                      compact
+                          ? math.max(0.0, c.maxWidth - 40)
+                          : c.maxWidth * .66,
+                    ),
                     child:
                         games.isEmpty
                             ? const SizedBox.shrink()
@@ -762,7 +798,7 @@ class _BoardPreview extends StatelessWidget {
                   ),
                 ),
               ),
-              if (c.maxWidth > 650)
+              if (!compact && c.maxWidth > 650)
                 const Expanded(
                   child: _PrivateLayout(title: 'Notation', kind: 'private'),
                 ),

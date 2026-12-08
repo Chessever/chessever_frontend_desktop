@@ -24,7 +24,8 @@ class DesktopAccessAnalytics {
   static const String continuationResumedEvent =
       'Desktop Access Continuation Resumed';
   static const String quotaDeniedEvent = 'Desktop Quota Denied';
-  static const String operationalErrorEvent = 'Desktop Access Operational Error';
+  static const String operationalErrorEvent =
+      'Desktop Access Operational Error';
 
   /// Test seam. When set, events go here instead of [AnalyticsService].
   @visibleForTesting

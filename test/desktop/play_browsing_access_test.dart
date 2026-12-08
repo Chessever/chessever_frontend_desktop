@@ -19,6 +19,7 @@ import 'package:chessever/desktop/services/play/play_from_here.dart';
 import 'package:chessever/desktop/services/play/play_models.dart';
 import 'package:chessever/desktop/services/play/play_tournament_history_repository.dart';
 import 'package:chessever/desktop/services/tournament_server/tournament_server.dart';
+import 'package:chessever/desktop/state/board_keyboard_shortcuts.dart';
 import 'package:chessever/desktop/state/play_session.dart';
 import 'package:chessever/desktop/state/play_setup.dart';
 import 'package:chessever/desktop/widgets/desktop_paywall_dialog.dart';
@@ -73,6 +74,8 @@ void main() {
         ),
         playAchievementsProvider.overrideWith((_) => _Achievements()),
         playedTournamentEventsProvider.overrideWith((_) async => []),
+        // The Live help list shows each help key; skip the database read.
+        keyboardShortcutsProvider.overrideWith(_DefaultShortcuts.new),
       ],
     );
     addTearDown(container.dispose);
@@ -130,6 +133,24 @@ void main() {
     });
   }
 
+  testWidgets(
+    'phone Play setup keeps sections and the start action reachable',
+    (tester) async {
+      final container = await pumpPlay(tester, size: const Size(320, 568));
+      for (final label in ['Single game', 'Tournaments', 'Events', 'Profile']) {
+        expect(find.text(label).hitTestable(), findsOneWidget);
+      }
+      expect(find.text('Play now').hitTestable(), findsOneWidget);
+      await _tap(tester, find.text('Rapid'));
+      expect(
+        container.read(playSetupProvider).category,
+        TimeControlCategory.rapid,
+      );
+      expect(find.text('Play now').hitTestable(), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
   testWidgets('Play now asks for Premium without creating a session', (
     tester,
   ) async {
@@ -146,22 +167,25 @@ void main() {
   });
 
   testWidgets(
-    'tournament setup is free; Create and start is the paywall',
+    'tournament setup is free on the page; Start tournament is the paywall',
     // Forui 0.16 input semantics hit the same framework debug assertion as
     // library_book_dialog_test; this test covers admission and pointer actions.
     semanticsEnabled: false,
     (tester) async {
       final container = await pumpPlay(tester);
       await _tap(tester, find.text('Tournaments'));
-      await _tap(tester, find.text('Start tournament'));
-      expect(find.text('Create and start'), findsOneWidget);
+      // Set up on the page like a single game. Help is chosen in the
+      // game's tool rail, not on the setup page.
+      expect(find.text('Tournament'), findsOneWidget);
+      expect(find.text('Live help'), findsNothing);
+      expect(find.text('Start tournament'), findsOneWidget);
       expect(find.byType(DesktopPaywallView), findsNothing);
       expect(
         container.read(tournamentServerProvider).status,
         TournamentServerStatus.stopped,
       );
 
-      await _tap(tester, find.text('Create and start'));
+      await _tap(tester, find.text('Start tournament'));
       expect(find.byType(DesktopPaywallView), findsOneWidget);
       expect(
         container.read(tournamentServerProvider).status,
@@ -170,7 +194,7 @@ void main() {
       expect(container.read(tournamentServerProvider).snapshot, isNull);
       Navigator.of(tester.element(find.byType(DesktopPaywallView))).pop();
       await tester.pumpAndSettle();
-      expect(find.text('Create and start'), findsOneWidget);
+      expect(find.text('Start tournament'), findsOneWidget);
       expect(tester.takeException(), isNull);
     },
   );
@@ -224,6 +248,60 @@ void main() {
           expect(container.read(playSetupProvider).baseSeconds, 420);
           expect(container.read(playSetupProvider).incrementSeconds, 2);
         }
+        expect(tester.takeException(), isNull);
+      },
+    );
+  }
+
+  // Pane sizes of a 1280x800 and a 1440x900 window, after the app's tab
+  // strip and sidebar.
+  for (final size in const [Size(1198, 712), Size(1358, 812)]) {
+    testWidgets(
+      'setup keeps its start actions on screen and stays put across tabs '
+      '(${size.width.toInt()}x${size.height.toInt()})',
+      semanticsEnabled: false,
+      (tester) async {
+        await pumpPlay(tester, size: size);
+        final view = Offset.zero & size;
+
+        // Every scrollbar on a Play face sits at the pane's right edge.
+        void expectNoMidPaneScrollbar() {
+          for (final element in find.byType(RawScrollbar).evaluate()) {
+            final rect = tester.getRect(find.byWidget(element.widget));
+            expect(rect.right, closeTo(size.width, 1), reason: '$rect');
+          }
+        }
+
+        bool onScreen(Finder finder) =>
+            view.deflate(1).contains(tester.getRect(finder).center) &&
+            finder.hitTestable().evaluate().isNotEmpty;
+
+        expect(onScreen(find.text('Play now')), isTrue);
+        expect(onScreen(find.text('Bot')), isTrue);
+        expectNoMidPaneScrollbar();
+        final tabs = tester.getRect(find.text('Single game'));
+        final title = tester.getTopLeft(find.text('Play vs bot'));
+        final firstCard = tester.getTopLeft(find.text('Time control'));
+        final startRight = tester.getRect(find.text('Play now'));
+
+        // Help is chosen in the game's tool rail: the setup has no switches.
+        expect(find.text('Live help'), findsNothing);
+        expect(tester.getRect(find.text('Play now')), startRight);
+
+        await tester.tap(find.text('Tournaments'));
+        await tester.pump(const Duration(milliseconds: 300));
+        await tester.pumpAndSettle();
+        expect(onScreen(find.text('Start tournament')), isTrue);
+        expect(tester.getRect(find.text('Single game')), tabs);
+        expect(tester.getTopLeft(find.text('Tournament')), title);
+        expect(tester.getTopLeft(find.text('Event')).dx, firstCard.dx);
+        expect(tester.getTopLeft(find.text('Event')).dy, firstCard.dy);
+        expectNoMidPaneScrollbar();
+
+        await tester.tap(find.text('Events'));
+        await tester.pump(const Duration(milliseconds: 300));
+        await tester.pumpAndSettle();
+        expect(tester.getRect(find.text('Single game')), tabs);
         expect(tester.takeException(), isNull);
       },
     );
@@ -294,4 +372,10 @@ class _Achievements extends StateNotifier<PlayAchievementsState>
 
   @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+class _DefaultShortcuts extends KeyboardShortcutsNotifier {
+  @override
+  Future<BoardShortcutMap> build() async =>
+      BoardShortcutMap(defaultBoardShortcuts());
 }

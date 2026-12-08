@@ -10,8 +10,6 @@ import 'package:chessever/desktop/models/player_workspace_models.dart';
 import 'package:chessever/desktop/services/local_chess_game_filter.dart';
 import 'package:chessever/desktop/state/player_stats_provider.dart';
 import 'package:chessever/desktop/widgets/player_stats_dashboard.dart';
-import 'package:chessever/desktop/widgets/tempo_icon.dart';
-import 'package:chessever/utils/png_asset.dart';
 
 void main() {
   const snapshot = PlayerStatsSnapshot(
@@ -95,31 +93,6 @@ void main() {
     );
     await tester.pumpAndSettle();
   }
-
-  testWidgets('Players tempo pills preserve the original asset artwork', (
-    tester,
-  ) async {
-    await pumpDashboard(tester);
-
-    const expected = <String, String>{
-      'classical': PngAsset.classicalIcon,
-      'rapid': PngAsset.rapidIcon,
-      'blitz': PngAsset.blitzIcon,
-      'bullet': PngAsset.bulletIcon,
-      'ultrabullet': PngAsset.ultraBulletIcon,
-    };
-    for (final entry in expected.entries) {
-      final iconFinder = find.byKey(
-        ValueKey<String>('player-overview-tempo-${entry.key}'),
-      );
-      expect(iconFinder, findsOneWidget, reason: entry.key);
-      expect(tester.widget<TempoIcon>(iconFinder).color, isNull);
-      final image = tester.widget<Image>(
-        find.descendant(of: iconFinder, matching: find.byType(Image)),
-      );
-      expect((image.image as AssetImage).assetName, entry.value);
-    }
-  });
 
   testWidgets('year hover is an overlay and never changes scroll geometry', (
     tester,

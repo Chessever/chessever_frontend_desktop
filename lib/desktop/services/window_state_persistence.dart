@@ -128,8 +128,7 @@ class WindowStatePersistence with WindowListener {
     }
   }
 
-  bool get _isDesktop =>
-      hostIsMacOS || hostIsWindows || hostIsLinux;
+  bool get _isDesktop => hostIsMacOS || hostIsWindows || hostIsLinux;
 
   Future<List<DesktopDisplayArea>> _displays() async {
     final displays = [

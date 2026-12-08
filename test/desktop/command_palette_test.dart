@@ -3,8 +3,45 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
 import 'package:chessever/desktop/shell/command_palette.dart';
+import 'package:chessever/desktop/shell/desktop_pane.dart';
+import 'package:chessever/desktop/state/global_search_query.dart';
+import 'package:chessever/repository/supabase/game/games.dart';
+import 'package:chessever/screens/group_event/model/tour_event_card_model.dart';
+import 'package:chessever/screens/group_event/providers/supabase_combined_search_provider.dart';
+import 'package:chessever/widgets/search/enhanced_group_broadcast_local_storage.dart';
+import 'package:chessever/widgets/search/search_result_model.dart';
 
 void main() {
+  testWidgets(
+    'hidden Rankings route still activates from the command palette',
+    (tester) async {
+      DesktopPane? opened;
+      await tester.pumpWidget(
+        ProviderScope(
+          child: MaterialApp(
+            home: Scaffold(
+              body: CommandPalette(
+                onSelectPane: (pane) => opened = pane,
+                onAction: (_) {},
+                onDismiss: () {},
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pump();
+      final rankings = find.text('Open Rankings');
+      await tester.ensureVisible(rankings);
+      await tester.pump();
+      await tester.tap(rankings);
+      await tester.pump();
+      expect(opened, DesktopPane.rankings);
+      expect(tester.takeException(), isNull);
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pump(const Duration(seconds: 1));
+    },
+  );
+
   testWidgets('command palette scrollbar thumb is attached to its list', (
     tester,
   ) async {
@@ -32,6 +69,134 @@ void main() {
     expect(scrollbar.interactive, isTrue);
   });
 
+  testWidgets(
+    'phone palette scrolls through every result group above the keyboard',
+    (tester) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(320, 568);
+      tester.view.viewInsets = const FakeViewPadding(bottom: 280);
+      addTearDown(tester.view.reset);
+      var dismissals = 0;
+
+      const event = GroupEventCardModel(
+        id: 'test-event',
+        title: 'Rapid Championship',
+        dates: 'Dec 3',
+        maxAvgElo: 2600,
+        timeUntilStart: '',
+        tourEventCategory: TourEventCategory.live,
+        timeControl: 'Rapid',
+        endDate: null,
+        startDate: null,
+      );
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            supabaseCombinedSearchProvider.overrideWith(
+              (_, _) async => EnhancedSearchResult(
+                tournamentResults: List.filled(
+                  10,
+                  const SearchResult(
+                    tournament: event,
+                    score: 90,
+                    matchedText: 'Rapid Championship',
+                    type: SearchResultType.tournament,
+                  ),
+                ),
+                playerResults: const [
+                  SearchResult(
+                    tournament: event,
+                    score: 80,
+                    matchedText: 'Sample Player',
+                    type: SearchResultType.player,
+                    player: SearchPlayer(
+                      id: 'sample-player',
+                      name: 'Sample Player',
+                      tournamentId: 'test-event',
+                      tournamentName: 'Rapid Championship',
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
+          child: MaterialApp(
+            home: CommandPalette(
+              onSelectPane: (_) {},
+              onAction: (_) {},
+              onDismiss: () => dismissals++,
+            ),
+          ),
+        ),
+      );
+      await tester.pump();
+      final field = find.byType(TextField);
+      await tester.enterText(field, 'Rapid');
+      await tester.pump(const Duration(milliseconds: 280));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Rapid Championship').first, findsOneWidget);
+      final list = find.byType(ListView);
+      expect(list, findsOneWidget);
+      expect(tester.getRect(list).bottom, lessThanOrEqualTo(568 - 280));
+      final player = find.text('Sample Player');
+      await tester.scrollUntilVisible(
+        player,
+        120,
+        scrollable:
+            find.descendant(of: list, matching: find.byType(Scrollable)).first,
+      );
+      expect(player.hitTestable(), findsOneWidget);
+      expect(
+        tester.widget<TextField>(field).textInputAction,
+        TextInputAction.search,
+      );
+
+      final clear = find.byIcon(Icons.backspace_outlined);
+      expect(tester.getSize(clear).shortestSide, greaterThan(0));
+      await tester.tap(clear);
+      await tester.pumpAndSettle();
+      expect(tester.widget<TextField>(field).controller?.text, isEmpty);
+      await tester.tap(find.byIcon(Icons.close_rounded));
+      expect(dismissals, 1);
+      expect(tester.takeException(), isNull);
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pump(const Duration(milliseconds: 350));
+    },
+  );
+
+  testWidgets('phone keyboard search opens the full results once', (
+    tester,
+  ) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(393, 852);
+    addTearDown(tester.view.reset);
+    final selected = <DesktopPane>[];
+    var dismissals = 0;
+    await tester.pumpWidget(
+      ProviderScope(
+        child: MaterialApp(
+          home: CommandPalette(
+            onSelectPane: selected.add,
+            onAction: (_) {},
+            onDismiss: () => dismissals++,
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+    await tester.enterText(find.byType(TextField), '  World Cup  ');
+    await tester.testTextInput.receiveAction(TextInputAction.search);
+
+    final container = ProviderScope.containerOf(
+      tester.element(find.byType(CommandPalette)),
+    );
+    expect(container.read(desktopGlobalSearchQueryProvider), 'World Cup');
+    expect(selected, [DesktopPane.tournaments]);
+    expect(dismissals, 1);
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
   test('command palette routes local intake through PGN import only', () {
     expect(
       debugCommandPaletteEntryTitles(),
@@ -56,36 +221,52 @@ void main() {
     );
   });
 
-  test('command palette route shortcuts match sidebar numbering', () {
-    expect(
-      debugCommandPaletteShortcutForTitle('Open Events', isMacOS: false),
-      'Ctrl+1',
-    );
-    expect(
-      debugCommandPaletteShortcutForTitle('Open Prepare', isMacOS: false),
-      'Ctrl+4',
-    );
-    expect(
-      debugCommandPaletteShortcutForTitle('Open Rankings', isMacOS: false),
-      'Ctrl+5',
-    );
-    expect(
-      debugCommandPaletteShortcutForTitle('Open Calendar', isMacOS: false),
-      'Ctrl+6',
-    );
-    expect(
-      debugCommandPaletteShortcutForTitle('Open Board', isMacOS: false),
-      'Ctrl+8',
-    );
-    expect(
-      debugCommandPaletteShortcutForTitle('Open Play', isMacOS: false),
-      'Ctrl+9',
-    );
-    expect(
-      debugCommandPaletteShortcutForTitle('Open Board Editor', isMacOS: false),
-      isNull,
-    );
-  });
+  test(
+    'command palette retains hidden destinations without number shortcuts',
+    () {
+      for (final title in [
+        'Open Countrymen',
+        'Open Favorites',
+        'Open Collections',
+        'Open Rankings',
+      ]) {
+        expect(debugCommandPaletteEntryTitles(), contains(title));
+        expect(
+          debugCommandPaletteShortcutForTitle(title, isMacOS: false),
+          isNull,
+        );
+        expect(
+          debugCommandPaletteShortcutForTitle(title, isMacOS: true),
+          isNull,
+        );
+      }
+      const expected = {
+        'Open Home': 1,
+        'Open Library': 2,
+        'Open Prepare': 3,
+
+        'Open Board': 4,
+        'Open Play': 5,
+      };
+      for (final entry in expected.entries) {
+        expect(
+          debugCommandPaletteShortcutForTitle(entry.key, isMacOS: false),
+          'Ctrl+${entry.value}',
+        );
+        expect(
+          debugCommandPaletteShortcutForTitle(entry.key, isMacOS: true),
+          '⌘${entry.value}',
+        );
+      }
+      expect(
+        debugCommandPaletteShortcutForTitle(
+          'Open Board Editor',
+          isMacOS: false,
+        ),
+        isNull,
+      );
+    },
+  );
 
   test('command palette arrow navigation wraps one row at a time', () {
     expect(

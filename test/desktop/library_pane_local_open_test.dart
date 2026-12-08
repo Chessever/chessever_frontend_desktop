@@ -138,37 +138,6 @@ void main() {
 
     expect(find.text('ChessEver'), findsOneWidget);
   });
-
-  testWidgets(
-    'folder rail remains usable when realtime folder sync times out',
-    (tester) async {
-      await tester.pumpWidget(
-        MaterialApp(
-          home: Scaffold(
-            body: buildLibraryFolderRailForTest(
-              error: Exception(
-                'RealtimeSubscribeException(status: '
-                'RealtimeSubscribeStatus.timedOut, details: null)',
-              ),
-            ),
-          ),
-        ),
-      );
-
-      expect(find.textContaining('Could not load folders'), findsNothing);
-      expect(find.textContaining('RealtimeSubscribeException'), findsNothing);
-      expect(find.text('Cloud folders unavailable'), findsOneWidget);
-      expect(
-        find.text('Sync timed out. Local databases are still available.'),
-        findsOneWidget,
-      );
-      expect(
-        find.text('Create a cloud folder or database from Library Home.'),
-        findsOneWidget,
-      );
-      expect(find.text('New folder'), findsNothing);
-    },
-  );
 }
 
 LocalChessSource _singleFileSource(

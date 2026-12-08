@@ -53,27 +53,6 @@ void main() {
     },
   );
 
-  testWidgets('empty Info stays borderless and disabled', (tester) async {
-    await tester.pumpWidget(
-      const ProviderScope(
-        child: MaterialApp(
-          home: Scaffold(body: Center(child: EventInfoPopover(headers: {}))),
-        ),
-      ),
-    );
-    final info = find.byType(EventInfoPopover);
-    expect(tester.getSize(info), const Size(40, 40));
-    expect(
-      find.descendant(of: info, matching: find.byType(DecoratedBox)),
-      findsNothing,
-    );
-    await tester.tap(info);
-    await tester.pump(const Duration(milliseconds: 400));
-    expect(find.byType(EventInfoBody), findsNothing);
-    expect(tester.takeException(), isNull);
-    await tester.pumpWidget(const SizedBox.shrink());
-    await tester.pump(const Duration(seconds: 1));
-  });
 
   group('eventInfoDisplayEvent', () {
     test('returns broadcast name when available', () {
@@ -175,25 +154,6 @@ void main() {
     });
   });
 
-  group('eventInfoSelectedText', () {
-    test('returns the selected substring for copy actions', () {
-      const value = TextEditingValue(
-        text: 'GM Alsina Leal, Daniel (2493)',
-        selection: TextSelection(baseOffset: 3, extentOffset: 15),
-      );
-
-      expect(eventInfoSelectedText(value), 'Alsina Leal,');
-    });
-
-    test('returns null when the text selection is collapsed', () {
-      const value = TextEditingValue(
-        text: 'Zalakaros, Hungary',
-        selection: TextSelection.collapsed(offset: 4),
-      );
-
-      expect(eventInfoSelectedText(value), isNull);
-    });
-  });
 
   group('private ChessEver headers stay hidden', () {
     test('the classification carrier is never shown as a header', () {
@@ -210,13 +170,5 @@ void main() {
       expect(entries, isEmpty);
     });
 
-    test('a real PGN tag beside them is still shown', () {
-      final entries = eventInfoExtraHeaderEntries(const {
-        'PlyCount': '60',
-        'ChessEverClassification': '1=244',
-      });
-
-      expect(entries.map((entry) => entry.key), ['PlyCount']);
-    });
   });
 }

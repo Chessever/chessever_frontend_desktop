@@ -12,6 +12,7 @@ import 'package:hooks_riverpod/hooks_riverpod.dart';
 
 import 'package:chessever/desktop/panes/library_pane.dart'
     show LibraryEmptyState;
+import 'package:chessever/desktop/services/billing/collection_purchase_client.dart';
 import 'package:chessever/desktop/services/collections_reader.dart';
 import 'package:chessever/desktop/widgets/collections/collection_actions.dart';
 import 'package:chessever/desktop/widgets/collections/collection_catalog_row.dart';
@@ -70,6 +71,13 @@ class CollectionLoadError extends StatelessWidget {
             'Update ChessEver and try again.',
       );
     }
+    if (isCollectionNotSoldHere(request)) {
+      return const LibraryEmptyState(
+        icon: Icons.auto_stories_outlined,
+        title: 'This collection is not available here',
+        message: 'It is not offered in this edition of ChessEver.',
+      );
+    }
     final unavailable =
         request is CollectionsRequestException &&
         request.isAccessCheckUnavailable;
@@ -88,7 +96,12 @@ class CollectionLoadError extends StatelessWidget {
 }
 
 /// The unlock control of a locked collection, with the confirm line while a
-/// purchase is being checked.
+/// purchase or a membership is being checked.
+///
+/// A paid collection shows "Buy for \$X" where this app sells. Where it does
+/// not (the Mac App Store edition), it shows neither a price nor a buy
+/// action. When the server could not check this account's access, the
+/// control is a retry, never a buy.
 class CollectionUnlockButton extends ConsumerWidget {
   const CollectionUnlockButton({super.key, required this.collection});
 
@@ -100,10 +113,10 @@ class CollectionUnlockButton extends ConsumerWidget {
         .watch(collectionConfirmingProvider)
         .contains(collection.slug);
     if (confirming) {
-      return const Row(
+      return Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          SizedBox(
+          const SizedBox(
             width: 14,
             height: 14,
             child: DesktopSpinner(
@@ -111,12 +124,38 @@ class CollectionUnlockButton extends ConsumerWidget {
               valueColor: AlwaysStoppedAnimation(kPrimaryColor),
             ),
           ),
-          SizedBox(width: 10),
+          const SizedBox(width: 10),
           Text(
-            'Confirming your Premium…',
-            style: TextStyle(color: kWhiteColor70, fontSize: 12.5),
+            collection.isPaid
+                ? 'Confirming your purchase…'
+                : 'Confirming your Premium…',
+            style: const TextStyle(color: kWhiteColor70, fontSize: 12.5),
           ),
         ],
+      );
+    }
+    if (collection.isPaid) {
+      if (!ref.watch(collectionPurchaseClientProvider).sells) {
+        return const Text(
+          'Not available in this edition.',
+          style: TextStyle(color: kWhiteColor70, fontSize: 12.5),
+        );
+      }
+      if (collection.lockReason == 'access_check_unavailable') {
+        return DesktopDialogButton(
+          label: "Couldn't check your access. Try again",
+          icon: Icons.refresh_rounded,
+          onPress:
+              () => ref.invalidate(collectionDetailProvider(collection.slug)),
+        );
+      }
+      return DesktopDialogButton(
+        label: collectionUnlockLabel(
+          collection,
+          usdPrices: ref.watch(collectionPurchaseClientProvider).showsUsdPrices,
+        ),
+        tone: DesktopDialogButtonTone.primary,
+        onPress: () => unawaited(unlockCollection(context, collection)),
       );
     }
     return DesktopDialogButton(
@@ -156,6 +195,7 @@ class CollectionLockedContents extends ConsumerWidget {
           title: isPart ? 'Games in this part' : _sectionTitle(section),
           games: collectionGamesLabel(section.gameCount),
           indented: child,
+          lockReason: collectionLockReason(collection),
           onTap: unlock,
         ),
       );
@@ -168,6 +208,13 @@ class CollectionLockedContents extends ConsumerWidget {
     final names = collection.players;
     final shown = names.take(6).join(' · ');
     final more = names.length - 6;
+    // The game cards themselves, when the server shows them (CONTRACT
+    // §2.3): a reader sees what is inside, and a tap on any game asks them
+    // in (the buy dialog, or Premium), never opens a board.
+    final cards =
+        ref.watch(collectionLockedGameCardsProvider(collection.slug)).valueOrNull ??
+        const <CollectionGameCard>[];
+    final hiddenGames = collection.gameCount - cards.length;
     return DesktopScrollHost(
       child: ListView(
         physics: const DesktopScrollPhysics(),
@@ -178,6 +225,41 @@ class CollectionLockedContents extends ConsumerWidget {
             child: CollectionUnlockButton(collection: collection),
           ),
           const SizedBox(height: 16),
+          if (cards.isNotEmpty) ...[
+            Container(
+              key: const ValueKey('collection-locked-games'),
+              decoration: BoxDecoration(
+                color: kBlack2Color,
+                borderRadius: BorderRadius.circular(8),
+                border: Border.all(color: kDividerColor),
+              ),
+              clipBehavior: Clip.antiAlias,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  const LibraryCatalogSectionLabel(label: 'Games'),
+                  for (final card in cards)
+                    _LockedSectionRow(
+                      title: collectionLockedGameTitle(card),
+                      games: collectionLockedGameFacts(card),
+                      indented: false,
+                      lockReason: collectionLockReason(collection),
+                      onTap: unlock,
+                    ),
+                ],
+              ),
+            ),
+            if (hiddenGames > 0) ...[
+              const SizedBox(height: 8),
+              Text(
+                hiddenGames == 1
+                    ? 'and 1 more game'
+                    : 'and $hiddenGames more games',
+                style: const TextStyle(color: kWhiteColor70, fontSize: 12.5),
+              ),
+            ],
+            const SizedBox(height: 16),
+          ],
           if (rows.isNotEmpty)
             Container(
               decoration: BoxDecoration(
@@ -217,12 +299,14 @@ class _LockedSectionRow extends StatefulWidget {
     required this.title,
     required this.games,
     required this.indented,
+    required this.lockReason,
     required this.onTap,
   });
 
   final String title;
   final String games;
   final bool indented;
+  final String lockReason;
   final VoidCallback onTap;
 
   @override
@@ -237,7 +321,7 @@ class _LockedSectionRowState extends State<_LockedSectionRow>
   Widget build(BuildContext context) {
     return Semantics(
       button: true,
-      label: '${widget.title}, ${widget.games}, Premium',
+      label: '${widget.title}, ${widget.games}, ${widget.lockReason}',
       child: ClickCursor(
         child: MouseRegion(
           onEnter: (_) => setStateAfterPointerEvent(() => _hovered = true),
@@ -277,10 +361,7 @@ class _LockedSectionRowState extends State<_LockedSectionRow>
                   const SizedBox(width: 12),
                   LibraryCatalogMutedCell(widget.games),
                   const SizedBox(width: 12),
-                  const DesktopLockGlyph(
-                    reason: 'Premium collection',
-                    size: 12,
-                  ),
+                  DesktopLockGlyph(reason: widget.lockReason, size: 12),
                 ],
               ),
             ),
@@ -329,6 +410,13 @@ class CollectionAboutView extends ConsumerWidget {
       if (playerCount != null && playerCount! > 0)
         playerCount == 1 ? '1 player' : '$playerCount players',
     ].join(' · ');
+    final purchases = ref.watch(collectionPurchaseClientProvider);
+    final offerLine = collectionAboutOfferLine(
+      collection,
+      owned: collectionIsOwned(collection, watchOwnedCollectionIds(ref)),
+      sells: purchases.sells,
+      usdPrices: purchases.showsUsdPrices,
+    );
     final summary = switch (collection.kind) {
       CollectionKind.event => 'Selected games from ${collection.title}.',
       CollectionKind.analysis =>
@@ -389,6 +477,7 @@ class CollectionAboutView extends ConsumerWidget {
                               _AboutFact('Annotated by $annotator'),
                             if (isBook && edition != null) _AboutFact(edition),
                             if (!isBook && where.isNotEmpty) _AboutFact(where),
+                            if (offerLine != null) _AboutOfferLine(offerLine),
                             if (!locked) _AboutFact(contents),
                             if (collectionCatalogDate(collection.publishedAt)
                                 case final date?)
@@ -489,6 +578,31 @@ class _AboutFact extends StatelessWidget {
         style: const TextStyle(
           color: kWhiteColor70,
           fontSize: 12,
+          fontWeight: FontWeight.w600,
+          fontFeatures: [FontFeature.tabularFigures()],
+        ),
+      ),
+    );
+  }
+}
+
+/// "Owned" or "Sold separately, \$29.99": a step brighter than the facts
+/// around it, plain text.
+class _AboutOfferLine extends StatelessWidget {
+  const _AboutOfferLine(this.text);
+
+  final String text;
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.only(top: 5),
+      child: Text(
+        text,
+        key: const ValueKey('collection-about-offer'),
+        style: const TextStyle(
+          color: kWhiteColor,
+          fontSize: 12.5,
           fontWeight: FontWeight.w600,
           fontFeatures: [FontFeature.tabularFigures()],
         ),

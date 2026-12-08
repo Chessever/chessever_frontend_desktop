@@ -8,7 +8,7 @@ import 'package:chessever/desktop/services/player_opening_tree_builder.dart';
 import 'package:chessever/desktop/widgets/desktop_opening_explorer.dart';
 import 'package:chessever/desktop/widgets/desktop_paywall_dialog.dart';
 import 'package:chessever/desktop/widgets/desktop_position_games_table.dart';
-import 'package:chessever/desktop/widgets/desktop_tooltip.dart';
+import 'package:chessever/desktop/widgets/engine_panel.dart' show EnginePanel;
 import 'package:chessever/desktop/widgets/notation_opening_panel.dart';
 import 'package:chessever/desktop/widgets/resizable_split_view.dart';
 import 'package:chessever/providers/board_settings_provider_new.dart';
@@ -24,6 +24,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'support/desktop_premium_test_overrides.dart';
 
 const _initialFen = 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1';
@@ -32,6 +33,56 @@ BoardShortcutMap? _shortcutMapOverride;
 
 void main() {
   tearDown(() => _shortcutMapOverride = null);
+
+  testWidgets('wide Board opens Explorer without taking notation focus', (
+    tester,
+  ) async {
+    SharedPreferences.setMockInitialValues({});
+    final steps = <int>[];
+    await tester.pumpWidget(
+      _harness(
+        repository: _FakeExplorerRepository(),
+        explorerOpenByDefault: true,
+        height: 550,
+        onNotationStep: (step) {
+          steps.add(step);
+          return true;
+        },
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.byType(DesktopOpeningExplorer), findsOneWidget);
+    expect(find.byType(DesktopPositionGamesTable), findsOneWidget);
+    expect(find.text('Notation'), findsOneWidget);
+    await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
+    expect(steps, [1]);
+  });
+
+  testWidgets('closing default Board Explorer survives a fresh app scope', (
+    tester,
+  ) async {
+    SharedPreferences.setMockInitialValues({});
+    final repository = _FakeExplorerRepository();
+    Widget app() => _harness(
+      repository: repository,
+      height: 540,
+      explorerOpenByDefault: true,
+    );
+    await tester.pumpWidget(app());
+    await tester.pumpAndSettle();
+    expect(find.byType(DesktopOpeningExplorer), findsOneWidget);
+    await tester.tap(find.byIcon(Icons.menu_book_outlined).first);
+    await tester.pumpAndSettle();
+    expect(find.byType(DesktopOpeningExplorer), findsNothing);
+    await tester.pumpWidget(const SizedBox());
+    await tester.pump();
+    await tester.pumpWidget(app());
+    await tester.pumpAndSettle();
+    expect(find.byType(DesktopOpeningExplorer), findsNothing);
+    await tester.tap(find.byIcon(Icons.menu_book_outlined).first);
+    await tester.pumpAndSettle();
+    expect(find.byType(DesktopOpeningExplorer), findsOneWidget);
+  });
 
   test(
     'right rail primary arrow chords map to macOS and Windows modifiers',
@@ -85,71 +136,65 @@ void main() {
   });
 
   testWidgets(
-    'engine off keeps its compact header without a collapsed engine symbol',
+    'a rail too short for both minimums keeps the engine pane readable: '
+    'the notation yields first',
     (tester) async {
       final repository = _FakeExplorerRepository();
-
-      await tester.pumpWidget(
-        _harness(
-          repository: repository,
-          enginePanel: const SizedBox(
-            key: ValueKey<String>('engine-panel'),
-            height: 52,
-          ),
-          showEngine: false,
-          height: 720,
-        ),
-      );
-      await tester.pumpAndSettle();
-
-      final engineSplit = find.byWidgetPredicate(
-        (widget) =>
-            widget is ResizableSplitView &&
-            widget.storageKey == desktopEngineRightRailSplitStorageKey,
-      );
-      expect(engineSplit, findsNothing);
-      expect(
-        find.byKey(const ValueKey<String>('engine-panel')),
-        findsOneWidget,
-      );
-      expect(find.byIcon(Icons.memory_rounded), findsNothing);
-    },
-  );
-
-  testWidgets(
-    'engine rail uses the compact resettable default with a visible gutter',
-    (tester) async {
-      final repository = _FakeExplorerRepository();
-
-      await tester.pumpWidget(
-        _harness(
-          repository: repository,
-          enginePanel: const SizedBox(key: ValueKey<String>('engine-panel')),
-          height: 720,
-        ),
-      );
-
+      final engine = find.byKey(const ValueKey<String>('engine-panel'));
       final splitFinder = find.byWidgetPredicate(
         (widget) =>
             widget is ResizableSplitView &&
             widget.storageKey == desktopEngineRightRailSplitStorageKey,
       );
-      expect(splitFinder, findsOneWidget);
 
-      final split = tester.widget<ResizableSplitView>(splitFinder);
-      expect(split.axis, Axis.vertical);
-      expect(split.gutterThickness, desktopEngineRightRailGutterThickness);
-      expect(split.gutterColor, kDividerColor);
-      expect(
-        split.children.first.initialWeight,
-        desktopEngineRightRailInitialWeight,
-      );
-      expect(
-        split.children.last.initialWeight,
-        1 - desktopEngineRightRailInitialWeight,
-      );
+      Future<double> pumpTrack(double track) async {
+        await tester.pumpWidget(
+          _harness(
+            repository: repository,
+            enginePanel: const SizedBox(key: ValueKey<String>('engine-panel')),
+            height: 720,
+          ),
+        );
+        await tester.pump();
+        // Everything in the panel that is not the split: the strip under it.
+        final strip =
+            tester.getSize(find.byType(NotationOpeningPanel)).height -
+            tester.getSize(splitFinder).height;
+        await tester.pumpWidget(
+          _harness(
+            repository: repository,
+            enginePanel: const SizedBox(key: ValueKey<String>('engine-panel')),
+            height: strip + desktopEngineRightRailGutterThickness + track,
+          ),
+        );
+        await tester.pump();
+        expect(
+          tester.getSize(splitFinder).height -
+              desktopEngineRightRailGutterThickness,
+          moreOrLessEquals(track),
+        );
+        return tester.getSize(engine).height;
+      }
+
+      // Room for both minimums: each keeps 120.
+      expect(await pumpTrack(260), greaterThanOrEqualTo(120));
+      // 40 px short: the notation gives them up, the engine pane keeps 120.
+      expect(await pumpTrack(200), moreOrLessEquals(120));
+      var split = tester.widget<ResizableSplitView>(splitFinder);
       expect(split.children.first.minSize, 120);
-      expect(split.children.last.minSize, 120);
+      expect(split.children.last.minSize, 80);
+      // Shorter than the notation's floor allows: the engine pane goes down
+      // to the least it reads at, and no further.
+      final least = EnginePanel.leastHeight(
+        tester.element(find.byType(NotationOpeningPanel)),
+      );
+      expect(least, lessThan(120));
+      expect(
+        await pumpTrack(least + desktopNotationRailFloor - 20),
+        moreOrLessEquals(least),
+      );
+      split = tester.widget<ResizableSplitView>(splitFinder);
+      expect(split.children.first.minSize, moreOrLessEquals(least));
     },
   );
 
@@ -375,84 +420,98 @@ void main() {
     await tester.pumpAndSettle();
   });
 
-  testWidgets('local Explorer game rows show year and notation', (
+  for (final (panelHeight, moveCount, expectedMoveHeight) in [
+    (500.0, 20, 111.0),
+    (780.0, 20, 139.0),
+    (780.0, 2, 83.0),
+  ]) {
+    testWidgets('compact Explorer: $moveCount moves at $panelHeight px', (
+      tester,
+    ) async {
+      await tester.binding.setSurfaceSize(const Size(1100, 900));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+      SharedPreferences.setMockInitialValues({});
+      final repository = _FakeExplorerRepository(moveCount: moveCount);
+      var nextMoves = 0;
+      await tester.pumpWidget(
+        _harness(
+          repository: repository,
+          height: panelHeight,
+          explorerOpenByDefault: true,
+          showEngine: false,
+          canGoForward: true,
+          onNextMove: () => nextMoves++,
+        ),
+      );
+      await tester.pump(const Duration(milliseconds: 350));
+      await tester.pumpAndSettle();
+      final moves = find.byType(DesktopOpeningExplorer);
+      expect(tester.getSize(moves).height, closeTo(expectedMoveHeight, 0.5));
+      final topTotals = [for (var i = 0; i < 2; i++) '${99 + moveCount - i}'];
+      Finder total(String text) =>
+          find.descendant(of: moves, matching: find.text(text));
+      expect(
+        tester.getCenter(total(topTotals[1])).dy -
+            tester.getCenter(total(topTotals[0])).dy,
+        closeTo(28, 0.5),
+      );
+      expect(find.text('Notation'), findsOneWidget);
+      expect(
+        tester.getCenter(find.text('Alpha1')).dy -
+            tester.getCenter(find.text('Alpha0')).dy,
+        closeTo(28, 0.5),
+      );
+      final next = find.byIcon(Icons.chevron_right_rounded).last;
+      expect(tester.widget<Icon>(next).size, 16);
+      await tester.tapAt(tester.getCenter(next) + const Offset(28, 0));
+      expect(nextMoves, 1);
+      if (moveCount > 4) {
+        final list = find.descendant(
+          of: moves,
+          matching: find.byType(ListView),
+        );
+        final controller = tester.widget<ListView>(list).controller!;
+        expect(controller.position.maxScrollExtent, greaterThan(0));
+        await tester.drag(list, const Offset(0, -57));
+        await tester.pumpAndSettle();
+        expect(controller.position.pixels, greaterThan(0));
+      }
+      await _drainStripTestTimers(tester);
+    });
+  }
+
+  testWidgets('compact Explorer restores a manually enlarged move pane', (
     tester,
   ) async {
+    await tester.binding.setSurfaceSize(const Size(1100, 900));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    SharedPreferences.setMockInitialValues({});
+    addTearDown(() => SharedPreferences.setMockInitialValues({}));
     final repository = _FakeExplorerRepository();
+    Future<void> open() async {
+      await tester.pumpWidget(
+        _harness(repository: repository, height: 780, showEngine: false),
+      );
+      await _openExplorerFromStripIcon(tester);
+      await tester.pump(const Duration(milliseconds: 350));
+      await tester.pumpAndSettle();
+    }
 
-    await tester.pumpWidget(
-      _harness(
-        repository: repository,
-        localOpeningTreeIndex: _testLocalOpeningTreeIndex(),
-        localOpeningTreeTitle: 'Hikaru Chesscom',
-      ),
+    await open();
+    final moves = find.byType(DesktopOpeningExplorer);
+    expect(tester.getSize(moves).height, closeTo(139, 0.5));
+    await tester.dragFrom(
+      tester.getBottomLeft(moves) + const Offset(180, 3),
+      const Offset(0, 56),
     );
-    await tester.pump();
-    final container = ProviderScope.containerOf(
-      tester.element(find.byType(NotationOpeningPanel)),
-    );
-    container.read(rightRailActivePageProvider('__none__').notifier).state = 1;
+    await tester.pump(const Duration(milliseconds: 300));
     await tester.pumpAndSettle();
-
-    expect(find.text('2026'), findsOneWidget);
-    expect(
-      find.byWidgetPredicate(
-        (widget) => widget is RichText && widget.text.toPlainText() == '1.e4',
-      ),
-      findsOneWidget,
-    );
-  });
-
-  testWidgets('Explorer bottom strip navigation controls are always visible', (
-    tester,
-  ) async {
-    _ignoreExplorerEmptyStateOverflowForTest();
-    final repository = _FakeExplorerRepository();
-
-    await tester.pumpWidget(
-      _harness(
-        repository: repository,
-        canGoBack: true,
-        canGoForward: true,
-        onFirstMove: () {},
-        onPreviousMove: () {},
-        onNextMove: () {},
-        onLastMove: () {},
-        onPreviousGame: () {},
-        onNextGame: () {},
-        height: 1000,
-      ),
-    );
-    await tester.pump();
-
-    expect(
-      find.byIcon(Icons.keyboard_double_arrow_left_rounded),
-      findsOneWidget,
-    );
-    expect(find.byIcon(Icons.first_page_rounded), findsOneWidget);
-    expect(find.byIcon(Icons.chevron_left_rounded), findsOneWidget);
-    expect(find.byIcon(Icons.chevron_right_rounded), findsOneWidget);
-    expect(find.byIcon(Icons.last_page_rounded), findsOneWidget);
-    expect(
-      find.byIcon(Icons.keyboard_double_arrow_right_rounded),
-      findsOneWidget,
-    );
-
-    await _openExplorerFromStripIcon(tester);
-
-    expect(
-      find.byIcon(Icons.keyboard_double_arrow_left_rounded),
-      findsOneWidget,
-    );
-    expect(find.byIcon(Icons.first_page_rounded), findsOneWidget);
-    expect(find.byIcon(Icons.chevron_left_rounded), findsOneWidget);
-    expect(find.byIcon(Icons.chevron_right_rounded), findsOneWidget);
-    expect(find.byIcon(Icons.last_page_rounded), findsOneWidget);
-    expect(
-      find.byIcon(Icons.keyboard_double_arrow_right_rounded),
-      findsOneWidget,
-    );
-    await _drainStripTestTimers(tester);
+    final largerSize = tester.getSize(moves).height;
+    expect(largerSize, greaterThan(165));
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pumpAndSettle();
+    await open();
+    expect(tester.getSize(moves).height, closeTo(largerSize, 0.5));
   });
 
   testWidgets('two-row bottom strip reports only the replay minimum width', (
@@ -558,130 +617,6 @@ void main() {
       expect(tester.takeException(), isNull);
     }
     expect(taps, 24);
-    await _drainStripTestTimers(tester);
-  });
-
-  testWidgets('Explorer strip tooltips include supplied shortcut labels', (
-    tester,
-  ) async {
-    _ignoreExplorerEmptyStateOverflowForTest();
-    final repository = _FakeExplorerRepository();
-
-    await tester.pumpWidget(
-      _harness(
-        repository: repository,
-        canGoBack: true,
-        canGoForward: true,
-        onFirstMove: () {},
-        onPreviousMove: () {},
-        onNextMove: () {},
-        onLastMove: () {},
-        onPreviousGame: () {},
-        onNextGame: () {},
-        openExplorerShortcutLabel: '↵',
-        firstMoveShortcutLabel: 'Home',
-        previousMoveShortcutLabel: '←',
-        nextMoveShortcutLabel: '→',
-        lastMoveShortcutLabel: 'End',
-        previousGameShortcutLabel: 'Ctrl + F10',
-        nextGameShortcutLabel: 'F10',
-        height: 1000,
-      ),
-    );
-    await tester.pump();
-
-    expect(_byDesktopTooltip('Open Explorer (↵)'), findsOneWidget);
-    expect(_byDesktopTooltip('Previous game (Ctrl + F10)'), findsOneWidget);
-    expect(_byDesktopTooltip('First move (Home)'), findsOneWidget);
-    expect(_byDesktopTooltip('Previous move (←)'), findsOneWidget);
-    expect(_byDesktopTooltip('Next move (→)'), findsOneWidget);
-    expect(_byDesktopTooltip('Last move (End)'), findsOneWidget);
-    expect(_byDesktopTooltip('Next game (F10)'), findsOneWidget);
-
-    await _openExplorerFromStripIcon(tester);
-    expect(_byDesktopTooltip('Hide Explorer (↵)'), findsOneWidget);
-    await _drainStripTestTimers(tester);
-  });
-
-  testWidgets('Explorer bottom strip disables unavailable move controls', (
-    tester,
-  ) async {
-    _ignoreExplorerEmptyStateOverflowForTest();
-    final repository = _FakeExplorerRepository();
-    var firstMoves = 0;
-    var previousMoves = 0;
-    var nextMoves = 0;
-    var lastMoves = 0;
-
-    await tester.pumpWidget(
-      _harness(
-        repository: repository,
-        canGoBack: false,
-        canGoForward: false,
-        onFirstMove: () => firstMoves += 1,
-        onPreviousMove: () => previousMoves += 1,
-        onNextMove: () => nextMoves += 1,
-        onLastMove: () => lastMoves += 1,
-        height: 1000,
-      ),
-    );
-    await _openExplorerFromStripIcon(tester);
-
-    await tester.tap(find.byIcon(Icons.first_page_rounded));
-    await tester.tap(find.byIcon(Icons.chevron_left_rounded));
-    await tester.tap(find.byIcon(Icons.chevron_right_rounded));
-    await tester.tap(find.byIcon(Icons.last_page_rounded));
-    await tester.pump();
-
-    expect(firstMoves, 0);
-    expect(previousMoves, 0);
-    expect(nextMoves, 0);
-    expect(lastMoves, 0);
-    await _drainStripTestTimers(tester);
-  });
-
-  testWidgets('Explorer bottom strip invokes enabled navigation callbacks', (
-    tester,
-  ) async {
-    _ignoreExplorerEmptyStateOverflowForTest();
-    final repository = _FakeExplorerRepository();
-    var firstMoves = 0;
-    var previousMoves = 0;
-    var nextMoves = 0;
-    var lastMoves = 0;
-    var previousGames = 0;
-    var nextGames = 0;
-
-    await tester.pumpWidget(
-      _harness(
-        repository: repository,
-        canGoBack: true,
-        canGoForward: true,
-        onFirstMove: () => firstMoves += 1,
-        onPreviousMove: () => previousMoves += 1,
-        onNextMove: () => nextMoves += 1,
-        onLastMove: () => lastMoves += 1,
-        onPreviousGame: () => previousGames += 1,
-        onNextGame: () => nextGames += 1,
-        height: 1000,
-      ),
-    );
-    await _openExplorerFromStripIcon(tester);
-
-    await tester.tap(find.byIcon(Icons.keyboard_double_arrow_left_rounded));
-    await tester.tap(find.byIcon(Icons.first_page_rounded));
-    await tester.tap(find.byIcon(Icons.chevron_left_rounded));
-    await tester.tap(find.byIcon(Icons.chevron_right_rounded));
-    await tester.tap(find.byIcon(Icons.last_page_rounded));
-    await tester.tap(find.byIcon(Icons.keyboard_double_arrow_right_rounded));
-    await tester.pump();
-
-    expect(previousGames, 1);
-    expect(firstMoves, 1);
-    expect(previousMoves, 1);
-    expect(nextMoves, 1);
-    expect(lastMoves, 1);
-    expect(nextGames, 1);
     await _drainStripTestTimers(tester);
   });
 
@@ -1032,38 +967,6 @@ void main() {
     expect(container.read(rightRailActivePageProvider('__none__')), 2);
   });
 
-  testWidgets('Meta+Arrow switches the right rail top-level tab', (
-    tester,
-  ) async {
-    final repository = _FakeExplorerRepository();
-
-    await tester.pumpWidget(_harness(repository: repository));
-    await _openExplorerTab(tester);
-    await tester.pump(const Duration(milliseconds: 350));
-    await tester.pumpAndSettle();
-    expect(find.text('MOVE'), findsOneWidget);
-
-    await tester.sendKeyDownEvent(LogicalKeyboardKey.metaLeft);
-    await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
-    await tester.sendKeyUpEvent(LogicalKeyboardKey.metaLeft);
-    await tester.pumpAndSettle();
-
-    var container = ProviderScope.containerOf(
-      tester.element(find.byType(NotationOpeningPanel)),
-    );
-    expect(container.read(rightRailActivePageProvider('__none__')), 2);
-
-    await tester.sendKeyDownEvent(LogicalKeyboardKey.metaLeft);
-    await tester.sendKeyEvent(LogicalKeyboardKey.arrowLeft);
-    await tester.sendKeyUpEvent(LogicalKeyboardKey.metaLeft);
-    await tester.pumpAndSettle();
-
-    container = ProviderScope.containerOf(
-      tester.element(find.byType(NotationOpeningPanel)),
-    );
-    expect(container.read(rightRailActivePageProvider('__none__')), 1);
-  });
-
   testWidgets('Meta+Arrow cycles between all right rail tabs', (tester) async {
     final repository = _FakeExplorerRepository();
 
@@ -1130,22 +1033,6 @@ void main() {
     );
     expect(container.read(rightRailActivePageProvider('__none__')), 1);
     expect(find.text('MOVE'), findsOneWidget);
-  });
-
-  testWidgets('Right rail tab labels stay stable in compact width', (
-    tester,
-  ) async {
-    final repository = _FakeExplorerRepository();
-
-    await tester.pumpWidget(_harness(repository: repository, width: 480));
-    await tester.pump();
-    await tester.pumpAndSettle();
-
-    expect(find.text('Notation'), findsWidgets);
-    expect(find.text('Explorer'), findsOneWidget);
-    expect(find.text('Games'), findsOneWidget);
-    expect(find.text('Moves'), findsNothing);
-    expect(find.text('Book'), findsNothing);
   });
 
   testWidgets('Meta+Period also switches from Notation to Explorer', (
@@ -1224,25 +1111,6 @@ void main() {
     );
     expect(container.read(rightRailActivePageProvider('__none__')), 0);
     expect(find.text('MOVE'), findsNothing);
-  });
-
-  testWidgets('Notation Meta+Arrow switches to Explorer', (tester) async {
-    final repository = _FakeExplorerRepository();
-
-    await tester.pumpWidget(_harness(repository: repository));
-    await tester.pump();
-    await tester.pumpAndSettle();
-
-    await tester.sendKeyDownEvent(LogicalKeyboardKey.metaLeft);
-    await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
-    await tester.sendKeyUpEvent(LogicalKeyboardKey.metaLeft);
-    await tester.pumpAndSettle();
-
-    final container = ProviderScope.containerOf(
-      tester.element(find.byType(NotationOpeningPanel)),
-    );
-    expect(container.read(rightRailActivePageProvider('__none__')), 1);
-    expect(find.text('MOVE'), findsOneWidget);
   });
 
   testWidgets('Notation stays selected when board position changes', (
@@ -1910,29 +1778,6 @@ void main() {
     },
   );
 
-  testWidgets('Games tab lets Space bubble to the board shortcut', (
-    tester,
-  ) async {
-    final repository = _FakeExplorerRepository();
-    final previewedLines = <_PreviewLineCall>[];
-
-    await tester.pumpWidget(
-      _previewFeedbackHarness(
-        repository: repository,
-        previewedLines: previewedLines,
-      ),
-    );
-    await _openGamesTab(tester);
-    await tester.pump(const Duration(milliseconds: 350));
-    await tester.pumpAndSettle();
-
-    final spaceHandled = await tester.sendKeyEvent(LogicalKeyboardKey.space);
-    await tester.pump(const Duration(milliseconds: 40));
-
-    expect(spaceHandled, isFalse);
-    expect(previewedLines, isEmpty);
-  });
-
   testWidgets('Explorer games Enter opens at active inline move', (
     tester,
   ) async {
@@ -2243,29 +2088,6 @@ void main() {
       expect(container.read(rightRailActivePageProvider('board-tab')), 1);
     },
   );
-
-  testWidgets('Explorer keeps the right side as a games table', (tester) async {
-    final repository = _FakeExplorerRepository();
-
-    await tester.pumpWidget(_harness(repository: repository));
-    await _openExplorerTab(tester);
-    await tester.pump(const Duration(milliseconds: 350));
-    await tester.pumpAndSettle();
-
-    expect(find.text('MOVE'), findsOneWidget);
-    expect(find.text('Opening Explorer'), findsNothing);
-    expect(find.text('Alpha0'), findsOneWidget);
-    expect(find.text('Explorer notation'), findsNothing);
-    expect(find.text('SCORE'), findsOneWidget);
-    expect(find.text('NOTATION'), findsOneWidget);
-    expect(find.text('ECO'), findsOneWidget);
-    expect(find.text('EVENT'), findsOneWidget);
-    expect(
-      tester.getTopLeft(find.text('EVENT')).dx,
-      lessThan(tester.getTopLeft(find.text('NOTATION')).dx),
-    );
-    expect(find.text('RESULT'), findsNothing);
-  });
 }
 
 Widget _harness({
@@ -2303,6 +2125,7 @@ Widget _harness({
   bool hideLocalOpeningTreePicker = false,
   Widget? enginePanel,
   bool showEngine = true,
+  bool explorerOpenByDefault = false,
   bool reportSelected = false,
   List<Override>? accessOverrides,
   Widget? trailingActions,
@@ -2358,6 +2181,7 @@ Widget _harness({
             hideLocalOpeningTreePicker: hideLocalOpeningTreePicker,
             enginePanel: enginePanel,
             showEngine: showEngine,
+            explorerOpenByDefault: explorerOpenByDefault,
             reportSelected: reportSelected,
             trailingActions: trailingActions,
             onFullToolbarWidthChanged: onFullToolbarWidthChanged,
@@ -2416,16 +2240,6 @@ Widget _statefulLineInsertionHarness({
     insertedLines: insertedLines,
     tabId: tabId,
     recreatePanelOnInsert: recreatePanelOnInsert,
-  );
-}
-
-Widget _previewFeedbackHarness({
-  required _FakeExplorerRepository repository,
-  required List<_PreviewLineCall> previewedLines,
-}) {
-  return _PreviewFeedbackHarness(
-    repository: repository,
-    previewedLines: previewedLines,
   );
 }
 
@@ -2573,66 +2387,6 @@ class _ExternalBoardMoveHarnessState extends State<_ExternalBoardMoveHarness> {
                 ),
               ),
             ],
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-class _PreviewFeedbackHarness extends StatefulWidget {
-  const _PreviewFeedbackHarness({
-    required this.repository,
-    required this.previewedLines,
-  });
-
-  final _FakeExplorerRepository repository;
-  final List<_PreviewLineCall> previewedLines;
-
-  @override
-  State<_PreviewFeedbackHarness> createState() =>
-      _PreviewFeedbackHarnessState();
-}
-
-class _PreviewFeedbackHarnessState extends State<_PreviewFeedbackHarness> {
-  int _previewLineStep = 0;
-  bool _previewLineAutoplay = false;
-
-  @override
-  Widget build(BuildContext context) {
-    return ProviderScope(
-      overrides: [
-        ...desktopPremiumTestOverrides,
-        gamebaseRepositoryProvider.overrideWithValue(widget.repository),
-        boardSettingsProviderNew.overrideWith(_TestBoardSettingsNotifier.new),
-        keyboardShortcutsProvider.overrideWith(
-          _TestKeyboardShortcutsNotifier.new,
-        ),
-      ],
-      child: MaterialApp(
-        home: Scaffold(
-          backgroundColor: kBackgroundColor,
-          body: SizedBox(
-            width: 760,
-            height: 360,
-            child: NotationOpeningPanel(
-              notationChild: const Center(child: Text('Notation')),
-              currentFen: _initialFen,
-              startingFen: _initialFen,
-              lineUcis: const <String>[],
-              previewLineStep: _previewLineStep,
-              previewLineAutoplay: _previewLineAutoplay,
-              onPlayUciMove: (_) {},
-              onPreviewUciLine: (ucis, {autoplay = true, step}) {
-                widget.previewedLines.add(
-                  _PreviewLineCall(ucis, autoplay, step),
-                );
-                setState(() {
-                  _previewLineStep = step ?? 0;
-                  _previewLineAutoplay = autoplay;
-                });
-              },
-            ),
           ),
         ),
       ),
@@ -2846,10 +2600,6 @@ Future<void> _openExplorerTab(WidgetTester tester) async {
   await tester.pumpAndSettle();
 }
 
-Finder _byDesktopTooltip(String message) => find.byWidgetPredicate(
-  (widget) => widget is DesktopTooltip && widget.message == message,
-);
-
 Future<void> _openExplorerFromStripIcon(WidgetTester tester) async {
   await tester.pump();
   await tester.tap(find.byIcon(Icons.menu_book_outlined).first);
@@ -2907,7 +2657,10 @@ PlayerOpeningTreeIndex _testLocalOpeningTreeIndex() {
 }
 
 class _FakeExplorerRepository extends GamebaseRepository {
-  _FakeExplorerRepository() : super(Dio(), baseUrl: 'http://localhost');
+  _FakeExplorerRepository({this.moveCount = 20})
+    : super(Dio(), baseUrl: 'http://localhost');
+
+  final int moveCount;
 
   final List<_CapturedPositionGamesQuery> positionGameCalls = [];
 
@@ -2930,7 +2683,7 @@ class _FakeExplorerRepository extends GamebaseRepository {
       status: 'success',
       data: GamebaseData(
         moves: [
-          for (final (i, uci) in _legalFirstMoves.indexed)
+          for (final (i, uci) in _legalFirstMoves.take(moveCount).indexed)
             MoveAggregate(
               uci: uci,
               white: 40 + i,

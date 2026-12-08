@@ -35,6 +35,17 @@ class Games {
   /// `90 min / 40 moves + 30 min + 30 sec / move`. The only source we have for
   /// a spec-legal PGN `TimeControl` tag; [timeControl] is a speed category.
   final String? timeControlText;
+
+  /// The FIDE list the game's own section declares: `tours.info.fideTC`
+  /// (`fideTc` on older rows). `standard`, `rapid` or `blitz`. Read it with
+  /// `resolveTourFidePool`: Lichess pre-fills `standard`.
+  final String? fideTimeControl;
+
+  /// The name of the game's section (`tours.name`), which can tell a cloned
+  /// clock from the section's own. Selects ask for it as `section_name`;
+  /// [tourName] is the same column where a list also shows it, so a row
+  /// that carries only that (one cached by an older build) still has its name.
+  final String? sectionName;
   final int? avgElo; // From tours: average ELO of the tournament
 
   /// `group_broadcasts.id` of the event this game belongs to, when the select
@@ -73,6 +84,8 @@ class Games {
     this.openingName,
     this.timeControl,
     this.timeControlText,
+    this.fideTimeControl,
+    this.sectionName,
     this.avgElo,
     this.groupBroadcastId,
     this.eventMaxAvgElo,
@@ -109,6 +122,8 @@ class Games {
     String? openingName,
     String? timeControl,
     String? timeControlText,
+    String? fideTimeControl,
+    String? sectionName,
     int? avgElo,
     String? groupBroadcastId,
     int? eventMaxAvgElo,
@@ -144,6 +159,8 @@ class Games {
       openingName: openingName ?? this.openingName,
       timeControl: timeControl ?? this.timeControl,
       timeControlText: timeControlText ?? this.timeControlText,
+      fideTimeControl: fideTimeControl ?? this.fideTimeControl,
+      sectionName: sectionName ?? this.sectionName,
       avgElo: avgElo ?? this.avgElo,
       groupBroadcastId: groupBroadcastId ?? this.groupBroadcastId,
       eventMaxAvgElo: eventMaxAvgElo ?? this.eventMaxAvgElo,
@@ -152,11 +169,19 @@ class Games {
     );
   }
 
+  static String? _text(dynamic value) {
+    if (value is! String) return null;
+    final text = value.trim();
+    return text.isEmpty ? null : text;
+  }
+
   factory Games.fromJson(Map<String, dynamic> json) {
     try {
       // Extract data from nested tours.group_broadcasts join
       String? timeControl;
       String? timeControlText;
+      String? fideTimeControl;
+      String? sectionName;
       int? avgElo;
       int? eventMaxAvgElo;
       String? groupBroadcastId;
@@ -168,6 +193,10 @@ class Games {
       if (tours is Map<String, dynamic>) {
         tourName = tours['name'] as String?;
         timeControlText = tours['tc'] as String?;
+        // Lichess writes `fideTC`; rows from before 2026 carry `fideTc`.
+        fideTimeControl =
+            _text(tours['fide_tc']) ?? _text(tours['fide_tc_legacy']);
+        sectionName = _text(tours['section_name']) ?? _text(tourName);
         avgElo =
             tours['avg_elo'] != null ? (tours['avg_elo'] as num).toInt() : null;
         final groupBroadcasts = tours['group_broadcasts'];
@@ -192,7 +221,9 @@ class Games {
       // Also check direct fields (for backwards compatibility)
       timeControl ??= json['time_control'] as String?;
       timeControlText ??= json['time_control_text'] as String?;
+      fideTimeControl ??= _text(json['fide_tc']);
       tourName ??= json['tour_name'] as String?;
+      sectionName ??= _text(json['section_name']) ?? _text(tourName);
       eventName ??= json['event_name'] as String?;
       groupBroadcastId ??= json['group_broadcast_id'] as String?;
       avgElo ??=
@@ -271,6 +302,8 @@ class Games {
         openingName: json['opening_name'] as String?,
         timeControl: timeControl,
         timeControlText: timeControlText,
+        fideTimeControl: fideTimeControl,
+        sectionName: sectionName,
         avgElo: avgElo,
         groupBroadcastId: groupBroadcastId,
         eventMaxAvgElo: eventMaxAvgElo,
@@ -319,6 +352,8 @@ class Games {
       if (openingName != null) 'opening_name': openingName,
       if (timeControl != null) 'time_control': timeControl,
       if (timeControlText != null) 'time_control_text': timeControlText,
+      if (fideTimeControl != null) 'fide_tc': fideTimeControl,
+      if (sectionName != null) 'section_name': sectionName,
       if (avgElo != null) 'avg_elo': avgElo,
       if (groupBroadcastId != null) 'group_broadcast_id': groupBroadcastId,
     };

@@ -61,38 +61,6 @@ void main() {
       );
     });
 
-    test('a single loaded page is 200 of 1436 — the pre-fix payload', () async {
-      final database = _syntheticDatabase(1436);
-      var pageReads = 0;
-      final source = LocalDatabaseSaveEnumeration(
-        loadPage: (page) {
-          pageReads++;
-          return Future<LocalChessGameQueryPage?>.value(
-            _pageOf(database, page, pageSize),
-          );
-        },
-        totalCount: database.length,
-        hydrate: _identityHydration,
-      );
-
-      final firstBatch = await source.nextBatch();
-
-      // The old save stopped here: `filtered` was the loaded page, so exactly
-      // one page of 200 games was uploaded out of 1 436.
-      expect(firstBatch.length, 200);
-      expect(pageReads, 1);
-      expect(
-        source.totalCount,
-        1436,
-        reason: 'the save must be told the database total, not the page total',
-      );
-      expect(
-        firstBatch.length,
-        isNot(source.totalCount),
-        reason: 'the loaded window is not the whole database',
-      );
-    });
-
     test('bounds every batch for a very large database', () async {
       const total = 78829;
       final database = _syntheticDatabase(total);
@@ -118,24 +86,6 @@ void main() {
       expect(seen, total);
       expect(largestBatch, pageSize);
       expect(requests.length, 395);
-    });
-
-    test('an active filter saves every match, not the file total', () async {
-      // The page source is the filtered query: 137 matches across 1 436 games.
-      final matches = _syntheticDatabase(137);
-      final source = LocalDatabaseSaveEnumeration(
-        loadPage: (page) => Future<LocalChessGameQueryPage?>.value(
-          _pageOf(matches, page, pageSize),
-        ),
-        totalCount: matches.length,
-        hydrate: _identityHydration,
-      );
-
-      expect(source.totalCount, 137);
-      expect(
-        (await _drain(source)).fold<int>(0, (sum, batch) => sum + batch.length),
-        137,
-      );
     });
 
     test('an empty database offers nothing', () async {

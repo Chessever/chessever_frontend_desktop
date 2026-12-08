@@ -1,4 +1,4 @@
-export type GamebaseProxyMethod = "GET" | "POST" | "PUT" | "DELETE";
+export type GamebaseProxyMethod = "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
 
 export type AllowedRoute = {
   method: GamebaseProxyMethod;
@@ -59,6 +59,10 @@ const allowedRoutes: AllowedRoute[] = [
   { method: "GET", pattern: /^\/api\/streaks\/[^/]+$/ },
   { method: "GET", pattern: /^\/api\/game\/[^/]+$/ },
   { method: "GET", pattern: /^\/api\/eval$/ },
+  { method: "POST", pattern: /^\/api\/next-move$/, viewer: true },
+  // Toby's estimate of the level each side played at (Game Reports). Same
+  // access gate as next-move, decided by Gamebase from the caller.
+  { method: "POST", pattern: /^\/api\/toby-performance$/, viewer: true },
   { method: "GET", pattern: /^\/api\/search$/ },
   { method: "GET", pattern: /^\/api\/search\/events$/ },
   { method: "GET", pattern: /^\/api\/search\/metadata$/ },
@@ -86,6 +90,19 @@ const allowedRoutes: AllowedRoute[] = [
     member: true,
   })),
 
+  // How an author's own collection is offered (CONTRACT §11.3): its mode,
+  // its ladder prices and its copy rules, read and set on the console route
+  // for that one collection. Gamebase lets a publisher reach only a book
+  // they own, refuses a paid mode while paid collections are switched off,
+  // and sends a published book back to review when its mode or price
+  // changes. Nothing here publishes: approval stays a superadmin's
+  // `POST .../publish`, which is not on this list.
+  ...(["GET", "PATCH"] as const).map((method): AllowedRoute => ({
+    method,
+    pattern: new RegExp(`^/api/superadmin/collections/${FOLDER}$`),
+    member: true,
+  })),
+
   // Game analysis videos: reading approved videos, your own submissions,
   // following an author, the "may I attach" check, and submitting or editing
   // a pending draft. Gamebase 1.13.3+ lets only superadmins and the owner of
@@ -94,6 +111,11 @@ const allowedRoutes: AllowedRoute[] = [
   { method: "POST", pattern: /^\/api\/collections\/game-videos$/, viewer: true },
   { method: "POST", pattern: /^\/api\/collections\/videos$/, member: true },
   { method: "POST", pattern: /^\/api\/collections\/videos\/eligibility$/, member: true },
+  {
+    method: "POST",
+    pattern: /^\/api\/collections\/videos\/search$/,
+    member: true,
+  },
   { method: "PUT", pattern: /^\/api\/collections\/videos\/[a-f0-9-]{36}$/, member: true },
   { method: "GET", pattern: /^\/api\/collections\/videos\/mine$/, member: true },
   { method: "PUT", pattern: /^\/api\/collections\/video-authors\/follow$/, member: true },
@@ -165,7 +187,7 @@ export function bearerNamesAccount(authorization: string): boolean {
   }
 }
 
-const METHODS: readonly string[] = ["GET", "POST", "PUT", "DELETE"];
+const METHODS: readonly string[] = ["GET", "POST", "PUT", "PATCH", "DELETE"];
 
 /** The allowlisted route a request matches, or null. */
 export function matchGamebaseProxyRoute(

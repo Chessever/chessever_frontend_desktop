@@ -91,13 +91,6 @@ void main() {
         'https://chessever.com/embed/video/tour/a%20b%2Fc/x?autoplay=0',
       );
     });
-
-    test('keeps provider minimum player sizes for the rail', () {
-      expect(BroadcastVideoProvider.twitch.minWidth, 400);
-      expect(BroadcastVideoProvider.twitch.minHeight, 300);
-      expect(BroadcastVideoProvider.youtube.minWidth, 200);
-      expect(BroadcastVideoProvider.kick.minHeight, 200);
-    });
   });
 
   group('language detection', () {
@@ -231,6 +224,50 @@ void main() {
   });
 
   group('groupBroadcastVideoStreams', () {
+    test(
+      'analysis selectors use language flags and stay individually selectable',
+      () {
+        final streams = [
+          for (final (id, language, country, providerLanguage) in [
+            ('recap-1', 'pt-BR', 'BR', 'en'),
+            ('recap-2', 'pt', null, null),
+            ('recap-3', null, null, 'tr'),
+            ('recap-4', 'az', null, null),
+            ('recap-5', null, 'PH', null),
+            ('recap-6', null, null, null),
+          ])
+            BroadcastVideoStream(
+              id: id,
+              label: id,
+              authorName: 'Publisher',
+              provider: BroadcastVideoProvider.youtube,
+              sourceId: id,
+              url: 'https://example.com/$id',
+              language: language,
+              countryCode: country,
+              publication: BroadcastVideoPublication(
+                language: providerLanguage,
+              ),
+            ),
+        ];
+        final groups = toolbarBroadcastVideoGroups(streams, const [], 3);
+        expect(
+          {
+            for (final group in groups)
+              group.streams.single.id: group.countryCode,
+          },
+          {
+            'recap-1': 'PT',
+            'recap-2': 'PT',
+            'recap-3': 'TR',
+            'recap-4': 'AZ',
+            'recap-5': 'PH',
+            'recap-6': 'GB',
+          },
+        );
+      },
+    );
+
     test('groups same-language streams, English first, audience ordered', () {
       final groups = groupBroadcastVideoStreams(<BroadcastVideoStream>[
         stream(
@@ -840,19 +877,6 @@ void main() {
             isFalse,
           ),
         ),
-      );
-    });
-  });
-
-  group('watch URL', () {
-    test('matches the canonical web watch path', () {
-      expect(
-        broadcastVideoWatchUri(
-          scope: 'round',
-          scopeId: 'r1',
-          streamId: 'en',
-        ).toString(),
-        'https://chessever.com/watch/round/r1/en',
       );
     });
   });

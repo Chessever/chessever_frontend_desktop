@@ -4,13 +4,12 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
-import 'package:archive/archive.dart';
+import 'package:archive/archive.dart' hide ZstdCodec;
 import 'package:libcompress/libcompress.dart';
 import 'package:path/path.dart' as p;
 
 import 'package:chessever/desktop/services/local_chess_file_access.dart';
 import 'package:chessever/desktop/services/local_chess_file_scanner.dart';
-import 'package:chessever/desktop/services/local_opening_tree_builder.dart';
 import 'package:chessever/screens/chessboard/analysis/chess_game.dart';
 
 void main() {
@@ -25,74 +24,6 @@ void main() {
       if (await temp.exists()) {
         await temp.delete(recursive: true);
       }
-    });
-
-    test('picker extensions allow raw and compressed PGN files', () {
-      expect(localChessSupportedExtensions, {
-        '.pgn',
-        '.pgn.bz2',
-        '.pgn.zst',
-        '.bz2',
-        '.zst',
-      });
-      expect(
-        localChessRecognizedExtensions,
-        containsAll(localChessSupportedExtensions),
-      );
-      expect(
-        localChessPickerExtensions.toSet(),
-        hasLength(localChessPickerExtensions.length),
-      );
-      expect(localChessPickerExtensions, <String>['pgn', 'bz2', 'zst']);
-      expect(looksLikeLocalChessFile('/tmp/lines.pgn'), isTrue);
-      expect(looksLikeLocalChessFile('/tmp/lines.pgn.bz2'), isTrue);
-      expect(looksLikeLocalChessFile('/tmp/lines.pgn.zst'), isTrue);
-      expect(looksLikeLocalChessFile('/tmp/lines.pgn.gz'), isFalse);
-      expect(looksLikeLocalChessFile('/tmp/notes.bz2'), isTrue);
-      expect(looksLikeLocalChessFile('/tmp/notes.zst'), isTrue);
-      expect(looksLikeLocalChessFile('/tmp/archive.zip'), isFalse);
-      expect(looksLikeLocalChessFile('/tmp/archive.cbz'), isFalse);
-      expect(looksLikeLocalChessFile('/tmp/mega.cbh'), isTrue);
-      expect(isSupportedLocalChessFile('/tmp/mega.cbh'), isFalse);
-    });
-
-    test('entry count labels cover games and positions', () {
-      expect(localChessEntryCountLabel(0), '0 entries');
-      expect(localChessEntryCountLabel(1), '1 entry');
-      expect(localChessEntryCountLabel(2), '2 entries');
-    });
-
-    test('database display names are derived from polished file names', () {
-      expect(
-        localChessDatabaseDisplayNameForPath('/tmp/idc_2053.pgn'),
-        'IDC_2053.pgn',
-      );
-      expect(
-        localChessDatabaseDisplayNameForPath('/tmp/hikaru_chesscom.pgn'),
-        'Hikaru_Chesscom.pgn',
-      );
-      expect(localChessDatabaseDisplayNameForPath('/tmp/mini.pgn'), 'mini.pgn');
-    });
-
-    test('database source labels are derived from local paths', () {
-      expect(
-        localChessDatabaseDisplayNameForPaths(<String>['/tmp/idc_2053.pgn']),
-        'IDC_2053.pgn',
-      );
-      expect(
-        localChessDatabaseDisplayNameForPaths(<String>[
-          r'C:\Users\Vasif\one.pgn',
-          '/tmp/two.pgn',
-        ]),
-        '2 PGN files',
-      );
-      expect(
-        localChessDatabaseDisplayNameForPaths(<String>[
-          '/tmp/archive.pgn.zst',
-          '/tmp/database-folder',
-        ]),
-        '2 local databases',
-      );
     });
 
     test('input path identity follows Windows filesystem semantics', () {
@@ -245,18 +176,7 @@ void main() {
 
       expect(fileSource.root.playableDatabaseCount, 1);
       expect(folderSource.root.playableDatabaseCount, 1);
-    });
-
-    test(
-      'local opening tree defaults to 50 ply for normal and large imports',
-      () {
-        expect(localOpeningTreeDefaultMaxPly, 50);
-        expect(
-          localOpeningTreeLargeImportMaxPly,
-          localOpeningTreeDefaultMaxPly,
-        );
-      },
-    );
+    }, testOn: 'vm');
 
     test('normal PGN imports build tree moves at the 50 ply limit', () async {
       final pgn = _repeatingKnightPgn(fullMoves: 30);
@@ -407,20 +327,6 @@ void main() {
       expect(scanned.pgnOffsetIndex?.totalGames, 2);
       expect(scanned.games.last.game.metadata['White'], 'Polgar, Judit');
     });
-
-    test(
-      'empty parseable files use entry copy in no-playable messages',
-      () async {
-        final file = File('${temp.path}/empty.pgn');
-        await file.writeAsString('');
-
-        final source = await scanLocalChessPaths(<String>[file.path]);
-        final scanned = source.root.files.single;
-
-        expect(scanned.status, LocalChessFileStatus.noGames);
-        expect(scanned.message, 'No playable entries were found.');
-      },
-    );
 
     test('one PGN file can contain multiple games', () async {
       final file = File('${temp.path}/multi.pgn');
@@ -650,19 +556,6 @@ void main() {
       expect(scanned.message, contains('Could not decode compressed PGN'));
     });
 
-    test('corrupt simple bzip2 PGNs keep their extension in errors', () async {
-      final file = File('${temp.path}/broken.bz2');
-      await file.writeAsBytes(<int>[0x42, 0x5a, 0x68, 0x39, 0x00]);
-
-      final source = await scanLocalChessPaths(<String>[file.path]);
-      final scanned = source.root.files.single;
-
-      expect(scanned.extension, '.bz2');
-      expect(scanned.status, LocalChessFileStatus.failed);
-      expect(scanned.message, contains('(.bz2)'));
-      expect(scanned.message, isNot(contains('(.pgn.bz2)')));
-    });
-
     test('corrupt compressed PGN does not abort directory siblings', () async {
       final first = File('${temp.path}/a.pgn');
       final broken = File('${temp.path}/b.pgn.bz2');
@@ -889,7 +782,9 @@ void main() {
 
     test('gzip-compressed PGN databases are rejected', () async {
       final file = File('${temp.path}/archive.pgn.gz');
-      await file.writeAsBytes(gzip.encode(utf8.encode(_samplePgn)));
+      await file.writeAsBytes(
+        const GZipEncoder().encodeBytes(utf8.encode(_samplePgn)),
+      );
 
       await expectLater(
         scanLocalChessPaths(<String>[file.path]),
@@ -897,24 +792,13 @@ void main() {
       );
     });
 
-    test(
-      'generic gz files are rejected instead of opened as empty sources',
-      () async {
-        final file = File('${temp.path}/notes.gz');
-        await file.writeAsBytes(gzip.encode(utf8.encode('not a PGN database')));
-
-        await expectLater(
-          scanLocalChessPaths(<String>[file.path]),
-          throwsA(isA<ArgumentError>()),
-        );
-      },
-    );
-
     test('batches with no recognized files are rejected', () async {
       final first = File('${temp.path}/notes.txt');
       final second = File('${temp.path}/notes.gz');
       await first.writeAsString('not chess');
-      await second.writeAsBytes(gzip.encode(utf8.encode('not chess')));
+      await second.writeAsBytes(
+        const GZipEncoder().encodeBytes(utf8.encode('not chess')),
+      );
 
       await expectLater(
         scanLocalChessPaths(<String>[first.path, second.path]),

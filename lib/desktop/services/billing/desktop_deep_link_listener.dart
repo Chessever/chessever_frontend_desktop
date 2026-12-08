@@ -57,10 +57,13 @@ class DesktopDeepLinkListener {
 
   void _dispatch(Uri uri) {
     final isChesseverScheme =
-        uri.scheme == DesktopBuildIdentity.current.urlScheme;
+        uri.scheme == DesktopBuildIdentity.current.urlScheme ||
+        uri.scheme == 'com.chessever.app';
     final isChesseverWebLink =
         (uri.scheme == 'https' || uri.scheme == 'http') &&
-        (uri.host == 'chessever.com' || uri.host == 'www.chessever.com');
+        (uri.host == 'chessever.com' ||
+            uri.host == 'www.chessever.com' ||
+            uri.host == 'app.chessever.com');
     if (!isChesseverScheme && !isChesseverWebLink) return;
     if (kDebugMode) debugPrint('[deeplink] received $uri');
     if (isChesseverWebLink && !isDesktopRoutableWebDeepLink(uri)) {

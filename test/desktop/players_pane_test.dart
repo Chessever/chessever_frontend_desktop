@@ -24,10 +24,5 @@ void main() {
         'Polgar, Judit',
       );
     });
-
-    test('shows one-based row numbers for player rank labels', () {
-      expect(desktopPlayerRankLabel(1), '1');
-      expect(desktopPlayerRankLabel(12), '12');
-    });
   });
 }

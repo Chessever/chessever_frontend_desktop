@@ -1,5 +1,4 @@
 import 'dart:math' as math;
-import 'package:chessever/desktop/widgets/desktop_scroll_controller.dart';
 import 'package:chessever/desktop/auth/desktop_play_access.dart';
 
 import 'package:flutter/material.dart';
@@ -19,13 +18,17 @@ import 'package:chessever/desktop/services/play/play_models.dart';
 import 'package:chessever/desktop/services/play/play_profile_repository.dart';
 import 'package:chessever/desktop/services/play/play_strength.dart';
 import 'package:chessever/desktop/state/board_annotations.dart';
+import 'package:chessever/desktop/state/board_tab_sound_mute.dart';
+import 'package:chessever/desktop/state/desktop_tabs.dart';
 import 'package:chessever/desktop/state/play_session.dart';
 import 'package:chessever/desktop/state/play_setup.dart';
 import 'package:chessever/desktop/widgets/desktop_segmented_tabs.dart';
 import 'package:chessever/desktop/widgets/motion_translate.dart';
 import 'package:chessever/desktop/widgets/play_achievement_badge.dart';
 import 'package:chessever/desktop/widgets/play_forui_styles.dart';
+import 'package:chessever/desktop/widgets/play_setup_layout.dart';
 import 'package:chessever/desktop/widgets/play_strength_control.dart';
+import 'package:chessever/providers/board_settings_provider_new.dart';
 import 'package:chessever/theme/app_theme.dart';
 import 'package:chessever/utils/audio_player_service.dart';
 
@@ -63,7 +66,7 @@ class PlayPane extends ConsumerWidget {
       playAchievementsProvider.select((state) => state.lastEarned),
       (previous, next) {
         if (next.isEmpty || identical(previous, next)) return;
-        _showBadgeClaimOverlay(context, ref, next);
+        _showBadgeClaimOverlay(context, ref, next, tabId: tabId);
       },
     );
     final sessionArgs = ref.watch(
@@ -88,11 +91,20 @@ class PlayPane extends ConsumerWidget {
     }
     return Container(
       color: kBackgroundColor,
+      // Stretch, so every face gets the pane's full width: a face that
+      // shrink-wrapped would sit centred, carry its scrollbar mid-pane and
+      // change width when the tab changes.
       child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           if (!sessionActive)
             Padding(
-              padding: const EdgeInsets.fromLTRB(24, 20, 24, 0),
+              padding: const EdgeInsets.fromLTRB(
+                kPlayPaneGutter,
+                20,
+                kPlayPaneGutter,
+                0,
+              ),
               child: _PlayTopTabs(
                 selected: tab,
                 onChanged:
@@ -117,51 +129,62 @@ class _PlayTopTabs extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Row(
-      children: [
-        const Icon(
-          Icons.sports_esports_rounded,
-          size: 18,
-          color: kPrimaryColor,
-        ),
-        const SizedBox(width: 10),
-        const Text(
-          'Play',
-          style: TextStyle(
-            color: kWhiteColor,
-            fontSize: 18,
-            fontWeight: FontWeight.w800,
-            height: 1,
-          ),
-        ),
-        const Spacer(),
-        DesktopSegmentedTabs<PlayPaneTab>(
+    const tabs = [
+      DesktopSegmentedTab(
+        value: PlayPaneTab.single,
+        label: 'Single game',
+        icon: Icons.sports_esports_outlined,
+      ),
+      DesktopSegmentedTab(
+        value: PlayPaneTab.tournaments,
+        label: 'Tournaments',
+        icon: Icons.emoji_events_outlined,
+      ),
+      DesktopSegmentedTab(
+        value: PlayPaneTab.events,
+        label: 'Events',
+        icon: Icons.event_available_outlined,
+      ),
+      DesktopSegmentedTab(
+        value: PlayPaneTab.profile,
+        label: 'Profile',
+        icon: Icons.military_tech_outlined,
+      ),
+    ];
+
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final compact = constraints.maxWidth < 590;
+        final tabBar = DesktopSegmentedTabs<PlayPaneTab>(
           selected: selected,
           onChanged: onChanged,
-          tabs: const [
-            DesktopSegmentedTab(
-              value: PlayPaneTab.single,
-              label: 'Single game',
-              icon: Icons.sports_esports_outlined,
+          tabs: tabs,
+          wrap: compact,
+          height: compact ? 44 : 38,
+        );
+        if (compact) return tabBar;
+        return Row(
+          children: [
+            const Icon(
+              Icons.sports_esports_rounded,
+              size: 18,
+              color: kPrimaryColor,
             ),
-            DesktopSegmentedTab(
-              value: PlayPaneTab.tournaments,
-              label: 'Tournaments',
-              icon: Icons.emoji_events_outlined,
+            const SizedBox(width: 10),
+            const Text(
+              'Play',
+              style: TextStyle(
+                color: kWhiteColor,
+                fontSize: 18,
+                fontWeight: FontWeight.w800,
+                height: 1,
+              ),
             ),
-            DesktopSegmentedTab(
-              value: PlayPaneTab.events,
-              label: 'Events',
-              icon: Icons.event_available_outlined,
-            ),
-            DesktopSegmentedTab(
-              value: PlayPaneTab.profile,
-              label: 'Profile',
-              icon: Icons.military_tech_outlined,
-            ),
+            const Spacer(),
+            tabBar,
           ],
-        ),
-      ],
+        );
+      },
     );
   }
 }
@@ -169,9 +192,19 @@ class _PlayTopTabs extends StatelessWidget {
 void _showBadgeClaimOverlay(
   BuildContext context,
   WidgetRef ref,
-  List<PlayAchievementId> earned,
-) {
-  AudioPlayerService.instance.playSound(SfxType.takeover);
+  List<PlayAchievementId> earned, {
+  required String tabId,
+}) {
+  // A badge earned by a game in a hidden Play tab still gets its overlay,
+  // but it must not boom a takeover sound over the Events feed.
+  final settings = ref.read(boardSettingsProviderNew).valueOrNull;
+  if (shouldPlayTabSound(
+    tabId: tabId,
+    activeTabId: ref.read(desktopTabsProvider).activeId,
+    globallyEnabled: settings?.soundEnabled ?? true,
+  )) {
+    AudioPlayerService.instance.playSound(SfxType.takeover);
+  }
   final overlay = Overlay.of(context, rootOverlay: true);
   late OverlayEntry entry;
   var removed = false;
@@ -572,150 +605,28 @@ class _PlaySetupScreen extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final config = ref.watch(playSetupProvider);
     final notifier = ref.read(playSetupProvider.notifier);
-    return LayoutBuilder(
-      builder: (context, constraints) {
-        // The form scales: at desktop widths the two columns sit side by side,
-        // at narrower windows they stack. No fixed pixel breakpoints inside
-        // child panels — those let Padding/Expanded handle the rest.
-        final stacked = constraints.maxWidth < 980;
-        final left = _SetupColumnLeft(config: config, notifier: notifier);
-        final right = _SetupColumnRight(config: config, notifier: notifier);
-        final body =
-            stacked
-                ? Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [left, const SizedBox(height: 24), right],
-                )
-                : Row(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Expanded(child: left),
-                    const SizedBox(width: 28),
-                    Expanded(child: right),
-                  ],
-                );
-        return DesktopScrollHost(
-          child: SingleChildScrollView(
-            padding: const EdgeInsets.fromLTRB(40, 36, 40, 40),
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 1200),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  const _SetupHeader(),
-                  const SizedBox(height: 28),
-                  body,
-                  const SizedBox(height: 32),
-                  _StartBar(config: config, notifier: notifier, tabId: tabId),
-                ],
-              ),
-            ),
-          ),
-        );
-      },
-    );
-  }
-}
-
-class _SetupHeader extends StatelessWidget {
-  const _SetupHeader();
-
-  @override
-  Widget build(BuildContext context) {
-    return const Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Text(
-          'Play vs bot',
-          style: TextStyle(
-            color: kWhiteColor,
-            fontSize: 30,
-            fontWeight: FontWeight.w700,
-            letterSpacing: -0.4,
-          ),
+    return PlaySetupPage(
+      title: 'Play vs bot',
+      subtitle: 'Choose a clock, a bot and its strength, and your color.',
+      left: [
+        PlaySetupCard(
+          title: 'Time control',
+          child: _TimeControlSection(config: config, notifier: notifier),
         ),
-        SizedBox(height: 6),
-        Text(
-          'Pick a time control, bot, and matching strength mode. Stockfish '
-          'uses exact ELO; Leela and Maia use engine-specific profiles.',
-          style: TextStyle(color: kWhiteColor70, fontSize: 14, height: 1.5),
-        ),
-      ],
-    );
-  }
-}
-
-class _SetupColumnLeft extends StatelessWidget {
-  const _SetupColumnLeft({required this.config, required this.notifier});
-
-  final PlayConfig config;
-  final PlaySetupNotifier notifier;
-
-  @override
-  Widget build(BuildContext context) {
-    return _SetupCard(
-      title: 'Time control',
-      child: _TimeControlSection(config: config, notifier: notifier),
-    );
-  }
-}
-
-class _SetupColumnRight extends StatelessWidget {
-  const _SetupColumnRight({required this.config, required this.notifier});
-
-  final PlayConfig config;
-  final PlaySetupNotifier notifier;
-
-  @override
-  Widget build(BuildContext context) {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        _SetupCard(
-          title: 'Bot',
-          child: _EngineSection(config: config, notifier: notifier),
-        ),
-        const SizedBox(height: 18),
-        _SetupCard(
+        PlaySetupCard(
           title: 'Color',
           child: _ColorSection(config: config, notifier: notifier),
         ),
       ],
-    );
-  }
-}
-
-class _SetupCard extends StatelessWidget {
-  const _SetupCard({required this.title, required this.child});
-
-  final String title;
-  final Widget child;
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      decoration: BoxDecoration(
-        color: kBlack2Color,
-        borderRadius: BorderRadius.circular(10),
-        border: Border.all(color: kDividerColor),
-      ),
-      padding: const EdgeInsets.fromLTRB(20, 18, 20, 20),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Text(
-            title,
-            style: const TextStyle(
-              color: kWhiteColor,
-              fontSize: 13,
-              fontWeight: FontWeight.w700,
-              letterSpacing: 0.6,
-            ),
-          ),
-          const SizedBox(height: 14),
-          child,
-        ],
-      ),
+      // The bot card is the tallest, so it gets the column the start bar
+      // docks under; the clock, color and help balance it on the left.
+      right: [
+        PlaySetupCard(
+          title: 'Bot',
+          child: _EngineSection(config: config, notifier: notifier),
+        ),
+      ],
+      startBar: _StartBar(config: config, notifier: notifier, tabId: tabId),
     );
   }
 }
@@ -1232,62 +1143,35 @@ class _StartBar extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final install = ref.watch(engineInstallProvider(config.engine));
     final canStart = engineReady(install);
-    return FTheme(
-      data: FThemes.zinc.dark,
-      child: Container(
-        padding: const EdgeInsets.fromLTRB(20, 16, 20, 16),
-        decoration: BoxDecoration(
-          color: kBlack2Color,
-          borderRadius: BorderRadius.circular(10),
-          border: Border.all(color: kDividerColor),
+    return PlaySetupStartBar(
+      facts: [
+        PlaySetupFact(
+          value: config.timeControlShorthand,
+          label: config.category.displayName,
         ),
-        child: Row(
-          children: [
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    '${config.engine.displayName} • '
-                    '${playStrengthStartSummary(config.engine, config.elo)} • '
-                    '${config.timeControlShorthand} '
-                    '(${config.category.displayName})',
-                    style: const TextStyle(
-                      color: kWhiteColor,
-                      fontSize: 13,
-                      fontWeight: FontWeight.w600,
-                    ),
-                  ),
-                  const SizedBox(height: 4),
-                  Text(
-                    'Playing as ${config.color.displayName}'
-                    '${config.hasStartingPositionSeed ? ' • from position' : ''}',
-                    style: const TextStyle(
-                      color: kSecondaryTextColor,
-                      fontSize: 12,
-                    ),
-                  ),
-                ],
-              ),
-            ),
-            const SizedBox(width: 16),
-            FButton(
-              style: playPrimaryActionButtonStyle(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 16,
-                  vertical: 11,
-                ),
-              ),
-              prefix: const Icon(Icons.play_arrow_rounded),
-              onPress:
-                  canStart
-                      ? () =>
-                          _startGame(ref, config, install.binaryPath!, tabId)
-                      : null,
-              child: Text(canStart ? 'Play now' : 'Prepare bot first'),
-            ),
-          ],
+        PlaySetupFact(
+          value: playStrengthStartSummary(config.engine, config.elo),
+          label: config.engine.displayName,
         ),
+        PlaySetupFact(value: config.color.displayName, label: 'Your color'),
+      ],
+      detail:
+          !canStart
+              ? 'Prepare ${config.engine.displayName} above to play it.'
+              : config.hasStartingPositionSeed
+              ? 'Starts from the position you chose.'
+              : null,
+      primaryAction: FButton(
+        style: playPrimaryActionButtonStyle(
+          padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 13),
+        ),
+        mainAxisSize: MainAxisSize.min,
+        prefix: const Icon(Icons.play_arrow_rounded),
+        onPress:
+            canStart
+                ? () => _startGame(ref, config, install.binaryPath!, tabId)
+                : null,
+        child: Text(canStart ? 'Play now' : 'Prepare bot first'),
       ),
     );
   }

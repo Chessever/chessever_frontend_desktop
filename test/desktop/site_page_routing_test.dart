@@ -1,0 +1,113 @@
+import 'package:chessever/desktop/site_pages/site_page_model.dart';
+import 'package:chessever/desktop/site_pages/site_page_registry.dart';
+import 'package:chessever/desktop/site_pages/site_page_state.dart';
+import 'package:chessever/desktop/services/desktop_attachment_location.dart';
+import 'package:chessever/desktop/services/desktop_web_navigation.dart';
+import 'package:chessever/desktop/state/desktop_tabs.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:hooks_riverpod/hooks_riverpod.dart';
+
+void main() {
+  test('every carried page keeps its chessever.com path', () {
+    // chessever_web_frontend/src/components/footer.tsx and the marketing
+    // routes under src/app/.
+    expect(SitePage.about.path, '/about');
+    expect(SitePage.faq.path, '/faq');
+    expect(SitePage.privacy.path, '/privacy-policy');
+    expect(SitePage.terms.path, '/terms-of-use');
+    expect(SitePage.apps.path, '/apps');
+    expect(SitePage.followchessAlternative.path, '/followchess-alternative');
+    expect(SitePage.chessbaseAlternative.path, '/chessbase-alternative');
+    for (final page in SitePage.values) {
+      expect(SitePage.ofPath(page.path), page);
+      expect(SitePage.ofPath('${page.path}/'), page);
+      expect(sitePageDocument(page).page, page);
+    }
+    expect(SitePage.ofPath('/news'), isNull);
+  });
+
+  test(
+    'website page links open one in-app tab per page, never the browser',
+    () async {
+      final container = ProviderContainer();
+      addTearDown(container.dispose);
+      final website = <Uri>[];
+      Future<bool> open(Uri uri) async {
+        website.add(uri);
+        return true;
+      }
+
+      expect(
+        await openDesktopAttachment(
+          Uri.parse('https://chessever.com/privacy-policy'),
+          container,
+          openWebsite: open,
+        ),
+        true,
+      );
+      final tabs = container.read(desktopTabsProvider);
+      expect(tabs.active?.kind, TabKind.sitePage);
+      expect(tabs.active?.title, 'Privacy policy');
+      final privacyTab = tabs.active!.id;
+
+      expect(
+        await openDesktopWebLocation(
+          Uri.parse('/terms-of-use'),
+          container,
+          openWebsite: open,
+        ),
+        true,
+      );
+      expect(container.read(desktopTabsProvider).active?.title, 'Terms of use');
+
+      // Opening Privacy again returns to its tab instead of adding one.
+      await openDesktopWebLocation(
+        Uri.parse('/privacy-policy'),
+        container,
+        openWebsite: open,
+      );
+      final after = container.read(desktopTabsProvider);
+      expect(after.active?.id, privacyTab);
+      expect(after.tabs.where((t) => t.kind == TabKind.sitePage), hasLength(2));
+      expect(website, isEmpty);
+      expect(
+        desktopAttachmentLocation(
+          Uri.parse('https://chessever.com/faq'),
+        )?.website,
+        false,
+      );
+    },
+  );
+
+  test('a #section link records the anchor for the page tab', () async {
+    final container = ProviderContainer();
+    addTearDown(container.dispose);
+    Future<bool> open(Uri uri) async => true;
+    await openDesktopWebLocation(
+      Uri.parse('/terms-of-use#billing'),
+      container,
+      openWebsite: open,
+    );
+    final tabId = container.read(desktopTabsProvider).active!.id;
+    expect(
+      container.read(desktopSitePageAnchorByTabIdProvider)[tabId],
+      'billing',
+    );
+    // Reopening without a fragment clears a stale one.
+    await openDesktopWebLocation(
+      Uri.parse('/terms-of-use'),
+      container,
+      openWebsite: open,
+    );
+    expect(
+      container.read(desktopSitePageAnchorByTabIdProvider).containsKey(tabId),
+      isFalse,
+    );
+  });
+
+  test('a restored tab finds its page by title', () {
+    const tab = DesktopTab(id: 't9', kind: TabKind.sitePage, title: 'FAQ');
+    expect(sitePageForTab(tab, const {}), SitePage.faq);
+    expect(sitePageForTab(tab, const {'t9': SitePage.about}), SitePage.about);
+  });
+}

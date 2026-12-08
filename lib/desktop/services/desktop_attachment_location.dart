@@ -1,0 +1,238 @@
+import 'package:chessever/desktop/services/desktop_build_identity.dart';
+import 'package:chessever/desktop/site_pages/site_page_model.dart';
+import 'package:chessever/web/web_mount.dart';
+
+/// An attachment is either a workspace location or a page on the public site.
+/// Mobile-only links keep their /app path so the website can offer the exact
+/// destination on a phone. Stripping it produced dead pages such as /feed.
+typedef DesktopAttachment = ({Uri location, bool website});
+
+bool isDesktopAttachmentOrigin(Uri uri) {
+  if (uri.userInfo.isNotEmpty) return false;
+  if (uri.scheme == DesktopBuildIdentity.current.urlScheme ||
+      uri.scheme == 'com.chessever.app') {
+    return !uri.hasPort;
+  }
+  return uri.scheme == 'https' &&
+      uri.port == 443 &&
+      const {
+        'chessever.com',
+        'www.chessever.com',
+        'app.chessever.com',
+      }.contains(uri.host);
+}
+
+DesktopAttachment? desktopAttachmentLocation(Uri original) {
+  // Uri decodes path segments and query values lazily; malformed UTF-8 in
+  // a published link must not interrupt the next delivered URI.
+  try {
+    return _attachmentLocation(original);
+  } on FormatException {
+    return null;
+  }
+}
+
+DesktopAttachment? _attachmentLocation(Uri original) {
+  if (!isDesktopAttachmentOrigin(original)) return null;
+  final uri = normalizeChesseverComWebAppUri(original);
+  final schemeLink = uri.scheme != 'https';
+  final segments = [
+    if (schemeLink && uri.host.isNotEmpty) uri.host,
+    ...uri.pathSegments,
+  ];
+  if (segments.lastOrNull == '') segments.removeLast();
+  if (segments.any(
+    (s) =>
+        s.isEmpty ||
+        s == '.' ||
+        s == '..' ||
+        s.contains(RegExp(r'[/\\\x00-\x1f\x7f]')),
+  )) {
+    return null;
+  }
+  final prefixed = segments.firstOrNull == 'app';
+  final path = prefixed ? segments.sublist(1) : segments;
+  final query = uri.queryParameters;
+  final root = path.firstOrNull;
+  final sub = path.elementAtOrNull(1);
+  final page = path.join('/');
+  Uri target(List<String> parts, Map<String, String> params) => Uri(
+    scheme: 'https',
+    host: 'chessever.com',
+    pathSegments: parts,
+    queryParameters: params.isEmpty ? null : params,
+    fragment: uri.hasFragment ? uri.fragment : null,
+  );
+  DesktopAttachment local(String path, [Map<String, String>? params]) => (
+    location: target(path.split('/'), params ?? query),
+    website: false,
+  );
+  DesktopAttachment handoff([List<String>? parts]) => (
+    location: target(parts ?? ['app', ...path], query),
+    website: true,
+  );
+
+  // Public account and checkout pages stay on the website. The explicit
+  // /app/profile attachment opens the signed-in workspace profile.
+  if (!prefixed &&
+      root == 'account' &&
+      uri.host != 'app.chessever.com' &&
+      !schemeLink) {
+    return null;
+  }
+  // News and Reports are workspace tabs; the path keeps the article or the
+  // report type for the navigator to select.
+  if (root == 'news' || root == 'auxnews') {
+    return local(['app', ...path].join('/'));
+  }
+  // The website's content pages (About, FAQ, legal, marketing) open in a
+  // site-page tab.
+  if (!prefixed && SitePage.ofPath('/$page') != null) return local(page);
+  if (root == 'reports') return local(['app', ...path].join('/'));
+  if (page == 'home/my-space') return handoff(['app', 'my-space']);
+  if (page == 'my-space/prep') return local('players');
+  if (page == 'my-space/library') return local('databases');
+  if (page == 'my-space/likes') return local('my-likes');
+  if (page == 'favorites/events') return local('favorites/list');
+  if (root == 'calendar') {
+    return query.containsKey('date') ? handoff() : handoff(path);
+  }
+  if (page == 'home/discovery' || page == 'discovery') {
+    return handoff(['discovery']);
+  }
+  if (const {'feed', 'my-space', 'streaks', 'versus'}.contains(root)) {
+    return handoff();
+  }
+  if (page == 'events/upcoming' || page == 'profile/account') return handoff();
+  if (path.isEmpty || page == 'home' || page == 'home/today') {
+    return local('broadcast');
+  }
+  if (page == 'events' || page == 'events/current' || page == 'events/past') {
+    return local('broadcast', sub == null ? query : {'tab': sub});
+  }
+  if (page == 'board') return local('analysis');
+  if (page == 'profile') return local('account');
+  if (page == 'prep' || page == 'my-prep') {
+    return query.isEmpty || query['tab'] == 'profiles'
+        ? local('players')
+        : handoff();
+  }
+  if (page == 'settings/board') {
+    return local('broadcast/settings', {'section': 'board'});
+  }
+  if (page == 'favorites/players') return local('rankings');
+  if (page == 'library/database' && query.isEmpty) {
+    return local('databases/twic');
+  }
+  if (root == 'players' &&
+      sub != null &&
+      RegExp(r'^[1-9]\d{0,11}$').hasMatch(sub) &&
+      (path.length == 2 ||
+          path.length == 3 &&
+              const {'about', 'games', 'events'}.contains(path[2]))) {
+    return (
+      location: target(['player', sub, ...path.skip(2)], query),
+      website: false,
+    );
+  }
+  if (root == 'likes' &&
+      (path.length == 1 ||
+          path.length == 2 &&
+              const {
+                'about',
+                'games',
+                'players',
+                'today',
+                'week',
+                'month',
+                'year',
+              }.contains(sub))) {
+    return local('app/$page');
+  }
+  if (root == 'miniatures' &&
+      (path.length == 1 ||
+          path.length == 2 &&
+              const {'about', 'games', 'players'}.contains(sub))) {
+    return local('app/$page');
+  }
+  if (root == 'inbox' && path.length <= 2) return local('app/$page');
+
+  if (root == 'my-prep' && path.length == 2 && !query.containsKey('account')) {
+    return local(page);
+  }
+  if (root == 'collection-authors' &&
+      path.length == 2 &&
+      RegExp(r'^(account|credit):[a-f0-9]{32}$').hasMatch(sub!)) {
+    return local(page);
+  }
+  if (root == 'smart-events' &&
+      path.length == 2 &&
+      const {
+        'super-gm',
+        'gm',
+        'im',
+        'fm',
+        'cm',
+        'classical',
+        'rapid',
+        'blitz',
+      }.contains(sub)) {
+    return local(page);
+  }
+
+  final workspace = switch (path) {
+    [
+      'account' ||
+          'analysis' ||
+          'botvinnik' ||
+          'books' ||
+          'broadcast' ||
+          'broadcasts' ||
+          'chess-players' ||
+          'collections' ||
+          'countrymen' ||
+          'databases' ||
+          'explorer' ||
+          'favorites' ||
+          'folders' ||
+          'how-to-use' ||
+          'learn' ||
+          'library' ||
+          'my-likes' ||
+          'play' ||
+          'players' ||
+          'positions' ||
+          'rankings' ||
+          'search' ||
+          'settings',
+    ] =>
+      true,
+    ['favorites', 'games' || 'list'] => true,
+    ['countrymen', 'events' || 'games' || 'rankings'] => true,
+    [
+      'books' ||
+          'broadcast' ||
+          'collections' ||
+          'databases' ||
+          'folders' ||
+          'games' ||
+          'openings' ||
+          'player',
+      _,
+    ] =>
+      true,
+    ['broadcast', _, _] => true,
+    ['broadcast', _, _, 'player' || 'team' || 'round', _] => true,
+    ['player', _, _] ||
+    [
+      'player',
+      _,
+      _,
+      'about' || 'games' || 'overview' || 'events' || 'news',
+    ] => true,
+    ['analysis', ...] => !prefixed,
+    _ => false,
+  };
+  if (workspace) return (location: target(path, query), website: false);
+  return prefixed ? handoff() : null;
+}

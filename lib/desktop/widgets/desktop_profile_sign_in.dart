@@ -6,6 +6,7 @@ import 'package:chessever/desktop/services/auth/desktop_auth_browser.dart';
 import 'package:chessever/desktop/services/auth/desktop_guest_upgrade.dart';
 import 'package:chessever/desktop/widgets/desktop_icon.dart';
 import 'package:chessever/desktop/widgets/play_forui_styles.dart';
+import 'package:chessever/desktop/widgets/sign_in_with_apple_button.dart';
 import 'package:chessever/theme/app_theme.dart';
 import 'package:chessever/utils/svg_asset.dart';
 
@@ -108,18 +109,23 @@ class DesktopProfileSignIn extends StatelessWidget {
 
   Widget _button(DesktopAccountProvider provider) {
     final isGoogle = provider == DesktopAccountProvider.google;
-    final label = isGoogle ? 'Sign in with Google' : 'Sign in with Apple';
+    if (!isGoogle) {
+      // Apple's own button rules; the status line below shows progress.
+      return SignInWithAppleButton(
+        title: SignInWithAppleTitle.signIn,
+        // Never smaller than the Google button beside it (Apple HIG).
+        height: 48,
+        onPressed: busyProvider == null ? () => onSignIn(provider) : null,
+      );
+    }
+    const label = 'Sign in with Google';
     return FButton(
       style: playPrimaryActionButtonStyle(
         padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 15),
         radius: 8,
       ),
       onPress: busyProvider == null ? () => onSignIn(provider) : null,
-      prefix: DesktopIcon(
-        isGoogle ? SvgAsset.googleColorIcon : SvgAsset.appleIcon,
-        size: 18,
-        color: isGoogle ? null : kWhiteColor,
-      ),
+      prefix: const DesktopIcon(SvgAsset.googleColorIcon, size: 18),
       child: Flexible(
         child: Text(
           busyProvider == provider ? 'Signing in…' : label,

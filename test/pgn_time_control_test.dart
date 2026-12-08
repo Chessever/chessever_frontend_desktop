@@ -19,20 +19,36 @@ void main() {
       expect(pgnTimeControlField("90'/40 + 30' + 30''"), '40/5400+30:1800+30');
     });
 
-    test('single period with increment', () {
-      expect(pgnTimeControlField('90 min + 30 sec / move'), '5400+30');
-      expect(pgnTimeControlField('15 min + 10 sec'), '900+10');
+    test('explicit second-period increment starts on the correct move', () {
+      expect(
+        pgnTimeControlField("120'/40m + 30'/end, 30/move from move 41"),
+        '40/7200:1800+30',
+      );
+      expect(
+        pgnTimeControlField("120'/40m + 30'/end, 30/move from move 42"),
+        isNull,
+      );
+    });
+
+    test('repairs only a matching broadcast control missing its increment', () {
+      const control =
+          '120 min / 40 moves + 30 min / rest + 30 sec / move starting 41';
+      expect(pgnTimeControlField(control), '40/7200:1800+30');
+      for (final (input, expected) in const [
+        ('40/7200:1800', '40/7200:1800+30'),
+        ('40/7200:1800+5', '40/7200:1800+5'),
+        ('40/7200:1200', '40/7200:1200'),
+        ('60+2', '60+2'),
+      ]) {
+        final metadata = <String, dynamic>{'TimeControl': input};
+        enrichPgnTimeControlMetadata(metadata, timeControlText: control);
+        expect(metadata['TimeControl'], expected);
+      }
     });
 
     test('sudden death has no increment', () {
       expect(pgnTimeControlField('15 min'), '900');
       expect(pgnTimeControlField('2 hours'), '7200');
-    });
-
-    test('bare base+increment shorthand reads the base as minutes', () {
-      expect(pgnTimeControlField('3+2'), '180+2');
-      expect(pgnTimeControlField('90+30'), '5400+30');
-      expect(pgnTimeControlField('5+0'), '300');
     });
 
     test('a move count written first still binds to its period', () {

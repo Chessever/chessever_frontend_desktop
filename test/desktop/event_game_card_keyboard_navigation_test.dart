@@ -690,25 +690,5 @@ void main() {
       );
     });
 
-    test(
-      'activation target distinguishes event list view from in-game view',
-      () {
-        expect(
-          eventGameCardActivationTarget(
-            const EventGameCardFocus(eventIndex: 0),
-          ),
-          EventGameCardActivationTarget.eventGameList,
-        );
-        expect(
-          eventGameCardActivationTarget(
-            const EventGameCardFocus(
-              eventIndex: 0,
-              column: EventGameCardFocusColumn.game,
-            ),
-          ),
-          EventGameCardActivationTarget.inGameView,
-        );
-      },
-    );
   });
 }

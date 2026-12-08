@@ -11,6 +11,15 @@ String section(String text, String start, String end) =>
     text.substring(text.indexOf(start), text.indexOf(end, text.indexOf(start)));
 
 void main() {
+  test('Board right-click does not open the actions menu', () {
+    final board = source('lib/desktop/panes/board_pane.dart');
+    expect(
+      board,
+      isNot(contains('openBoardContextMenu(details.globalPosition)')),
+    );
+    expect(board, contains('onPressed: openBoardContextMenu'));
+  });
+
   test('Board owns one menu trigger beside the engine gear', () {
     final board = source('lib/desktop/panes/board_pane.dart');
     final area = section(
@@ -84,7 +93,7 @@ void main() {
     expect(area.split('BoardResizeHandle(').length, 2);
     expect(area, contains('bottom: bottomRowHeight + _BoardArea.headerGap'));
     expect(area, contains('dimension: 16'));
-    expect(area, contains('pictureInPicture || boardSize < 16'));
+    expect(area, contains('!compact && !pictureInPicture && boardSize >= 16'));
     expect(area, contains('hasHeaders && !focusMode && resizeHandle != null'));
     expect(
       area,
@@ -103,6 +112,24 @@ void main() {
     expect(area, contains('onResizeEnd: onBoardSizeChangeEnd'));
     expect(area, contains('onReset: onBoardSizeReset'));
     expect(area, contains('maxSize: math.min(vLimit, _maxDesktopBoardSize)'));
+  });
+
+  test('the Toby bar is drawn outside the share export, its room trimmed', () {
+    final board = source('lib/desktop/panes/board_pane.dart');
+    final area = section(
+      board,
+      'class _BoardArea ',
+      'class _BoardEvalBarSurface',
+    );
+    // A shared image never carries Toby's numbers without Toby's
+    // attribution: the bar is a sibling after the export boundary, and the
+    // capture cuts its reserved strip off the image's right edge.
+    expect(
+      area.indexOf('child: TobyBarSurface('),
+      greaterThan(area.indexOf('key: shareCaptureKey')),
+    );
+    expect(board, contains('trimRight:'));
+    expect(board, contains('? _BoardArea.tobyBarReservation'));
   });
 
   test(

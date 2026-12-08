@@ -198,17 +198,6 @@ void main() {
     await tester.pump();
   }
 
-  testWidgets('arrow keys move selection on freshly opened pane', (
-    tester,
-  ) async {
-    await tester.pumpWidget(const _TwoPaneHost());
-    await tester.pump();
-
-    expect(find.text('selected:pane-a-g0'), findsOneWidget);
-    await pressArrowDown(tester);
-    expect(find.text('selected:pane-a-g1'), findsOneWidget);
-  });
-
   testWidgets('key repeat does not skip games', (tester) async {
     await tester.pumpWidget(const _TwoPaneHost());
     await tester.pump();

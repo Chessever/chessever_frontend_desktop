@@ -353,6 +353,22 @@ class CollectionsReader {
   Future<List<CollectionPlayer>> fetchPlayers(String slug) =>
       _api.getCollectionPlayers(slug, fresh: isFreshAccess(slug));
 
+  /// The first game cards of [slug] without their PGN: who played, the
+  /// result, the opening. The storefront keeps them public (CONTRACT
+  /// §2.3), so a reader who cannot open the collection yet sees what is in
+  /// it, and a tap on one asks them in.
+  Future<List<CollectionGameCard>> fetchGameCards(
+    String slug, {
+    int limit = 60,
+  }) async {
+    final page = await _api.getCollectionGames(
+      slug,
+      limit: limit,
+      fresh: isFreshAccess(slug),
+    );
+    return page.items;
+  }
+
   /// The published books bound to the event [anchors] name, each carrying
   /// the team's note for the binding.
   Future<List<Collection>> fetchBooksForEvent(CollectionEventAnchors anchors) {
@@ -445,6 +461,19 @@ final collectionGamesProvider = FutureProvider.autoDispose
       return ref.watch(collectionsReaderProvider).fetchGames(slug);
     });
 
+/// The first game cards of a collection the reader cannot open yet, without
+/// their PGN ([CollectionsReader.fetchGameCards]). Empty when the server
+/// keeps them back too (an older server gates the whole list).
+final collectionLockedGameCardsProvider = FutureProvider.autoDispose
+    .family<List<CollectionGameCard>, String>((ref, slug) async {
+      ref.watch(_collectionViewerProvider);
+      try {
+        return await ref.watch(collectionsReaderProvider).fetchGameCards(slug);
+      } on CollectionsRequestException {
+        return const <CollectionGameCard>[];
+      }
+    });
+
 /// The games of one collection a search or one player narrows it to.
 typedef CollectionGamesFilter =
     ({String slug, CollectionSearchQuery query, String? player});
@@ -485,38 +514,116 @@ final collectionBooksForEventProvider = FutureProvider.autoDispose
 bool isCollectionPremiumGate(Object? error) =>
     error is CollectionsRequestException && error.isPremiumGate;
 
+/// Whether [error] is the server keeping a collection's games from this
+/// viewer for any reason the reader can act on: Premium, a sign-in, or a
+/// purchase. The locked contents stand in for the games, never an error.
+bool isCollectionAccessGate(Object? error) =>
+    error is CollectionsRequestException &&
+    (error.isPremiumGate || error.isPurchaseGate);
+
 /// Whether [error] says this server cannot serve collections to the app yet.
 bool isCollectionsNotAvailable(Object? error) =>
     error is CollectionsRequestException && error.isNotAvailable;
 
+/// Whether [error] is a paid collection this app cannot show (an older
+/// channel, or one that does not sell it).
+bool isCollectionNotSoldHere(Object? error) =>
+    error is CollectionsRequestException && error.isNotSoldHere;
+
 /// Whether this viewer reads [collection]'s games, or sees its preview and
-/// the paywall.
+/// the paywall or the buy dialog.
 ///
-/// The server decides: once a detail read carries its verdict
-/// ([Collection.contentLocked]) that is the answer, whatever the app believes
-/// about the membership. Until then (a catalog row) a Premium collection is
-/// locked for a viewer the app knows is not subscribed, and open while the
-/// membership is still loading, so a subscriber never sees a lock flash.
+/// A free collection is open, and so is one this account owns, in every
+/// mode: a buyer keeps it through any later change ([ownedIds] is what
+/// `user_collection_ownership` lists for the account, [Collection.owned] what
+/// the detail said). Otherwise the server decides: once a detail read
+/// carries its verdict ([Collection.contentLocked]) that is the answer.
+/// Until then (a catalog row) a Premium collection is locked for a viewer
+/// the app knows is not subscribed, and open while the membership is still
+/// loading, so a subscriber never sees a lock flash. A `premium_or_paid`
+/// collection guesses the same way, since Premium opens it too. A paid
+/// collection has no such guess: Premium never opens it, so without a
+/// verdict (none yet, or the server could not check) it stays locked.
 bool isCollectionLocked(
   Collection collection, {
   required bool isSubscribed,
   required bool subscriptionLoading,
+  Set<String> ownedIds = const <String>{},
 }) {
-  if (collection.access != CollectionAccess.premium) return false;
+  final mode = collection.mode;
+  if (mode == CollectionMode.free) return false;
+  if (collection.owned == true || ownedIds.contains(collection.id)) {
+    return false;
+  }
   final verdict = collection.contentLocked;
+  // Sold, and Premium does not open it: only the server's "open" opens it.
+  if (mode.isPaid && !mode.premiumReads) return verdict != false;
   if (verdict != null) return verdict;
   return !isSubscribed && !subscriptionLoading;
 }
 
-/// [isCollectionLocked] against the live membership.
+/// [isCollectionLocked] against the live membership and the account's
+/// purchases.
 bool watchCollectionLocked(WidgetRef ref, Collection collection) {
   final subscription = ref.watch(subscriptionProvider);
   return isCollectionLocked(
     collection,
     isSubscribed: subscription.isSubscribed,
     subscriptionLoading: subscription.isLoading,
+    ownedIds: watchOwnedCollectionIds(ref),
   );
 }
+
+// ---------------------------------------------------------------------------
+// Purchases
+
+/// Reads the ids of the collections [userId] bought, from the
+/// `user_collection_ownership` view (RLS shows each account its own rows).
+typedef CollectionOwnershipFetcher =
+    Future<Set<String>> Function(String userId);
+
+Future<Set<String>> _fetchOwnedCollectionIds(String userId) async {
+  final rows = await Supabase.instance.client
+      .from('user_collection_ownership')
+      .select('collection_id')
+      .eq('user_id', userId);
+  return {
+    for (final row in rows)
+      if (row['collection_id'] case final Object id
+          when id.toString().trim().isNotEmpty)
+        id.toString().trim(),
+  };
+}
+
+/// How the owned ids are read. A provider so a test can stand in for it.
+final collectionOwnershipFetcherProvider = Provider<CollectionOwnershipFetcher>(
+  (_) => _fetchOwnedCollectionIds,
+);
+
+/// The collections this account owns, for card labels and the lock. Empty
+/// for a guest, and when the read fails: the server still opens what was
+/// bought, so a failed read only costs the label.
+final ownedCollectionIdsProvider = FutureProvider<Set<String>>((ref) async {
+  final entitlement = ref.watch(desktopEntitlementProvider);
+  final account = entitlement.accountId;
+  if (account == null || !entitlement.hasPermanentAccount) {
+    return const <String>{};
+  }
+  try {
+    return await ref.watch(collectionOwnershipFetcherProvider)(account);
+  } catch (e) {
+    debugPrint('[Collections] owned collections unavailable: $e');
+    return const <String>{};
+  }
+});
+
+/// The owned ids as known right now (empty while they load).
+Set<String> watchOwnedCollectionIds(WidgetRef ref) =>
+    ref.watch(ownedCollectionIdsProvider).valueOrNull ?? const <String>{};
+
+/// Whether this account owns [collection], from the detail or the ledger.
+bool collectionIsOwned(Collection collection, Set<String> ownedIds) =>
+    collection.owned == true || ownedIds.contains(collection.id);
 
 // ---------------------------------------------------------------------------
 // Counters and the star

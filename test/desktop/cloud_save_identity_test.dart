@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
@@ -144,21 +143,6 @@ void main() {
     expect(restored.args?.librarySaveOrigin?.kind, cloud.kind);
   });
 
-  test(
-    'dialog single insert captures ID before mounted checks; busy guard remains',
-    () {
-      final source =
-          File(
-            'lib/desktop/widgets/library/library_save_to_folder_dialog.dart',
-          ).readAsStringSync();
-      expect(source, contains('repo.createSavedAnalysis(rows.single)'));
-      expect(source, contains('analysisId: inserted.id'));
-      expect(source, contains('selectedLocalPaths.isEmpty'));
-      expect(source, contains('PopScope<LibrarySaveOutcome>(canPop: !busy'));
-      expect(source, contains('widget.onCommitted(committedOutcome!)'));
-    },
-  );
-
   test('stale activation and closed tab cannot attach completion', () {
     expect(mayAttach(activation: false), isFalse);
     expect(mayAttach(live: false), isFalse);
@@ -184,40 +168,4 @@ void main() {
     },
   );
 
-  test(
-    'Board general save keeps cloud destinations; exact-ID update fails closed',
-    () {
-      final source =
-          File('lib/desktop/panes/board_pane.dart').readAsStringSync();
-      final save = source.substring(
-        source.indexOf('Future<void> saveGameToLibraryActionImpl'),
-        source.indexOf('Future<void> savePgnActionImpl'),
-      );
-      expect(
-        save,
-        contains('destinationMode: LibrarySaveDestinationMode.cloudAndLocal'),
-      );
-      expect(save, isNot(contains('LibrarySaveDestinationMode.localOnly')));
-      final update = source.substring(
-        source.indexOf(
-          'case BoardTabLibrarySaveOriginKind.cloudSavedAnalysis:',
-        ),
-        source.indexOf(
-          'case BoardTabLibrarySaveOriginKind.localPgnFile:',
-          source.indexOf(
-            'case BoardTabLibrarySaveOriginKind.cloudSavedAnalysis:',
-          ),
-        ),
-      );
-      expect(update, contains('getSavedAnalysis(analysisId)'));
-      expect(
-        update,
-        contains(
-          "throw StateError('Original cloud library game was not found.')",
-        ),
-      );
-      expect(update, contains('isCurrentActivation()'));
-      expect(update, isNot(contains('createSavedAnalysis')));
-    },
-  );
 }
