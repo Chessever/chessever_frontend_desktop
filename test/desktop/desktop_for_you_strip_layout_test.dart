@@ -1,4 +1,3 @@
-
 import 'package:chessever/desktop/widgets/desktop_for_you_game_context.dart';
 import 'package:chessever/desktop/widgets/desktop_for_you_strip_layout.dart';
 import 'package:chessever/desktop/widgets/desktop_game_card.dart';
@@ -96,13 +95,41 @@ void main() {
       expect(layout.cardWidth, DesktopForYouStripLayout.minCardWidth);
     });
 
-    test('caps board width instead of stretching across ultra-wide rows', () {
+    test('an event with few games keeps the same board size as a full row', () {
+      for (final available in [180.0, 700.0, 980.0, 1218.0, 1800.0]) {
+        final full = DesktopForYouStripLayout.compute(
+          available: available,
+          gameCount: 12,
+        );
+        for (final count in [1, 2, 3]) {
+          final few = DesktopForYouStripLayout.compute(
+            available: available,
+            gameCount: count,
+          );
+          expect(few.cardWidth, full.cardWidth, reason: '$available/$count');
+          expect(few.visibleCount, count.clamp(1, full.visibleCount));
+        }
+      }
+    });
+
+    test('fills an ultra-wide row with more boards, never wider ones', () {
       final layout = DesktopForYouStripLayout.compute(
         available: 1800,
+        gameCount: 12,
+      );
+
+      // floor((1800 + 14) / (220 + 14)) = 7 boards of (1800 - 6 * 14) / 7.
+      expect(layout.visibleCount, 7);
+      expect(layout.cardWidth, closeTo((1800 - 6 * 14) / 7, 0.001));
+    });
+
+    test('caps a lone board when only one fits the row', () {
+      final layout = DesktopForYouStripLayout.compute(
+        available: 400,
         gameCount: 5,
       );
 
-      expect(layout.visibleCount, 5);
+      expect(layout.visibleCount, 1);
       expect(layout.cardWidth, DesktopForYouStripLayout.maxCardWidth);
     });
   });

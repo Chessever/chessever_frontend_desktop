@@ -61,11 +61,15 @@ class DesktopForYouStripLayout {
       );
     }
 
-    final fitsAtMin = ((available + gap) / (minCardWidth + gap)).floor();
-    final visible = fitsAtMin.clamp(1, gameCount).toInt();
+    // The board size comes from the row width alone, so an event with one
+    // or two games shows boards the same size as a full row; it just fills
+    // fewer slots.
+    final slots =
+        ((available + gap) / (minCardWidth + gap)).floor().clamp(1, 64).toInt();
     final raw =
-        visible == 1 ? available : (available - (visible - 1) * gap) / visible;
+        slots == 1 ? available : (available - (slots - 1) * gap) / slots;
     final width = raw.clamp(0.0, maxCardWidth).toDouble();
+    final visible = slots.clamp(1, gameCount).toInt();
 
     return DesktopForYouStripLayout(
       visibleCount: visible,
