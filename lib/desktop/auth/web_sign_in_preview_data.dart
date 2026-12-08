@@ -159,6 +159,11 @@ class WebSignInPreviewLocation {
       DesktopPane.tournaments,
       'reports',
     ),
+    TabKind.headToHead => const WebSignInPreviewLocation(
+      'Head to Head',
+      DesktopPane.tournaments,
+      'head-to-head',
+    ),
     TabKind.sitePage => const WebSignInPreviewLocation(
       'ChessEver',
       DesktopPane.tournaments,

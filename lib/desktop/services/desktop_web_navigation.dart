@@ -1,5 +1,7 @@
 import 'dart:async';
 
+import 'package:chessever/desktop/head_to_head/versus_models.dart';
+import 'package:chessever/desktop/head_to_head/versus_provider.dart';
 import 'package:chessever/desktop/news/news_links.dart';
 import 'package:chessever/desktop/news/news_providers.dart'
     show
@@ -221,6 +223,16 @@ Future<bool> _openWorkspaceLocation(
         if (entry.key != tabId) entry.key: entry.value,
       if (anchor != null && anchor.isNotEmpty) tabId: anchor,
     };
+    return true;
+  }
+  if (appSegments.firstOrNull == 'head-to-head') {
+    // `/app/head-to-head[/countries]`: the tab on show. The two sides are
+    // picked in the app and kept for the session.
+    container.read(versusKindProvider.notifier).state =
+        appSegments.elementAtOrNull(1) == 'countries'
+            ? VersusKind.countries
+            : VersusKind.players;
+    container.read(desktopTabsProvider.notifier).open(TabKind.headToHead);
     return true;
   }
   if (appSegments.firstOrNull == 'reports') {

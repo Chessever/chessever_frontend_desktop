@@ -97,6 +97,10 @@ enum TabKind {
   /// A chessever.com content page (About, FAQ, Privacy, Terms, marketing
   /// pages). The page lives per tab in `desktopSitePageByTabIdProvider`.
   sitePage,
+
+  /// Head to Head: the score of two players or two countries, with the
+  /// games behind it (the phone's Discovery › Head to Head).
+  headToHead,
 }
 
 extension TabKindLabel on TabKind {
@@ -160,6 +164,8 @@ extension TabKindLabel on TabKind {
         return 'Reports';
       case TabKind.sitePage:
         return 'ChessEver';
+      case TabKind.headToHead:
+        return 'Head to Head';
     }
   }
 }

@@ -1184,6 +1184,53 @@ class GameRepository extends BaseRepository {
     });
   }
 
+  /// One page of the games two players ([fideIds]) or two federations
+  /// ([federations]) played, newest first, without PGN (Head to Head).
+  ///
+  /// [lichessIds] maps a row's id to its relay `lichess_id` where the two
+  /// differ: the federation archive names relay games by either.
+  /// [rawFetched] counts every row read, decoded or not, so a caller knows
+  /// when the last page came back short.
+  Future<
+    ({List<Games> games, Map<String, String> lichessIds, int rawFetched})
+  >
+  getHeadToHeadGamesPage({
+    List<int>? fideIds,
+    List<String>? federations,
+    required int limit,
+    required int offset,
+  }) async {
+    assert((fideIds == null) != (federations == null));
+    return handleApiCall(() async {
+      var query = supabase.from('games').select(_gameSummarySelectColumns);
+      if (fideIds != null) {
+        query = query.contains('player_fide_ids', fideIds);
+      } else {
+        query = query.contains('player_feds', [
+          for (final code in federations!) _normalizeCountryCode(code),
+        ]);
+      }
+      final response = await query
+          .eq(kGameIsMirrorColumn, false)
+          .order('date_start', ascending: false, nullsFirst: false)
+          .order('last_move_time', ascending: false, nullsFirst: false)
+          .order('id', ascending: true)
+          .range(offset, offset + limit - 1);
+      final rows = (response as List).cast<Map<String, dynamic>>();
+      final lichessIds = <String, String>{
+        for (final row in rows)
+          if (row['id'] case final String id)
+            if (row['lichess_id'] case final String alias
+                when alias.isNotEmpty && alias != id)
+              id: alias,
+      };
+      final games = await compute(_decodeGamesInIsolate, [
+        for (final row in rows) json.encode(row),
+      ]);
+      return (games: games, lichessIds: lichessIds, rawFetched: rows.length);
+    });
+  }
+
   // Get "For You" games - personalized feed based on favorited players, country, and high ELO
   // This fetches ALL matching games and sorting/pagination is done in the provider
   Future<List<Games>> getForYouGames({

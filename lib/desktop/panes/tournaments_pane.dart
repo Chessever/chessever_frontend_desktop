@@ -327,13 +327,9 @@ class TournamentsPane extends HookConsumerWidget {
         if (readOnlyPresentation) return;
         ref.read(desktopTabsProvider.notifier).open(TabKind.reports);
       },
-      // The phone's Discovery › Events opens its events list; on desktop
-      // that list is Home itself, on its Current tab.
-      onEventsTap: () {
+      onHeadToHeadTap: () {
         if (readOnlyPresentation) return;
-        ref.read(desktopGlobalSearchQueryProvider.notifier).state = null;
-        ref.read(ge.selectedGroupCategoryProvider.notifier).state =
-            ge.GroupEventCategory.current;
+        ref.read(desktopTabsProvider.notifier).open(TabKind.headToHead);
       },
     );
 

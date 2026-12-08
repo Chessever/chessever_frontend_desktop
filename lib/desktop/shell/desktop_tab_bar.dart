@@ -2124,6 +2124,8 @@ IconData _iconFor(TabKind kind) {
       return Icons.newspaper_outlined;
     case TabKind.reports:
       return Icons.insights_outlined;
+    case TabKind.headToHead:
+      return Icons.compare_arrows_outlined;
     case TabKind.sitePage:
       return Icons.article_outlined;
     case TabKind.library:

@@ -187,12 +187,12 @@ void main() {
       collections.actions.onLikesTap();
       collections.actions.onNewsTap();
       collections.actions.onReportsTap();
-      collections.actions.onEventsTap();
+      collections.actions.onHeadToHeadTap();
       expect(find.byType(DesktopEventCountdownLine), findsOneWidget);
       expect(find.text('Event A'), findsOneWidget);
       // Home v3: Discovery is a four-by-two grid in the phone's order.
       final firstRow = ['Favorites', 'Countrymen', 'Collections', 'Likes'];
-      final secondRow = ['News', 'Reports', 'Miniatures', 'Events'];
+      final secondRow = ['News', 'Reports', 'Miniatures', 'Head to Head'];
       for (final row in [firstRow, secondRow]) {
         final xs =
             row.map((title) => tester.getTopLeft(find.text(title)).dx).toList();

@@ -48,6 +48,7 @@ enum DesktopAccessReason {
   premiumPgnCopy('premium_pgn_copy'),
   premiumBoardSplit('premium_board_split'),
   premiumTobyPrediction('premium_toby_prediction'),
+  premiumHeadToHead('premium_head_to_head'),
   premiumLikes('premium_likes'),
   premiumCommunityLikes('premium_community_likes'),
   quotaPrepOwnAccounts('quota_prep_own_accounts'),
@@ -410,6 +411,12 @@ _Requirement _requirementFor(
       return _miniatureRequirement(context, now);
     case DesktopFeature.communityLikes:
       return _communityLikesRequirement(context, now);
+    case DesktopFeature.headToHead:
+      // Picking sides is a view; the score, its games and every game action
+      // are Premium, as on the phone.
+      return _paidSourceFreeActions.contains(context.action)
+          ? _free
+          : const _Requirement.premium(DesktopAccessReason.premiumHeadToHead);
 
     case DesktopFeature.ownedDocument:
     case DesktopFeature.sharedBook:

@@ -58,6 +58,11 @@ enum DesktopFeature {
   /// Toby's prediction of the next move in the Board engine panel. Free on
   /// every edition; Gamebase decides who may read it.
   tobyPrediction,
+
+  /// Head to Head: the score of two players or two countries and the games
+  /// behind it. Picking the two sides is free; reading their score and
+  /// games, and opening one, is Premium (the phone's `versus_head_to_head`).
+  headToHead,
 }
 
 /// Where the user discovered the content a request acts on.

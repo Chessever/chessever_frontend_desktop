@@ -26,7 +26,7 @@ class DesktopDiscoveryActions {
     required this.onNewsTap,
     required this.onReportsTap,
     required this.onSmartCollectionTap,
-    required this.onEventsTap,
+    required this.onHeadToHeadTap,
   });
 
   final VoidCallback onFavoritesTap;
@@ -43,8 +43,9 @@ class DesktopDiscoveryActions {
   final VoidCallback onReportsTap;
   final ValueChanged<PremiumGamesType> onSmartCollectionTap;
 
-  /// The events list (the phone's Discovery › Events).
-  final VoidCallback onEventsTap;
+  /// The score of two players or two countries (the phone's Discovery ›
+  /// Head to Head).
+  final VoidCallback onHeadToHeadTap;
 }
 
 /// The tile surface: one tonal step above the page ([kBackgroundColor]) and
@@ -76,7 +77,8 @@ double desktopDiscoveryGridHeight(double width) {
 }
 
 /// The phone Discovery tab's entries, in its order (Feed is phone-only;
-/// Favorites and Countrymen lead, as on desktop).
+/// Events is Home itself here, so Head to Head, which the phone keeps hidden
+/// for now, takes its slot; Favorites and Countrymen lead, as on desktop).
 enum _DiscoveryEntry {
   favorites('Favorites'),
   countrymen('Countrymen'),
@@ -85,7 +87,7 @@ enum _DiscoveryEntry {
   news('News', art: 'assets/pngs/hub_news_simple.webp'),
   reports('Reports', art: 'assets/pngs/hub_reports_simple.webp'),
   miniatures('Miniatures', art: 'assets/pngs/hub_miniatures_icon.webp'),
-  events('Events', art: 'assets/pngs/hub_events_simple.webp');
+  headToHead('Head to Head', art: 'assets/pngs/hub_versus_simple.webp');
 
   const _DiscoveryEntry(this.title, {this.art});
 
@@ -103,7 +105,7 @@ enum _DiscoveryEntry {
     reports => actions.onReportsTap,
     miniatures =>
       () => actions.onSmartCollectionTap(PremiumGamesType.miniatures),
-    events => actions.onEventsTap,
+    headToHead => actions.onHeadToHeadTap,
   };
 }
 

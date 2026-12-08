@@ -1,3 +1,5 @@
+import 'package:chessever/desktop/head_to_head/versus_models.dart';
+import 'package:chessever/desktop/head_to_head/versus_provider.dart';
 import 'package:chessever/desktop/news/news_providers.dart'
     show
         DesktopNewsFeed,
@@ -62,6 +64,7 @@ String desktopWebBasePath(TabKind kind) => switch (kind) {
   // The website's Discovery links these app paths (lib/discovery.ts).
   TabKind.news => '/app/news',
   TabKind.reports => '/app/reports',
+  TabKind.headToHead => '/app/head-to-head',
   TabKind.sitePage => '/about',
 };
 
@@ -100,6 +103,7 @@ TabKind? desktopWebListKind(Uri uri) {
     '/inbox' || '/app/inbox' => TabKind.inbox,
     '/news' || '/app/news' || '/auxnews' || '/app/auxnews' => TabKind.news,
     '/reports' || '/app/reports' => TabKind.reports,
+    '/head-to-head' || '/app/head-to-head' => TabKind.headToHead,
     _ => null,
   };
 }
@@ -237,6 +241,10 @@ final desktopWebLocationProvider = Provider<String>((ref) {
       return ref.watch(desktopNewsFeedProvider) == DesktopNewsFeed.auxiliary
           ? '/app/auxnews'
           : '/app/news';
+    case TabKind.headToHead:
+      return ref.watch(versusKindProvider) == VersusKind.countries
+          ? '/app/head-to-head/countries'
+          : '/app/head-to-head';
     case TabKind.reports:
       final type = ref.watch(reportsGameTypeProvider);
       final day = ref.watch(reportsDateProvider);
