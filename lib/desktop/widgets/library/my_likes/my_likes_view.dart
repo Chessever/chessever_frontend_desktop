@@ -27,6 +27,7 @@ import 'package:chessever/desktop/widgets/library/library_table_row_style.dart';
 import 'package:chessever/desktop/widgets/library/my_likes/like_tags_dialog.dart';
 import 'package:chessever/desktop/auth/desktop_access_decision.dart';
 import 'package:chessever/desktop/auth/desktop_access_policy.dart';
+import 'package:chessever/desktop/auth/web_pgn_access.dart';
 import 'package:chessever/repository/library/library_repository.dart';
 import 'package:chessever/repository/library/models/library_folder.dart';
 import 'package:chessever/repository/library/models/saved_analysis.dart';
@@ -464,6 +465,8 @@ Future<void> _handleRowAction(
       if (likeId == null || likeId.isEmpty) return;
       await showLikeTagsDialog(context, likeId);
     case _LikeRowAction.copyPgn:
+      if (!await ensureWebPgnAccess(context, importing: false)) return;
+      if (!context.mounted) return;
       if (!await _admitLikeContentAction(
         context,
         ref,

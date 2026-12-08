@@ -4314,8 +4314,10 @@ class _BoardPaneContent extends HookConsumerWidget {
     }
 
     Future<void> savePgnAction() async {
-      // A PGN file is a copy of the game.
+      // A PGN file is a copy of the game: the same Premium gate as Copy PGN
+      // in the browser, where the file is a download.
       if (refuseCollectionCopy()) return;
+      if (!await ensureWebPgnAccess(context, importing: false)) return;
       await runBoardSave(savePgnActionImpl);
     }
 
