@@ -268,6 +268,7 @@ class NotationLadderView extends StatefulWidget {
     required this.onJump,
     this.showActiveHighlight = true,
     this.lichessAnnotations = const <int, LichessMoveAnnotation>{},
+    this.fetchedCommentText,
     this.userNags = const <int, List<int>>{},
     this.onSetUserQualityNag,
     this.onToggleUserNag,
@@ -339,6 +340,9 @@ class NotationLadderView extends StatefulWidget {
   /// for moves on the original mainline path; variation moves never have
   /// entries here.
   final Map<int, LichessMoveAnnotation> lichessAnnotations;
+
+  /// Editable fetched text, separate from the merged symbol/report annotation.
+  final Map<int, String>? fetchedCommentText;
 
   /// User-applied NAGs (`!`/`?`/...) keyed by the same zero-based mainline
   /// half-move index. Same scope as [lichessAnnotations] — mainline only.
@@ -3890,6 +3894,15 @@ class _LadderChipState extends State<_LadderChip>
     final cutPointer = widget.pointer;
     final positionedEditor = notationState?.widget.onEditPositionedComment;
     final clearTextComments = notationState?.widget.onClearMoveTextComments;
+    final fetchedComments = notationState?.widget.fetchedCommentText;
+    final fetchedText =
+        cutPointer.length != 1
+            ? null
+            : fetchedComments == null
+            ? widget.annotationComment?.trim()
+            : fetchedComments[cutPointer.single];
+    final hasFetchedComment = fetchedText?.isNotEmpty == true;
+    final editorText = hasFetchedComment ? fetchedText : widget.commentText;
     final commentActions = <DesktopContextMenuItem<Object>>[
       if (positionedEditor != null) ...[
         DesktopContextMenuItem<Object>(
@@ -3901,7 +3914,7 @@ class _LadderChipState extends State<_LadderChip>
         DesktopContextMenuItem<Object>(
           value: _LadderAction.editComment,
           icon: Icons.add_comment_outlined,
-          label: 'Comment after move',
+          label: hasFetchedComment ? 'Edit comment' : 'Comment after move',
           shortcut: notationState?.widget.afterMoveCommentShortcutLabel,
         ),
       ] else if (canComment)
@@ -3909,7 +3922,7 @@ class _LadderChipState extends State<_LadderChip>
           value: _LadderAction.editComment,
           icon: Icons.add_comment_outlined,
           label:
-              (widget.commentText ?? '').trim().isEmpty
+              (editorText ?? '').trim().isEmpty
                   ? 'Add comment'
                   : 'Edit comment',
         ),
@@ -3923,7 +3936,10 @@ class _LadderChipState extends State<_LadderChip>
     final canClearQuality =
         (widget.userHasQualityNag &&
             (canSetQuality || clearStoredQuality != null)) ||
-        (widget.hasStoredQualityNag && clearStoredQuality != null);
+        (clearStoredQuality != null &&
+            (widget.hasStoredQualityNag ||
+                widget.nags.any(_isMoveQualityNag) ||
+                widget.annotation?.useClassificationIcon == true));
     final canAnnotate = canQualityAnnotate || canClearQuality;
     final canClearAllCommentary =
         notationState?.widget.onClearAllCommentary != null;
@@ -4095,8 +4111,9 @@ class _LadderChipState extends State<_LadderChip>
           clearTextComments(cutPointer);
         }
       case _LadderAction.clearAnnotation:
+        if (!identical(notationState?.widget.game, cutGame)) return;
         if (clearStoredQuality != null) {
-          clearStoredQuality(widget.pointer);
+          clearStoredQuality(cutPointer);
         } else {
           widget.onSetUserQualityNag?.call(null);
         }
@@ -4117,7 +4134,7 @@ class _LadderChipState extends State<_LadderChip>
         }
         final next = await showMoveCommentEditor(
           context,
-          initialComment: widget.commentText ?? '',
+          initialComment: editorText ?? '',
         );
         if (mounted &&
             next != null &&
