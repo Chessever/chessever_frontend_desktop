@@ -1,4 +1,5 @@
 import 'package:chessever/desktop/services/player_score_card_results.dart';
+import 'package:chessever/desktop/widgets/desktop_header_action_button.dart';
 import 'package:chessever/desktop/widgets/player_score_card_view.dart';
 import 'package:chessever/providers/favorite_players_provider.dart';
 import 'package:chessever/providers/player_backfill_provider.dart';
@@ -14,9 +15,12 @@ import 'package:chessever/screens/tour_detail/provider/tour_detail_mode_provider
 import 'package:chessever/services/official_round_results.dart';
 import 'package:chessever/theme/app_theme.dart';
 import 'package:chessever/utils/responsive_helper.dart';
+import 'package:chessever/utils/svg_asset.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/widgets.dart';
+import 'package:flutter_svg/flutter_svg.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:forui/forui.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
 // IM Atilla Kuru in the Croatian Team Championship 2026 (tour EkpniHMl,
@@ -496,6 +500,56 @@ void main() {
     expect(type(find.text('NP'))?.height, change?.height);
   });
 
+  testWidgets('scorecard actions sit next to their related content', (
+    tester,
+  ) async {
+    await _pumpCard(tester, _games(_kuruRows()));
+
+    final profile = find.text('Open player profile');
+    expect(profile, findsOneWidget);
+    final profileRect = tester.getRect(profile);
+    final score = tester.getRect(find.text('4 / 9'));
+    final gamesHeading = tester.getRect(find.text('Tournament games'));
+    expect(profileRect.top, greaterThan(score.bottom));
+    expect(profileRect.right, lessThan(gamesHeading.left));
+    expect(profile.hitTestable(), findsOneWidget);
+    final profileButton = tester.getRect(
+      find.byType(DesktopHeaderActionButton),
+    );
+    expect(profileButton.left, 20);
+    expect(profileButton.width, 320);
+  });
+
+  testWidgets('scorecard uses the phone heart in both favorite states', (
+    tester,
+  ) async {
+    await _pumpCard(tester, _games(_kuruRows()));
+    final outline = _heartAsset(SvgAsset.favouriteIcon2);
+    final filled = _heartAsset(SvgAsset.favouriteRedIcon);
+    expect(outline, findsOneWidget);
+    final favoriteControl = find.ancestor(
+      of: outline,
+      matching: find.byType(FButton),
+    );
+    expect(favoriteControl.hitTestable(), findsOneWidget);
+    final name = tester.getRect(find.text('Kuru, Atilla'));
+    final favorite = tester.getRect(favoriteControl);
+    expect(favorite.left - name.right, inInclusiveRange(0, 32));
+    expect(favorite.center.dy, closeTo(name.center.dy, 2));
+    expect(filled, findsNothing);
+    expect(find.text('Favorite'), findsNothing);
+
+    final container = ProviderScope.containerOf(
+      tester.element(find.byType(PlayerScoreCardView)),
+    );
+    final favorites = container.read(favoritePlayersProviderNew.notifier);
+    (favorites as _TestFavorites).markFavorited();
+    await tester.pump();
+    expect(outline, findsNothing);
+    expect(filled, findsOneWidget);
+    expect(find.text('Favorited'), findsNothing);
+  });
+
   testWidgets('two lists on one card: an estimate for each, no total', (
     tester,
   ) async {
@@ -581,7 +635,7 @@ Future<void> _pumpCard(WidgetTester tester, List<GamesTourModel> games) async {
           (ref) => PlayerProfileDataSource.twic,
         ),
         selectedBroadcastModelProvider.overrideWith((ref) => null),
-        favoritePlayersProviderNew.overrideWith(_NoFavorites.new),
+        favoritePlayersProviderNew.overrideWith(_TestFavorites.new),
       ],
       child: WidgetsApp(
         color: kBackgroundColor,
@@ -607,7 +661,27 @@ Future<void> _pumpCard(WidgetTester tester, List<GamesTourModel> games) async {
   await tester.pump(const Duration(milliseconds: 50));
 }
 
-class _NoFavorites extends FavoritePlayersNotifierNew {
+Finder _heartAsset(String asset) => find.byWidgetPredicate(
+  (widget) =>
+      widget is SvgPicture &&
+      widget.bytesLoader is SvgAssetLoader &&
+      (widget.bytesLoader as SvgAssetLoader).assetName == asset,
+);
+
+class _TestFavorites extends FavoritePlayersNotifierNew {
   @override
   Future<List<FavoritePlayer>> build() async => const [];
+
+  void markFavorited() {
+    state = AsyncData([
+      FavoritePlayer(
+        id: 'favorite',
+        userId: 'test-user',
+        playerName: 'Kuru, Atilla',
+        metadata: const {},
+        createdAt: DateTime.utc(2026),
+        updatedAt: DateTime.utc(2026),
+      ),
+    ]);
+  }
 }
