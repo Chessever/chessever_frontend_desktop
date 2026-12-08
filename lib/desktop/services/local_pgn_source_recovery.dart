@@ -222,7 +222,9 @@ LocalPgnIdentityOutcome matchLocalPgnRecordByIdentity({
       if (match.index == identity.storedIndex) match,
   ];
   if (atStored.length == 1) {
-    return LocalPgnIdentityResolved(_resolutionOf(ranges.length, atStored.single));
+    return LocalPgnIdentityResolved(
+      _resolutionOf(ranges.length, atStored.single),
+    );
   }
   return LocalPgnIdentityAmbiguous(strongest.length, best);
 }
@@ -339,7 +341,8 @@ String localPgnOpenErrorMessage(Object error) {
   if (error is LocalPgnGameUnavailableException) return error.message;
   const statePrefix = 'Bad state: ';
   final text = error.toString().trim();
-  if (text.startsWith(statePrefix)) return text.substring(statePrefix.length).trim();
+  if (text.startsWith(statePrefix))
+    return text.substring(statePrefix.length).trim();
   return text;
 }
 
@@ -388,9 +391,8 @@ typedef LocalPgnIdentityResolver =
       required LocalPgnRecordIdentity identity,
     });
 
-typedef LocalPgnFileStatReader = Future<LocalPgnFileStat?> Function(
-  String sourcePath,
-);
+typedef LocalPgnFileStatReader =
+    Future<LocalPgnFileStat?> Function(String sourcePath);
 
 enum _ReindexOutcome { reindexed, alreadyCurrent, failed }
 
@@ -459,7 +461,10 @@ class LocalPgnSourceRecovery {
       );
     }
 
-    var outcome = await _resolveInBackground(path: sourcePath, identity: identity);
+    var outcome = await _resolveInBackground(
+      path: sourcePath,
+      identity: identity,
+    );
     switch (outcome) {
       case LocalPgnIdentityUnreadable(:final detail):
         throw LocalPgnGameUnavailableException(
@@ -478,7 +483,10 @@ class LocalPgnSourceRecovery {
         // still re-resolve afterwards, because the file may have been rewritten
         // while the rescan ran.
         await _reindexOnce(key: key, sourcePath: sourcePath);
-        outcome = await _resolveInBackground(path: sourcePath, identity: identity);
+        outcome = await _resolveInBackground(
+          path: sourcePath,
+          identity: identity,
+        );
         switch (outcome) {
           case LocalPgnIdentityUnreadable(:final detail):
             throw LocalPgnGameUnavailableException(
@@ -523,17 +531,22 @@ class LocalPgnSourceRecovery {
     // Another writer (a save, an append, an external editor) touched the file
     // while it was re-indexed: resolve again against the newest snapshot so the
     // caller never opens coordinates that were captured before the change.
-    final refreshed = await _resolveInBackground(path: sourcePath, identity: identity);
+    final refreshed = await _resolveInBackground(
+      path: sourcePath,
+      identity: identity,
+    );
     return switch (refreshed) {
       LocalPgnIdentityResolved(:final resolution) => resolution,
-      LocalPgnIdentityAmbiguous() => throw LocalPgnGameUnavailableException(
-        sourcePath: sourcePath,
-        failure: LocalPgnRecoveryFailure.ambiguousIdentity,
-      ),
-      LocalPgnIdentityNotFound() => throw LocalPgnGameUnavailableException(
-        sourcePath: sourcePath,
-        failure: LocalPgnRecoveryFailure.gameMissing,
-      ),
+      LocalPgnIdentityAmbiguous() =>
+        throw LocalPgnGameUnavailableException(
+          sourcePath: sourcePath,
+          failure: LocalPgnRecoveryFailure.ambiguousIdentity,
+        ),
+      LocalPgnIdentityNotFound() =>
+        throw LocalPgnGameUnavailableException(
+          sourcePath: sourcePath,
+          failure: LocalPgnRecoveryFailure.gameMissing,
+        ),
       LocalPgnIdentityUnreadable(:final detail) =>
         throw LocalPgnGameUnavailableException(
           sourcePath: sourcePath,
@@ -563,13 +576,11 @@ class LocalPgnSourceRecovery {
     _inFlightReindex[key] = future;
     // Joiners await `future` itself; the cleanup future's own result (including
     // a duplicate error) is deliberately dropped.
-    future
-        .whenComplete(() {
-          if (identical(_inFlightReindex[key], future)) {
-            _inFlightReindex.remove(key);
-          }
-        })
-        .ignore();
+    future.whenComplete(() {
+      if (identical(_inFlightReindex[key], future)) {
+        _inFlightReindex.remove(key);
+      }
+    }).ignore();
     return future;
   }
 
@@ -659,9 +670,10 @@ bool _matchesHeaderIdentity(String raw, LocalPgnRecordIdentity identity) {
   return true;
 }
 
-String _normalizeTagValue(String value) => value
-    .replaceAll(r'\"', '"')
-    .replaceAll(r'\\', r'\')
-    .replaceAll(RegExp(r'\s+'), ' ')
-    .trim()
-    .toLowerCase();
+String _normalizeTagValue(String value) =>
+    value
+        .replaceAll(r'\"', '"')
+        .replaceAll(r'\\', r'\')
+        .replaceAll(RegExp(r'\s+'), ' ')
+        .trim()
+        .toLowerCase();

@@ -39,8 +39,10 @@ enum MacOsReleaseArch {
   static MacOsReleaseArch? tryParse(String? raw) {
     final key = (raw ?? '').trim().toLowerCase();
     return switch (key) {
-      'arm64' || 'aarch64' || 'apple-silicon' || 'silicon' =>
-        MacOsReleaseArch.arm64,
+      'arm64' ||
+      'aarch64' ||
+      'apple-silicon' ||
+      'silicon' => MacOsReleaseArch.arm64,
       'x64' || 'x86_64' || 'amd64' || 'intel' => MacOsReleaseArch.x64,
       _ => null,
     };

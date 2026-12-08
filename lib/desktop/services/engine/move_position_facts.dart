@@ -121,7 +121,8 @@ const double kBandBetterMax = 90;
 const double kBandHysteresisPp = 2;
 
 OutcomeBand outcomeBandFor(double moverWinPercent) {
-  if (moverWinPercent <= kBandClearlyLosingMax) return OutcomeBand.clearlyLosing;
+  if (moverWinPercent <= kBandClearlyLosingMax)
+    return OutcomeBand.clearlyLosing;
   if (moverWinPercent <= kBandWorseMax) return OutcomeBand.worse;
   if (moverWinPercent < kBandCompetitiveMax) return OutcomeBand.competitive;
   if (moverWinPercent < kBandBetterMax) return OutcomeBand.better;
@@ -312,11 +313,8 @@ MovePositionFacts describeMove({
       }
     }
 
-    final landsSafely = !isNetHangingPiece(
-      after,
-      square: move.to,
-      owner: mover,
-    );
+    final landsSafely =
+        !isNetHangingPiece(after, square: move.to, owner: mover);
 
     final wasAttacked = isSquareAttackedBy(position, move.from, opponent);
     final wasHanging =
@@ -342,8 +340,7 @@ MovePositionFacts describeMove({
       isRecaptureOnLastCaptureSquare:
           previousTo != null && previousTo == move.to && captured != null,
       capturedPieceWasLoose:
-          captured != null &&
-          defenderCount(position, move.to, opponent) == 0,
+          captured != null && defenderCount(position, move.to, opponent) == 0,
       materialBeforeForMover: materialBeforeWhite * sign,
       materialAfterForMover: materialAfterWhite * sign,
     );

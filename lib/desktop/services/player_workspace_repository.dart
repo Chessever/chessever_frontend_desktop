@@ -2101,7 +2101,10 @@ Map<String, String> _pgnHeaders(String pgn) {
 }
 
 String _normalizePlayerName(String? name) {
-  return (name ?? '').toLowerCase().replaceAll(_playerNameSeparators, '').trim();
+  return (name ?? '')
+      .toLowerCase()
+      .replaceAll(_playerNameSeparators, '')
+      .trim();
 }
 
 String? _normalizeFideId(String? value) {

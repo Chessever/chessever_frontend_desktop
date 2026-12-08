@@ -1782,7 +1782,8 @@ bool _sideMatchesIdentity(
     return true;
   }
   if (!_allowsNameFallback(
-    row['${normalizedSide}FideId'], _normalizedFilterValues(fideIds),
+    row['${normalizedSide}FideId'],
+    _normalizedFilterValues(fideIds),
   )) {
     return false;
   }
@@ -1792,7 +1793,8 @@ bool _sideMatchesIdentity(
 
 bool _allowsNameFallback(Object? sideFideId, Set<String> wantedFideIds) {
   final actual = sideFideId?.toString().trim().toLowerCase() ?? '';
-  return wantedFideIds.isEmpty || actual.isEmpty ||
+  return wantedFideIds.isEmpty ||
+      actual.isEmpty ||
       wantedFideIds.contains(actual);
 }
 

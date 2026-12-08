@@ -40,8 +40,7 @@ class _SystemDesktopShutdownWindowController
   const _SystemDesktopShutdownWindowController();
 
   @override
-  bool get isSupported =>
-      hostIsMacOS || hostIsWindows || hostIsLinux;
+  bool get isSupported => hostIsMacOS || hostIsWindows || hostIsLinux;
 
   @override
   bool get isWindows => hostIsWindows;

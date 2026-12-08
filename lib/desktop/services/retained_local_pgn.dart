@@ -11,20 +11,23 @@ import 'local_library_game_updater.dart';
 import 'local_pgn_source.dart';
 import 'local_pgn_source_recovery.dart';
 
-final retainedLocalPgnHydratorProvider =
-    Provider<Future<TournamentGameSummary> Function(TournamentGameSummary)>(
-      (ref) => (game) => hydrateRetainedLocalPgn(
+final retainedLocalPgnHydratorProvider = Provider<
+  Future<TournamentGameSummary> Function(TournamentGameSummary)
+>(
+  (ref) =>
+      (game) => hydrateRetainedLocalPgn(
         game,
         recovery: LocalPgnSourceRecovery(
           // Re-indexing goes through the repository, so the rescan shares the
           // single local-cache writer queue (AGENTS.md §3) and is single-flight
           // per source path.
-          reindexSource: (sourcePath) => ref
-              .read(localChessDatabaseRepositoryProvider)
-              .reconcileLocalPgnCacheFromFile(databasePath: sourcePath),
+          reindexSource:
+              (sourcePath) => ref
+                  .read(localChessDatabaseRepositoryProvider)
+                  .reconcileLocalPgnCacheFromFile(databasePath: sourcePath),
         ),
       ),
-    );
+);
 
 /// Activation is a read refresh, not permission to overwrite an old revision.
 /// Validate physical identity but acquire the current annotation revision. The

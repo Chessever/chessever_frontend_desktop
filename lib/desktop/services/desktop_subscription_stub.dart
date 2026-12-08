@@ -56,24 +56,32 @@ class DesktopSubscriptionDependencies {
   /// Production wiring: Supabase auth, the `entitlement` edge function and the
   /// shared-preferences offline record.
   factory DesktopSubscriptionDependencies.live({bool useAppleStore = false}) {
-    DesktopAccountIdentity? identityOf(User? user) => user == null
-        ? null
-        : DesktopAccountIdentity(id: user.id, isAnonymous: user.isAnonymous);
+    DesktopAccountIdentity? identityOf(User? user) =>
+        user == null
+            ? null
+            : DesktopAccountIdentity(
+              id: user.id,
+              isAnonymous: user.isAnonymous,
+            );
     return DesktopSubscriptionDependencies(
       isBackendAvailable: () => DesktopSupabaseInit.isInitialized,
-      currentAccount: () =>
-          identityOf(Supabase.instance.client.auth.currentUser),
-      authChanges: () => Supabase.instance.client.auth.onAuthStateChange.map(
-        (event) => identityOf(event.session?.user),
-      ),
-      fetchEntitlement: ({required bool forceSessionRefresh}) => useAppleStore
-          ? MacAppStoreBilling.instance.currentEntitlement(
-              forceSessionRefresh: forceSessionRefresh,
-            )
-          : DesktopBillingService.instance.currentEntitlement(
-              forceSessionRefresh: forceSessionRefresh,
-            ),
-      readOfflineVerification: DesktopOfflineAccessCache.readOfflineVerification,
+      currentAccount:
+          () => identityOf(Supabase.instance.client.auth.currentUser),
+      authChanges:
+          () => Supabase.instance.client.auth.onAuthStateChange.map(
+            (event) => identityOf(event.session?.user),
+          ),
+      fetchEntitlement:
+          ({required bool forceSessionRefresh}) =>
+              useAppleStore
+                  ? MacAppStoreBilling.instance.currentEntitlement(
+                    forceSessionRefresh: forceSessionRefresh,
+                  )
+                  : DesktopBillingService.instance.currentEntitlement(
+                    forceSessionRefresh: forceSessionRefresh,
+                  ),
+      readOfflineVerification:
+          DesktopOfflineAccessCache.readOfflineVerification,
       recordEntitlement: DesktopOfflineAccessCache.recordEntitlement,
       signOut: () => Supabase.instance.client.auth.signOut(),
     );
@@ -432,7 +440,9 @@ class DesktopSubscriptionNotifier extends SubscriptionNotifier {
     _armExpiry(
       generation,
       account,
-      !record.inBillingGracePeriod && expiry != null && expiry.isBefore(graceEnd)
+      !record.inBillingGracePeriod &&
+              expiry != null &&
+              expiry.isBefore(graceEnd)
           ? expiry
           : graceEnd,
     );
@@ -482,7 +492,8 @@ final Override desktopSubscriptionOverride = subscriptionProvider.overrideWith(
     dependencies: DesktopSubscriptionDependencies.live(
       // The native SDK has one customer identity per process. Detached
       // boards verify the backend mirror; only the main engine owns the SDK.
-      useAppleStore: isMacAppStore &&
+      useAppleStore:
+          isMacAppStore &&
           ref.read(desktopWindowRoleProvider) == DesktopWindowRole.main,
     ),
   ),

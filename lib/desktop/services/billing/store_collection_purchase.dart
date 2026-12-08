@@ -60,7 +60,8 @@ Map<String, Object?> collectionPurchaseEventProps({
   String? surface,
   CollectionPurchaseStatus? status,
 }) {
-  final productId = status?.price?.productId ?? collection.priceForViewer?.productId;
+  final productId =
+      status?.price?.productId ?? collection.priceForViewer?.productId;
   final viewerPrice = status?.viewerPrice ?? collection.viewerPrice;
   return {
     'collection_id': collection.id.isEmpty ? null : collection.id,

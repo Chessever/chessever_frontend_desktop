@@ -8,7 +8,8 @@ import 'package:chessever/utils/host_platform.dart';
 
 // Re-export the upstream enum so call-sites can use `StockfishState.ready`
 // regardless of which backend is active. The values match across mobile/desktop.
-export 'package:chessever/web/shims/stockfish_upstream.dart' show StockfishState;
+export 'package:chessever/web/shims/stockfish_upstream.dart'
+    show StockfishState;
 
 /// Maximum time for the spawned process to finish the UCI handshake.
 const desktopStockfishUciHandshakeTimeout = Duration(seconds: 5);
@@ -68,8 +69,7 @@ class Stockfish {
       throw StateError('Multiple instances are not supported, yet.');
     }
 
-    final useDesktopBackend =
-        hostIsMacOS || hostIsWindows || hostIsLinux;
+    final useDesktopBackend = hostIsMacOS || hostIsWindows || hostIsLinux;
 
     if (useDesktopBackend) {
       final s = Stockfish._desktop();

@@ -165,10 +165,7 @@ class DesktopPlayerProfileGamesNotifier extends PlayerProfileGamesNotifier {
   @override
   void setSearchQuery(String query) {
     if (state.searchQuery == query) return;
-    _gate(
-      _criteriaFor(searchQuery: query),
-      () => super.setSearchQuery(query),
-    );
+    _gate(_criteriaFor(searchQuery: query), () => super.setSearchQuery(query));
   }
 
   @override
