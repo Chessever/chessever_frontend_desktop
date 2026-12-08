@@ -190,20 +190,19 @@ Future<bool> _openWorkspaceLocation(
       segments.firstOrNull == 'app' ? segments.sublist(1) : segments;
   if (appSegments.firstOrNull case 'news' || 'auxnews') {
     // `/news[/partners/<source>]/<id>[/<slug>]` and `/auxnews/<id>[/<slug>]`:
-    // the article opens in the News reader on its feed; a bare `/news` or
-    // `/auxnews` opens that feed's list.
+    // a News article opens in the reader; a bare `/news` opens the list.
+    // Auxiliary News is not offered in the app, so `/auxnews` and its
+    // articles open the News list.
     final link = NewsLink.parse(
       Uri.https('chessever.com', '/${appSegments.join('/')}'),
     );
     if (appSegments.length > 1 && link?.key == null) return false;
+    final key = link?.key;
     container.read(desktopTabsProvider.notifier).open(TabKind.news);
     container.read(desktopNewsFeedProvider.notifier).state =
-        link?.publisher.isAuxiliary == true ||
-                appSegments.firstOrNull == 'auxnews'
-            ? DesktopNewsFeed.auxiliary
-            : DesktopNewsFeed.main;
+        DesktopNewsFeed.main;
     container.read(desktopNewsSelectedArticleIdProvider.notifier).state =
-        link?.key;
+        key == null || DesktopNewsFeed.shownOfKey(key) == null ? null : key;
     return true;
   }
   if (SitePage.ofPath(path) case final page?) {

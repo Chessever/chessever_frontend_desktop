@@ -194,7 +194,8 @@ void main() {
       );
       expect(container.read(desktopNewsSelectedArticleIdProvider), isNull);
 
-      // Auxiliary News: the list and an article open on the auxiliary feed.
+      // Auxiliary News is not offered: its list address and its article
+      // links open ChessEver's News list, with no story selected.
       expect(
         await openDesktopWebLocation(
           Uri.parse('/app/auxnews'),
@@ -203,10 +204,8 @@ void main() {
         ),
         true,
       );
-      expect(
-        container.read(desktopNewsFeedProvider),
-        DesktopNewsFeed.auxiliary,
-      );
+      expect(container.read(desktopNewsFeedProvider), DesktopNewsFeed.main);
+      expect(container.read(desktopNewsSelectedArticleIdProvider), isNull);
       expect(
         await openDesktopAttachment(
           Uri.parse('https://chessever.com/auxnews/623/a-slug'),
@@ -215,18 +214,16 @@ void main() {
         ),
         true,
       );
-      expect(
-        container.read(desktopNewsFeedProvider),
-        DesktopNewsFeed.auxiliary,
-      );
-      expect(container.read(desktopNewsSelectedArticleIdProvider), isNotNull);
-      // A main News link switches back.
+      expect(container.read(desktopNewsFeedProvider), DesktopNewsFeed.main);
+      expect(container.read(desktopNewsSelectedArticleIdProvider), isNull);
+      // A main News link still opens its article.
       await openDesktopWebLocation(
         Uri.parse('/news/828'),
         container,
         openWebsite: open,
       );
       expect(container.read(desktopNewsFeedProvider), DesktopNewsFeed.main);
+      expect(container.read(desktopNewsSelectedArticleIdProvider), '828');
 
       // The phone's shared Reports form selects the type and the day.
       expect(

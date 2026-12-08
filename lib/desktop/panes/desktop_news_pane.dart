@@ -11,7 +11,6 @@ import 'package:chessever/desktop/news/news_providers.dart';
 import 'package:chessever/desktop/news/news_reader.dart';
 import 'package:chessever/desktop/widgets/desktop_keyboard_action.dart';
 import 'package:chessever/desktop/widgets/desktop_scroll_controller.dart';
-import 'package:chessever/desktop/widgets/desktop_segmented_tabs.dart';
 import 'package:chessever/desktop/widgets/desktop_spinner.dart';
 import 'package:chessever/desktop/widgets/desktop_toast.dart';
 import 'package:chessever/desktop/widgets/desktop_toolbar_pill_button.dart';
@@ -35,9 +34,8 @@ const double _thumbHeight = 63;
 /// list on the left and the selected story's reader on the right. Narrow
 /// panes show the list, then the reader in its place with a way back.
 ///
-/// A switch in the header turns to Auxiliary News (the website's
-/// `/auxnews`): its own list, paged on its own and keeping its own scroll
-/// position, read in the same reader.
+/// Only ChessEver's own News is offered. Auxiliary News (the website's
+/// `/auxnews`) is not shown here: its links open the News list instead.
 ///
 /// Keys: ArrowUp / ArrowDown move through the stories, Enter or Space opens
 /// one on a narrow pane, Escape goes back to the list there, and PageUp /
@@ -89,22 +87,14 @@ class _DesktopNewsPaneState extends ConsumerState<DesktopNewsPane> {
     });
   }
 
-  /// The list a story belongs to wins: an Auxiliary News article opened from
-  /// a link or a related row turns the switch to Auxiliary, and back.
+  /// The offered list a story belongs to wins. A story from a feed the pane
+  /// does not show (Auxiliary News) leaves the list as it is.
   void _syncFeedToSelection(String? key) {
     if (key == null) return;
-    final feed = DesktopNewsFeed.ofKey(key);
+    final feed = DesktopNewsFeed.shownOfKey(key);
+    if (feed == null) return;
     final current = ref.read(desktopNewsFeedProvider.notifier);
     if (current.state != feed) current.state = feed;
-  }
-
-  /// The reader's own switch: the other list, at its newest story.
-  void _switchFeed(DesktopNewsFeed feed) {
-    if (feed == _feed && ref.read(desktopNewsFeedProvider) == feed) return;
-    ref.read(desktopNewsSelectedArticleIdProvider.notifier).state = null;
-    ref.read(desktopNewsFeedProvider.notifier).state = feed;
-    setState(() => _cursor = null);
-    _focus.requestFocus();
   }
 
   @override
@@ -366,13 +356,14 @@ class _DesktopNewsPaneState extends ConsumerState<DesktopNewsPane> {
   Widget _layout(BuildContext context) {
     _narrow = DesktopWidthBreakpoint.isBelow(context);
     final selected = ref.watch(desktopNewsSelectedArticleIdProvider);
-    // An open story's own list until the switch catches up with it (a
-    // shared Auxiliary link sets the story first), so the list and the
-    // reader never disagree for a frame.
-    final feed =
-        selected == null
-            ? ref.watch(desktopNewsFeedProvider)
-            : DesktopNewsFeed.ofKey(selected);
+    // Only an offered list has a story here. An Auxiliary key left in a
+    // restored tab reads as no story, never as an Auxiliary article, and the
+    // open story's own list is used so the list and the reader never
+    // disagree for a frame.
+    final DesktopNewsFeed? shown =
+        selected == null ? null : DesktopNewsFeed.shownOfKey(selected);
+    final DesktopNewsFeed feed = shown ?? ref.watch(desktopNewsFeedProvider);
+    final String? articleKey = shown == null ? null : selected;
     _feed = feed;
     final catalog = newsCatalogProviderFor(feed);
     final state = ref.watch(catalog);
@@ -381,14 +372,12 @@ class _DesktopNewsPaneState extends ConsumerState<DesktopNewsPane> {
         if (mounted) ref.read(catalog.notifier).ensureLoaded();
       });
     }
-    final reading = _narrow && selected != null;
-    final current = _current(state, selected);
+    final reading = _narrow && articleKey != null;
+    final current = _current(state, articleKey);
 
     final header = _Header(
-      feed: feed,
       reading: reading,
       refreshing: state.refreshing,
-      onFeed: _switchFeed,
       onBack: _back,
       onRefresh: () => unawaited(_refresh()),
     );
@@ -406,7 +395,7 @@ class _DesktopNewsPaneState extends ConsumerState<DesktopNewsPane> {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           header,
-          Expanded(child: reading ? _readerFor(selected) : list),
+          Expanded(child: reading ? _readerFor(articleKey) : list),
         ],
       );
     }
@@ -494,22 +483,18 @@ class _FeedListController extends DesktopScrollController {
   }
 }
 
-/// The News / Auxiliary switch and Refresh; on a narrow pane while reading,
-/// the way back to the list the story came from.
+/// The News pane's title and Refresh; on a narrow pane while reading, the way
+/// back to the list.
 class _Header extends StatelessWidget {
   const _Header({
-    required this.feed,
     required this.reading,
     required this.refreshing,
-    required this.onFeed,
     required this.onBack,
     required this.onRefresh,
   });
 
-  final DesktopNewsFeed feed;
   final bool reading;
   final bool refreshing;
-  final ValueChanged<DesktopNewsFeed> onFeed;
   final VoidCallback onBack;
   final VoidCallback onRefresh;
 
@@ -520,22 +505,19 @@ class _Header extends StatelessWidget {
       children: [
         if (reading)
           _Pill(
-            label:
-                feed == DesktopNewsFeed.auxiliary
-                    ? 'All auxiliary news'
-                    : 'All news',
+            label: 'All news',
             icon: Icons.arrow_back_rounded,
             onPress: onBack,
           )
         else
-          DesktopSegmentedTabs<DesktopNewsFeed>(
-            key: const ValueKey('news_feed_switch'),
-            tabs: [
-              for (final value in DesktopNewsFeed.values)
-                DesktopSegmentedTab(value: value, label: value.label),
-            ],
-            selected: feed,
-            onChanged: onFeed,
+          const Text(
+            'News',
+            style: TextStyle(
+              color: kWhiteColor,
+              fontSize: 15,
+              fontWeight: FontWeight.w700,
+              letterSpacing: -0.1,
+            ),
           ),
         const Spacer(),
         if (!reading)
