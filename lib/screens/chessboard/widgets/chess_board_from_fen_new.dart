@@ -4,6 +4,8 @@ import 'package:chessever/providers/board_settings_provider_new.dart';
 import 'package:chessever/providers/engine_settings_provider.dart';
 import 'package:chessever/repository/gamebase/gamebase_repository.dart';
 import 'package:chessever/repository/supabase/game/game_repository.dart';
+import 'package:chessever/screens/chessboard/provider/current_eval_provider.dart'
+    show rememberGameCardPgnEval;
 import 'package:chessever/screens/chessboard/provider/game_pgn_stream_provider.dart';
 import 'package:chessever/screens/chessboard/utils/game_share_utils.dart';
 import 'package:chessever/screens/chessboard/provider/chess_board_screen_provider_new_worker.dart';
@@ -84,6 +86,7 @@ class _ResolvedFenKey {
     required this.pgn,
     required this.lastMove,
     required this.allowGamebaseFallback,
+    this.finishedGameId,
   }) : pgnHash = pgn?.hashCode ?? 0,
        pgnLength = pgn?.length ?? 0;
 
@@ -94,6 +97,12 @@ class _ResolvedFenKey {
       pgn: game.pgn,
       lastMove: game.lastMove,
       allowGamebaseFallback: _isGamebasePreviewGame(game),
+      // A finished broadcast game's `games` row holds its final PGN, which
+      // the eval bar may read when this row came without it.
+      finishedGameId:
+          game.gameStatus.isFinished && !_isGamebasePreviewGame(game)
+              ? game.gameId
+              : null,
     );
   }
 
@@ -104,11 +113,13 @@ class _ResolvedFenKey {
   final int pgnLength;
   final String? lastMove;
   final bool allowGamebaseFallback;
+  final String? finishedGameId;
 
   @override
   bool operator ==(Object other) {
     return identical(this, other) ||
         other is _ResolvedFenKey &&
+            other.finishedGameId == finishedGameId &&
             other.gameId == gameId &&
             other.fen == fen &&
             other.pgnHash == pgnHash &&
@@ -127,6 +138,7 @@ class _ResolvedFenKey {
       pgnLength,
       lastMove,
       allowGamebaseFallback,
+      finishedGameId,
     );
   }
 }
@@ -146,6 +158,13 @@ final _resolvedFenProvider = Provider.autoDispose
         lastMove: key.lastMove,
       );
       if (freshestFen != null) {
+        // The eval bar reads the score the PGN already carries for this
+        // position before it asks anything else.
+        rememberGameCardPgnEval(
+          fen: freshestFen,
+          pgn: key.pgn,
+          finishedGameId: key.finishedGameId,
+        );
         return freshestFen;
       }
 

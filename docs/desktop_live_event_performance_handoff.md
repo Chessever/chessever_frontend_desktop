@@ -98,6 +98,22 @@ Fix, round 1:
   `_markLiveCardsIdle` in `tournament_games_view.dart`): while the surface is
   scrolling, a card whose evaluation is not in the local cache returns without
   fanning out to Gamebase/engine;
+* **cards read the PGN's own eval before the engine** (2026-12-07,
+  `rememberGameCardPgnEval` in `current_eval_provider.dart`,
+  `lib/utils/pgn_last_move_eval.dart`): the analysis Worker writes `[%eval]` on
+  every move of the games it reports, so a card's eval is that score first,
+  then the local cache, then Gamebase, and local Stockfish only when none has
+  one. A tournament list row carries no PGN, so a finished card reads its
+  game's PGN on demand (`CardPgnBatcher`, `id,pgn` only, 24 games a request,
+  newest card first, held while the list scrolls, dropped when the card is
+  gone; ~5 KB a game) and keeps the score in memory, never in the local eval
+  cache that boards read. Cards look exactly as before; the engine now runs
+  only for positions nothing has scored (live moves outside
+  `live_report_events`, games the Worker skipped, Gamebase and imported
+  games). To cut it further, extend the Worker's report coverage, never drop
+  the engine fallback. Production, 2026-12-07: 93.6% of finished games carry
+  `[%eval]`, Gamebase `/api/eval` (a Lichess dump lookup) answers 4% of card
+  positions;
 * **per-card eval tracing made opt-in** (`CHESSEVER_EVAL_TRACE`): the
   unconditional "GAMEBASE MISS" `debugPrint` was producing more than 1,300
   synchronous console writes per minute during a scroll;

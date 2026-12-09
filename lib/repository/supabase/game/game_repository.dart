@@ -1155,6 +1155,28 @@ class GameRepository extends BaseRepository {
     });
   }
 
+  /// The PGN of each game in [gameIds] it finds, and nothing else: a finished
+  /// game's card reads the eval its PGN records (`CardPgnBatcher`). An id
+  /// left out of the result has no row.
+  Future<Map<String, String?>> getGamePgnsByIds(List<String> gameIds) async {
+    final ids = gameIds.toSet().toList(growable: false);
+    if (ids.isEmpty) return const <String, String?>{};
+    return handleApiCall(() async {
+      final pgns = <String, String?>{};
+      for (final chunk in _chunks(ids, kUnplayedCheckInFilterChunkSize)) {
+        final response = await supabase
+            .from('games')
+            .select('id,pgn')
+            .inFilter('id', chunk);
+        for (final row in response as List) {
+          final id = row['id'];
+          if (id is String) pgns[id] = row['pgn'] as String?;
+        }
+      }
+      return pgns;
+    });
+  }
+
   Future<String?> getGamePgn(String gameId) async {
     return handleApiCall(() async {
       final response =
