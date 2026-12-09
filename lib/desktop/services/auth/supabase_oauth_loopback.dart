@@ -143,7 +143,7 @@ class SupabaseOAuthLoopback {
     final escaped = _escapeHtml(message);
     if (success) {
       return '<!doctype html><html><head><meta charset="utf-8"><title>'
-          'Signed in to ChessEver</title><style>body{background:#0C0C0E;'
+          'Signed in to ChessEver</title><style>body{background:#141416;'
           'color:#fff;font:16px -apple-system,Segoe UI,Roboto,sans-serif;'
           'display:flex;align-items:center;justify-content:center;'
           'height:100vh;margin:0;}div{text-align:center;}h1{margin:0 0 8px;'
@@ -153,7 +153,7 @@ class SupabaseOAuthLoopback {
           '</div></body></html>';
     }
     return '<!doctype html><html><head><meta charset="utf-8"><title>'
-        'Sign-in failed</title><style>body{background:#0C0C0E;color:#fff;'
+        'Sign-in failed</title><style>body{background:#141416;color:#fff;'
         'font:16px -apple-system,Segoe UI,Roboto,sans-serif;display:flex;'
         'align-items:center;justify-content:center;height:100vh;margin:0;}'
         'div{text-align:center;}h1{margin:0 0 8px;font-weight:600;}'

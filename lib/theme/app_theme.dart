@@ -4,7 +4,9 @@ import 'package:flutter/material.dart';
 const Color kPrimaryColor = Color(0xFF0FB4E5); // PRIMARY COLOR
 const Color kDarkBlue = Color(0xFF17AAD6);
 const Color kBlackColor = Color(0xFF000000); // BACKGROUND
-const Color kBackgroundColor = Color(0xFF0C0C0E); // BACKGROUND
+// The page: one tonal step under the game-card grey ([kBlack2Color]), so
+// cards lift off it without the page reading as black.
+const Color kBackgroundColor = Color(0xFF141416); // BACKGROUND
 const Color kLightYellowColor = Color(0xFFE9EDCC); // BACKGROUND
 const Color kWhiteColor = Color(0xFFFFFFFF); // WHITE
 const Color kPopUpColor = Color(0xff111111);

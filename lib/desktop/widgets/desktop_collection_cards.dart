@@ -6,11 +6,11 @@ import 'package:hooks_riverpod/hooks_riverpod.dart';
 
 import 'package:chessever/desktop/widgets/desktop_scroll_controller.dart'
     show scrollHoverSuppressed;
+import 'package:chessever/desktop/widgets/desktop_favorites_scatter.dart';
 import 'package:chessever/desktop/widgets/desktop_tappable.dart';
 import 'package:chessever/desktop/widgets/desktop_tooltip.dart';
-import 'package:chessever/providers/favorite_players_provider.dart';
 import 'package:chessever/screens/group_event/widget/premium_collection_cards.dart'
-    show FavoritePlayersGridBackground, FlagFullBackground;
+    show FlagFullBackground;
 import 'package:chessever/screens/premium_games/providers/premium_games_provider.dart';
 import 'package:chessever/theme/app_theme.dart';
 
@@ -52,17 +52,18 @@ class DesktopDiscoveryActions {
   // final VoidCallback onHeadToHeadTap;
 }
 
-/// The tile surface: one tonal step above the page ([kBackgroundColor]) and
-/// below raised cards ([kBlack2Color]), so the tiles read as set into it.
-const Color _kTileSurface = Color(0xFF141416);
+/// The tile surface: the game cards' grey ([kBlack2Color]), one tonal step
+/// above the page ([kBackgroundColor]), so Discovery and the cards below it
+/// read as one family.
+const Color _kTileSurface = kBlack2Color;
 
 /// The phone art is drawn on #0A0A0A. This lifts that ground to exactly
-/// [_kTileSurface] (0x0A→0x14, 0x0A→0x16) and leaves white where it is, so
+/// [_kTileSurface] (0x0A→0x1A, 0x0A→0x1C) and leaves white where it is, so
 /// a picture sits on the tile with no darker rectangle behind it.
 const ColorFilter _kArtOnTileSurface = ColorFilter.matrix(<double>[
-  0.9592, 0, 0, 0, 10.41, //
-  0, 0.9510, 0, 0, 12.49, //
-  0, 0, 0.9510, 0, 12.49, //
+  0.9347, 0, 0, 0, 16.65, //
+  0, 0.9347, 0, 0, 16.65, //
+  0, 0, 0.9265, 0, 18.73, //
   0, 0, 0, 1, 0, //
 ]);
 
@@ -286,7 +287,10 @@ class _DiscoveryTileState extends State<_DiscoveryTile> {
                         width: widget.width,
                         hovered: _hovered,
                       ),
-                      const _TileFade(),
+                      // Favorites keeps its circles clear of the label
+                      // instead, so nothing veils its faces.
+                      if (widget.entry != _DiscoveryEntry.favorites)
+                        const _TileFade(),
                       Positioned(
                         left: 16,
                         bottom: 13,
@@ -327,11 +331,11 @@ class _TileFade extends StatelessWidget {
         gradient: LinearGradient(
           colors: [
             _kTileSurface,
-            Color(0xE6141416),
-            Color(0xA6141416),
-            Color(0x59141416),
-            Color(0x1F141416),
-            Color(0x00141416),
+            Color(0xE61A1A1C),
+            Color(0xA61A1A1C),
+            Color(0x591A1A1C),
+            Color(0x1F1A1A1C),
+            Color(0x001A1A1C),
           ],
           stops: [0.22, 0.32, 0.42, 0.52, 0.62, 0.72],
         ),
@@ -356,23 +360,12 @@ class _TileArt extends ConsumerWidget {
     final readOnly = SignedOutEventsPresentationScope.maybeOf(context) != null;
     switch (entry) {
       case _DiscoveryEntry.favorites:
-        final hasFavorites =
-            !readOnly &&
-            (ref.watch(favoritePlayersProviderNew).valueOrNull?.isNotEmpty ??
-                false);
-        return Positioned(
-          right: -6,
-          top: -6,
-          bottom: -6,
-          width: width * 0.64,
-          child: Transform.rotate(
-            angle: -8 * math.pi / 180,
-            // The mosaic drifts only under the pointer: a drift that never
-            // stops would redraw the whole pane every frame, idle or not.
-            child:
-                hasFavorites
-                    ? FavoritePlayersGridBackground(animate: hovered)
-                    : const _AvatarDiscs(),
+        // The reader's favorites scattered on the tile, or the rating list's
+        // top players while there are none (and in the signed-out preview).
+        return Positioned.fill(
+          child: DesktopFavoritesScatter(
+            useFavorites: !readOnly,
+            labelClear: const Size(148, 50),
           ),
         );
       case _DiscoveryEntry.countrymen:
@@ -452,49 +445,6 @@ class _FeatherLeft extends StatelessWidget {
       child: child,
     );
   }
-}
-
-/// Quiet player discs standing in for the mosaic until the reader stars
-/// players (the empty Favorites tile, as in Home v3).
-class _AvatarDiscs extends StatelessWidget {
-  const _AvatarDiscs({this.size = 38, this.gap = 6});
-
-  final double size;
-  final double gap;
-
-  @override
-  Widget build(BuildContext context) {
-    return CustomPaint(painter: _AvatarDiscsPainter(size: size, gap: gap));
-  }
-}
-
-class _AvatarDiscsPainter extends CustomPainter {
-  const _AvatarDiscsPainter({required this.size, required this.gap});
-
-  final double size;
-  final double gap;
-
-  @override
-  void paint(Canvas canvas, Size area) {
-    final fill = Paint()..color = const Color(0xFF2A2A2D);
-    final edge =
-        Paint()
-          ..color = const Color(0xFF3A3A3C)
-          ..style = PaintingStyle.stroke;
-    final step = size + gap;
-    final radius = size / 2;
-    for (var y = 0.0; y < area.height + step; y += step) {
-      for (var x = 0.0; x < area.width + step; x += step) {
-        final center = Offset(x + radius, y + radius);
-        canvas.drawCircle(center, radius, fill);
-        canvas.drawCircle(center, radius - 0.5, edge);
-      }
-    }
-  }
-
-  @override
-  bool shouldRepaint(_AvatarDiscsPainter oldDelegate) =>
-      oldDelegate.size != size || oldDelegate.gap != gap;
 }
 
 /// The Discovery grid folded into Home's toolbar: one small chip per tile,
@@ -625,9 +575,13 @@ class _DockChipState extends State<_DockChip> {
     const size = DesktopDiscoveryDock.chipSize;
     switch (widget.entry) {
       case _DiscoveryEntry.favorites:
-        return const Padding(
-          padding: EdgeInsets.all(4),
-          child: _AvatarDiscs(size: 12, gap: 2),
+        return DesktopFavoritesScatter(
+          useFavorites:
+              SignedOutEventsPresentationScope.maybeOf(context) == null,
+          minDiameterFraction: 0.42,
+          maxDiameterFraction: 0.56,
+          maxFaces: 3,
+          animate: false,
         );
       case _DiscoveryEntry.countrymen:
         return FlagFullBackground(

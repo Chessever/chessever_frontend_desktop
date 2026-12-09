@@ -4,6 +4,7 @@ import 'package:window_manager/window_manager.dart';
 
 import 'package:chessever/desktop/services/desktop_build_identity.dart';
 import 'package:chessever/desktop/services/desktop_window_geometry.dart';
+import 'package:chessever/theme/app_theme.dart';
 import 'package:chessever/utils/host_platform.dart';
 
 /// Window-manager bootstrap for desktop platforms.
@@ -65,7 +66,7 @@ class DesktopWindow {
       alwaysOnTop: pictureInPicture ? true : null,
       fullScreen: pictureInPicture ? false : null,
       title: windowTitle,
-      backgroundColor: const Color(0xFF0C0C0E),
+      backgroundColor: kBackgroundColor,
       skipTaskbar: pictureInPicture,
       // PiP becomes truly frameless in the ready callback. Passing a title
       // style here would restore native framing after setAsFrameless().

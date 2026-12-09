@@ -52,7 +52,7 @@ extension type _AddViewOptions._(JSObject _) implements JSObject {
   external factory _AddViewOptions({web.Element hostElement});
 }
 
-const String _kBackground = '#0c0c0e';
+const String _kBackground = '#141416'; // kBackgroundColor
 
 bool get browserPictureInPictureSupported =>
     _documentPictureInPicture != null && _flutterApp != null;

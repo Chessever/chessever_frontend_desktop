@@ -13,7 +13,7 @@ class MainFlutterWindow: NSWindow {
 
     self.appearance = NSAppearance(named: .darkAqua)
     self.titlebarAppearsTransparent = true
-    self.backgroundColor = NSColor(red: 0x0C / 255, green: 0x0C / 255, blue: 0x0E / 255, alpha: 1)
+    self.backgroundColor = NSColor(red: 0x14 / 255, green: 0x14 / 255, blue: 0x16 / 255, alpha: 1)
 
     RegisterGeneratedPlugins(registry: flutterViewController)
     DesktopSandboxFileAccess.shared.attach(
