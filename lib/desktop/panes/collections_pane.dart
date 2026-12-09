@@ -31,7 +31,10 @@ import 'package:chessever/desktop/panes/library_pane.dart'
         LibraryReadOnlyGamesPreview,
         LibraryWorkspaceHeader,
         LibraryWorkspaceToolbar;
+import 'package:chessever/desktop/services/collection_publisher.dart';
 import 'package:chessever/desktop/services/collections_reader.dart';
+import 'package:chessever/desktop/widgets/collections/collection_book_editor.dart';
+import 'package:chessever/desktop/widgets/collections/collection_create_dialog.dart';
 import 'package:chessever/desktop/shell/desktop_pane.dart';
 import 'package:chessever/desktop/shell/desktop_pane_navigation.dart';
 import 'package:chessever/desktop/state/collections_catalog.dart';
@@ -187,6 +190,10 @@ class CollectionsPane extends HookConsumerWidget {
     final text = _useDebounced(typed.value, const Duration(milliseconds: 300));
     final filter = useState(GameFilter());
     final author = useState<CollectionAuthor?>(null);
+    // A publisher's own books, in place of the catalog: the console-route
+    // surface (create, edit, submit, stats), offered only when the
+    // account may publish, as partner.chessever.com offers it there.
+    final myBooks = useState(false);
     final selectedSlug = useState<String?>(null);
     final splitController = useMemoized(ResizableSplitViewController.new);
     final catalogPanels = useMemoized(ResizableSplitViewController.new);
@@ -204,6 +211,7 @@ class CollectionsPane extends HookConsumerWidget {
           return;
         }
         author.value = requestedAuthor;
+        myBooks.value = false;
         selectedSlug.value = null;
         searchController.clear();
         typed.value = '';
@@ -291,6 +299,7 @@ class CollectionsPane extends HookConsumerWidget {
 
     void selectAuthor(CollectionAuthor? next) {
       author.value = next;
+      myBooks.value = false;
       selectedSlug.value = null;
     }
 
@@ -344,6 +353,12 @@ class CollectionsPane extends HookConsumerWidget {
               child: _CollectionsRail(
                 selectedAuthor: shownAuthor,
                 onSelectAuthor: selectAuthor,
+                myBooksSelected: myBooks.value,
+                onSelectMyBooks: () {
+                  author.value = null;
+                  selectedSlug.value = null;
+                  myBooks.value = true;
+                },
                 onCollapse: () => splitController.collapse(0),
               ),
             ),
@@ -352,104 +367,109 @@ class CollectionsPane extends HookConsumerWidget {
               initialWeight: 0.80,
               label: 'Content',
               dismissible: false,
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  _CollectionsBar(
-                    author: shownAuthor,
-                    onBack: () => selectAuthor(null),
-                    searchController: searchController,
-                    onQueryChanged: (value) => typed.value = value,
-                    filter: filter.value,
-                    activeFilters: _collectionFilterCount(filter.value),
-                    onEditFilters: () => unawaited(editFilters()),
-                    onRefresh: refresh,
-                    sort: sort.value,
-                    onSort: (order) => sort.value = order,
-                  ),
-                  Expanded(
-                    child: ResizableSplitView(
-                      axis: Axis.vertical,
-                      storageKey: 'collections_pane.home_split',
-                      controller: catalogPanels,
-                      children: [
-                        SplitChild(
-                          // Room for the column header and four rows; at
-                          // 0.30 two of seven collections were hidden with
-                          // no sign that the list scrolls.
-                          minSize: 220,
-                          initialWeight: 0.45,
-                          label: 'Catalog',
-                          child: _CatalogList(
-                            state: catalog,
-                            items: items,
-                            // An order never empties the catalog.
-                            searching:
-                                text.trim().isNotEmpty ||
-                                _collectionFilterCount(filter.value) > 0 ||
-                                shownAuthor != null,
+              child:
+                  myBooks.value
+                      ? const _MyBooksView()
+                      : Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          _CollectionsBar(
+                            author: shownAuthor,
+                            onBack: () => selectAuthor(null),
+                            searchController: searchController,
+                            onQueryChanged: (value) => typed.value = value,
+                            filter: filter.value,
+                            activeFilters: _collectionFilterCount(filter.value),
+                            onEditFilters: () => unawaited(editFilters()),
+                            onRefresh: refresh,
                             sort: sort.value,
-                            shownSort: shownSort.value,
-                            onSort: pressSort,
-                            selectedSlug: selectedSlug.value,
-                            onSelect:
-                                (collection) =>
-                                    selectedSlug.value = collection.slug,
-                            onOpen:
-                                (collection) =>
-                                    openCollectionTab(ref, collection),
-                            onLoadMore:
-                                () =>
-                                    ref
-                                        .read(
-                                          collectionCatalogProvider(
-                                            query,
-                                          ).notifier,
-                                        )
-                                        .loadMore(),
-                            onRetry:
-                                () =>
-                                    ref
-                                        .read(
-                                          collectionCatalogProvider(
-                                            query,
-                                          ).notifier,
-                                        )
-                                        .refresh(),
+                            onSort: (order) => sort.value = order,
                           ),
-                        ),
-                        SplitChild(
-                          minSize: 260,
-                          initialWeight: 0.55,
-                          label: 'Preview',
-                          child:
-                              selected != null
-                                  ? _CollectionPreview(
-                                    key: ValueKey(selected.slug),
-                                    collection: selected,
-                                  )
-                                  : shownAuthor != null
-                                  ? _AuthorAbout(
-                                    author: shownAuthor,
-                                    listed: catalog.total,
-                                  )
-                                  : const LibraryEmptyState(
-                                    icon: Icons.auto_stories_outlined,
-                                    title: 'About collections',
-                                    message:
-                                        'Explore curated chess games with '
-                                        'their original PGN annotations and '
-                                        'variations. Select a collection to '
-                                        'preview its games here, or open it '
-                                        'to read about it and browse its '
-                                        'players.',
+                          Expanded(
+                            child: ResizableSplitView(
+                              axis: Axis.vertical,
+                              storageKey: 'collections_pane.home_split',
+                              controller: catalogPanels,
+                              children: [
+                                SplitChild(
+                                  // Room for the column header and four rows; at
+                                  // 0.30 two of seven collections were hidden with
+                                  // no sign that the list scrolls.
+                                  minSize: 220,
+                                  initialWeight: 0.45,
+                                  label: 'Catalog',
+                                  child: _CatalogList(
+                                    state: catalog,
+                                    items: items,
+                                    // An order never empties the catalog.
+                                    searching:
+                                        text.trim().isNotEmpty ||
+                                        _collectionFilterCount(filter.value) >
+                                            0 ||
+                                        shownAuthor != null,
+                                    sort: sort.value,
+                                    shownSort: shownSort.value,
+                                    onSort: pressSort,
+                                    selectedSlug: selectedSlug.value,
+                                    onSelect:
+                                        (collection) =>
+                                            selectedSlug.value =
+                                                collection.slug,
+                                    onOpen:
+                                        (collection) =>
+                                            openCollectionTab(ref, collection),
+                                    onLoadMore:
+                                        () =>
+                                            ref
+                                                .read(
+                                                  collectionCatalogProvider(
+                                                    query,
+                                                  ).notifier,
+                                                )
+                                                .loadMore(),
+                                    onRetry:
+                                        () =>
+                                            ref
+                                                .read(
+                                                  collectionCatalogProvider(
+                                                    query,
+                                                  ).notifier,
+                                                )
+                                                .refresh(),
                                   ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ],
-              ),
+                                ),
+                                SplitChild(
+                                  minSize: 260,
+                                  initialWeight: 0.55,
+                                  label: 'Preview',
+                                  child:
+                                      selected != null
+                                          ? _CollectionPreview(
+                                            key: ValueKey(selected.slug),
+                                            collection: selected,
+                                          )
+                                          : shownAuthor != null
+                                          ? _AuthorAbout(
+                                            author: shownAuthor,
+                                            listed: catalog.total,
+                                          )
+                                          : const LibraryEmptyState(
+                                            icon: Icons.auto_stories_outlined,
+                                            title: 'About collections',
+                                            message:
+                                                'Explore curated chess games with '
+                                                'their original PGN annotations and '
+                                                'variations. Select a collection to '
+                                                'preview its games here, or open it '
+                                                'to read about it and browse its '
+                                                'players.',
+                                          ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ],
+                      ),
             ),
           ],
         ),
@@ -465,16 +485,26 @@ class _CollectionsRail extends ConsumerWidget {
   const _CollectionsRail({
     required this.selectedAuthor,
     required this.onSelectAuthor,
+    required this.myBooksSelected,
+    required this.onSelectMyBooks,
     required this.onCollapse,
   });
 
   final CollectionAuthor? selectedAuthor;
   final ValueChanged<CollectionAuthor?> onSelectAuthor;
+  final bool myBooksSelected;
+  final VoidCallback onSelectMyBooks;
   final VoidCallback onCollapse;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final authors = ref.watch(collectionAuthorsProvider);
+    // The publisher surface exists only for an account the console calls
+    // a publisher: a reader's rail is exactly as it was.
+    final canPublish =
+        ref.watch(publisherIdentityProvider).valueOrNull?.canPublish ?? false;
+    final ownCount =
+        canPublish ? ref.watch(ownBooksProvider).valueOrNull?.length : null;
     final all = ref.watch(
       collectionCatalogProvider(const CollectionSearchQuery()),
     );
@@ -494,9 +524,22 @@ class _CollectionsRail extends ConsumerWidget {
                   LibraryRailRow(
                     label: 'All collections',
                     icon: Icons.auto_stories_outlined,
-                    selected: selectedAuthor == null,
+                    selected: selectedAuthor == null && !myBooksSelected,
                     onTap: () => onSelectAuthor(null),
                   ),
+                  if (canPublish) ...[
+                    const SizedBox(height: 12),
+                    LibraryRailGroupHeader(
+                      label: 'My books',
+                      count: ownCount ?? 0,
+                    ),
+                    LibraryRailRow(
+                      label: 'My books',
+                      icon: Icons.menu_book_outlined,
+                      selected: myBooksSelected,
+                      onTap: onSelectMyBooks,
+                    ),
+                  ],
                   const SizedBox(height: 12),
                   LibraryRailGroupHeader(
                     label: 'Authors',
@@ -558,6 +601,227 @@ class _CollectionsRail extends ConsumerWidget {
             ),
           ),
         ],
+      ),
+    );
+  }
+}
+
+/// The publisher's own books (partner's `/collections` list): every book
+/// this account owns on the console route, published or draft, with its
+/// standing and its readers. Opening one (or double-clicking its row)
+/// edits it; "New collection" starts an empty draft.
+class _MyBooksView extends ConsumerWidget {
+  const _MyBooksView();
+
+  Future<void> _openEditor(
+    BuildContext context,
+    WidgetRef ref,
+    String bookId,
+  ) async {
+    final changed = await showCollectionBookEditor(context, bookId: bookId);
+    if (changed) ref.invalidate(ownBooksProvider);
+  }
+
+  Future<void> _newCollection(BuildContext context, WidgetRef ref) async {
+    final bookId = await showCreateCollectionDialog(context);
+    if (bookId == null || !context.mounted) return;
+    ref.invalidate(ownBooksProvider);
+    await _openEditor(context, ref, bookId);
+  }
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final books = ref.watch(ownBooksProvider);
+    return Container(
+      color: kBackgroundColor,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(20, 14, 20, 10),
+            child: Row(
+              children: [
+                const Text(
+                  'My books',
+                  style: TextStyle(
+                    color: kWhiteColor,
+                    fontSize: 17,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+                const Spacer(),
+                DesktopToolbarPillButton(
+                  label: 'Refresh',
+                  icon: Icons.refresh_rounded,
+                  height: 30,
+                  onPress: () => ref.invalidate(ownBooksProvider),
+                ),
+                const SizedBox(width: 8),
+                DesktopToolbarPillButton(
+                  label: 'New collection',
+                  icon: Icons.add_rounded,
+                  height: 30,
+                  tone: DesktopToolbarPillTone.primary,
+                  onPress: () => _newCollection(context, ref),
+                ),
+              ],
+            ),
+          ),
+          Expanded(
+            child: books.when(
+              loading:
+                  () => const Center(
+                    child: Padding(
+                      padding: EdgeInsets.symmetric(vertical: 24),
+                      child: LibraryRailLoading(),
+                    ),
+                  ),
+              error:
+                  (error, _) => Center(
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Text(
+                          error is CollectionPublisherException
+                              ? error.message
+                              : 'Your collections could not be loaded.',
+                          style: const TextStyle(
+                            color: kWhiteColor70,
+                            fontSize: 13,
+                          ),
+                        ),
+                        const SizedBox(height: 12),
+                        DesktopToolbarPillButton(
+                          label: 'Try again',
+                          icon: Icons.refresh_rounded,
+                          height: 30,
+                          onPress: () => ref.invalidate(ownBooksProvider),
+                        ),
+                      ],
+                    ),
+                  ),
+              data:
+                  (items) =>
+                      items.isEmpty
+                          ? Center(
+                            child: Column(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                const LibraryEmptyState(
+                                  icon: Icons.menu_book_outlined,
+                                  title: 'No collections yet',
+                                  message:
+                                      'Create one, add its games, and submit it for ChessEver approval.',
+                                ),
+                                const SizedBox(height: 12),
+                                DesktopToolbarPillButton(
+                                  label: 'New collection',
+                                  icon: Icons.add_rounded,
+                                  height: 30,
+                                  tone: DesktopToolbarPillTone.primary,
+                                  onPress: () => _newCollection(context, ref),
+                                ),
+                              ],
+                            ),
+                          )
+                          : DesktopScrollHost(
+                            child: ListView.builder(
+                              physics: const DesktopScrollPhysics(),
+                              padding: const EdgeInsets.fromLTRB(20, 4, 20, 16),
+                              itemCount: items.length,
+                              itemBuilder: (context, index) {
+                                final book = items[index];
+                                return _OwnBookRow(
+                                  book: book,
+                                  onOpen:
+                                      () => _openEditor(context, ref, book.id),
+                                );
+                              },
+                            ),
+                          ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _OwnBookRow extends StatelessWidget {
+  const _OwnBookRow({required this.book, required this.onOpen});
+
+  final OwnBook book;
+  final VoidCallback onOpen;
+
+  @override
+  Widget build(BuildContext context) {
+    final collection = book.collection;
+    final coverUrl = collection.coverUrl?.trim() ?? '';
+    return GestureDetector(
+      onDoubleTap: onOpen,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(vertical: 7),
+        child: Row(
+          children: [
+            if (coverUrl.isNotEmpty)
+              CachedNetworkImage(
+                imageUrl: coverUrl,
+                width: 44,
+                height: 66,
+                fit: BoxFit.cover,
+                memCacheWidth: 88,
+                fadeInDuration: const Duration(milliseconds: 120),
+                placeholder: (_, _) => const SizedBox(width: 44, height: 66),
+                errorWidget: (_, _, _) => const SizedBox(width: 44, height: 66),
+              )
+            else
+              const SizedBox(width: 44, height: 66),
+            const SizedBox(width: 14),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    collection.title,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                      color: kWhiteColor,
+                      fontSize: 14,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                  const SizedBox(height: 2),
+                  Text(
+                    [
+                      if (collection.author?.trim().isNotEmpty ?? false)
+                        collection.author!.trim(),
+                      book.stageLine,
+                    ].join(' · '),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(color: kWhiteColor70, fontSize: 12),
+                  ),
+                  const SizedBox(height: 2),
+                  Text(
+                    '${collection.gameCount} games · ${collection.viewCount} reads · ${collection.starCount} stars',
+                    style: const TextStyle(
+                      color: kLightGreyColor,
+                      fontSize: 12,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(width: 12),
+            DesktopToolbarPillButton(
+              label: 'Edit',
+              icon: Icons.edit_outlined,
+              height: 30,
+              onPress: onOpen,
+            ),
+          ],
+        ),
       ),
     );
   }
