@@ -51,7 +51,7 @@ import 'package:chessever/desktop/widgets/desktop_dialog_button.dart';
 import 'package:chessever/desktop/widgets/desktop_feedback_dialog.dart';
 import 'package:chessever/desktop/services/local_chess_drop_zone.dart';
 import 'package:chessever/desktop/services/local_chess_file_scanner.dart'
-    show LocalChessScanProgress, localChessDatabaseDisplayNameForPaths;
+    show localChessDatabaseDisplayNameForPaths;
 import 'package:chessever/desktop/widgets/paywall/desktop_billing_issue_dialog.dart';
 import 'package:chessever/desktop/services/library_pgn_import_picker.dart';
 import 'package:chessever/desktop/services/pgn_file_picker.dart';
@@ -153,10 +153,16 @@ class DesktopShell extends HookConsumerWidget {
     });
     final tabsState = ref.watch(desktopTabsProvider);
     final tabsNotifier = ref.read(desktopTabsProvider.notifier);
-    final boardArgsByTabId = ref.watch(boardTabGameArgsByTabIdProvider);
-    final derivedSidebarPane = sidebarPaneForActiveTab(
+    // Only whether the active tab holds a game matters here. Watching the
+    // whole map rebuilt the shell on every live move of an open game.
+    final activeTabHasBoardArgs = ref.watch(
+      boardTabGameArgsByTabIdProvider.select(
+        (argsByTabId) => argsByTabId.containsKey(tabsState.activeId),
+      ),
+    );
+    final derivedSidebarPane = sidebarPaneForTab(
       tabsState.active,
-      boardArgsByTabId: boardArgsByTabId,
+      hasBoardArgs: activeTabHasBoardArgs,
     );
     final activeSidebarPane =
         !tabsState.isHomeVisible &&
@@ -168,9 +174,6 @@ class DesktopShell extends HookConsumerWidget {
         activeSidebarPane != DesktopPane.boardEditor;
     final isLocalPgnLoading = ref.watch(
       localChessLibraryProvider.select((state) => state.isScanning),
-    );
-    final localPgnProgress = ref.watch(
-      localChessLibraryProvider.select((state) => state.scanProgress),
     );
     final boardShortcutsActive = tabsState.active?.kind == TabKind.board;
     final boardFocusMode = ref.watch(boardFocusModeProvider);
@@ -988,8 +991,7 @@ class DesktopShell extends HookConsumerWidget {
                           ),
                         ),
                       ),
-                      if (isLocalPgnLoading)
-                        _DesktopPgnLoadingOverlay(progress: localPgnProgress),
+                      if (isLocalPgnLoading) const _DesktopPgnLoadingOverlay(),
                     ],
                   ),
                 ),
@@ -1062,16 +1064,19 @@ class _ShellWorkspaces extends ConsumerWidget {
   }
 }
 
-class _DesktopPgnLoadingOverlay extends StatelessWidget {
-  const _DesktopPgnLoadingOverlay({this.progress});
-
-  final LocalChessScanProgress? progress;
+/// Watches the scan progress itself, so a progress tick repaints this card
+/// and not the whole shell.
+class _DesktopPgnLoadingOverlay extends ConsumerWidget {
+  const _DesktopPgnLoadingOverlay();
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
+    final progress = ref.watch(
+      localChessLibraryProvider.select((state) => state.scanProgress),
+    );
     final fraction = progress?.fraction;
     final percentLabel =
-        progress == null ? null : '${progress!.percent.clamp(0, 100)}%';
+        progress == null ? null : '${progress.percent.clamp(0, 100)}%';
     final phase = progress?.message.trim();
     final title = _localProgressTitle(phase);
     return Positioned.fill(

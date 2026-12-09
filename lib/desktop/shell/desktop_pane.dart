@@ -148,12 +148,19 @@ DesktopPane? sidebarPaneForActiveTabKind(TabKind? kind) {
 DesktopPane? sidebarPaneForActiveTab(
   DesktopTab? tab, {
   Map<String, BoardTabGameArgs> boardArgsByTabId = const {},
-}) {
+}) => sidebarPaneForTab(
+  tab,
+  hasBoardArgs: tab != null && boardArgsByTabId.containsKey(tab.id),
+);
+
+/// [sidebarPaneForActiveTab] for a caller that only knows whether [tab] has
+/// Board-game args. The shell watches that one bool, so a live move that
+/// rewrites the args map does not rebuild it.
+DesktopPane? sidebarPaneForTab(DesktopTab? tab, {required bool hasBoardArgs}) {
   if (tab == null) return null;
 
   if (tab.kind == TabKind.board) {
-    final args = boardArgsByTabId[tab.id];
-    if (args == null) return DesktopPane.board;
+    if (!hasBoardArgs) return DesktopPane.board;
 
     // An opened game is a detail workspace, not the clean analysis Board.
     // Do not highlight Board (or its source category), so Board remains an

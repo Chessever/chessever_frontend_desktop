@@ -132,7 +132,11 @@ final desktopWebLocationProvider = Provider<String>((ref) {
   if (tab == null) return '/broadcast';
   switch (tab.kind) {
     case TabKind.board:
-      final args = ref.watch(boardTabGameArgsByTabIdProvider)[tab.id];
+      final args = ref.watch(
+        boardTabGameArgsByTabIdProvider.select(
+          (argsByTabId) => argsByTabId[tab.id],
+        ),
+      );
       final session = ref.watch(
         boardPaneSessionByTabIdProvider.select((sessions) => sessions[tab.id]),
       );

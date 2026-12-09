@@ -248,10 +248,18 @@ class _DesktopTabBarState extends ConsumerState<DesktopTabBar>
   @override
   Widget build(BuildContext context) {
     final state = ref.watch(desktopTabsProvider);
-    final boardArgsByTab =
+    // Tab widths only ask which tabs hold a game, so watch that set: a live
+    // move rewrites the args map without changing it.
+    final gameTabIds =
         widget.readOnlyPresentation
-            ? const <String, BoardTabGameArgs>{}
-            : ref.watch(boardTabGameArgsByTabIdProvider);
+            ? const <String>{}
+            : ref
+                .watch(
+                  boardTabGameArgsByTabIdProvider.select(
+                    (argsByTabId) => _GameTabIds(argsByTabId.keys),
+                  ),
+                )
+                .ids;
     final notifier = ref.read(desktopTabsProvider.notifier);
 
     final groupState =
@@ -361,7 +369,7 @@ class _DesktopTabBarState extends ConsumerState<DesktopTabBar>
                                 }
                                 : _computeTabWidths(
                                   tabs: stripTabs,
-                                  boardArgsByTab: boardArgsByTab,
+                                  gameTabIds: gameTabIds,
                                   availableWidth: constraints.maxWidth,
                                 );
                         final tabsWidth = widths.values.fold<double>(
@@ -744,16 +752,33 @@ const double _regularTabMinWidth = 96;
 const double _gameTabPreferredWidth = 300;
 const double _gameTabMinWidth = 132;
 
+/// The ids of tabs that hold a game, compared by content so a selector over
+/// the args map only fires when a game tab opens or closes.
+@immutable
+class _GameTabIds {
+  _GameTabIds(Iterable<String> ids) : ids = Set<String>.unmodifiable(ids);
+
+  final Set<String> ids;
+
+  @override
+  bool operator ==(Object other) =>
+      other is _GameTabIds &&
+      const SetEquality<String>().equals(ids, other.ids);
+
+  @override
+  int get hashCode => const SetEquality<String>().hash(ids);
+}
+
 Map<String, double> _computeTabWidths({
   required List<DesktopTab> tabs,
-  required Map<String, BoardTabGameArgs> boardArgsByTab,
+  required Set<String> gameTabIds,
   required double availableWidth,
 }) {
   if (tabs.isEmpty) return const <String, double>{};
   if (!availableWidth.isFinite || availableWidth <= 0) {
     return <String, double>{
       for (final tab in tabs)
-        tab.id: _preferredTabWidth(boardArgsByTab.containsKey(tab.id)),
+        tab.id: _preferredTabWidth(gameTabIds.contains(tab.id)),
     };
   }
 
@@ -762,7 +787,7 @@ Map<String, double> _computeTabWidths({
   var minTotal = 0.0;
   final specs = <String, ({double min, double preferred})>{};
   for (final tab in tabs) {
-    final isGameTab = boardArgsByTab.containsKey(tab.id);
+    final isGameTab = gameTabIds.contains(tab.id);
     final spec = (
       min: isGameTab ? _gameTabMinWidth : _regularTabMinWidth,
       preferred: isGameTab ? _gameTabPreferredWidth : _regularTabPreferredWidth,

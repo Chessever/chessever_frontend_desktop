@@ -213,7 +213,13 @@ class LibraryPane extends HookConsumerWidget {
     );
 
     final import = ref.watch(libraryImportBufferProvider);
-    final localState = ref.watch(localChessLibraryProvider);
+    // Only the opened source and its selected path steer this pane. A full
+    // watch rebuilt the whole Library on every import progress tick.
+    final (localSource, localSelectedPath) = ref.watch(
+      localChessLibraryProvider.select(
+        (state) => (state.source, state.selectedPath),
+      ),
+    );
     final mainSplitController = useMemoized(ResizableSplitViewController.new);
     final currentLibraryFolderId = useState<String?>(null);
     final libraryHomeSelected = useState(true);
@@ -231,7 +237,7 @@ class LibraryPane extends HookConsumerWidget {
 
     useEffect(() {
       syncLibraryLocalSelection(
-        localState: localState,
+        localState: ref.read(localChessLibraryProvider),
         currentSelectedLocalPath: selectedLocalPath.value,
         selectLocalPath: (path) => selectedLocalPath.value = path,
         clearFolderSelection: () => selectedFolderId.value = null,
@@ -240,7 +246,7 @@ class LibraryPane extends HookConsumerWidget {
             () => ref.read(libraryImportBufferProvider.notifier).clear(),
       );
       return null;
-    }, [localState.source, localState.selectedPath]);
+    }, [localSource, localSelectedPath]);
 
     void activateLocalPath(String path) {
       selectedLocalPath.value = path;
@@ -2007,8 +2013,9 @@ class _MyDatabasesHomeView extends HookConsumerWidget {
     final catalogSourceFilter = useState(
       LibraryDatabaseCatalogSourceFilter.all,
     );
-    final localState = ref.watch(localChessLibraryProvider);
-    final localSource = localState.source;
+    final localSource = ref.watch(
+      localChessLibraryProvider.select((state) => state.source),
+    );
     final selectedFolder = folders.firstWhereOrNull(
       (folder) => folder.id == selectedFolderId,
     );
