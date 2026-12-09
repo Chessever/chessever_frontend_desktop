@@ -14,13 +14,13 @@ import 'package:chessever/desktop/state/board_annotations.dart';
 import 'package:chessever/desktop/widgets/desktop_dialog.dart';
 import 'package:chessever/desktop/widgets/desktop_dialog_button.dart';
 import 'package:chessever/desktop/widgets/desktop_tooltip.dart';
-import 'package:chessever/desktop/widgets/desktop_value_slider.dart';
 import 'package:chessever/theme/app_theme.dart';
 import 'package:chessever/utils/host_platform.dart';
 
 import 'board_3d_frame.dart';
 import 'board_3d_moves.dart';
 import 'board_3d_settings.dart';
+import 'board_3d_studio_controls.dart';
 
 enum BoardPresentation { flat, threeD }
 
@@ -153,10 +153,16 @@ class _DesktopBoardPresentationState
   final _frameKey = GlobalKey();
   final _studioFooterKey = GlobalKey();
   final _cameraStatus = ValueNotifier<String>('');
+  final _cameraDistance = ValueNotifier<double?>(null);
   final _diagnosticsText = ValueNotifier<String>('');
   final _matchableEdge = ValueNotifier<String?>(null);
   late final _studioPopover = FPopoverController(vsync: this);
   _StudioPanel? _studioPanel;
+  String _cameraPhase = 'off';
+  double? _calibratedHeadRange;
+  String? _calibrationSource;
+  bool _showStudioSettings = false;
+  String _studioCopyStatus = '';
   bool _immersive = false;
   bool _ownsFullScreen = false;
   bool _enteringFullScreen = false;
@@ -358,6 +364,10 @@ class _DesktopBoardPresentationState
     if (!_camera) return;
     _command('stopCamera');
     _camera = false;
+    _cameraPhase = 'off';
+    _calibratedHeadRange = null;
+    _calibrationSource = null;
+    _cameraDistance.value = null;
     _cameraStatus.value = '';
     _diagnosticsText.value = '';
     _matchableEdge.value = null;
@@ -373,33 +383,100 @@ class _DesktopBoardPresentationState
           builder:
               (dialogContext) => Center(
                 child: board3DControlShield(
-                  FDialog(
-                    constraints: const BoxConstraints(maxWidth: 400),
-                    title: const Text('Enable Depth View'),
-                    body: const Text(
-                      'The board follows your head as you move. Camera video is processed on this device.',
-                    ),
-                    actions: [
-                      _button('Cancel', () => Navigator.pop(dialogContext)),
-                      _button('Enable camera', () {
-                        Navigator.pop(dialogContext);
-                        if (!mounted ||
-                            !_ready ||
-                            workspace != widget.workspace ||
-                            !_foreground ||
-                            !_windowFocused ||
-                            !TickerMode.valuesOf(context).enabled ||
-                            !_isThreeD) {
-                          return;
-                        }
-                        setState(() {
-                          _camera = true;
-                          _autoRotate = false;
-                        });
-                        _cameraStatus.value = 'Starting camera…';
-                        _command('startCamera');
-                      }, active: true),
-                    ],
+                  FDialog.raw(
+                    constraints: const BoxConstraints(maxWidth: 440),
+                    semanticsLabel: 'Your camera stays private',
+                    style:
+                        (style) => style.copyWith(
+                          decoration: BoxDecoration(
+                            color: studioSurface,
+                            border: Border.all(color: const Color(0xff656159)),
+                            boxShadow: const [
+                              BoxShadow(
+                                color: Color(0x88000000),
+                                blurRadius: 50,
+                              ),
+                            ],
+                          ),
+                        ),
+                    builder:
+                        (_, _) => SingleChildScrollView(
+                          padding: const EdgeInsets.all(24),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              const Text(
+                                'Your camera stays private',
+                                style: TextStyle(
+                                  color: studioHeading,
+                                  fontSize: 20,
+                                  fontWeight: FontWeight.w600,
+                                ),
+                              ),
+                              const SizedBox(height: 16),
+                              const Text(
+                                'Hologram uses your camera to adjust the board as you move your head. Video and face tracking are processed locally on your device. Nothing is recorded or transmitted to a server.',
+                                style: TextStyle(
+                                  color: studioText,
+                                  fontSize: 14,
+                                  height: 1.6,
+                                ),
+                              ),
+                              const SizedBox(height: 12),
+                              Text(
+                                '$board3DCameraPermissionPrompt You can stop the camera at any time using the Depth View switch.',
+                                style: const TextStyle(
+                                  color: studioText,
+                                  fontSize: 14,
+                                  height: 1.6,
+                                ),
+                              ),
+                              const SizedBox(height: 16),
+                              Align(
+                                alignment: Alignment.centerRight,
+                                child: Wrap(
+                                  alignment: WrapAlignment.end,
+                                  spacing: 12,
+                                  runSpacing: 8,
+                                  children: [
+                                    _studioButton(
+                                      'Cancel',
+                                      () => Navigator.pop(dialogContext),
+                                      outlined: true,
+                                    ),
+                                    _studioButton(
+                                      'Continue to camera',
+                                      () {
+                                        Navigator.pop(dialogContext);
+                                        if (!mounted ||
+                                            !_ready ||
+                                            workspace != widget.workspace ||
+                                            !_foreground ||
+                                            !_windowFocused ||
+                                            !TickerMode.valuesOf(
+                                              context,
+                                            ).enabled ||
+                                            !_isThreeD) {
+                                          return;
+                                        }
+                                        setState(() {
+                                          _camera = true;
+                                          _cameraPhase = 'starting';
+                                          _autoRotate = false;
+                                        });
+                                        _cameraStatus.value =
+                                            'Starting camera…';
+                                        _command('startCamera');
+                                      },
+                                      emphasized: true,
+                                      outlined: true,
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
                   ),
                 ),
               ),
@@ -436,8 +513,19 @@ class _DesktopBoardPresentationState
     } else if (decoded['type'] == 'camera') {
       final message = decoded['message'];
       if (message is String) _cameraStatus.value = message;
+      final phase = decoded['phase'];
+      if (phase is String && phase != _cameraPhase) {
+        setState(() => _cameraPhase = phase);
+      }
+      final distance = decoded['distance'];
+      _cameraDistance.value = distance is num ? distance.toDouble() : null;
     } else if (decoded['type'] == 'cameraStopped') {
-      setState(() => _camera = false);
+      setState(() {
+        _camera = false;
+        _calibratedHeadRange = null;
+        _calibrationSource = null;
+      });
+      _cameraDistance.value = null;
       _diagnosticsText.value = '';
       _matchableEdge.value = null;
     } else if (decoded['type'] == 'edgeMatched') {
@@ -449,6 +537,19 @@ class _DesktopBoardPresentationState
         }),
       );
     } else if (decoded['type'] == 'diagnostics') {
+      final range = decoded['headRange'];
+      final source = decoded['calibrationSource'];
+      final halfRange =
+          range is num && range.isFinite ? range.toDouble() : null;
+      final calibration =
+          source == 'edge' || source == 'camera' ? source as String : null;
+      if (_calibratedHeadRange != halfRange ||
+          _calibrationSource != calibration) {
+        setState(() {
+          _calibratedHeadRange = halfRange;
+          _calibrationSource = calibration;
+        });
+      }
       final edge = decoded['edge'];
       _matchableEdge.value =
           edge == 'left' || edge == 'right' ? edge as String : null;
@@ -778,7 +879,11 @@ class _DesktopBoardPresentationState
 
   void _studioPopoverChanged() {
     if (_studioPopover.status.isDismissed && _studioPanel != null) {
-      setState(() => _studioPanel = null);
+      setState(() {
+        _studioPanel = null;
+        _showStudioSettings = false;
+        _studioCopyStatus = '';
+      });
     }
   }
 
@@ -803,318 +908,618 @@ class _DesktopBoardPresentationState
           ? () => setState(_stopCamera)
           : _startCamera;
 
-  Widget _studioOptions(_StudioPanel panel) {
-    void save(VoidCallback apply) => unawaited(_settings.change(apply));
-
+  Widget _studioOptions(_StudioPanel panel, double maxHeight) {
+    final camera = panel == _StudioPanel.camera;
     return SizedBox(
       width: 310,
       child: ConstrainedBox(
-        constraints: BoxConstraints(
-          maxHeight: (MediaQuery.sizeOf(context).height * .72).clamp(
-            100.0,
-            720.0,
-          ),
-        ),
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 15, vertical: 10),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: [
-                  Text(
-                    panel == _StudioPanel.camera ? 'Camera' : 'Lighting',
-                    style: const TextStyle(
-                      fontSize: 15,
-                      fontWeight: FontWeight.w600,
-                    ),
-                  ),
-                  _toolbarAction(
-                    FIcons.x,
-                    panel == _StudioPanel.camera
-                        ? 'Close camera options'
-                        : 'Close lighting options',
-                    _closeStudio,
-                  ),
-                ],
-              ),
-              Flexible(
-                child: ListView(
-                  key: ValueKey(panel),
-                  shrinkWrap: true,
-                  padding: const EdgeInsets.only(bottom: 6),
+        constraints: BoxConstraints(maxHeight: maxHeight),
+        child: DefaultTextStyle.merge(
+          style: const TextStyle(color: studioText, fontSize: 12, height: 1.35),
+          child: Padding(
+            padding: const EdgeInsets.all(16),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
-                    if (panel == _StudioPanel.camera) ...[
-                      const Text(
-                        'Virtual Hologram',
-                        style: TextStyle(fontWeight: FontWeight.w600),
+                    Text(
+                      camera ? 'Camera' : 'Lighting',
+                      style: const TextStyle(
+                        color: studioHeading,
+                        fontSize: 15,
+                        fontWeight: FontWeight.w600,
                       ),
-                      const SizedBox(height: 8),
-                      const Text(
-                        'Use your camera to look around the pieces. Video is processed on this device.',
+                    ),
+                    Semantics(
+                      label:
+                          camera
+                              ? 'Close camera options'
+                              : 'Close lighting options',
+                      button: true,
+                      onTap: _closeStudio,
+                      excludeSemantics: true,
+                      child: _studioButton(
+                        '',
+                        _closeStudio,
+                        icon: FIcons.x,
+                        height: 32,
                       ),
-                      const SizedBox(height: 8),
-                      _button(
-                        _camera ? 'Stop camera' : 'Enable camera hologram',
-                        _depthAction,
-                        active: _camera,
-                        fillWidth: true,
-                      ),
-                      ValueListenableBuilder(
-                        valueListenable: _cameraStatus,
-                        builder:
-                            (_, status, _) => Padding(
-                              padding: const EdgeInsets.symmetric(vertical: 6),
-                              child: Text(
-                                status.isEmpty
-                                    ? 'Move your head to look around the pieces.'
-                                    : status,
-                              ),
-                            ),
-                      ),
-                      if (_camera)
-                        _button(
-                          'Recenter my position',
-                          () => _command('recenter'),
-                        ),
-                      _choices(
-                        'Camera angle',
-                        _cameraOrder,
-                        _cameraPreset,
-                        (choice) => setState(() {
-                          _setCameraPreset(choice);
-                        }),
-                      ),
-                      _slider(
-                        'Perspective',
-                        _fov,
-                        25,
-                        65,
-                        (value) => setState(() => _fov = value),
-                        divisions: 40,
-                      ),
-                      _switch(
-                        'Auto-rotate',
-                        _autoRotate,
-                        _camera || MediaQuery.disableAnimationsOf(context)
-                            ? null
-                            : (value) => setState(() => _autoRotate = value),
-                      ),
-                    ],
-                    if (panel == _StudioPanel.lighting) ...[
-                      _choices(
-                        'Lighting',
-                        const ['studio', 'dramatic', 'soft'],
-                        _lighting,
-                        (choice) => setState(() => _lighting = choice),
-                      ),
-                      _slider(
-                        'Brightness',
-                        _brightness,
-                        .3,
-                        2,
-                        (value) => setState(() => _brightness = value),
-                      ),
-                      _slider(
-                        'Light direction',
-                        _direction,
-                        0,
-                        360,
-                        (value) => setState(() => _direction = value),
-                      ),
-                      _switch(
-                        'Cast shadows',
-                        _shadows,
-                        (value) => setState(() => _shadows = value),
-                      ),
-                      if (_shadows)
-                        _slider(
-                          'Shadow softness',
-                          _softness,
-                          0,
-                          100,
-                          (value) => setState(() => _softness = value),
-                        ),
-                      _button(
-                        'Reset lighting',
-                        () => setState(() {
-                          _lighting = 'studio';
-                          _brightness = 1;
-                          _direction = 145;
-                          _shadows = true;
-                          _softness = 60;
-                        }),
-                      ),
-                    ],
-                    if (panel == _StudioPanel.camera) ...[
-                      _choices(
-                        'Depth projection',
-                        board3DProjections,
-                        _settings.projection,
-                        (choice) => save(() => _settings.projection = choice),
-                      ),
-                      if (_settings.projection == 'window') ...[
-                        _choices(
-                          'Room background',
-                          board3DBackgrounds,
-                          _settings.background,
-                          (choice) => save(() => _settings.background = choice),
-                        ),
-                        _slider(
-                          'Screen recess',
-                          _settings.recess,
-                          2,
-                          30,
-                          (value) => save(() => _settings.recess = value),
-                        ),
-                      ],
-                      _slider(
-                        'Depth strength',
-                        _settings.strength,
-                        .25,
-                        1.5,
-                        (value) => save(() => _settings.strength = value),
-                      ),
-                      if (_settings.projection == 'gallery')
-                        _button(
-                          'Steady framing',
-                          () => save(() {
-                            _settings.tuning['positionLock'] = 100;
-                            _settings.tuning['sizeLock'] = 100;
-                            _settings.tuning['distanceGain'] = 0;
-                          }),
-                        ),
-                      if (_camera)
-                        ValueListenableBuilder(
-                          valueListenable: _matchableEdge,
-                          builder:
-                              (context, edge, _) => Wrap(
-                                spacing: 8,
-                                children: [
-                                  _button(
-                                    'Match left edge',
-                                    edge == 'left'
-                                        ? () => _command('matchLeft')
-                                        : null,
-                                  ),
-                                  _button(
-                                    'Match right edge',
-                                    edge == 'right'
-                                        ? () => _command('matchRight')
-                                        : null,
-                                  ),
-                                ],
-                              ),
-                        ),
-                      for (final range in board3DTrackingRanges)
-                        _slider(
-                          range.label,
-                          _settings.tuning[range.key]!,
-                          range.min,
-                          range.max,
-                          (value) =>
-                              save(() => _settings.tuning[range.key] = value),
-                          divisions: range.divisions,
-                        ),
-                      _switch(
-                        'Show camera preview and diagnostics',
-                        _diagnostics,
-                        (value) => setState(() => _diagnostics = value),
-                      ),
-                      _button(
-                        'Reset depth tuning',
-                        () => save(() {
-                          _settings.tuning.addEntries(
-                            board3DTrackingRanges.map(
-                              (range) => MapEntry(range.key, range.initial),
-                            ),
-                          );
-                          _settings.projection = 'gallery';
-                          _settings.background = 'studio';
-                          _settings.recess = 5;
-                          _settings.strength = 1;
-                        }),
-                      ),
-                    ],
-
-                    if (panel == _StudioPanel.camera)
-                      const Text(
-                        'Drag empty space or hold Alt to rotate. Scroll or pinch to zoom.',
-                      ),
+                    ),
                   ],
                 ),
-              ),
-            ],
+                const SizedBox(height: 12),
+                Flexible(
+                  child: ListView(
+                    key: ValueKey(panel),
+                    primary: false,
+                    shrinkWrap: true,
+                    padding: EdgeInsets.zero,
+                    children: camera ? _cameraOptions() : _lightingOptions(),
+                  ),
+                ),
+              ],
+            ),
           ),
         ),
       ),
     );
   }
 
-  Widget _choices(
-    String label,
-    List<String> options,
-    String current,
-    ValueChanged<String> change,
-  ) => Padding(
-    padding: const EdgeInsets.symmetric(vertical: 8),
-    child: Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Text(label),
-        const SizedBox(height: 6),
-        Wrap(
-          spacing: 6,
-          runSpacing: 6,
-          children: [
-            for (final option in options)
-              _button(
-                label == 'Camera angle'
-                    ? _cameraLabels[option]!
-                    : _title(option),
-                () => change(option),
-                active: option == current,
+  List<Widget> _lightingOptions() => [
+    _presets(
+      const {'studio': 'Studio', 'dramatic': 'Dramatic', 'soft': 'Soft'},
+      _lighting,
+      (choice) => setState(() => _lighting = choice),
+    ),
+    const SizedBox(height: 10),
+    Board3DStudioRange(
+      label: 'Brightness',
+      value: _brightness,
+      min: .3,
+      max: 2,
+      unit: '×',
+      divisions: 17,
+      precision: 1,
+      onChanged: (value) => setState(() => _brightness = value),
+    ),
+    Board3DStudioRange(
+      label: 'Light direction',
+      value: _direction,
+      min: 0,
+      max: 360,
+      unit: '°',
+      divisions: 360,
+      precision: 0,
+      onChanged: (value) => setState(() => _direction = value),
+    ),
+    _check(
+      'Cast shadows',
+      _shadows,
+      (value) => setState(() => _shadows = value),
+    ),
+    Board3DStudioRange(
+      label: 'Shadow softness',
+      value: _softness,
+      min: 0,
+      max: 100,
+      unit: '%',
+      divisions: 100,
+      precision: 0,
+      onChanged: _shadows ? (value) => setState(() => _softness = value) : null,
+    ),
+    Align(
+      alignment: Alignment.centerLeft,
+      child: _studioButton(
+        'Reset lighting',
+        () => setState(() {
+          _lighting = 'studio';
+          _brightness = 1;
+          _direction = 145;
+          _shadows = true;
+          _softness = 60;
+        }),
+      ),
+    ),
+  ];
+
+  List<Widget> _cameraOptions() => [
+    const Text(
+      'Virtual Hologram',
+      style: TextStyle(
+        color: studioHeading,
+        fontSize: 14,
+        fontWeight: FontWeight.w600,
+      ),
+    ),
+    _help(
+      'Use your camera to look around the pieces. Video is processed on this device and is not uploaded.',
+    ),
+    Align(
+      alignment: Alignment.centerLeft,
+      child: _studioButton(
+        _camera ? 'Stop camera' : 'Enable camera hologram',
+        _depthAction,
+        icon: FIcons.scanFace,
+        selected: _camera,
+      ),
+    ),
+    ValueListenableBuilder(
+      valueListenable: _cameraStatus,
+      builder:
+          (_, status, _) => _help(
+            MediaQuery.disableAnimationsOf(context)
+                ? 'Turn off reduced motion to enable head tracking.'
+                : status.isEmpty
+                ? 'Move your head to look around the pieces.'
+                : status,
+          ),
+    ),
+    if (_camera && _cameraPhase != 'starting')
+      _studioButton(
+        'Recenter my position',
+        () => _command('recenter'),
+        icon: FIcons.scanFace,
+        selected: true,
+        outlined: true,
+      ),
+    ValueListenableBuilder(
+      valueListenable: _cameraDistance,
+      builder:
+          (_, distance, _) =>
+              distance == null
+                  ? const SizedBox.shrink()
+                  : _help('Relative distance: ${distance.toStringAsFixed(2)}×'),
+    ),
+    _presets(
+      _cameraLabels,
+      _cameraPreset,
+      (choice) => setState(() => _setCameraPreset(choice)),
+    ),
+    _depthTuning(),
+    _check(
+      'Show camera & diagnostics',
+      _diagnostics,
+      (value) => setState(() => _diagnostics = value),
+    ),
+    if (_diagnostics)
+      ValueListenableBuilder(
+        valueListenable: _diagnosticsText,
+        builder:
+            (_, info, _) => Container(
+              decoration: BoxDecoration(
+                color: const Color(0xff1b201f),
+                border: Border.all(color: const Color(0xff455148)),
               ),
+              padding: const EdgeInsets.all(10),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Text(
+                    'Tracking diagnostics',
+                    style: TextStyle(fontWeight: FontWeight.w600),
+                  ),
+                  const SizedBox(height: 6),
+                  Text(info.isEmpty ? 'Waiting for camera frames' : info),
+                ],
+              ),
+            ),
+      ),
+    Board3DStudioRange(
+      label: 'Perspective',
+      value: _fov,
+      min: 25,
+      max: 65,
+      divisions: 40,
+      unit: '°',
+      precision: 0,
+      onChanged: (value) => setState(() => _fov = value),
+    ),
+    _check(
+      'Auto-rotate',
+      _autoRotate,
+      _camera || MediaQuery.disableAnimationsOf(context)
+          ? null
+          : (value) => setState(() => _autoRotate = value),
+    ),
+    _help(
+      'Drag pieces to move. Drag empty space or hold Alt to rotate. Scroll or pinch to zoom.',
+    ),
+  ];
+
+  Widget _depthTuning() {
+    final window = _settings.projection == 'window';
+    final automatic = _settings.tuning['headRange'] == 0;
+    final boundary = window ? 'window' : 'board';
+    void save(VoidCallback apply) => unawaited(_settings.change(apply));
+
+    Widget tuning(String key, String unit, {String? label}) {
+      final range = board3DTrackingRanges.firstWhere(
+        (range) => range.key == key,
+      );
+      return Board3DStudioRange(
+        label: label ?? range.label,
+        value: _settings.tuning[key]!,
+        min: range.min,
+        max: range.max,
+        divisions: range.divisions,
+        unit: unit,
+        editable: true,
+        onChanged: (value) => save(() => _settings.tuning[key] = value),
+      );
+    }
+
+    final strength = Board3DStudioRange(
+      label: window ? 'Tracking scale' : 'Depth strength',
+      value: _settings.strength,
+      min: .25,
+      max: 1.5,
+      divisions: 25,
+      unit: '×',
+      editable: true,
+      onChanged: (value) => save(() => _settings.strength = value),
+    );
+
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 12),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          const Text(
+            'Depth tuning',
+            style: TextStyle(
+              color: studioAccent,
+              fontSize: 15,
+              fontWeight: FontWeight.w500,
+            ),
+          ),
+          _help('Changes apply live and are saved on this device.'),
+          Wrap(
+            spacing: 4,
+            children: [
+              if (!window)
+                _studioButton(
+                  'Try steady framing',
+                  () => save(() {
+                    _settings.tuning['positionLock'] = 100;
+                    _settings.tuning['sizeLock'] = 100;
+                    _settings.tuning['distanceGain'] = 0;
+                  }),
+                  outlined: true,
+                  height: 32,
+                ),
+              _studioButton(
+                'Reset tuning',
+                () {
+                  save(() {
+                    for (final range in board3DTrackingRanges) {
+                      if (!window ||
+                          const {
+                            'smoothingMs',
+                            'lateralDeadzone',
+                            'distanceDeadzone',
+                            'headRange',
+                          }.contains(range.key)) {
+                        _settings.tuning[range.key] = range.initial;
+                      }
+                    }
+                    if (window) _settings.recess = 5;
+                    _settings.strength = 1;
+                  });
+                  _command('resetHeadMapping');
+                },
+                outlined: true,
+                height: 32,
+              ),
+            ],
+          ),
+          FAccordion(
+            children: [
+              if (window)
+                _tuningGroup(
+                  'Screen window',
+                  initiallyExpanded: true,
+                  children: [
+                    strength,
+                    Board3DStudioRange(
+                      label: 'Recess behind glass',
+                      value: _settings.recess,
+                      min: 2,
+                      max: 30,
+                      divisions: 28,
+                      unit: '%',
+                      editable: true,
+                      onChanged:
+                          (value) => save(() => _settings.recess = value),
+                    ),
+                    _help(
+                      'Tracking scale adjusts all three directions. Recess sets the space from the glass to the nearest piece.',
+                    ),
+                  ],
+                )
+              else ...[
+                _tuningGroup(
+                  'Board stability',
+                  initiallyExpanded: true,
+                  children: [
+                    tuning('positionLock', '%'),
+                    tuning('sizeLock', '%'),
+                    tuning('distanceGain', '×'),
+                    _help(
+                      'Position lock steadies the frame’s center. Size lock holds its width. Distance response 0 ignores forward and back motion.',
+                    ),
+                  ],
+                ),
+                _tuningGroup(
+                  'Perspective response',
+                  children: [
+                    strength,
+                    tuning('horizontal', '×'),
+                    tuning('vertical', '×'),
+                    tuning('anchorDepth', '%'),
+                    tuning('closerLimit', '%'),
+                    tuning('fartherLimit', '%'),
+                    _help(
+                      'Anchor depth moves the fixed window plane. Travel limits cap distance movement as a percentage of the original camera distance.',
+                    ),
+                  ],
+                ),
+              ],
+              _tuningGroup(
+                'Tracking & alignment',
+                children: [
+                  tuning('smoothingMs', ' ms', label: 'Smoothing'),
+                  tuning('lateralDeadzone', ' eyes'),
+                  tuning('distanceDeadzone', '×'),
+                  _help(
+                    'Higher smoothing feels steadier but follows more slowly. Set a jitter filter to 0 to disable it.',
+                  ),
+                  _check(
+                    'Use calibrated head range',
+                    automatic,
+                    (value) => save(
+                      () =>
+                          _settings.tuning['headRange'] =
+                              value ? 0 : _calibratedHeadRange ?? 1,
+                    ),
+                  ),
+                  if (automatic)
+                    _help(
+                      _calibratedHeadRange == null
+                          ? 'Detected when the camera calibrates.'
+                          : '${_calibratedHeadRange!.toStringAsFixed(2)} eye separations to edge',
+                    )
+                  else
+                    tuning(
+                      'headRange',
+                      ' eyes',
+                      label: 'Head travel to $boundary edge',
+                    ),
+                  _help(
+                    'Recenter facing the $boundary center. Align your head with an edge, then match it.',
+                  ),
+                  ValueListenableBuilder(
+                    valueListenable: _matchableEdge,
+                    builder:
+                        (_, edge, _) => Wrap(
+                          spacing: 4,
+                          children: [
+                            _studioButton(
+                              window ? 'Match window left' : 'Match left edge',
+                              edge == 'left'
+                                  ? () => _command('matchLeft')
+                                  : null,
+                              outlined: true,
+                              height: 32,
+                            ),
+                            _studioButton(
+                              window
+                                  ? 'Match window right'
+                                  : 'Match right edge',
+                              edge == 'right'
+                                  ? () => _command('matchRight')
+                                  : null,
+                              outlined: true,
+                              height: 32,
+                            ),
+                          ],
+                        ),
+                  ),
+                ],
+              ),
+              _tuningGroup(
+                'Projection mode',
+                children: [
+                  _presets(
+                    const {'gallery': 'Gallery', 'window': 'Screen window'},
+                    _settings.projection,
+                    (choice) => save(() => _settings.projection = choice),
+                  ),
+                  if (window)
+                    _presets(
+                      const {
+                        'studio': 'Studio',
+                        'lines': 'Lines',
+                        'cabinet': 'Cabinet',
+                      },
+                      _settings.background,
+                      (choice) => save(() => _settings.background = choice),
+                    ),
+                ],
+              ),
+            ],
+          ),
+          Wrap(
+            spacing: 4,
+            children: [
+              _studioButton(
+                _showStudioSettings ? 'Hide settings' : 'Show settings',
+                () =>
+                    setState(() => _showStudioSettings = !_showStudioSettings),
+                height: 32,
+              ),
+              _studioButton('Copy settings', _copyStudioSettings, height: 32),
+            ],
+          ),
+          if (_studioCopyStatus.isNotEmpty) _help(_studioCopyStatus),
+          if (_showStudioSettings)
+            SelectableText(
+              _studioSettingsJson,
+              style: const TextStyle(
+                fontSize: 10,
+                fontFamily: 'monospace',
+                color: studioAccent,
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+
+  String get _studioSettingsJson => const JsonEncoder.withIndent('  ').convert({
+    'mode': _settings.projection,
+    'screenWindow': {
+      'recess': _settings.recess,
+      'background': _settings.background,
+    },
+    'strength': _settings.strength,
+    'tuning': _settings.tuning,
+    'calibratedHeadRange': _calibratedHeadRange,
+    'calibrationSource': _calibrationSource ?? 'awaiting camera',
+  });
+
+  Future<void> _copyStudioSettings() async {
+    try {
+      await Clipboard.setData(ClipboardData(text: _studioSettingsJson));
+      if (mounted) setState(() => _studioCopyStatus = 'Settings copied.');
+    } catch (_) {
+      if (mounted) {
+        setState(() {
+          _showStudioSettings = true;
+          _studioCopyStatus = 'Select and copy the settings below.';
+        });
+      }
+    }
+  }
+
+  FAccordionItem _tuningGroup(
+    String title, {
+    bool initiallyExpanded = false,
+    required List<Widget> children,
+  }) => FAccordionItem(
+    key: ValueKey(title),
+    title: Text(
+      title,
+      style: const TextStyle(color: studioAccent, fontSize: 13),
+    ),
+    initiallyExpanded: initiallyExpanded,
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: children,
+    ),
+  );
+
+  Widget _help(String text) => Padding(
+    padding: const EdgeInsets.symmetric(vertical: 6),
+    child: Text(
+      text,
+      style: const TextStyle(color: studioMuted, fontSize: 12, height: 1.6),
+    ),
+  );
+
+  Widget _check(String label, bool value, ValueChanged<bool>? onChange) =>
+      Padding(
+        padding: const EdgeInsets.symmetric(vertical: 8),
+        child: Row(
+          children: [
+            Expanded(child: Text(label)),
+            FCheckbox(
+              style:
+                  (style) => style.copyWith(
+                    size: 14,
+                    decoration: FWidgetStateMap({
+                      WidgetState.selected: const BoxDecoration(
+                        color: studioRangeAccent,
+                      ),
+                      WidgetState.any: BoxDecoration(
+                        color: const Color(0xff17191c),
+                        border: Border.all(color: studioMuted),
+                      ),
+                    }),
+                    iconStyle: const FWidgetStateMap({
+                      WidgetState.any: IconThemeData(
+                        size: 11,
+                        color: studioSurface,
+                      ),
+                    }),
+                  ),
+              semanticsLabel: label,
+              value: value,
+              enabled: onChange != null,
+              onChange: onChange,
+            ),
           ],
         ),
-      ],
-    ),
-  );
-
-  Widget _slider(
-    String label,
-    double value,
-    double min,
-    double max,
-    ValueChanged<double> onChanged, {
-    int? divisions,
-  }) => Padding(
-    padding: const EdgeInsets.symmetric(vertical: 5),
-    child: Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Text('$label  ${value.toStringAsFixed(value.abs() < 1 ? 3 : 1)}'),
-        DesktopValueSlider(
-          min: min,
-          max: max,
-          value: value,
-          onChanged: onChanged,
-          divisions: divisions,
-          tooltipFormatter: (value) => value.toStringAsFixed(2),
-        ),
-      ],
-    ),
-  );
-
-  Widget _switch(String label, bool value, ValueChanged<bool>? onChange) =>
-      FSwitch(
-        label: Text(label),
-        value: value,
-        enabled: onChange != null,
-        onChange: onChange,
       );
+
+  Widget _presets(
+    Map<String, String> options,
+    String current,
+    ValueChanged<String> select,
+  ) => Padding(
+    padding: const EdgeInsets.only(bottom: 6),
+    child: Wrap(
+      spacing: 4,
+      runSpacing: 4,
+      children: [
+        for (final MapEntry(:key, :value) in options.entries)
+          _studioButton(
+            value,
+            () => select(key),
+            selected: current == key,
+            preset: true,
+          ),
+      ],
+    ),
+  );
+
+  Widget _studioButton(
+    String label,
+    VoidCallback? action, {
+    IconData? icon,
+    bool selected = false,
+    bool preset = false,
+    bool outlined = false,
+    bool emphasized = false,
+    double height = 42,
+  }) => FButton(
+    onPress: action,
+    selected: selected,
+    style:
+        (style) => studioButtonStyle(
+          style,
+          selected: selected,
+          preset: preset,
+          outlined: outlined,
+          emphasized: emphasized,
+        ),
+    mainAxisSize: MainAxisSize.min,
+    child: Flexible(
+      child: SizedBox(
+        height: height,
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            if (icon != null) Icon(icon, size: 15),
+            if (icon != null && label.isNotEmpty) const SizedBox(width: 7),
+            if (label.isNotEmpty) Flexible(child: Text(label, maxLines: 1)),
+          ],
+        ),
+      ),
+    ),
+  );
 
   void _zoom(double factor) => setState(() {
     _zoomFactor = factor;
@@ -1131,10 +1536,10 @@ class _DesktopBoardPresentationState
 
   static const _cameraOrder = ['overhead', 'studio', 'white', 'black'];
   static const _cameraLabels = {
-    'overhead': 'Top View',
     'studio': 'Studio',
     'white': 'White side',
     'black': 'Black side',
+    'overhead': 'Top View',
   };
 
   String get _nextCamera =>
@@ -1212,20 +1617,21 @@ class _DesktopBoardPresentationState
   }
 
   Widget _themeOptions() => SizedBox(
-    width: 144,
-    child: FItemGroup(
-      semanticsLabel: '3D board theme',
+    width: 112,
+    child: Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         for (final theme in board3DThemes)
-          FItem(
-            title: Text(_title(theme)),
-            selected: theme == _theme,
-            suffix: theme == _theme ? const Icon(FIcons.check, size: 14) : null,
-            onPress: () {
+          _studioButton(
+            _title(theme),
+            () {
               _closeStudio();
               setState(() => _immersiveUsesClassic = false);
               unawaited(_settings.change(() => _settings.theme = theme));
             },
+            selected: theme == _theme,
+            height: 32,
           ),
       ],
     ),
@@ -1246,8 +1652,8 @@ class _DesktopBoardPresentationState
       );
 
   static final _studioDecoration = BoxDecoration(
-    color: kBlack3Color,
-    border: Border.all(color: kDividerColor),
+    color: studioSurface,
+    border: Border.all(color: studioBorder),
     boxShadow: const [
       BoxShadow(color: Color(0x33000000), blurRadius: 20, offset: Offset(0, 4)),
     ],
@@ -1264,14 +1670,12 @@ class _DesktopBoardPresentationState
   }) {
     final button = FButton(
       onPress: action,
-      style: desktopDialogButtonStyle(
-        tone:
-            selected
-                ? DesktopDialogButtonTone.primary
-                : DesktopDialogButtonTone.ghost,
-        padding: EdgeInsets.symmetric(horizontal: showLabel ? 10 : 8),
-        radius: 0,
-      ),
+      style:
+          (style) => studioButtonStyle(
+            style,
+            selected: selected,
+            outlined: iconAfterLabel,
+          ),
       mainAxisSize: MainAxisSize.min,
       child: SizedBox(
         height: 42,
@@ -1301,8 +1705,8 @@ class _DesktopBoardPresentationState
                 padding: const EdgeInsets.symmetric(horizontal: 2),
                 color:
                     selected
-                        ? kPrimaryColor
-                        : kWhiteColor.withValues(alpha: .28),
+                        ? const Color(0xffae9160)
+                        : const Color(0xff53565c),
                 alignment:
                     selected ? Alignment.centerRight : Alignment.centerLeft,
                 child: const DecoratedBox(
@@ -1329,7 +1733,7 @@ class _DesktopBoardPresentationState
     );
   }
 
-  Widget _studioFooter() {
+  Widget _studioFooter(double height) {
     final themeOpen = _studioPanel == _StudioPanel.theme;
     final anchor = themeOpen ? Alignment.bottomLeft : Alignment.bottomRight;
     return FTheme(
@@ -1337,10 +1741,21 @@ class _DesktopBoardPresentationState
       data: FThemes.zinc.dark,
       child: FPopover(
         controller: _studioPopover,
-        style: (_) => FPopoverStyle(decoration: _studioDecoration),
+        style:
+            (_) => FPopoverStyle(
+              decoration:
+                  themeOpen
+                      ? BoxDecoration(
+                        color: const Color(0xff201e26),
+                        border: Border.all(color: const Color(0xff625b68)),
+                        borderRadius: BorderRadius.circular(4),
+                      )
+                      : _studioDecoration,
+            ),
         popoverAnchor: anchor,
         childAnchor: themeOpen ? Alignment.topLeft : Alignment.topRight,
-        spacing: const FPortalSpacing(12),
+        spacing: themeOpen ? const FPortalSpacing(4) : const FPortalSpacing(12),
+        offset: themeOpen ? const Offset(48, 0) : Offset.zero,
         autofocus: false,
         shortcuts: {
           const SingleActivator(LogicalKeyboardKey.escape): _closeStudio,
@@ -1352,7 +1767,7 @@ class _DesktopBoardPresentationState
             _boardControls(
               panel == _StudioPanel.theme
                   ? _themeOptions()
-                  : _studioOptions(panel),
+                  : _studioOptions(panel, (height - 88).clamp(100.0, 720.0)),
             ),
           );
         },
@@ -1471,7 +1886,7 @@ class _DesktopBoardPresentationState
               ),
               _toolbarAction(
                 FIcons.camera,
-                'Camera',
+                _camera ? 'Camera ●' : 'Camera',
                 _ready ? () => _toggleStudio(_StudioPanel.camera) : null,
                 showLabel: true,
                 selected: _studioPanel == _StudioPanel.camera,
@@ -1515,97 +1930,101 @@ class _DesktopBoardPresentationState
     );
   }
 
-  Widget _scene() => Stack(
-    fit: StackFit.expand,
-    children: [
-      KeyedSubtree(
-        key: _frameKey,
-        child: ref.watch(board3DFrameBuilderProvider)(
-          _stateMessage(context),
-          _commands.stream,
-          _onMessage,
-          !_modal && _studioPanel == null,
-        ),
-      ),
-      // An iframe owns its pointer events, so taps on the canvas would never
-      // reach the popover's outside-tap handler while the frame is interactive.
-      if (_studioPanel != null)
-        Positioned.fill(
-          child: GestureDetector(
-            behavior: HitTestBehavior.opaque,
-            onTap: _closeStudio,
-          ),
-        ),
-      if (_modal) const Positioned.fill(child: AbsorbPointer()),
-      if (!_ready) const Center(child: Text('Loading 3D board…')),
-      Positioned(
-        top: 8,
-        right: 8,
-        child: board3DControlShield(
-          _immersive
-              ? _iconAction(
-                Icons.close,
-                'Close Immersive',
-                () => _choose(BoardPresentation.threeD),
-              )
-              : _viewSelector(threeD: true),
-        ),
-      ),
-      Positioned(
-        bottom: 12,
-        left: 8,
-        right: 8,
-        child: Center(child: _studioFooter()),
-      ),
-      if (_themeStatus == 'loading' || _themeStatus == 'error')
-        Positioned(
-          left: 8,
-          top: 8,
-          child:
-              _themeStatus == 'loading'
-                  ? Text('Loading ${_title(_theme)}…')
-                  : board3DControlShield(
-                    _button(
-                      'Retry ${_title(_theme)}',
-                      () => _command('retryTheme'),
-                    ),
-                  ),
-        ),
-      Positioned(
-        right: 8,
-        top: 66,
-        left: 8,
-        child: IgnorePointer(
-          child: ValueListenableBuilder(
-            valueListenable: _cameraStatus,
-            builder:
-                (context, status, _) => ValueListenableBuilder(
-                  valueListenable: _diagnosticsText,
-                  builder:
-                      (context, info, _) =>
-                          status.isEmpty && info.isEmpty
-                              ? const SizedBox.shrink()
-                              : Align(
-                                alignment: Alignment.bottomRight,
-                                child: ColoredBox(
-                                  color: kBackgroundColor,
-                                  child: Padding(
-                                    padding: const EdgeInsets.all(6),
-                                    child: Text(
-                                      [
-                                        status,
-                                        if (_diagnostics && info.isNotEmpty)
-                                          info,
-                                      ].join('\n'),
-                                    ),
-                                  ),
-                                ),
-                              ),
+  Widget _scene() => LayoutBuilder(
+    builder:
+        (_, constraints) => Stack(
+          fit: StackFit.expand,
+          children: [
+            KeyedSubtree(
+              key: _frameKey,
+              child: ref.watch(board3DFrameBuilderProvider)(
+                _stateMessage(context),
+                _commands.stream,
+                _onMessage,
+                !_modal && _studioPanel == null,
+              ),
+            ),
+            // An iframe owns its pointer events, so taps on the canvas would never
+            // reach the popover's outside-tap handler while the frame is interactive.
+            if (_studioPanel != null)
+              Positioned.fill(
+                child: GestureDetector(
+                  behavior: HitTestBehavior.opaque,
+                  onTap: _closeStudio,
                 ),
-          ),
+              ),
+            if (_modal) const Positioned.fill(child: AbsorbPointer()),
+            if (!_ready) const Center(child: Text('Loading 3D board…')),
+            Positioned(
+              top: 8,
+              right: 8,
+              child: board3DControlShield(
+                _immersive
+                    ? _iconAction(
+                      Icons.close,
+                      'Close Immersive',
+                      () => _choose(BoardPresentation.threeD),
+                    )
+                    : _viewSelector(threeD: true),
+              ),
+            ),
+            Positioned(
+              bottom: 12,
+              left: 8,
+              right: 8,
+              child: Center(child: _studioFooter(constraints.maxHeight)),
+            ),
+            if (_themeStatus == 'loading' || _themeStatus == 'error')
+              Positioned(
+                left: 8,
+                top: 8,
+                child:
+                    _themeStatus == 'loading'
+                        ? Text('Loading ${_title(_theme)}…')
+                        : board3DControlShield(
+                          _button(
+                            'Retry ${_title(_theme)}',
+                            () => _command('retryTheme'),
+                          ),
+                        ),
+              ),
+            Positioned(
+              right: 8,
+              top: 66,
+              left: 8,
+              child: IgnorePointer(
+                child: ValueListenableBuilder(
+                  valueListenable: _cameraStatus,
+                  builder:
+                      (context, status, _) => ValueListenableBuilder(
+                        valueListenable: _diagnosticsText,
+                        builder:
+                            (context, info, _) =>
+                                status.isEmpty && info.isEmpty
+                                    ? const SizedBox.shrink()
+                                    : Align(
+                                      alignment: Alignment.bottomRight,
+                                      child: ColoredBox(
+                                        color: kBackgroundColor,
+                                        child: Padding(
+                                          padding: const EdgeInsets.all(6),
+                                          child: Text(
+                                            [
+                                              status,
+                                              if (_diagnostics &&
+                                                  info.isNotEmpty)
+                                                info,
+                                            ].join('\n'),
+                                          ),
+                                        ),
+                                      ),
+                                    ),
+                      ),
+                ),
+              ),
+            ),
+          ],
         ),
-      ),
-    ],
   );
 
   @override
@@ -1650,6 +2069,7 @@ class _DesktopBoardPresentationState
     _focus.dispose();
     _studioPopover.dispose();
     _cameraStatus.dispose();
+    _cameraDistance.dispose();
     _diagnosticsText.dispose();
     _matchableEdge.dispose();
     _settings.removeListener(_settingsChanged);

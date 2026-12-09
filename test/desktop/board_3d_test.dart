@@ -203,6 +203,16 @@ void main() {
     await tester.tap(find.text('Camera'));
     await tester.pumpAndSettle();
     expect(find.text('Virtual Hologram'), findsOneWidget);
+    final perspectiveResponse = find.text('Perspective response');
+    await tester.ensureVisible(perspectiveResponse);
+    await tester.pumpAndSettle();
+    expect(find.text('Horizontal response').hitTestable(), findsNothing);
+    await tester.tap(perspectiveResponse);
+    await tester.pumpAndSettle();
+    final horizontal = find.text('Horizontal response');
+    await tester.ensureVisible(horizontal);
+    await tester.pumpAndSettle();
+    expect(horizontal.hitTestable(), findsOneWidget);
     await tester.tap(find.bySemanticsLabel('Close camera options'));
     await tester.pumpAndSettle();
     expect(find.text('Virtual Hologram'), findsNothing);
@@ -257,7 +267,7 @@ void main() {
     await tester.tap(find.text('Depth View'));
     await tester.pumpAndSettle();
     expect(rendererCommands, isEmpty);
-    await tester.tap(find.text('Enable camera'));
+    await tester.tap(find.text('Continue to camera'));
     await tester.pumpAndSettle();
     expect(rendererCommands, ['startCamera']);
     frame().onMessage('{"type":"camera","message":"Tracking active"}');

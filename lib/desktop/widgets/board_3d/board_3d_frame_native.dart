@@ -13,6 +13,9 @@ import 'package:window_manager/window_manager.dart';
 bool get board3DFrameSupported =>
     Platform.isMacOS || Platform.isWindows || Platform.isLinux;
 
+const board3DCameraPermissionPrompt =
+    'Your system may ask for camera permission next.';
+
 Future<bool> enterBoard3DFullScreen() async {
   try {
     if (!board3DFrameSupported || await windowManager.isFullScreen()) {

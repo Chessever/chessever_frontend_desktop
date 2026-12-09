@@ -112,10 +112,15 @@ function startCamera() {
       scene.setHologram(true);
       telemetry = window.setInterval(() => {
         if (!tracking) return;
-        const { fps, inferenceMs, latencyMs, missingFrames, calibrationSamples, rawPose, receivedAt } = tracking.getDiagnostics();
+        const { fps, inferenceMs, latencyMs, missingFrames, calibrationSamples, rawPose, receivedAt, reference } = tracking.getDiagnostics();
+        const mapping = state && reference
+          ? edgeMappings.get(state.projection) ?? cameraHeadMapping(reference)
+          : null;
         const x = performance.now() - receivedAt < 250 ? rawPose?.x ?? 0 : 0;
         emit('diagnostics', {
           edge: x <= -.25 ? 'left' : x >= .25 ? 'right' : null,
+          headRange: mapping?.halfRange,
+          calibrationSource: mapping?.source,
           ...(state?.diagnostics ? {
             fps, inferenceMs, latencyMs, missingFrames, calibrationSamples,
             view: scene.getHologramDiagnostics(),
@@ -184,6 +189,11 @@ function receive(message: unknown) {
   } else if (command?.type === 'startCamera') startCamera();
   else if (command?.type === 'stopCamera') stopCamera();
   else if (command?.type === 'recenter') tracking?.recalibrate();
+  else if (command?.type === 'resetHeadMapping' && state) {
+    edgeMappings.delete(state.projection);
+    const reference = tracking?.getDiagnostics().reference;
+    if (reference) scene.setHeadMapping(cameraHeadMapping(reference));
+  }
   else if (command?.type === 'retryTheme') scene.retryTheme();
   else if (command?.type === 'matchLeft') matchEdge('left');
   else if (command?.type === 'matchRight') matchEdge('right');

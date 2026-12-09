@@ -6,6 +6,9 @@ import 'package:web/web.dart' as web;
 
 bool get board3DFrameSupported => true;
 
+const board3DCameraPermissionPrompt =
+    'Your browser may ask for camera permission next.';
+
 Future<bool> enterBoard3DFullScreen() async {
   final root = web.document.documentElement;
   if (root == null || web.document.fullscreenElement != null) return false;
