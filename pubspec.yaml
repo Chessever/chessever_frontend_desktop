@@ -278,7 +278,6 @@ flutter:
     - assets/svgs/
     - assets/svgs/hamburger/
     - assets/pngs/
-    - assets/play/achievements/
     - assets/play/lottie/
     - assets/sfx/
     - assets/sounds/
@@ -288,7 +287,6 @@ flutter:
     - assets/sounds/sfx/
     - assets/sounds/futuristic/
     - assets/sounds/lisp/
-    - assets/cursor/
     - assets/web_preview/
     # Bundled Stockfish 17.1 binaries — engine "just works" out of the box.
     # The desktop driver (lib/desktop/services/engine/uci_engine.dart) copies

@@ -24,6 +24,14 @@
   <title>ChessEver</title>
   <link rel="manifest" href="manifest.json">
 
+  <!--
+    flutter.js imports the Skwasm renderer (skwasm.js and its .wasm) from
+    www.gstatic.com/flutter-canvaskit/<engine revision>, in CORS mode, at the
+    same moment it starts main.dart.mjs. Open that connection while the head
+    is parsed so the DNS, TCP and TLS setup is not still pending then.
+  -->
+  <link rel="preconnect" href="https://www.gstatic.com" crossorigin>
+
   <script id="chessever-web-analytics">
     // Browser-only, coarse page-load measurement. Never bridge the native
     // AnalyticsService: its account/chess metadata must not enter this stream.

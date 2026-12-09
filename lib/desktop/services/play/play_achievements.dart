@@ -14,9 +14,6 @@ import 'package:chessever/desktop/services/tournament_server/tournament_models.d
 import 'package:chessever/desktop/state/play_session.dart';
 import 'package:chessever/desktop/services/play/play_local_store.dart';
 
-const String kAchievementBadgeSheetAsset =
-    'assets/play/achievements/badge_sheet.png';
-
 enum PlayAchievementId {
   firstGame,
   firstWin,

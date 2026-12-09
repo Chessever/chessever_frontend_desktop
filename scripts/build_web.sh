@@ -71,8 +71,10 @@ flutter build web --wasm --release --no-tree-shake-icons --web-content-hash \
 #     the build config (inlined into index.html, and in flutter_bootstrap.js)
 #     and precache_manifest.json are pointed at it.
 #  5. A few package files are loaded by their plain path rather than through
-#     Flutter's asset manager, so they also get a copy under that name (see
+#     Flutter's asset manager, so a file is written under that name (see
 #     loaded_by_name). The Worker keeps default caching for unhashed names.
+#     The only one, RevenueCat's web SDK, is never called in the browser, so
+#     that name gets a one-line stub rather than the 966 KB bundle.
 #  6. index.html gets a preload per remaining font. The engine only fetches
 #     them after main.dart.wasm has downloaded and compiled; preloaded, they
 #     download alongside it. The engine fetches 'assets/<asset>' with a plain
@@ -170,16 +172,24 @@ precache_path.write_text(json.dumps(precache, indent=2) + '\n')
 
 # 5. Files loaded by their plain path. purchases_flutter's web plugin adds
 # <script src="assets/packages/purchases_flutter/assets/web/
-# purchases_js_hybrid_mappings.js"> itself (purchases_flutter_web.dart), so
-# RevenueCat on the web needs that exact name.
-loaded_by_name = ['packages/purchases_flutter/assets/web/purchases_js_hybrid_mappings.js']
-for asset in loaded_by_name:
+# purchases_js_hybrid_mappings.js"> itself (purchases_flutter_web.dart) on
+# every page load, from its registrant, before main(). The web build never
+# calls RevenueCat: every Purchases call goes through MacAppStoreBilling,
+# which refuses unless isMacAppStore, and that is always false in a browser
+# (web billing is Stripe). So the plain name gets a stub instead of the
+# 966 KB SDK bundle (~194 KB brotli, ~12 ms to parse and run on a fast Mac):
+# the plugin only waits for the script's 'load' event, which the stub fires.
+loaded_by_name = {
+    'packages/purchases_flutter/assets/web/purchases_js_hybrid_mappings.js':
+        b'/* RevenueCat is not used in the browser build (scripts/build_web.sh). */\n',
+}
+for asset, stub in loaded_by_name.items():
     plain = web / 'assets' / asset
     stem, suffix = plain.name.rsplit('.', 1)
     hashed = sorted(plain.parent.glob(f'{stem}.*.{suffix}'))
     if len(hashed) != 1:
         raise SystemExit(f'Expected one hashed copy of {asset}, found {hashed}')
-    shutil.copyfile(hashed[0], plain)
+    plain.write_bytes(stub)
 
 # 6. Font preloads. Uri.encodeFull keeps these characters, so the URLs match
 # the engine's.
