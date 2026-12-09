@@ -27,7 +27,11 @@ class RoundRepository extends BaseRepository {
           .eq('games.$kGameIsMirrorColumn', false)
           .not('starts_at', 'is', null)
           .lte('starts_at', (now ?? DateTime.now()).toUtc().toIso8601String())
-          .order('starts_at', ascending: false);
+          .order('starts_at', ascending: false)
+          // `!inner` already keeps only rounds with a (non-mirror) game; the
+          // ids themselves are unused. One per round instead of every game
+          // id of every started round keeps the payload to a row per round.
+          .limit(1, referencedTable: 'games');
 
       final latestByTourId = <String, DateTime>{};
       for (final row in response as List) {
