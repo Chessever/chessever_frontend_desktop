@@ -141,6 +141,15 @@ class _IdleGames extends StateNotifier<AsyncValue<List<Games>>>
 
   @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+
+  @override
+  void setDesktopPollingConsumer({
+    required String consumerId,
+    required bool active,
+  }) {}
+
+  @override
+  void removeDesktopPollingConsumer(String consumerId) {}
 }
 
 class _Subscription extends SubscriptionNotifier {

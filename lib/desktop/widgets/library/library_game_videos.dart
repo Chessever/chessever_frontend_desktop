@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:forui/forui.dart';
 import '../desktop_dialog_button.dart';
+import '../desktop_linear_progress.dart';
 import 'package:chessever/repository/library/library_repository.dart';
 import 'youtube_video_fields.dart';
 
@@ -75,7 +76,7 @@ class _LibraryGameVideosState extends ConsumerState<LibraryGameVideos> {
                 ],
               );
             }
-            if (!snapshot.hasData) return const LinearProgressIndicator();
+            if (!snapshot.hasData) return const DesktopLinearProgress();
             final games = snapshot.data!;
             return Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,

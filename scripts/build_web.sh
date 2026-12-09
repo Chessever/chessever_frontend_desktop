@@ -42,65 +42,147 @@ PY
 # Extra flags (e.g. --no-strip-wasm for readable stack traces) pass through.
 # Keep the complete icon fonts: Flutter 3.47 Wasm tree shaking drops glyphs
 # used by the signed-in UI, leaving controls visually blank.
-flutter build web --wasm --release --no-tree-shake-icons \
+# --web-content-hash puts a content hash in the name of main.dart.* and of
+# every file under assets/, and lists them in precache_manifest.json.
+# web_worker/index.js serves those names as immutable, so a returning browser
+# starts the app without a single revalidation request; everything else
+# (index.html, flutter_bootstrap.js, version.json, the web/ copies) keeps
+# Workers' default revalidate-every-time caching, so a deploy is picked up on
+# the next load.
+flutter build web --wasm --release --no-tree-shake-icons --web-content-hash \
   -t lib/web/web_main.dart \
   --dart-define-from-file="$WEB_PUBLIC_CONFIG" \
   "$@"
 
-# The desktop Stockfish binaries are bundled assets that never run in a
-# browser, and each exceeds the 25 MiB per-file limit for Workers assets.
-rm -rf build/web/assets/assets/engine
-
-# Fonts. The web engine downloads every font in FontManifest.json before it
-# draws the first frame, so each listed file is startup cost.
-#  1. forui ships nine static Inter weights and the web theme uses Inter
+# Post-processing. Every file left under assets/ must carry the hash of its
+# own final content: web_worker/index.js serves hashed names as immutable for
+# a year, so a name reused for different bytes would stay stale in browsers.
+#  1. The desktop Stockfish binaries are bundled assets that never run in a
+#     browser, and each exceeds the 25 MiB per-file limit for Workers assets.
+#  2. The web engine downloads every font in FontManifest before it draws the
+#     first frame, so each listed file is startup cost. forui ships nine
+#     static Inter weights and the web theme uses Inter
 #     (lib/desktop/desktop_app.dart). Nothing in lib/, chessground or forui
 #     asks for w100-w300; a request for one would resolve to the nearest
 #     weight kept. Dropping Thin, ExtraLight and Light saves ~0.9 MB.
-#  2. index.html gets a preload per remaining font. The engine only fetches
+#  3. The notation glyphs that Inter lacks are bundled for the web only, from
+#     web/notation-fonts/, under hashed names in assets/notation-fonts/.
+#  4. The edited FontManifest is renamed to the hash of its new content, and
+#     the build config (inlined into index.html, and in flutter_bootstrap.js)
+#     and precache_manifest.json are pointed at it.
+#  5. A few package files are loaded by their plain path rather than through
+#     Flutter's asset manager, so they also get a copy under that name (see
+#     loaded_by_name). The Worker keeps default caching for unhashed names.
+#  6. index.html gets a preload per remaining font. The engine only fetches
 #     them after main.dart.wasm has downloaded and compiled; preloaded, they
 #     download alongside it. The engine fetches 'assets/<asset>' with a plain
 #     fetch(), which an `as="fetch" crossorigin` preload matches exactly.
 python3 - <<'PY'
+import hashlib
 import json
+import re
 import shutil
 from pathlib import Path
 from urllib.parse import quote
 
 web = Path('build/web')
-manifest_path = web / 'assets' / 'FontManifest.json'
-manifest = json.loads(manifest_path.read_text())
+precache_path = web / 'precache_manifest.json'
+precache = json.loads(precache_path.read_text())
 
-unused_inter = {f'Inter-{w}.ttf' for w in ('Thin', 'ExtraLight', 'Light')}
+
+def content_hash(data):
+    return hashlib.sha256(data).hexdigest()[:8]
+
+
+def drop_entries(predicate):
+    precache['entries'] = [e for e in precache['entries']
+                           if not predicate(e['url'])]
+
+
+def add_entry(url, data):
+    precache['entries'].append({'url': url, 'hash': content_hash(data),
+                                'size': len(data), 'urlHashed': True})
+
+
+# 1. Desktop engine binaries.
+shutil.rmtree(web / 'assets' / 'assets' / 'engine', ignore_errors=True)
+drop_entries(lambda url: url.startswith('assets/assets/engine/'))
+
+# 2. Unused Inter weights.
+manifests = sorted((web / 'assets').glob('FontManifest.*.json'))
+if len(manifests) != 1:
+    raise SystemExit(f'Expected one hashed FontManifest, found {manifests}; '
+                     'was the build run with --web-content-hash?')
+old_manifest = manifests[0]
+manifest = json.loads(old_manifest.read_text())
+
+unused_inter = re.compile(r'^Inter-(Thin|ExtraLight|Light)\.[0-9a-f]{8}\.ttf$')
 dropped = []
 for family in manifest:
     if family['family'] != 'packages/forui/Inter':
         continue
     kept = []
     for font in family['fonts']:
-        if Path(font['asset']).name in unused_inter:
+        if unused_inter.match(Path(font['asset']).name):
             dropped.append(font['asset'])
         else:
             kept.append(font)
     family['fonts'] = kept
-if len(dropped) != len(unused_inter):
-    raise SystemExit(f'Expected to drop {sorted(unused_inter)} from forui Inter, '
-                     f'dropped {dropped}; check FontManifest.json')
+if len(dropped) != 3:
+    raise SystemExit('Expected to drop Inter Thin, ExtraLight and Light from '
+                     f'forui Inter, dropped {dropped}; check {old_manifest.name}')
+for asset in dropped:
+    (web / 'assets' / asset).unlink()
+dropped_urls = {f'assets/{asset}' for asset in dropped}
+drop_entries(lambda url: url in dropped_urls)
 
-# Bundle the notation glyphs that Inter lacks without shipping them on desktop.
+# 3. Notation fonts.
 for family, filename in (('Noto Sans Math', 'NotoSansMath-Notation.ttf'),
                          ('Noto Sans Symbols 2', 'NotoSansSymbols2-Notation.ttf')):
-    notation_font = f'notation-fonts/{filename}'
-    font_target = web / 'assets' / notation_font
-    font_target.parent.mkdir(parents=True, exist_ok=True)
-    shutil.move(web / notation_font, font_target)
-    manifest.append({'family': family, 'fonts': [{'asset': notation_font}]})
+    source = web / 'notation-fonts' / filename
+    data = source.read_bytes()
+    stem, suffix = filename.rsplit('.', 1)
+    asset = f'notation-fonts/{stem}.{content_hash(data)}.{suffix}'
+    target = web / 'assets' / asset
+    target.parent.mkdir(parents=True, exist_ok=True)
+    shutil.move(source, target)
+    drop_entries(lambda url, f=filename: url == f'notation-fonts/{f}')
+    add_entry(f'assets/{asset}', data)
+    manifest.append({'family': family, 'fonts': [{'asset': asset}]})
 
-manifest_path.write_text(json.dumps(manifest, separators=(',', ':')))
-for asset in dropped:
-    (web / 'assets' / asset).unlink(missing_ok=True)
+# 4. The edited FontManifest, named for its own content.
+data = json.dumps(manifest, separators=(',', ':')).encode()
+new_manifest = web / 'assets' / f'FontManifest.{content_hash(data)}.json'
+old_manifest.unlink()
+new_manifest.write_bytes(data)
+drop_entries(lambda url: url == f'assets/{old_manifest.name}')
+add_entry(f'assets/{new_manifest.name}', data)
+for name in ('index.html', 'flutter_bootstrap.js'):
+    path = web / name
+    text = path.read_text()
+    if f'"{old_manifest.name}"' not in text:
+        raise SystemExit(f'{name} does not name {old_manifest.name}')
+    path.write_text(text.replace(f'"{old_manifest.name}"',
+                                 f'"{new_manifest.name}"'))
 
-# Uri.encodeFull keeps these characters, so the URLs match the engine's.
+precache['entries'].sort(key=lambda e: e['url'])
+precache_path.write_text(json.dumps(precache, indent=2) + '\n')
+
+# 5. Files loaded by their plain path. purchases_flutter's web plugin adds
+# <script src="assets/packages/purchases_flutter/assets/web/
+# purchases_js_hybrid_mappings.js"> itself (purchases_flutter_web.dart), so
+# RevenueCat on the web needs that exact name.
+loaded_by_name = ['packages/purchases_flutter/assets/web/purchases_js_hybrid_mappings.js']
+for asset in loaded_by_name:
+    plain = web / 'assets' / asset
+    stem, suffix = plain.name.rsplit('.', 1)
+    hashed = sorted(plain.parent.glob(f'{stem}.*.{suffix}'))
+    if len(hashed) != 1:
+        raise SystemExit(f'Expected one hashed copy of {asset}, found {hashed}')
+    shutil.copyfile(hashed[0], plain)
+
+# 6. Font preloads. Uri.encodeFull keeps these characters, so the URLs match
+# the engine's.
 links = []
 for family in manifest:
     for font in family['fonts']:
@@ -113,7 +195,17 @@ html = index.read_text()
 if html.count(marker) != 1:
     raise SystemExit(f'{index} must contain {marker} exactly once')
 index.write_text(html.replace(marker, '\n  '.join(links)))
-print(f'Fonts: dropped {len(dropped)} unused Inter weights, preloading {len(links)}')
+
+# Everything else under assets/ must be content-hashed (see
+# web_worker/index.js).
+plain_names = {f'assets/{asset}' for asset in loaded_by_name}
+unhashed = [str(p.relative_to(web)) for p in (web / 'assets').rglob('*')
+            if p.is_file() and str(p.relative_to(web)) not in plain_names
+            and not re.search(r'\.[0-9a-f]{8}(\.[A-Za-z0-9]+)?$', p.name)]
+if unhashed:
+    raise SystemExit(f'Files under assets/ without a content hash: {unhashed}')
+print(f'Fonts: dropped {len(dropped)} unused Inter weights, preloading '
+      f'{len(links)}; {old_manifest.name} -> {new_manifest.name}')
 PY
 
 echo "Built build/web ($(du -sh build/web | cut -f1))"

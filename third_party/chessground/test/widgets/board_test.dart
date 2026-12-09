@@ -731,6 +731,44 @@ void main() {
       },
     );
 
+    testWidgets(
+      'a mouse press after a lost release starts a fresh drag',
+      (WidgetTester tester) async {
+        await tester.pumpWidget(
+          const _TestApp(initialPlayerSide: PlayerSide.both),
+        );
+        await TestAsyncUtils.guard<void>(() async {
+          // Press e2 and never release: the browser lost the pointer up.
+          final lost = await tester.startGesture(
+            squareOffset(tester, Square.e2),
+            kind: PointerDeviceKind.mouse,
+          );
+          await tester.pump();
+          expect(_isSelectedHighlight(tester, Square.e2), isTrue);
+
+          // The next press drags d2 to d4 and must land.
+          final drag = await tester.startGesture(
+            squareOffset(tester, Square.d2),
+            kind: PointerDeviceKind.mouse,
+          );
+          await tester.pump();
+          await drag.moveTo(squareOffset(tester, Square.d3));
+          await tester.pump();
+          await drag.moveTo(squareOffset(tester, Square.d4));
+          await tester.pump();
+          await drag.up();
+          await tester.pump();
+
+          expect(_piecesPainter(tester).pieces[Square.d4], Piece.whitePawn);
+          expect(_piecesPainter(tester).pieces.containsKey(Square.d2), isFalse);
+          // The stale press moved nothing.
+          expect(_piecesPainter(tester).pieces[Square.e2], Piece.whitePawn);
+
+          await lost.up();
+        });
+      },
+    );
+
     testWidgets('while dragging a piece, other pointer events will cancel', (
       WidgetTester tester,
     ) async {

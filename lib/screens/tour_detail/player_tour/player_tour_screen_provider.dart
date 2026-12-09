@@ -14,6 +14,7 @@ import 'package:chessever/screens/group_event/model/tour_detail_view_model.dart'
 import 'package:chessever/screens/tour_detail/games_tour/models/games_tour_model.dart';
 import 'package:chessever/screens/tour_detail/games_tour/providers/games_tour_provider.dart';
 import 'package:chessever/screens/tour_detail/games_tour/providers/games_tour_screen_provider.dart';
+import 'package:chessever/screens/tour_detail/games_tour/providers/on_screen_tours.dart';
 import 'package:chessever/screens/tour_detail/provider/tour_detail_mode_provider.dart';
 import 'package:chessever/screens/tour_detail/provider/tour_detail_screen_provider.dart';
 import 'package:chessever/utils/broadcast_custom_scoring.dart';
@@ -396,6 +397,11 @@ final tournamentRosterStandingsProvider = StreamProvider.autoDispose
       final repository = ref.read(tourRepositoryProvider);
       final refreshInterval = ref.read(tournamentRosterRefreshIntervalProvider);
       final retryDelay = ref.read(tournamentRosterRetryDelayProvider);
+      // Desktop and web: refresh only while a surface on screen shows the
+      // tour. A hidden Board tab keeps this provider alive, and used to read
+      // the roster every minute behind Home.
+      final onScreenTours = ref.read(onScreenTourRegistryProvider);
+      bool tourOnScreen() => onScreenTours?.contains(tourId) ?? true;
 
       final controller = StreamController<List<PlayerStandingModel>>();
       final accumulator = _StandingSnapshotAccumulator();
@@ -408,6 +414,8 @@ final tournamentRosterStandingsProvider = StreamProvider.autoDispose
       var refreshQueued = false;
       late void Function(Duration delay) schedule;
       late Future<void> Function() refresh;
+      // When the next refresh is due, while the tour is off screen.
+      DateTime? dueWhileHidden;
 
       void emit(
         Iterable<PlayerStandingModel> standings, {
@@ -437,9 +445,14 @@ final tournamentRosterStandingsProvider = StreamProvider.autoDispose
 
       schedule = (Duration delay) {
         timer?.cancel();
-        if (!disposed && hasListeners) {
-          timer = Timer(delay, () => unawaited(refresh()));
+        timer = null;
+        dueWhileHidden = null;
+        if (disposed || !hasListeners) return;
+        if (!tourOnScreen()) {
+          dueWhileHidden = DateTime.now().add(delay);
+          return;
         }
+        timer = Timer(delay, () => unawaited(refresh()));
       };
 
       Future<void> performRefresh() async {
@@ -521,6 +534,23 @@ final tournamentRosterStandingsProvider = StreamProvider.autoDispose
         unawaited(refresh());
       }
 
+      final stopOnScreenListener = onScreenTours?.listen(tourId, () {
+        if (disposed || !hasListeners) return;
+        if (!tourOnScreen()) {
+          // Leaving the screen: keep the due time, drop the timer.
+          if (timer != null) {
+            timer!.cancel();
+            timer = null;
+            dueWhileHidden ??= DateTime.now().add(refreshInterval);
+          }
+          return;
+        }
+        final due = dueWhileHidden;
+        if (due == null) return;
+        final wait = due.difference(DateTime.now());
+        schedule(wait.isNegative ? Duration.zero : wait);
+      });
+
       controller.onListen = resumeRefresh;
       controller.onCancel = pauseRefresh;
       ref.onCancel(pauseRefresh);
@@ -531,6 +561,7 @@ final tournamentRosterStandingsProvider = StreamProvider.autoDispose
         listenerGeneration += 1;
         refreshQueued = false;
         timer?.cancel();
+        stopOnScreenListener?.call();
         unawaited(controller.close());
       });
       return controller.stream;

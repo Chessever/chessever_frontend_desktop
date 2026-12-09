@@ -31,6 +31,7 @@ import 'package:chessever/desktop/widgets/desktop_toast.dart';
 import 'package:chessever/desktop/widgets/desktop_toolbar_pill_button.dart';
 import 'package:chessever/desktop/widgets/desktop_tooltip.dart';
 import 'package:chessever/desktop/widgets/spring_tokens.dart';
+import 'package:chessever/desktop/widgets/stepped_blink.dart';
 import 'package:chessever/desktop/widgets/tournament_category_switcher.dart'
     show tournamentCategoryLabel;
 import 'package:chessever/providers/auth_state_provider.dart';
@@ -1227,43 +1228,18 @@ class _ContentShareColumnWidth extends TableColumnWidth {
 /// The pulse beside "Thinking" before the first words arrive. Once text
 /// streams, the send button's spinner carries progress, so no caret trails
 /// the answer. The answer itself never waits on an animation.
-class _StreamingCaret extends StatefulWidget {
+///
+/// Stepped every 900 ms rather than ticked: a slow reply no longer asks for a
+/// frame at the display's refresh rate while it waits.
+class _StreamingCaret extends StatelessWidget {
   const _StreamingCaret();
 
   @override
-  State<_StreamingCaret> createState() => _StreamingCaretState();
-}
-
-class _StreamingCaretState extends State<_StreamingCaret>
-    with SingleTickerProviderStateMixin {
-  late final AnimationController _pulse = AnimationController(
-    vsync: this,
-    duration: const Duration(milliseconds: 900),
-  );
-
-  @override
-  void didChangeDependencies() {
-    super.didChangeDependencies();
-    final reduceMotion = MediaQuery.maybeDisableAnimationsOf(context) ?? false;
-    if (reduceMotion) {
-      _pulse
-        ..stop()
-        ..value = 1;
-    } else if (!_pulse.isAnimating) {
-      _pulse.repeat(reverse: true);
-    }
-  }
-
-  @override
-  void dispose() {
-    _pulse.dispose();
-    super.dispose();
-  }
-
-  @override
   Widget build(BuildContext context) {
-    return FadeTransition(
-      opacity: Tween<double>(begin: 0.35, end: 1).animate(_pulse),
+    final reduceMotion = MediaQuery.maybeDisableAnimationsOf(context) ?? false;
+    return SteppedBlink(
+      interval: const Duration(milliseconds: 900),
+      enabled: !reduceMotion,
       child: const SizedBox(
         width: 7,
         height: 15,

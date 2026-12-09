@@ -54,6 +54,11 @@ const Duration _gameCardEvalKeepAliveDuration = Duration(seconds: 4);
 /// thread in a debug build. Enable with -d CHESSEVER_EVAL_TRACE=true.
 const bool _evalTraceEnabled = bool.fromEnvironment('CHESSEVER_EVAL_TRACE');
 
+/// Per-position Stockfish source lines: debug builds (or the trace flag) only.
+/// A release build otherwise formats and hands off a string for every search;
+/// on the web Sentry kept each one as a breadcrumb.
+const bool _evalJobTraceEnabled = kDebugMode || _evalTraceEnabled;
+
 /// Closed by card surfaces while they are actively scrolling. WEB PARITY:
 /// the web grid does no evaluation I/O for a card that is about to leave
 /// the viewport, so a local-cache miss must not fan out to Gamebase here.
@@ -200,9 +205,11 @@ Future<CloudEval?> _readLocalEvalFast({
       final fenParts = fen.split(' ');
       final sideToMove = fenParts.length >= 2 ? fenParts[1] : 'w';
       final cp = cached.pvs.isNotEmpty ? cached.pvs.first.cp : 0;
-      debugPrint(
-        "🔵 EVAL SOURCE ($sourceTag): LOCAL CACHE - fen=$fen, side=$sideToMove, cp=$cp",
-      );
+      if (_evalTraceEnabled) {
+        debugPrint(
+          "🔵 EVAL SOURCE ($sourceTag): LOCAL CACHE - fen=$fen, side=$sideToMove, cp=$cp",
+        );
+      }
       return cached;
     }
   } catch (e) {
@@ -250,9 +257,11 @@ Future<CloudEval?> _readGamebaseEvalFast({
       final fenParts = fen.split(' ');
       final sideToMove = fenParts.length >= 2 ? fenParts[1] : 'w';
       final cp = gamebaseEval.pvs.isNotEmpty ? gamebaseEval.pvs.first.cp : 0;
-      debugPrint(
-        "💎 EVAL SOURCE ($sourceTag): GAMEBASE - fen=$fen, side=$sideToMove, cp=$cp, depth=${gamebaseEval.depth}",
-      );
+      if (_evalTraceEnabled) {
+        debugPrint(
+          "💎 EVAL SOURCE ($sourceTag): GAMEBASE - fen=$fen, side=$sideToMove, cp=$cp, depth=${gamebaseEval.depth}",
+        );
+      }
 
       if (_shouldPersistCloudEval(gamebaseEval)) {
         // OPTIMIZATION: Save to local cache in background
@@ -389,9 +398,11 @@ final cascadeEvalProvider = FutureProvider.family.autoDispose<
   }
 
   try {
-    debugPrint(
-      '⚡ cascadeEval: Using Stockfish (depth=$maxDepthSetting, multiPV=$resolvedMultiPv, duration=${searchDuration?.inSeconds}s) for $fen',
-    );
+    if (_evalJobTraceEnabled) {
+      debugPrint(
+        '⚡ cascadeEval: Using Stockfish (depth=$maxDepthSetting, multiPV=$resolvedMultiPv, duration=${searchDuration?.inSeconds}s) for $fen',
+      );
+    }
     final sfEval = await StockfishSingleton().evaluatePosition(
       fen,
       depth: maxDepthSetting,
@@ -403,9 +414,11 @@ final cascadeEvalProvider = FutureProvider.family.autoDispose<
 
     // Handle cancelled/empty results gracefully - don't throw, return empty
     if (sfEval.pvs.isEmpty || sfEval.pvs.first.moves.isEmpty) {
-      debugPrint(
-        '⚠️ cascadeEval: Stockfish returned empty result for $fen (likely cancelled)',
-      );
+      if (_evalJobTraceEnabled) {
+        debugPrint(
+          '⚠️ cascadeEval: Stockfish returned empty result for $fen (likely cancelled)',
+        );
+      }
       return _emptyCloudEval(fen, multiPV: resolvedMultiPv);
     }
 
@@ -420,9 +433,11 @@ final cascadeEvalProvider = FutureProvider.family.autoDispose<
     final fenParts = fen.split(' ');
     final sideToMove = fenParts.length >= 2 ? fenParts[1] : 'w';
     final cp = cloudFromSf.pvs.isNotEmpty ? cloudFromSf.pvs.first.cp : 0;
-    debugPrint(
-      "🟢 EVAL SOURCE (cascadeEval): STOCKFISH (depth=${cloudFromSf.depth}) - fen=$fen, side=$sideToMove, cp=$cp",
-    );
+    if (_evalJobTraceEnabled) {
+      debugPrint(
+        "🟢 EVAL SOURCE (cascadeEval): STOCKFISH (depth=${cloudFromSf.depth}) - fen=$fen, side=$sideToMove, cp=$cp",
+      );
+    }
 
     if (_shouldPersistCloudEval(cloudFromSf)) {
       // Persist Stockfish result asynchronously for future reuse
@@ -551,9 +566,11 @@ final cascadeEvalProviderForBoard = FutureProvider.family.autoDispose<
   // 3️⃣ Return empty - Stockfish is managed by board notifier directly
   // This provider is for quick cache/Supabase lookups only
   // The board notifier handles Stockfish evaluation separately to avoid duplicate jobs
-  debugPrint(
-    '⚠️ cascadeEvalForBoard: No cached eval for $fen, board notifier will use Stockfish',
-  );
+  if (_evalJobTraceEnabled) {
+    debugPrint(
+      '⚠️ cascadeEvalForBoard: No cached eval for $fen, board notifier will use Stockfish',
+    );
+  }
   return _emptyCloudEval(fen, multiPV: multiPV);
 });
 
@@ -669,7 +686,9 @@ final gameCardEvalWithStockfishFallbackProvider = FutureProvider.family.autoDisp
     );
 
     if (sfEval.pvs.isEmpty || sfEval.pvs.first.moves.isEmpty) {
-      debugPrint('⚠️ gameCardEval: Stockfish returned empty result for $fen');
+      if (_evalTraceEnabled) {
+        debugPrint('⚠️ gameCardEval: Stockfish returned empty result for $fen');
+      }
       return _emptyCloudEval(fen, multiPV: multiPV);
     }
 
@@ -684,9 +703,11 @@ final gameCardEvalWithStockfishFallbackProvider = FutureProvider.family.autoDisp
     final fenParts = fen.split(' ');
     final sideToMove = fenParts.length >= 2 ? fenParts[1] : 'w';
     final cp = cloudFromSf.pvs.isNotEmpty ? cloudFromSf.pvs.first.cp : 0;
-    debugPrint(
-      "🟢 EVAL SOURCE (gameCard): STOCKFISH - fen=$fen, side=$sideToMove, cp=$cp, depth=${cloudFromSf.depth}",
-    );
+    if (_evalTraceEnabled) {
+      debugPrint(
+        "🟢 EVAL SOURCE (gameCard): STOCKFISH - fen=$fen, side=$sideToMove, cp=$cp, depth=${cloudFromSf.depth}",
+      );
+    }
 
     if (_shouldPersistGameCardEval(cloudFromSf)) {
       // Supabase persistence disabled as per user request
@@ -707,7 +728,9 @@ final gameCardEvalWithStockfishFallbackProvider = FutureProvider.family.autoDisp
 
     return cloudFromSf;
   } catch (e) {
-    debugPrint('⚠️ gameCardEval: Stockfish error for $fen: $e');
+    if (_evalTraceEnabled) {
+      debugPrint('⚠️ gameCardEval: Stockfish error for $fen: $e');
+    }
     return _emptyCloudEval(fen, multiPV: multiPV);
   }
 });

@@ -2,10 +2,13 @@ import 'dart:io';
 
 import 'package:crypto/crypto.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart' show SemanticsAction;
+import 'package:flutter/services.dart';
 import 'package:flutter_svg/flutter_svg.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:chessever/desktop/widgets/sign_in_with_apple_button.dart';
+import 'package:chessever/desktop/widgets/sign_in_with_google_button.dart';
 import 'package:chessever/utils/svg_asset.dart';
 
 /// App Review rejected the Mac App Store build (guideline 4) for a Sign in
@@ -57,9 +60,7 @@ void main() {
     });
   }
 
-  testWidgets('white fill, at least 140pt wide, and pressable', (
-    tester,
-  ) async {
+  testWidgets('white fill, at least 140pt wide, and pressable', (tester) async {
     var taps = 0;
     await tester.pumpWidget(
       host(
@@ -84,5 +85,117 @@ void main() {
 
     await tester.tap(find.text('Sign in with Apple'));
     expect(taps, 1);
+  });
+
+  testWidgets('Enter activates both buttons under the browser shortcuts', (
+    tester,
+  ) async {
+    // WidgetsApp's web shortcuts send Enter as ButtonActivateIntent and Space
+    // as ActivateIntent; desktop sends both as ActivateIntent.
+    var apple = 0;
+    var google = 0;
+    await tester.pumpWidget(
+      MaterialApp(
+        shortcuts: <ShortcutActivator, Intent>{
+          ...WidgetsApp.defaultShortcuts,
+          const SingleActivator(LogicalKeyboardKey.enter):
+              const ButtonActivateIntent(),
+          const SingleActivator(LogicalKeyboardKey.space):
+              const ActivateIntent(),
+        },
+        home: Scaffold(
+          body: Column(
+            children: [
+              SignInWithAppleButton(
+                title: SignInWithAppleTitle.signIn,
+                onPressed: () => apple++,
+              ),
+              SignInWithGoogleButton(onPressed: () => google++),
+            ],
+          ),
+        ),
+      ),
+    );
+
+    // Tab reaches Apple first, then Google.
+    await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+    await tester.pump();
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+    await tester.pump();
+    expect((apple, google), (1, 0));
+    await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+    await tester.pump();
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+    await tester.pump();
+    expect((apple, google), (1, 1));
+  });
+
+  testWidgets('screen readers can activate both buttons', (tester) async {
+    final handle = tester.ensureSemantics();
+    var apple = 0;
+    var google = 0;
+    await tester.pumpWidget(
+      host(
+        Column(
+          children: [
+            SignInWithAppleButton(
+              title: SignInWithAppleTitle.signIn,
+              onPressed: () => apple++,
+            ),
+            SignInWithGoogleButton(onPressed: () => google++),
+          ],
+        ),
+      ),
+    );
+    for (final type in [SignInWithAppleButton, SignInWithGoogleButton]) {
+      final node = tester.getSemantics(find.byType(type));
+      expect(
+        node.getSemanticsData().hasAction(SemanticsAction.tap),
+        isTrue,
+        reason: '$type',
+      );
+      node.owner!.performAction(node.id, SemanticsAction.tap);
+      await tester.pump();
+    }
+    expect(apple, 1);
+    expect(google, 1);
+    handle.dispose();
+  });
+
+  testWidgets('a stacked Google and Apple pair lines up marks and titles', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      host(
+        Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            SignInWithGoogleButton(onPressed: () {}),
+            const SizedBox(height: 12),
+            SignInWithAppleButton(onPressed: () {}),
+          ],
+        ),
+      ),
+    );
+
+    Rect mark(Type button) => tester.getRect(
+      find.descendant(
+        of: find.byType(button),
+        matching: find.byType(SvgPicture),
+      ),
+    );
+    final google = mark(SignInWithGoogleButton);
+    final apple = mark(SignInWithAppleButton);
+    // Both marks are centred in slots of the same width at the leading edge.
+    expect(google.center.dx, moreOrLessEquals(apple.center.dx));
+    expect(
+      tester.getCenter(find.text('Continue with Google')).dx,
+      moreOrLessEquals(tester.getCenter(find.text('Continue with Apple')).dx),
+    );
+    expect(
+      tester.getSize(find.byType(SignInWithGoogleButton)),
+      tester.getSize(find.byType(SignInWithAppleButton)),
+    );
   });
 }

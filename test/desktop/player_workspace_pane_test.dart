@@ -18,6 +18,7 @@ import 'package:chessever/desktop/widgets/desktop_toolbar_pill_button.dart';
 import 'package:chessever/desktop/widgets/library/local_tree_action_button.dart';
 import 'package:chessever/desktop/widgets/notation_opening_panel.dart';
 import 'package:chessever/desktop/widgets/desktop_header_action_button.dart';
+import 'package:chessever/desktop/widgets/desktop_linear_progress.dart';
 import 'package:chessever/repository/gamebase/gamebase_repository.dart';
 import 'package:chessever/repository/sqlite/app_database.dart';
 import 'package:chessever/screens/gamebase/models/models.dart';
@@ -426,7 +427,7 @@ void main() {
     final noticeWidget = tester.widget<Text>(find.text(notice));
     expect(noticeWidget.maxLines, isNull);
     expect(noticeWidget.overflow, isNull);
-    expect(find.byType(LinearProgressIndicator), findsOneWidget);
+    expect(find.byType(DesktopLinearProgress), findsOneWidget);
     expect(tester.takeException(), isNull);
 
     repository.finishOnlineDownload();

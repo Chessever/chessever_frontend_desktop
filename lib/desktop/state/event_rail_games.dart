@@ -24,6 +24,51 @@ const int kEventRailGamesPageSize = 64;
 const int kEventRailMatchPlayRoundLimit = 256;
 const Duration _eventRailSafetyRefreshInterval = Duration(seconds: 5);
 
+/// The safety refresh's cadence while every loaded game is decided and no
+/// round starts within [_eventRailRoundStartWindow]. The set of a finished or
+/// resting event rarely changes, and realtime still carries visible rows.
+const Duration _eventRailQuietRefreshInterval = Duration(seconds: 30);
+const Duration _eventRailRoundStartWindow = Duration(minutes: 30);
+
+/// Whether the rail holds a game still being played (or with no result yet)
+/// or a round that starts, or started, within [_eventRailRoundStartWindow].
+@visibleForTesting
+bool eventRailHasLiveActivity(
+  EventRailGamesState state, {
+  required DateTime now,
+}) {
+  for (final game in state.games) {
+    if (!game.status.isFinished) return true;
+  }
+  for (final round in state.roundCatalog) {
+    final startsAt = round.startsAt;
+    if (startsAt != null &&
+        startsAt.difference(now).abs() <= _eventRailRoundStartWindow) {
+      return true;
+    }
+  }
+  return false;
+}
+
+/// The wait before the next safety refresh. A rail that has not loaded yet
+/// keeps the live cadence, and so does a match-play round
+/// ([matchPlayRound]): the next game of a match appears only through this
+/// refresh, and focus-follow must open it within seconds of its first move
+/// even while every loaded game is decided (AGENTS.md "Match-play
+/// knockouts").
+@visibleForTesting
+Duration eventRailSafetyRefreshInterval(
+  EventRailGamesState? state, {
+  required DateTime now,
+  bool matchPlayRound = false,
+}) {
+  return state == null ||
+          matchPlayRound ||
+          eventRailHasLiveActivity(state, now: now)
+      ? _eventRailSafetyRefreshInterval
+      : _eventRailQuietRefreshInterval;
+}
+
 @immutable
 class EventRailGamesState {
   const EventRailGamesState({
@@ -1156,7 +1201,21 @@ class EventRailGamesNotifier
   void _startSafetyRefresh() {
     _stopSafetyRefresh();
     if (!_isActive || _disposed) return;
-    _safetyRefreshTimer = Timer.periodic(_eventRailSafetyRefreshInterval, (_) {
+    _scheduleSafetyRefresh();
+  }
+
+  /// One tick at a time, so each wait follows what the rail holds: the live
+  /// cadence while a game is played or a round is starting, the quiet one
+  /// otherwise.
+  void _scheduleSafetyRefresh() {
+    final interval = eventRailSafetyRefreshInterval(
+      state.valueOrNull,
+      now: DateTime.now(),
+      matchPlayRound: _selectedRoundRepeatsPairing,
+    );
+    _safetyRefreshTimer = Timer(interval, () {
+      if (!_isActive || _disposed) return;
+      _scheduleSafetyRefresh();
       final current = state.valueOrNull;
       if (_selectionRefreshNeeded || current?.loadMoreError != null) {
         _refreshRequested = true;

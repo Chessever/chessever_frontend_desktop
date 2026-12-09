@@ -1,4 +1,5 @@
 import 'package:chessever/desktop/widgets/arrow_move_eval_labels.dart';
+import 'package:chessever/desktop/widgets/on_screen_tours.dart';
 import 'package:chessever/desktop/widgets/desktop_scroll_controller.dart';
 import 'package:chessever/desktop/auth/web_pgn_access.dart';
 import 'package:chessever/desktop/auth/desktop_access_admission.dart';
@@ -1138,6 +1139,15 @@ class _BoardPaneContent extends HookConsumerWidget {
             : ref.watch(
               boardTabGameArgsByTabIdProvider.select((m) => m[activeTabId]),
             );
+    // The game's event (standings under the names, the rail) refreshes while
+    // this board is on screen, never from a tab behind Home.
+    final boardTourId = boardArgs?.sourceGame?.tourId.trim() ?? '';
+    useOnScreenTours(
+      ref,
+      consumerId: 'board:${activeTabId ?? ''}',
+      tourIds: boardTourId.isEmpty ? const <String>[] : [boardTourId],
+      onScreen: isOnScreen,
+    );
     final eventPlayerScope = boardArgs?.eventPlayerScope;
     if (eventPlayerScope is EventPlayerBoardScope && activeTabId != null) {
       ref.watch(

@@ -887,8 +887,10 @@ class _ExplorerEvalBar extends ConsumerStatefulWidget {
 }
 
 class _ExplorerEvalBarState extends ConsumerState<_ExplorerEvalBar> {
+  static final RegExp _whitespace = RegExp(r'\s+');
+
   String _positionKey(String fen) {
-    final parts = fen.trim().split(RegExp(r'\s+'));
+    final parts = fen.trim().split(_whitespace);
     if (parts.length < 4) return fen.trim();
     return parts.take(4).join(' ');
   }
@@ -923,17 +925,22 @@ class _ExplorerEvalBarState extends ConsumerState<_ExplorerEvalBar> {
 
   @override
   Widget build(BuildContext context) {
-    final evalState = ref.watch(explorerEvalProvider);
+    // Only what the bar draws: depth and the lines change far more often.
+    final (evalFen, evaluation, mate, isEvaluating) = ref.watch(
+      explorerEvalProvider.select(
+        (s) => (s.fen, s.evaluation, s.mate, s.isEvaluating),
+      ),
+    );
     final currentKey = _positionKey(widget.fen);
-    final isEvalForCurrentPosition = currentKey == _positionKey(evalState.fen);
+    final isEvalForCurrentPosition = currentKey == _positionKey(evalFen);
 
     return DesktopEvalBar(
       width: widget.width,
       height: widget.height,
       isFlipped: widget.isFlipped,
-      evaluation: isEvalForCurrentPosition ? evalState.evaluation : null,
-      mate: isEvalForCurrentPosition ? evalState.mate : null,
-      isEvaluating: isEvalForCurrentPosition ? evalState.isEvaluating : true,
+      evaluation: isEvalForCurrentPosition ? evaluation : null,
+      mate: isEvalForCurrentPosition ? mate : null,
+      isEvaluating: isEvalForCurrentPosition ? isEvaluating : true,
       positionKey: currentKey,
     );
   }

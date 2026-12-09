@@ -5,6 +5,8 @@ import 'package:chessever/widgets/event_card/event_image_provider.dart';
 import 'package:chessever/utils/date_time_provider.dart';
 
 import 'package:cached_network_image/cached_network_image.dart';
+import 'package:cached_network_image_platform_interface/cached_network_image_platform_interface.dart'
+    show ImageRenderMethodForWeb;
 import 'package:chessever/widgets/raster_country_flag.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/gestures.dart';
@@ -1450,6 +1452,10 @@ class _DesktopEventVisual extends ConsumerWidget {
                     imageUrl: data.imageUrl!,
                     fit: fit,
                     memCacheWidth: cacheWidth,
+                    // The browser's default <img> path decodes at the source
+                    // size and ignores memCacheWidth; fetching the bytes lets
+                    // the banner decode at its display width, as on desktop.
+                    imageRenderMethodForWeb: ImageRenderMethodForWeb.HttpGet,
                     // Frozen presentation must paint the decoded image fully;
                     // a muted fade ticker can strand it at zero opacity.
                     fadeInDuration:
