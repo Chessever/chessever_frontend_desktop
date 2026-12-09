@@ -78,12 +78,14 @@ class BoardShareDialog extends ConsumerStatefulWidget {
   final Uint8List? liveBoardPngBytes;
   final String? shareUrl;
 
-  /// Whether the dialog offers "Copy PGN". False for a game read from a
-  /// published collection, which is shared as an image and never as text.
+  /// Whether the dialog offers "Copy PGN" and "Generate GIF". False for a
+  /// game read from a published collection this reader may not copy, which
+  /// is shared as a still image and never as text or an animation.
   final bool allowPgnCopy;
 
-  /// What "Copy PGN" carries for a collection game (CONTRACT §10): at
-  /// `moves`, the headers and main line only. `full` everywhere else.
+  /// What "Copy PGN" and the GIF carry for a collection game (CONTRACT
+  /// §10): at `moves`, the headers and main line only. `full` everywhere
+  /// else.
   final CollectionCopyLevel copyLevel;
   final int? whiteFideId;
   final int? blackFideId;
@@ -250,6 +252,12 @@ class _BoardShareDialogState extends ConsumerState<BoardShareDialog> {
   }
 
   Future<void> _generateGif() async {
+    if (!boardShareOffersGif(
+      allowPgnCopy: widget.allowPgnCopy,
+      copyLevel: widget.copyLevel,
+    )) {
+      return;
+    }
     if (!_hasMoves) {
       _showToast('No moves to animate', isError: true);
       return;
@@ -273,7 +281,9 @@ class _BoardShareDialogState extends ConsumerState<BoardShareDialog> {
         setState(() => _gifProgressLabel = 'Submitting…');
       }
       final job = await service.submitJob(
-        pgn: _pgn,
+        // The GIF renders the game's moves and marks, so it carries what a
+        // copy of a collection game may carry (CONTRACT §10).
+        pgn: collectionCopyPgn(_pgn, widget.copyLevel),
         flipped: widget.flipped,
         metadata: <String, Object?>{
           'white': _whiteName,
@@ -820,7 +830,13 @@ class _BoardShareDialogState extends ConsumerState<BoardShareDialog> {
                         (_generatedGifPath == null
                                 ? boardShareActionDescriptors(
                                   copyImage: _copyImage,
-                                  generateGif: _generateGif,
+                                  generateGif:
+                                      boardShareOffersGif(
+                                            allowPgnCopy: widget.allowPgnCopy,
+                                            copyLevel: widget.copyLevel,
+                                          )
+                                          ? _generateGif
+                                          : null,
                                   downloadImage: _downloadImage,
                                   copyPgn:
                                       widget.allowPgnCopy ? _copyPgn : null,
@@ -919,6 +935,16 @@ List<BoardShareActionDescriptor> boardShareActionDescriptors({
       ),
   ];
 }
+
+/// Whether the dialog offers "Generate GIF". A GIF replays every move of the
+/// game, so it is a copy: offered only where the PGN may be copied and the
+/// game's copy level is not `none` (CONTRACT §8 and §10). The static image
+/// (one position) stays available.
+@visibleForTesting
+bool boardShareOffersGif({
+  required bool allowPgnCopy,
+  required CollectionCopyLevel copyLevel,
+}) => allowPgnCopy && copyLevel != CollectionCopyLevel.none;
 
 @visibleForTesting
 List<BoardShareActionDescriptor> boardShareGeneratedGifActionDescriptors({

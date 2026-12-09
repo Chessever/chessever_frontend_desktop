@@ -1090,6 +1090,8 @@ class _TabChipState extends ConsumerState<_TabChip>
                 buildDesktopGameShareUrl(
                       game: webArgs.sourceGame,
                       gameId: webArgs.gameId,
+                      collectionContent:
+                          webArgs.accessContext?.isCollectionContent ?? false,
                     ) !=
                     null));
     final isMuted = ref.read(boardTabSoundMuteProvider).contains(widget.tab.id);

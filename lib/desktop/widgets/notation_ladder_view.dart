@@ -244,6 +244,13 @@ class NotationExportScope extends InheritedWidget {
       context.getInheritedWidgetOfExactType<NotationExportScope>()?.copyLevel ??
       CollectionCopyLevel.full;
 
+  /// Whether the game's own comments may be handed to the reader, as the
+  /// text a comment editor opens with: only where a copy carries them.
+  static bool textMayLeave(BuildContext context) => collectionTextMayLeave(
+    allowCopy: allowsPgnCopy(context),
+    level: copyLevelOf(context),
+  );
+
   @override
   bool updateShouldNotify(NotationExportScope oldWidget) =>
       oldWidget.allowPgnCopy != allowPgnCopy ||
@@ -1066,12 +1073,23 @@ class _NotationAnnotationToolbar extends StatelessWidget {
 
   Future<void> _editComment(BuildContext context) async {
     if (!_canComment || activeMove == null) return;
+    final textMayLeave = NotationExportScope.textMayLeave(context);
+    final existing = _firstPgnComment(activeMove!.comments);
     final next = await showMoveCommentEditor(
       context,
-      initialComment: _firstPgnComment(activeMove!.comments) ?? '',
+      initialComment: moveCommentEditorSeed(
+        existing,
+        textMayLeave: textMayLeave,
+      ),
     );
     if (!context.mounted || next == null) return;
     final comment = next.trim();
+    // Empty over a comment the reader was not shown keeps that comment.
+    if (!textMayLeave &&
+        comment.isEmpty &&
+        (existing ?? '').trim().isNotEmpty) {
+      return;
+    }
     onSetMoveComment!(activePointer, comment.isEmpty ? null : comment);
   }
 
@@ -4132,13 +4150,23 @@ class _LadderChipState extends State<_LadderChip>
           );
           return;
         }
+        final textMayLeave = NotationExportScope.textMayLeave(context);
         final next = await showMoveCommentEditor(
           context,
-          initialComment: editorText ?? '',
+          initialComment: moveCommentEditorSeed(
+            editorText,
+            textMayLeave: textMayLeave,
+          ),
         );
         if (mounted &&
             next != null &&
             identical(notationState?.widget.game, cutGame)) {
+          // Empty over a comment the reader was not shown keeps it.
+          if (!textMayLeave &&
+              next.trim().isEmpty &&
+              (editorText ?? '').trim().isNotEmpty) {
+            return;
+          }
           widget.onSetComment?.call(next.trim().isEmpty ? null : next.trim());
         }
       case _LadderAction.deletePreviousMoves:

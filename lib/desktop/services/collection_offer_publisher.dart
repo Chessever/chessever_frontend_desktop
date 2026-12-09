@@ -139,13 +139,76 @@ class CollectionOfferSettings {
   /// back to review), the whole copy rules only when they changed (a
   /// copy-only change keeps it published, CONTRACT §10.2).
   Map<String, Object?> patchFrom(CollectionOfferSettings before) => {
-    if (!sameOfferAs(before)) ...{
-      'access': mode.apiValue,
-      'priceTier': sentPriceTier,
-      'premiumPriceTier': sentPremiumPriceTier,
-    },
-    if (copyRules != before.copyRules) 'copyRules': copyRules.toJson(),
+    ...offerPatchFrom(before),
+    ...copyPatchFrom(before),
   };
+
+  /// The offer triple, when the mode or a price changed; else empty.
+  Map<String, Object?> offerPatchFrom(CollectionOfferSettings before) =>
+      sameOfferAs(before)
+          ? const <String, Object?>{}
+          : {
+            'access': mode.apiValue,
+            'priceTier': sentPriceTier,
+            'premiumPriceTier': sentPremiumPriceTier,
+          };
+
+  /// `{copyRules}` alone, when the copy rules changed; else empty. A body
+  /// holding only these keeps a published book published (§10.2).
+  Map<String, Object?> copyPatchFrom(CollectionOfferSettings before) =>
+      copyRules == before.copyRules
+          ? const <String, Object?>{}
+          : {'copyRules': copyRules.toJson()};
+}
+
+/// One game of the author's collection as the console lists it, with what a
+/// copy of it holds (CONTRACT §10.2): [copy], its effective level, and
+/// [copyOverride], its own entry in `gameCopy` (null when it follows the
+/// book).
+@immutable
+class CollectionGameCopyRow {
+  const CollectionGameCopyRow({required this.card, this.copyOverride});
+
+  final CollectionGameCard card;
+  final CollectionCopyLevel? copyOverride;
+
+  String get id => card.id;
+
+  /// Reads one card of `GET /api/superadmin/collections/:id/games`.
+  factory CollectionGameCopyRow.fromConsoleJson(Map<String, dynamic> json) =>
+      CollectionGameCopyRow(
+        card: CollectionGameCard.fromJson(json),
+        copyOverride: CollectionCopyLevel.tryParse(json['copyOverride']),
+      );
+
+  CollectionGameCopyRow withOverride(CollectionCopyLevel? level) =>
+      CollectionGameCopyRow(card: card, copyOverride: level);
+}
+
+/// Gamebase takes at most this many `gameCopy` entries in one PATCH.
+const int kCollectionGameCopyMax = 500;
+
+/// The `gameCopy` PATCH bodies that give [gameIds] the level [level] (null
+/// removes their entry, so they follow the book), at most
+/// [kCollectionGameCopyMax] games each. Each body holds only `gameCopy`, so
+/// a published book stays published (§10.2).
+List<Map<String, Object?>> collectionGameCopyBodies(
+  Iterable<String> gameIds,
+  CollectionCopyLevel? level,
+) {
+  final ids = <String>{
+    for (final id in gameIds)
+      if (id.trim().isNotEmpty) id.trim(),
+  }.toList(growable: false);
+  return [
+    for (var start = 0; start < ids.length; start += kCollectionGameCopyMax)
+      {
+        'gameCopy': {
+          for (final id in ids.skip(start).take(kCollectionGameCopyMax))
+            id: level?.wireName,
+        },
+      },
+  ];
 }
 
 /// Words for the modes, as the author reads them in the form.
@@ -172,11 +235,20 @@ String collectionOfferModeDetail(CollectionMode mode) => switch (mode) {
 
 /// The console refused or could not be reached.
 class CollectionOfferException implements Exception {
-  const CollectionOfferException(this.message, {this.code, this.statusCode});
+  const CollectionOfferException(
+    this.message, {
+    this.code,
+    this.statusCode,
+    this.copyRulesSaved = false,
+  });
 
   final String message;
   final String? code;
   final int? statusCode;
+
+  /// The copy rules of the same save were sent and accepted before the
+  /// offer was refused: the form keeps them as saved.
+  final bool copyRulesSaved;
 
   /// The account cannot set offers at all (not a publisher, or an older
   /// server that keeps the mode for staff). The form says so instead of
@@ -203,11 +275,27 @@ abstract class CollectionOfferPublisher {
 
   /// Sends what changed between [before] and [after], and answers the
   /// console's view afterwards. Nothing is sent when nothing changed.
+  ///
+  /// The offer is checked only when it changed. When the copy rules and the
+  /// offer both changed, the copy rules are saved first on their own; an
+  /// offer refused after that throws a [CollectionOfferException] with
+  /// [CollectionOfferException.copyRulesSaved] set.
   Future<CollectionOfferSettings> save(
     String bookId, {
     required CollectionOfferSettings before,
     required CollectionOfferSettings after,
   });
+
+  /// Every game of the collection, in its order, with its copy level.
+  Future<List<CollectionGameCopyRow>> listGames(String bookId);
+
+  /// Gives [gameIds] the copy level [level] (null: the book's), in bodies
+  /// holding only `gameCopy`, [kCollectionGameCopyMax] games at a time.
+  Future<void> setGameCopy(
+    String bookId,
+    Iterable<String> gameIds,
+    CollectionCopyLevel? level,
+  );
 }
 
 class GamebaseCollectionOfferPublisher implements CollectionOfferPublisher {
@@ -238,20 +326,107 @@ class GamebaseCollectionOfferPublisher implements CollectionOfferPublisher {
     required CollectionOfferSettings before,
     required CollectionOfferSettings after,
   }) async {
-    final problem = after.problem;
-    if (problem != null) throw CollectionOfferException(problem);
-    final body = after.patchFrom(before);
-    if (body.isEmpty) return before;
-    await _request(bookId, 'PATCH', body: body);
+    final offer = after.offerPatchFrom(before);
+    final copy = after.copyPatchFrom(before);
+    if (offer.isEmpty && copy.isEmpty) return before;
+    // An offer that did not change is not the author's to fix: a book left
+    // on a sold mode while selling is closed still takes copy rules.
+    if (offer.isNotEmpty) {
+      final problem = after.problem;
+      if (problem != null) throw CollectionOfferException(problem);
+    }
+    if (offer.isNotEmpty && copy.isNotEmpty) {
+      // Copy rules first, alone, so a refused offer never takes them with
+      // it (and a copy-only body keeps a live book live, §10.2).
+      await _request(bookId, 'PATCH', body: copy);
+      try {
+        await _request(bookId, 'PATCH', body: offer);
+      } on CollectionOfferException catch (e) {
+        throw CollectionOfferException(
+          'The copy rules were saved. How readers get it was not: '
+          '${e.message}',
+          code: e.code,
+          statusCode: e.statusCode,
+          copyRulesSaved: true,
+        );
+      }
+    } else {
+      await _request(bookId, 'PATCH', body: offer.isEmpty ? copy : offer);
+    }
     // The console's own view, with the status a mode change set.
     return _request(bookId, 'GET');
   }
 
-  Future<CollectionOfferSettings> _request(
+  /// The most games one read asks for (gamebase's own cap), and the most
+  /// reads, so a runaway answer cannot loop for ever.
+  static const int _gamesPage = 200;
+  static const int _gamesPagesMax = 100;
+
+  @override
+  Future<List<CollectionGameCopyRow>> listGames(String bookId) async {
+    final endpoint = _endpointFor(bookId);
+    final rows = <CollectionGameCopyRow>[];
+    for (var page = 0; page < _gamesPagesMax; page++) {
+      final Map<String, dynamic>? data;
+      try {
+        final response = await _dio.get<Map<String, dynamic>>(
+          '${endpoint.base}/api/superadmin/collections/'
+          '${Uri.encodeComponent(bookId)}/games',
+          queryParameters: {'limit': _gamesPage, 'offset': rows.length},
+          options: Options(
+            followRedirects: false,
+            maxRedirects: 0,
+            headers: endpoint.headers,
+          ),
+        );
+        final raw = response.data?['data'];
+        data = raw is Map ? Map<String, dynamic>.from(raw) : null;
+      } on DioException catch (error) {
+        throw collectionOfferErrorFrom(
+          error.response?.statusCode,
+          error.response?.data,
+          saving: false,
+        );
+      }
+      final items = data?['items'];
+      if (data == null || items is! List) {
+        throw const CollectionOfferException(
+          "Couldn't read this collection's games.",
+        );
+      }
+      for (final item in items) {
+        if (item is Map) {
+          rows.add(
+            CollectionGameCopyRow.fromConsoleJson(
+              Map<String, dynamic>.from(item),
+            ),
+          );
+        }
+      }
+      // `total` decides when it is given: a server that pages by fewer than
+      // [_gamesPage] games still has its later pages read. A short page
+      // ends the read only when there is no total.
+      final total = data['total'];
+      if (items.isEmpty ||
+          (total is num ? rows.length >= total : items.length < _gamesPage)) {
+        break;
+      }
+    }
+    return rows;
+  }
+
+  @override
+  Future<void> setGameCopy(
     String bookId,
-    String method, {
-    Map<String, Object?>? body,
-  }) async {
+    Iterable<String> gameIds,
+    CollectionCopyLevel? level,
+  ) async {
+    for (final body in collectionGameCopyBodies(gameIds, level)) {
+      await _request(bookId, 'PATCH', body: body);
+    }
+  }
+
+  ({String base, Map<String, String> headers}) _endpointFor(String bookId) {
     if (!_id.hasMatch(bookId)) {
       throw const CollectionOfferException(
         'Save the collection first, then choose how it is offered.',
@@ -265,6 +440,15 @@ class GamebaseCollectionOfferPublisher implements CollectionOfferPublisher {
         code: 'not_configured',
       );
     }
+    return endpoint;
+  }
+
+  Future<CollectionOfferSettings> _request(
+    String bookId,
+    String method, {
+    Map<String, Object?>? body,
+  }) async {
+    final endpoint = _endpointFor(bookId);
     try {
       final response = await _dio.request<Map<String, dynamic>>(
         '${endpoint.base}/api/superadmin/collections/${Uri.encodeComponent(bookId)}',

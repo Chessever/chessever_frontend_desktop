@@ -2051,6 +2051,7 @@ class _BoardPaneContent extends HookConsumerWidget {
         updatedMetadata,
         game: tabArgs?.sourceGame,
         gameId: gameId ?? tabArgs?.gameId,
+        collectionContent: tabArgs?.accessContext?.isCollectionContent ?? false,
       );
       final initialSourceStatus = resolveInitialBoardPgnLiveStatus(
         acceptedLiveStatus: acceptedLiveStatus,
@@ -3759,6 +3760,14 @@ class _BoardPaneContent extends HookConsumerWidget {
     // board itself keeps showing the full analysis.
     final gameCopyLevel = boardArgs?.gameCopyLevel ?? CollectionCopyLevel.full;
     String pgnLeavingBoard(String pgn) => collectionCopyPgn(pgn, gameCopyLevel);
+    final isCollectionBoard =
+        boardArgs?.accessContext?.isCollectionContent ?? false;
+    // The author's comments may be handed out (a comment editor seeded with
+    // them is a copy) only where a copy carries the analysis.
+    final collectionTextLeaves = collectionTextMayLeave(
+      allowCopy: allowGameCopy,
+      level: gameCopyLevel,
+    );
     String refusedExportMessage() =>
         gameCopyLevel == CollectionCopyLevel.none
             ? "This game can't be copied or saved."
@@ -4492,7 +4501,10 @@ class _BoardPaneContent extends HookConsumerWidget {
       final next = await showMoveCommentEditor(
         context,
         title: before ? 'Comment before move' : 'Comment after move',
-        initialComment: initial ?? '',
+        initialComment: moveCommentEditorSeed(
+          initial,
+          textMayLeave: collectionTextLeaves,
+        ),
       );
       if (!context.mounted ||
           next == null ||
@@ -4515,6 +4527,13 @@ class _BoardPaneContent extends HookConsumerWidget {
       }
       final comment = next.trim();
       if (generated != null && comment == initial) return;
+      // The editor opened empty over a comment the reader was not shown:
+      // leaving it empty keeps that comment, it does not clear it.
+      if (!collectionTextLeaves &&
+          comment.isEmpty &&
+          (initial ?? '').trim().isNotEmpty) {
+        return;
+      }
       setMoveComment(
         target,
         comment.isEmpty ? null : comment,
@@ -5088,6 +5107,7 @@ class _BoardPaneContent extends HookConsumerWidget {
     final shareUrl = buildDesktopGameShareUrl(
       game: boardArgs?.sourceGame,
       gameId: activeGameId,
+      collectionContent: isCollectionBoard,
     );
 
     Future<void> openShareGameDialog() async {
@@ -5131,12 +5151,16 @@ class _BoardPaneContent extends HookConsumerWidget {
                 : const BoardEvalState(pvs: [], isEvaluating: false, depth: 0);
         // Share/GIF follows the same activation opt-in as Copy and Save.
         final baseShareGame = chessGame.value;
-        final evaluatedShareGame = hydrateGameWithReport(baseShareGame);
-        final shareGame = mergeUserMainlineNagsForGif(
-          evaluatedShareGame,
-          ref.read(userMoveNagsProvider)[editsTabId] ??
-              const <int, List<int>>{},
-        );
+        // A collection game whose copy is moves only (or nothing) gains no
+        // report classes or marks on the way out: they are analysis.
+        final shareGame =
+            isCollectionBoard && gameCopyLevel != CollectionCopyLevel.full
+                ? baseShareGame
+                : mergeUserMainlineNagsForGif(
+                  hydrateGameWithReport(baseShareGame),
+                  ref.read(userMoveNagsProvider)[editsTabId] ??
+                      const <int, List<int>>{},
+                );
         await showBoardShareDialog(
           context,
           chessGame: shareGame,
@@ -6489,14 +6513,29 @@ class _BoardPaneContent extends HookConsumerWidget {
     }
 
     final showGameRail = hasGameRail && !boardFocusMode;
+    final playFromHereSeed = collectionPlayFromHereSeed(
+      isCollectionBoard: isCollectionBoard,
+      allowGameCopy: allowGameCopy,
+      allowGameSave: allowGameSave,
+      copyLevel: gameCopyLevel,
+      inVariation: pointer.value.length > 1,
+    );
     void openPlayFromHereDialog() {
+      if (playFromHereSeed == PlayFromHereSeedKind.none) return;
+      // The played game keeps the line it started from. Off the author's
+      // main line at `moves`, that line is analysis: the game starts from
+      // the position alone.
+      final seedLine =
+          playFromHereSeed == PlayFromHereSeedKind.line
+              ? lineUcis
+              : const <String>[];
       showPlayFromHereDialog(
         context,
         ref,
         seed: PlayFromHereSeed(
           fen: position.fen,
-          startingFen: lineUcis.isEmpty ? null : chessGame.value.startingFen,
-          movesUci: lineUcis,
+          startingFen: seedLine.isEmpty ? null : chessGame.value.startingFen,
+          movesUci: seedLine,
           inheritedWhiteBaseSeconds: _baseSecondsFromClock(whiteClockRaw),
           inheritedWhiteIncrementSeconds: _incrementFromHeaders(
             pgnHeaders.value,
@@ -6569,20 +6608,24 @@ class _BoardPaneContent extends HookConsumerWidget {
             chessGame.value.mainline.isNotEmpty && allowGameSave,
         boardFocusMode: boardFocusMode,
         showBoardFocusAction: !pictureInPictureMode && !compactWeb,
-        onPlayFromHere: openPlayFromHereDialog,
+        onPlayFromHere:
+            playFromHereSeed == PlayFromHereSeedKind.none
+                ? null
+                : openPlayFromHereDialog,
       );
     }
 
     final boardLikeGame = useMemoized(() => _boardLikeGameForTab(boardArgs), [
       boardArgs,
     ]);
-    // A like keeps the game, so a collection whose server verdict refuses
-    // this reader saving shows none (CONTRACT §8). With no verdict the Like
-    // follows the game's source, as before the copy and save rules.
+    // A like keeps the game, so a collection game this reader may not save
+    // shows none (CONTRACT §8 and §10): a refused or missing verdict, or a
+    // game whose copy level is `none`. Elsewhere the Like follows the
+    // game's source.
     final boardLikeAction =
         boardFocusMode ||
                 boardLikeGame == null ||
-                boardArgs?.allowGameSave == false
+                !(boardArgs?.offersGameSave ?? true)
             ? null
             : DesktopBoardLikeButton(
               key: ValueKey('board-like:${boardLikeGame.likeId}'),
@@ -6602,7 +6645,7 @@ class _BoardPaneContent extends HookConsumerWidget {
               headers: pgnHeaders.value,
               eventInfoTrigger: eventInfoTrigger.value,
               onSaveGame: () => unawaited(saveGameToLibraryAction()),
-              canSaveGame: chessGame.value.mainline.isNotEmpty,
+              canSaveGame: chessGame.value.mainline.isNotEmpty && allowGameSave,
               saveShortcutLabel:
                   shortcutMap
                           .chordsFor(BoardActionKey.saveGameToLibrary)
@@ -6617,7 +6660,10 @@ class _BoardPaneContent extends HookConsumerWidget {
                       ? () =>
                           startPlayAgainFromBoardHeaders(ref, pgnHeaders.value)
                       : null,
-              onPlayFromHere: openPlayFromHereDialog,
+              onPlayFromHere:
+                  playFromHereSeed == PlayFromHereSeedKind.none
+                      ? null
+                      : openPlayFromHereDialog,
             );
 
     // Broadcasts resolve from an event; author analyses can belong to any game.
@@ -9997,17 +10043,55 @@ Widget boardSecondaryToolbarActionsForTesting({
   onShareGame: onShareGame,
 );
 
+/// What "Play from here" starts a game with.
+enum PlayFromHereSeedKind {
+  /// Not offered.
+  none,
+
+  /// The position alone.
+  fen,
+
+  /// The position and the line that led to it.
+  line,
+}
+
+/// "Play from here" on a board (CONTRACT §8 and §10). A played game keeps
+/// the line it started from, so on a collection game it is a copy and a
+/// save: offered only when this reader may do both, and at `moves` a line
+/// that runs through the author's variations starts from the position
+/// alone. Every other board plays from the line, as before.
+@visibleForTesting
+PlayFromHereSeedKind collectionPlayFromHereSeed({
+  required bool isCollectionBoard,
+  required bool allowGameCopy,
+  required bool allowGameSave,
+  required CollectionCopyLevel copyLevel,
+  required bool inVariation,
+}) {
+  if (!isCollectionBoard) return PlayFromHereSeedKind.line;
+  if (!allowGameCopy ||
+      !allowGameSave ||
+      copyLevel == CollectionCopyLevel.none) {
+    return PlayFromHereSeedKind.none;
+  }
+  if (copyLevel != CollectionCopyLevel.full && inVariation) {
+    return PlayFromHereSeedKind.fen;
+  }
+  return PlayFromHereSeedKind.line;
+}
+
 @visibleForTesting
 Widget boardGameToolbarActionsForTesting({
   required VoidCallback onSaveGame,
-  required VoidCallback onPlayFromHere,
+  required VoidCallback? onPlayFromHere,
   VoidCallback? onPlayAgain,
+  bool canSaveGame = true,
 }) => _RightRailBoardActions(
   headers: const {'Event': 'Toolbar verification'},
   eventInfoTrigger: 0,
   onPlayFromHere: onPlayFromHere,
   onSaveGame: onSaveGame,
-  canSaveGame: true,
+  canSaveGame: canSaveGame,
   saveShortcutLabel: 'Ctrl+S',
   onPlayAgain: onPlayAgain,
 );
@@ -10025,7 +10109,10 @@ class _RightRailBoardActions extends StatelessWidget {
 
   final Map<String, String> headers;
   final int eventInfoTrigger;
-  final VoidCallback onPlayFromHere;
+
+  /// Null hides "Play from here" (a collection game this reader may not
+  /// copy or save).
+  final VoidCallback? onPlayFromHere;
   final VoidCallback onSaveGame;
   final bool canSaveGame;
   final String? saveShortcutLabel;
@@ -10057,13 +10144,15 @@ class _RightRailBoardActions extends StatelessWidget {
             ),
             const SizedBox(width: 4),
           ],
-          _RailIconAction(
-            tooltip: 'Play from here',
-            icon: Icons.sports_esports_outlined,
-            primary: true,
-            onPress: onPlayFromHere,
-          ),
-          const SizedBox(width: 4),
+          if (onPlayFromHere != null) ...[
+            _RailIconAction(
+              tooltip: 'Play from here',
+              icon: Icons.sports_esports_outlined,
+              primary: true,
+              onPress: onPlayFromHere,
+            ),
+            const SizedBox(width: 4),
+          ],
           SizedBox.square(
             dimension: 40,
             child: EventInfoPopover(

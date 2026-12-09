@@ -1,0 +1,204 @@
+// CONTRACT §8 and §10: everything that leaves a board opened from a
+// published collection (GIF, Play from here, Save, Like, the comment
+// editor's text) follows the reader's verdicts and the game's copy level.
+import 'package:chessever/desktop/panes/board_pane.dart'
+    show
+        PlayFromHereSeedKind,
+        boardGameToolbarActionsForTesting,
+        collectionPlayFromHereSeed;
+import 'package:chessever/desktop/state/active_board_game.dart';
+import 'package:chessever/desktop/widgets/board_share_dialog.dart';
+import 'package:chessever/desktop/widgets/collections/collection_actions.dart';
+import 'package:chessever/desktop/widgets/notation_ladder_view.dart';
+import 'package:chessever/repository/gamebase/collections/collection_copy_pgn.dart';
+import 'package:chessever/repository/gamebase/collections/collection_copy_rules.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:forui/forui.dart';
+import 'package:hooks_riverpod/hooks_riverpod.dart';
+
+void main() {
+  group('Generate GIF', () {
+    test('only where the PGN may be copied and the level is not none', () {
+      expect(
+        boardShareOffersGif(
+          allowPgnCopy: true,
+          copyLevel: CollectionCopyLevel.full,
+        ),
+        isTrue,
+      );
+      expect(
+        boardShareOffersGif(
+          allowPgnCopy: true,
+          copyLevel: CollectionCopyLevel.moves,
+        ),
+        isTrue,
+      );
+      expect(
+        boardShareOffersGif(
+          allowPgnCopy: true,
+          copyLevel: CollectionCopyLevel.none,
+        ),
+        isFalse,
+      );
+      expect(
+        boardShareOffersGif(
+          allowPgnCopy: false,
+          copyLevel: CollectionCopyLevel.full,
+        ),
+        isFalse,
+      );
+    });
+
+    test('a refused game keeps the still image and nothing else', () {
+      final actions = boardShareActionDescriptors(
+        copyImage: () {},
+        generateGif: null,
+        downloadImage: () {},
+        copyPgn: null,
+      );
+      expect(actions.map((a) => a.label), ['Copy Image', 'Download PNG']);
+    });
+  });
+
+  group('Play from here', () {
+    PlayFromHereSeedKind seed({
+      bool collection = true,
+      bool copy = true,
+      bool save = true,
+      CollectionCopyLevel level = CollectionCopyLevel.full,
+      bool inVariation = false,
+    }) => collectionPlayFromHereSeed(
+      isCollectionBoard: collection,
+      allowGameCopy: copy,
+      allowGameSave: save,
+      copyLevel: level,
+      inVariation: inVariation,
+    );
+
+    test('every other board plays from the line, as before', () {
+      expect(
+        seed(collection: false, copy: false, save: false, inVariation: true),
+        PlayFromHereSeedKind.line,
+      );
+    });
+
+    test('a collection game needs both copy and save', () {
+      expect(seed(copy: false), PlayFromHereSeedKind.none);
+      expect(seed(save: false), PlayFromHereSeedKind.none);
+      expect(seed(level: CollectionCopyLevel.none), PlayFromHereSeedKind.none);
+      expect(seed(), PlayFromHereSeedKind.line);
+      expect(seed(inVariation: true), PlayFromHereSeedKind.line);
+    });
+
+    test('at moves, a line through a variation starts from the FEN', () {
+      expect(seed(level: CollectionCopyLevel.moves), PlayFromHereSeedKind.line);
+      expect(
+        seed(level: CollectionCopyLevel.moves, inVariation: true),
+        PlayFromHereSeedKind.fen,
+      );
+    });
+
+    testWidgets('hidden from the rail, and Save off, when refused', (
+      tester,
+    ) async {
+      Future<void> pump({required bool play, required bool save}) =>
+          tester.pumpWidget(
+            ProviderScope(
+              child: MaterialApp(
+                home: Scaffold(
+                  body: Center(
+                    child: boardGameToolbarActionsForTesting(
+                      onSaveGame: () {},
+                      onPlayFromHere: play ? () {} : null,
+                      canSaveGame: save,
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          );
+      final playIcon = find.byIcon(Icons.sports_esports_outlined);
+      FButton saveButton() => tester.widget<FButton>(
+        find.ancestor(
+          of: find.byIcon(FIcons.bookmarkPlus),
+          matching: find.byType(FButton),
+        ),
+      );
+      await pump(play: true, save: true);
+      expect(playIcon, findsOneWidget);
+      expect(saveButton().onPress, isNotNull);
+      await pump(play: false, save: false);
+      expect(playIcon, findsNothing);
+      expect(saveButton().onPress, isNull);
+    });
+  });
+
+  group('Like and Save', () {
+    test('a collection game with no save verdict offers neither', () {
+      const unanswered = BoardTabGameArgs(
+        pgn: '1. e4 *',
+        label: 'A vs B',
+        whiteName: 'A',
+        blackName: 'B',
+        accessContext: collectionAccessContext,
+      );
+      expect(unanswered.allowGameSave, isNull);
+      expect(unanswered.offersGameSave, isFalse);
+      expect(unanswered.offersGameCopy, isFalse);
+    });
+  });
+
+  group('the comment editor', () {
+    test("opens empty over the author's comment unless a copy carries it", () {
+      for (final (copy, level, mayLeave) in [
+        (true, CollectionCopyLevel.full, true),
+        (true, CollectionCopyLevel.moves, false),
+        (true, CollectionCopyLevel.none, false),
+        (false, CollectionCopyLevel.full, false),
+      ]) {
+        final leaves = collectionTextMayLeave(allowCopy: copy, level: level);
+        expect(leaves, mayLeave, reason: '$copy $level');
+        expect(
+          moveCommentEditorSeed('Best by test', textMayLeave: leaves),
+          mayLeave ? 'Best by test' : '',
+        );
+      }
+      expect(moveCommentEditorSeed(null, textMayLeave: true), '');
+    });
+
+    testWidgets('the notation reads it from the export scope', (tester) async {
+      late bool outside;
+      late bool moves;
+      late bool refused;
+      Widget probe(void Function(bool) out) => Builder(
+        builder: (context) {
+          out(NotationExportScope.textMayLeave(context));
+          return const SizedBox();
+        },
+      );
+      await tester.pumpWidget(
+        Directionality(
+          textDirection: TextDirection.ltr,
+          child: Column(
+            children: [
+              probe((v) => outside = v),
+              NotationExportScope(
+                allowPgnCopy: true,
+                copyLevel: CollectionCopyLevel.moves,
+                child: probe((v) => moves = v),
+              ),
+              NotationExportScope(
+                allowPgnCopy: false,
+                child: probe((v) => refused = v),
+              ),
+            ],
+          ),
+        ),
+      );
+      expect(outside, isTrue);
+      expect(moves, isFalse);
+      expect(refused, isFalse);
+    });
+  });
+}

@@ -49,7 +49,12 @@ String? buildDesktopGameShareUrl({
   String? gameId,
   String? tourSlug,
   String? roundSlug,
+  bool collectionContent = false,
 }) {
+  // A game read from a published collection is the author's work, read
+  // inside that collection: a public game address would open it outside
+  // the collection's copy rules, so it has none (CONTRACT §8).
+  if (collectionContent) return null;
   final modelUrl = game == null ? null : buildGameShareUrl(game: game);
   if (modelUrl != null && modelUrl.trim().isNotEmpty) return modelUrl;
   if (game != null &&
@@ -83,8 +88,13 @@ void applyDesktopChessEverPgnLinks(
   Map<String, dynamic> headers, {
   GamesTourModel? game,
   String? gameId,
+  bool collectionContent = false,
 }) {
-  final gameUrl = buildDesktopGameShareUrl(game: game, gameId: gameId);
+  final gameUrl = buildDesktopGameShareUrl(
+    game: game,
+    gameId: gameId,
+    collectionContent: collectionContent,
+  );
   if (gameUrl == null) return;
 
   headers[chessEverGameUrlPgnTag] = gameUrl;

@@ -134,10 +134,20 @@ final desktopWebLocationProvider = Provider<String>((ref) {
       final session = ref.watch(
         boardPaneSessionByTabIdProvider.select((sessions) => sessions[tab.id]),
       );
+      // A collection game has no public address (CONTRACT §8): the bar
+      // shows the position instead.
+      final collectionContent =
+          args?.accessContext?.isCollectionContent ?? false;
       final url =
           args?.sourceGame != null
-              ? buildDesktopGameShareUrl(game: args!.sourceGame)
-              : buildDesktopGameShareUrl(gameId: args?.gameId);
+              ? buildDesktopGameShareUrl(
+                game: args!.sourceGame,
+                collectionContent: collectionContent,
+              )
+              : buildDesktopGameShareUrl(
+                gameId: args?.gameId,
+                collectionContent: collectionContent,
+              );
       final query = <String, String>{
         if (args != null &&
             hasCombinedTournamentSources(
