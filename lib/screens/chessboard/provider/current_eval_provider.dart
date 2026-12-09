@@ -5,9 +5,13 @@ import 'package:chessever/providers/engine_settings_provider.dart';
 import 'package:chessever/repository/lichess/cloud_eval/cloud_eval.dart';
 import 'package:chessever/repository/local_storage/local_eval/local_eval_cache.dart';
 import 'package:chessever/repository/gamebase/gamebase_repository.dart';
+import 'package:chessever/repository/supabase/game/game_repository.dart';
 
 import 'package:chessever/repository/supabase/evals/persist_cloud_eval.dart';
-import 'package:hooks_riverpod/hooks_riverpod.dart' show FutureProvider, Ref;
+import 'package:chessever/utils/pgn_last_move_eval.dart';
+import 'package:hooks_riverpod/hooks_riverpod.dart'
+    show FutureProvider, Provider, Ref;
+import 'card_pgn_batcher.dart';
 import 'stockfish_singleton.dart';
 
 // REMOVED: _LichessRateLimitTracker - Lichess API removed, relying only on Stockfish
@@ -64,6 +68,103 @@ final ValueNotifier<bool> gameCardEvalScrollGateListenable =
 bool get gameCardEvalScrollGate => gameCardEvalScrollGateListenable.value;
 set gameCardEvalScrollGate(bool closed) =>
     gameCardEvalScrollGateListenable.value = closed;
+
+/// Evaluations the games' own PGNs carry for the positions cards show, by FEN.
+///
+/// The analysis Worker writes `[%eval]` on every move of the finished games it
+/// reports (most finished broadcast games), so a card can show that score
+/// without asking the engine or the network. Cards fill this as they are built
+/// ([rememberGameCardPgnEval]); both card providers read it first.
+final Map<String, _GameCardPgnEval> _gameCardPgnEvals = {};
+const int _gameCardPgnEvalCapacity = 2048;
+
+class _GameCardPgnEval {
+  const _GameCardPgnEval(this.pgnLength, this.eval);
+
+  /// Length of the PGN [eval] was read from. A PGN grows when a report lands,
+  /// so a new length is read again; the same length is not.
+  final int pgnLength;
+  final CloudEval? eval;
+}
+
+/// Finished games whose card row came without a PGN (a tournament list row
+/// carries none), by the FEN the card shows. [gameCardEvalCacheOnlyProvider]
+/// reads such a game's PGN once, on demand, for the eval it records.
+final Map<String, String> _pgnlessFinishedCards = {};
+
+/// Records the eval [pgn] gives for [fen], the position the card shows.
+///
+/// With no [pgn], [finishedGameId] names a finished game whose PGN may be
+/// read later for it. Cheap to call on every build: a PGN already read for
+/// this FEN is not read again until it changes length.
+void rememberGameCardPgnEval({
+  required String? fen,
+  required String? pgn,
+  String? finishedGameId,
+}) {
+  if (fen == null || fen.isEmpty) return;
+  if (pgn == null || pgn.isEmpty) {
+    if (finishedGameId != null &&
+        finishedGameId.isNotEmpty &&
+        !_gameCardPgnEvals.containsKey(fen)) {
+      _pgnlessFinishedCards.remove(fen);
+      _pgnlessFinishedCards[fen] = finishedGameId;
+      _trimOldest(_pgnlessFinishedCards);
+    }
+    return;
+  }
+  _pgnlessFinishedCards.remove(fen);
+  final known = _gameCardPgnEvals[fen];
+  if (known != null && known.pgnLength == pgn.length) return;
+  final eval = lastMoveEvalFromPgn(pgn: pgn, fen: fen) ?? known?.eval;
+  _gameCardPgnEvals.remove(fen);
+  _gameCardPgnEvals[fen] = _GameCardPgnEval(pgn.length, eval);
+  _trimOldest(_gameCardPgnEvals);
+}
+
+void _trimOldest(Map<String, Object?> map) {
+  while (map.length > _gameCardPgnEvalCapacity) {
+    map.remove(map.keys.first);
+  }
+}
+
+CloudEval? _gameCardPgnEval(String fen) => _gameCardPgnEvals[fen]?.eval;
+
+final _cardPgnBatcherProvider = Provider<CardPgnBatcher>((ref) {
+  final batcher = CardPgnBatcher(
+    fetch: GameRepository().getGamePgnsByIds,
+    isHeld: () => gameCardEvalScrollGate,
+  );
+  ref.onDispose(batcher.dispose);
+  return batcher;
+});
+
+/// What a finished game's PGN records for [fen], read for a card whose row
+/// came without one. The score stays in memory only: the local eval cache
+/// feeds boards, and a score with no line must not stand in for theirs.
+Future<CloudEval?> _readFinishedCardPgnEval(Ref ref, String fen) async {
+  final gameId = _pgnlessFinishedCards[fen];
+  if (gameId == null) return null;
+  final batcher = ref.read(_cardPgnBatcherProvider);
+  ref.onDispose(() => batcher.release(gameId));
+  try {
+    final pgn = await batcher.request(gameId);
+    _pgnlessFinishedCards.remove(fen);
+    rememberGameCardPgnEval(fen: fen, pgn: pgn);
+    return _gameCardPgnEval(fen);
+  } catch (e) {
+    // Left listed: the next card built for this position asks again.
+    debugPrint('⚠️ gameCardScroll: PGN read failed for $gameId: $e');
+    return null;
+  }
+}
+
+/// Forgets every remembered PGN eval. Tests only.
+@visibleForTesting
+void resetGameCardPgnEvals() {
+  _gameCardPgnEvals.clear();
+  _pgnlessFinishedCards.clear();
+}
 
 void _keepGameCardEvalAliveBriefly(Ref ref) {
   final link = ref.keepAlive();
@@ -472,9 +573,13 @@ final cascadeEvalProviderForBoard = FutureProvider.family.autoDispose<
 // - Priority: Show depth 12 FAST, then continuously improve to 50
 
 /// Evaluation provider for game cards and FEN previews.
-/// Uses local cache → Gamebase → Supabase first and falls back to low-priority
-/// local Stockfish only when no cached/remote eval exists. Any available depth
-/// is accepted for the remote/cache sources on these non-board surfaces.
+/// Uses the game's own PGN eval → local cache → (a finished game whose row
+/// came without its PGN) that PGN → Gamebase, and falls back to low-priority
+/// local Stockfish only when none has a score. Any available depth is
+/// accepted for these sources on these non-board surfaces.
+///
+/// The analysis Worker writes `[%eval]` on every move of the games it
+/// reports, so the engine is left for the few positions nothing has scored.
 final gameCardEvalWithStockfishFallbackProvider = FutureProvider.family.autoDispose<
   CloudEval,
   String // FEN string
@@ -488,6 +593,9 @@ final gameCardEvalWithStockfishFallbackProvider = FutureProvider.family.autoDisp
     return _emptyCloudEval(fen, multiPV: 1);
   }
 
+  final fromPgn = _gameCardPgnEval(fen);
+  if (fromPgn != null) return fromPgn;
+
   const multiPV = 1;
 
   final cachedLocal = await _readLocalEvalFast(
@@ -499,6 +607,13 @@ final gameCardEvalWithStockfishFallbackProvider = FutureProvider.family.autoDisp
   );
   if (cachedLocal != null) {
     return cachedLocal;
+  }
+  // A finished game whose row came without its PGN: its PGN almost always
+  // records the score, so read it (after the list stops scrolling) before
+  // Gamebase and long before the engine.
+  final fromFinishedPgn = await _readFinishedCardPgnEval(ref, fen);
+  if (fromFinishedPgn != null) {
+    return fromFinishedPgn;
   }
   final gamebaseEval = await _readGamebaseEvalFast(
     gamebase: gamebase,
@@ -610,6 +725,9 @@ final gameCardEvalCacheOnlyProvider = FutureProvider.family
         return _emptyCloudEval(fen, multiPV: 1);
       }
 
+      final fromPgn = _gameCardPgnEval(fen);
+      if (fromPgn != null) return fromPgn;
+
       var gated = false;
       final cached = await _readGameCardCacheOrRemoteEval(
         ref: ref,
@@ -666,6 +784,14 @@ Future<CloudEval?> _readGameCardCacheOrRemoteEval({
   );
   if (cachedLocal != null) {
     return cachedLocal;
+  }
+
+  // A finished game whose row came without its PGN: read the PGN (it waits
+  // for the list to stop scrolling) before asking Gamebase, which rarely
+  // holds broadcast positions.
+  final fromPgn = await _readFinishedCardPgnEval(ref, fen);
+  if (fromPgn != null) {
+    return fromPgn;
   }
 
   if (gameCardEvalScrollGate) {

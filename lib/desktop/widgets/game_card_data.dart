@@ -2,6 +2,8 @@ import 'package:dartchess/dartchess.dart' show Side;
 import 'package:flutter/foundation.dart';
 
 import 'package:chessever/repository/library/models/saved_analysis.dart';
+import 'package:chessever/screens/chessboard/provider/current_eval_provider.dart'
+    show rememberGameCardPgnEval;
 import 'package:chessever/screens/chessboard/analysis/chess_game.dart';
 import 'package:chessever/screens/tour_detail/games_tour/models/games_tour_model.dart';
 import 'package:chessever/screens/tour_detail/games_tour/utils/live_game_position_resolver.dart';
@@ -156,6 +158,13 @@ class GameCardData {
       fen: game.fen,
       pgn: game.pgn,
       lastMove: game.lastMove,
+    );
+    // The card's eval reads the score the PGN already carries for this
+    // position before it asks anything else (see `current_eval_provider`).
+    rememberGameCardPgnEval(
+      fen: resolvedFen ?? game.fen,
+      pgn: game.pgn,
+      finishedGameId: _finishedSupabaseGameId(game),
     );
     return GameCardData(
       id: game.gameId,
@@ -325,6 +334,15 @@ bool _isGamebasePreviewGame(GamesTourModel game) {
       marker == 'gamebase-miniatures' ||
       marker == 'twic_profile' ||
       marker == 'twic_event';
+}
+
+/// The id of a finished broadcast game, whose `games` row holds its final PGN.
+/// Null for a game in progress and for a game that is not in that table.
+String? _finishedSupabaseGameId(GamesTourModel game) {
+  if (!game.gameStatus.isFinished || _isGamebasePreviewGame(game)) {
+    return null;
+  }
+  return game.gameId;
 }
 
 String _playerFederation(PlayerCard player) {
