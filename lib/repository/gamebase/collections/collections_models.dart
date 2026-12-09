@@ -27,12 +27,14 @@ enum CollectionKind {
 
   String get apiValue => name;
 
-  static CollectionKind parse(Object? raw) =>
-      switch (raw?.toString().trim().toLowerCase()) {
-        'book' => CollectionKind.book,
-        'analysis' => CollectionKind.analysis,
-        _ => CollectionKind.event,
-      };
+  static CollectionKind parse(Object? raw) => switch (raw
+      ?.toString()
+      .trim()
+      .toLowerCase()) {
+    'book' => CollectionKind.book,
+    'analysis' => CollectionKind.analysis,
+    _ => CollectionKind.event,
+  };
 }
 
 /// Who may read a collection's games.
@@ -152,9 +154,10 @@ Object? unwrapCollectionsEnvelope(Object? body, {int? statusCode}) {
   }
   if (body['status'] == 'error') {
     final error = body['error'];
-    final message = error is Map
-        ? _nullableString(error['message'])
-        : _nullableString(error);
+    final message =
+        error is Map
+            ? _nullableString(error['message'])
+            : _nullableString(error);
     throw CollectionsRequestException(
       message ?? 'Collections request failed',
       statusCode: statusCode,
@@ -363,18 +366,43 @@ class Collection {
   bool get isPremium => mode == CollectionMode.premium;
 
   /// Who may copy and who may save this collection's games, on a detail
-  /// read (CONTRACT §8). Null from a server that does not send them. Shown
-  /// only; the app acts on [canCopy] and [canSave].
+  /// read (CONTRACT §8 and §12). Null from a server that does not send them.
+  /// The groups are shown; what this reader may do is [effectiveCanCopy]
+  /// and [effectiveCanSave].
   final CollectionCopyRules? copyRules;
 
   /// Whether this viewer may copy the games (Copy PGN, share or export the
-  /// PGN). Only the server's explicit `true` allows; false, null and a
-  /// missing field keep it off, as before the rules.
+  /// PGN), as the server answered it. Only the server's explicit `true`
+  /// allows; false, null and a missing field keep it off, as before the
+  /// rules. The board acts on [effectiveCanCopy], never on this alone.
   final bool canCopy;
 
-  /// Whether this viewer may save the games (like, save to Library). Same
-  /// reading as [canCopy].
+  /// Whether this viewer may save the games (like, save to Library), as the
+  /// server answered it. Same reading as [canCopy]; the board acts on
+  /// [effectiveCanSave].
   final bool canSave;
+
+  /// The collection's PGN is restricted (CONTRACT §12): rules were sent and
+  /// their top switch is not open. A missing `access` reads as restricted,
+  /// so this also catches an older server that sends the rules without
+  /// `access` yet still answers `canCopy: true`.
+  bool get pgnRestricted => copyRules != null && !copyRules!.isOpen;
+
+  /// Whether this viewer may copy, as the board must honour it: the one
+  /// effective gate every copy egress path (Copy PGN, share, GIF, export)
+  /// goes through, via the board's `offersGameCopy`. The server's
+  /// [canCopy] counts only while the PGN is open; no rules at all (an older
+  /// server) fails closed too, as the board's own default always did for a
+  /// collection game.
+  bool get effectiveCanCopy => canCopy && copyRules?.isOpen == true;
+
+  /// Whether this viewer may save (like, Save to Library), as the board
+  /// must honour it. Same top switch as [effectiveCanCopy]: while the PGN
+  /// is restricted nothing is saved, whatever an older server answered.
+  /// The copy and save groups stay independent reads, as §8 set them; under
+  /// a per-game scope each game's level ([collectionGameCopyLevel]) is
+  /// what keeps a save from passing a game this reader may not copy.
+  bool get effectiveCanSave => canSave && copyRules?.isOpen == true;
 
   /// The price this viewer pays: the Premium price when the server says
   /// so, else the full price. Null for a collection that is not sold.
@@ -437,9 +465,10 @@ class Collection {
       access: CollectionAccess.parse(json['access'], kind),
       contentLocked: locked == null ? null : _bool(locked),
       lockReason: _nullableString(json['lockReason']),
-      eventCount: json.containsKey('eventCount')
-          ? _int(json['eventCount'])
-          : events.length,
+      eventCount:
+          json.containsKey('eventCount')
+              ? _int(json['eventCount'])
+              : events.length,
       bookCount: _nullableInt(json['bookCount']),
       events: events,
       note: _nullableString(json['note']),
@@ -544,9 +573,9 @@ class CollectionEventOpen {
         return name == null
             ? null
             : CollectionEventOpen.database(
-                eventName: name,
-                site: _nullableString(raw['site']),
-              );
+              eventName: name,
+              site: _nullableString(raw['site']),
+            );
       case 'collection':
         final slug = _nullableString(raw['slug']);
         return slug == null ? null : CollectionEventOpen.collection(slug);
@@ -977,6 +1006,33 @@ class CollectionGameCard {
   }
 }
 
+/// The copy level of [card] in [collection], as the board must honour it
+/// (CONTRACT §12): `none` while the collection's PGN is restricted —
+/// restricted wins over the card's own level, so an older server's
+/// `copy: "full"` cannot reopen it — else the card's own `copy` (the
+/// level the server resolved for this viewer), else the collection's
+/// `analysis`. Under a per-game scope a card with no level of its own
+/// fails closed to `none`: which readers may copy that game is the game's
+/// own answer, and a server that does not give it has not opened the game.
+/// A server that sends no rules at all keeps the old fallback, `full`
+/// (the reader's [Collection.effectiveCanCopy], false then, still decides).
+///
+/// This is the one per-game gate: the board resolves every game's level
+/// through it into `BoardTabGameArgs.gameCopyLevels`, where `none` turns
+/// off copy, save, like, Play from here and GIF for that game alike.
+CollectionCopyLevel collectionGameCopyLevel(
+  CollectionGameCard card,
+  Collection? collection,
+) {
+  final rules = collection?.copyRules;
+  if (rules != null && !rules.isOpen) return CollectionCopyLevel.none;
+  final own = card.copy;
+  if (own != null) return own;
+  if (rules == null) return CollectionCopyLevel.full;
+  if (rules.isPerGame) return CollectionCopyLevel.none;
+  return rules.analysis;
+}
+
 /// One player of a collection and their score in it.
 @immutable
 class CollectionPlayer {
@@ -1049,13 +1105,11 @@ List<CollectionPlayer> deduplicateCollectionPlayers(
   List<CollectionPlayer> players,
 ) {
   String nameKey(String name) {
-    final words =
-        name
-            .toLowerCase()
-            .replaceAll(RegExp(r"[,.'’\-]+"), ' ')
-            .trim()
-            .split(RegExp(r'\s+'))
-          ..sort();
+    final words = name
+      .toLowerCase()
+      .replaceAll(RegExp(r"[,.'’\-]+"), ' ')
+      .trim()
+      .split(RegExp(r'\s+'))..sort();
     return words.join(' ');
   }
 
@@ -1090,21 +1144,23 @@ List<CollectionPlayer> deduplicateCollectionPlayers(
         !words.any((word) => word.length >= 3)) {
       return null;
     }
-    final candidates = players
-        .where(
-          (other) =>
-              identity(other) != null &&
-              words.every(
-                (word) => nameKey(other.name)
-                    .split(' ')
-                    .any(
-                      (token) => word.length == 1
-                          ? token.startsWith(word)
-                          : token == word,
-                    ),
-              ),
-        )
-        .toList();
+    final candidates =
+        players
+            .where(
+              (other) =>
+                  identity(other) != null &&
+                  words.every(
+                    (word) => nameKey(other.name)
+                        .split(' ')
+                        .any(
+                          (token) =>
+                              word.length == 1
+                                  ? token.startsWith(word)
+                                  : token == word,
+                        ),
+                  ),
+            )
+            .toList();
     final ids = candidates.map(identity).whereType<String>().toSet();
     if (ids.length != 1 ||
         candidates.any(
@@ -1144,8 +1200,8 @@ List<CollectionPlayer> deduplicateCollectionPlayers(
       () {
         final canonical =
             group.where((p) => p.fideId != null).firstOrNull ?? group.first;
-        final ratings = group.map((p) => p.bestElo).whereType<int>().toList()
-          ..sort();
+        final ratings =
+            group.map((p) => p.bestElo).whereType<int>().toList()..sort();
         return CollectionPlayer(
           key: canonical.key,
           name: canonical.name,
@@ -1164,10 +1220,11 @@ List<CollectionPlayer> deduplicateCollectionPlayers(
           wins: group.fold(0, (n, p) => n + p.wins),
           draws: group.fold(0, (n, p) => n + p.draws),
           losses: group.fold(0, (n, p) => n + p.losses),
-          aliasKeys: {
-            for (final p in group) p.key,
-            for (final p in group) ...p.aliasKeys,
-          }.toList(),
+          aliasKeys:
+              {
+                for (final p in group) p.key,
+                for (final p in group) ...p.aliasKeys,
+              }.toList(),
         );
       }(),
   ];

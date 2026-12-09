@@ -113,8 +113,7 @@ String? collectionAboutOfferLine(
 }
 
 /// What the lock glyph says it stands for.
-String collectionLockReason(Collection collection) => switch (collection
-    .mode) {
+String collectionLockReason(Collection collection) => switch (collection.mode) {
   CollectionMode.premiumOrPaid => 'Free with Premium, or sold separately',
   CollectionMode.paid || CollectionMode.paidDiscount => 'Sold separately',
   _ => 'Premium collection',
@@ -130,11 +129,14 @@ String collectionLockedBadge(Collection collection) => switch (collection
 
 /// The buy dialog's one line on what a buyer may take off the board
 /// (CONTRACT §11.6, the §8 buyers group and the §10 copy level). Null when
-/// the server sent no rules, so nothing is promised.
+/// the server sent no rules, so nothing is promised. While the PGN is
+/// restricted (§12) nothing is promised either, buyers included.
 String? collectionBuyerCopyLine(Collection collection) {
   final rules = collection.copyRules;
   if (rules == null) return null;
-  if (!rules.copy.buyers) return 'The PGN stays in ChessEver';
+  if (!rules.isOpen || !rules.copy.buyers) {
+    return 'The PGN stays in ChessEver';
+  }
   if (rules.analysis == CollectionCopyLevel.moves) {
     return 'You can copy the moves, without the analysis';
   }

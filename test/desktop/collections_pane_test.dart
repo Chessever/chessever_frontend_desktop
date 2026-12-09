@@ -650,10 +650,11 @@ void main() {
       await _doubleTap(tester, find.text('Larsen, Bent').first);
       final args =
           container.read(boardTabGameArgsByTabIdProvider).values.single;
-      // A gamebase before 1.18.0 sends no rules: the board keeps its own
-      // rule (no copy, no save, Like as the game's source allows).
-      expect(args.allowGameCopy, isNull);
-      expect(args.allowGameSave, isNull);
+      // A gamebase before 1.18.0 sends no rules: no `access` means
+      // restricted (CONTRACT §12), so the effective gate passes explicit
+      // refusals and neither copy nor save is offered.
+      expect(args.allowGameCopy, isFalse);
+      expect(args.allowGameSave, isFalse);
       expect(args.offersGameCopy, isFalse);
       expect(args.offersGameSave, isFalse);
     });
@@ -661,20 +662,23 @@ void main() {
     testWidgets('the board takes the server\'s copy and save verdicts', (
       tester,
     ) async {
-      const book = Collection(
+      final book = Collection(
         id: 'c1',
         slug: 'my-60-memorable-games',
         kind: CollectionKind.book,
         title: 'My 60 Memorable Games',
         gameCount: 3,
         access: CollectionAccess.free,
-        copyRules: CollectionCopyRules.defaults,
+        // Open (CONTRACT §12): the server's verdicts count unchanged.
+        copyRules: CollectionCopyRules.defaults.copyWith(
+          access: CollectionPgnAccess.open,
+        ),
         canCopy: true,
       );
       final container = await _pump(
         tester,
         const CollectionWorkspacePane(tabId: 't1'),
-        reader: FakeCollectionsReader(books: const [book]),
+        reader: FakeCollectionsReader(books: [book]),
         overrides: opened('my-60-memorable-games', 'My 60 Memorable Games'),
       );
       await _doubleTap(tester, find.text('Larsen, Bent').first);
@@ -699,6 +703,7 @@ void main() {
           copy: CollectionActionGroups.buyersOnly,
           save: CollectionActionGroups.buyersOnly,
           analysis: CollectionCopyLevel.moves,
+          access: CollectionPgnAccess.open,
         ),
         canCopy: true,
         canSave: true,

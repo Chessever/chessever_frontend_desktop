@@ -123,16 +123,16 @@ String openCollectionTab(WidgetRef ref, Collection collection) =>
 /// at, in its order: the board's previous and next walk exactly that. The
 /// board replays each game's text as it was published.
 ///
-/// [canCopy] and [canSave] are the server's verdicts for this reader
-/// (`Collection.canCopy`, `Collection.canSave`, CONTRACT §8). Null (a
-/// gamebase before 1.18.0, which sends no rules) keeps the board's rule from
-/// before the copy and save rules: no Copy PGN, export, Share PGN or Save to
-/// library on a collection game, and Like as the game's source allows.
+/// [collection], when the caller has the detail, is the one gate: the
+/// board gets [Collection.effectiveCanCopy] / [Collection.effectiveCanSave]
+/// (the server's verdicts closed locally while the PGN is restricted,
+/// CONTRACT §12) and each game's effective level from
+/// [collectionGameCopyLevel]. [canCopy], [canSave] and
+/// [collectionCopyLevel] are the older, separate readings, still accepted
+/// for callers that pass them instead.
 ///
-/// [collectionCopyLevel] is the collection's `copyRules.analysis`. Each game
-/// of [games] gets its own copy level (its card's `copy`, else that, else
-/// `full`, CONTRACT §10), carried by game id, so stepping to another game
-/// never applies this one's answer.
+/// Each game of [games] gets its own copy level carried by game id, so
+/// stepping to another game never applies this one's answer.
 Future<void> openCollectionGame(
   WidgetRef ref, {
   required String collectionTitle,
@@ -140,6 +140,7 @@ Future<void> openCollectionGame(
   required SavedAnalysis row,
   required List<SavedAnalysis> displayed,
   String? initialFen,
+  Collection? collection,
   bool? canCopy,
   bool? canSave,
   CollectionCopyLevel? collectionCopyLevel,
@@ -181,12 +182,12 @@ Future<void> openCollectionGame(
           container.read(desktopPastEventAccessEnabledProvider)
               ? sourceGame
               : null,
-      allowGameCopy: canCopy,
-      allowGameSave: canSave,
-      gameCopyLevels: collectionGameCopyLevels(
-        games,
-        collection: collectionCopyLevel,
-      ),
+      allowGameCopy: collection?.effectiveCanCopy ?? canCopy,
+      allowGameSave: collection?.effectiveCanSave ?? canSave,
+      gameCopyLevels:
+          collection == null
+              ? collectionGameCopyLevels(games, collection: collectionCopyLevel)
+              : collectionEffectiveGameCopyLevels(games, collection),
     ),
     reuseExisting: false,
   );
@@ -200,6 +201,19 @@ Map<String, CollectionCopyLevel> collectionGameCopyLevels(
 }) => {
   for (final game in games)
     if (game.id.isNotEmpty) game.id: game.card.copyLevelIn(collection),
+};
+
+/// Each game's effective copy level by game id in [collection] (CONTRACT
+/// §12), through [collectionGameCopyLevel]: `none` for every game while
+/// the PGN is restricted, and `none` for a per-game-scoped game the server
+/// gave no level of its own.
+Map<String, CollectionCopyLevel> collectionEffectiveGameCopyLevels(
+  Iterable<CollectionGame> games,
+  Collection collection,
+) => {
+  for (final game in games)
+    if (game.id.isNotEmpty)
+      game.id: collectionGameCopyLevel(game.card, collection),
 };
 
 /// How long each re-read waits for a purchase to reach the server. About
@@ -290,8 +304,7 @@ Future<void> unlockCollection(
   final premiumReads = collection.mode.premiumReads;
   if (collection.isPaid) {
     final sells = container.read(collectionPurchaseClientProvider).sells;
-    if (premiumReads &&
-        container.read(subscriptionProvider).isSubscribed) {
+    if (premiumReads && container.read(subscriptionProvider).isSubscribed) {
       // premium_or_paid and already Premium: nothing to buy. The server is
       // asked again; a reader whose membership it confirms reads at once.
       final opened = await confirmCollectionAccess(container, collection.slug);

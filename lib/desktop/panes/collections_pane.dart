@@ -1155,14 +1155,10 @@ class _CollectionGames extends ConsumerWidget {
                 row: row,
                 displayed: displayed,
                 initialFen: initialFen,
-                // Only a gamebase that sends the rules (1.18.0+) decides;
-                // an older one keeps the board's own rule.
-                canCopy:
-                    collection.copyRules == null ? null : collection.canCopy,
-                canSave:
-                    collection.copyRules == null ? null : collection.canSave,
-                // What each game's copy carries (CONTRACT §10), per game.
-                collectionCopyLevel: collection.copyRules?.analysis,
+                // The detail is the one gate (CONTRACT §12): its effective
+                // verdicts and each game's effective level decide what may
+                // leave the board, closed locally while restricted.
+                collection: collection,
               ),
         );
       },

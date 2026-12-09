@@ -3,9 +3,19 @@
 ///
 /// The server sends `copyRules` (with its defaults filled in) and, for this
 /// viewer, `canCopy` and `canSave` on every collection detail. The app acts
-/// on `canCopy` and `canSave` alone: the rules are shown, never evaluated
-/// here. A missing or null verdict is false, which is what every collection
-/// board did before the rules existed.
+/// on the server's verdicts folded through the §12 top switch (see below):
+/// the copy and save groups themselves are shown, never evaluated here to
+/// decide who this reader is. A missing or null verdict is false, which is
+/// what every collection board did before the rules existed.
+///
+/// `copyRules.access` is the top switch (restricted unless the owner opened
+/// it), and an open collection may decide per game (`scope: perGame`,
+/// `metadata.gameAccess`). The server folds all of it into `canCopy`,
+/// `canSave` and each game card's `copy`, and the client still fails closed
+/// locally: the one effective gate is `Collection.effectiveCanCopy` /
+/// `effectiveCanSave` plus `collectionGameCopyLevel` (`collections_models.dart`),
+/// so an older server that answers `canCopy: true` with no (or a restricted)
+/// `access` never opens a copy here.
 ///
 /// CONTRACT §10 adds **what** a copy holds: the copy level, per collection
 /// (`copyRules.analysis`) and per game (the game card's `copy`, or the PGN
@@ -118,31 +128,113 @@ CollectionCopyLevel resolveCollectionCopyLevel({
     collection ??
     CollectionCopyLevel.full;
 
-/// `copyRules`: who may copy (Copy PGN, share or export the PGN) and who may
-/// save (like, save to Library) a collection's games, and what a copy holds.
+/// Whether a collection's PGN may leave ChessEver at all (Berkay,
+/// 2026-12-09): the top switch of `copyRules`. Every collection is
+/// restricted by default; only its owner or a superadmin opens it, and the
+/// server enforces it.
+enum CollectionPgnAccess {
+  /// Nobody but the owner copies, exports or saves the games.
+  restricted,
+
+  /// [CollectionCopyRules.scope] decides who may.
+  open;
+
+  /// `"open"` only; anything else (missing, null, unknown) is [restricted],
+  /// so a damaged value fails closed.
+  static CollectionPgnAccess parse(Object? raw) =>
+      raw is String && raw.trim().toLowerCase() == 'open' ? open : restricted;
+
+  String get wireName => name;
+}
+
+/// Where an open collection decides who may copy: the whole book at once
+/// (the copy groups), or each game ([CollectionGameAccess]).
+enum CollectionCopyScope {
+  collection,
+  perGame;
+
+  /// `"perGame"` (the canonical writer value, [wireName]) only; anything
+  /// else is [collection]. The read is case-insensitive, like the other
+  /// wire values here; writers always send [wireName] exactly.
+  static CollectionCopyScope parse(Object? raw) =>
+      raw is String && raw.trim().toLowerCase() == 'pergame'
+          ? perGame
+          : collection;
+
+  String get wireName => name;
+}
+
+/// Who may copy one game when an open collection decides per game
+/// (`metadata.gameAccess`). A game with no entry is [restricted].
+enum CollectionGameAccess {
+  restricted,
+
+  /// Readers who own the collection.
+  buyers,
+
+  /// Every reader who can read the book.
+  everyone;
+
+  /// The wire value, or null for a missing or unknown one. The read is
+  /// case-insensitive, like the other wire values here; writers always
+  /// send [wireName] exactly.
+  static CollectionGameAccess? tryParse(Object? raw) {
+    if (raw is! String) return null;
+    return switch (raw.trim().toLowerCase()) {
+      'restricted' => restricted,
+      'buyers' => buyers,
+      'everyone' => everyone,
+      _ => null,
+    };
+  }
+
+  String get wireName => name;
+}
+
+/// `copyRules`: whether the PGN may leave at all ([access]), who may copy
+/// (Copy PGN, share or export the PGN) and who may save (like, save to
+/// Library) a collection's games, and what a copy holds.
 @immutable
 class CollectionCopyRules {
   const CollectionCopyRules({
     required this.copy,
     required this.save,
     this.analysis = CollectionCopyLevel.full,
+    this.access = CollectionPgnAccess.restricted,
+    this.scope = CollectionCopyScope.collection,
   });
 
+  /// Who may copy when [access] is open and [scope] is the collection.
   final CollectionActionGroups copy;
+
+  /// Who may save. The server never lets a reader save more than they may
+  /// copy.
   final CollectionActionGroups save;
 
   /// The collection's copy level, `full` or `moves` (CONTRACT §10). `none`
   /// is not a collection level, so it and any unknown value read as `full`.
   final CollectionCopyLevel analysis;
 
-  /// What a collection without rules means (CONTRACT §8, Storage).
+  /// The top switch. Missing or unknown on the wire: restricted.
+  final CollectionPgnAccess access;
+
+  /// Only meaningful while [access] is open. Kept as stored otherwise.
+  final CollectionCopyScope scope;
+
+  bool get isOpen => access == CollectionPgnAccess.open;
+
+  /// Open, and each game says who may copy it (`metadata.gameAccess`).
+  bool get isPerGame => isOpen && scope == CollectionCopyScope.perGame;
+
+  /// What a collection without rules means: the PGN stays in ChessEver.
   static const CollectionCopyRules defaults = CollectionCopyRules(
     copy: CollectionActionGroups.buyersOnly,
     save: CollectionActionGroups.buyersOnly,
   );
 
   /// Null when the server sent no rules (an older gamebase); a partial
-  /// object is completed from [defaults].
+  /// object is completed from [defaults], with a missing [access] read as
+  /// restricted.
   static CollectionCopyRules? tryParse(Object? raw) {
     if (raw is! Map) return null;
     final analysis = CollectionCopyLevel.tryParse(raw['analysis']);
@@ -153,13 +245,31 @@ class CollectionCopyRules {
           analysis == CollectionCopyLevel.moves
               ? CollectionCopyLevel.moves
               : CollectionCopyLevel.full,
+      access: CollectionPgnAccess.parse(raw['access']),
+      scope: CollectionCopyScope.parse(raw['scope']),
     );
   }
+
+  CollectionCopyRules copyWith({
+    CollectionActionGroups? copy,
+    CollectionActionGroups? save,
+    CollectionCopyLevel? analysis,
+    CollectionPgnAccess? access,
+    CollectionCopyScope? scope,
+  }) => CollectionCopyRules(
+    copy: copy ?? this.copy,
+    save: save ?? this.save,
+    analysis: analysis ?? this.analysis,
+    access: access ?? this.access,
+    scope: scope ?? this.scope,
+  );
 
   Map<String, Object> toJson() => {
     'copy': copy.toJson(),
     'save': save.toJson(),
     'analysis': analysis.wireName,
+    'access': access.wireName,
+    'scope': scope.wireName,
   };
 
   @override
@@ -167,10 +277,12 @@ class CollectionCopyRules {
       other is CollectionCopyRules &&
       other.copy == copy &&
       other.save == save &&
-      other.analysis == analysis;
+      other.analysis == analysis &&
+      other.access == access &&
+      other.scope == scope;
 
   @override
-  int get hashCode => Object.hash(copy, save, analysis);
+  int get hashCode => Object.hash(copy, save, analysis, access, scope);
 }
 
 /// A viewer verdict from the server: only an explicit `true` allows.

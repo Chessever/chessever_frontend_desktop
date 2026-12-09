@@ -11,7 +11,7 @@ import 'package:chessever/desktop/widgets/board_share_dialog.dart';
 import 'package:chessever/desktop/widgets/collections/collection_actions.dart';
 import 'package:chessever/desktop/widgets/notation_ladder_view.dart';
 import 'package:chessever/repository/gamebase/collections/collection_copy_pgn.dart';
-import 'package:chessever/repository/gamebase/collections/collection_copy_rules.dart';
+import 'package:chessever/repository/gamebase/collections/collections_models.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:forui/forui.dart';
@@ -131,6 +131,77 @@ void main() {
       await pump(play: false, save: false);
       expect(playIcon, findsNothing);
       expect(saveButton().onPress, isNull);
+    });
+  });
+
+  group('a restricted PGN (CONTRACT §12)', () {
+    // An older server answered canCopy/canSave true from the groups and
+    // sent no `access`: the effective gate still closes every egress.
+    final collection = Collection.fromJson({
+      'id': 'c1',
+      'slug': 'tal',
+      'kind': 'book',
+      'title': 'Tal',
+      'copyRules': {
+        'copy': {'free': true, 'premium': true, 'buyers': true},
+        'save': {'free': true, 'premium': true, 'buyers': true},
+        'analysis': 'full',
+      },
+      'canCopy': true,
+      'canSave': true,
+    });
+    final card = CollectionGameCard.fromJson({
+      'id': 'g1',
+      'white': {'name': 'A'},
+      'black': {'name': 'B'},
+      'copy': 'full',
+    });
+    test('the effective gate and level close copy, save, GIF and play', () {
+      expect(collection.canCopy, isTrue);
+      expect(collection.effectiveCanCopy, isFalse);
+      expect(collection.effectiveCanSave, isFalse);
+      final level = collectionGameCopyLevel(card, collection);
+      expect(level, CollectionCopyLevel.none);
+      expect(
+        boardShareOffersGif(
+          allowPgnCopy: collection.effectiveCanCopy,
+          copyLevel: level,
+        ),
+        isFalse,
+      );
+      expect(
+        collectionPlayFromHereSeed(
+          isCollectionBoard: true,
+          allowGameCopy: collection.effectiveCanCopy,
+          allowGameSave: collection.effectiveCanSave,
+          copyLevel: level,
+          inVariation: false,
+        ),
+        PlayFromHereSeedKind.none,
+      );
+      expect(
+        collectionTextMayLeave(
+          allowCopy: collection.effectiveCanCopy,
+          level: level,
+        ),
+        isFalse,
+      );
+    });
+
+    test('a board opened under the gate offers neither copy nor save', () {
+      const args = BoardTabGameArgs(
+        pgn: '1. e4 *',
+        label: 'A vs B',
+        whiteName: 'A',
+        blackName: 'B',
+        accessContext: collectionAccessContext,
+        allowGameCopy: false,
+        allowGameSave: false,
+        gameListSelectedId: 'g1',
+        gameCopyLevels: {'g1': CollectionCopyLevel.none},
+      );
+      expect(args.offersGameCopy, isFalse);
+      expect(args.offersGameSave, isFalse);
     });
   });
 

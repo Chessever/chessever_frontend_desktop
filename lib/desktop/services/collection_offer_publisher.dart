@@ -1,6 +1,7 @@
 /// How an author offers their own collection (CONTRACT §11): who reads it
 /// (the five modes), what it costs (the ladder), and who may take the PGN
-/// off the board and how much of it (§8 and §10).
+/// off the board and how much of it (§8, §10 and the §12 top switch:
+/// restricted by default, open to the book or decided per game).
 ///
 /// Library publication never writes these (§2.5). They are read and set on
 /// the console route for that one collection,
@@ -162,27 +163,61 @@ class CollectionOfferSettings {
 }
 
 /// One game of the author's collection as the console lists it, with what a
-/// copy of it holds (CONTRACT §10.2): [copy], its effective level, and
-/// [copyOverride], its own entry in `gameCopy` (null when it follows the
-/// book).
+/// copy of it holds (CONTRACT §10.2): [copyOverride], its own entry in
+/// `gameCopy` (null when it follows the book), and who may copy it
+/// (CONTRACT §12): [accessOverride], its own entry in `gameAccess` (null
+/// when it has none, which reads as restricted), and [access], the
+/// effective reader the server sent.
 @immutable
 class CollectionGameCopyRow {
-  const CollectionGameCopyRow({required this.card, this.copyOverride});
+  const CollectionGameCopyRow({
+    required this.card,
+    this.copyOverride,
+    this.accessOverride,
+    this.access,
+  });
 
   final CollectionGameCard card;
   final CollectionCopyLevel? copyOverride;
 
+  /// The game's own `metadata.gameAccess` entry, or null when it has none.
+  final CollectionGameAccess? accessOverride;
+
+  /// Who may copy this game now, as the server resolved it (its entry,
+  /// else restricted). Null from a server that does not send one.
+  final CollectionGameAccess? access;
+
   String get id => card.id;
+
+  /// Who may copy this game: its own entry, else the server's effective
+  /// answer, else restricted (a missing entry never opens a game).
+  CollectionGameAccess get effectiveAccess =>
+      accessOverride ?? access ?? CollectionGameAccess.restricted;
 
   /// Reads one card of `GET /api/superadmin/collections/:id/games`.
   factory CollectionGameCopyRow.fromConsoleJson(Map<String, dynamic> json) =>
       CollectionGameCopyRow(
         card: CollectionGameCard.fromJson(json),
         copyOverride: CollectionCopyLevel.tryParse(json['copyOverride']),
+        accessOverride: CollectionGameAccess.tryParse(json['accessOverride']),
+        access: CollectionGameAccess.tryParse(json['access']),
       );
 
   CollectionGameCopyRow withOverride(CollectionCopyLevel? level) =>
-      CollectionGameCopyRow(card: card, copyOverride: level);
+      CollectionGameCopyRow(
+        card: card,
+        copyOverride: level,
+        accessOverride: accessOverride,
+        access: access,
+      );
+
+  CollectionGameCopyRow withAccess(CollectionGameAccess? access) =>
+      CollectionGameCopyRow(
+        card: card,
+        copyOverride: copyOverride,
+        accessOverride: access,
+        access: access,
+      );
 }
 
 /// Gamebase takes at most this many `gameCopy` entries in one PATCH.
@@ -206,6 +241,32 @@ List<Map<String, Object?>> collectionGameCopyBodies(
         'gameCopy': {
           for (final id in ids.skip(start).take(kCollectionGameCopyMax))
             id: level?.wireName,
+        },
+      },
+  ];
+}
+
+/// Gamebase takes at most this many `gameAccess` entries in one PATCH.
+const int kCollectionGameAccessMax = 500;
+
+/// The `gameAccess` PATCH bodies that give [gameIds] the access [access]
+/// (null removes their entry, which then reads as restricted), at most
+/// [kCollectionGameAccessMax] games each. Each body holds only `gameAccess`,
+/// so a published book stays published (§12, as §10.2 for `gameCopy`).
+List<Map<String, Object?>> collectionGameAccessBodies(
+  Iterable<String> gameIds,
+  CollectionGameAccess? access,
+) {
+  final ids = <String>{
+    for (final id in gameIds)
+      if (id.trim().isNotEmpty) id.trim(),
+  }.toList(growable: false);
+  return [
+    for (var start = 0; start < ids.length; start += kCollectionGameAccessMax)
+      {
+        'gameAccess': {
+          for (final id in ids.skip(start).take(kCollectionGameAccessMax))
+            id: access?.wireName,
         },
       },
   ];
@@ -295,6 +356,15 @@ abstract class CollectionOfferPublisher {
     String bookId,
     Iterable<String> gameIds,
     CollectionCopyLevel? level,
+  );
+
+  /// Gives [gameIds] the access [access] (null: no entry of their own,
+  /// which reads as restricted), in bodies holding only `gameAccess`,
+  /// [kCollectionGameAccessMax] games at a time (CONTRACT §12).
+  Future<void> setGameAccess(
+    String bookId,
+    Iterable<String> gameIds,
+    CollectionGameAccess? access,
   );
 }
 
@@ -422,6 +492,17 @@ class GamebaseCollectionOfferPublisher implements CollectionOfferPublisher {
     CollectionCopyLevel? level,
   ) async {
     for (final body in collectionGameCopyBodies(gameIds, level)) {
+      await _request(bookId, 'PATCH', body: body);
+    }
+  }
+
+  @override
+  Future<void> setGameAccess(
+    String bookId,
+    Iterable<String> gameIds,
+    CollectionGameAccess? access,
+  ) async {
+    for (final body in collectionGameAccessBodies(gameIds, access)) {
       await _request(bookId, 'PATCH', body: body);
     }
   }
