@@ -65,6 +65,21 @@ is not a throughput test. These timings alone do not prove 120 displayed frames
 per second: confirm browser/display cadence in a foreground performance trace.
 Remove the storage key and reload to disable sampling.
 
+### Fast piece flicks (23.0.1)
+
+The shared chessground fork magnet-snaps drag releases: a release just past
+a valid destination (or just short of it, or a hair off the board) lands on
+the nearest legal destination of the dragged piece instead of cancelling,
+and the square target sticks to that destination while dragging inside the
+snap band. Fast flicks are compensated by their pointer trajectory - the
+intent point is pulled back along the recent velocity, covering the
+overshoot frame-rate pointer delivery causes in the browser - and a flick
+the browser coalesces into a bare down+up pair (no move events) still moves
+the piece. A release exactly on a valid destination is never redirected, a
+slow release in the centre of the next square over still cancels, and
+`tapTwoSquares` boards (mobile) are unaffected. Same code on desktop and
+web; `ChessboardSettings.enableDragMagnet` opts a board out.
+
 ### Wheel scrolling and browser scroll limits (22.64.21)
 
 The wheel animation in `DesktopScrollController` follows Chromium's own smooth
