@@ -16,6 +16,8 @@ import 'package:motor/motor.dart';
 
 import 'package:chessever/desktop/panes/board_pane.dart'
     show boardEnginePvArrowShapes;
+import 'package:chessever/desktop/shell/compact_web_layout.dart';
+import 'package:chessever/desktop/widgets/compact_board_workspace.dart';
 import 'package:chessever/desktop/state/board_analysis_preferences.dart';
 import 'package:chessever/desktop/state/board_keyboard_shortcuts.dart';
 import 'package:chessever/desktop/state/play_help_modules.dart';
@@ -387,6 +389,37 @@ class _PlayActiveGameViewState extends ConsumerState<PlayActiveGameView> {
       ref,
     ).chordsFor(BoardActionKey.showThreat);
 
+    final compact = isCompactWebLayout(context);
+    final board = _PlayBoardColumn(
+      state: state,
+      tabId: widget.tabId,
+      orientation: orientation,
+      tobyPanel: _tobyPanel,
+      chessconnectOwner: _chessconnectOwner,
+      reviewPly: reviewPly,
+      onReviewPlyChanged: goToPly,
+      analysis: analysis,
+      onAnalysisChanged: _moveAnalysis,
+      onFlipBoard: flipBoard,
+      boardSizePreference: _boardSizePreference,
+      onBoardSizeChanged: _setBoardSize,
+      onBoardSizeChangeEnd: _persistBoardSize,
+      onBoardSizeReset: _resetBoardSize,
+      compact: compact,
+    );
+    final moves = _PlayAnalysisRail(
+      state: state,
+      tabId: widget.tabId,
+      orientation: orientation,
+      tobyPanel: _tobyPanel,
+      analysisPanelKey: _analysisPanelKey,
+      reviewPly: reviewPly,
+      onReviewPlyChanged: goToPly,
+      analysis: analysis,
+      onAnalysisChanged: _moveAnalysis,
+      onFlipBoard: flipBoard,
+    );
+
     return CallbackShortcuts(
       bindings: {
         const SingleActivator(LogicalKeyboardKey.home): goFirst,
@@ -414,63 +447,56 @@ class _PlayActiveGameViewState extends ConsumerState<PlayActiveGameView> {
                 !state.isGameOver && handlePlayHelpKey(ref, widget.tabId, event)
                     ? KeyEventResult.handled
                     : KeyEventResult.ignored,
-        child: ResizableSplitView(
-          axis: Axis.horizontal,
-          controller: _splitController,
-          storageKey: _playSplitStorageKey,
-          children: [
-            SplitChild(
-              minSize: 320,
-              initialWeight: _playBoardInitialWeight,
-              label: 'Board',
-              collapsedIcon: Icons.grid_on_rounded,
-              dismissible: false,
-              child: _PlayBoardColumn(
-                state: state,
-                tabId: widget.tabId,
-                orientation: orientation,
-                tobyPanel: _tobyPanel,
-                chessconnectOwner: _chessconnectOwner,
-                reviewPly: reviewPly,
-                onReviewPlyChanged: goToPly,
-                analysis: analysis,
-                onAnalysisChanged: _moveAnalysis,
-                onFlipBoard: flipBoard,
-                boardSizePreference: _boardSizePreference,
-                onBoardSizeChanged: _setBoardSize,
-                onBoardSizeChangeEnd: _persistBoardSize,
-                onBoardSizeReset: _resetBoardSize,
-              ),
-            ),
-            SplitChild(
-              // Wide enough for the engine header's controls, as on the
-              // watching board.
-              minSize: math.max(
-                280,
-                EnginePanel.headerMinWidth(
-                  context,
-                  trailing: false,
-                  pictureInPicture: false,
+        child:
+            compact
+                ? CompactBoardWorkspace(
+                  board: board,
+                  moves: moves,
+                  tools: PlayToolRail.compact(
+                    tabId: widget.tabId,
+                    showThreat: !state.isGameOver,
+                    footer:
+                        state.isGameOver
+                            ? const <Widget>[]
+                            : _playGameRailActions(
+                              context,
+                              ref,
+                              widget.tabId,
+                              compact: true,
+                            ),
+                  ),
+                )
+                : ResizableSplitView(
+                  axis: Axis.horizontal,
+                  controller: _splitController,
+                  storageKey: _playSplitStorageKey,
+                  children: [
+                    SplitChild(
+                      minSize: 320,
+                      initialWeight: _playBoardInitialWeight,
+                      label: 'Board',
+                      collapsedIcon: Icons.grid_on_rounded,
+                      dismissible: false,
+                      child: board,
+                    ),
+                    SplitChild(
+                      // Wide enough for the engine header's controls, as on the
+                      // watching board.
+                      minSize: math.max(
+                        280,
+                        EnginePanel.headerMinWidth(
+                          context,
+                          trailing: false,
+                          pictureInPicture: false,
+                        ),
+                      ),
+                      initialWeight: _playPanelInitialWeight,
+                      label: 'Moves',
+                      collapsedIcon: Icons.format_list_numbered_rounded,
+                      child: moves,
+                    ),
+                  ],
                 ),
-              ),
-              initialWeight: _playPanelInitialWeight,
-              label: 'Moves',
-              collapsedIcon: Icons.format_list_numbered_rounded,
-              child: _PlayAnalysisRail(
-                state: state,
-                tabId: widget.tabId,
-                orientation: orientation,
-                tobyPanel: _tobyPanel,
-                analysisPanelKey: _analysisPanelKey,
-                reviewPly: reviewPly,
-                onReviewPlyChanged: goToPly,
-                analysis: analysis,
-                onAnalysisChanged: _moveAnalysis,
-                onFlipBoard: flipBoard,
-              ),
-            ),
-          ],
-        ),
       ),
     );
   }
@@ -1082,11 +1108,10 @@ computePlayBoardMetrics({
   required double height,
   double? boardSizePreference,
   double reservedWidth = 0,
+  double headerHeight = _playHeaderHeight,
+  double headerGap = _playHeaderGap,
 }) {
-  final vLimit = math.max(
-    0.0,
-    height - (_playHeaderHeight * 2) - (_playHeaderGap * 2),
-  );
+  final vLimit = math.max(0.0, height - (headerHeight * 2) - (headerGap * 2));
   final maxBoardSize = math.max(0.0, math.min(width - reservedWidth, vLimit));
   final minBoardSize = math.min(kDesktopBoardMinSize, maxBoardSize);
   final defaultSize = math.min(maxBoardSize, kDesktopBoardDefaultSize);
@@ -1126,6 +1151,7 @@ class _PlayBoardColumn extends ConsumerWidget {
     required this.onBoardSizeChanged,
     required this.onBoardSizeChangeEnd,
     required this.onBoardSizeReset,
+    required this.compact,
   });
 
   final PlaySessionState state;
@@ -1146,6 +1172,7 @@ class _PlayBoardColumn extends ConsumerWidget {
   final ValueChanged<double> onBoardSizeChanged;
   final VoidCallback onBoardSizeChangeEnd;
   final VoidCallback onBoardSizeReset;
+  final bool compact;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -1156,209 +1183,230 @@ class _PlayBoardColumn extends ConsumerWidget {
     // Same preference the Board pane reads, so the move-nav cluster appears
     // (or stays out of the board's way) identically in both places. Arrow
     // keys, Home and End navigate regardless of this row.
-    final showMoveNavigation = ref.watch(
-      boardSettingsProviderNew.select(
-        (s) =>
-            s.valueOrNull?.showMoveNavigation ??
-            const BoardSettingsNew().showMoveNavigation,
-      ),
-    );
+    final showMoveNavigation =
+        compact ||
+        ref.watch(
+          boardSettingsProviderNew.select(
+            (s) =>
+                s.valueOrNull?.showMoveNavigation ??
+                const BoardSettingsNew().showMoveNavigation,
+          ),
+        );
     // Room for the bars follows the chosen help; what fills it follows the
     // help on screen, so peeking never moves the board.
     final bars = _watchPlayBars(ref);
     final shownBars = _playBars(ref.watch(playHelpShownProvider(tabId)));
     final showEvalBar = bars.eval;
-    final evalBarReserved = _playBoardSideReservedWidth(bars);
+    final evalBarReserved =
+        compact
+            ? _playBarsReservedWidth(bars)
+            : _playBoardSideReservedWidth(bars);
     final analysis = this.analysis;
     final review = _playShownSnapshot(state, reviewPly, analysis);
+    final headerHeight = compact ? 44.0 : _playHeaderHeight;
+    final headerGap = compact ? 6.0 : _playHeaderGap;
 
-    return Column(
-      children: [
-        Expanded(
-          child: Padding(
-            padding: const EdgeInsets.all(_playBoardPadding),
-            child: LayoutBuilder(
-              builder: (context, constraints) {
-                // Player rows eat fixed vertical space; the board takes the
-                // square of whatever is left, bounded by the column width.
-                final metrics = computePlayBoardMetrics(
-                  width: constraints.maxWidth,
-                  height: constraints.maxHeight,
-                  boardSizePreference: boardSizePreference,
-                  reservedWidth: evalBarReserved,
-                );
-                final boardSize = metrics.boardSize;
-                if (boardSize <= 0) return const SizedBox.shrink();
+    return BoardSurfaceLayout(
+      compact: compact,
+      board: Padding(
+        padding: EdgeInsets.all(compact ? 8 : _playBoardPadding),
+        child: LayoutBuilder(
+          builder: (context, constraints) {
+            // Player rows eat fixed vertical space; the board takes the
+            // square of whatever is left, bounded by the column width.
+            final metrics = computePlayBoardMetrics(
+              width: constraints.maxWidth,
+              height: constraints.maxHeight,
+              boardSizePreference:
+                  compact ? kDesktopBoardMaxSize : boardSizePreference,
+              reservedWidth: evalBarReserved,
+              headerHeight: headerHeight,
+              headerGap: headerGap,
+            );
+            final boardSize = metrics.boardSize;
+            if (boardSize <= 0) return const SizedBox.shrink();
 
-                return Center(
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      if (showEvalBar) ...[
-                        Padding(
-                          // Line the bar up with the board square, between
-                          // the two player rows.
-                          padding: const EdgeInsets.only(
-                            top: _playHeaderHeight + _playHeaderGap,
-                          ),
-                          child:
-                              shownBars.eval
-                                  ? _PlayEvalBar(
-                                    fen: review.position.fen,
-                                    width: _playEvalBarWidth,
-                                    height: boardSize,
-                                    isFlipped: orientation == Side.black,
-                                  )
-                                  : PlayHeldBackBar(
-                                    width: _playEvalBarWidth,
-                                    height: boardSize,
-                                  ),
-                        ),
-                        const SizedBox(width: _playEvalBarGap),
-                      ],
-                      SizedBox(
-                        width: boardSize,
-                        child: Stack(
-                          clipBehavior: Clip.none,
+            return Center(
+              heightFactor: compact ? 1 : null,
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  if (showEvalBar) ...[
+                    Padding(
+                      // Line the bar up with the board square, between
+                      // the two player rows.
+                      padding: EdgeInsets.only(top: headerHeight + headerGap),
+                      child:
+                          shownBars.eval
+                              ? _PlayEvalBar(
+                                fen: review.position.fen,
+                                width: _playEvalBarWidth,
+                                height: boardSize,
+                                isFlipped: orientation == Side.black,
+                              )
+                              : PlayHeldBackBar(
+                                width: _playEvalBarWidth,
+                                height: boardSize,
+                              ),
+                    ),
+                    const SizedBox(width: _playEvalBarGap),
+                  ],
+                  SizedBox(
+                    width: boardSize,
+                    child: Stack(
+                      clipBehavior: Clip.none,
+                      children: [
+                        Column(
+                          mainAxisSize: MainAxisSize.min,
                           children: [
-                            Column(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                SizedBox(
-                                  height: _playHeaderHeight,
-                                  child: _PlayerRow(
-                                    state: state,
-                                    side: topSide,
-                                    tabId: tabId,
-                                  ),
-                                ),
-                                const SizedBox(height: _playHeaderGap),
-                                SizedBox(
-                                  width: boardSize,
-                                  height: boardSize,
-                                  child: _BoardInteractive(
-                                    state: state,
-                                    tabId: tabId,
-                                    orientation: orientation,
-                                    tobyPanel: tobyPanel,
-                                    reviewPly: reviewPly,
-                                    onReviewPlyChanged: onReviewPlyChanged,
-                                    onFlip: onFlipBoard,
-                                    analysis: analysis,
-                                    onAnalysisChanged: onAnalysisChanged,
-                                  ),
-                                ),
-                                const SizedBox(height: _playHeaderGap),
-                                SizedBox(
-                                  height: _playHeaderHeight,
-                                  child: _PlayerRow(
-                                    state: state,
-                                    side: bottomSide,
-                                    tabId: tabId,
-                                  ),
-                                ),
-                              ],
+                            SizedBox(
+                              height: headerHeight,
+                              child: _PlayerRow(
+                                state: state,
+                                side: topSide,
+                                tabId: tabId,
+                                compact: compact,
+                              ),
                             ),
-                            // Same placement as the Board pane: a 16px target in
-                            // the board's extreme bottom-right corner, clear of
-                            // the piece centre and out of the player row.
-                            Positioned(
-                              right: 0,
-                              bottom: _playHeaderHeight + _playHeaderGap,
-                              child: SizedBox.square(
-                                dimension: _playResizeGripTarget,
-                                child: BoardResizeHandle(
-                                  boardSize: boardSize,
-                                  minSize: metrics.minBoardSize,
-                                  maxSize: metrics.growLimit,
-                                  onResize: onBoardSizeChanged,
-                                  onResizeEnd: onBoardSizeChangeEnd,
-                                  onReset: onBoardSizeReset,
-                                ),
+                            SizedBox(height: headerGap),
+                            SizedBox(
+                              width: boardSize,
+                              height: boardSize,
+                              child: _BoardInteractive(
+                                state: state,
+                                tabId: tabId,
+                                orientation: orientation,
+                                tobyPanel: tobyPanel,
+                                reviewPly: reviewPly,
+                                onReviewPlyChanged: onReviewPlyChanged,
+                                onFlip: onFlipBoard,
+                                analysis: analysis,
+                                onAnalysisChanged: onAnalysisChanged,
+                              ),
+                            ),
+                            SizedBox(height: headerGap),
+                            SizedBox(
+                              height: headerHeight,
+                              child: _PlayerRow(
+                                state: state,
+                                side: bottomSide,
+                                tabId: tabId,
+                                compact: compact,
                               ),
                             ),
                           ],
                         ),
-                      ),
-                      if (bars.toby) ...[
-                        const SizedBox(width: _playEvalBarGap),
-                        Padding(
-                          padding: const EdgeInsets.only(
-                            top: _playHeaderHeight + _playHeaderGap,
+                        // Same placement as the Board pane: a 16px target in
+                        // the board's extreme bottom-right corner, clear of
+                        // the piece centre and out of the player row.
+                        if (!compact)
+                          Positioned(
+                            right: 0,
+                            bottom: headerHeight + headerGap,
+                            child: SizedBox.square(
+                              dimension: _playResizeGripTarget,
+                              child: BoardResizeHandle(
+                                boardSize: boardSize,
+                                minSize: metrics.minBoardSize,
+                                maxSize: metrics.growLimit,
+                                onResize: onBoardSizeChanged,
+                                onResizeEnd: onBoardSizeChangeEnd,
+                                onReset: onBoardSizeReset,
+                              ),
+                            ),
                           ),
-                          child: SizedBox(
-                            width: _playEvalBarWidth,
-                            height: boardSize,
-                            child:
-                                !shownBars.toby
-                                    ? PlayHeldBackBar(
-                                      width: _playEvalBarWidth,
-                                      height: boardSize,
-                                    )
-                                    : TobyBarSurface(
-                                      target: _playTobyTarget(
-                                        ref,
-                                        state,
-                                        review,
-                                        tabId: tabId,
-                                      ),
-                                      controller: tobyPanel,
-                                      result: _playTobyResult(state, review),
-                                      positionKey: review.position.fen,
-                                      flipped: orientation == Side.black,
-                                      width: _playEvalBarWidth,
-                                      height: boardSize,
-                                    ),
-                          ),
-                        ),
                       ],
-                      const SizedBox(width: _playToolRailGap),
-                      Padding(
-                        padding: const EdgeInsets.only(
-                          top: _playHeaderHeight + _playHeaderGap,
-                        ),
-                        child: PlayToolRail(
-                          tabId: tabId,
-                          height: boardSize,
-                          showThreat: !state.isGameOver,
-                          footer:
-                              state.isGameOver
-                                  ? const <Widget>[]
-                                  : _playGameRailActions(context, ref, tabId),
-                        ),
-                      ),
-                    ],
+                    ),
                   ),
-                );
-              },
-            ),
-          ),
+                  if (bars.toby) ...[
+                    const SizedBox(width: _playEvalBarGap),
+                    Padding(
+                      padding: EdgeInsets.only(top: headerHeight + headerGap),
+                      child: SizedBox(
+                        width: _playEvalBarWidth,
+                        height: boardSize,
+                        child:
+                            !shownBars.toby
+                                ? PlayHeldBackBar(
+                                  width: _playEvalBarWidth,
+                                  height: boardSize,
+                                )
+                                : TobyBarSurface(
+                                  target: _playTobyTarget(
+                                    ref,
+                                    state,
+                                    review,
+                                    tabId: tabId,
+                                  ),
+                                  controller: tobyPanel,
+                                  result: _playTobyResult(state, review),
+                                  positionKey: review.position.fen,
+                                  flipped: orientation == Side.black,
+                                  width: _playEvalBarWidth,
+                                  height: boardSize,
+                                ),
+                      ),
+                    ),
+                  ],
+                  if (!compact) ...[
+                    const SizedBox(width: _playToolRailGap),
+                    Padding(
+                      padding: const EdgeInsets.only(
+                        top: _playHeaderHeight + _playHeaderGap,
+                      ),
+                      child: PlayToolRail(
+                        tabId: tabId,
+                        height: boardSize,
+                        showThreat: !state.isGameOver,
+                        footer:
+                            state.isGameOver
+                                ? const <Widget>[]
+                                : _playGameRailActions(context, ref, tabId),
+                      ),
+                    ),
+                  ],
+                ],
+              ),
+            );
+          },
         ),
-        if (showMoveNavigation && analysis != null)
-          MoveNavigationBar(
-            canGoBack: analysis.canGoBack,
-            canGoForward: analysis.canGoForward,
-            onFirst: () => onAnalysisChanged(analysis.jumpTo(const <int>[])),
-            onPrevious: () => onAnalysisChanged(analysis.previous()),
-            onNext: () => onAnalysisChanged(analysis.next(), sound: true),
-            onLast: () => onAnalysisChanged(analysis.lineEnd()),
-            onFlipBoard: onFlipBoard,
-            moveLabel: playAnalysisMoveLabel(analysis),
-          )
-        else if (showMoveNavigation)
-          MoveNavigationBar(
-            canGoBack: currentPly > 0,
-            canGoForward: currentPly < totalPlies,
-            onFirst: () => onReviewPlyChanged(0),
-            onPrevious: () => onReviewPlyChanged(currentPly - 1),
-            onNext: () => onReviewPlyChanged(currentPly + 1),
-            onLast: () => onReviewPlyChanged(totalPlies),
-            onFlipBoard: onFlipBoard,
-            moveLabel: _playMoveLabel(_playNotationGame(state), currentPly),
-          ),
-        ChessconnectSlot(owner: chessconnectOwner),
-      ],
+      ),
+      navigation: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          if (compact && !state.isGameOver && playHelpIsHeldBack(ref, tabId))
+            Padding(
+              padding: const EdgeInsets.only(bottom: 8),
+              child: PlayHelpTrigger(tabId: tabId, height: 44),
+            ),
+          if (showMoveNavigation && analysis != null)
+            MoveNavigationBar(
+              compact: compact,
+              canGoBack: analysis.canGoBack,
+              canGoForward: analysis.canGoForward,
+              onFirst: () => onAnalysisChanged(analysis.jumpTo(const <int>[])),
+              onPrevious: () => onAnalysisChanged(analysis.previous()),
+              onNext: () => onAnalysisChanged(analysis.next(), sound: true),
+              onLast: () => onAnalysisChanged(analysis.lineEnd()),
+              onFlipBoard: onFlipBoard,
+              moveLabel: playAnalysisMoveLabel(analysis),
+            )
+          else if (showMoveNavigation)
+            MoveNavigationBar(
+              compact: compact,
+              canGoBack: currentPly > 0,
+              canGoForward: currentPly < totalPlies,
+              onFirst: () => onReviewPlyChanged(0),
+              onPrevious: () => onReviewPlyChanged(currentPly - 1),
+              onNext: () => onReviewPlyChanged(currentPly + 1),
+              onLast: () => onReviewPlyChanged(totalPlies),
+              onFlipBoard: onFlipBoard,
+              moveLabel: _playMoveLabel(_playNotationGame(state), currentPly),
+            ),
+          ChessconnectSlot(owner: chessconnectOwner),
+        ],
+      ),
     );
   }
 }
@@ -1499,11 +1547,13 @@ class _PlayerRow extends ConsumerWidget {
     required this.state,
     required this.side,
     required this.tabId,
+    required this.compact,
   });
 
   final PlaySessionState state;
   final Side side;
   final String tabId;
+  final bool compact;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -1544,18 +1594,18 @@ class _PlayerRow extends ConsumerWidget {
       children: [
         if (isHuman)
           DesktopUserProfileButton(
-            size: 36,
+            size: compact ? 26 : 36,
             tooltip: 'Open my player profile',
             onPress: () => openCurrentUserProfileTab(ref),
           )
         else
           SizedBox(
-            width: 42,
-            height: 42,
+            width: compact ? 30 : 42,
+            height: compact ? 30 : 42,
             child: Center(
               child: SizedBox(
-                width: 36,
-                height: 24,
+                width: compact ? 28 : 36,
+                height: compact ? 19 : 24,
                 child: ClipRRect(
                   borderRadius: BorderRadius.circular(3),
                   child:
@@ -1566,7 +1616,7 @@ class _PlayerRow extends ConsumerWidget {
               ),
             ),
           ),
-        const SizedBox(width: 12),
+        SizedBox(width: compact ? 6 : 12),
         // Expanded, not Flexible + Spacer: two flex-1 children split the free
         // space in half, which parked the clock mid-row at a name-dependent
         // offset. The name column takes all of it, so the clock is flush right.
@@ -1592,6 +1642,7 @@ class _PlayerRow extends ConsumerWidget {
                   Flexible(
                     child: Text(
                       label,
+                      maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: const TextStyle(
                         color: kWhiteColor,
@@ -1624,7 +1675,7 @@ class _PlayerRow extends ConsumerWidget {
             ],
           ),
         ),
-        const SizedBox(width: 12),
+        SizedBox(width: compact ? 6 : 12),
         if (score != null) ...[
           _PostGameBadge(
             key: ValueKey(
@@ -1632,12 +1683,13 @@ class _PlayerRow extends ConsumerWidget {
             ),
             score: score,
           ),
-          const SizedBox(width: 12),
+          SizedBox(width: compact ? 6 : 12),
         ],
         _ClockChip(
           key: ValueKey('play-clock-${side.name}'),
           millis: clockMs,
           active: isActive,
+          compact: compact,
         ),
       ],
     );
@@ -1788,10 +1840,16 @@ class _EloDeltaPillState extends State<_EloDeltaPill> {
 }
 
 class _ClockChip extends StatelessWidget {
-  const _ClockChip({super.key, required this.millis, required this.active});
+  const _ClockChip({
+    super.key,
+    required this.millis,
+    required this.active,
+    required this.compact,
+  });
 
   final int millis;
   final bool active;
+  final bool compact;
 
   @override
   Widget build(BuildContext context) {
@@ -1803,26 +1861,29 @@ class _ClockChip extends StatelessWidget {
                 : kPrimaryColor.withValues(alpha: 0.16))
             : kBlack3Color;
     final fg = active ? (low ? kRedColor : kPrimaryColor) : kWhiteColor70;
+    final digits = Text(
+      formatClock(millis),
+      maxLines: 1,
+      style: TextStyle(
+        color: fg,
+        fontSize: compact ? 16 : 22,
+        fontWeight: FontWeight.w700,
+        height: 1.1,
+        fontFeatures: const [FontFeature.tabularFigures()],
+      ),
+    );
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+      constraints: compact ? const BoxConstraints(maxWidth: 96) : null,
+      padding:
+          compact
+              ? const EdgeInsets.symmetric(horizontal: 8, vertical: 6)
+              : const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
       decoration: BoxDecoration(
         color: bg,
         border: Border.all(color: active ? fg : kDividerColor),
         borderRadius: BorderRadius.circular(7),
       ),
-      child: Text(
-        formatClock(millis),
-        style: TextStyle(
-          color: fg,
-          fontSize: 22,
-          fontWeight: FontWeight.w700,
-          // Pinned line height so the chip's box is deterministic — it has to
-          // fit inside the fixed-height player row, and the digits have to sit
-          // optically centered in it.
-          height: 1.1,
-          fontFeatures: const [FontFeature.tabularFigures()],
-        ),
-      ),
+      child: compact ? FittedBox(fit: BoxFit.scaleDown, child: digits) : digits,
     );
   }
 }
@@ -3148,10 +3209,12 @@ FBaseButtonStyle Function(FButtonStyle style) _premoveClearButtonStyle() {
 List<Widget> _playGameRailActions(
   BuildContext context,
   WidgetRef ref,
-  String tabId,
-) => [
+  String tabId, {
+  bool compact = false,
+}) => [
   PlayRailButton(
     icon: Icons.flag_outlined,
+    label: compact ? 'Resign' : null,
     tone: PlayRailTone.danger,
     tooltip: 'Resign',
     onPress:
@@ -3165,6 +3228,7 @@ List<Widget> _playGameRailActions(
   ),
   PlayRailButton(
     icon: Icons.close_rounded,
+    label: compact ? 'Abort' : null,
     tooltip: 'Abort',
     onPress:
         () => _confirmPlayAction(

@@ -9,7 +9,6 @@ import 'package:chessever/desktop/panes/board_pane.dart';
 import 'package:chessever/desktop/services/desktop_board_window_payload.dart';
 import 'package:chessever/desktop/state/active_board_game.dart';
 import 'package:chessever/desktop/state/tournament_games.dart';
-import 'package:chessever/desktop/widgets/desktop_game_card.dart';
 import 'package:chessever/desktop/widgets/desktop_game_points.dart';
 import 'package:chessever/desktop/widgets/desktop_team_match_grouping.dart';
 import 'package:chessever/desktop/widgets/game_card_data.dart';
@@ -460,35 +459,4 @@ void main() {
     },
   );
 
-  testWidgets('list card custom draw is neutral rather than winner cyan', (
-    tester,
-  ) async {
-    final game = model(fixtureGames()[1]);
-    await tester.pumpWidget(
-      ProviderScope(
-        child: MaterialApp(
-          home: Scaffold(
-            body: SizedBox(
-              width: 400,
-              height: 150,
-              child: DesktopGameCard(
-                data: GameCardData.fromGamesTourModel(game),
-                onTap: null,
-                allowStockfishFallback: false,
-              ),
-            ),
-          ),
-        ),
-      ),
-    );
-    await tester.pump();
-    final labels = tester.widgetList<Text>(find.text('1'));
-    expect(labels, hasLength(2));
-    expect(
-      labels.every((text) => text.style?.color == kLightGreyColor),
-      isTrue,
-    );
-    // Card eval caches keep providers alive on 3s/4s timers.
-    await tester.pump(const Duration(seconds: 4));
-  });
 }

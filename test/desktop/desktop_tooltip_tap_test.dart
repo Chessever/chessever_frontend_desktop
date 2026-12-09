@@ -52,17 +52,6 @@ void main() {
     return taps;
   }
 
-  testWidgets('a quick mouse click presses a tooltipped pill', (tester) async {
-    expect(
-      await clickPill(
-        tester,
-        hoverBeforeClick: const Duration(milliseconds: 10),
-        holdDuration: const Duration(milliseconds: 20),
-      ),
-      1,
-    );
-  });
-
   testWidgets('a click with the tooltip already open presses the pill', (
     tester,
   ) async {

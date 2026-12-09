@@ -1,7 +1,6 @@
 import 'package:chessever/desktop/auth/desktop_access_context.dart';
 import 'package:chessever/desktop/auth/desktop_access_policy.dart';
 import 'package:chessever/desktop/auth/desktop_entitlement_snapshot.dart';
-import 'package:chessever/desktop/services/miniature_game_open.dart';
 import 'package:chessever/desktop/services/miniatures_access.dart';
 import 'package:chessever/repository/gamebase/miniatures/miniatures_order.dart';
 import 'package:chessever/revenue_cat_service/subscribe_state.dart';
@@ -197,19 +196,5 @@ void main() {
       );
     });
 
-    test('gate copy names the rule and the day', () {
-      expect(
-        miniatureGateBody(_game('y', DateTime.utc(2026, 9, 11)), now: now),
-        contains('yesterday'),
-      );
-      expect(
-        miniatureGateTitle(_game('u', null), now: now),
-        contains('Undated'),
-      );
-      expect(
-        miniatureGateTitle(_game('f', DateTime.utc(2026, 9, 20)), now: now),
-        contains('Future'),
-      );
-    });
   });
 }

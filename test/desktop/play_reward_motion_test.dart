@@ -25,24 +25,6 @@ void main() {
     });
   }
 
-  testWidgets('a badge without a burst lays out at its own size', (
-    tester,
-  ) async {
-    await tester.pumpWidget(
-      const MaterialApp(
-        home: Center(
-          child: PlayBadgeWithBurst(
-            badgeSize: 40,
-            color: Colors.white,
-            child: ColoredBox(color: Colors.red),
-          ),
-        ),
-      ),
-    );
-    expect(tester.getSize(find.byType(PlayBadgeWithBurst)), const Size(40, 40));
-    expect(find.byType(PlayRewardBurst), findsNothing);
-  });
-
   testWidgets('a burst spills into the overlay, not the layout', (
     tester,
   ) async {

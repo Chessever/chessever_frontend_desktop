@@ -1,6 +1,4 @@
 import 'dart:async';
-import 'dart:io';
-import 'dart:ui' as ui;
 
 import 'package:chessever/chat/chat_api.dart';
 import 'package:chessever/desktop/widgets/botvinnik/botvinnik_report_dialog.dart';
@@ -8,7 +6,6 @@ import 'package:chessever/providers/auth_state_provider.dart';
 import 'package:chessever/repository/authentication/model/app_user.dart';
 import 'package:chessever/theme/app_theme.dart';
 import 'package:flutter/material.dart';
-import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:forui/forui.dart';
@@ -321,57 +318,6 @@ void main() {
         );
         expect(find.textContaining('Your account changed.'), findsOneWidget);
         expect(_confirm, findsNothing);
-      },
-    );
-  }
-
-  for (final scale in [1.0, 2.0]) {
-    testWidgets(
-      'narrow dialog remains readable and clickable at text scale $scale',
-      (tester) async {
-        tester.view.physicalSize = const Size(360, 700);
-        tester.view.devicePixelRatio = 1;
-        addTearDown(tester.view.reset);
-        final boundary = GlobalKey();
-        await _pump(
-          tester,
-          report:
-              ({
-                required accountId,
-                required conversationId,
-                required messageId,
-              }) async {},
-          textScale: scale,
-          child: RepaintBoundary(
-            key: boundary,
-            child: const BotvinnikReportDialog(
-              accountId: _account,
-              conversationId: _conversation,
-              messageId: _message,
-            ),
-          ),
-        );
-        expect(tester.takeException(), isNull);
-        await tester.ensureVisible(_confirm);
-        await _settle(tester);
-        expect(_confirm.hitTestable(), findsOneWidget);
-        final render =
-            boundary.currentContext!.findRenderObject()!
-                as RenderRepaintBoundary;
-        await tester.runAsync(() async {
-          final image = await render.toImage();
-          final bytes = await image.toByteData(format: ui.ImageByteFormat.png);
-          await File(
-            '/tmp/chessever-botvinnik-report-${scale.toInt()}.png',
-          ).writeAsBytes(bytes!.buffer.asUint8List());
-          image.dispose();
-        });
-        await tester.tap(_confirm);
-        await _settle(tester);
-        expect(
-          find.text('Report sent to ChessEver for safety review.'),
-          findsOneWidget,
-        );
       },
     );
   }

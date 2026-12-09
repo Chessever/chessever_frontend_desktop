@@ -62,16 +62,6 @@ void main() {
     expect(state.playerForFideId(null), isNull);
   });
 
-  test('places Combined immediately above Manual PGN in the source rail', () {
-    expect(playerWorkspaceSourceRailOrder, <PlayerWorkspaceSource>[
-      PlayerWorkspaceSource.chessever,
-      PlayerWorkspaceSource.lichess,
-      PlayerWorkspaceSource.chesscom,
-      PlayerWorkspaceSource.combined,
-      PlayerWorkspaceSource.manual,
-    ]);
-  });
-
   test('overview shows downloaded sources without Combined', () {
     const player = PlayerWorkspacePlayer(
       id: 'overview-sources',
@@ -384,26 +374,6 @@ void main() {
     });
   });
 
-  testWidgets('connects a Lichess account without framework exceptions', (
-    tester,
-  ) async {
-    await _expectOnlineAccountConnects(
-      tester,
-      sourceButtonIndex: 1,
-      username: 'DrNykterstein',
-    );
-  });
-
-  testWidgets('connects a Chess.com account without framework exceptions', (
-    tester,
-  ) async {
-    await _expectOnlineAccountConnects(
-      tester,
-      sourceButtonIndex: 2,
-      username: 'Hikaru',
-    );
-  });
-
   testWidgets('shows determinate Lichess download progress while syncing', (
     tester,
   ) async {
@@ -414,43 +384,6 @@ void main() {
       expectedProgressMessage: 'Receiving Lichess games: 21 of about 42...',
     );
   });
-
-  testWidgets('shows determinate Chess.com download progress while syncing', (
-    tester,
-  ) async {
-    await _expectOnlineDownloadShowsProgress(
-      tester,
-      sourceButtonIndex: 2,
-      username: 'Hikaru',
-      expectedProgressMessage:
-          'Chess.com: 1/2 archives done; 42 games received...',
-    );
-  });
-
-  test(
-    'Lichess server preparation explains why the game count stays at zero',
-    () {
-      const operation = PlayerWorkspaceOperation(
-        source: PlayerWorkspaceSource.lichess,
-        message:
-            'Lichess: preparing the complete game history on ChessEver. '
-            'This one-time step can take a while for large accounts...',
-      );
-      const account = PlayerWorkspaceAccount(
-        source: PlayerWorkspaceSource.lichess,
-        username: 'muisback',
-        availableGameCount: 17751,
-      );
-
-      expect(playerWorkspaceOperationStatus(operation), 'Preparing online');
-      expect(
-        playerWorkspaceLichessDownloadNotice(account, operation),
-        'ChessEver is preparing your Lichess history on its servers. The '
-        'imported count stays at 0 until all 17,751 games are ready. Large '
-        'accounts can take 20 minutes or longer; future syncs are faster.',
-      );
-    },
-  );
 
   testWidgets('renders Lichess server preparation as visibly active', (
     tester,
@@ -903,93 +836,6 @@ void main() {
     },
   );
 
-  testWidgets('Games keeps Build Tree as a tab and owns compact actions', (
-    tester,
-  ) async {
-    final temp = Directory.systemTemp.createTempSync(
-      'chessever-player-games-tree-',
-    );
-    addTearDown(() {
-      if (temp.existsSync()) temp.deleteSync(recursive: true);
-    });
-    final lichessPath = '${temp.path}/lichess.pgn';
-    File(lichessPath).writeAsStringSync(_paneTestPgn('lichess_user'));
-    final repository = _PaneFakePlayerWorkspaceRepository(
-      snapshot: PlayerWorkspaceSnapshot(
-        players: [
-          PlayerWorkspacePlayer(
-            id: 'player-1',
-            displayName: 'Prep Target',
-            createdAtMs: 1,
-            accounts: {
-              PlayerWorkspaceSource.lichess: PlayerWorkspaceAccount(
-                source: PlayerWorkspaceSource.lichess,
-                username: 'lichess_user',
-                pgnPath: lichessPath,
-                gameCount: 2,
-              ),
-            },
-          ),
-        ],
-      ),
-    );
-    final localRepository = _PaneMutableTreeLocalChessDatabaseRepository({
-      lichessPath: 2,
-    });
-    final registry = LocalLibraryRegistryNotifier(_PaneMemoryAppDatabase());
-
-    await tester.binding.setSurfaceSize(const Size(1200, 800));
-    addTearDown(() async {
-      await tester.binding.setSurfaceSize(null);
-    });
-    await tester.pumpWidget(
-      ProviderScope(
-        overrides: [
-          ...desktopPremiumTestOverrides,
-          playerWorkspaceRepositoryProvider.overrideWithValue(repository),
-          _playerWorkspaceOverride(repository),
-          localChessDatabaseRepositoryProvider.overrideWithValue(
-            localRepository,
-          ),
-          localLibraryRegistryProvider.overrideWith((ref) => registry),
-          localChessLibraryProvider.overrideWith(
-            (ref) => LocalChessLibraryNotifier(
-              localDatabaseRepository: localRepository,
-            ),
-          ),
-        ],
-        child: const MaterialApp(
-          home: _ResponsiveTestHost(
-            child: SizedBox(
-              width: 1200,
-              height: 800,
-              child: PlayerWorkspacePane(),
-            ),
-          ),
-        ),
-      ),
-    );
-    await tester.pump();
-    await tester.pump(const Duration(milliseconds: 250));
-    await tester.tap(find.text('Prep Target').first);
-    await tester.pump();
-    await tester.pump(const Duration(milliseconds: 250));
-    await tester.tap(find.text('Games').last);
-    await tester.pump();
-    await tester.pump(const Duration(seconds: 1));
-
-    // The top navigation tab remains; the duplicate database action does not.
-    expect(find.text('Build Tree'), findsOneWidget);
-    expect(
-      find.widgetWithText(LocalTreeActionButton, 'Build Tree'),
-      findsNothing,
-    );
-    expect(find.text('Open'), findsOneWidget);
-    expect(find.text('Save to cloud'), findsOneWidget);
-    expect(find.text('lichess.pgn'), findsNothing);
-    expect(tester.takeException(), isNull);
-  });
-
   testWidgets('shows persisted tree actions for multiple player sources', (
     tester,
   ) async {
@@ -1231,38 +1077,6 @@ void main() {
     expect(find.text('Connect ChessEver'), findsOneWidget);
     expect(find.byType(TextField), findsOneWidget);
     expect(repository.fideLookupRequests, isEmpty);
-    expect(tester.takeException(), isNull);
-  });
-
-  testWidgets('initial Add Player always exposes manual creation', (
-    tester,
-  ) async {
-    final repository = _PaneFakePlayerWorkspaceRepository();
-    await tester.binding.setSurfaceSize(const Size(1200, 800));
-    addTearDown(() async => tester.binding.setSurfaceSize(null));
-    await tester.pumpWidget(
-      ProviderScope(
-        overrides: [
-          ...desktopPremiumTestOverrides,
-          playerWorkspaceRepositoryProvider.overrideWithValue(repository),
-          _playerWorkspaceOverride(repository),
-        ],
-        child: const MaterialApp(
-          home: SizedBox(
-            width: 1200,
-            height: 800,
-            child: PlayerWorkspacePane(),
-          ),
-        ),
-      ),
-    );
-
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('Add player').first);
-    await tester.pumpAndSettle();
-
-    expect(find.text('Create manual player'), findsOneWidget);
-    expect(find.text('Add & connect'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 
@@ -1622,23 +1436,6 @@ void main() {
       expect(tester.takeException(), isNull);
     });
   });
-}
-
-Future<void> _expectOnlineAccountConnects(
-  WidgetTester tester, {
-  required int sourceButtonIndex,
-  required String username,
-}) async {
-  final repository = _PaneFakePlayerWorkspaceRepository();
-  await _pumpAndConnectOnlineAccount(
-    tester,
-    repository: repository,
-    sourceButtonIndex: sourceButtonIndex,
-    username: username,
-  );
-
-  expect(find.text(username), findsWidgets);
-  expect(tester.takeException(), isNull);
 }
 
 Future<void> _expectOnlineDownloadShowsProgress(

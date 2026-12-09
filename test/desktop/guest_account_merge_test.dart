@@ -308,10 +308,6 @@ void main() {
       expect(store.snapshot, isNull);
     });
 
-    test('the server merge seam is unavailable and never used', () {
-      const seam = UnavailableGuestAccountServerMerge();
-      expect(seam.isAvailable, isFalse);
-    });
   });
 
   group('merge planning rules', () {

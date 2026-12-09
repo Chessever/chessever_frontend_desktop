@@ -1,0 +1,141 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:forui/forui.dart';
+import 'package:hooks_riverpod/hooks_riverpod.dart';
+
+import 'package:chessever/chat/botvinnik_provider.dart';
+import 'package:chessever/desktop/services/editorial/inbox_provider.dart';
+import 'package:chessever/desktop/shell/compact_web_chrome.dart';
+import 'package:chessever/desktop/shell/compact_web_layout.dart';
+import 'package:chessever/desktop/shell/desktop_pane.dart';
+import 'package:chessever/desktop/state/desktop_tabs.dart';
+import 'package:chessever/revenue_cat_service/subscribe_state.dart';
+
+void main() {
+  test('uses the touch layout on portrait and landscape phones', () {
+    expect(isCompactWebViewport(const Size(320, 568)), isTrue);
+    expect(isCompactWebViewport(const Size(430, 932)), isTrue);
+    expect(isCompactWebViewport(const Size(852, 393)), isTrue);
+    expect(isCompactWebViewport(const Size(768, 1024)), isFalse);
+    expect(isCompactWebViewport(const Size(1024, 768)), isFalse);
+  });
+
+  testWidgets('phone header keeps Back, Search, and Menu in reach', (
+    tester,
+  ) async {
+    await tester.binding.setSurfaceSize(const Size(320, 568));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    final actions = <String>[];
+
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [inboxHasUnreadProvider.overrideWithValue(false)],
+        child: MaterialApp(
+          home: FTheme(
+            data: FThemes.zinc.dark,
+            child: Scaffold(
+              body: Column(
+                children: [
+                  CompactWebToolbar(
+                    title: 'Long broadcast title for a world championship game',
+                    onBack: () => actions.add('back'),
+                    onSearch: () => actions.add('search'),
+                    onMenu: () => actions.add('menu'),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+
+    for (final icon in [
+      Icons.arrow_back_rounded,
+      Icons.search_rounded,
+      Icons.menu_rounded,
+    ]) {
+      await tester.tap(find.byIcon(icon));
+      await tester.pump(const Duration(milliseconds: 250));
+    }
+    expect(actions, ['back', 'search', 'menu']);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets(
+    'menu opens a destination and can return to an existing game tab',
+    (tester) async {
+      await tester.binding.setSurfaceSize(const Size(320, 360));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+      const tabs = DesktopTabsState(
+        tabs: [DesktopTab(id: 'game', kind: TabKind.board, title: 'Game 8')],
+        activeId: desktopHomeTabId,
+      );
+      final actions = <Object>[];
+
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            inboxHasUnreadProvider.overrideWithValue(false),
+            botvinnikEnabledProvider.overrideWith(_DisabledBotvinnik.new),
+            subscriptionProvider.overrideWith(
+              (ref) => SubscriptionNotifier.stub(SubscriptionState()),
+            ),
+          ],
+          child: MaterialApp(
+            home: FTheme(
+              data: FThemes.zinc.dark,
+              child: Scaffold(
+                body: Builder(
+                  builder:
+                      (context) => Column(
+                        children: [
+                          CompactWebToolbar(
+                            title: 'ChessEver',
+                            onBack: null,
+                            onSearch: () {},
+                            onMenu:
+                                () => showCompactWebMenu(
+                                  context,
+                                  currentPane: DesktopPane.tournaments,
+                                  tabs: tabs,
+                                  onOpenPane: actions.add,
+                                  onOpenTab: actions.add,
+                                  onCloseTab: actions.add,
+                                  onProfile: () {},
+                                  onHelp: () {},
+                                  onFeedback: () {},
+                                  onBotvinnik: () {},
+                                ),
+                          ),
+                        ],
+                      ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.tap(find.byIcon(Icons.menu_rounded));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Library'));
+      await tester.pumpAndSettle();
+      expect(actions, [DesktopPane.library]);
+      expect(find.text('Menu'), findsNothing);
+
+      await tester.tap(find.byIcon(Icons.menu_rounded));
+      await tester.pumpAndSettle();
+      await tester.scrollUntilVisible(find.text('Game 8'), 160);
+      await tester.tap(find.text('Game 8'));
+      await tester.pumpAndSettle();
+      expect(actions, [DesktopPane.library, 'game']);
+      expect(tester.takeException(), isNull);
+      await tester.pump(const Duration(milliseconds: 250));
+    },
+  );
+}
+
+class _DisabledBotvinnik extends BotvinnikEnabledNotifier {
+  @override
+  Future<bool> build() async => false;
+}

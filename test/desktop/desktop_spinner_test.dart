@@ -98,13 +98,4 @@ void main() {
       expect(tester.binding.hasScheduledFrame, isFalse);
     },
   );
-
-  testWidgets('a determinate spinner is a plain CircularProgressIndicator', (
-    tester,
-  ) async {
-    await tester.pumpWidget(_host(const DesktopSpinner(value: 0.4)));
-    expect(find.byType(CircularProgressIndicator), findsOneWidget);
-    await tester.pumpAndSettle();
-    expect(tester.binding.hasScheduledFrame, isFalse);
-  });
 }

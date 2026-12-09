@@ -85,6 +85,22 @@ enum TabKind {
   /// The community Likes ranking: the most liked games of a day, week, month
   /// or year, and the players in them (the phone's Discovery › Likes).
   likes,
+
+  /// Chess news: the daily feed and partner stories, with a reader
+  /// (the phone's Discovery › News).
+  news,
+
+  /// Annotated game reports: games with a published engine report
+  /// (the phone's Discovery › Reports).
+  reports,
+
+  /// A chessever.com content page (About, FAQ, Privacy, Terms, marketing
+  /// pages). The page lives per tab in `desktopSitePageByTabIdProvider`.
+  sitePage,
+
+  /// Head to Head: the score of two players or two countries, with the
+  /// games behind it (the phone's Discovery › Head to Head).
+  headToHead,
 }
 
 extension TabKindLabel on TabKind {
@@ -142,6 +158,14 @@ extension TabKindLabel on TabKind {
         return 'Collection';
       case TabKind.likes:
         return 'Likes';
+      case TabKind.news:
+        return 'News';
+      case TabKind.reports:
+        return 'Reports';
+      case TabKind.sitePage:
+        return 'ChessEver';
+      case TabKind.headToHead:
+        return 'Head to Head';
     }
   }
 }

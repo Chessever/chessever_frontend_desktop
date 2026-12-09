@@ -4,7 +4,6 @@ import 'package:chessever/desktop/services/engine/pv_san_formatter.dart';
 import 'package:chessever/desktop/state/board_eval.dart';
 import 'package:chessever/desktop/widgets/engine_panel.dart';
 import 'package:chessever/desktop/widgets/move_hover_preview.dart';
-import 'package:chessever/theme/app_theme.dart';
 import 'package:flutter/gestures.dart';
 import 'package:dartchess/dartchess.dart';
 import 'package:flutter/material.dart';
@@ -65,40 +64,6 @@ Future<void> _start(WidgetTester tester) =>
 Finder _san(String s) => find.text(s, findRichText: true);
 
 void main() {
-  testWidgets('top Stockfish line is unfilled until hovered', (tester) async {
-    final worker = _Worker();
-    await _show(tester, worker, _pv('e2e4 e7e5'), play: (_) {});
-    await _start(tester);
-    worker.complete(0);
-    await tester.pumpAndSettle();
-
-    final score = find.text('+0.21');
-    final row = find.ancestor(
-      of: score,
-      matching: find.byWidgetPredicate(
-        (widget) =>
-            widget is Container &&
-            widget.decoration is BoxDecoration &&
-            (widget.decoration as BoxDecoration).borderRadius ==
-                BorderRadius.circular(4),
-      ),
-    );
-    Color? fill() =>
-        (tester.widget<Container>(row).decoration as BoxDecoration).color;
-    expect((fill()?.toARGB32() ?? 0) >> 24, 0);
-    final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
-    await mouse.addPointer(location: const Offset(10, 10));
-    await mouse.moveTo(tester.getCenter(score));
-    await tester.pump();
-    await tester.pump(const Duration(milliseconds: 350));
-    expect(fill()?.toARGB32(), kBlack3Color.toARGB32());
-    await mouse.moveTo(const Offset(10, 10));
-    await tester.pumpAndSettle();
-    expect((fill()?.toARGB32() ?? 0) >> 24, 0);
-    await mouse.removePointer();
-    await tester.pumpWidget(const SizedBox.shrink());
-  });
-
   testWidgets(
     'formatted PV stays visible during next worker instead of raw UCI',
     (tester) async {

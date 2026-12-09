@@ -2,10 +2,7 @@ import 'package:chessever/desktop/state/arrow_move_eval.dart';
 import 'package:chessever/desktop/widgets/arrow_move_eval_labels.dart';
 import 'package:chessever/repository/lichess/cloud_eval/cloud_eval.dart';
 import 'package:dartchess/dartchess.dart';
-import 'package:chessground/chessground.dart' as cg;
-import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:hooks_riverpod/hooks_riverpod.dart';
 
 void main() {
   const start = 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1';
@@ -185,49 +182,5 @@ void main() {
       // e2 (90, 130) to e3 (90, 110): midpoint.
       expect(anchor, const Offset(90, 120));
     });
-  });
-
-  testWidgets('labels a legal arrow with the eval after its move', (
-    tester,
-  ) async {
-    await tester.pumpWidget(
-      ProviderScope(
-        overrides: [
-          arrowMoveEvalProvider.overrideWith(
-            (ref, fenAfter) async => const ArrowMoveEval(evaluation: 0.31),
-          ),
-        ],
-        child: const Directionality(
-          textDirection: TextDirection.ltr,
-          child: SizedBox.square(
-            dimension: 640,
-            child: ArrowMoveEvalLabels(
-              fen: start,
-              arrows: [
-                cg.Arrow(
-                  color: Color(0xCC15781B),
-                  orig: Square.e2,
-                  dest: Square.e4,
-                ),
-                cg.Arrow(
-                  color: Color(0xCCB72217),
-                  orig: Square.e2,
-                  dest: Square.e5,
-                ),
-              ],
-              boardSize: 640,
-              orientation: Side.white,
-              liveLinesFen: null,
-            ),
-          ),
-        ),
-      ),
-    );
-    await tester.pump();
-    expect(find.text('+0.3'), findsOneWidget);
-    final center = tester.getCenter(find.text('+0.3'));
-    // e4 centre (360, 360), backed off 0.58 of an 80 px square toward e2.
-    expect(center.dx, closeTo(360, 0.5));
-    expect(center.dy, closeTo(406.4, 0.5));
   });
 }

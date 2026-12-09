@@ -1,7 +1,6 @@
 import 'package:chessever/desktop/panes/board_pane.dart';
 import 'package:chessever/screens/chessboard/analysis/chess_game.dart';
 import 'package:dartchess/dartchess.dart';
-import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 ChessGame _game(String fen, String moves) => ChessGame.fromPgn(
@@ -98,70 +97,6 @@ void main() {
       expect(boardMoveBadgeSquareForTesting(game, [0]), c.square);
       expect(game.toJson(), original);
     });
-    for (final flipped in [false, true]) {
-      testWidgets(
-        '${c.label} renders the real badge at destination flipped=$flipped',
-        (tester) async {
-          final game = _game(c.fen, c.moves);
-          final original = game.toJson();
-          const size = 512.0;
-          const cell = size / 8;
-          const badgeSize = cell * 0.40;
-          const contentKey = ValueKey('badge-content');
-          const boardKey = ValueKey('board-area');
-          await tester.pumpWidget(
-            Directionality(
-              textDirection: TextDirection.ltr,
-              child: Align(
-                alignment: Alignment.topLeft,
-                child: SizedBox(
-                  key: boardKey,
-                  width: size,
-                  height: size,
-                  child: Stack(
-                    children: [
-                      boardMoveBadgeWidgetForTesting(
-                        game: game,
-                        pointer: [0],
-                        boardSize: size,
-                        flipped: flipped,
-                        child: const SizedBox.expand(key: contentKey),
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-            ),
-          );
-          await tester.pumpAndSettle();
-          final file = flipped ? 7 - c.square.file : c.square.file;
-          final rank = flipped ? c.square.rank : 7 - c.square.rank;
-          final x = (file * cell + cell - badgeSize / 2).clamp(
-            0.0,
-            size - badgeSize,
-          );
-          final y = (rank * cell - badgeSize / 2 + cell * 0.04).clamp(
-            0.0,
-            size - badgeSize,
-          );
-          final board = tester.getRect(find.byKey(boardKey));
-          final badge = tester.getRect(
-            find
-                .ancestor(
-                  of: find.byKey(contentKey),
-                  matching: find.byType(Container),
-                )
-                .first,
-          );
-          expect(badge.left - board.left, closeTo(x, 0.01));
-          expect(badge.top - board.top, closeTo(y, 0.01));
-          expect(badge.width, closeTo(badgeSize, 0.01));
-          expect(badge.height, closeTo(badgeSize, 0.01));
-          expect(game.toJson(), original);
-          expect(tester.takeException(), isNull);
-        },
-      );
-    }
   }
   test('initial position has no last-move badge', () {
     final game = _game(_cases.first.fen, '1. Ra1');

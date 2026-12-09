@@ -6,7 +6,9 @@ import 'package:chessever/desktop/state/tournament_live_first.dart';
 import 'package:chessever/desktop/widgets/desktop_quick_list_toggles.dart';
 
 class TournamentLiveFirstToggle extends ConsumerWidget {
-  const TournamentLiveFirstToggle({super.key});
+  const TournamentLiveFirstToggle({super.key, this.height = 38});
+
+  final double height;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -17,7 +19,7 @@ class TournamentLiveFirstToggle extends ConsumerWidget {
       pillKey: const ValueKey<String>('tournament-live-first-chrome'),
       pressed: enabled,
       subject: 'events',
-      height: 38,
+      height: height,
       onPress: () {
         if (!readOnly) ref.read(tournamentLiveFirstProvider.notifier).toggle();
       },

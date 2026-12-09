@@ -147,7 +147,10 @@ Deno.test("book publishing: nothing here approves, and nothing else opens", () =
     ["GET", "/api/superadmin/me"],
     ["DELETE", own],
     ["PUT", own],
-    ["GET", `${own}/games`],
+    ["PATCH", `${own}/games`],
+    ["DELETE", `${own}/games/${FOLDER}`],
+    ["GET", `${own}/games/${FOLDER}/pgn`],
+    ["GET", "/api/superadmin/collections/c1/games"],
     ["PATCH", "/api/superadmin/collections/c1"],
     ["PATCH", `${own}/`],
     ["PATCH", "/api/admin/collections/c1"],
@@ -176,6 +179,8 @@ Deno.test("collection offer: the author's own book, read and set as the member",
   for (const method of ["GET", "PATCH"]) {
     assertEquals(matchGamebaseProxyRoute(method, own)?.member, true, method);
   }
+  // Its games, read as the member, for the per-game copy level.
+  assertEquals(matchGamebaseProxyRoute("GET", `${own}/games`)?.member, true);
 });
 
 Deno.test("collections: the catalog is the same for everyone", () => {

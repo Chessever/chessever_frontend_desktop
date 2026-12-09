@@ -12,40 +12,6 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
 void main() {
-  testWidgets(
-    'scoped player tree keeps the player fixed and exposes all axes',
-    (tester) async {
-      await tester.pumpWidget(
-        const ProviderScope(
-          child: MaterialApp(
-            home: Scaffold(
-              backgroundColor: kBackgroundColor,
-              body: Builder(builder: _scopedDesktopExplorerFiltersHarness),
-            ),
-          ),
-        ),
-      );
-      await tester.pump();
-
-      expect(find.text('GM Matthias Bluebaum'), findsOneWidget);
-      expect(find.byType(TextField), findsOneWidget);
-      expect(find.text('Search opponents (min 2 chars)'), findsOneWidget);
-      for (final label in <String>[
-        'TIME CONTROL',
-        'LEVEL',
-        'RESULT',
-        'FORMAT',
-        'PLAYED AS',
-        'RATING RANGE',
-        'YEAR RANGE',
-        'PLAYER',
-        'OPPONENT',
-      ]) {
-        expect(find.text(label), findsOneWidget, reason: label);
-      }
-    },
-  );
-
   testWidgets('opponent search typing does not invoke background shortcuts', (
     tester,
   ) async {

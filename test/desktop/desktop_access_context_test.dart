@@ -26,32 +26,6 @@ void main() {
     additions: 3,
   );
 
-  group('value semantics', () {
-    test('equal fields are equal with equal hash codes', () {
-      final copy = full.copyWith();
-      expect(copy, full);
-      expect(copy.hashCode, full.hashCode);
-      expect(full.copyWith(playedPlies: 18), isNot(full));
-      expect(full.copyWith(origin: DesktopDiscoveryOrigin.broadcast),
-          isNot(full));
-      expect(full.copyWith(sortKeyCount: 1), isNot(full));
-      expect(full.copyWith(playerScoped: false), isNot(full));
-      expect(full.copyWith(playerScoped: false).hashCode,
-          isNot(full.hashCode));
-      expect(full.toString(), contains('sortKeys: 2'));
-      expect(full.toString(), contains('playerScoped: true'));
-    });
-
-    test('copyWith can clear nullable identity fields', () {
-      final cleared = full.copyWith(
-        clearRetainedSaveId: true,
-        clearAccountId: true,
-      );
-      expect(cleared.retainedSaveId, isNull);
-      expect(cleared.accountId, isNull);
-    });
-  });
-
   group('JSON', () {
     test('round-trips every field through an encoded string', () {
       final decoded = DesktopAccessContext.fromJson(

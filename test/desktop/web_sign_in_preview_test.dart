@@ -24,6 +24,11 @@ class _SearchIntent extends Intent {
   const _SearchIntent();
 }
 
+Widget _initResponsiveHelper(BuildContext context, Widget? child) {
+  ResponsiveHelper.init(context);
+  return child!;
+}
+
 void main() {
   test('public Likes preview keeps one real tab without a Home work tab', () {
     final tabs = publicSignInPreviewTabsState(
@@ -46,16 +51,12 @@ void main() {
     (tester) async {
       tester.view.devicePixelRatio = 1;
       tester.view.physicalSize = const Size(1440, 900);
-      addTearDown(tester.view.resetDevicePixelRatio);
-      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.reset);
       var legacySampleLoads = 0;
       await tester.pumpWidget(
         ProviderScope(
           child: MaterialApp(
-            builder: (context, child) {
-              ResponsiveHelper.init(context);
-              return child!;
-            },
+            builder: _initResponsiveHelper,
             home: WebSignInPreviewGate(
               location: Uri.parse('/broadcast'),
               loadPreview: () async {
@@ -97,6 +98,7 @@ void main() {
       await tester.pumpWidget(
         ProviderScope(
           child: MaterialApp(
+            builder: _initResponsiveHelper,
             home: WebSignInPreviewGate(
               location: Uri.parse('/app/likes/week'),
               loadPreview: () async {
@@ -126,6 +128,84 @@ void main() {
       expect(find.text('Sign in to explore ChessEver'), findsOneWidget);
     },
   );
+
+  for (final size in const [Size(320, 568), Size(667, 270), Size(852, 393)]) {
+    testWidgets(
+      'phone sign-in leaves the public destination full-width at $size',
+      (tester) async {
+        tester.view.devicePixelRatio = 1;
+        tester.view.physicalSize = size;
+        addTearDown(tester.view.reset);
+        await tester.pumpWidget(
+          ProviderScope(
+            child: MaterialApp(
+              builder: (context, child) {
+                ResponsiveHelper.init(context);
+                return MediaQuery(
+                  data: MediaQuery.of(
+                    context,
+                  ).copyWith(textScaler: const TextScaler.linear(1.4)),
+                  child: child!,
+                );
+              },
+              home: WebSignInPreviewGate(
+                location: Uri.parse('/broadcast'),
+                loadEvents:
+                    () async => PublicEventsPreview(
+                      presentation: SignedOutEventsPresentationData(
+                        capturedAt: DateTime.utc(2026, 11, 8),
+                        forYouEvents: const AsyncValue.data([]),
+                      ),
+                    ),
+              ),
+            ),
+          ),
+        );
+        await tester.pump();
+
+        expect(tester.getSize(find.byType(TournamentsPane)).width, size.width);
+        expect(find.byType(DesktopSidebar), findsNothing);
+        expect(find.byType(DesktopTabBar), findsNothing);
+        for (final label in ['Continue with Google', 'Continue with Apple']) {
+          final button = find.text(label);
+          await tester.ensureVisible(button);
+          await tester.pump();
+          expect(button.hitTestable(), findsOneWidget);
+        }
+        expect(find.text('Continue as guest'), findsNothing);
+        expect(tester.takeException(), isNull);
+      },
+    );
+  }
+
+  testWidgets('phone Likes deep link keeps the ranking preview usable', (
+    tester,
+  ) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(320, 568);
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(
+      ProviderScope(
+        child: MaterialApp(
+          builder: _initResponsiveHelper,
+          home: WebSignInPreviewGate(
+            location: Uri.parse('/app/likes/week'),
+            loadLikes:
+                (_) async => PublicLikesPreview(
+                  generatedAt: DateTime.utc(2026, 11, 8),
+                  result: const CommunityLikesResult.ranked([]),
+                ),
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+    expect(tester.getSize(find.byType(DesktopLikesPane)).width, 320);
+    expect(find.byType(DesktopSidebar), findsNothing);
+    expect(find.text('Week'), findsOneWidget);
+    expect(find.text('Continue with Google').hitTestable(), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
 
   test('Home and disabled legacy destinations use the Home preview', () {
     for (final kind in [
@@ -280,6 +360,7 @@ void main() {
       await tester.pumpWidget(
         ProviderScope(
           child: MaterialApp(
+            builder: _initResponsiveHelper,
             home: Shortcuts(
               shortcuts: const {
                 SingleActivator(LogicalKeyboardKey.keyF, control: true):

@@ -76,6 +76,7 @@ Remove the storage key and reload to disable sampling.
 | Feedback reports and optional screenshots | Same | Shared feedback dialog and screenshot capture; the feedback relay allows the exact app origin and returns CORS headers on success and failure |
 | Event card artwork | Same | `event_artwork_provider.dart` batches artwork-only tour queries, retains successful covers for 10 minutes across scrolling and tab switches, and retries a failed lookup once. Player metadata no longer delays cover requests; raw tour IDs still resolve sibling artwork |
 | Likes (community ranking from the phone's Discovery) | Same | Library > My Likes > Most liked (free) and the Events > For You shelf open `TabKind.likes` (`desktop_likes_pane.dart`); the `most_liked_ranking_page` RPC plus Gamebase lookups, no platform code. Shared `/app/likes/<period>` links route through `DesktopDeepLinkRouter` in both builds |
+| Head to Head (the phone's Discovery Versus) | Same (hidden on both for now) | Hidden in 22.64.15: the Discovery tile and the `/app/head-to-head` routes are commented out. Discovery has no Events tile either (Home is the events list); Favorites stands two rows tall to fill the grid. When restored, the Discovery tile opens `TabKind.headToHead` (`desktop_head_to_head_pane.dart`, `lib/desktop/head_to_head/`): two players or two countries, their score from the Gamebase archive and every broadcast game between them, narrowed by search and the game filters. Choosing sides is free; the score and games are Premium (`DesktopFeature.headToHead`). Supabase and Gamebase reads only, no platform code |
 | Like a game from the board | Same | Heart button first in the board's action row (`board_like_button.dart`): writes the same Liked Games row as the phone and shows the `game_like_count` RPC count. Guests and anonymous accounts get the sign-in prompt first, in both builds |
 | Board, notation, explorer, keyboard shortcuts | Same | Browser-reserved chords (Cmd/Ctrl+W, T, Tab) also answer to Alt (`browser_safe_shortcuts.dart`) |
 | 3D, Immersive and Depth View | Same presentation and local camera tracking | Board, Play, Opening Explorer, and engine tournament boards share the bundled Three.js renderer with Classic, Halloween and Diwali. Immersive uses the website's bottom toolbar layout with anchored Theme, Lighting, and Camera menus and the board's available replay controls. The browser uses a same-origin iframe; desktop uses WKWebView or WebView2 and loopback assets. The camera stays off until the reader enables Depth View and frames are processed on-device. Image exports use the 2D share renderer. |
@@ -108,6 +109,7 @@ Remove the storage key and reload to disable sampling.
 | First monthly subscription | $0.99 first month for eligible new subscribers, then the existing monthly price | Checkout verifies purchase history, active USD price and one-time discount server-side. App pricing shows the offer only after a matching server quote. Web and direct-download desktop share the offer and plan selector; guests see explicit first-time-subscriber conditions. Annual and Mac App Store pricing are unchanged. The billing service must be deployed before advertising the offer |
 | Paid collections (22.61.0, Trello #1457) | Same, Stripe Checkout | A collection sold on its own (`offer.mode` `paid` or `paid_discount`) shows its price and one action, "Buy for $X", in the Premium paywall's frame (`collection_purchase_dialog.dart`). The `collection-purchase` edge function creates the Checkout Session and builds the return URLs. Desktop opens Checkout in the system browser after the `checkout.stripe.com` host check, sends `return_to` `desktop` (release) or `desktop-dev`, polls `confirm` every 3 s for up to 3 min while the dialog is open, offers "I've paid, check again", and takes `<urlScheme>://billing/collection-success|collection-cancel`. The browser leaves for Checkout in the same tab (`lib/web/collection_checkout_page*.dart`) and comes back to `/collections/<slug>?purchase=success&session_id=...`; `web_boot.dart` reads and strips those keys before `WebUrlSync` starts, and the signed-in shell confirms them. Only the server's `confirm` answer unlocks or celebrates ("It's yours."). Every collections read sends `offers=stripe`; the Mac App Store edition sends `offers=mac_app_store`, never sees a paid collection and never shows a price or a buy action |
 | Sidebar number shortcuts | Same as desktop | Cmd/Ctrl+1 through 9, then 0 follow the primary sidebar routes from Events to Play; labels and bindings share `desktop_main_routes.dart` |
+| Phone-sized browser | Touch layout on narrow screens and short landscape viewports | The header provides Back, Search and Menu. Events open games with a tap. The game workspace gives the board, moves, round games and available streams their own views. Library previews and single-game Play tools also have separate views. |
 
 ## Packages weighed (pub.dev, 2026-10-28)
 
@@ -125,12 +127,26 @@ Remove the storage key and reload to disable sampling.
 
 ## Still open
 
+- The compact browser presents one board at a time. Open boards remain
+  available under Menu. Simultaneous Round Wall viewing uses the wide layout.
+- The phone layouts have Chrome Wasm widget coverage. A signed-in release
+  check on physical iOS Safari and Android Chrome is still pending.
 - Firefox and real Safari have not been driven: Playwright's Firefox cannot
   start from the agent sandbox here, and Safari needs a visible window.
   WebKit showed event covers black (`texImage2D: the ImageBitmap has been
   detached`), unconfirmed in Safari.
 - Leela in the browser would need an ONNX-converted network and a search
   written in Dart.
+- Discovery News (`/app/news`, `/app/auxnews`), Reports (`/app/reports`)
+  and the website's content pages (`/about`, `/faq`, `/privacy-policy`,
+  `/terms-of-use`, `/apps`, `/followchess-alternative`,
+  `/chessbase-alternative`) are full tabs for signed-in readers in both
+  distributions. Under the web sign-in policy above, a signed-out visitor
+  sees the sign-in preview instead, and that preview only draws a Likes
+  destination behind the sheet. chessever.com serves News and these pages
+  publicly, so app.chessever.com can take over those website paths only
+  after a product decision to let signed-out visitors read them (and a
+  preview destination for each).
 
 ## Service dependencies for the ticket fixes
 
@@ -180,6 +196,7 @@ disabled; `WebUrlSync` is the sole browser-history owner.
 | Database | `/databases/<folderId>`, `/databases/twic` |
 | Likes | `/app/likes` (About), `/app/likes/<period>[?date=YYYY-MM-DD&view=players]` |
 | Miniatures | `/app/miniatures/about`, `/games`, `/players` |
+| Head to Head (hidden for now; routes commented out) | `/app/head-to-head` (players), `/app/head-to-head/countries` |
 | Settings | `/broadcast/settings`, `/broadcast/settings?section=board` |
 | Rankings, Play, Inbox, account, help | `/rankings`, `/play`, `/app/inbox`, `/account`, `/learn` |
 

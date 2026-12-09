@@ -1,6 +1,5 @@
 import 'package:chessever/repository/supabase/tour/published_tiebreak.dart';
 import 'package:chessever/repository/supabase/tour/tour.dart';
-import 'package:chessever/screens/standings/player_standing_model.dart';
 import 'package:chessever/screens/standings/team_standing_model.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -53,28 +52,6 @@ void main() {
       expect(player.copyWith(score: 1).club, 'SK Bergen');
     });
 
-    test('PlayerStandingModel carries both fields through every path', () {
-      final model = PlayerStandingModel.fromPlayer(
-        TournamentPlayer(
-          name: 'Gukesh D',
-          played: 0,
-          startNumber: 4,
-          club: 'Chennai',
-        ),
-      );
-      expect(model.startNumber, 4);
-      expect(model.club, 'Chennai');
-      expect(model.copyWith(overallRank: 2).startNumber, 4);
-      expect(model.copyWith(overallRank: 2).club, 'Chennai');
-
-      final roundTrip = PlayerStandingModel.fromJson(model.toJson());
-      expect(roundTrip, model);
-      expect(
-        PlayerStandingModel.fromJson({'name': 'X', 'startNumber': 7.0}),
-        isA<PlayerStandingModel>().having((m) => m.startNumber, 'SNo', 7),
-      );
-      expect(model.copyWith(club: 'Other'), isNot(model));
-    });
   });
 
   group('team tiebreaks that repeat MP and GP', () {

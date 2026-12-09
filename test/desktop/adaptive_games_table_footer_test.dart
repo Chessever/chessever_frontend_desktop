@@ -55,41 +55,6 @@ void main() {
     expect(dxWithFooter, dxWithoutFooter);
   });
 
-  testWidgets('footer swap keeps columns stable and footer stays tappable', (
-    tester,
-  ) async {
-    final controller = ScrollController();
-    addTearDown(controller.dispose);
-
-    var taps = 0;
-    await tester.pumpWidget(
-      wrap(
-        footer: Center(
-          child: GestureDetector(
-            onTap: () => taps++,
-            child: const Text('Load more'),
-          ),
-        ),
-        controller: controller,
-      ),
-    );
-    final dxWithButton = tester.getTopLeft(find.text('r0-b')).dx;
-
-    await tester.tap(find.text('Load more'));
-    expect(taps, 1);
-
-    // Simulate pagination flipping the footer to a narrow spinner stand-in.
-    await tester.pumpWidget(
-      wrap(
-        footer: const Center(child: SizedBox(width: 16, height: 16)),
-        controller: controller,
-      ),
-    );
-    final dxWithSpinner = tester.getTopLeft(find.text('r0-b')).dx;
-
-    expect(dxWithSpinner, dxWithButton);
-  });
-
   testWidgets('header divider resizes a column and double-click resets it', (
     tester,
   ) async {

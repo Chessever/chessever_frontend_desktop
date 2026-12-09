@@ -9,25 +9,44 @@ enum TournamentEventGridNavigationIntent {
   end,
 }
 
-int calculateTournamentEventGridColumns(double width) {
-  if (width >= 980) {
-    return 3;
-  }
-  if (width >= 640) {
-    return 2;
-  }
+/// Side padding of the Current/Past grid, spacing between cards, and the
+/// narrowest a card may get before the grid drops a column (Home v3: cards
+/// fill `repeat(auto-fill, minmax(200px, 1fr))` with a 14px gap).
+const double kTournamentEventGridPadding = 20;
+const double kTournamentEventGridSpacing = 14;
+const double kTournamentEventCardMinWidth = 200;
+
+/// Columns the Current/Past grid shows in a pane [width] wide. The keyboard
+/// navigation and the grid both read this, so arrows move by real rows.
+/// Columns for the phone-sized browser's event list, whose tiles are
+/// horizontal rows (thumbnail, title, favorite) that need about 320 px each.
+int calculateCompactTournamentEventGridColumns(double width) {
+  if (width >= 980) return 3;
+  if (width >= 640) return 2;
   return 1;
 }
 
-double tournamentEventGridChildAspectRatio({
+int calculateTournamentEventGridColumns(double width) {
+  final inner = width - kTournamentEventGridPadding * 2;
+  if (!inner.isFinite || inner <= kTournamentEventCardMinWidth) return 1;
+  return ((inner + kTournamentEventGridSpacing) /
+          (kTournamentEventCardMinWidth + kTournamentEventGridSpacing))
+      .floor()
+      .clamp(1, 12);
+}
+
+/// Card height for [columns] cards across a pane [width] wide: the 16:10
+/// cover plus a fixed text block, so every card in a row lines up.
+double tournamentEventGridCardHeight({
   required double width,
   required int columns,
+  required double coverAspect,
+  required double bodyHeight,
 }) {
-  final safeColumns = columns.clamp(1, 3);
-  const spacing = 12.0;
-  const targetHeight = 124.0;
-  final cardWidth = (width - spacing * (safeColumns - 1)) / safeColumns;
-  return cardWidth / targetHeight;
+  final inner = width - kTournamentEventGridPadding * 2;
+  final cardWidth =
+      (inner - kTournamentEventGridSpacing * (columns - 1)) / columns;
+  return cardWidth / coverAspect + bodyHeight;
 }
 
 int resolveTournamentEventGridSelectionIndex({

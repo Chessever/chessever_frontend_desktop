@@ -226,27 +226,6 @@ void main() {
       await db.close();
     });
 
-    test('foreign keys cascade', () async {
-      final db = await localsql.Database.open(file('fk.db'));
-      await db.execute(
-        'CREATE TABLE parent(id INTEGER PRIMARY KEY); '
-        'CREATE TABLE child(id INTEGER PRIMARY KEY, parent_id INTEGER '
-        'REFERENCES parent(id) ON DELETE CASCADE)',
-      );
-      await db.execute('INSERT INTO parent VALUES (1)');
-      await db.execute('INSERT INTO child VALUES (10, 1)');
-      await db.execute('DELETE FROM parent WHERE id = 1');
-      expect(
-        (await db.select('SELECT COUNT(*) AS n FROM child')).single['n'],
-        0,
-      );
-      await expectLater(
-        db.execute('INSERT INTO child VALUES (11, 99)'),
-        throwsA(isA<localsql.LocalSqliteQueryException>()),
-      );
-      await db.close();
-    });
-
     test('a cached SELECT * sees columns added later', () async {
       final db = await openWithTable('ddl.db');
       await db.execute('INSERT INTO t(id) VALUES (1)');

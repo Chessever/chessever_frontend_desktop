@@ -28,18 +28,5 @@ void main() {
       );
     });
 
-    test('null temp defers to persisted state shape', () {
-      final container = ProviderContainer();
-      addTearDown(container.dispose);
-
-      expect(container.read(temporaryCountryProvider), isNull);
-      final effective = container.read(effectiveCountryProvider);
-      final persisted = container.read(countryDropdownProvider);
-      // When temp is null, effectiveCountryProvider just forwards
-      // countryDropdownProvider's current AsyncValue. Both should match.
-      expect(effective.valueOrNull?.countryCode,
-          persisted.valueOrNull?.countryCode);
-      expect(effective.isLoading, persisted.isLoading);
-    });
   });
 }

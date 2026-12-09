@@ -1,256 +1,310 @@
+import 'dart:math' as math;
+
 import 'package:chessever/desktop/state/signed_out_events_presentation.dart';
-import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
-import 'package:chessever/desktop/widgets/desktop_scroll_controller.dart';
-import 'package:chessever/desktop/widgets/cursor_mode.dart';
+import 'package:chessever/desktop/widgets/desktop_scroll_controller.dart'
+    show scrollHoverSuppressed;
+import 'package:chessever/desktop/widgets/desktop_favorites_scatter.dart';
 import 'package:chessever/desktop/widgets/desktop_tappable.dart';
-import 'package:chessever/desktop/widgets/motion_card.dart';
-import 'package:chessever/providers/favorite_players_provider.dart';
+import 'package:chessever/desktop/widgets/desktop_tooltip.dart';
 import 'package:chessever/screens/group_event/widget/premium_collection_cards.dart'
-    show FavoritePlayersGridBackground, FlagFullBackground;
+    show FlagFullBackground;
 import 'package:chessever/screens/premium_games/providers/premium_games_provider.dart';
 import 'package:chessever/theme/app_theme.dart';
 
-/// Persistent discovery cards above the desktop Events category toolbar.
-///
-/// Mirrors the mobile "Premium Collection Cards" — Favorites (auto-scrolling
-/// player photo mosaic) and Countrymen (federation flag full-bleed) — but
-/// taps route through the desktop tab system rather than pushing a mobile
-/// route. Visuals share the same provider-driven primitives mobile uses
-/// (`FavoritePlayersGridBackground` / `FlagFullBackground`) so the two stay
-/// in lockstep. Empty Favorites uses the mobile Discovery heart artwork.
-class DesktopCollectionCards extends StatelessWidget {
-  const DesktopCollectionCards({
-    super.key,
+/// Where each Discovery entry on Home leads. One set of actions drives both
+/// the tile grid and the toolbar dock it folds into, so they never disagree.
+@immutable
+class DesktopDiscoveryActions {
+  const DesktopDiscoveryActions({
     required this.onFavoritesTap,
     required this.onCountrymenTap,
     required this.onCollectionsTap,
-    required this.onSmartCollectionTap,
     required this.onLikesTap,
+    required this.onNewsTap,
+    required this.onReportsTap,
+    required this.onSmartCollectionTap,
+    // Head to Head is hidden for now; restore with its tile below.
+    // required this.onHeadToHeadTap,
   });
 
   final VoidCallback onFavoritesTap;
   final VoidCallback onCountrymenTap;
   final VoidCallback onCollectionsTap;
-  final ValueChanged<PremiumGamesType> onSmartCollectionTap;
 
-  /// Opens the community Likes ranking (the phone's Discovery › Likes).
+  /// The community Likes ranking (the phone's Discovery › Likes).
   final VoidCallback onLikesTap;
 
-  // A "shelf" of fixed-width tiles, left-aligned. Keeping these at their
-  // natural width avoids the top row becoming a full-width dashboard band.
-  static const double _collectionCardWidth = 260;
-  static const double _smartCardWidth = 194;
-  static const double _cardHeight = 140;
-  static const double _gap = 14;
+  /// Chess news (the phone's Discovery › News).
+  final VoidCallback onNewsTap;
+
+  /// Games with engine reports (the phone's Discovery › Reports).
+  final VoidCallback onReportsTap;
+  final ValueChanged<PremiumGamesType> onSmartCollectionTap;
+
+  // Head to Head is hidden for now, as on the phone. The pane, its tab and
+  // its data layer stay in the tree; restore this, the `headToHead` tile and
+  // the `/app/head-to-head` routes together to bring it back.
+  // /// The score of two players or two countries (the phone's Discovery ›
+  // /// Head to Head).
+  // final VoidCallback onHeadToHeadTap;
+}
+
+/// The tile surface: the game cards' grey ([kBlack2Color]), one tonal step
+/// above the page ([kBackgroundColor]), so Discovery and the cards below it
+/// read as one family.
+const Color _kTileSurface = kBlack2Color;
+
+/// The phone art is drawn on #0A0A0A. This lifts that ground to exactly
+/// [_kTileSurface] (0x0A→0x1A, 0x0A→0x1C) and leaves white where it is, so
+/// a picture sits on the tile with no darker rectangle behind it.
+const ColorFilter _kArtOnTileSurface = ColorFilter.matrix(<double>[
+  0.9347, 0, 0, 0, 16.65, //
+  0, 0.9347, 0, 0, 16.65, //
+  0, 0, 0.9265, 0, 18.73, //
+  0, 0, 0, 1, 0, //
+]);
+
+/// Tile height and the gap between tiles (Home v3).
+const double kDiscoveryTileHeight = 100;
+const double kDiscoveryTileGap = 12;
+
+/// Space under the grid before the toolbar.
+const double kDiscoveryGridBottomGap = 14;
+
+/// A phone tile's width over its height, where the art is composed (the
+/// phone's `HubSeatedSceneBackdrop.pairedAspect`). The picture keeps these
+/// proportions on the tile's right, cropped as the phone crops it.
+const double _kTileArtAspect = 174 / 108;
+
+/// Below this width the grid wraps to two columns.
+const double _kTwoColumnBelow = 640;
+
+/// Height the grid occupies (tiles, gaps, bottom gap) at [width]. Home folds
+/// it into the toolbar dock only when the list below can still scroll after
+/// gaining this much room.
+double desktopDiscoveryGridHeight(double width) {
+  final rows = _discoveryRowCount(width >= _kTwoColumnBelow ? 4 : 2);
+  return rows * kDiscoveryTileHeight +
+      (rows - 1) * kDiscoveryTileGap +
+      kDiscoveryGridBottomGap;
+}
+
+/// Rows the grid takes at [columns]: Favorites spans the first two rows of
+/// the first column, the others fill the cells beside it, then whole rows.
+int _discoveryRowCount(int columns) {
+  final beside = 2 * (columns - 1);
+  final rest = math.max(0, _DiscoveryEntry.values.length - 1 - beside);
+  return 2 + (rest / columns).ceil();
+}
+
+/// The phone Discovery tab's entries, in its order (Feed is phone-only;
+/// Favorites and Countrymen lead, as on desktop. Events is Home itself, so it
+/// has no tile. Head to Head is hidden for now, as on the phone; its tile is
+/// commented out below).
+enum _DiscoveryEntry {
+  favorites('Favorites'),
+  countrymen('Countrymen'),
+  collections('Collections', art: 'assets/pngs/hub_collections_simple.webp'),
+  likes('Likes', art: 'assets/pngs/hub_most_liked_icon.webp'),
+  news('News', art: 'assets/pngs/hub_news_simple.webp'),
+  reports('Reports', art: 'assets/pngs/hub_reports_simple.webp'),
+  miniatures('Miniatures', art: 'assets/pngs/hub_miniatures_icon.webp');
+
+  // headToHead('Head to Head', art: 'assets/pngs/hub_versus_simple.webp');
+
+  const _DiscoveryEntry(this.title, {this.art});
+
+  final String title;
+
+  /// The phone tile's artwork; null for the two live backgrounds.
+  final String? art;
+
+  VoidCallback action(DesktopDiscoveryActions actions) => switch (this) {
+    favorites => actions.onFavoritesTap,
+    countrymen => actions.onCountrymenTap,
+    collections => actions.onCollectionsTap,
+    likes => actions.onLikesTap,
+    news => actions.onNewsTap,
+    reports => actions.onReportsTap,
+    miniatures =>
+      () => actions.onSmartCollectionTap(PremiumGamesType.miniatures),
+    // headToHead => actions.onHeadToHeadTap,
+  };
+}
+
+/// Home's Discovery: the phone tab's tiles as a four-by-two grid (Home v3),
+/// with Favorites standing two rows tall in the first column.
+///
+/// Each tile carries the phone's art on its right, faded into the tile from
+/// the left, with the name bottom-left. Favorites shows the reader's starred
+/// players and Countrymen their federation's flag. When the list below
+/// scrolls, Home folds this grid into [DesktopDiscoveryDock] in the toolbar.
+class DesktopCollectionCards extends StatelessWidget {
+  const DesktopCollectionCards({super.key, required this.actions});
+
+  final DesktopDiscoveryActions actions;
 
   @override
   Widget build(BuildContext context) {
     return Padding(
-      padding: const EdgeInsets.only(bottom: 24),
-      child: _CollectionShelf(
-        child: Row(
-          children: [
-            SizedBox(
-              width: _collectionCardWidth,
-              height: _cardHeight,
-              child: _FavoritesCollectionCard(onTap: onFavoritesTap),
+      padding: const EdgeInsets.only(bottom: kDiscoveryGridBottomGap),
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          final width = constraints.maxWidth;
+          final columns = width >= _kTwoColumnBelow ? 4 : 2;
+          final tileWidth =
+              (width - kDiscoveryTileGap * (columns - 1)) / columns;
+          final entries = _DiscoveryEntry.values;
+          Widget tile(int i, {double? width}) =>
+              i < entries.length
+                  ? _DiscoveryTile(
+                    entry: entries[i],
+                    width: width ?? tileWidth,
+                    onTap: entries[i].action(actions),
+                  )
+                  : const SizedBox.shrink();
+          Widget row(int start, int count) => SizedBox(
+            height: kDiscoveryTileHeight,
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                for (var i = start; i < start + count; i++) ...[
+                  if (i > start) const SizedBox(width: kDiscoveryTileGap),
+                  Expanded(child: tile(i)),
+                ],
+              ],
             ),
-            const SizedBox(width: _gap),
+          );
+          // Favorites stands two rows tall; the next tiles fill the two
+          // rows beside it, on the same column lines as the rows below.
+          final beside = columns - 1;
+          final rows = <Widget>[
             SizedBox(
-              width: _collectionCardWidth,
-              height: _cardHeight,
-              child: _CollectionCard(
-                title: 'Countrymen',
-                hint: 'Players from your federation',
-                background: FlagFullBackground(
-                  readOnlyPresentation:
-                      SignedOutEventsPresentationScope.maybeOf(context) != null,
-                ),
-                onTap: onCountrymenTap,
+              height: kDiscoveryTileHeight * 2 + kDiscoveryTileGap,
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  SizedBox(width: tileWidth, child: tile(0)),
+                  const SizedBox(width: kDiscoveryTileGap),
+                  Expanded(
+                    child: Column(
+                      children: [
+                        row(1, beside),
+                        const SizedBox(height: kDiscoveryTileGap),
+                        row(1 + beside, beside),
+                      ],
+                    ),
+                  ),
+                ],
               ),
             ),
-            const SizedBox(width: _gap),
-            _IllustratedCollectionCard(
-              width: _smartCardWidth,
-              height: _cardHeight,
-              title: 'Collections',
-              caption: 'Curated games and books',
-              artwork: 'assets/pngs/hub_collections_simple.webp',
-              onTap: onCollectionsTap,
-            ),
-            const SizedBox(width: _gap),
-            _IllustratedCollectionCard(
-              width: _smartCardWidth,
-              height: _cardHeight,
-              title: 'Likes',
-              caption: 'Community favorites',
-              artwork: 'assets/pngs/hub_most_liked_icon.webp',
-              onTap: onLikesTap,
-            ),
-            const SizedBox(width: _gap),
-            _SmartCollectionCard(
-              width: _smartCardWidth,
-              height: _cardHeight,
-              title: 'Miniatures',
-              hint: 'Brilliancies by move 25',
-              icon: Icons.local_fire_department_rounded,
-              backgroundIcon: Icons.auto_awesome_rounded,
-              badge: '≤25',
-              colors: const [
-                Color(0xFF1F1028),
-                Color(0xFF7C2D12),
-                Color(0xFFEAB308),
-              ],
-              stops: const [0, 0.58, 1],
-              onTap: () => onSmartCollectionTap(PremiumGamesType.miniatures),
-            ),
-          ],
-        ),
+          ];
+          for (
+            var start = 1 + 2 * beside;
+            start < entries.length;
+            start += columns
+          ) {
+            rows
+              ..add(const SizedBox(height: kDiscoveryTileGap))
+              ..add(row(start, columns));
+          }
+          return Column(mainAxisSize: MainAxisSize.min, children: rows);
+        },
       ),
     );
   }
 }
 
-/// The phone Discovery tile's full-bleed art and bottom label, in the
-/// existing desktop shortcut footprint and with keyboard activation.
-class _IllustratedCollectionCard extends StatefulWidget {
-  const _IllustratedCollectionCard({
+class _DiscoveryTile extends StatefulWidget {
+  const _DiscoveryTile({
+    required this.entry,
     required this.width,
-    required this.height,
-    required this.title,
-    required this.caption,
-    required this.artwork,
     required this.onTap,
   });
 
+  final _DiscoveryEntry entry;
   final double width;
-  final double height;
-  final String title;
-  final String caption;
-  final String artwork;
   final VoidCallback onTap;
 
   @override
-  State<_IllustratedCollectionCard> createState() =>
-      _IllustratedCollectionCardState();
+  State<_DiscoveryTile> createState() => _DiscoveryTileState();
 }
 
-class _IllustratedCollectionCardState
-    extends State<_IllustratedCollectionCard> {
+class _DiscoveryTileState extends State<_DiscoveryTile> {
   bool _hovered = false;
   bool _focused = false;
 
+  void _setHovered(bool hovered) {
+    if (_hovered != hovered) setState(() => _hovered = hovered);
+  }
+
   @override
   Widget build(BuildContext context) {
+    final radius = BorderRadius.circular(14);
+    final edge =
+        _focused
+            ? kPrimaryColor
+            : _hovered
+            ? kPrimaryColor.withValues(alpha: 0.45)
+            : kDividerColor;
     return Focus(
       canRequestFocus: false,
       onFocusChange: (focused) => setState(() => _focused = focused),
       child: MouseRegion(
-        onEnter: (_) => setState(() => _hovered = true),
-        onExit: (_) => setState(() => _hovered = false),
-        child: _buildTile(),
-      ),
-    );
-  }
-
-  Widget _buildTile() {
-    final radius = BorderRadius.circular(12);
-    final quiet = kWhiteColor.withValues(alpha: 0.85);
-    return SizedBox(
-      width: widget.width,
-      height: widget.height,
-      child: DesktopTappable(
-        onPress: widget.onTap,
-        semanticsLabel: '${widget.title}, ${widget.caption}',
-        borderRadius: radius,
-        child: ExcludeSemantics(
-          child: MotionCard(
-            borderRadius: 12,
-            child: AnimatedContainer(
-              duration: const Duration(milliseconds: 140),
-              curve: Curves.easeOutCubic,
-              foregroundDecoration: BoxDecoration(
+        // Tiles sliding under a resting cursor while the page scrolls stay
+        // quiet; the next pointer move restores hover.
+        onEnter: (_) {
+          if (!scrollHoverSuppressed) _setHovered(true);
+        },
+        onHover: (_) {
+          if (!_hovered && !scrollHoverSuppressed) _setHovered(true);
+        },
+        onExit: (_) => _setHovered(false),
+        child: DesktopTappable(
+          onPress: widget.onTap,
+          semanticsLabel: widget.entry.title,
+          borderRadius: radius,
+          child: ExcludeSemantics(
+            child: DecoratedBox(
+              // The edge paints above the art so it stays crisp at the clip.
+              position: DecorationPosition.foreground,
+              decoration: BoxDecoration(
                 borderRadius: radius,
-                border: Border.all(
-                  color:
-                      _focused
-                          ? kPrimaryColor
-                          : kWhiteColor.withValues(
-                            alpha: _hovered ? 0.48 : 0.18,
-                          ),
-                ),
+                border: Border.all(color: edge),
               ),
               child: ClipRRect(
                 borderRadius: radius,
                 child: ColoredBox(
-                  color: kBlack2Color,
+                  color: _kTileSurface,
                   child: Stack(
                     fit: StackFit.expand,
                     children: [
-                      Image.asset(
-                        widget.artwork,
-                        fit: BoxFit.cover,
-                        alignment: Alignment.topCenter,
-                        filterQuality: FilterQuality.medium,
+                      _TileArt(
+                        entry: widget.entry,
+                        width: widget.width,
+                        hovered: _hovered,
                       ),
-                      const DecoratedBox(
-                        decoration: BoxDecoration(
-                          gradient: LinearGradient(
-                            begin: Alignment.topCenter,
-                            end: Alignment.bottomCenter,
-                            colors: [
-                              Color(0x00000000),
-                              Color(0x99000000),
-                              Color(0xF2000000),
-                            ],
-                            stops: [0, 0.5, 1],
+                      // Favorites keeps its circles clear of the label
+                      // instead, so nothing veils its faces.
+                      if (widget.entry != _DiscoveryEntry.favorites)
+                        const _TileFade(),
+                      Positioned(
+                        left: 16,
+                        bottom: 13,
+                        right: 16,
+                        child: Text(
+                          widget.entry.title,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                            color: kWhiteColor,
+                            fontSize: 16,
+                            fontWeight: FontWeight.w700,
+                            letterSpacing: 0.2,
                           ),
-                        ),
-                      ),
-                      Padding(
-                        padding: const EdgeInsets.all(14),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          mainAxisAlignment: MainAxisAlignment.end,
-                          children: [
-                            Text(
-                              widget.title,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: const TextStyle(
-                                color: kWhiteColor,
-                                fontSize: 16,
-                                fontWeight: FontWeight.w700,
-                                letterSpacing: 0.3,
-                              ),
-                            ),
-                            const SizedBox(height: 2),
-                            FittedBox(
-                              fit: BoxFit.scaleDown,
-                              alignment: Alignment.centerLeft,
-                              child: Row(
-                                mainAxisSize: MainAxisSize.min,
-                                children: [
-                                  Text(
-                                    widget.caption,
-                                    style: TextStyle(
-                                      color: quiet,
-                                      fontSize: 12,
-                                    ),
-                                  ),
-                                  const SizedBox(width: 4),
-                                  Icon(
-                                    Icons.north_east,
-                                    size: 10,
-                                    color: quiet,
-                                  ),
-                                ],
-                              ),
-                            ),
-                          ],
                         ),
                       ),
                     ],
@@ -265,334 +319,188 @@ class _IllustratedCollectionCardState
   }
 }
 
-class _SmartCollectionCard extends StatefulWidget {
-  const _SmartCollectionCard({
-    required this.width,
-    required this.height,
-    required this.title,
-    required this.hint,
-    required this.icon,
-    required this.colors,
-    required this.onTap,
-    this.backgroundIcon,
-    this.badge,
-    this.stops,
-  });
-
-  final double width;
-  final double height;
-  final String title;
-  final String hint;
-  final IconData icon;
-  final IconData? backgroundIcon;
-  final String? badge;
-  final List<Color> colors;
-  final List<double>? stops;
-  final VoidCallback onTap;
-
-  @override
-  State<_SmartCollectionCard> createState() => _SmartCollectionCardState();
-}
-
-class _SmartCollectionCardState extends State<_SmartCollectionCard> {
-  bool _hovered = false;
-  bool _focused = false;
+/// Fades the art into the tile from the left, so the name always sits on
+/// the plain surface.
+class _TileFade extends StatelessWidget {
+  const _TileFade();
 
   @override
   Widget build(BuildContext context) {
-    return SizedBox(
-      width: widget.width,
-      height: widget.height,
-      child: Focus(
-        canRequestFocus: false,
-        onFocusChange: (focused) => setState(() => _focused = focused),
-        child: MouseRegion(
-          onEnter: (_) => setState(() => _hovered = true),
-          onExit: (_) => setState(() => _hovered = false),
-          child: DesktopTappable(
-            onPress: widget.onTap,
-            semanticsLabel: '${widget.title}, ${widget.hint}',
-            borderRadius: BorderRadius.circular(14),
-            child: ExcludeSemantics(
-              child: DefaultTextStyle(
-                style: DefaultTextStyle.of(context).style,
-                child: MotionCard(
-                  borderRadius: 14,
-                  child: AnimatedContainer(
-                    // 140 ms easeOutCubic, the same as MotionCard's shadow, so
-                    // rim, icon tile and shadow arrive on the same frame.
-                    duration: const Duration(milliseconds: 140),
-                    curve: Curves.easeOutCubic,
-                    decoration: BoxDecoration(
-                      borderRadius: BorderRadius.circular(14),
-                      gradient: LinearGradient(
-                        begin: Alignment.topLeft,
-                        end: Alignment.bottomRight,
-                        colors: widget.colors,
-                        stops: widget.stops,
-                      ),
-                      border: Border.all(
-                        color: kWhiteColor.withValues(
-                          alpha: _hovered || _focused ? 0.62 : 0.2,
-                        ),
-                      ),
-                    ),
-                    child: DecoratedBox(
-                      decoration: BoxDecoration(
-                        borderRadius: BorderRadius.circular(14),
-                        gradient: LinearGradient(
-                          begin: Alignment.topCenter,
-                          end: Alignment.bottomCenter,
-                          colors: [
-                            Colors.transparent,
-                            kBlackColor.withValues(alpha: 0.44),
-                          ],
-                          stops: const [0.4, 1],
-                        ),
-                      ),
-                      child: Padding(
-                        padding: const EdgeInsets.all(14),
-                        child: Stack(
-                          children: [
-                            Positioned(
-                              right: -22,
-                              top: -24,
-                              child: ExcludeSemantics(
-                                child: Icon(
-                                  widget.backgroundIcon ?? widget.icon,
-                                  size: 106,
-                                  color: kWhiteColor.withValues(alpha: 0.11),
-                                ),
-                              ),
-                            ),
-                            if (widget.badge case final badge?)
-                              Positioned(
-                                right: 8,
-                                top: 4,
-                                child: Container(
-                                  padding: const EdgeInsets.symmetric(
-                                    horizontal: 8,
-                                    vertical: 5,
-                                  ),
-                                  decoration: BoxDecoration(
-                                    color: kBlackColor.withValues(alpha: 0.28),
-                                    borderRadius: BorderRadius.circular(999),
-                                    border: Border.all(
-                                      color: kWhiteColor.withValues(
-                                        alpha: 0.28,
-                                      ),
-                                    ),
-                                  ),
-                                  child: Text(
-                                    badge,
-                                    style: const TextStyle(
-                                      color: kWhiteColor,
-                                      fontSize: 11,
-                                      fontWeight: FontWeight.w900,
-                                      fontFeatures: [
-                                        FontFeature.tabularFigures(),
-                                      ],
-                                    ),
-                                  ),
-                                ),
-                              ),
-                            Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              mainAxisAlignment: MainAxisAlignment.end,
-                              children: [
-                                AnimatedContainer(
-                                  duration: const Duration(milliseconds: 140),
-                                  curve: Curves.easeOutCubic,
-                                  width: 34,
-                                  height: 34,
-                                  decoration: BoxDecoration(
-                                    color: kWhiteColor.withValues(
-                                      alpha: _hovered || _focused ? 0.2 : 0.14,
-                                    ),
-                                    borderRadius: BorderRadius.circular(10),
-                                  ),
-                                  child: Icon(
-                                    widget.icon,
-                                    size: 20,
-                                    color: kWhiteColor,
-                                  ),
-                                ),
-                                const Spacer(),
-                                Text(
-                                  widget.title,
-                                  style: const TextStyle(
-                                    color: kWhiteColor,
-                                    fontSize: 15,
-                                    fontWeight: FontWeight.w900,
-                                    letterSpacing: 0.25,
-                                  ),
-                                ),
-                                const SizedBox(height: 2),
-                                Text(
-                                  widget.hint,
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: TextStyle(
-                                    color: kWhiteColor.withValues(alpha: 0.8),
-                                    fontSize: 11,
-                                    fontWeight: FontWeight.w600,
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ],
-                        ),
-                      ),
-                    ),
-                  ),
-                ),
-              ),
-            ),
-          ),
+    return const DecoratedBox(
+      decoration: BoxDecoration(
+        gradient: LinearGradient(
+          colors: [
+            _kTileSurface,
+            Color(0xE61A1A1C),
+            Color(0xA61A1A1C),
+            Color(0x591A1A1C),
+            Color(0x1F1A1A1C),
+            Color(0x001A1A1C),
+          ],
+          stops: [0.22, 0.32, 0.42, 0.52, 0.62, 0.72],
         ),
       ),
     );
   }
 }
 
-class _FavoritesCollectionCard extends ConsumerWidget {
-  const _FavoritesCollectionCard({required this.onTap});
+class _TileArt extends ConsumerWidget {
+  const _TileArt({
+    required this.entry,
+    required this.width,
+    required this.hovered,
+  });
 
-  final VoidCallback onTap;
+  final _DiscoveryEntry entry;
+  final double width;
+  final bool hovered;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final hasFavorites =
-        SignedOutEventsPresentationScope.maybeOf(context) == null &&
-        (ref.watch(favoritePlayersProviderNew).valueOrNull?.isNotEmpty ??
-            false);
-
-    return _CollectionCard(
-      title: 'Favorites',
-      hint: 'Track your starred players',
-      // The mosaic drifts only under the pointer. A drift that never stops
-      // made every frame redraw the whole pane on web and Impeller, idle or
-      // not (120 full rasters a second while For You was open).
-      hoverBackground:
-          hasFavorites
-              ? (hovered) => FavoritePlayersGridBackground(animate: hovered)
-              : null,
-      background:
-          hasFavorites
-              ? const FavoritePlayersGridBackground(animate: false)
-              : ExcludeSemantics(
+    final readOnly = SignedOutEventsPresentationScope.maybeOf(context) != null;
+    switch (entry) {
+      case _DiscoveryEntry.favorites:
+        // The reader's favorites scattered on the tile, or the rating list's
+        // top players while there are none (and in the signed-out preview).
+        return Positioned.fill(
+          child: DesktopFavoritesScatter(
+            useFavorites: !readOnly,
+            labelClear: const Size(148, 50),
+          ),
+        );
+      case _DiscoveryEntry.countrymen:
+        return Positioned(
+          right: 0,
+          top: 0,
+          bottom: 0,
+          width: width * 0.66,
+          child: _FeatherLeft(
+            child: FlagFullBackground(readOnlyPresentation: readOnly),
+          ),
+        );
+      default:
+        final dpr = MediaQuery.devicePixelRatioOf(context);
+        // Seated on the tile's right at full height, as the phone seats it
+        // on a wide card: the subject keeps the phone's scale and crop, and
+        // the picture's own ground carries the rest of the tile.
+        final artWidth = math.min(
+          width,
+          kDiscoveryTileHeight * _kTileArtAspect,
+        );
+        return Positioned(
+          right: 0,
+          top: 0,
+          bottom: 0,
+          width: artWidth,
+          child: _FeatherLeft(
+            child: AnimatedScale(
+              scale: hovered ? 1.04 : 1,
+              duration: const Duration(milliseconds: 260),
+              curve: Curves.easeOutCubic,
+              alignment: Alignment.centerRight,
+              child: ColorFiltered(
+                colorFilter: _kArtOnTileSurface,
                 child: Image.asset(
-                  'assets/pngs/hub_most_liked_icon.webp',
+                  entry.art!,
                   fit: BoxFit.cover,
                   alignment: Alignment.topCenter,
-                  cacheWidth: 768,
-                  cacheHeight: 512,
                   filterQuality: FilterQuality.medium,
+                  // Decoded at the drawn width, not the asset's full size.
+                  cacheWidth: (artWidth * 1.1 * dpr).round(),
                 ),
               ),
-      backgroundDim: hasFavorites ? 0.65 : 0.25,
-      onTap: onTap,
+            ),
+          ),
+        );
+    }
+  }
+}
+
+/// Fades a picture's own pixels out toward its left edge over a long, eased
+/// ramp, so it dissolves into the tile's ground with no line where it
+/// begins (a mask, not a veil laid over it).
+class _FeatherLeft extends StatelessWidget {
+  const _FeatherLeft({required this.child});
+
+  final Widget child;
+
+  static const _ramp = LinearGradient(
+    colors: [
+      Color(0x00FFFFFF),
+      Color(0x0DFFFFFF),
+      Color(0x33FFFFFF),
+      Color(0x73FFFFFF),
+      Color(0xB3FFFFFF),
+      Color(0xE6FFFFFF),
+      Color(0xFFFFFFFF),
+    ],
+    stops: [0, 0.08, 0.18, 0.3, 0.42, 0.54, 0.66],
+  );
+
+  @override
+  Widget build(BuildContext context) {
+    return ShaderMask(
+      blendMode: BlendMode.dstIn,
+      shaderCallback: _ramp.createShader,
+      child: child,
     );
   }
 }
 
-class _CollectionCard extends StatefulWidget {
-  const _CollectionCard({
-    required this.title,
-    required this.hint,
-    required this.background,
-    required this.onTap,
-    this.backgroundDim = 0.65,
-    this.hoverBackground,
+/// The Discovery grid folded into Home's toolbar: one small chip per tile,
+/// shown while the list below is scrolled (Home v3 "tiles fold into the
+/// toolbar dock").
+///
+/// The grid is the primary home of these entries; the dock only appears once
+/// the grid has folded away, so hiding it hides nothing the page lacks. When
+/// hidden it takes no pointer, focus or semantics.
+class DesktopDiscoveryDock extends StatelessWidget {
+  const DesktopDiscoveryDock({
+    super.key,
+    required this.visible,
+    required this.actions,
   });
 
-  final String title;
-  final String hint;
-  final Widget background;
+  final bool visible;
+  final DesktopDiscoveryActions actions;
 
-  /// Builds the background from the hover state; [background] is used when
-  /// this is null.
-  final Widget Function(bool hovered)? hoverBackground;
-  final double backgroundDim;
-  final VoidCallback onTap;
+  static const double chipSize = 34;
+  static const double chipGap = 6;
 
-  @override
-  State<_CollectionCard> createState() => _CollectionCardState();
-}
-
-class _CollectionCardState extends State<_CollectionCard> {
-  bool _hovered = false;
+  /// Width of the full row of chips.
+  static double get width =>
+      _DiscoveryEntry.values.length * chipSize +
+      (_DiscoveryEntry.values.length - 1) * chipGap;
 
   @override
   Widget build(BuildContext context) {
-    return ClickCursor(
-      child: MouseRegion(
-        onEnter: (_) => setState(() => _hovered = true),
-        onExit: (_) => setState(() => _hovered = false),
-        child: GestureDetector(
-          behavior: HitTestBehavior.opaque,
-          onTap: widget.onTap,
-          child: MotionCard(
-            borderRadius: 12,
-            child: AnimatedContainer(
-              duration: const Duration(milliseconds: 140),
-              curve: Curves.easeOutCubic,
-              decoration: BoxDecoration(
-                borderRadius: BorderRadius.circular(12),
-                border: Border.all(
-                  color:
-                      _hovered
-                          ? kPrimaryColor.withValues(alpha: 0.45)
-                          : kWhiteColor.withValues(alpha: 0.18),
-                ),
-                // no selection concept here; hover/press shadow now owned by MotionCard
-              ),
-              child: ClipRRect(
-                borderRadius: BorderRadius.circular(12),
-                child: Stack(
+    final reduceMotion = MediaQuery.disableAnimationsOf(context);
+    final duration =
+        reduceMotion ? Duration.zero : const Duration(milliseconds: 220);
+    return ExcludeFocus(
+      excluding: !visible,
+      child: ExcludeSemantics(
+        excluding: !visible,
+        child: IgnorePointer(
+          ignoring: !visible,
+          child: AnimatedSlide(
+            offset: visible ? Offset.zero : const Offset(0, -0.18),
+            duration: duration,
+            curve: Curves.easeOut,
+            child: AnimatedOpacity(
+              opacity: visible ? 1 : 0,
+              duration: duration,
+              curve: Curves.easeOut,
+              child: Semantics(
+                container: true,
+                label: 'Discovery shortcuts',
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
                   children: [
-                    Positioned.fill(
-                      child:
-                          widget.hoverBackground?.call(_hovered) ??
-                          widget.background,
-                    ),
-                    Positioned.fill(
-                      child: DecoratedBox(
-                        decoration: BoxDecoration(
-                          color: kBlack2Color.withValues(
-                            alpha: widget.backgroundDim,
-                          ),
-                        ),
-                      ),
-                    ),
-                    Padding(
-                      padding: const EdgeInsets.all(14),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        mainAxisAlignment: MainAxisAlignment.end,
-                        children: [
-                          Text(
-                            widget.title,
-                            style: const TextStyle(
-                              color: kWhiteColor,
-                              fontSize: 15,
-                              fontWeight: FontWeight.w700,
-                              letterSpacing: 0.3,
-                            ),
-                          ),
-                          const SizedBox(height: 2),
-                          Text(
-                            widget.hint,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: TextStyle(
-                              color: kWhiteColor.withValues(alpha: 0.7),
-                              fontSize: 11,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
+                    for (final entry in _DiscoveryEntry.values) ...[
+                      if (entry.index > 0) const SizedBox(width: chipGap),
+                      _DockChip(entry: entry, onTap: entry.action(actions)),
+                    ],
                   ],
                 ),
               ),
@@ -604,96 +512,102 @@ class _CollectionCardState extends State<_CollectionCard> {
   }
 }
 
-/// The shelf scrolls sideways when the window is too narrow for every card:
-/// a vertical mouse wheel moves it, and the edge with more cards beyond it
-/// fades out so the hidden cards read as "more this way".
-class _CollectionShelf extends StatefulWidget {
-  const _CollectionShelf({required this.child});
+class _DockChip extends StatefulWidget {
+  const _DockChip({required this.entry, required this.onTap});
 
-  final Widget child;
+  final _DiscoveryEntry entry;
+  final VoidCallback onTap;
 
   @override
-  State<_CollectionShelf> createState() => _CollectionShelfState();
+  State<_DockChip> createState() => _DockChipState();
 }
 
-class _CollectionShelfState extends State<_CollectionShelf> {
-  final ScrollController _controller = DesktopScrollController();
-  bool _moreLeft = false;
-  bool _moreRight = false;
-
-  @override
-  void initState() {
-    super.initState();
-    _controller.addListener(_updateEdges);
-    WidgetsBinding.instance.addPostFrameCallback((_) => _updateEdges());
-  }
-
-  @override
-  void dispose() {
-    _controller.dispose();
-    super.dispose();
-  }
-
-  void _updateEdges() {
-    if (!mounted || !_controller.hasClients) return;
-    final position = _controller.position;
-    final moreLeft = position.pixels > position.minScrollExtent + 1;
-    final moreRight = position.pixels < position.maxScrollExtent - 1;
-    if (moreLeft != _moreLeft || moreRight != _moreRight) {
-      setState(() {
-        _moreLeft = moreLeft;
-        _moreRight = moreRight;
-      });
-    }
-  }
-
-  void _onPointerSignal(PointerSignalEvent event) {
-    if (event is! PointerScrollEvent || !_controller.hasClients) return;
-    final delta = event.scrollDelta;
-    final position = _controller.position;
-    if (delta.dy.abs() <= delta.dx.abs() || position.maxScrollExtent <= 0) {
-      return;
-    }
-    final target = (position.pixels + delta.dy).clamp(
-      position.minScrollExtent,
-      position.maxScrollExtent,
-    );
-    // Hand the wheel to the page once the shelf is at its end.
-    if (target == position.pixels) return;
-    GestureBinding.instance.pointerSignalResolver.register(event, (_) {
-      event.respond(allowPlatformDefault: false);
-      position.pointerScroll(delta.dy);
-    });
-  }
+class _DockChipState extends State<_DockChip> {
+  bool _hovered = false;
+  bool _focused = false;
 
   @override
   Widget build(BuildContext context) {
-    return NotificationListener<ScrollMetricsNotification>(
-      onNotification: (_) {
-        WidgetsBinding.instance.addPostFrameCallback((_) => _updateEdges());
-        return false;
-      },
-      child: Listener(
-        onPointerSignal: _onPointerSignal,
-        child: ShaderMask(
-          blendMode: BlendMode.dstIn,
-          shaderCallback:
-              (bounds) => LinearGradient(
-                colors: [
-                  _moreLeft ? Colors.transparent : Colors.black,
-                  Colors.black,
-                  Colors.black,
-                  _moreRight ? Colors.transparent : Colors.black,
-                ],
-                stops: const [0, 0.06, 0.94, 1],
-              ).createShader(bounds),
-          child: SingleChildScrollView(
-            controller: _controller,
-            scrollDirection: Axis.horizontal,
-            child: widget.child,
+    const size = DesktopDiscoveryDock.chipSize;
+    final radius = BorderRadius.circular(9);
+    final edge =
+        _focused
+            ? kPrimaryColor
+            : _hovered
+            ? kPrimaryColor.withValues(alpha: 0.6)
+            : kDividerColor;
+    return DesktopTooltip(
+      message: widget.entry.title,
+      child: Focus(
+        canRequestFocus: false,
+        onFocusChange: (focused) => setState(() => _focused = focused),
+        child: MouseRegion(
+          onEnter: (_) => setState(() => _hovered = true),
+          onExit: (_) => setState(() => _hovered = false),
+          child: DesktopTappable(
+            onPress: widget.onTap,
+            semanticsLabel: widget.entry.title,
+            borderRadius: radius,
+            child: SizedBox.square(
+              dimension: size,
+              child: DecoratedBox(
+                position: DecorationPosition.foreground,
+                decoration: BoxDecoration(
+                  borderRadius: radius,
+                  border: Border.all(color: edge),
+                ),
+                child: ClipRRect(
+                  borderRadius: radius,
+                  child: ColoredBox(
+                    color: _kTileSurface,
+                    child: _chipArt(context),
+                  ),
+                ),
+              ),
+            ),
           ),
         ),
       ),
     );
+  }
+
+  Widget _chipArt(BuildContext context) {
+    const size = DesktopDiscoveryDock.chipSize;
+    switch (widget.entry) {
+      case _DiscoveryEntry.favorites:
+        return DesktopFavoritesScatter(
+          useFavorites:
+              SignedOutEventsPresentationScope.maybeOf(context) == null,
+          minDiameterFraction: 0.42,
+          maxDiameterFraction: 0.56,
+          maxFaces: 3,
+          animate: false,
+        );
+      case _DiscoveryEntry.countrymen:
+        return FlagFullBackground(
+          readOnlyPresentation:
+              SignedOutEventsPresentationScope.maybeOf(context) != null,
+        );
+      default:
+        final dpr = MediaQuery.devicePixelRatioOf(context);
+        // The art's subject sits right of centre; shift it into the chip.
+        return OverflowBox(
+          alignment: Alignment.centerLeft,
+          maxWidth: double.infinity,
+          child: Transform.translate(
+            offset: const Offset(-size * 0.3, 0),
+            child: ColorFiltered(
+              colorFilter: _kArtOnTileSurface,
+              child: Image.asset(
+                widget.entry.art!,
+                height: size,
+                fit: BoxFit.fitHeight,
+                filterQuality: FilterQuality.medium,
+                cacheHeight: (size * dpr).round(),
+              ),
+            ),
+          ),
+        );
+    }
   }
 }

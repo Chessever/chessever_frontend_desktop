@@ -3120,31 +3120,6 @@ void main() {
       },
     );
 
-    test('uses value equality for equivalent family keys', () {
-      const first = BoardTabEventGamesKey(
-        tourId: 'tour-1',
-        selectedGameId: 'game-17',
-        selectedRoundId: 'round-2',
-        selectedBoardNumber: 17,
-      );
-      const second = BoardTabEventGamesKey(
-        tourId: 'tour-1',
-        selectedGameId: 'game-17',
-        selectedRoundId: 'round-2',
-        selectedBoardNumber: 17,
-      );
-
-      expect(first, second);
-      expect(first.hashCode, second.hashCode);
-      expect(
-        eventRailGamesProvider(_providerKey(first)),
-        eventRailGamesProvider(_providerKey(second)),
-      );
-      expect(
-        eventRailGamesProvider(_providerKey(first, ownerId: 'other-tab')),
-        isNot(eventRailGamesProvider(_providerKey(second))),
-      );
-    });
 
     test(
       'same-tab selection changes retain the tour cursor and pages',

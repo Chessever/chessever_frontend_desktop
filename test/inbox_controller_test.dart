@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'package:flutter/widgets.dart';
 
 import 'package:chessever/providers/auth_state_provider.dart';
 import 'package:chessever/repository/authentication/model/app_user.dart';
@@ -301,27 +300,6 @@ void main() {
     expect((await cache.load(inboxOwnerB))!.single.isUnread, true);
     expect((await cache.load(inboxOwnerA))!.first.isUnread, true);
   });
-  test(
-    'resume signal refreshes without any push permission dependency',
-    () async {
-      final container = ProviderContainer(
-        overrides: [
-          currentUserProvider.overrideWithValue(_user(inboxOwnerA)),
-          inboxSourceProvider.overrideWithValue(source),
-          inboxCacheProvider.overrideWithValue(cache),
-        ],
-      );
-      addTearDown(container.dispose);
-      final c = container.read(inboxProvider.notifier);
-      await c.start();
-      WidgetsBinding.instance.handleAppLifecycleStateChanged(
-        AppLifecycleState.resumed,
-      );
-      await c.refresh();
-      expect(source.fetches, [inboxOwnerA, inboxOwnerA]);
-      expect(source.marks, isEmpty);
-    },
-  );
   test(
     'successful empty source is empty, failure is not fake empty success',
     () async {

@@ -56,6 +56,18 @@ void main() {
     expect(desktopWebListKind(Uri.parse('/collections/chess-classics')), null);
   });
 
+  test('Discovery News and Reports use the website app paths', () {
+    // chessever_web_frontend lib/discovery.ts links /app/news and /app/reports.
+    expect(desktopWebBasePath(TabKind.news), '/app/news');
+    expect(desktopWebBasePath(TabKind.reports), '/app/reports');
+    for (final path in ['/app/news', '/news']) {
+      expect(desktopWebListKind(Uri.parse(path)), TabKind.news);
+    }
+    for (final path in ['/app/reports', '/reports']) {
+      expect(desktopWebListKind(Uri.parse(path)), TabKind.reports);
+    }
+  });
+
   test('app and public hostnames parse to the same game and player', () {
     for (final host in ['chessever.com', 'app.chessever.com']) {
       final game = parseDesktopIncomingLink(

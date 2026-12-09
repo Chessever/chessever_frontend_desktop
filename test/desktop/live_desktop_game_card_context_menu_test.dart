@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -61,6 +62,36 @@ class _FakeGameStreamRepository extends GameStreamRepository {
 }
 
 void main() {
+  testWidgets(
+    'game opens with one tap and shows actions on long press on phone web',
+    (tester) async {
+      tester.view.physicalSize = const Size(320, 568);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      var opened = 0;
+      var selected = 0;
+      await _pumpCard(
+        tester,
+        _game(status: GameStatus.whiteWins),
+        onTap: () => opened += 1,
+        onSelect: () => selected += 1,
+      );
+
+      final card = find.byType(DesktopGameCard);
+      await tester.tap(card);
+      expect(opened, 1);
+      expect(selected, 0);
+
+      await tester.longPress(card);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 250));
+      expect(find.text('Save to library'), findsOneWidget);
+      expect(opened, 1);
+      expect(tester.takeException(), isNull);
+    },
+    skip: !kIsWeb,
+  );
+
   testWidgets('finished live game cards can be saved from right-click menu', (
     tester,
   ) async {
@@ -152,7 +183,12 @@ void main() {
   });
 }
 
-Future<void> _pumpCard(WidgetTester tester, GamesTourModel game) async {
+Future<void> _pumpCard(
+  WidgetTester tester,
+  GamesTourModel game, {
+  VoidCallback? onTap,
+  VoidCallback? onSelect,
+}) async {
   await tester.pumpWidget(
     ProviderScope(
       overrides: [
@@ -171,6 +207,8 @@ Future<void> _pumpCard(WidgetTester tester, GamesTourModel game) async {
                 game: game,
                 tournamentTitle: 'Test Event',
                 layout: DesktopCardLayout.compact,
+                onTap: onTap,
+                onSelect: onSelect,
               ),
             ),
           ),

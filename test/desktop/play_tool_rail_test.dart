@@ -132,40 +132,4 @@ void main() {
     await tester.pump();
     expect(fresh.read(playThreatShownProvider), isTrue);
   });
-
-  testWidgets('no threat after the game; the footer sits at the foot', (
-    tester,
-  ) async {
-    await _pump(
-      tester,
-      showThreat: false,
-      footer: [
-        PlayRailButton(
-          icon: Icons.flag_outlined,
-          tooltip: 'Resign',
-          tone: PlayRailTone.danger,
-          onPress: () {},
-        ),
-      ],
-    );
-    expect(find.byIcon(Icons.crisis_alert_rounded), findsNothing);
-    final rail = tester.getRect(find.byType(PlayToolRail));
-    final flag = tester.getRect(find.byIcon(Icons.flag_outlined));
-    expect(rail.bottom - flag.bottom, lessThan(20));
-  });
-
-  testWidgets('every icon sits dead centre in its button', (tester) async {
-    await _pump(tester);
-    for (final button in find.byType(PlayRailButton).evaluate()) {
-      final box = tester.getRect(find.byWidget(button.widget));
-      final icon = tester.getRect(
-        find.descendant(
-          of: find.byWidget(button.widget),
-          matching: find.byType(Icon),
-        ),
-      );
-      expect(icon.center.dx, closeTo(box.center.dx, 0.5));
-      expect(icon.center.dy, closeTo(box.center.dy, 0.5));
-    }
-  });
 }

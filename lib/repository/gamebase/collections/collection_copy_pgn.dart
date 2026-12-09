@@ -39,11 +39,11 @@ String movesOnlyPgn(String pgn) {
 }
 
 /// Headers that carry ChessEver's analysis of the game (its Game Report and
-/// move classes), not facts about it. The phone's `movesOnlyPgn` drops the
-/// same two.
+/// move classes and Desktop move overrides), not facts about it.
 const _analysisHeaderKeys = <String>{
   'chesseverreport',
   'chesseverclassification',
+  'chessevermoveoverrides',
 };
 
 final RegExp _comment = RegExp(r'\{[^}]*\}|;[^\r\n]*');
@@ -54,3 +54,17 @@ final RegExp _termination = RegExp(r'(1-0|0-1|1/2-1/2|\*)\s*$');
 /// are off; it is treated as `moves` so nothing more leaves by mistake.
 String collectionCopyPgn(String pgn, CollectionCopyLevel level) =>
     level == CollectionCopyLevel.full ? pgn : movesOnlyPgn(pgn);
+
+/// Whether a game's own text (its comments) may be handed to the reader
+/// outside the board: only when a copy is allowed and carries the analysis.
+/// A comment editor seeded with the author's comment is a way to copy it.
+bool collectionTextMayLeave({
+  required bool allowCopy,
+  required CollectionCopyLevel level,
+}) => allowCopy && level == CollectionCopyLevel.full;
+
+/// The text a move comment editor opens with: [comment] where the game's
+/// text may leave ([textMayLeave]), else empty, so the author's comment is
+/// never put in a field the reader can select and copy.
+String moveCommentEditorSeed(String? comment, {required bool textMayLeave}) =>
+    textMayLeave ? (comment ?? '') : '';

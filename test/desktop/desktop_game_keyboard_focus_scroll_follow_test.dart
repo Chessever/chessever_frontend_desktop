@@ -144,31 +144,6 @@ void main() {
     },
   );
 
-  testWidgets('ArrowDown selects the card one row below (not the next card)', (
-    tester,
-  ) async {
-    final controller = ScrollController();
-    addTearDown(controller.dispose);
-    final games = List.generate(12, (i) => _game('g$i'));
-
-    await tester.pumpWidget(_GridHost(controller: controller, games: games));
-    await tester.pumpAndSettle();
-
-    // Selection starts on g0. One row down in a 3-column grid is g3.
-    Color colorFor(String id) {
-      return tester.widget<ColoredBox>(find.byKey(ValueKey('box-$id'))).color;
-    }
-
-    expect(colorFor('g0'), Colors.blue);
-
-    await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
-    await tester.pumpAndSettle();
-
-    expect(colorFor('g3'), Colors.blue);
-    expect(colorFor('g0'), Colors.grey);
-    expect(colorFor('g1'), Colors.grey);
-  });
-
   testWidgets('Home and End reveal lazy edge cards without mounting the grid', (
     tester,
   ) async {

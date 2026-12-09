@@ -1,4 +1,5 @@
 import 'package:chessever/desktop/services/desktop_build_identity.dart';
+import 'package:chessever/desktop/site_pages/site_page_model.dart';
 import 'package:chessever/web/web_mount.dart';
 
 /// An attachment is either a workspace location or a page on the public site.
@@ -79,7 +80,15 @@ DesktopAttachment? _attachmentLocation(Uri original) {
       !schemeLink) {
     return null;
   }
-  if (root == 'news') return handoff(path);
+  // News and Reports are workspace tabs; the path keeps the article or the
+  // report type for the navigator to select.
+  if (root == 'news' || root == 'auxnews') {
+    return local(['app', ...path].join('/'));
+  }
+  // The website's content pages (About, FAQ, legal, marketing) open in a
+  // site-page tab.
+  if (!prefixed && SitePage.ofPath('/$page') != null) return local(page);
+  if (root == 'reports') return local(['app', ...path].join('/'));
   if (page == 'home/my-space') return handoff(['app', 'my-space']);
   if (page == 'my-space/prep') return local('players');
   if (page == 'my-space/library') return local('databases');
@@ -91,13 +100,7 @@ DesktopAttachment? _attachmentLocation(Uri original) {
   if (page == 'home/discovery' || page == 'discovery') {
     return handoff(['discovery']);
   }
-  if (const {
-    'feed',
-    'reports',
-    'my-space',
-    'streaks',
-    'versus',
-  }.contains(root)) {
+  if (const {'feed', 'my-space', 'streaks', 'versus'}.contains(root)) {
     return handoff();
   }
   if (page == 'events/upcoming' || page == 'profile/account') return handoff();

@@ -133,6 +133,24 @@ void main() {
     });
   }
 
+  testWidgets(
+    'phone Play setup keeps sections and the start action reachable',
+    (tester) async {
+      final container = await pumpPlay(tester, size: const Size(320, 568));
+      for (final label in ['Single game', 'Tournaments', 'Events', 'Profile']) {
+        expect(find.text(label).hitTestable(), findsOneWidget);
+      }
+      expect(find.text('Play now').hitTestable(), findsOneWidget);
+      await _tap(tester, find.text('Rapid'));
+      expect(
+        container.read(playSetupProvider).category,
+        TimeControlCategory.rapid,
+      );
+      expect(find.text('Play now').hitTestable(), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
   testWidgets('Play now asks for Premium without creating a session', (
     tester,
   ) async {

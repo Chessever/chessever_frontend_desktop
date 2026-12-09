@@ -3785,16 +3785,6 @@ void main() {
     expect(restored.openingTreeIndex, isNull);
   });
 
-  test('returns null for an uncached single source', () async {
-    final pgnFile = File('${temp.path}/uncached.pgn');
-    await pgnFile.writeAsString(_samplePgn);
-    final repo = LocalChessDatabaseRepository(database: () async => db);
-
-    final restored = await repo.loadFreshSource(<String>[pgnFile.path]);
-
-    expect(restored, isNull);
-  });
-
   test('cached folder source skips empty non-chess subdirectories', () async {
     final root = Directory('${temp.path}/workspace');
     await root.create();

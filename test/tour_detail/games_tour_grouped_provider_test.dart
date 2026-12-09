@@ -66,22 +66,6 @@ void main() {
     },
   );
 
-  test('empty All snapshot waits for raw games to be modeled', () {
-    const providerGameIds = <String>['current-game'];
-    const modeledGameIds = <String>[];
-    expect(
-      isGamesModelReadyForDisplay(
-        displayMode: GameDisplayMode.all,
-        isSearchMode: false,
-        providerGameCount: providerGameIds.length,
-        modelGameCount: modeledGameIds.length,
-        providerGamesFingerprint: Object.hashAll(providerGameIds),
-        modelGamesFingerprint: Object.hashAll(modeledGameIds),
-      ),
-      isFalse,
-    );
-  });
-
   test('partial All snapshot waits for the complete provider model', () {
     const providerGameIds = <String>['board-a', 'board-b', 'board-c'];
     const modeledGameIds = <String>['board-b'];

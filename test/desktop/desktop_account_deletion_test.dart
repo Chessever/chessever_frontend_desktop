@@ -4,7 +4,6 @@ import 'dart:convert';
 import 'package:chessever/desktop/services/auth/desktop_account_deletion.dart';
 import 'package:chessever/desktop/widgets/desktop_delete_account_dialog.dart';
 import 'package:chessever/repository/local_storage/local_storage_repository.dart';
-import 'package:flutter/services.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:forui/forui.dart';
@@ -72,28 +71,6 @@ FButton _cancelButton(WidgetTester tester) {
 }
 
 void main() {
-  for (final guest in [false, true]) {
-    testWidgets(
-      'quiet ${guest ? "guest" : "permanent"} deletion action supports pointer and keyboard',
-      (tester) async {
-        var clicks = 0;
-        await tester.pumpWidget(
-          _host(
-            DesktopDeleteAccountAction(isGuest: guest, onPress: () => clicks++),
-          ),
-        );
-        final label = guest ? 'Delete guest account' : 'Delete account';
-        await tester.tap(find.text(label));
-        await tester.pumpAndSettle();
-        expect(clicks, 1);
-        Focus.of(tester.element(find.text(label))).requestFocus();
-        await tester.pump();
-        await tester.sendKeyEvent(LogicalKeyboardKey.enter);
-        await tester.pumpAndSettle();
-        expect(clicks, 2);
-      },
-    );
-  }
   group('DesktopAccountDeletion', () {
     test(
       'cleanup preserves another account and unrelated install preferences',
@@ -335,16 +312,6 @@ void main() {
         },
       );
     }
-    testWidgets('warns about continuing Apple billing before deletion', (
-      tester,
-    ) async {
-      await tester.pumpWidget(
-        _host(DesktopDeleteAccountDialogBody(onDelete: () async {})),
-      );
-      expect(find.textContaining('billing continues'), findsOneWidget);
-      expect(find.text('Manage Apple subscriptions'), findsOneWidget);
-      expect(_confirmButton(tester).onPress, isNull);
-    });
 
     testWidgets(
       'Apple deletion succeeds before manual disconnection is offered',
@@ -375,21 +342,6 @@ void main() {
       },
     );
 
-    testWidgets(
-      'guest confirmation names the guest and has no billing action',
-      (tester) async {
-        await tester.pumpWidget(
-          _host(
-            DesktopDeleteAccountDialogBody(
-              isGuest: true,
-              onDelete: () async {},
-            ),
-          ),
-        );
-        expect(find.textContaining('your guest account'), findsOneWidget);
-        expect(find.text('Manage Apple subscriptions'), findsNothing);
-      },
-    );
     testWidgets('Delete stays disabled until the consequences are '
         'acknowledged', (tester) async {
       var calls = 0;

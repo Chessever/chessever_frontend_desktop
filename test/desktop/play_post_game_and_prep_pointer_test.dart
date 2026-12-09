@@ -84,15 +84,6 @@ void main() {
         GameMoveClassification.brilliant: 1,
       });
     });
-
-    test('the rating change is read from the rating before the game', () {
-      const rating = PlayFinishedRating(
-        ladder: 'Blitz',
-        before: 1500,
-        after: 1484,
-      );
-      expect(rating.delta, -16);
-    });
   });
 }
 

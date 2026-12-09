@@ -19,6 +19,7 @@ void main() {
       VoidCallback? onPreviousGame,
       VoidCallback? onNextGame,
       bool isPlaying = false,
+      bool compact = false,
       String? moveLabel,
       String? previousMoveShortcutLabel,
       String? nextMoveShortcutLabel,
@@ -29,6 +30,7 @@ void main() {
         MaterialApp(
           home: Scaffold(
             body: MoveNavigationBar(
+              compact: compact,
               canGoBack: canBack,
               canGoForward: canForward,
               onFirst: onFirst ?? () {},
@@ -159,6 +161,45 @@ void main() {
       expect(_byDesktopTooltip('Autoplay (*)'), findsOneWidget);
       expect(_byDesktopTooltip('Flip board (F)'), findsOneWidget);
     });
+
+    for (final width in [320.0, 168.0]) {
+      testWidgets('compact controls keep 44px tap targets at width $width', (
+        tester,
+      ) async {
+        await tester.binding.setSurfaceSize(Size(width, 568));
+        addTearDown(() => tester.binding.setSurfaceSize(null));
+        var nextMoves = 0;
+        await pumpBar(
+          tester,
+          compact: true,
+          canBack: true,
+          onNext: () => nextMoves++,
+          onPlayPause: () {},
+          onPreviousGame: () {},
+          onNextGame: () {},
+          nextMoveShortcutLabel: '→',
+        );
+        final next = _byDesktopTooltip('Next move');
+        final previous = _byDesktopTooltip('Previous move');
+        final flip = _byDesktopTooltip('Flip board');
+        for (final target in [next, previous, flip]) {
+          expect(tester.getSize(target), const Size.square(44));
+        }
+        expect(_byDesktopTooltip('Next game'), findsNothing);
+        if (width == 168) {
+          expect(
+            tester.getTopLeft(flip).dy,
+            greaterThan(tester.getTopLeft(previous).dy),
+          );
+        } else {
+          expect(tester.getTopLeft(flip).dy, tester.getTopLeft(previous).dy);
+        }
+        await tester.tap(next);
+        await tester.pumpAndSettle();
+        expect(nextMoves, 1);
+        expect(tester.takeException(), isNull);
+      });
+    }
   });
 }
 

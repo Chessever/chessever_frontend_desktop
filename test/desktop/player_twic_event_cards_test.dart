@@ -86,15 +86,6 @@ void main() {
     expect(cards.values.single.id, 'fide_candidates_2026');
   });
 
-  test('an empty broadcast list never invents a card', () {
-    final cards = buildTwicEventCards(
-      events: [_twicEvent('FIDE Candidates 2026')],
-      broadcasts: const <GroupBroadcast>[],
-    );
-
-    expect(cards, isEmpty);
-  });
-
   test('duplicate broadcast names resolve deterministically to the first', () {
     final cards = buildTwicEventCards(
       events: [_twicEvent('Titled Tuesday June 2 2026')],

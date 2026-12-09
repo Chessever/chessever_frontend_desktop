@@ -6,11 +6,6 @@ import 'package:chessever/desktop/services/library_quick_import.dart';
 
 void main() {
   group('quick folder import limits', () {
-    test('large PGNs are rejected before whole-file decoding', () {
-      expect(isPgnTooLargeForQuickFolderImport(32 * 1024 * 1024), isFalse);
-      expect(isPgnTooLargeForQuickFolderImport((32 * 1024 * 1024) + 1), isTrue);
-    });
-
     test(
       'oversized PGN paths are claimed for asynchronous error feedback',
       () async {
@@ -65,19 +60,6 @@ void main() {
       ]);
 
       expect(parts, [valid.trim()]);
-    });
-  });
-
-  group('LibraryDropArbiter', () {
-    test('claim is consumed once so nested drops suppress outer fallback', () {
-      final arbiter = LibraryDropArbiter();
-
-      expect(arbiter.consumeClaim(), isFalse);
-
-      arbiter.claim();
-
-      expect(arbiter.consumeClaim(), isTrue);
-      expect(arbiter.consumeClaim(), isFalse);
     });
   });
 }

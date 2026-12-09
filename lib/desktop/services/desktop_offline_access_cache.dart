@@ -85,12 +85,14 @@ class DesktopOfflineAccessCache {
     return DesktopOfflineVerification(
       accountId: accountId,
       wasActive: isActive,
-      verifiedAt: verifiedAtMs == null
-          ? null
-          : DateTime.fromMillisecondsSinceEpoch(verifiedAtMs),
-      knownExpiry: expiresAtMs == null
-          ? null
-          : DateTime.fromMillisecondsSinceEpoch(expiresAtMs),
+      verifiedAt:
+          verifiedAtMs == null
+              ? null
+              : DateTime.fromMillisecondsSinceEpoch(verifiedAtMs),
+      knownExpiry:
+          expiresAtMs == null
+              ? null
+              : DateTime.fromMillisecondsSinceEpoch(expiresAtMs),
       inBillingGracePeriod: inBillingGracePeriod,
       window: gracePeriod,
     );

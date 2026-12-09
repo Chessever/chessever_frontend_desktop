@@ -188,12 +188,14 @@ class _CollectionOfferFieldsState extends ConsumerState<CollectionOfferFields> {
     final before = _saved;
     final after = _draft;
     if (id == null || before == null || after == null || _saving) return;
-    final problem = after.problem;
+    final offerChanged = !after.sameOfferAs(before);
+    // Only an offer the author changed is checked: a book left on a sold
+    // mode while selling is closed still takes new copy rules.
+    final problem = offerChanged ? after.problem : null;
     if (problem != null) {
       setState(() => _error = problem);
       return;
     }
-    final offerChanged = !after.sameOfferAs(before);
     setState(() {
       _saving = true;
       _error = null;
@@ -218,7 +220,15 @@ class _CollectionOfferFieldsState extends ConsumerState<CollectionOfferFields> {
       });
       widget.onSaved?.call(saved, offerChanged);
     } on CollectionOfferException catch (e) {
-      if (mounted) setState(() => _error = e.message);
+      if (!mounted) return;
+      setState(() {
+        _error = e.message;
+        // The copy rules went through before the offer was refused: they
+        // are saved now, and the offer change stays in the draft.
+        if (e.copyRulesSaved) {
+          _saved = before.copyWith(copyRules: after.copyRules);
+        }
+      });
     } catch (_) {
       if (mounted) {
         setState(
@@ -495,9 +505,11 @@ class _CollectionOfferFieldsState extends ConsumerState<CollectionOfferFields> {
         key: const ValueKey('collection-offer-copy-summary'),
         style: _hintStyle,
       ),
-      Text(
-        'Single games can keep their own level from chessever.com/account.',
-        style: _hintStyle,
+      const SizedBox(height: 14),
+      _GameCopyList(
+        bookId: widget.bookId!,
+        bookLevel: saved.copyRules.analysis,
+        enabled: widget.enabled,
       ),
       const SizedBox(height: 16),
       if (offerChanged && saved.isPublished) ...[
@@ -793,6 +805,399 @@ class _GroupsRow extends StatelessWidget {
           ],
         ),
       ],
+    );
+  }
+}
+
+/// One game's choice in the per-game Copy control (CONTRACT §10.3).
+enum CollectionGameCopyChoice {
+  /// No entry of its own: the game follows the book's level.
+  bookDefault,
+  full,
+  moves,
+  none;
+
+  /// The level written to `gameCopy`; null removes the game's entry.
+  CollectionCopyLevel? get level => switch (this) {
+    bookDefault => null,
+    full => CollectionCopyLevel.full,
+    moves => CollectionCopyLevel.moves,
+    none => CollectionCopyLevel.none,
+  };
+
+  static CollectionGameCopyChoice of(CollectionCopyLevel? override) =>
+      switch (override) {
+        null => bookDefault,
+        CollectionCopyLevel.full => full,
+        CollectionCopyLevel.moves => moves,
+        CollectionCopyLevel.none => none,
+      };
+}
+
+/// The console's words for a copy level.
+String collectionCopyLevelLabel(CollectionCopyLevel level) => switch (level) {
+  CollectionCopyLevel.full => 'Moves and analysis',
+  CollectionCopyLevel.moves => 'Moves only',
+  CollectionCopyLevel.none => 'Not copyable',
+};
+
+/// The per-game Copy options, in order, by their label: the book default
+/// first, naming what it is now ("Book default (Moves only)").
+Map<String, CollectionGameCopyChoice> collectionGameCopyChoices(
+  CollectionCopyLevel bookLevel,
+) => {
+  for (final choice in CollectionGameCopyChoice.values)
+    collectionGameCopyChoiceLabel(choice, bookLevel): choice,
+};
+
+String collectionGameCopyChoiceLabel(
+  CollectionGameCopyChoice choice,
+  CollectionCopyLevel bookLevel,
+) =>
+    choice.level == null
+        ? 'Book default (${collectionCopyLevelLabel(bookLevel)})'
+        : collectionCopyLevelLabel(choice.level!);
+
+/// "Single games": what a copy of each game holds, one game at a time or
+/// several at once. Each change is saved at once, in a body holding only
+/// `gameCopy`, so a live book stays live (§10.2).
+class _GameCopyList extends ConsumerStatefulWidget {
+  const _GameCopyList({
+    required this.bookId,
+    required this.bookLevel,
+    required this.enabled,
+  });
+
+  final String bookId;
+
+  /// The book's own level (`copyRules.analysis`) as saved.
+  final CollectionCopyLevel bookLevel;
+  final bool enabled;
+
+  @override
+  ConsumerState<_GameCopyList> createState() => _GameCopyListState();
+}
+
+class _GameCopyListState extends ConsumerState<_GameCopyList> {
+  List<CollectionGameCopyRow>? _rows;
+  final Set<String> _selected = {};
+  CollectionGameCopyChoice? _bulk;
+  bool _loading = false;
+  bool _working = false;
+  String? _error;
+  String? _notice;
+
+  /// Bumped when the rows change from outside a select, so each shows its
+  /// game's value again.
+  int _generation = 0;
+
+  @override
+  void didUpdateWidget(_GameCopyList oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.bookId != widget.bookId) {
+      setState(() {
+        _rows = null;
+        _selected.clear();
+        _error = null;
+        _notice = null;
+      });
+    }
+  }
+
+  Future<void> _load() async {
+    setState(() {
+      _loading = true;
+      _error = null;
+      _notice = null;
+    });
+    try {
+      final rows = await ref
+          .read(collectionOfferPublisherProvider)
+          .listGames(widget.bookId);
+      if (!mounted) return;
+      setState(() {
+        _rows = rows;
+        _selected.removeWhere((id) => !rows.any((row) => row.id == id));
+        _generation++;
+      });
+    } on CollectionOfferException catch (e) {
+      if (mounted) setState(() => _error = e.message);
+    } catch (_) {
+      if (mounted) {
+        setState(
+          () => _error = "Couldn't load the games. Retry when connected.",
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _loading = false);
+    }
+  }
+
+  Future<void> _apply(
+    Iterable<String> ids,
+    CollectionGameCopyChoice choice,
+  ) async {
+    final targets = ids.toSet();
+    if (targets.isEmpty || _working) return;
+    setState(() {
+      _working = true;
+      _error = null;
+      _notice = null;
+    });
+    try {
+      await ref
+          .read(collectionOfferPublisherProvider)
+          .setGameCopy(widget.bookId, targets, choice.level);
+      if (!mounted) return;
+      setState(() {
+        _rows = [
+          for (final row in _rows ?? const <CollectionGameCopyRow>[])
+            targets.contains(row.id) ? row.withOverride(choice.level) : row,
+        ];
+        _generation++;
+        _notice =
+            targets.length == 1
+                ? 'Saved. It applies now.'
+                : 'Saved for ${targets.length} games. It applies now.';
+      });
+    } on CollectionOfferException catch (e) {
+      if (mounted) _applyFailed(e.message, targets.length);
+    } catch (_) {
+      if (mounted) {
+        _applyFailed(
+          "Couldn't save the games' copy. Retry when connected.",
+          targets.length,
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _working = false);
+    }
+  }
+
+  /// A refused save. Over [kCollectionGameCopyMax] games it went in several
+  /// requests, and the first may have been saved: the list is read again
+  /// (Retry) rather than shown as it was.
+  void _applyFailed(String message, int count) {
+    setState(() {
+      _error = message;
+      _generation++;
+      if (count > kCollectionGameCopyMax) {
+        _rows = null;
+        _selected.clear();
+      }
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final rows = _rows;
+    final enabled = widget.enabled && !_working;
+    final choices = collectionGameCopyChoices(widget.bookLevel);
+    return Column(
+      key: const ValueKey('collection-game-copy'),
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        _Label('Single games'),
+        const SizedBox(height: 4),
+        Text(
+          'A game can hold more or less than the book: keep one game back, '
+          'or let one go with its analysis. Who may copy stays as above.',
+          style: _hintStyle,
+        ),
+        const SizedBox(height: 8),
+        if (rows == null)
+          Align(
+            alignment: Alignment.centerLeft,
+            child: DesktopDialogButton(
+              key: const ValueKey('collection-game-copy-load'),
+              label:
+                  _loading
+                      ? 'Loading…'
+                      : _error == null
+                      ? 'Choose per game'
+                      : 'Retry',
+              onPress:
+                  widget.enabled && !_loading ? () => unawaited(_load()) : null,
+            ),
+          )
+        else if (rows.isEmpty)
+          Text('This collection has no games yet.', style: _hintStyle)
+        else ...[
+          Wrap(
+            spacing: 12,
+            runSpacing: 8,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [
+              FCheckbox(
+                key: const ValueKey('collection-game-copy-all'),
+                label: Text(
+                  _selected.isEmpty
+                      ? 'Select all'
+                      : '${_selected.length} selected',
+                ),
+                value: _selected.length == rows.length,
+                enabled: enabled,
+                onChange:
+                    (all) => setState(() {
+                      _selected.clear();
+                      if (all) _selected.addAll(rows.map((row) => row.id));
+                    }),
+              ),
+              SizedBox(
+                width: 240,
+                child: FSelect<CollectionGameCopyChoice>(
+                  key: ValueKey('collection-game-copy-bulk-$_generation'),
+                  hint: 'Copy for the selected games',
+                  enabled: enabled && _selected.isNotEmpty,
+                  initialValue: _bulk,
+                  onChange: (choice) => setState(() => _bulk = choice),
+                  items: choices,
+                ),
+              ),
+              DesktopDialogButton(
+                key: const ValueKey('collection-game-copy-apply'),
+                label: 'Apply',
+                onPress:
+                    enabled && _selected.isNotEmpty && _bulk != null
+                        ? () => unawaited(_apply(_selected, _bulk!))
+                        : null,
+              ),
+            ],
+          ),
+          const SizedBox(height: 8),
+          ConstrainedBox(
+            constraints: const BoxConstraints(maxHeight: 360),
+            child: ListView.builder(
+              shrinkWrap: true,
+              itemCount: rows.length,
+              itemBuilder: (context, index) {
+                final row = rows[index];
+                return _GameCopyRow(
+                  key: ValueKey('collection-game-copy-row-${row.id}'),
+                  row: row,
+                  generation: _generation,
+                  bookLevel: widget.bookLevel,
+                  choices: choices,
+                  selected: _selected.contains(row.id),
+                  enabled: enabled,
+                  onSelected:
+                      (on) => setState(() {
+                        if (on) {
+                          _selected.add(row.id);
+                        } else {
+                          _selected.remove(row.id);
+                        }
+                      }),
+                  onChoice: (choice) => unawaited(_apply([row.id], choice)),
+                );
+              },
+            ),
+          ),
+        ],
+        if (_error != null || _notice != null) ...[
+          const SizedBox(height: 8),
+          Semantics(
+            liveRegion: true,
+            child: Text(
+              _error ?? _notice!,
+              style: TextStyle(
+                color: _error != null ? kRedColor : kWhiteColor70,
+                fontSize: 12.5,
+                height: 1.4,
+              ),
+            ),
+          ),
+        ],
+      ],
+    );
+  }
+}
+
+/// One game: a box to select it, who played, and its Copy control.
+class _GameCopyRow extends StatelessWidget {
+  const _GameCopyRow({
+    super.key,
+    required this.row,
+    required this.generation,
+    required this.bookLevel,
+    required this.choices,
+    required this.selected,
+    required this.enabled,
+    required this.onSelected,
+    required this.onChoice,
+  });
+
+  final CollectionGameCopyRow row;
+  final int generation;
+  final CollectionCopyLevel bookLevel;
+  final Map<String, CollectionGameCopyChoice> choices;
+  final bool selected;
+  final bool enabled;
+  final ValueChanged<bool> onSelected;
+  final ValueChanged<CollectionGameCopyChoice> onChoice;
+
+  @override
+  Widget build(BuildContext context) {
+    final card = row.card;
+    final players = '${card.white.name} - ${card.black.name}';
+    final detail = [
+      if (card.result.trim().isNotEmpty && card.result != '*') card.result,
+      if ((card.event ?? '').trim().isNotEmpty) card.event!.trim(),
+    ].join(', ');
+    final current = CollectionGameCopyChoice.of(row.copyOverride);
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 4),
+      child: Row(
+        children: [
+          FCheckbox(
+            value: selected,
+            enabled: enabled,
+            semanticsLabel: 'Select $players',
+            onChange: onSelected,
+          ),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  players,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                    color: kWhiteColor,
+                    fontSize: 12.5,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+                if (detail.isNotEmpty)
+                  Text(
+                    detail,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: _hintStyle,
+                  ),
+              ],
+            ),
+          ),
+          const SizedBox(width: 10),
+          SizedBox(
+            width: 240,
+            child: FSelect<CollectionGameCopyChoice>(
+              key: ValueKey(
+                'collection-game-copy-${row.id}-${current.name}-$generation',
+              ),
+              hint: 'Copy',
+              enabled: enabled,
+              initialValue: current,
+              onChange: (choice) {
+                if (choice != null && choice != current) onChoice(choice);
+              },
+              items: choices,
+            ),
+          ),
+        ],
+      ),
     );
   }
 }

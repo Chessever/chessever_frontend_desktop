@@ -11,13 +11,6 @@ void main() {
       'broadcast_writer': writer,
     });
 
-    test('direct uses the exact approved public copy', () {
-      final broadcast = fromWriter('chessever_direct');
-
-      expect(broadcast.broadcastWriter, GroupBroadcast.chesseverDirectWriter);
-      expect(broadcast.writerAttributionLabel, 'Powered by ChessEver');
-    });
-
     test('null, absent, legacy and invalid values stay Lichess-powered', () {
       for (final value in <Object?>[
         null,

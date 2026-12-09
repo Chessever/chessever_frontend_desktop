@@ -242,7 +242,9 @@ class HighlightsPainter extends CustomPainter {
         lastMoveDetails != oldDelegate.lastMoveDetails ||
         selectedDetails != oldDelegate.selectedDetails ||
         validMoveColor != oldDelegate.validMoveColor ||
-        squareHighlights != oldDelegate.squareHighlights;
+        // Callers rebuild this map on every build; compare by value so a
+        // scrolled card grid does not repaint unchanged highlights.
+        !mapEquals(squareHighlights, oldDelegate.squareHighlights);
   }
 }
 

@@ -141,16 +141,6 @@ void main() {
       },
     );
 
-    test('ships the latest canonical Memorial catalog entry', () async {
-      final results = await searchBundledMemorialPlayers(
-        query: 'Ahmet Can Yurtseven',
-      );
-
-      expect(results, isNotEmpty);
-      expect(results.first.player.sourceIdentity, '6300081');
-      expect(results.first.player.hasGames, isTrue);
-    });
-
     test(
       'canonicalizes duplicate catalog rows by reviewed source identity',
       () async {

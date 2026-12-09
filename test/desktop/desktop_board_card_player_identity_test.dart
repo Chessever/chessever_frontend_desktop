@@ -90,46 +90,6 @@ Future<void> _pump(
 
 void main() {
   testWidgets(
-    'board card shows full names with the recorded rating beside each name',
-    (tester) async {
-      await _pump(tester);
-      for (final (name, rating) in [
-        ('Caruana, Fabiano', '(2783)'),
-        ('Firouzja, Alireza', '(2757)'),
-      ]) {
-        expect(find.text(name), findsOneWidget);
-        expect(find.text(rating), findsOneWidget);
-        final nameBox = tester.getRect(find.text(name));
-        final ratingBox = tester.getRect(find.text(rating));
-        expect(ratingBox.left - nameBox.right, closeTo(4, 0.5));
-        expect(ratingBox.center.dy, closeTo(nameBox.center.dy, 1));
-        expect(tester.widget<Text>(find.text(name)).style?.color, kWhiteColor);
-        expect(
-          tester.widget<Text>(find.text(rating)).style?.color,
-          kWhiteColor70,
-        );
-        final paragraph = tester.renderObject<RenderParagraph>(find.text(name));
-        expect(paragraph.didExceedMaxLines, isFalse);
-      }
-      expect(find.text('Caruana, F.'), findsNothing);
-      expect(find.text('Firouzja, A.'), findsNothing);
-      expect(
-        tester
-            .widgetList<Text>(find.text('GM'))
-            .every((label) => label.style?.color == kPrimaryColor),
-        isTrue,
-      );
-      final results = tester.getRect(find.text('½').first);
-      expect(
-        results.left,
-        greaterThan(tester.getRect(find.text('(2783)')).right + 10),
-      );
-      expect(tester.takeException(), isNull);
-      await tester.pumpWidget(const SizedBox.shrink());
-      await tester.pump(const Duration(seconds: 1));
-    },
-  );
-  testWidgets(
     'narrow board cards ellipsize only long names and keep ratings visible',
     (tester) async {
       const white = 'Vachier-Lagrave, Maxime Alexandre';

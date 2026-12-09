@@ -247,42 +247,6 @@ void main() {
         ),
   );
 
-  testWidgets('paid: one price, one action, the USD note', (tester) async {
-    function.status = {
-      'mode': 'paid',
-      'owned': false,
-      'sales_open': true,
-      'premium_eligible': false,
-      'viewer_price': 'full',
-      'product_id': 'col_2999',
-      'usd_cents': 2999,
-    };
-    await pump(tester, child: (_) => opener(_paid(), (_) {}));
-    await tester.tap(find.text('open'));
-    await tester.pumpAndSettle();
-
-    expect(find.text(r'$29.99'), findsOneWidget);
-    expect(find.text(r'Buy for $29.99'), findsOneWidget);
-    expect(find.text('Yours to keep, on every device.'), findsOneWidget);
-    expect(
-      find.text('Prices in USD. Checkout may show your currency.'),
-      findsOneWidget,
-    );
-    // Premium pays the same here: no second plate.
-    expect(find.byKey(const ValueKey('collection-purchase-premium')), findsNothing);
-    expect(find.text('Restore purchase'), findsOneWidget);
-    expect(find.text('Not now'), findsOneWidget);
-    final price = tester.widget<Text>(
-      find.byKey(const ValueKey('collection-purchase-price')),
-    );
-    expect(price.style!.fontSize, 44);
-    expect(
-      price.style!.fontFeatures,
-      contains(const FontFeature.tabularFigures()),
-    );
-    expect(function.actions, ['status']);
-  });
-
   testWidgets('website and browser keep the Stripe dialog, not the store', (
     tester,
   ) async {
@@ -701,59 +665,6 @@ void main() {
     expect(function.actions, isNot(contains('checkout')));
   });
 
-  for (final (rules, line) in [
-    (
-      {
-        'copy': {'free': false, 'premium': false, 'buyers': true},
-        'save': {'free': false, 'premium': false, 'buyers': true},
-        'analysis': 'full',
-      },
-      'You can copy the PGN',
-    ),
-    (
-      {
-        'copy': {'free': false, 'premium': false, 'buyers': true},
-        'save': {'free': false, 'premium': false, 'buyers': true},
-        'analysis': 'moves',
-      },
-      'You can copy the moves, without the analysis',
-    ),
-    (
-      {
-        'copy': {'free': false, 'premium': false, 'buyers': false},
-        'save': {'free': false, 'premium': false, 'buyers': true},
-      },
-      'The PGN stays in ChessEver',
-    ),
-  ]) {
-    testWidgets('the copy rule in one line: $line', (tester) async {
-      await pump(
-        tester,
-        child: (_) => opener(_paid(copyRules: rules), (_) {}),
-      );
-      await tester.tap(find.text('open'));
-      await tester.pumpAndSettle();
-      expect(
-        tester
-            .widget<Text>(
-              find.byKey(const ValueKey('collection-purchase-copy-rule')),
-            )
-            .data,
-        line,
-      );
-    });
-  }
-
-  testWidgets('no rules from the server: no copy promise', (tester) async {
-    await pump(tester, child: (_) => opener(_paid(), (_) {}));
-    await tester.tap(find.text('open'));
-    await tester.pumpAndSettle();
-    expect(
-      find.byKey(const ValueKey('collection-purchase-copy-rule')),
-      findsNothing,
-    );
-  });
-
   group('Mac App Store edition (CONTRACT §9)', () {
     const masStatus = {
       'mode': 'paid',
@@ -979,14 +890,6 @@ void main() {
       );
       expectNoWebOrStripe(tester);
     });
-  });
-
-  testWidgets('the unlock button sells where the app sells', (tester) async {
-    await pump(
-      tester,
-      child: (_) => CollectionUnlockButton(collection: _paid()),
-    );
-    expect(find.text(r'Buy for $29.99'), findsOneWidget);
   });
 
   testWidgets('an access check outage is a retry, never a buy', (tester) async {

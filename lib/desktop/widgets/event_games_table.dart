@@ -1,4 +1,5 @@
 import 'package:chessever/desktop/state/board_split_view.dart';
+import 'package:chessever/desktop/shell/compact_web_layout.dart';
 import 'package:chessever/desktop/widgets/game_drag_source.dart';
 import 'package:chessever/desktop/widgets/game_tab_drag_payload.dart';
 import 'package:chessever/desktop/combined/combined_category.dart';
@@ -6849,6 +6850,7 @@ class _DatabaseGamesList extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    final compact = isCompactWebLayout(context);
     final showDatabasePagination =
         isLoadingMoreDatabase || databaseHasMore || databaseLoadError != null;
     final showContinuationPagination =
@@ -6870,49 +6872,39 @@ class _DatabaseGamesList extends ConsumerWidget {
       itemBuilder: (context, index) {
         if (index < games.length) {
           final game = games[index];
+          Future<void> openGame({required bool inNewTab, bool focus = true}) =>
+              _openEventGame(
+                ref: ref,
+                context: context,
+                container: ProviderScope.containerOf(context, listen: false),
+                kind: _GameListKind.database,
+                game: game,
+                eventGames: copyScopeGames,
+                tournamentTitle: tournamentTitle,
+                activeArgs: activeArgs,
+                inNewTab: inNewTab,
+                focus: focus,
+              );
+
           return _DatabaseGameRow(
             key: game.id == _activeSelectionId ? selectedRowKey : null,
             game: game,
             selected: _isSelected(game),
-            dragPayload: GameTabDragPayload(
-              id: game.id,
-              label: gameDragLabel(game.whitePlayer, game.blackPlayer),
-              spawn:
-                  (_, {required focus}) => _openEventGame(
-                    ref: ref,
-                    context: context,
-                    container: ProviderScope.containerOf(
-                      context,
-                      listen: false,
+            openContextMenuOnLongPress: compact,
+            dragPayload:
+                compact
+                    ? null
+                    : GameTabDragPayload(
+                      id: game.id,
+                      label: gameDragLabel(game.whitePlayer, game.blackPlayer),
+                      spawn:
+                          (_, {required focus}) =>
+                              openGame(inNewTab: true, focus: focus),
                     ),
-                    kind: _GameListKind.database,
-                    game: game,
-                    eventGames: copyScopeGames,
-                    tournamentTitle: tournamentTitle,
-                    activeArgs: activeArgs,
-                    inNewTab: true,
-                    focus: focus,
-                  ),
-            ),
             onTap: ({required bool inNewTab, required bool shiftPressed}) {
               if (inNewTab) {
                 onHighlightGame(game);
-                unawaited(
-                  _openEventGame(
-                    ref: ref,
-                    context: context,
-                    container: ProviderScope.containerOf(
-                      context,
-                      listen: false,
-                    ),
-                    kind: _GameListKind.database,
-                    game: game,
-                    eventGames: copyScopeGames,
-                    tournamentTitle: tournamentTitle,
-                    activeArgs: activeArgs,
-                    inNewTab: true,
-                  ),
-                );
+                unawaited(openGame(inNewTab: true));
                 return;
               }
               if (shiftPressed) {
@@ -6920,23 +6912,15 @@ class _DatabaseGamesList extends ConsumerWidget {
                 return;
               }
               onHighlightGame(game);
+              if (compact) unawaited(openGame(inNewTab: false));
             },
-            onDoubleTap: ({required bool inNewTab}) {
-              onHighlightGame(game);
-              unawaited(
-                _openEventGame(
-                  ref: ref,
-                  context: context,
-                  container: ProviderScope.containerOf(context, listen: false),
-                  kind: _GameListKind.database,
-                  game: game,
-                  eventGames: copyScopeGames,
-                  tournamentTitle: tournamentTitle,
-                  activeArgs: activeArgs,
-                  inNewTab: inNewTab,
-                ),
-              );
-            },
+            onDoubleTap:
+                compact
+                    ? null
+                    : ({required bool inNewTab}) {
+                      onHighlightGame(game);
+                      unawaited(openGame(inNewTab: inNewTab));
+                    },
             onSecondaryTap: (position) async {
               final action = await showDesktopContextMenu<_GameRowAction>(
                 context: context,
@@ -7057,6 +7041,7 @@ class _DatabaseGameRow extends StatefulWidget {
     required this.onTap,
     required this.onDoubleTap,
     required this.onSecondaryTap,
+    required this.openContextMenuOnLongPress,
     this.dragPayload,
   });
 
@@ -7067,8 +7052,9 @@ class _DatabaseGameRow extends StatefulWidget {
   final GameTabDragPayload? dragPayload;
   final void Function({required bool inNewTab, required bool shiftPressed})
   onTap;
-  final void Function({required bool inNewTab}) onDoubleTap;
+  final void Function({required bool inNewTab})? onDoubleTap;
   final ValueChanged<Offset> onSecondaryTap;
+  final bool openContextMenuOnLongPress;
 
   @override
   State<_DatabaseGameRow> createState() => _DatabaseGameRowState();
@@ -7116,8 +7102,17 @@ class _DatabaseGameRowState extends State<_DatabaseGameRow> {
         padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
         child: ClickCursor(
           child: MouseRegion(
-            onEnter: (_) => setState(() => _hovered = true),
-            onExit: (_) => setState(() => _hovered = false),
+            onEnter: (_) {
+              if (!scrollHoverSuppressed) setState(() => _hovered = true);
+            },
+            onHover: (_) {
+              if (!_hovered && !scrollHoverSuppressed) {
+                setState(() => _hovered = true);
+              }
+            },
+            onExit: (_) {
+              if (_hovered) setState(() => _hovered = false);
+            },
             child: GestureDetector(
               behavior: HitTestBehavior.opaque,
               onTapDown: _captureGestureModifiers,
@@ -7127,9 +7122,17 @@ class _DatabaseGameRowState extends State<_DatabaseGameRow> {
                     shiftPressed: _shiftForGesture(),
                   ),
               onDoubleTap:
-                  () => widget.onDoubleTap(inNewTab: _newTabForGesture()),
+                  widget.onDoubleTap == null
+                      ? null
+                      : () =>
+                          widget.onDoubleTap!(inNewTab: _newTabForGesture()),
               onSecondaryTapUp:
                   (details) => widget.onSecondaryTap(details.globalPosition),
+              onLongPressStart:
+                  widget.openContextMenuOnLongPress
+                      ? (details) =>
+                          widget.onSecondaryTap(details.globalPosition)
+                      : null,
               child: AnimatedContainer(
                 duration: const Duration(milliseconds: 90),
                 curve: Curves.easeOutCubic,
@@ -7274,6 +7277,7 @@ class _EventRoundTable extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final compact = isCompactWebLayout(context);
     final columns = <AdaptiveColumn<TournamentGameSummary>>[
       if (showBoardColumn)
         AdaptiveColumn<TournamentGameSummary>(
@@ -7319,18 +7323,21 @@ class _EventRoundTable extends StatelessWidget {
             scrollController: verticalController,
             horizontalScrollController: horizontalController,
             showHeader: false,
+            openContextMenuOnLongPress: compact,
             padding: const EdgeInsets.symmetric(horizontal: 6),
             rowMinHeight: 48,
             rowKeyBuilder:
                 (game) => game.id == _activeSelectionId ? selectedRowKey : null,
             rowDragPayload:
-                (game) => GameTabDragPayload(
-                  id: game.id,
-                  label: gameDragLabel(game.whitePlayer, game.blackPlayer),
-                  spawn:
-                      (_, {required focus}) =>
-                          onOpenGame(game, inNewTab: true, focus: focus),
-                ),
+                compact
+                    ? null
+                    : (game) => GameTabDragPayload(
+                      id: game.id,
+                      label: gameDragLabel(game.whitePlayer, game.blackPlayer),
+                      spawn:
+                          (_, {required focus}) =>
+                              onOpenGame(game, inNewTab: true, focus: focus),
+                    ),
             onRowTap: (
               game, {
               required bool inNewTab,
@@ -7343,17 +7350,18 @@ class _EventRoundTable extends StatelessWidget {
                 onRangeHighlightGame(game);
                 return;
               }
-              if (inNewTab) {
-                onHighlightGame(game);
-                unawaited(onOpenGame(game, inNewTab: true));
-                return;
+              onHighlightGame(game);
+              if (compact || inNewTab) {
+                unawaited(onOpenGame(game, inNewTab: inNewTab));
               }
-              onHighlightGame(game);
             },
-            onRowDoubleTap: (game, {required bool inNewTab}) {
-              onHighlightGame(game);
-              unawaited(onOpenGame(game, inNewTab: inNewTab));
-            },
+            onRowDoubleTap:
+                compact
+                    ? null
+                    : (game, {required bool inNewTab}) {
+                      onHighlightGame(game);
+                      unawaited(onOpenGame(game, inNewTab: inNewTab));
+                    },
             onRowSecondaryTap: (game, position) async {
               final action = await showDesktopContextMenu<_GameRowAction>(
                 context: context,

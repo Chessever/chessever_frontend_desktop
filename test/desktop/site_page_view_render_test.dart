@@ -1,0 +1,663 @@
+import 'package:flutter/gestures.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:hooks_riverpod/hooks_riverpod.dart';
+
+import 'package:chessever/desktop/panes/desktop_site_page_pane.dart';
+import 'package:chessever/desktop/services/editorial/editorial_links.dart';
+import 'package:chessever/desktop/site_pages/site_page_model.dart';
+import 'package:chessever/desktop/site_pages/site_page_registry.dart';
+import 'package:chessever/desktop/site_pages/site_page_state.dart';
+import 'package:chessever/desktop/site_pages/site_page_view.dart';
+import 'package:chessever/desktop/site_pages/widgets/site_rich_text.dart';
+
+const _doc = SitePageDocument(
+  page: SitePage.about,
+  title: 'Synthetic page',
+  description: 'A standfirst that sets the page up.',
+  updated: 'July 1, 2026',
+  blocks: <SitePageBlock>[
+    SiteParagraph(<SiteSpan>[
+      SiteSpan('Read about '),
+      SiteSpan('Premium plans', href: '/premium'),
+      SiteSpan(' and '),
+      SiteSpan('the bold part', bold: true),
+      SiteSpan('.'),
+    ]),
+    SiteHeading('First section'),
+    SiteList(<List<SiteSpan>>[
+      <SiteSpan>[SiteSpan('Bullet one')],
+      <SiteSpan>[SiteSpan('Bullet two')],
+    ]),
+    SiteList(<List<SiteSpan>>[
+      <SiteSpan>[SiteSpan('Step one')],
+      <SiteSpan>[SiteSpan('Step two')],
+    ], ordered: true),
+    SiteHeading('Facts', level: 3),
+    SiteFacts(<SiteFact>[
+      SiteFact('Platforms', 'macOS, Windows, Linux'),
+      SiteFact('Price', 'Free to download'),
+    ], title: 'Key facts'),
+    SiteHeading('Questions'),
+    SiteFaqs(<SiteFaq>[
+      SiteFaq('Is it free?', <SiteSpan>[SiteSpan('Answer about pricing.')]),
+      SiteFaq('Is it fast?', <SiteSpan>[SiteSpan('Answer about speed.')]),
+    ]),
+    SiteHeading('Comparison'),
+    SiteTable(
+      title: 'ChessEver vs others',
+      columns: <String>['Feature', 'ColA', 'ColB'],
+      rows: <List<String>>[
+        <String>['Live boards', 'YesA1', 'NoB1'],
+        <String>['A much longer row label that wraps', 'YesA2', 'NoB2'],
+      ],
+    ),
+    SiteHeading('More'),
+    SiteLinks(<SiteLink>[
+      SiteLink(
+        label: 'Read the FAQ',
+        href: '/faq',
+        description: 'Quick answers.',
+      ),
+    ], title: 'Related pages'),
+    SiteCallToAction(label: 'Explore Desktop', href: '/desktop'),
+  ],
+);
+
+Widget _app(
+  Widget child,
+  List<Uri> opened, {
+  List<Override> extra = const [],
+}) => ProviderScope(
+  overrides: [
+    desktopEditorialLinkOpenerProvider.overrideWithValue((context, uri) async {
+      opened.add(uri);
+    }),
+    ...extra,
+  ],
+  child: MaterialApp(home: Scaffold(body: child)),
+);
+
+Future<void> _pump(
+  WidgetTester tester,
+  Widget child,
+  List<Uri> opened, {
+  Size size = const Size(1400, 900),
+  List<Override> extra = const [],
+}) async {
+  tester.view.physicalSize = size;
+  tester.view.devicePixelRatio = 1;
+  addTearDown(tester.view.reset);
+  await tester.pumpWidget(_app(child, opened, extra: extra));
+  await tester.pump();
+  // forui's tappables start short timers on press; let them finish.
+  addTearDown(() => tester.pump(const Duration(seconds: 1)));
+}
+
+/// A page long enough that every section can reach the top edge.
+SitePageDocument _longDoc() => SitePageDocument(
+  page: SitePage.privacy,
+  title: 'Long page',
+  description: 'Many sections.',
+  blocks: <SitePageBlock>[
+    for (var s = 0; s < 8; s++) ...[
+      SiteHeading('Section $s'),
+      for (var p = 0; p < 6; p++)
+        SiteParagraph(<SiteSpan>[
+          SiteSpan('Paragraph $p of section $s. ' * 12),
+        ]),
+    ],
+  ],
+);
+
+Future<void> _scrollTo(WidgetTester tester, Finder finder) =>
+    tester.scrollUntilVisible(
+      finder,
+      200,
+      scrollable:
+          find
+              .descendant(
+                of: find.byType(CustomScrollView),
+                matching: find.byType(Scrollable),
+              )
+              .first,
+    );
+
+void main() {
+  testWidgets('renders the header and every block type', (tester) async {
+    final opened = <Uri>[];
+    await _pump(tester, const SitePageView(document: _doc), opened);
+
+    expect(find.text('Synthetic page'), findsOneWidget);
+    expect(find.text('A standfirst that sets the page up.'), findsOneWidget);
+    expect(find.text('Last updated July 1, 2026'), findsOneWidget);
+    expect(find.text('On chessever.com'), findsOneWidget);
+    expect(find.text('First section'), findsWidgets);
+    expect(find.text('Bullet one'), findsOneWidget);
+    expect(find.text('1.'), findsOneWidget);
+    expect(find.text('2.'), findsOneWidget);
+    expect(find.text('Platforms'), findsOneWidget);
+    expect(find.text('macOS, Windows, Linux'), findsOneWidget);
+
+    await _scrollTo(tester, find.text('Explore Desktop'));
+    expect(find.text('Read the FAQ'), findsOneWidget);
+    expect(find.text('Quick answers.'), findsOneWidget);
+  });
+
+  testWidgets('an inline link resolves against chessever.com and opens', (
+    tester,
+  ) async {
+    final opened = <Uri>[];
+    await _pump(tester, const SitePageView(document: _doc), opened);
+
+    await tester.tapOnText(find.textRange.ofSubstring('Premium plans'));
+    await tester.pump();
+    expect(opened, [Uri.parse('https://chessever.com/premium')]);
+  });
+
+  testWidgets('an inline link opens from the keyboard', (tester) async {
+    final opened = <Uri>[];
+    await _pump(tester, const SitePageView(document: _doc), opened);
+
+    final focus = tester.widget<Focus>(
+      find
+          .descendant(
+            of: find.byType(SiteRichText).first,
+            matching: find.byType(Focus),
+          )
+          .last,
+    );
+    focus.focusNode!.requestFocus();
+    await tester.pump();
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+    await tester.pump();
+    expect(opened, [Uri.parse('https://chessever.com/premium')]);
+  });
+
+  testWidgets('the call to action and related links open their pages', (
+    tester,
+  ) async {
+    final opened = <Uri>[];
+    await _pump(tester, const SitePageView(document: _doc), opened);
+
+    await _scrollTo(tester, find.text('Explore Desktop'));
+    await tester.tap(find.text('Explore Desktop'));
+    await tester.pump();
+    await tester.tap(find.text('Read the FAQ'));
+    await tester.pump();
+    expect(opened, [
+      Uri.parse('https://chessever.com/desktop'),
+      Uri.parse('https://chessever.com/faq'),
+    ]);
+  });
+
+  testWidgets('a question opens and closes', (tester) async {
+    final opened = <Uri>[];
+    await _pump(tester, const SitePageView(document: _doc), opened);
+
+    await _scrollTo(tester, find.text('Is it fast?'));
+    expect(find.text('Answer about pricing.'), findsNothing);
+
+    await tester.tap(find.text('Is it free?'));
+    await tester.pumpAndSettle();
+    expect(find.text('Answer about pricing.'), findsOneWidget);
+    expect(find.text('Answer about speed.'), findsNothing);
+
+    await tester.tap(find.text('Is it free?'));
+    await tester.pumpAndSettle();
+    expect(find.text('Answer about pricing.'), findsNothing);
+  });
+
+  testWidgets('table cells line up by column', (tester) async {
+    final opened = <Uri>[];
+    await _pump(tester, const SitePageView(document: _doc), opened);
+
+    await _scrollTo(tester, find.text('NoB2'));
+    double left(String text) => tester.getTopLeft(find.text(text)).dx;
+    double top(String text) => tester.getTopLeft(find.text(text)).dy;
+
+    expect(left('Live boards'), left('Feature'));
+    expect(left('YesA1'), left('ColA'));
+    expect(left('YesA2'), left('ColA'));
+    expect(left('NoB1'), left('ColB'));
+    expect(left('NoB2'), left('ColB'));
+    // Cells of one row share a top edge, whatever the label's length.
+    expect(top('YesA2'), top('A much longer row label that wraps'));
+    expect(top('NoB2'), top('YesA2'));
+    expect(left('ColA'), greaterThan(left('Feature')));
+    expect(left('ColB'), greaterThan(left('ColA')));
+  });
+
+  testWidgets('wide panes list the headings and jump to one', (tester) async {
+    final opened = <Uri>[];
+    await _pump(tester, SitePageView(document: _longDoc()), opened);
+
+    expect(find.text('On this page'), findsOneWidget);
+    final toc = find.byKey(const ValueKey('site_toc_5'));
+    expect(toc, findsOneWidget);
+    await tester.tap(toc);
+    await tester.pumpAndSettle();
+
+    final heading = find.descendant(
+      of: find.byType(CustomScrollView),
+      matching: find.text('Section 5'),
+    );
+    expect(heading, findsOneWidget);
+    final y = tester.getTopLeft(heading).dy;
+    expect(y, greaterThanOrEqualTo(0));
+    expect(y, lessThan(80));
+
+    // The contents follow the section being read.
+    final entry = tester.widget<Text>(
+      find.descendant(of: toc, matching: find.text('Section 5')),
+    );
+    expect(entry.style?.fontWeight, FontWeight.w600);
+  });
+
+  testWidgets('narrow panes have no table of contents', (tester) async {
+    final opened = <Uri>[];
+    await _pump(
+      tester,
+      const SitePageView(document: _doc),
+      opened,
+      size: const Size(1000, 900),
+    );
+    expect(find.text('On this page'), findsNothing);
+  });
+
+  testWidgets('PageDown and End scroll the page', (tester) async {
+    final opened = <Uri>[];
+    await _pump(
+      tester,
+      const SitePageView(document: _doc),
+      opened,
+      size: const Size(900, 500),
+    );
+    final scrollable = tester.state<ScrollableState>(
+      find
+          .descendant(
+            of: find.byType(CustomScrollView),
+            matching: find.byType(Scrollable),
+          )
+          .first,
+    );
+    final focus = tester.widget<Focus>(
+      find
+          .descendant(
+            of: find.byType(SiteRichText).first,
+            matching: find.byType(Focus),
+          )
+          .last,
+    );
+    focus.focusNode!.requestFocus();
+    await tester.pump();
+
+    await tester.sendKeyEvent(LogicalKeyboardKey.pageDown);
+    await tester.pumpAndSettle();
+    expect(scrollable.position.pixels, greaterThan(0));
+
+    await tester.sendKeyEvent(LogicalKeyboardKey.end);
+    await tester.pumpAndSettle();
+    expect(
+      scrollable.position.pixels,
+      closeTo(scrollable.position.maxScrollExtent, 1),
+    );
+  });
+
+  testWidgets('the pane shows the tab\'s page', (tester) async {
+    final opened = <Uri>[];
+    await _pump(
+      tester,
+      const DesktopSitePagePane(tabId: 'site-1'),
+      opened,
+      extra: [
+        desktopSitePageByTabIdProvider.overrideWith(
+          (ref) => const {'site-1': SitePage.faq},
+        ),
+      ],
+    );
+    expect(find.byType(SitePageView), findsOneWidget);
+    expect(find.text("This page isn't available"), findsNothing);
+  });
+
+  testWidgets('an unknown page says so and offers the website', (tester) async {
+    final opened = <Uri>[];
+    await _pump(tester, const DesktopSitePagePane(tabId: 'missing'), opened);
+    expect(find.text("This page isn't available"), findsOneWidget);
+    expect(find.text('Open chessever.com'), findsOneWidget);
+    expect(find.byType(SitePageView), findsNothing);
+  });
+
+  testWidgets('every carried page renders top to bottom', (tester) async {
+    for (final page in SitePage.values) {
+      final opened = <Uri>[];
+      final document = sitePageDocument(page);
+      await _pump(
+        tester,
+        SitePageView(key: ValueKey(page), document: document),
+        opened,
+      );
+      expect(find.text(document.title), findsOneWidget, reason: page.name);
+      await tester.drag(find.byType(CustomScrollView), const Offset(0, -20000));
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull, reason: page.name);
+    }
+  });
+
+  ScrollPosition pagePosition(WidgetTester tester) =>
+      tester
+          .state<ScrollableState>(
+            find
+                .descendant(
+                  of: find.byType(CustomScrollView),
+                  matching: find.byType(Scrollable),
+                )
+                .first,
+          )
+          .position;
+
+  Finder pageText(String text) => find.descendant(
+    of: find.byType(CustomScrollView),
+    matching: find.text(text),
+  );
+
+  testWidgets('a tab\'s #fragment lands on its section, once', (tester) async {
+    final opened = <Uri>[];
+    await _pump(
+      tester,
+      const DesktopSitePagePane(tabId: 'site-1'),
+      opened,
+      extra: [
+        desktopSitePageByTabIdProvider.overrideWith(
+          (ref) => const {'site-1': SitePage.terms},
+        ),
+        desktopSitePageAnchorByTabIdProvider.overrideWith(
+          (ref) => const {'site-1': 'billing', 'site-2': 'fair-use'},
+        ),
+      ],
+    );
+    await tester.pumpAndSettle();
+
+    final heading = pageText('Billing Terms:');
+    expect(heading, findsOneWidget);
+    final y = tester.getTopLeft(heading).dy;
+    expect(y, greaterThanOrEqualTo(0));
+    expect(y, lessThan(120));
+    expect(pagePosition(tester).pixels, greaterThan(0));
+
+    final container = ProviderScope.containerOf(
+      tester.element(find.byType(SitePageView)),
+    );
+    // Only this tab's entry is taken.
+    expect(container.read(desktopSitePageAnchorByTabIdProvider), {
+      'site-2': 'fair-use',
+    });
+  });
+
+  testWidgets('a link into the same page scrolls there, not out', (
+    tester,
+  ) async {
+    final opened = <Uri>[];
+    final base = _longDoc();
+    final document = SitePageDocument(
+      page: base.page,
+      title: base.title,
+      description: base.description,
+      blocks: <SitePageBlock>[
+        const SiteParagraph(<SiteSpan>[
+          SiteSpan('Jump to five', href: '#five'),
+          SiteSpan(' or '),
+          SiteSpan('jump to six', href: '/privacy-policy#six'),
+        ]),
+        for (final block in base.blocks)
+          if (block case SiteHeading(:final text))
+            SiteHeading(
+              text,
+              anchor: switch (text) {
+                'Section 5' => 'five',
+                'Section 6' => 'six',
+                _ => null,
+              },
+            )
+          else
+            block,
+      ],
+    );
+    await _pump(
+      tester,
+      SitePageView(document: document),
+      opened,
+      size: const Size(900, 700),
+    );
+
+    await tester.tapOnText(find.textRange.ofSubstring('Jump to five'));
+    await tester.pumpAndSettle();
+    expect(opened, isEmpty);
+    var y = tester.getTopLeft(pageText('Section 5')).dy;
+    expect(y, inInclusiveRange(0, 80));
+
+    await tester.sendKeyEvent(LogicalKeyboardKey.home);
+    await tester.pumpAndSettle();
+    await tester.tapOnText(find.textRange.ofSubstring('jump to six'));
+    await tester.pumpAndSettle();
+    expect(opened, isEmpty);
+    y = tester.getTopLeft(pageText('Section 6')).dy;
+    expect(y, inInclusiveRange(0, 80));
+  });
+
+  testWidgets('wheel steps over the contents scroll the page', (tester) async {
+    final opened = <Uri>[];
+    await _pump(tester, SitePageView(document: _longDoc()), opened);
+    final position = pagePosition(tester);
+    expect(position.pixels, 0);
+
+    final pointer = TestPointer(1, PointerDeviceKind.mouse);
+    final onEntry = tester.getCenter(find.byKey(const ValueKey('site_toc_2')));
+    await tester.sendEventToBinding(pointer.hover(onEntry));
+    await tester.sendEventToBinding(pointer.scroll(const Offset(0, 300)));
+    await tester.pumpAndSettle();
+    final afterEntry = position.pixels;
+    expect(afterEntry, greaterThan(0));
+
+    // Under the entries the strip is the page's own.
+    final below = Offset(onEntry.dx, 880);
+    await tester.sendEventToBinding(pointer.hover(below));
+    await tester.sendEventToBinding(pointer.scroll(const Offset(0, 300)));
+    await tester.pumpAndSettle();
+    expect(position.pixels, greaterThan(afterEntry));
+  });
+
+  testWidgets('a trackpad swipe over the contents scrolls the page', (
+    tester,
+  ) async {
+    final opened = <Uri>[];
+    await _pump(tester, SitePageView(document: _longDoc()), opened);
+    final position = pagePosition(tester);
+
+    final onEntry = tester.getCenter(find.byKey(const ValueKey('site_toc_2')));
+    final gesture = await tester.createGesture(
+      kind: PointerDeviceKind.trackpad,
+    );
+    await gesture.panZoomStart(onEntry);
+    for (var i = 1; i <= 10; i++) {
+      await gesture.panZoomUpdate(onEntry, pan: Offset(0, -30.0 * i));
+      await tester.pump(const Duration(milliseconds: 16));
+    }
+    await gesture.panZoomEnd();
+    await tester.pumpAndSettle();
+    expect(position.pixels, greaterThan(100));
+  });
+
+  testWidgets('the page takes keyboard focus without a click', (tester) async {
+    final opened = <Uri>[];
+    await _pump(
+      tester,
+      const DesktopSitePagePane(tabId: 'site-1'),
+      opened,
+      size: const Size(900, 500),
+      extra: [
+        desktopSitePageByTabIdProvider.overrideWith(
+          (ref) => const {'site-1': SitePage.terms},
+        ),
+      ],
+    );
+    await tester.pump();
+    await tester.sendKeyEvent(LogicalKeyboardKey.pageDown);
+    await tester.pumpAndSettle();
+    expect(pagePosition(tester).pixels, greaterThan(0));
+  });
+
+  testWidgets('the page leaves a focused text field alone', (tester) async {
+    final opened = <Uri>[];
+    final field = FocusNode();
+    addTearDown(field.dispose);
+    await _pump(
+      tester,
+      Column(
+        children: [
+          TextField(focusNode: field),
+          const Expanded(child: SitePageView(document: _doc)),
+        ],
+      ),
+      opened,
+      size: const Size(900, 500),
+    );
+    field.requestFocus();
+    await tester.pump();
+    // Showing the page again (a tab switch) must not take the field's focus.
+    await tester.pumpWidget(
+      _app(
+        Column(
+          children: [
+            TextField(focusNode: field),
+            const Expanded(
+              child: TickerMode(
+                enabled: false,
+                child: SitePageView(document: _doc),
+              ),
+            ),
+          ],
+        ),
+        opened,
+      ),
+    );
+    await tester.pumpWidget(
+      _app(
+        Column(
+          children: [
+            TextField(focusNode: field),
+            const Expanded(
+              child: TickerMode(
+                enabled: true,
+                child: SitePageView(document: _doc),
+              ),
+            ),
+          ],
+        ),
+        opened,
+      ),
+    );
+    await tester.pump();
+    expect(field.hasFocus, isTrue);
+  });
+
+  testWidgets('a table cell\'s link opens', (tester) async {
+    final opened = <Uri>[];
+    await _pump(
+      tester,
+      const SitePageView(
+        document: SitePageDocument(
+          page: SitePage.privacy,
+          title: 'Table page',
+          description: '',
+          blocks: <SitePageBlock>[
+            SiteTable(
+              columns: <String>['Service', 'Data Shared'],
+              rows: <List<String>>[
+                <String>['Stripe', 'Billing details. Privacy policy'],
+              ],
+              cellSpans: <(int, int), List<SiteSpan>>{
+                (0, 1): <SiteSpan>[
+                  SiteSpan('Billing details. '),
+                  SiteSpan(
+                    'Privacy policy',
+                    href: 'https://stripe.com/privacy',
+                  ),
+                ],
+              },
+            ),
+          ],
+        ),
+      ),
+      opened,
+    );
+    expect(
+      find.descendant(
+        of: find.byKey(const ValueKey('site_table_grid')),
+        matching: find.byType(SiteRichText),
+      ),
+      findsOneWidget,
+    );
+    await tester.tapOnText(find.textRange.ofSubstring('Privacy policy'));
+    await tester.pump();
+    expect(opened, [Uri.parse('https://stripe.com/privacy')]);
+  });
+
+  testWidgets('calls to action and bare links each share a row', (
+    tester,
+  ) async {
+    final opened = <Uri>[];
+    await _pump(
+      tester,
+      const SitePageView(
+        document: SitePageDocument(
+          page: SitePage.about,
+          title: 'Row page',
+          description: '',
+          blocks: <SitePageBlock>[
+            SiteCallToAction(label: 'Download for iOS', href: '/ios'),
+            SiteCallToAction(label: 'Download for Android', href: '/android'),
+            SiteLinks(<SiteLink>[
+              SiteLink(label: 'Discord', href: 'https://discord.gg/x'),
+              SiteLink(label: '@chesseverapp', href: 'https://x.com/x'),
+            ]),
+          ],
+        ),
+      ),
+      opened,
+    );
+    double top(String text) => tester.getTopLeft(find.text(text)).dy;
+    double left(String text) => tester.getTopLeft(find.text(text)).dx;
+    expect(top('Download for Android'), top('Download for iOS'));
+    expect(left('Download for Android'), greaterThan(left('Download for iOS')));
+    expect(top('@chesseverapp'), top('Discord'));
+    expect(left('@chesseverapp'), greaterThan(left('Discord')));
+    // No standfirst for an empty description.
+    expect(
+      find.descendant(
+        of: find.byType(CustomScrollView),
+        matching: find.byWidgetPredicate(
+          (w) => w is Text && w.data != null && w.data!.isEmpty,
+        ),
+      ),
+      findsNothing,
+    );
+  });
+
+  test('root-relative hrefs resolve against chessever.com', () {
+    expect(
+      resolveSiteHref('/premium'),
+      Uri.parse('https://chessever.com/premium'),
+    );
+    expect(
+      resolveSiteHref('mailto:info@chessever.com'),
+      Uri.parse('mailto:info@chessever.com'),
+    );
+    expect(
+      resolveSiteHref('https://lichess.org/'),
+      Uri.parse('https://lichess.org/'),
+    );
+    expect(resolveSiteHref('  '), isNull);
+  });
+}

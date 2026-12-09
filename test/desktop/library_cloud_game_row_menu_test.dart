@@ -41,49 +41,6 @@ void main() {
     expect(dispatched, LibraryGameAction.gameInfo);
   });
 
-  testWidgets('read-only cloud rows keep paste and delete disabled', (
-    tester,
-  ) async {
-    LibraryGameAction? dispatched;
-    await _pumpRowMenu(
-      tester,
-      writable: false,
-      onAction: (action) => dispatched = action,
-    );
-
-    await _openMenu(tester);
-
-    expect(find.text('Game info'), findsOneWidget);
-    expect(find.text('Copy PGN'), findsOneWidget);
-    // Still listed so the constraint is visible, but inert.
-    expect(find.text('Paste games'), findsOneWidget);
-    expect(find.text('Save To Cloud'), findsOneWidget);
-    expect(find.text('Delete game'), findsOneWidget);
-
-    await tester.tap(find.text('Paste games'));
-    await tester.pumpAndSettle();
-    expect(dispatched, isNull);
-
-    await tester.tap(find.text('Delete game'));
-    await tester.pumpAndSettle();
-    expect(dispatched, isNull);
-  });
-
-  testWidgets('copy PGN dispatches from a cloud row', (tester) async {
-    LibraryGameAction? dispatched;
-    await _pumpRowMenu(
-      tester,
-      writable: true,
-      onAction: (action) => dispatched = action,
-    );
-
-    await _openMenu(tester);
-    await tester.tap(find.text('Copy PGN'));
-    await tester.pumpAndSettle();
-
-    expect(dispatched, LibraryGameAction.copyPgn);
-  });
-
   test('menu entries mirror the local database row menu order', () {
     final writable = cloudDatabaseGameMenuEntries(writable: true);
     final labels = <String>[

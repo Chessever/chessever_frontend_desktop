@@ -172,9 +172,10 @@ class LocalChessSource {
 
   final String id;
   final String _label;
-  String get label => paths.length == 1
-      ? convertedDatabaseDisplayLabel(paths.single, _label)
-      : _label;
+  String get label =>
+      paths.length == 1
+          ? convertedDatabaseDisplayLabel(paths.single, _label)
+          : _label;
   final List<String> paths;
   final String rootPath;
   final DateTime scannedAt;
@@ -207,13 +208,15 @@ abstract class LocalChessNode {
     if (node is LocalChessFolderNode) {
       // A single-file virtual root can carry its child's old file caption.
       // Physical folder names are otherwise left untouched.
-      if (node.children.length == 1 && node.children.single is LocalChessFileNode) {
+      if (node.children.length == 1 &&
+          node.children.single is LocalChessFileNode) {
         return convertedDatabaseDisplayLabel(node.children.single.path, _name);
       }
       return _name;
     }
     return convertedDatabaseDisplayLabel(path, _name);
   }
+
   final String path;
   final String relativePath;
 }
@@ -554,9 +557,10 @@ class LocalRawPgnCatalogDescriptor {
       label: json['label'] as String,
       rootPath: json['rootPath'] as String,
       fileSizeBytes: json['fileSizeBytes'] as int,
-      modifiedAt: modifiedAtMs == null
-          ? null
-          : DateTime.fromMillisecondsSinceEpoch(modifiedAtMs),
+      modifiedAt:
+          modifiedAtMs == null
+              ? null
+              : DateTime.fromMillisecondsSinceEpoch(modifiedAtMs),
       contentFingerprint: json['contentFingerprint'] as String,
       fullSha256: json['fullSha256'] as String? ?? '',
       totalGames: json['totalGames'] as int,
@@ -640,7 +644,8 @@ class LocalChessGame {
       );
       final entry = _entryFromPgnChunk(raw);
       if (entry == null ||
-          (hasMoves && !entry.hasMoves &&
+          (hasMoves &&
+              !entry.hasMoves &&
               !localPgnHasValidSetupHeaders(entry.game.metadata))) {
         throw StateError(
           'The local PGN moves are unavailable. Refresh the database.',
@@ -659,7 +664,15 @@ class LocalChessGame {
   }
 
   bool _matchesKnownIdentity(_ParsedLocalChessGame entry) {
-    for (final key in const ['Event', 'White', 'Black', 'Date', 'Round', 'SetUp', 'FEN']) {
+    for (final key in const [
+      'Event',
+      'White',
+      'Black',
+      'Date',
+      'Round',
+      'SetUp',
+      'FEN',
+    ]) {
       final expected = game.metadata[key]?.toString().trim() ?? '';
       if (expected.isNotEmpty &&
           expected != '?' &&
@@ -732,7 +745,8 @@ class LocalChessGame {
     }
     final entry = _entryFromPgnChunk(raw);
     if (entry == null ||
-        (hasMoves && !entry.hasMoves &&
+        (hasMoves &&
+            !entry.hasMoves &&
             !localPgnHasValidSetupHeaders(entry.game.metadata))) {
       return null;
     }

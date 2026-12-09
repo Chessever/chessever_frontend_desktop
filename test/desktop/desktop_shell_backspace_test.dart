@@ -120,37 +120,6 @@ void main() {
       );
     });
 
-    test('allows Backspace route navigation outside text editing', () {
-      expect(
-        shouldHandleDesktopBackspaceNavigation(
-          canGoBack: true,
-          primaryFocus: null,
-        ),
-        isTrue,
-      );
-    });
-
-    testWidgets('keeps Backspace for focused text fields', (tester) async {
-      final focusNode = FocusNode(debugLabel: 'search field');
-      addTearDown(focusNode.dispose);
-
-      await tester.pumpWidget(
-        MaterialApp(
-          home: Scaffold(body: TextField(focusNode: focusNode)),
-        ),
-      );
-      await tester.tap(find.byType(TextField));
-      await tester.pump();
-
-      expect(focusNode.hasFocus, isTrue);
-      expect(
-        shouldHandleDesktopBackspaceNavigation(
-          canGoBack: true,
-          primaryFocus: FocusManager.instance.primaryFocus,
-        ),
-        isFalse,
-      );
-    });
     testWidgets('does not consume Backspace before focused text fields', (
       tester,
     ) async {

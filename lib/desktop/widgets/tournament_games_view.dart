@@ -28,6 +28,7 @@ import 'package:chessever/desktop/widgets/library/my_likes/like_tags_dialog.dart
 import 'package:chessever/repository/liked_games/liked_games_provider.dart';
 import 'package:chessever/desktop/panes/tournament_detail_pane.dart'
     show tournamentDetailGamesSearchByTabIdProvider;
+import 'package:chessever/desktop/shell/compact_web_layout.dart';
 import 'package:chessever/desktop/services/desktop_board_window_service.dart';
 import 'package:chessever/desktop/services/desktop_game_library_saver.dart';
 import 'package:chessever/desktop/services/desktop_share_actions.dart';
@@ -37,8 +38,8 @@ import 'package:chessever/desktop/state/active_player.dart';
 import 'package:chessever/desktop/state/active_tournament.dart';
 import 'package:chessever/desktop/state/desktop_tabs.dart';
 import 'package:chessever/desktop/state/tournament_games.dart';
-import 'package:chessever/screens/chessboard/provider/current_eval_provider.dart'
-    show gameCardEvalScrollGate;
+import 'package:chessever/desktop/widgets/live_cards_scroll_pause.dart'
+    show holdGameCardEvalScrollGate, releaseGameCardEvalScrollGate;
 import 'package:chessever/desktop/widgets/cursor_mode.dart';
 import 'package:chessever/desktop/widgets/desktop_compact_player_identity.dart';
 import 'package:chessever/desktop/widgets/desktop_context_menu.dart';
@@ -561,6 +562,9 @@ class _TournamentGamesViewState extends ConsumerState<TournamentGamesView> {
   @override
   void dispose() {
     _debounce?.cancel();
+    // Unmounted mid-scroll: release the eval gate so other card surfaces
+    // are not left cache-only.
+    releaseGameCardEvalScrollGate(this);
     _scrollIdleTimer?.cancel();
     for (final notifier in _pollingNotifiersByTourId.values) {
       if (notifier.mounted) {
@@ -661,7 +665,7 @@ class _TournamentGamesViewState extends ConsumerState<TournamentGamesView> {
     _setLiveCardsPausedForScroll(true);
     // WEB PARITY: while this surface scrolls, a card whose eval is not cached
     // locally does no evaluation I/O at all.
-    gameCardEvalScrollGate = true;
+    holdGameCardEvalScrollGate(this);
     _scrollIdleTimer?.cancel();
     _scrollIdleTimer = Timer(_scrollIdleDelay, _markLiveCardsIdle);
   }
@@ -674,7 +678,7 @@ class _TournamentGamesViewState extends ConsumerState<TournamentGamesView> {
   void _markLiveCardsIdle() {
     if (!mounted) return;
     _setLiveCardsPausedForScroll(false);
-    gameCardEvalScrollGate = false;
+    releaseGameCardEvalScrollGate(this);
   }
 
   void _setLiveCardsPausedForScroll(bool paused) {
@@ -738,6 +742,8 @@ class _TournamentGamesViewState extends ConsumerState<TournamentGamesView> {
 
   @override
   Widget build(BuildContext context) {
+    final compact = isCompactWebLayout(context);
+    final gutter = compact ? 12.0 : 24.0;
     final combinedSelected = ref.watch(combinedTournamentSelectedProvider);
     final sourceExpansion = ref.watch(combinedGroupExpansionProvider);
     if (_lastCombinedSelection != combinedSelected) {
@@ -1057,7 +1063,9 @@ class _TournamentGamesViewState extends ConsumerState<TournamentGamesView> {
               child: DesktopSearchField(
                 controller: _searchController,
                 hintText:
-                    'Search games in this tournament (player, opening, ECO)…',
+                    compact
+                        ? 'Search games'
+                        : 'Search games in this tournament (player, opening, ECO)…',
                 onChanged: _runSearch,
                 onClear: () {
                   _debounce?.cancel();
@@ -1082,15 +1090,21 @@ class _TournamentGamesViewState extends ConsumerState<TournamentGamesView> {
                 // The glyph is unboxed, so focus needs a ring of its own.
                 focusRingRadius: 6,
                 onPress: () => setAllRoundsExpanded(allRoundsCollapsed),
-                child: header_icon.DesktopHeaderIconButton(
-                  key: const ValueKey<String>('tournament-games-collapse-all'),
-                  unboxed: true,
-                  message: collapseAllLabel,
-                  icon:
-                      allRoundsCollapsed
-                          ? Icons.unfold_more_rounded
-                          : Icons.unfold_less_rounded,
-                  onPress: () => setAllRoundsExpanded(allRoundsCollapsed),
+                child: SizedBox(
+                  width: compact ? 44 : null,
+                  height: compact ? 44 : null,
+                  child: header_icon.DesktopHeaderIconButton(
+                    key: const ValueKey<String>(
+                      'tournament-games-collapse-all',
+                    ),
+                    unboxed: true,
+                    message: collapseAllLabel,
+                    icon:
+                        allRoundsCollapsed
+                            ? Icons.unfold_more_rounded
+                            : Icons.unfold_less_rounded,
+                    onPress: () => setAllRoundsExpanded(allRoundsCollapsed),
+                  ),
                 ),
               ),
             ],
@@ -1112,7 +1126,9 @@ class _TournamentGamesViewState extends ConsumerState<TournamentGamesView> {
             _lastStableGrouped == null)
           const Expanded(child: _LoadingState())
         else ...[
-          searchField(padding: const EdgeInsets.fromLTRB(24, 12, 24, 4)),
+          searchField(
+            padding: EdgeInsets.fromLTRB(gutter, compact ? 8 : 12, gutter, 4),
+          ),
           const SizedBox(height: 4),
           if (grouped.filteredRounds.isEmpty &&
               grouped.matchFormatHeader == null)
@@ -1130,7 +1146,7 @@ class _TournamentGamesViewState extends ConsumerState<TournamentGamesView> {
                 bucket:
                     (constraints) => DesktopGameCardsFlow.columnCountForWidth(
                       layout,
-                      (constraints.maxWidth - 48)
+                      (constraints.maxWidth - gutter * 2)
                           .clamp(0, double.infinity)
                           .toDouble(),
                     ),
@@ -1206,10 +1222,10 @@ class _TournamentGamesViewState extends ConsumerState<TournamentGamesView> {
                                   const ScrollCacheExtent.viewport(0.15),
                               slivers: [
                                 SliverPadding(
-                                  padding: const EdgeInsets.fromLTRB(
-                                    24,
+                                  padding: EdgeInsets.fromLTRB(
+                                    gutter,
                                     0,
-                                    24,
+                                    gutter,
                                     24,
                                   ),
                                   sliver: SliverMainAxisGroup(
@@ -1334,10 +1350,12 @@ class TournamentGamesHeaderControls extends ConsumerWidget {
     super.key,
     required this.tabId,
     required this.showKnockoutPresentation,
+    this.compact = false,
   });
 
   final String tabId;
   final bool showKnockoutPresentation;
+  final bool compact;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -1359,74 +1377,90 @@ class TournamentGamesHeaderControls extends ConsumerWidget {
             )
             : null;
 
+    final filters = DesktopSegmentedTabs<_TournamentGamesQuickFilter>(
+      tabs: const [
+        DesktopSegmentedTab(
+          value: _TournamentGamesQuickFilter.all,
+          label: 'All',
+          icon: Icons.format_list_bulleted_rounded,
+        ),
+        DesktopSegmentedTab(
+          value: _TournamentGamesQuickFilter.live,
+          label: 'Live',
+          mark: LiveFirstMark(),
+        ),
+      ],
+      selected: selectedQuickFilter,
+      height: compact ? 44 : 38,
+      wrap: compact,
+      onChanged: (next) {
+        if (next == selectedQuickFilter) return;
+        if (combined) {
+          ref.read(combinedTournamentDisplayModeProvider.notifier).state =
+              next == _TournamentGamesQuickFilter.live
+                  ? GameDisplayMode.hideFinishedGames
+                  : GameDisplayMode.all;
+          return;
+        }
+        switch (next) {
+          case _TournamentGamesQuickFilter.all:
+            unawaited(
+              ref.read(gamesTourScreenProvider.notifier).showAllGames(),
+            );
+          case _TournamentGamesQuickFilter.live:
+            unawaited(
+              ref.read(gamesTourScreenProvider.notifier).hideFinishedGames(),
+            );
+        }
+      },
+    );
+    final presentation =
+        knockoutPresentation == null
+            ? null
+            : DesktopSegmentedTabs<DesktopKnockoutGamesPresentation>(
+              tabs: [
+                DesktopSegmentedTab(
+                  value: DesktopKnockoutGamesPresentation.matchSeries,
+                  label: compact ? 'Matches' : 'Match series',
+                  icon: compact ? null : Icons.account_tree_outlined,
+                ),
+                DesktopSegmentedTab(
+                  value: DesktopKnockoutGamesPresentation.allBoards,
+                  label: 'All boards',
+                  icon: compact ? null : Icons.grid_view_outlined,
+                ),
+              ],
+              selected: knockoutPresentation,
+              height: compact ? 44 : 38,
+              wrap: compact,
+              onChanged:
+                  (next) =>
+                      ref
+                          .read(
+                            tournamentKnockoutGamesPresentationByTabIdProvider(
+                              tabId,
+                            ).notifier,
+                          )
+                          .state = next,
+            );
+    if (compact) {
+      return Wrap(
+        spacing: 8,
+        runSpacing: 4,
+        crossAxisAlignment: WrapCrossAlignment.center,
+        children: [
+          filters,
+          const GameViewModeToggle(buttonSize: 44),
+          if (presentation != null) presentation,
+        ],
+      );
+    }
     return Row(
       mainAxisSize: MainAxisSize.min,
+      spacing: 10,
       children: [
-        DesktopSegmentedTabs<_TournamentGamesQuickFilter>(
-          tabs: const [
-            DesktopSegmentedTab(
-              value: _TournamentGamesQuickFilter.all,
-              label: 'All',
-              icon: Icons.format_list_bulleted_rounded,
-            ),
-            DesktopSegmentedTab(
-              value: _TournamentGamesQuickFilter.live,
-              label: 'Live',
-              mark: LiveFirstMark(),
-            ),
-          ],
-          selected: selectedQuickFilter,
-          onChanged: (next) {
-            if (next == selectedQuickFilter) return;
-            if (combined) {
-              ref.read(combinedTournamentDisplayModeProvider.notifier).state =
-                  next == _TournamentGamesQuickFilter.live
-                      ? GameDisplayMode.hideFinishedGames
-                      : GameDisplayMode.all;
-              return;
-            }
-            switch (next) {
-              case _TournamentGamesQuickFilter.all:
-                unawaited(
-                  ref.read(gamesTourScreenProvider.notifier).showAllGames(),
-                );
-              case _TournamentGamesQuickFilter.live:
-                unawaited(
-                  ref
-                      .read(gamesTourScreenProvider.notifier)
-                      .hideFinishedGames(),
-                );
-            }
-          },
-        ),
-        if (knockoutPresentation != null) ...[
-          const SizedBox(width: 10),
-          DesktopSegmentedTabs<DesktopKnockoutGamesPresentation>(
-            tabs: const [
-              DesktopSegmentedTab(
-                value: DesktopKnockoutGamesPresentation.matchSeries,
-                label: 'Match series',
-                icon: Icons.account_tree_outlined,
-              ),
-              DesktopSegmentedTab(
-                value: DesktopKnockoutGamesPresentation.allBoards,
-                label: 'All boards',
-                icon: Icons.grid_view_outlined,
-              ),
-            ],
-            selected: knockoutPresentation,
-            onChanged:
-                (next) =>
-                    ref
-                        .read(
-                          tournamentKnockoutGamesPresentationByTabIdProvider(
-                            tabId,
-                          ).notifier,
-                        )
-                        .state = next,
-          ),
-        ],
-        const SizedBox(width: 10),
+        filters,
+        if (presentation != null) presentation,
         const GameViewModeToggle(),
       ],
     );
@@ -1801,23 +1835,24 @@ class _TournamentGamesSliverGrid extends StatelessWidget {
       for (var index = 0; index < games.length; index++)
         games[index].gameId: index,
     };
-    return SliverGrid(
-      gridDelegate: gridDelegate,
-      delegate: SliverChildBuilderDelegate(
-        (context, index) {
-          final game = games[index];
-          // WEB PARITY (.ce-cell `contain: layout paint`, components.css): a
-          // card's own clock/eval repaint must not dirty its neighbours.
-          // WEB PARITY (BoardGrid.tsx:366 `key={board.id}` + TanStack row
-          // recycling): the card's identity key lives on the delegate's
-          // own child, and `findChildIndexCallback` maps it back to its
-          // index, so a filtered/reordered round moves a card's element
-          // instead of destroying and re-inflating it (and its Realtime
-          // subscription).
-          return RepaintBoundary(
-            key: ValueKey<String>(
-              'tournament-lazy-card:$scopeId:${game.gameId}',
-            ),
+    final delegate = SliverChildBuilderDelegate(
+      (context, index) {
+        final game = games[index];
+        // WEB PARITY (.ce-cell `contain: layout paint`, components.css): a
+        // card's own clock/eval repaint must not dirty its neighbours.
+        // WEB PARITY (BoardGrid.tsx:366 `key={board.id}` + TanStack row
+        // recycling): the card's identity key lives on the delegate's
+        // own child, and `findChildIndexCallback` maps it back to its
+        // index, so a filtered/reordered round moves a card's element
+        // instead of destroying and re-inflating it (and its Realtime
+        // subscription).
+        // The identity key stays on the outermost child, which in list view
+        // also draws the row's divider.
+        return _GameRowSlot(
+          key: ValueKey<String>('tournament-lazy-card:$scopeId:${game.gameId}'),
+          index: index,
+          listRow: layout == DesktopCardLayout.list,
+          child: RepaintBoundary(
             child: _CombinedRoundWatch(
               roundId: game.roundId,
               child: DesktopGameKeyboardItem(
@@ -1846,27 +1881,64 @@ class _TournamentGamesSliverGrid extends StatelessWidget {
                 ),
               ),
             ),
-          );
-        },
-        childCount: games.length,
-        findChildIndexCallback: (Key key) {
-          if (key is! ValueKey<String>) return null;
-          final prefix = 'tournament-lazy-card:$scopeId:';
-          final value = key.value;
-          if (!value.startsWith(prefix)) return null;
-          final gameId = value.substring(prefix.length);
-          return indexByGameId[gameId];
-        },
-        // Cards outside the viewport must dispose their Riverpod listeners.
-        // Selection lives in DesktopGameKeyboardFocus, not in card State, so
-        // keeping every historical child alive only wastes realtime/CPU work.
-        addAutomaticKeepAlives: false,
-        // Each child already has an explicit RepaintBoundary above. Avoid the
-        // delegate adding a second layer around the same expensive mini-board.
-        addRepaintBoundaries: false,
-      ),
+          ),
+        );
+      },
+      childCount: games.length,
+      findChildIndexCallback: (Key key) {
+        if (key is! ValueKey<String>) return null;
+        final prefix = 'tournament-lazy-card:$scopeId:';
+        final value = key.value;
+        if (!value.startsWith(prefix)) return null;
+        final gameId = value.substring(prefix.length);
+        return indexByGameId[gameId];
+      },
+      // Cards outside the viewport must dispose their Riverpod listeners.
+      // Selection lives in DesktopGameKeyboardFocus, not in card State, so
+      // keeping every historical child alive only wastes realtime/CPU work.
+      addAutomaticKeepAlives: false,
+      // Each child already has an explicit RepaintBoundary above. Avoid the
+      // delegate adding a second layer around the same expensive mini-board.
+      addRepaintBoundaries: false,
     );
+    if (layout == DesktopCardLayout.list) {
+      // List view: one panel per round holds every row (Home v3).
+      return DesktopGameListPanelScope(
+        child: DecoratedSliver(
+          decoration: kDesktopGameListPanelDecoration,
+          sliver: SliverPadding(
+            padding: const EdgeInsets.symmetric(
+              vertical: kGameListPanelPadding,
+            ),
+            sliver: SliverFixedExtentList(
+              itemExtent: metrics.tileHeight,
+              delegate: delegate,
+            ),
+          ),
+        ),
+      );
+    }
+    return SliverGrid(gridDelegate: gridDelegate, delegate: delegate);
   }
+}
+
+/// A lazy grid/list child: carries the row's identity key and, in list view,
+/// the hairline above every row but the first.
+class _GameRowSlot extends StatelessWidget {
+  const _GameRowSlot({
+    super.key,
+    required this.index,
+    required this.listRow,
+    required this.child,
+  });
+
+  final int index;
+  final bool listRow;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) =>
+      listRow ? desktopGameListRowDivider(index, child) : child;
 }
 
 class _TeamMatchHeader extends StatelessWidget {
@@ -2976,6 +3048,11 @@ Future<void> openTournamentGameTab(
   bool Function(ProviderContainer container)? canCommitOpen,
   DesktopAccessContext? accessContext,
   EventPlayerBoardScope? eventPlayerScope,
+  // Position the board seeks to once the PGN loads (a report's story
+  // moment); null keeps the board's usual starting cursor.
+  String? initialFen,
+  // Show the game's report as soon as it loads (Discovery › Reports).
+  bool revealReportOnOpen = false,
 }) async {
   // Capture the ProviderContainer up front. `ref` belongs to the widget
   // that owns the tap (often a LiveDesktopGameCard whose live-stream
@@ -3049,6 +3126,8 @@ Future<void> openTournamentGameTab(
     eventBroadcastId: eventBroadcastId,
     accessContext: admission,
   );
+  if (initialFen != null) args = args.copyWith(initialFen: initialFen);
+  if (revealReportOnOpen) args = args.copyWith(revealReportOnOpen: true);
   args = await completeCombinedBoardNavigation(container, args);
   if (canCommitOpen != null && !canCommitOpen(container)) return;
   if (!readDesktopAccess(container.read, admission).isAllowed) return;
@@ -3613,16 +3692,15 @@ class LiveDesktopGameCard extends ConsumerWidget {
         visualPreviewOnly: true,
       );
     }
+    final compact = isCompactWebLayout(context);
     final batchScope = _TournamentLiveBatchScope.maybeOf(context);
     final effectiveLiveBatchKey =
         liveBatchKey ??
         batchScope?.keysByGameId[game.gameId] ??
         (batchScope == null
-            ? liveContextBatchKeyForGame(
-              game: game,
-              contextGames: eventGames.isNotEmpty ? eventGames : routeGames,
-              scopePrefix: 'desktop_context',
-              includeFinishedGames: true,
+            ? _memoizedContextBatchKey(
+              game,
+              eventGames.isNotEmpty ? eventGames : routeGames,
             )
             : null);
     final liveGame = watchLiveGame(
@@ -3702,15 +3780,23 @@ class LiveDesktopGameCard extends ConsumerWidget {
         allowStockfishFallback: resolvedAllowStockfishFallback,
         layout: layout,
         lockedReason: lockedReason,
+        compact: compact,
       ),
       builder:
           () => DesktopGameCard(
             // Re-derive every rebuild so the eval bar's FEN, the status pill,
             // and the "In play"/result label pick up Realtime deltas.
             data: data,
-            onTap: selectionHandledByAncestor ? null : onSelect ?? openGame,
+            onTap:
+                compact
+                    ? openGame
+                    : selectionHandledByAncestor
+                    ? null
+                    : onSelect ?? openGame,
             onDoubleTap:
-                selectionHandledByAncestor
+                compact
+                    ? null
+                    : selectionHandledByAncestor
                     ? openGame
                     : onSelect == null
                     ? null
@@ -3773,6 +3859,7 @@ Object _liveCardSignature({
   required bool allowStockfishFallback,
   required DesktopCardLayout layout,
   required String? lockedReason,
+  required bool compact,
 }) {
   return Object.hashAll(<Object?>[
     data.id,
@@ -3807,6 +3894,7 @@ Object _liveCardSignature({
     allowStockfishFallback,
     layout,
     lockedReason,
+    compact,
   ]);
 }
 
@@ -3845,6 +3933,37 @@ class _LiveCardMemoState extends State<_LiveCardMemo> {
 
   @override
   Widget build(BuildContext context) => _child!;
+}
+
+/// Batch maps for card lists rendered without a [_TournamentLiveBatchScope],
+/// keyed by the list object every card of that list shares.
+///
+/// [liveContextBatchKeyForGame] chunks the whole context list to answer for
+/// one game, so N cards each paying for it made one list rebuild O(N²).
+/// Caching the map on the list keeps it O(N) per distinct list. The cached
+/// length guards against a list mutated in place.
+final Expando<(int, Map<String, LiveGamesBatchKey>)> _contextBatchKeysByList =
+    Expando<(int, Map<String, LiveGamesBatchKey>)>('desktop-context-batch');
+
+LiveGamesBatchKey? _memoizedContextBatchKey(
+  GamesTourModel game,
+  List<GamesTourModel> contextGames,
+) {
+  // The map holds only games that can be live, so a game
+  // liveContextBatchKeyForGame would reject has no entry and reads null.
+  final cached = _contextBatchKeysByList[contextGames];
+  final Map<String, LiveGamesBatchKey> keys;
+  if (cached != null && cached.$1 == contextGames.length) {
+    keys = cached.$2;
+  } else {
+    keys = liveBatchKeysForGames(
+      games: contextGames,
+      scopePrefix: 'desktop_context',
+      includeFinishedGames: true,
+    );
+    _contextBatchKeysByList[contextGames] = (contextGames.length, keys);
+  }
+  return keys[game.gameId];
 }
 
 class _TournamentLiveBatchScope extends InheritedWidget {

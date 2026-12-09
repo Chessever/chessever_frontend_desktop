@@ -7,6 +7,7 @@ import 'package:chessever/desktop/auth/desktop_access_context.dart';
 import 'package:chessever/desktop/services/desktop_local_day_clock.dart';
 import 'package:chessever/desktop/services/likes/community_likes_access.dart';
 import 'package:chessever/desktop/services/likes/community_likes_models.dart';
+import 'package:chessever/desktop/shell/compact_web_layout.dart';
 import 'package:chessever/desktop/state/active_player.dart';
 import 'package:chessever/desktop/state/community_likes_providers.dart';
 import 'package:chessever/desktop/state/desktop_tabs.dart';
@@ -19,6 +20,7 @@ import 'package:chessever/desktop/widgets/game_view_mode_toggle.dart';
 import 'package:chessever/desktop/widgets/desktop_like_count_heart.dart';
 import 'package:chessever/desktop/widgets/desktop_tooltip.dart';
 import 'package:chessever/desktop/widgets/library/library_table_row_style.dart';
+import 'package:chessever/desktop/widgets/live_cards_scroll_pause.dart';
 import 'package:chessever/desktop/widgets/spring_scroll_physics.dart';
 import 'package:chessever/desktop/widgets/tournament_games_view.dart'
     show LiveDesktopGameCard;
@@ -128,6 +130,27 @@ class _DesktopLikesPaneState extends ConsumerState<DesktopLikesPane> {
     final query = communityLikesActiveQuery(ref, now: now);
     final current = ref.watch(communityLikesSectionProvider);
     final browsing = current != _LikesSection.about;
+    final compact = isCompactWebLayout(context);
+    final sections = DesktopSegmentedTabs<CommunityLikesSection>(
+      expand: compact,
+      height: compact ? 44 : 38,
+      selected: current,
+      onChanged: (section) {
+        if (section != current) _showSection(section);
+      },
+      tabs: [
+        for (final section in _LikesSection.values)
+          DesktopSegmentedTab(
+            value: section,
+            label: section.label,
+            icon: compact ? null : section.icon,
+          ),
+      ],
+    );
+    final views =
+        current == _LikesSection.games
+            ? GameViewModeToggle(buttonSize: compact ? 44 : 38)
+            : null;
 
     return ColoredBox(
       color: kBackgroundColor,
@@ -137,43 +160,31 @@ class _DesktopLikesPaneState extends ConsumerState<DesktopLikesPane> {
           // The home page's toolbar: what to show on the left, how to show
           // it on the right.
           Padding(
-            padding: const EdgeInsets.fromLTRB(20, 14, 20, 8),
+            padding:
+                compact
+                    ? const EdgeInsets.fromLTRB(12, 8, 12, 8)
+                    : const EdgeInsets.fromLTRB(20, 14, 20, 8),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 Row(
                   children: [
-                    DesktopSegmentedTabs<CommunityLikesSection>(
-                      selected: current,
-                      onChanged: (section) {
-                        if (section != current) _showSection(section);
-                      },
-                      tabs: [
-                        for (final section in _LikesSection.values)
-                          DesktopSegmentedTab(
-                            value: section,
-                            label: section.label,
-                            icon: section.icon,
-                          ),
-                      ],
-                    ),
-                    const Spacer(),
-                    if (current == _LikesSection.games) ...[
-                      const GameViewModeToggle(buttonSize: 38),
+                    if (compact) Expanded(child: sections) else sections,
+                    if (!compact) const Spacer(),
+                    if (!compact && views != null) ...[
+                      views,
                       const SizedBox(width: 8),
                     ],
-                    if (browsing)
-                      DesktopTooltip(
-                        message: 'Refresh',
-                        child: FTheme(
-                          data: FThemes.zinc.dark,
-                          child: FButton.icon(
-                            style: FButtonStyle.ghost(),
-                            onPress: () => _refresh(query),
-                            child: const Icon(Icons.refresh_rounded, size: 18),
-                          ),
-                        ),
+                    if (browsing) ...[
+                      if (compact) const SizedBox(width: 4),
+                      _StepButton(
+                        icon: Icons.refresh_rounded,
+                        tooltip: 'Refresh',
+                        onPress: () => _refresh(query),
+                        iconSize: 18,
+                        compact: compact,
                       ),
+                    ],
                   ],
                 ),
                 if (browsing) ...[
@@ -185,6 +196,8 @@ class _DesktopLikesPaneState extends ConsumerState<DesktopLikesPane> {
                       now: now,
                       onPeriod: _setPeriod,
                       onStep: _step,
+                      compact: compact,
+                      trailing: compact ? views : null,
                     ),
                   ),
                 ],
@@ -225,56 +238,82 @@ class _PeriodControl extends StatelessWidget {
     required this.now,
     required this.onPeriod,
     required this.onStep,
+    required this.compact,
+    this.trailing,
   });
 
   final CommunityLikesQuery query;
   final DateTime now;
   final ValueChanged<CommunityLikesPeriod> onPeriod;
   final ValueChanged<CommunityLikesQuery?> onStep;
+  final bool compact;
+  final Widget? trailing;
 
   @override
   Widget build(BuildContext context) {
     final previous = query.previous;
     final next = query.next(now);
     final unit = query.period.unit;
-    return Row(
+    final periods = DesktopSegmentedTabs<CommunityLikesPeriod>(
+      expand: compact,
+      height: compact ? 44 : 38,
+      selected: query.period,
+      onChanged: onPeriod,
+      tabs: [
+        for (final period in CommunityLikesPeriod.values)
+          DesktopSegmentedTab(value: period, label: period.label),
+      ],
+    );
+    final label = Text(
+      query.label(now),
+      textAlign: TextAlign.center,
+      maxLines: compact ? 2 : 1,
+      overflow: TextOverflow.ellipsis,
+      semanticsLabel: 'Most liked, ${query.label(now)}',
+      style: const TextStyle(
+        color: kWhiteColor,
+        fontSize: 13,
+        fontWeight: FontWeight.w600,
+        fontFeatures: [FontFeature.tabularFigures()],
+      ),
+    );
+    final arrows = Row(
       mainAxisSize: MainAxisSize.min,
       children: [
-        DesktopSegmentedTabs<CommunityLikesPeriod>(
-          selected: query.period,
-          onChanged: onPeriod,
-          tabs: [
-            for (final period in CommunityLikesPeriod.values)
-              DesktopSegmentedTab(value: period, label: period.label),
-          ],
-        ),
-        const SizedBox(width: 14),
         _StepButton(
           icon: Icons.chevron_left_rounded,
           tooltip: 'Previous $unit',
           onPress: previous == null ? null : () => onStep(previous),
+          compact: compact,
         ),
-        // A fixed measure so the arrows do not jump as the label changes.
-        SizedBox(
-          width: 150,
-          child: Text(
-            query.label(now),
-            textAlign: TextAlign.center,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            semanticsLabel: 'Most liked, ${query.label(now)}',
-            style: const TextStyle(
-              color: kWhiteColor,
-              fontSize: 13,
-              fontWeight: FontWeight.w600,
-              fontFeatures: [FontFeature.tabularFigures()],
-            ),
-          ),
-        ),
+        if (compact)
+          Flexible(child: label)
+        else
+          SizedBox(width: 150, child: label),
         _StepButton(
           icon: Icons.chevron_right_rounded,
           tooltip: 'Next $unit',
           onPress: next == null ? null : () => onStep(next),
+          compact: compact,
+        ),
+      ],
+    );
+    if (!compact) {
+      return Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [periods, const SizedBox(width: 14), arrows],
+      );
+    }
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        periods,
+        const SizedBox(height: 4),
+        Wrap(
+          alignment: WrapAlignment.spaceBetween,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          spacing: 4,
+          children: [arrows, if (trailing case final widget?) widget],
         ),
       ],
     );
@@ -286,25 +325,30 @@ class _StepButton extends StatelessWidget {
     required this.icon,
     required this.tooltip,
     required this.onPress,
+    this.compact = false,
+    this.iconSize = 20,
   });
 
   final IconData icon;
   final String tooltip;
   final VoidCallback? onPress;
+  final bool compact;
+  final double iconSize;
 
   @override
   Widget build(BuildContext context) {
-    return DesktopTooltip(
+    final button = DesktopTooltip(
       message: tooltip,
       child: FTheme(
         data: FThemes.zinc.dark,
         child: FButton.icon(
           style: FButtonStyle.ghost(),
           onPress: onPress,
-          child: Icon(icon, size: 20),
+          child: Icon(icon, size: iconSize, semanticLabel: tooltip),
         ),
       ),
     );
+    return compact ? SizedBox.square(dimension: 44, child: button) : button;
   }
 }
 
@@ -410,7 +454,8 @@ class _RankedGamesView extends ConsumerStatefulWidget {
   ConsumerState<_RankedGamesView> createState() => _RankedGamesViewState();
 }
 
-class _RankedGamesViewState extends ConsumerState<_RankedGamesView> {
+class _RankedGamesViewState extends ConsumerState<_RankedGamesView>
+    with LiveCardsScrollPause<_RankedGamesView> {
   /// The compact scorecard's likes line, and the gap under it.
   static const double _metaHeight = 22;
 
@@ -418,8 +463,20 @@ class _RankedGamesViewState extends ConsumerState<_RankedGamesView> {
   int _columns = 1;
 
   @override
+  String get liveCardsPauseReason => 'desktop_likes_scroll';
+
+  @override
+  void initState() {
+    super.initState();
+    // Cards scrolled past must not start Stockfish or fetch evals mid-fling.
+    _scroll.addListener(markLiveCardsScrolling);
+  }
+
+  @override
   void dispose() {
-    _scroll.dispose();
+    _scroll
+      ..removeListener(markLiveCardsScrolling)
+      ..dispose();
     super.dispose();
   }
 

@@ -15,6 +15,11 @@ import 'package:hooks_riverpod/hooks_riverpod.dart';
 
 const _bookId = '11111111-2222-4333-8444-555555555555';
 
+const _premiumCopy = CollectionCopyRules(
+  copy: CollectionActionGroups(free: false, premium: true, buyers: true),
+  save: CollectionActionGroups.buyersOnly,
+);
+
 Map<String, Object?> _console({
   String mode = 'premium',
   int? priceTier,
@@ -86,6 +91,23 @@ class _FakePublisher implements CollectionOfferPublisher {
   CollectionOfferSettings settings;
   final List<Map<String, Object?>> patches = [];
   CollectionOfferException? refuse;
+  List<CollectionGameCopyRow> games = const [];
+  final List<(Set<String>, CollectionCopyLevel?)> gameCopies = [];
+  CollectionOfferException? refuseGameCopy;
+
+  @override
+  Future<List<CollectionGameCopyRow>> listGames(String bookId) async => games;
+
+  @override
+  Future<void> setGameCopy(
+    String bookId,
+    Iterable<String> gameIds,
+    CollectionCopyLevel? level,
+  ) async {
+    final refused = refuseGameCopy;
+    if (refused != null) throw refused;
+    gameCopies.add((gameIds.toSet(), level));
+  }
 
   @override
   bool get isConfigured => true;
@@ -215,26 +237,23 @@ void main() {
       expect(before.patchFrom(before), isEmpty);
     });
 
-    test('what readers see, in the console words', () {
-      String summary(CollectionMode mode, [int? price, int? member]) =>
-          collectionOfferSummary(
-            CollectionOfferSettings(
-              mode: mode,
-              priceTier: price,
-              premiumPriceTier: member,
-            ),
-          );
-      expect(summary(CollectionMode.free), 'Free');
-      expect(summary(CollectionMode.premium), 'Premium');
-      expect(
-        summary(CollectionMode.premiumOrPaid, 1),
-        r'$9.99, free with Premium',
-      );
-      expect(summary(CollectionMode.paid, 3), r'Sold, $29.99');
-      expect(
-        summary(CollectionMode.paidDiscount, 3, 2),
-        r'Sold, $29.99 ($19.99 with Premium)',
-      );
+    test('per-game copy bodies hold only gameCopy, 500 games each', () {
+      final ids = [for (var i = 0; i < 1201; i++) 'g$i', 'g0', ' '];
+      final bodies = collectionGameCopyBodies(ids, CollectionCopyLevel.none);
+      expect(bodies.map((b) => b.keys.single), everyElement('gameCopy'));
+      expect(bodies.map((b) => (b['gameCopy']! as Map).length), [
+        500,
+        500,
+        201,
+      ]);
+      expect((bodies.first['gameCopy']! as Map)['g0'], 'none');
+      // The book default removes the entry.
+      expect(collectionGameCopyBodies(['g1'], null), [
+        {
+          'gameCopy': {'g1': null},
+        },
+      ]);
+      expect(collectionGameCopyBodies(const [], null), isEmpty);
     });
   });
 
@@ -286,6 +305,172 @@ void main() {
       });
       expect(saved.mode, CollectionMode.paid);
       expect(saved.status, 'draft');
+    });
+
+    test('a copy-only change skips the offer check', () async {
+      final adapter = _Adapter(
+        (options) => _json({
+          'status': 'success',
+          'data': options.method == 'PATCH' ? {} : _console(mode: 'paid'),
+        }),
+      );
+      // A sold book while selling is closed: its offer has a problem, but
+      // the author changed only who may copy.
+      const before = CollectionOfferSettings(
+        mode: CollectionMode.paid,
+        priceTier: 3,
+        status: 'published',
+      );
+      expect(before.problem, isNotNull);
+      await _publisher(adapter).save(
+        _bookId,
+        before: before,
+        after: before.copyWith(copyRules: _premiumCopy),
+      );
+      expect(adapter.requests.map((r) => r.method), ['PATCH', 'GET']);
+      expect(adapter.requests.first.data, {'copyRules': _premiumCopy.toJson()});
+    });
+
+    test('copy and offer: the copy rules go first, alone', () async {
+      final adapter = _Adapter(
+        (options) => _json({
+          'status': 'success',
+          'data': options.method == 'PATCH' ? {} : _console(mode: 'free'),
+        }),
+      );
+      const before = CollectionOfferSettings(mode: CollectionMode.premium);
+      await _publisher(adapter).save(
+        _bookId,
+        before: before,
+        after: before.copyWith(
+          mode: CollectionMode.free,
+          copyRules: _premiumCopy,
+        ),
+      );
+      expect(adapter.requests.map((r) => r.method), ['PATCH', 'PATCH', 'GET']);
+      expect(adapter.requests[0].data, {'copyRules': _premiumCopy.toJson()});
+      expect(adapter.requests[1].data, {
+        'access': 'free',
+        'priceTier': null,
+        'premiumPriceTier': null,
+      });
+    });
+
+    test('a refused offer says the copy rules were saved', () async {
+      final adapter = _Adapter((options) {
+        final offer = (options.data as Map?)?.containsKey('access') ?? false;
+        return offer
+            ? _json({
+              'error': {'code': 'paid_disabled'},
+            }, 422)
+            : _json({'status': 'success', 'data': {}});
+      });
+      const before = CollectionOfferSettings(mode: CollectionMode.premium);
+      try {
+        await _publisher(adapter).save(
+          _bookId,
+          before: before,
+          after: before.copyWith(
+            mode: CollectionMode.free,
+            copyRules: _premiumCopy,
+          ),
+        );
+        fail('expected a refusal');
+      } on CollectionOfferException catch (e) {
+        expect(e.copyRulesSaved, isTrue);
+        expect(e.message, startsWith('The copy rules were saved.'));
+        expect(e.message, contains('Selling collections is not open yet'));
+      }
+      expect(adapter.requests.map((r) => r.method), ['PATCH', 'PATCH']);
+    });
+
+    test(
+      'the games list follows total when the server pages by fewer',
+      () async {
+        final adapter = _Adapter((options) {
+          final offset = options.queryParameters['offset'] as int;
+          final count = offset >= 250 ? 0 : (250 - offset).clamp(0, 100);
+          return _json({
+            'status': 'success',
+            'data': {
+              'items': [
+                for (var i = 0; i < count; i++)
+                  {
+                    'id': 'g${offset + i}',
+                    'white': {'name': 'W'},
+                    'black': {'name': 'B'},
+                  },
+              ],
+              'total': 250,
+            },
+          });
+        });
+        final rows = await _publisher(adapter).listGames(_bookId);
+        expect(rows, hasLength(250));
+        expect(adapter.requests.map((r) => r.queryParameters['offset']), [
+          0,
+          100,
+          200,
+        ]);
+      },
+    );
+
+    test(
+      'the games list reads every page, with each game\'s own level',
+      () async {
+        Map<String, Object?> game(int i) => {
+          'id': 'g$i',
+          'white': {'name': 'White $i'},
+          'black': {'name': 'Black $i'},
+          'copy': i == 0 ? 'none' : 'full',
+          'copyOverride': i == 0 ? 'none' : null,
+        };
+        final adapter = _Adapter((options) {
+          final offset = options.queryParameters['offset'] as int;
+          final count = offset == 0 ? 200 : 50;
+          return _json({
+            'status': 'success',
+            'data': {
+              'items': [for (var i = 0; i < count; i++) game(offset + i)],
+              'total': 250,
+              'limit': 200,
+              'offset': offset,
+            },
+          });
+        });
+        final rows = await _publisher(adapter).listGames(_bookId);
+        expect(rows, hasLength(250));
+        expect(rows.first.id, 'g0');
+        expect(rows.first.copyOverride, CollectionCopyLevel.none);
+        expect(rows[1].copyOverride, isNull);
+        expect(rows[1].card.white.name, 'White 1');
+        expect(adapter.requests.map((r) => r.queryParameters['offset']), [
+          0,
+          200,
+        ]);
+        expect(
+          adapter.requests.first.uri.path,
+          '/functions/v1/gamebase-proxy/api/superadmin/collections/$_bookId/games',
+        );
+        expect(
+          adapter.requests.first.headers['Authorization'],
+          'Bearer member',
+        );
+      },
+    );
+
+    test('per-game copy PATCHes only gameCopy, in chunks', () async {
+      final adapter = _Adapter((_) => _json({'status': 'success', 'data': {}}));
+      await _publisher(adapter).setGameCopy(_bookId, [
+        for (var i = 0; i < 501; i++) 'g$i',
+      ], CollectionCopyLevel.moves);
+      expect(adapter.requests.map((r) => r.method), ['PATCH', 'PATCH']);
+      for (final request in adapter.requests) {
+        expect((request.data as Map).keys, ['gameCopy']);
+      }
+      expect(((adapter.requests.last.data as Map)['gameCopy'] as Map), {
+        'g500': 'moves',
+      });
     });
 
     test('nothing changed: nothing is sent', () async {
@@ -627,6 +812,158 @@ void main() {
       );
       expect(text(tester, 'collection-offer-summary'), 'Readers see: Free');
     });
+
+    testWidgets('a refused offer after saved copy rules keeps them saved', (
+      tester,
+    ) async {
+      final fake = await pump(
+        tester,
+        const CollectionOfferSettings(
+          mode: CollectionMode.premium,
+          paidEnabled: true,
+        ),
+      );
+      fake.refuse = const CollectionOfferException(
+        'The copy rules were saved. How readers get it was not: no.',
+        copyRulesSaved: true,
+      );
+      await tester.tap(
+        find.byKey(const ValueKey('collection-offer-mode-free')),
+      );
+      await tester.tap(
+        find.descendant(
+          of: find.byKey(const ValueKey('collection-offer-copy')),
+          matching: find.text('Premium members'),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Save how readers get it'));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('The copy rules were saved.'), findsOneWidget);
+      // Only the offer is still unsaved: Undo puts back the mode and keeps
+      // the copy rules that went through.
+      await tester.tap(find.text('Undo changes'));
+      await tester.pumpAndSettle();
+      expect(text(tester, 'collection-offer-summary'), 'Readers see: Premium');
+      expect(
+        text(tester, 'collection-offer-copy-summary'),
+        'Premium members and buyers can copy the PGN with its analysis.',
+      );
+    });
+
+    testWidgets('Buyers can be set in every mode', (tester) async {
+      await pump(
+        tester,
+        const CollectionOfferSettings(mode: CollectionMode.free),
+      );
+      final buyers = tester.widget<FCheckbox>(
+        find.ancestor(
+          of: find.descendant(
+            of: find.byKey(const ValueKey('collection-offer-copy')),
+            matching: find.text('Buyers (only for sold collections)'),
+          ),
+          matching: find.byType(FCheckbox),
+        ),
+      );
+      expect(buyers.enabled, isTrue);
+    });
+
+    testWidgets('single games: each one, or several at once', (tester) async {
+      CollectionGameCopyRow row(String id, CollectionCopyLevel? override) =>
+          CollectionGameCopyRow(
+            card: CollectionGameCard(
+              id: id,
+              white: CollectionPlayerSide(name: 'White $id', key: 'w$id'),
+              black: CollectionPlayerSide(name: 'Black $id', key: 'b$id'),
+            ),
+            copyOverride: override,
+          );
+      final fake = await pump(
+        tester,
+        const CollectionOfferSettings(
+          mode: CollectionMode.premium,
+          copyRules: CollectionCopyRules(
+            copy: CollectionActionGroups.buyersOnly,
+            save: CollectionActionGroups.buyersOnly,
+            analysis: CollectionCopyLevel.moves,
+          ),
+        ),
+      );
+      fake.games = [row('g1', null), row('g2', CollectionCopyLevel.none)];
+      expect(find.textContaining('chessever.com/account'), findsNothing);
+      await tester.tap(find.byKey(const ValueKey('collection-game-copy-load')));
+      await tester.pumpAndSettle();
+      expect(find.text('White g1 - Black g1'), findsOneWidget);
+      // The book default names the book's level; g2 keeps its own.
+      Finder inRow(String id, String label) => find.descendant(
+        of: find.byKey(ValueKey('collection-game-copy-row-$id')),
+        matching: find.text(label),
+      );
+      expect(inRow('g1', 'Book default (Moves only)'), findsOneWidget);
+      expect(inRow('g2', 'Not copyable'), findsOneWidget);
+
+      await tester.tap(find.byKey(const ValueKey('collection-game-copy-all')));
+      await tester.pumpAndSettle();
+      expect(find.text('2 selected'), findsOneWidget);
+      await tester.tap(find.text('Copy for the selected games'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Moves and analysis').last);
+      await tester.pumpAndSettle();
+      await tester.tap(
+        find.byKey(const ValueKey('collection-game-copy-apply')),
+      );
+      await tester.pumpAndSettle();
+      final (ids, level) = fake.gameCopies.single;
+      expect(ids, {'g1', 'g2'});
+      expect(level, CollectionCopyLevel.full);
+      expect(find.text('Saved for 2 games. It applies now.'), findsOneWidget);
+      // Per-game choices never touch the book's offer or copy rules.
+      expect(fake.patches, isEmpty);
+    });
+
+    testWidgets(
+      'single games: a refused save over 500 games reads the list again',
+      (tester) async {
+        final fake = await pump(
+          tester,
+          const CollectionOfferSettings(mode: CollectionMode.premium),
+        );
+        fake.games = [
+          for (var i = 0; i < kCollectionGameCopyMax + 1; i++)
+            CollectionGameCopyRow(
+              card: CollectionGameCard(
+                id: 'g$i',
+                white: CollectionPlayerSide(name: 'White $i', key: 'w$i'),
+                black: CollectionPlayerSide(name: 'Black $i', key: 'b$i'),
+              ),
+            ),
+        ];
+        fake.refuseGameCopy = const CollectionOfferException('Refused.');
+        await tester.tap(
+          find.byKey(const ValueKey('collection-game-copy-load')),
+        );
+        await tester.pumpAndSettle();
+        await tester.tap(
+          find.byKey(const ValueKey('collection-game-copy-all')),
+        );
+        await tester.pumpAndSettle();
+        await tester.tap(
+          find.text('Copy for the selected games'),
+          warnIfMissed: false,
+        );
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Not copyable').last);
+        await tester.pumpAndSettle();
+        await tester.tap(
+          find.byKey(const ValueKey('collection-game-copy-apply')),
+        );
+        await tester.pumpAndSettle();
+        // Part of it may have been saved: the list is not shown as it was.
+        expect(find.text('Refused.'), findsOneWidget);
+        expect(find.text('White 0 - Black 0'), findsNothing);
+        expect(find.text('Retry'), findsOneWidget);
+      },
+    );
 
     testWidgets('before the first save: a line, no choices', (tester) async {
       await pump(

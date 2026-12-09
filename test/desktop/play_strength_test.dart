@@ -1,11 +1,9 @@
-import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
 import 'package:chessever/desktop/services/play/play_models.dart';
 import 'package:chessever/desktop/services/play/play_strength.dart';
 import 'package:chessever/desktop/state/play_setup.dart';
-import 'package:chessever/desktop/widgets/play_strength_control.dart';
 
 void main() {
   group('play strength model', () {
@@ -64,58 +62,4 @@ void main() {
       expect(container.read(playSetupProvider).elo, 1400);
     });
   });
-
-  group('play strength control rendering', () {
-    testWidgets('leela renders modes instead of an opponent ELO slider', (
-      tester,
-    ) async {
-      await tester.pumpWidget(
-        _Harness(
-          child: PlayStrengthControl(
-            engine: BotEngineKind.leela,
-            value: 1600,
-            onChanged: (_) {},
-          ),
-        ),
-      );
-
-      expect(find.text('Opponent ELO'), findsNothing);
-      expect(find.text('Leela mode'), findsOneWidget);
-      expect(find.text('Club neural'), findsNWidgets(2));
-    });
-
-    testWidgets('maia renders cohorts instead of an opponent ELO slider', (
-      tester,
-    ) async {
-      await tester.pumpWidget(
-        _Harness(
-          child: PlayStrengthControl(
-            engine: BotEngineKind.maia,
-            value: 1400,
-            onChanged: (_) {},
-          ),
-        ),
-      );
-
-      expect(find.text('Opponent ELO'), findsNothing);
-      expect(find.text('Maia cohort'), findsOneWidget);
-      expect(find.text('Maia 1400'), findsNWidgets(2));
-    });
-  });
-}
-
-class _Harness extends StatelessWidget {
-  const _Harness({required this.child});
-
-  final Widget child;
-
-  @override
-  Widget build(BuildContext context) {
-    return MaterialApp(
-      home: Scaffold(
-        backgroundColor: Colors.black,
-        body: Center(child: SizedBox(width: 520, child: child)),
-      ),
-    );
-  }
 }

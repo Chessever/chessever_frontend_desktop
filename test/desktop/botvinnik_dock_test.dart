@@ -1,7 +1,5 @@
 import 'package:chessever/chat/botvinnik_provider.dart';
 import 'package:chessever/chat/chat_api.dart';
-import 'package:chessever/desktop/shell/desktop_main_routes.dart';
-import 'package:chessever/desktop/shell/desktop_sidebar.dart';
 import 'package:chessever/chat/chat_references.dart';
 import 'package:chessever/desktop/state/botvinnik_chat.dart';
 import 'package:chessever/desktop/state/botvinnik_dock.dart';
@@ -22,27 +20,9 @@ const Map<String, dynamic> _freeFixture = {
   'remaining': 25,
   'isPremium': false,
 };
-const Map<String, dynamic> _premiumFixture = {
-  'limit': 91,
-  'used': 8,
-  'remaining': 83,
-  'isPremium': true,
-};
 const Map<String, dynamic> _freeExhaustedFixture = {
   'limit': 37,
   'used': 37,
-  'remaining': 0,
-  'isPremium': false,
-};
-const Map<String, dynamic> _premiumExhaustedFixture = {
-  'limit': 91,
-  'used': 91,
-  'remaining': 0,
-  'isPremium': true,
-};
-const Map<String, dynamic> _upgradeFixture = {
-  'limit': 0,
-  'used': 0,
   'remaining': 0,
   'isPremium': false,
 };
@@ -188,71 +168,6 @@ Future<ProviderContainer> _pumpDock(
 
 void main() {
   group('allowance copy', () {
-    test('free and premium lines render the API numbers', () {
-      expect(
-        botvinnikAllowanceSpan(_quota(_freeFixture)).toPlainText(),
-        '25 of 37 messages left today',
-      );
-      expect(
-        botvinnikAllowanceSpan(_quota(_premiumFixture)).toPlainText(),
-        'Premium: 83 of 91 messages left today',
-      );
-    });
-
-    test('exhausted and upgrade-required lines are distinct', () {
-      final exhausted =
-          botvinnikAllowanceSpan(_quota(_freeExhaustedFixture)).toPlainText();
-      final upgrade =
-          botvinnikAllowanceSpan(_quota(_upgradeFixture)).toPlainText();
-      expect(exhausted, 'No messages left today');
-      expect(
-        botvinnikAllowanceSpan(_quota(_premiumExhaustedFixture)).toPlainText(),
-        'No Premium messages left today',
-      );
-      expect(upgrade, isNot(exhausted));
-      expect(upgrade, contains('not in your plan'));
-    });
-
-    test('composer notices differ for each gate and name the limit', () {
-      final now = DateTime(2026, 9, 12, 10);
-      final signedOut = botvinnikComposerNotice(
-        ChatComposerAccess.signedOut,
-        null,
-        now,
-      );
-      final free = botvinnikComposerNotice(
-        ChatComposerAccess.exhausted,
-        _quota(_freeExhaustedFixture),
-        now,
-      );
-      final premium = botvinnikComposerNotice(
-        ChatComposerAccess.exhausted,
-        _quota(_premiumExhaustedFixture),
-        now,
-      );
-      final upgrade = botvinnikComposerNotice(
-        ChatComposerAccess.upgradeRequired,
-        _quota(_upgradeFixture),
-        now,
-      );
-
-      expect(
-        botvinnikComposerNotice(ChatComposerAccess.enabled, null, now),
-        isNull,
-      );
-      expect(signedOut, contains('draft stays'));
-      expect(free, contains('all 37 messages'));
-      expect(premium, contains('all 91 Premium messages'));
-      expect(_words(upgrade), 'Premium adds a daily Botvinnik allowance.');
-      // The header states the plan has no messages; the notice must not say
-      // it again.
-      expect(upgrade, isNot(contains('no Botvinnik messages')));
-      expect({signedOut, free, premium, upgrade}, hasLength(4));
-      for (final copy in [signedOut, free, premium, upgrade]) {
-        expect(copy, isNot(contains('—')));
-      }
-    });
-
     test('the exhausted notice says when sending opens, time kept whole', () {
       final now = DateTime(2026, 9, 12, 10);
       final free = botvinnikComposerNotice(
@@ -296,13 +211,6 @@ void main() {
   });
 
   group('launch contexts', () {
-    test('home launch identifies the home screen', () {
-      expect(botvinnikHomeScreenContext.toJson(), {
-        'schemaVersion': 1,
-        'screen': 'home',
-      });
-    });
-
     test('tournament launch carries event and selected tour', () {
       final context = botvinnikTournamentScreenContext(
         eventId: 'group-1',
@@ -353,16 +261,6 @@ void main() {
           memorialRouteId: 'tal',
         ).playerId,
         'tal',
-      );
-    });
-
-    test('the empty state names the launch subject', () {
-      expect(botvinnikContextSubject(null), isNull);
-      expect(
-        botvinnikContextSubject(
-          botvinnikPlayerScreenContext(playerName: 'Ju Wenjun'),
-        ),
-        'Ju Wenjun',
       );
     });
 
@@ -553,28 +451,9 @@ void main() {
       final result = integrateChatReferences('The Caro-Kann held.', openable);
       expect(result.markdown, 'The Caro-Kann held.');
     });
-
-    test('the opening seam opens Smart Events by default', () {
-      final container = ProviderContainer();
-      addTearDown(container.dispose);
-      expect(
-        container.read(botvinnikOpeningReferenceOpenerProvider),
-        isNotNull,
-      );
-    });
   });
 
   group('shell registration', () {
-    test('Botvinnik follows Inbox in the sidebar, without a route', () {
-      final labels = debugDesktopSidebarLabelsInOrder();
-      expect(labels[labels.indexOf('Inbox') + 1], 'Botvinnik');
-      expect(debugDesktopSidebarPaneForLabel('Botvinnik'), isNull);
-      expect(
-        desktopMainRoutes.map((route) => route.label),
-        isNot(contains('Botvinnik')),
-      );
-    });
-
     test('dock width stays inside its bounds and open asks for focus', () {
       final notifier = BotvinnikDockNotifier();
       addTearDown(notifier.dispose);

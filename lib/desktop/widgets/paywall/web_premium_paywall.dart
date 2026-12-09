@@ -113,14 +113,8 @@ class WebPremiumPaywall extends StatelessWidget {
                   ),
                 ),
                 const SizedBox(height: 12),
-                const _Benefit('Full games, databases and player profiles'),
-                const _Benefit('Unlimited game reports, saves and favorites'),
-                const _Benefit(
-                  'Advanced Explorer, opening trees and preparation',
-                ),
-                const _Benefit(
-                  'Play, engine tournaments and more Botvinnik access',
-                ),
+                for (final benefit in kPremiumPlanBenefits)
+                  PremiumPlanBenefit(benefit),
               ],
             ),
           ),
@@ -130,8 +124,18 @@ class WebPremiumPaywall extends StatelessWidget {
   );
 }
 
-class _Benefit extends StatelessWidget {
-  const _Benefit(this.title);
+/// What every Premium plan unlocks, in every edition. The Mac App Store
+/// paywall shows the same list beside its prices (App Review 3.1.2(c)).
+const kPremiumPlanBenefits = <String>[
+  'Full games, databases and player profiles',
+  'Unlimited game reports, saves and favorites',
+  'Advanced Explorer, opening trees and preparation',
+  'Play, engine tournaments and more Botvinnik access',
+];
+
+/// One checked line of [kPremiumPlanBenefits].
+class PremiumPlanBenefit extends StatelessWidget {
+  const PremiumPlanBenefit(this.title, {super.key});
   final String title;
 
   @override

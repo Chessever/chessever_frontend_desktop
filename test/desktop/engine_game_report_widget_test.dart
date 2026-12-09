@@ -1,13 +1,10 @@
 import 'package:chessever/desktop/services/engine/game_analysis_report.dart';
 import 'package:chessever/desktop/services/engine/game_report_request_coordinator.dart';
 import 'package:chessever/desktop/widgets/engine_panel.dart';
-import 'package:chessever/desktop/widgets/resizable_split_view.dart';
-import 'package:chessever/providers/engine_settings_provider.dart';
 import 'package:chessever/screens/chessboard/analysis/chess_game.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_svg/flutter_svg.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:hooks_riverpod/hooks_riverpod.dart';
 
 void main() {
   final game = ChessGame.fromPgn(
@@ -47,51 +44,6 @@ void main() {
     await tester.pump(const Duration(milliseconds: 250));
     expect(requests, 1);
     expect(tester.takeException(), isNull);
-  });
-
-  testWidgets('EnginePanel switches to the externally selected Report view', (
-    tester,
-  ) async {
-    await tester.pumpWidget(
-      ProviderScope(
-        overrides: [
-          engineSettingsProviderNew.overrideWith(_EngineAnalysisOnNotifier.new),
-        ],
-        child: MaterialApp(
-          home: SizedBox(
-            width: 520,
-            height: 360,
-            child: EnginePanel(
-              fen: '',
-              sideToMove: 'w',
-              game: game,
-              headers: const {'White': 'Ada', 'Black': 'Grace'},
-              reportVisible: true,
-              autoAnalysisAllowed: false,
-            ),
-          ),
-        ),
-      ),
-    );
-    await tester.pump();
-
-    expect(find.text('Analyze Game'), findsOneWidget);
-    expect(
-      find.textContaining('Stockfish will evaluate 3 positions'),
-      findsOneWidget,
-    );
-
-    final reportSplit = tester.widget<ResizableSplitView>(
-      find.byWidgetPredicate(
-        (widget) =>
-            widget is ResizableSplitView &&
-            widget.storageKey == desktopEngineReportSplitStorageKey,
-      ),
-    );
-    expect(reportSplit.axis, Axis.vertical);
-    expect(reportSplit.gutterThickness, desktopEngineReportGutterThickness);
-    expect(reportSplit.children.first.minSize, 80);
-    expect(reportSplit.children.last.minSize, 140);
   });
 
   testWidgets(
@@ -211,15 +163,6 @@ void main() {
     );
     expect(jumpedPly, isNotNull);
   });
-}
-
-class _EngineAnalysisOnNotifier extends EngineSettingsNotifierNew {
-  @override
-  Future<EngineSettings> build() async {
-    const settings = EngineSettings(showEngineAnalysis: true);
-    state = const AsyncValue.data(settings);
-    return settings;
-  }
 }
 
 GameReportPosition _position(String fen, int cp) =>

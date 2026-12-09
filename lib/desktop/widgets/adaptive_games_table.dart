@@ -156,6 +156,7 @@ class AdaptiveGamesTable<T> extends StatelessWidget {
     this.onRowTap,
     this.onRowDoubleTap,
     this.onRowSecondaryTap,
+    this.openContextMenuOnLongPress = false,
     this.onRowHover,
     this.rowDragPayload,
     this.rowSublineBuilder,
@@ -235,6 +236,7 @@ class AdaptiveGamesTable<T> extends StatelessWidget {
   /// Double-click row handler. Use this for opening games from table view.
   final void Function(T row, {required bool inNewTab})? onRowDoubleTap;
   final void Function(T row, Offset globalPosition)? onRowSecondaryTap;
+  final bool openContextMenuOnLongPress;
 
   /// Called when the mouse enters a data row. Keyboard-driven selection is
   /// still owned by callers; this hook lets a host mirror mouse hover into
@@ -318,6 +320,7 @@ class AdaptiveGamesTable<T> extends StatelessWidget {
                       onRowTap: onRowTap,
                       onRowDoubleTap: onRowDoubleTap,
                       onRowSecondaryTap: onRowSecondaryTap,
+                      openContextMenuOnLongPress: openContextMenuOnLongPress,
                       onRowHover: onRowHover,
                       rowDragPayload: rowDragPayload,
                       rowSublineBuilder: rowSublineBuilder,
@@ -406,6 +409,7 @@ class _SingleTableBody<T> extends StatefulWidget {
     required this.onRowTap,
     required this.onRowDoubleTap,
     required this.onRowSecondaryTap,
+    required this.openContextMenuOnLongPress,
     required this.onRowHover,
     required this.rowDragPayload,
     required this.rowSublineBuilder,
@@ -440,6 +444,7 @@ class _SingleTableBody<T> extends StatefulWidget {
   onRowTap;
   final void Function(T row, {required bool inNewTab})? onRowDoubleTap;
   final void Function(T row, Offset globalPosition)? onRowSecondaryTap;
+  final bool openContextMenuOnLongPress;
   final void Function(T row, int rowIndex)? onRowHover;
   final GameTabDragPayload? Function(T row)? rowDragPayload;
   final Widget? Function(BuildContext context, T row)? rowSublineBuilder;
@@ -524,6 +529,7 @@ class _SingleTableBodyState<T> extends State<_SingleTableBody<T>> {
       identical(a.onRowTap, b.onRowTap) &&
       identical(a.onRowDoubleTap, b.onRowDoubleTap) &&
       identical(a.onRowSecondaryTap, b.onRowSecondaryTap) &&
+      a.openContextMenuOnLongPress == b.openContextMenuOnLongPress &&
       identical(a.onRowHover, b.onRowHover) &&
       identical(a.rowDragPayload, b.rowDragPayload) &&
       identical(a.rowSublineBuilder, b.rowSublineBuilder) &&
@@ -550,6 +556,22 @@ class _SingleTableBodyState<T> extends State<_SingleTableBody<T>> {
         HardwareKeyboard.instance.isShiftPressed;
     _lastPointerDownShiftPressed = false;
     return shiftPressed;
+  }
+
+  /// Row hover-enter. While content scrolls under a resting cursor the
+  /// stale highlight clears once instead of chasing every passing row (each
+  /// change rebuilds the table); the next pointer move restores it.
+  void _enterRowHover(int rowIndex) {
+    if (scrollHoverSuppressed) {
+      if (_hoveredIndex != null) _setHover(null);
+      return;
+    }
+    _setHover(rowIndex);
+  }
+
+  void _restoreRowHover(int rowIndex) {
+    if (_hoveredIndex == rowIndex || scrollHoverSuppressed) return;
+    _setHover(rowIndex);
   }
 
   void _setHover(int? next) {
@@ -612,6 +634,10 @@ class _SingleTableBodyState<T> extends State<_SingleTableBody<T>> {
         widget.enableRowHover
             ? MouseRegion(onExit: (_) => _setHover(null), child: table)
             : table;
+    // A Table paints every cell with no viewport culling. Its own layer lets
+    // a scroll (internal or an ancestor's) move a cached picture instead of
+    // repainting every row on every scroll frame.
+    content = RepaintBoundary(child: content);
 
     if (widget.useInternalVerticalScroll) {
       final double maxBodyHeight =
@@ -922,7 +948,9 @@ class _SingleTableBodyState<T> extends State<_SingleTableBody<T>> {
     final Widget sublineContent = _draggableRow(
       row,
       MouseRegion(
-        onEnter: widget.enableRowHover ? (_) => _setHover(rowIndex) : null,
+        onEnter: widget.enableRowHover ? (_) => _enterRowHover(rowIndex) : null,
+        onHover:
+            widget.enableRowHover ? (_) => _restoreRowHover(rowIndex) : null,
         child: GestureDetector(
           behavior: HitTestBehavior.opaque,
           onTapDown:
@@ -948,6 +976,11 @@ class _SingleTableBodyState<T> extends State<_SingleTableBody<T>> {
               widget.onRowSecondaryTap == null
                   ? null
                   : (d) => widget.onRowSecondaryTap!(row, d.globalPosition),
+          onLongPressStart:
+              widget.openContextMenuOnLongPress &&
+                      widget.onRowSecondaryTap != null
+                  ? (d) => widget.onRowSecondaryTap!(row, d.globalPosition)
+                  : null,
           child: Padding(
             padding: widget.padding.add(const EdgeInsets.only(bottom: 7)),
             child: subline,
@@ -1037,7 +1070,8 @@ class _SingleTableBodyState<T> extends State<_SingleTableBody<T>> {
     }
 
     return MouseRegion(
-      onEnter: widget.enableRowHover ? (_) => _setHover(rowIndex) : null,
+      onEnter: widget.enableRowHover ? (_) => _enterRowHover(rowIndex) : null,
+      onHover: widget.enableRowHover ? (_) => _restoreRowHover(rowIndex) : null,
       child: GestureDetector(
         behavior: HitTestBehavior.opaque,
         onTapDown:
@@ -1061,6 +1095,11 @@ class _SingleTableBodyState<T> extends State<_SingleTableBody<T>> {
             widget.onRowSecondaryTap == null
                 ? null
                 : (d) => widget.onRowSecondaryTap!(row, d.globalPosition),
+        onLongPressStart:
+            widget.openContextMenuOnLongPress &&
+                    widget.onRowSecondaryTap != null
+                ? (d) => widget.onRowSecondaryTap!(row, d.globalPosition)
+                : null,
         child: _draggableRow(row, child),
       ),
     );

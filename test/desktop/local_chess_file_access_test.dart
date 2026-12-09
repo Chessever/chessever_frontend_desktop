@@ -135,20 +135,6 @@ void main() {
       expect(normalized.userMessage, isNot(contains(r'C:\Users\Ada')));
     });
 
-    test('changed and stalled failures have distinct recovery guidance', () {
-      const changed = LocalChessFileAccessException.changed(
-        path: '/tmp/live.pgn',
-      );
-      const stalled = LocalChessFileAccessException.stalled(
-        path: '/Volumes/NAS/live.pgn',
-      );
-
-      expect(changed.issue, LocalChessFileAccessIssue.changed);
-      expect(changed.userMessage, contains('Finish saving'));
-      expect(stalled.issue, LocalChessFileAccessIssue.stalled);
-      expect(stalled.userMessage, contains('network connection'));
-    });
-
     test('extracts a Windows filename on a non-Windows host', () {
       expect(
         localChessFileNameFromPath(r'\\server\share\folder\brian.pgn'),

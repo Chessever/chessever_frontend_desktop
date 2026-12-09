@@ -134,12 +134,10 @@ class CompactLocalTreeBuildResult {
 }
 
 class CompactLocalTreeIndexBuilder {
-  CompactLocalTreeIndexBuilder({
-    required this.targetPath,
-    required this.maxPly,
-  }) : _workingDirectory = Directory(
-         '$targetPath.build-${DateTime.now().microsecondsSinceEpoch}',
-       ) {
+  CompactLocalTreeIndexBuilder({required this.targetPath, required this.maxPly})
+    : _workingDirectory = Directory(
+        '$targetPath.build-${DateTime.now().microsecondsSinceEpoch}',
+      ) {
     _removeStaleBuildDirectories(targetPath);
     _workingDirectory.createSync(recursive: true);
     _bucketFiles = List<RandomAccessFile>.generate(_bucketCount, (index) {

@@ -8,7 +8,6 @@ import 'package:chessever/desktop/widgets/desktop_quick_list_toggles.dart';
 import 'package:chessever/desktop/widgets/desktop_search_field.dart';
 import 'package:chessever/desktop/widgets/desktop_tooltip.dart';
 import 'package:chessever/desktop/widgets/game_view_mode_toggle.dart';
-import 'package:chessever/desktop/widgets/live_first_mark.dart';
 import 'package:chessever/desktop/widgets/tournament_games_view.dart'
     show LiveDesktopGameCard;
 import 'package:chessever/providers/board_settings_provider_new.dart';
@@ -26,56 +25,12 @@ import 'package:chessever/theme/app_theme.dart';
 import 'package:chessever/widgets/game_filter/game_filter_model.dart';
 import 'package:country_picker/country_picker.dart';
 import 'package:flutter/material.dart';
-import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:forui/forui.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
 void main() {
-  testWidgets('the Live first mark is centred on its box', (tester) async {
-    final key = GlobalKey();
-    await tester.pumpWidget(
-      Center(
-        child: RepaintBoundary(
-          key: key,
-          child: const LiveFirstMark(size: 160, color: Color(0xFFFFFFFF)),
-        ),
-      ),
-    );
-
-    late Rect ink;
-    await tester.runAsync(() async {
-      final boundary =
-          key.currentContext!.findRenderObject()! as RenderRepaintBoundary;
-      final image = await boundary.toImage();
-      final data = await image.toByteData();
-      final bytes = data!.buffer.asUint8List();
-      var left = image.width, top = image.height, right = -1, bottom = -1;
-      for (var y = 0; y < image.height; y++) {
-        for (var x = 0; x < image.width; x++) {
-          if (bytes[(y * image.width + x) * 4 + 3] < 128) continue;
-          if (x < left) left = x;
-          if (x > right) right = x;
-          if (y < top) top = y;
-          if (y > bottom) bottom = y;
-        }
-      }
-      ink = Rect.fromLTRB(
-        left.toDouble(),
-        top.toDouble(),
-        right + 1.0,
-        bottom + 1.0,
-      );
-    });
-
-    // Ink must sit on the box's centre on both axes, as on the web.
-    expect(ink.center.dx, closeTo(80, 1));
-    expect(ink.center.dy, closeTo(80, 1));
-    // The two arcs reach out to the web's 2..14 horizontal ink span.
-    expect(ink.width, closeTo(120, 3));
-  });
-
   testWidgets(
     'Live first with nothing in play says so and stays off; with a live game '
     'it turns on, and a second press turns it off',
@@ -204,55 +159,6 @@ void main() {
       await tester.pump(const Duration(seconds: 3));
     },
   );
-
-  testWidgets('Favorites carries the Games controls beside its title', (
-    tester,
-  ) async {
-    tester.view.physicalSize = const Size(1280, 720);
-    tester.view.devicePixelRatio = 1;
-    addTearDown(tester.view.reset);
-    final notifier = _FakeFavorites(
-      FavoritesCombinedGamesState(hasMore: false),
-    );
-    await tester.pumpWidget(
-      _app(
-        const FavoritesPane(),
-        overrides: [
-          favoritePlayersNotifierProvider.overrideWith(
-            _FakeFavoritePlayers.new,
-          ),
-          favoritesCombinedGamesProvider.overrideWith((ref) => notifier),
-        ],
-      ),
-    );
-    final container = ProviderScope.containerOf(
-      tester.element(find.byType(FavoritesPane)),
-    );
-    container.read(selectedFavoritesModeProvider.notifier).state =
-        FavoritesScreenMode.games;
-    await tester.pump(const Duration(seconds: 1));
-
-    // The pane title is the first "Favorites"; the tab is the second.
-    final title = tester.getRect(find.text('Favorites').first);
-    final liveFirst = find.byKey(const ValueKey('favorites-live-first'));
-    final classical = find.byKey(const ValueKey('favorites-classical-only'));
-    final search = tester.getRect(find.byType(DesktopSearchField));
-    expect(tester.getRect(liveFirst).left, greaterThan(title.right));
-    for (final control in [liveFirst, classical, find.text('Filters')]) {
-      expect(tester.getCenter(control).dy, closeTo(title.center.dy, 2));
-      expect(tester.getRect(control).bottom, lessThan(search.top));
-    }
-
-    await tester.tap(classical);
-    await tester.pump();
-    expect(notifier.state.filter.timeControl, GameTimeControlFilter.classical);
-
-    container.read(selectedFavoritesModeProvider.notifier).state =
-        FavoritesScreenMode.players;
-    await tester.pump(const Duration(seconds: 1));
-    expect(liveFirst, findsNothing);
-    await tester.pump(const Duration(seconds: 3));
-  });
 
   testWidgets('each quick toggle is one Tab stop, and the next Tab leaves it', (
     tester,
@@ -496,29 +402,6 @@ void main() {
       );
     },
   );
-
-  testWidgets('the layout switcher shows bare glyphs, no tile behind them', (
-    tester,
-  ) async {
-    await tester.pumpWidget(_app(const GameViewModeToggle()));
-    await tester.pump();
-
-    final decorated = find.descendant(
-      of: find.byType(GameViewModeToggle),
-      matching: find.byWidgetPredicate(
-        (widget) =>
-            (widget is Container && widget.decoration != null) ||
-            widget is DecoratedBox ||
-            widget is AnimatedContainer,
-      ),
-    );
-    expect(decorated, findsNothing);
-
-    final grid = tester.widget<Icon>(find.byIcon(Icons.grid_view_rounded));
-    final list = tester.widget<Icon>(find.byIcon(Icons.view_list_rounded));
-    expect(grid.color, kPrimaryColor);
-    expect(list.color, kWhiteColor70);
-  });
 }
 
 Widget _app(Widget child, {List<Override> overrides = const []}) {

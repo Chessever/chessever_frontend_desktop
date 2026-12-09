@@ -239,6 +239,66 @@ void main() {
     );
   });
 
+  testWidgets('compact Watch discovers sources and loads only on selection', (
+    tester,
+  ) async {
+    addTearDown(() => disposeTree(tester));
+    var selected = false;
+    late StateSetter setSurfaceState;
+    final availability = <bool>[];
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          gameVideoSourcesProvider.overrideWith(
+            (ref, key) async => [
+              {
+                'id': 'phone-analysis',
+                'label': 'Game recap',
+                'provider': 'youtube',
+                'sourceId': 'abcdefghijk',
+                'url': 'https://www.youtube.com/watch?v=abcdefghijk',
+                'kind': 'analysis',
+                'authorName': 'ChessEver',
+              },
+            ],
+          ),
+        ],
+        child: MaterialApp(
+          home: Scaffold(
+            body: StatefulBuilder(
+              builder: (context, setState) {
+                setSurfaceState = setState;
+                return BroadcastVideoPanel(
+                  tourId: '',
+                  gameId: 'phone-game',
+                  tournamentStorageId: 'phone-event',
+                  surfaceSelected: selected,
+                  onAvailabilityChanged: availability.add,
+                  onClose: () => setState(() => selected = false),
+                );
+              },
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(availability, [true]);
+    expect(_FakeWebViewPlatform.controllers, isEmpty);
+
+    setSurfaceState(() => selected = true);
+    await _pumpUntilLoads(tester, 1);
+    final controller = _FakeWebViewPlatform.controllers.single;
+    expect(controller.loads.single.path, '/embed/analysis-video');
+
+    await tester.tap(
+      find.byKey(const ValueKey<String>('desktop-broadcast-video-toggle')),
+    );
+    await tester.pump(const Duration(milliseconds: 250));
+    expect(selected, isFalse);
+    expect(controller.loads.last, Uri.parse('about:blank'));
+  });
+
   testWidgets('tab switches keep every broadcast player loaded', (
     tester,
   ) async {

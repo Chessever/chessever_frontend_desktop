@@ -18,13 +18,21 @@ class DesktopForYouStripLayout {
   final int columns;
   final int rows;
 
-  /// Keep every preview inside the adjacent event card's height. Compact
-  /// cards occupy three rows; the larger list previews occupy two.
+  /// Rows of game previews beside each event (Home v3): two rows of cards
+  /// in Card view, five list rows in List view.
+  static int rowsFor(DesktopCardLayout layout) =>
+      layout == DesktopCardLayout.list ? 5 : 2;
+
+  /// Keep every preview inside the adjacent event card's height. List rows
+  /// sit in one panel, so its padding and edge count too.
   static double heightFor(DesktopCardLayout layout) {
     if (layout == DesktopCardLayout.grid) return 292;
     final metrics = DesktopGameCardsFlow.metricsFor(layout);
-    final rows = layout == DesktopCardLayout.compact ? 3 : 2;
-    return rows * metrics.tileHeight + (rows - 1) * metrics.spacing;
+    final rows = rowsFor(layout);
+    // The panel's edge is painted, not laid out, so only its padding counts.
+    final panel =
+        layout == DesktopCardLayout.list ? kGameListPanelPadding * 2 : 0;
+    return rows * metrics.tileHeight + (rows - 1) * metrics.spacing + panel;
   }
 
   /// Use the same columns as the shared desktop card flow. Grid mode keeps
@@ -44,7 +52,7 @@ class DesktopForYouStripLayout {
         layout,
         available,
       );
-      final rows = layout == DesktopCardLayout.compact ? 3 : 2;
+      final rows = rowsFor(layout);
       return DesktopForYouStripLayout(
         visibleCount: (columns * rows).clamp(0, gameCount),
         cardWidth: (available - (columns - 1) * metrics.spacing) / columns,
@@ -53,11 +61,15 @@ class DesktopForYouStripLayout {
       );
     }
 
-    final fitsAtMin = ((available + gap) / (minCardWidth + gap)).floor();
-    final visible = fitsAtMin.clamp(1, gameCount).toInt();
+    // The board size comes from the row width alone, so an event with one
+    // or two games shows boards the same size as a full row; it just fills
+    // fewer slots.
+    final slots =
+        ((available + gap) / (minCardWidth + gap)).floor().clamp(1, 64).toInt();
     final raw =
-        visible == 1 ? available : (available - (visible - 1) * gap) / visible;
+        slots == 1 ? available : (available - (slots - 1) * gap) / slots;
     final width = raw.clamp(0.0, maxCardWidth).toDouble();
+    final visible = slots.clamp(1, gameCount).toInt();
 
     return DesktopForYouStripLayout(
       visibleCount: visible,
@@ -78,11 +90,13 @@ class DesktopForYouGamesPreview extends StatelessWidget {
     required this.itemCount,
     required this.itemBuilder,
     this.onLayoutResolved,
+    this.stretchSingleBoard = false,
   });
 
   final DesktopCardLayout layout;
   final int itemCount;
   final IndexedWidgetBuilder itemBuilder;
+  final bool stretchSingleBoard;
 
   /// Called during layout. State changes must be deferred until after frame.
   final ValueChanged<DesktopForYouStripLayout>? onLayoutResolved;
@@ -103,6 +117,9 @@ class DesktopForYouGamesPreview extends StatelessWidget {
           embedded: true,
           itemBuilder: itemBuilder,
         );
+      }
+      if (stretchSingleBoard && strip.visibleCount == 1) {
+        return SizedBox.expand(child: itemBuilder(context, 0));
       }
       return Row(
         crossAxisAlignment: CrossAxisAlignment.stretch,

@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'package:chessever/desktop/widgets/scroll_settled_entrance.dart';
 import 'package:chessever/desktop/widgets/desktop_scroll_controller.dart';
 import 'package:chessever/desktop/services/desktop_player_favorite_actions.dart';
 
@@ -2067,65 +2068,60 @@ class _CountrymenGamesState extends ConsumerState<_CountrymenGames> {
                 ),
               ),
               if (!_collapsedGroups.contains(groups[groupIndex].key))
-                SliverPadding(
+                DesktopGameCardsSliverFlow(
                   padding: const EdgeInsets.symmetric(horizontal: 24),
-                  sliver: SliverToBoxAdapter(
-                    child: DesktopGameCardsFlow(
-                      layout: layout,
-                      embedded: true,
-                      onColumnsResolved: (c) => _keyboardColumns = c,
-                      itemCount: groups[groupIndex].games.length,
-                      itemBuilder: (context, i) {
-                        final flatIndex =
-                            groups
-                                .take(groupIndex)
-                                .fold<int>(
-                                  0,
-                                  (sum, group) => sum + group.games.length,
-                                ) +
-                            i;
-                        final delay = Duration(
-                          milliseconds: (flatIndex.clamp(0, 12)) * 32,
-                        );
-                        final game = groups[groupIndex].games[i];
-                        return DesktopGroupedGameKeyboardItem(
-                          itemKey: keyForGame(
-                            groups[groupIndex].key,
-                            game.gameId,
-                          ),
-                          groupId: groups[groupIndex].key,
-                          gameId: game.gameId,
-                          onSelect: selectGame,
-                          child: Cue.onMount(
-                            motion: const CueMotion.smooth(),
-                            child: Actor(
-                              delay: delay,
-                              acts: const [
-                                Act.fadeIn(),
-                                Act.slideY(from: 0.18),
-                              ],
-                              child: LiveDesktopGameCard(
-                                game: game,
-                                tournamentTitle: game.tourSlug ?? 'Countrymen',
-                                routeTitle: widget.routeTitle,
-                                routeGames: widget.games,
-                                routeGamesContinuation:
-                                    const BoardTabGamesContinuation.countrymen(),
-                                layout: layout,
-                                selected:
-                                    selection?.groupId ==
-                                        groups[groupIndex].key &&
-                                    selection?.gameId == game.gameId,
-                                viewSource: ChessboardView.countryman,
-                                streamingEnabled: cardStreamingEnabled,
-                                allowStockfishFallback: true,
+                  layout: layout,
+                  onColumnsResolved: (c) => _keyboardColumns = c,
+                  itemCount: groups[groupIndex].games.length,
+                  itemBuilder: (context, i) {
+                    final flatIndex =
+                        groups
+                            .take(groupIndex)
+                            .fold<int>(
+                              0,
+                              (sum, group) => sum + group.games.length,
+                            ) +
+                        i;
+                    final delay = Duration(
+                      milliseconds: (flatIndex.clamp(0, 12)) * 32,
+                    );
+                    final game = groups[groupIndex].games[i];
+                    return DesktopGroupedGameKeyboardItem(
+                      itemKey: keyForGame(groups[groupIndex].key, game.gameId),
+                      groupId: groups[groupIndex].key,
+                      gameId: game.gameId,
+                      onSelect: selectGame,
+                      child: ScrollSettledEntrance(
+                        entrance:
+                            (child) => Cue.onMount(
+                              motion: const CueMotion.smooth(),
+                              child: Actor(
+                                delay: delay,
+                                acts: const [
+                                  Act.fadeIn(),
+                                  Act.slideY(from: 0.18),
+                                ],
+                                child: child,
                               ),
                             ),
-                          ),
-                        );
-                      },
-                    ),
-                  ),
+                        child: LiveDesktopGameCard(
+                          game: game,
+                          tournamentTitle: game.tourSlug ?? 'Countrymen',
+                          routeTitle: widget.routeTitle,
+                          routeGames: widget.games,
+                          routeGamesContinuation:
+                              const BoardTabGamesContinuation.countrymen(),
+                          layout: layout,
+                          selected:
+                              selection?.groupId == groups[groupIndex].key &&
+                              selection?.gameId == game.gameId,
+                          viewSource: ChessboardView.countryman,
+                          streamingEnabled: cardStreamingEnabled,
+                          allowStockfishFallback: true,
+                        ),
+                      ),
+                    );
+                  },
                 ),
             ],
             if (widget.isLoading)

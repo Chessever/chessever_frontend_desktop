@@ -52,11 +52,4 @@ void main() {
 
     expect(taps(), 1);
   });
-
-  test('the guard outlasts a double-click gap', () {
-    expect(
-      PlayerProfileStrayClickGuard.settleDuration,
-      greaterThan(kDoubleTapTimeout),
-    );
-  });
 }

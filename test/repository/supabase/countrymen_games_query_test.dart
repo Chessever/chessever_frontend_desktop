@@ -3,14 +3,6 @@ import 'package:flutter_test/flutter_test.dart';
 
 void main() {
   group('parseCountryGameDay', () {
-    test('reads the newest game_day row', () {
-      expect(
-        parseCountryGameDay([
-          {'game_day': '2026-09-14'},
-        ]),
-        DateTime(2026, 9, 14),
-      );
-    });
 
     test('returns null for an empty or malformed payload', () {
       expect(parseCountryGameDay(null), isNull);

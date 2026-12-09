@@ -83,6 +83,8 @@ import 'package:chessever/desktop/widgets/desktop_context_menu.dart';
 import 'package:chessever/desktop/widgets/library/my_likes/my_likes_view.dart';
 import 'package:chessever/desktop/widgets/desktop_dialog.dart';
 import 'package:chessever/desktop/widgets/desktop_dialog_button.dart';
+import 'package:chessever/desktop/widgets/desktop_segmented_tabs.dart';
+import 'package:chessever/desktop/shell/compact_web_layout.dart';
 import 'package:chessever/desktop/widgets/desktop_game_card.dart';
 
 import 'package:chessever/desktop/widgets/desktop_header_action_button.dart';
@@ -522,6 +524,7 @@ class LibraryPane extends HookConsumerWidget {
         (context.getInheritedWidgetOfExactType<MediaQuery>()?.data.size.width ??
             double.infinity) <
         700;
+    final compact = isCompactWebLayout(context);
 
     return FTheme(
       data: FThemes.zinc.dark,
@@ -532,8 +535,12 @@ class LibraryPane extends HookConsumerWidget {
           child: LocalChessDropZone(
             onChessPathsDropped: handleOuterDrop,
             child: ResizableSplitView(
+              key: ValueKey(compact),
               axis: Axis.horizontal,
-              storageKey: 'library_pane.main',
+              storageKey:
+                  compact
+                      ? 'library_pane.main.compact_web'
+                      : 'library_pane.main',
               controller: mainSplitController,
               children: [
                 SplitChild(
@@ -542,7 +549,7 @@ class LibraryPane extends HookConsumerWidget {
                   initialWeight: 0.20,
                   label: 'Cloud Library',
                   collapsedIcon: Icons.view_sidebar_outlined,
-                  initialCollapsed: narrowWindow,
+                  initialCollapsed: compact || narrowWindow,
                   child: _FolderRail(
                     ownedFolders: ownedSorted,
                     subscribedFolders: subscribedSorted,
@@ -1941,6 +1948,8 @@ enum _LocalDatabaseBoardAction {
   deleteFromComputer,
 }
 
+enum _LibraryHomeSection { databases, preview }
+
 class _MyDatabasesHomeView extends HookConsumerWidget {
   const _MyDatabasesHomeView({
     super.key,
@@ -1982,6 +1991,14 @@ class _MyDatabasesHomeView extends HookConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    final compact = isCompactWebLayout(context);
+    final section = useState(_LibraryHomeSection.databases);
+    final previewOpened = useState(false);
+    void changeSection(_LibraryHomeSection value) {
+      section.value = value;
+      if (value == _LibraryHomeSection.preview) previewOpened.value = true;
+    }
+
     final catalogSearchController = useTextEditingController();
     final catalogSearchFocus = useFocusNode();
     final catalogSubmit = useValueNotifier(0);
@@ -2033,6 +2050,48 @@ class _MyDatabasesHomeView extends HookConsumerWidget {
       return null;
     }, [currentLocalGroupId.value, localGroupIdsKey]);
 
+    final catalog = _MyDatabasesBoard(
+      folders: folders,
+      currentFolderId: currentFolderId,
+      currentLocalGroupId: currentLocalGroupId.value,
+      selectedLocalGroupId: selectedLocalGroupId.value,
+      localSource: localSource,
+      selectedFolderId: selectedFolderId,
+      selectedLocalPath: selectedLocalPath,
+      isDeletingLocalDatabase: deleteProgress.value != null,
+      onDeleteProgress: setDeleteProgress,
+      onSelectFolder: onSelectFolder,
+      onOpenFolder: onOpenFolder,
+      onOpenDatabase: onOpenDatabase,
+      onCurrentLocalGroupChanged: (value) {
+        currentLocalGroupId.value = value;
+        if (value != null) selectedLocalGroupId.value = value;
+      },
+      onSelectLocalGroup: (value) => selectedLocalGroupId.value = value,
+      onSelectLocalPath: onSelectLocalPath,
+      onOpenLocalPath: onOpenLocalPath,
+      onPreviewSelected:
+          compact ? () => changeSection(_LibraryHomeSection.preview) : null,
+      onDropDatabase: onDropDatabase,
+      query: catalogQuery.value,
+      searchController: catalogSearchController,
+      searchFocusNode: catalogSearchFocus,
+      searchSubmit: catalogSubmit,
+      cloudCatalogReady: cloudCatalogReady,
+      sourceFilter: catalogSourceFilter.value,
+      view: _DatabaseBoardView.list,
+    );
+    final preview = switch (selectedKind) {
+      _LibraryDatabaseKind.local => _LocalDatabaseMiniPreview(
+        source: localSource,
+        selectedNode: selectedLocalNode,
+        selectedPath: selectedLocalPath,
+      ),
+      _LibraryDatabaseKind.cloud => _CloudDatabaseMiniPreview(
+        folder: selectedFolder,
+      ),
+    };
+
     return Stack(
       children: [
         Column(
@@ -2072,65 +2131,60 @@ class _MyDatabasesHomeView extends HookConsumerWidget {
                   (folder) =>
                       unawaited(showLibraryBookDialog(context, folder: folder)),
             ),
-            Expanded(
-              child: ResizableSplitView(
-                axis: Axis.vertical,
-                storageKey: 'library_pane.my_databases.home_split',
-                children: [
-                  SplitChild(
-                    // Room for the section header and two database rows, so
-                    // a freshly imported database is not half-cut at the edge.
-                    minSize: 156,
-                    initialWeight: 0.30,
-                    label: 'Library Home',
-                    child: _MyDatabasesBoard(
-                      folders: folders,
-                      currentFolderId: currentFolderId,
-                      currentLocalGroupId: currentLocalGroupId.value,
-                      selectedLocalGroupId: selectedLocalGroupId.value,
-                      localSource: localSource,
-                      selectedFolderId: selectedFolderId,
-                      selectedLocalPath: selectedLocalPath,
-                      isDeletingLocalDatabase: deleteProgress.value != null,
-                      onDeleteProgress: setDeleteProgress,
-                      onSelectFolder: onSelectFolder,
-                      onOpenFolder: onOpenFolder,
-                      onOpenDatabase: onOpenDatabase,
-                      onCurrentLocalGroupChanged: (value) {
-                        currentLocalGroupId.value = value;
-                        if (value != null) selectedLocalGroupId.value = value;
-                      },
-                      onSelectLocalGroup:
-                          (value) => selectedLocalGroupId.value = value,
-                      onSelectLocalPath: onSelectLocalPath,
-                      onOpenLocalPath: onOpenLocalPath,
-                      onDropDatabase: onDropDatabase,
-                      query: catalogQuery.value,
-                      searchController: catalogSearchController,
-                      searchFocusNode: catalogSearchFocus,
-                      searchSubmit: catalogSubmit,
-                      cloudCatalogReady: cloudCatalogReady,
-                      sourceFilter: catalogSourceFilter.value,
-                      view: _DatabaseBoardView.list,
+            if (compact)
+              Padding(
+                padding: const EdgeInsets.fromLTRB(10, 0, 10, 8),
+                child: DesktopSegmentedTabs<_LibraryHomeSection>(
+                  tabs: const [
+                    DesktopSegmentedTab(
+                      value: _LibraryHomeSection.databases,
+                      label: 'Databases',
                     ),
-                  ),
-                  SplitChild(
-                    minSize: 260,
-                    initialWeight: 0.70,
-                    label: 'Preview',
-                    child: switch (selectedKind) {
-                      _LibraryDatabaseKind.local => _LocalDatabaseMiniPreview(
-                        source: localSource,
-                        selectedNode: selectedLocalNode,
-                        selectedPath: selectedLocalPath,
-                      ),
-                      _LibraryDatabaseKind.cloud => _CloudDatabaseMiniPreview(
-                        folder: selectedFolder,
-                      ),
-                    },
-                  ),
-                ],
+                    DesktopSegmentedTab(
+                      value: _LibraryHomeSection.preview,
+                      label: 'Preview',
+                    ),
+                  ],
+                  selected: section.value,
+                  height: 44,
+                  expand: true,
+                  onChanged: changeSection,
+                ),
               ),
+            Expanded(
+              child:
+                  compact
+                      ? IndexedStack(
+                        index: section.value.index,
+                        sizing: StackFit.expand,
+                        children: [
+                          catalog,
+                          if (previewOpened.value)
+                            preview
+                          else
+                            const SizedBox.shrink(),
+                        ],
+                      )
+                      : ResizableSplitView(
+                        axis: Axis.vertical,
+                        storageKey: 'library_pane.my_databases.home_split',
+                        children: [
+                          SplitChild(
+                            // Room for the section header and two database rows, so
+                            // a freshly imported database is not half-cut at the edge.
+                            minSize: 156,
+                            initialWeight: 0.30,
+                            label: 'Library Home',
+                            child: catalog,
+                          ),
+                          SplitChild(
+                            minSize: 260,
+                            initialWeight: 0.70,
+                            label: 'Preview',
+                            child: preview,
+                          ),
+                        ],
+                      ),
             ),
           ],
         ),
@@ -2187,6 +2241,7 @@ class _MyDatabasesHeader extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final compact = isCompactWebLayout(context);
     Widget filterButton(
       String label,
       IconData icon,
@@ -2195,7 +2250,7 @@ class _MyDatabasesHeader extends StatelessWidget {
       return DesktopToolbarPillButton(
         label: label,
         icon: icon,
-        height: 30,
+        height: compact ? 44 : 30,
         tone:
             sourceFilter == filter
                 ? DesktopToolbarPillTone.primary
@@ -2204,28 +2259,23 @@ class _MyDatabasesHeader extends StatelessWidget {
       );
     }
 
-    final filters = Row(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        filterButton(
-          'All',
-          Icons.all_inbox_rounded,
-          LibraryDatabaseCatalogSourceFilter.all,
-        ),
-        const SizedBox(width: 4),
-        filterButton(
-          'Cloud',
-          Icons.cloud_outlined,
-          LibraryDatabaseCatalogSourceFilter.cloud,
-        ),
-        const SizedBox(width: 4),
-        filterButton(
-          'Local',
-          Icons.computer_rounded,
-          LibraryDatabaseCatalogSourceFilter.local,
-        ),
-      ],
-    );
+    final filterButtons = [
+      filterButton(
+        'All',
+        Icons.all_inbox_rounded,
+        LibraryDatabaseCatalogSourceFilter.all,
+      ),
+      filterButton(
+        'Cloud',
+        Icons.cloud_outlined,
+        LibraryDatabaseCatalogSourceFilter.cloud,
+      ),
+      filterButton(
+        'Local',
+        Icons.computer_rounded,
+        LibraryDatabaseCatalogSourceFilter.local,
+      ),
+    ];
     final localLabel = localGroupLabel?.trim();
     final cloudLabel =
         currentFolderId == null
@@ -2245,6 +2295,67 @@ class _MyDatabasesHeader extends StatelessWidget {
     void navigateHome() {
       onNavigateLocalRoot?.call();
       onNavigate(null);
+    }
+
+    Widget searchField({double maxWidth = double.infinity}) =>
+        DesktopSearchField(
+          controller: searchController,
+          focusNode: searchFocusNode,
+          onEditingComplete: onSearchSubmit,
+          hintText: 'Search library',
+          maxWidth: maxWidth,
+          onChanged: onQueryChanged,
+          onClear: () => onQueryChanged(''),
+        );
+
+    if (compact) {
+      return Padding(
+        padding: const EdgeInsets.fromLTRB(10, 8, 10, 8),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Row(
+              children: [
+                if (insideFolder)
+                  SizedBox.square(
+                    dimension: 44,
+                    child: DesktopDialogIconButton(
+                      icon: Icons.arrow_back_rounded,
+                      tooltip: 'Back to Library',
+                      onPress: navigateHome,
+                    ),
+                  ),
+                Expanded(child: searchField()),
+                const SizedBox(width: 4),
+                SizedBox.square(
+                  dimension: 44,
+                  child: DesktopDialogIconButton(
+                    icon: Icons.more_horiz_rounded,
+                    tooltip: 'Library actions',
+                    onPress: () => _showCompactLibraryActions(context),
+                  ),
+                ),
+              ],
+            ),
+            if (insideFolder)
+              Padding(
+                padding: const EdgeInsets.fromLTRB(2, 4, 2, 2),
+                child: Text(
+                  locationLabel,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                    color: kWhiteColor,
+                    fontSize: 15,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+              ),
+            const SizedBox(height: 6),
+            Wrap(spacing: 4, runSpacing: 4, children: filterButtons),
+          ],
+        ),
+      );
     }
 
     return LibraryHomeBar(
@@ -2286,20 +2397,20 @@ class _MyDatabasesHeader extends StatelessWidget {
                 ),
               ),
               const SizedBox(width: 10),
-              filters,
+              Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  for (var i = 0; i < filterButtons.length; i++) ...[
+                    if (i > 0) const SizedBox(width: 4),
+                    filterButtons[i],
+                  ],
+                ],
+              ),
               const SizedBox(width: 10),
               Expanded(
                 child: Align(
                   alignment: Alignment.centerLeft,
-                  child: DesktopSearchField(
-                    controller: searchController,
-                    focusNode: searchFocusNode,
-                    onEditingComplete: onSearchSubmit,
-                    hintText: 'Search library',
-                    maxWidth: 260,
-                    onChanged: onQueryChanged,
-                    onClear: () => onQueryChanged(''),
-                  ),
+                  child: searchField(maxWidth: 260),
                 ),
               ),
               const SizedBox(width: 8),
@@ -2328,6 +2439,79 @@ class _MyDatabasesHeader extends StatelessWidget {
       ),
     );
   }
+
+  Future<void> _showCompactLibraryActions(BuildContext context) async {
+    final target = publishTarget;
+    final actions = <(String, IconData, VoidCallback)>[
+      ('Import chess files', Icons.file_upload_rounded, onImportPgnFiles),
+      ('Paste PGN', Icons.content_paste_rounded, onPastePgn),
+      ('New database', Icons.add_rounded, onNewDatabase),
+      if (onNewFolder != null)
+        ('New folder', Icons.create_new_folder_rounded, onNewFolder!),
+      if (target != null && libraryFolderCanPublish(target))
+        ('Publish database', Icons.publish_rounded, () => onPublish(target)),
+    ];
+    final action = await showDesktopDialog<VoidCallback>(
+      context,
+      builder: (dialogContext) {
+        final navigator = Navigator.of(dialogContext);
+        return SafeArea(
+          minimum: const EdgeInsets.all(16),
+          child: Center(
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 360),
+              child: Material(
+                color: kBlack2Color,
+                borderRadius: BorderRadius.circular(12),
+                child: SingleChildScrollView(
+                  padding: const EdgeInsets.all(12),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Row(
+                        children: [
+                          const Expanded(
+                            child: Text(
+                              'Library actions',
+                              style: TextStyle(
+                                color: kWhiteColor,
+                                fontSize: 15,
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
+                          ),
+                          SizedBox.square(
+                            dimension: 44,
+                            child: DesktopDialogIconButton(
+                              icon: Icons.close_rounded,
+                              tooltip: 'Close library actions',
+                              onPress: () => navigator.pop(),
+                            ),
+                          ),
+                        ],
+                      ),
+                      for (final (label, icon, run) in actions) ...[
+                        const SizedBox(height: 6),
+                        SizedBox(
+                          height: 44,
+                          child: DesktopDialogButton(
+                            label: label,
+                            icon: icon,
+                            onPress: () => navigator.pop(run),
+                          ),
+                        ),
+                      ],
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ),
+        );
+      },
+    );
+    if (context.mounted) action?.call();
+  }
 }
 
 class _MyDatabasesBoard extends HookConsumerWidget {
@@ -2348,6 +2532,7 @@ class _MyDatabasesBoard extends HookConsumerWidget {
     required this.onSelectLocalGroup,
     required this.onSelectLocalPath,
     required this.onOpenLocalPath,
+    this.onPreviewSelected,
     required this.onDropDatabase,
     required this.query,
     required this.searchController,
@@ -2374,6 +2559,7 @@ class _MyDatabasesBoard extends HookConsumerWidget {
   final ValueChanged<String?> onSelectLocalGroup;
   final ValueChanged<String> onSelectLocalPath;
   final ValueChanged<String> onOpenLocalPath;
+  final VoidCallback? onPreviewSelected;
   final Future<void> Function(LibraryDatabaseDragPayload payload)
   onDropDatabase;
   final String query;
@@ -3671,6 +3857,16 @@ class _MyDatabasesBoard extends HookConsumerWidget {
       final iconKind = item.iconKind(folders);
       final isFolder = iconKind == _DatabaseBoardIconKind.folder;
       final lastOpened = focusState.lastOpenedAtByItemKey[item.stableKey];
+      void selectItem() {
+        if (folder != null) {
+          onSelectFolder(folder);
+        } else if (localGroup != null) {
+          onSelectLocalGroup(localGroup.id);
+        } else {
+          unawaited(previewLocalEntry(entry!));
+        }
+      }
+
       final row = _DatabaseBoardRow(
         key: ValueKey('library-home:${item.stableKey}'),
         depth: depth,
@@ -3711,12 +3907,14 @@ class _MyDatabasesBoard extends HookConsumerWidget {
                 : selectedLocalPath == entry!.path ||
                     (localSource?.paths.contains(entry.path) == true &&
                         selectedLocalPath == localSource?.root.path),
-        onSelect:
-            folder != null
-                ? () => onSelectFolder(folder)
-                : localGroup != null
-                ? () => onSelectLocalGroup(localGroup.id)
-                : () => unawaited(previewLocalEntry(entry!)),
+        onSelect: selectItem,
+        onPreview:
+            onPreviewSelected == null || localGroup != null
+                ? null
+                : () {
+                  selectItem();
+                  onPreviewSelected!();
+                },
         onOpen:
             folder != null
                 ? () {
@@ -5151,6 +5349,7 @@ class _DatabaseBoardListHeader extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    if (isCompactWebLayout(context)) return const SizedBox.shrink();
     const style = kLibraryCatalogHeaderStyle;
     return LibraryCatalogHeaderStrip(
       child: _DatabaseBoardColumnsLayout(
@@ -5280,6 +5479,7 @@ Widget buildLibraryDatabaseCatalogRowForTest({
   required VoidCallback onSelect,
   required VoidCallback onOpen,
   required ValueChanged<Offset> onContextMenu,
+  VoidCallback? onPreview,
   bool? expanded,
   VoidCallback? onToggleExpanded,
   ValueChanged<bool>? onSetExpanded,
@@ -5306,6 +5506,7 @@ Widget buildLibraryDatabaseCatalogRowForTest({
     onSelect: onSelect,
     onOpen: onOpen,
     onContextMenu: onContextMenu,
+    onPreview: onPreview,
   );
 }
 
@@ -5327,6 +5528,7 @@ class _DatabaseBoardRow extends StatefulWidget {
     required this.onSelect,
     required this.onOpen,
     this.onContextMenu,
+    this.onPreview,
     this.reorderKey,
     this.onMoveBefore,
   });
@@ -5346,6 +5548,7 @@ class _DatabaseBoardRow extends StatefulWidget {
   final VoidCallback onSelect;
   final VoidCallback onOpen;
   final ValueChanged<Offset>? onContextMenu;
+  final VoidCallback? onPreview;
   final String? reorderKey;
   final ValueChanged<String>? onMoveBefore;
 
@@ -5356,6 +5559,7 @@ class _DatabaseBoardRow extends StatefulWidget {
 class _DatabaseBoardRowState extends State<_DatabaseBoardRow> {
   @override
   Widget build(BuildContext context) {
+    final compact = isCompactWebLayout(context);
     final chrome = _LibraryKindChrome.forKind(widget.iconKind);
     final isFolder = widget.iconKind == _DatabaseBoardIconKind.folder;
     final row = LibraryCatalogRowFrame(
@@ -5364,6 +5568,8 @@ class _DatabaseBoardRowState extends State<_DatabaseBoardRow> {
           '${widget.title}, ${widget.details}, ${widget.source}, '
           '${widget.lastOpened}',
       focusDebugLabel: 'library-database-row',
+      height: compact ? 56 : kLibraryCatalogRowHeight,
+      openOnTap: compact,
       expanded: widget.expanded,
       onToggleExpanded: widget.onToggleExpanded,
       onSetExpanded: widget.onSetExpanded,
@@ -5371,122 +5577,132 @@ class _DatabaseBoardRowState extends State<_DatabaseBoardRow> {
       onOpen: widget.onOpen,
       onContextMenu: widget.onContextMenu,
       builder:
-          (context, hovered) => _DatabaseBoardColumnsLayout(
-            columns: widget.columns,
-            leading: Stack(
-              alignment: Alignment.center,
-              children: [
-                AnimatedOpacity(
-                  duration: _kLibraryHoverColorDuration,
-                  curve: _kLibraryHoverColorCurve,
-                  opacity: hovered && widget.reorderKey != null ? 0 : 1,
-                  child: Container(
-                    width: 27,
-                    height: 27,
-                    alignment: Alignment.center,
-                    decoration: BoxDecoration(
-                      color: chrome.wellFill,
-                      borderRadius: BorderRadius.circular(isFolder ? 6 : 8),
-                      border: Border.all(color: chrome.wellBorder),
-                    ),
-                    child: _DatabaseBoardIcon(
-                      kind: widget.iconKind,
-                      color: chrome.accent,
-                      size: 15,
-                    ),
-                  ),
-                ),
-                // The handle cross-fades with the well on the same timeline
-                // (it used to pop in while the well faded out). It stays
-                // mounted and ignores the pointer while the row is idle.
-                if (widget.reorderKey != null)
-                  IgnorePointer(
-                    ignoring: !hovered,
-                    child: AnimatedOpacity(
-                      duration: _kLibraryHoverColorDuration,
-                      curve: _kLibraryHoverColorCurve,
-                      opacity: hovered ? 1 : 0,
-                      child: Draggable<String>(
-                        data: widget.reorderKey!,
-                        feedback: const Material(
-                          color: Colors.transparent,
-                          child: Icon(
-                            Icons.drag_indicator_rounded,
-                            size: 18,
-                            color: kPrimaryColor,
-                          ),
-                        ),
-                        childWhenDragging: const SizedBox(
-                          width: 27,
-                          height: 27,
-                        ),
-                        child: DesktopTooltip(
-                          message: 'Drag to reorder',
-                          child: MouseRegion(
-                            cursor: SystemMouseCursors.grab,
-                            child: const SizedBox(
-                              key: ValueKey<String>(
-                                'library-home-reorder-handle',
+          (context, hovered) =>
+              compact
+                  ? _compactRow(chrome)
+                  : _DatabaseBoardColumnsLayout(
+                    columns: widget.columns,
+                    leading: Stack(
+                      alignment: Alignment.center,
+                      children: [
+                        AnimatedOpacity(
+                          duration: _kLibraryHoverColorDuration,
+                          curve: _kLibraryHoverColorCurve,
+                          opacity: hovered && widget.reorderKey != null ? 0 : 1,
+                          child: Container(
+                            width: 27,
+                            height: 27,
+                            alignment: Alignment.center,
+                            decoration: BoxDecoration(
+                              color: chrome.wellFill,
+                              borderRadius: BorderRadius.circular(
+                                isFolder ? 6 : 8,
                               ),
-                              width: 27,
-                              height: 27,
-                              child: Icon(
-                                Icons.drag_indicator_rounded,
-                                size: 17,
-                                color: kWhiteColor70,
-                              ),
+                              border: Border.all(color: chrome.wellBorder),
+                            ),
+                            child: _DatabaseBoardIcon(
+                              kind: widget.iconKind,
+                              color: chrome.accent,
+                              size: 15,
                             ),
                           ),
                         ),
-                      ),
+                        // The handle cross-fades with the well on the same timeline
+                        // (it used to pop in while the well faded out). It stays
+                        // mounted and ignores the pointer while the row is idle.
+                        if (widget.reorderKey != null)
+                          IgnorePointer(
+                            ignoring: !hovered,
+                            child: AnimatedOpacity(
+                              duration: _kLibraryHoverColorDuration,
+                              curve: _kLibraryHoverColorCurve,
+                              opacity: hovered ? 1 : 0,
+                              child: Draggable<String>(
+                                data: widget.reorderKey!,
+                                feedback: const Material(
+                                  color: Colors.transparent,
+                                  child: Icon(
+                                    Icons.drag_indicator_rounded,
+                                    size: 18,
+                                    color: kPrimaryColor,
+                                  ),
+                                ),
+                                childWhenDragging: const SizedBox(
+                                  width: 27,
+                                  height: 27,
+                                ),
+                                child: DesktopTooltip(
+                                  message: 'Drag to reorder',
+                                  child: MouseRegion(
+                                    cursor: SystemMouseCursors.grab,
+                                    child: const SizedBox(
+                                      key: ValueKey<String>(
+                                        'library-home-reorder-handle',
+                                      ),
+                                      width: 27,
+                                      height: 27,
+                                      child: Icon(
+                                        Icons.drag_indicator_rounded,
+                                        size: 17,
+                                        color: kWhiteColor70,
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ),
+                      ],
                     ),
-                  ),
-              ],
-            ),
-            name: Row(
-              children: [
-                SizedBox(width: math.min(widget.depth, 10) * 14.0),
-                if (widget.expanded != null)
-                  _LibraryFolderDisclosure(expanded: widget.expanded!)
-                else
-                  const SizedBox(width: 18),
-                Expanded(
-                  child: Text(
-                    widget.title,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: libraryCatalogTitleStyle(selected: widget.selected),
-                  ),
-                ),
-              ],
-            ),
-            details: _DatabaseBoardMutedCell(widget.details),
-            source: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Icon(
-                  widget.source == 'Cloud'
-                      ? Icons.cloud_outlined
-                      : Icons.computer_rounded,
-                  size: 12.5,
-                  color: kLightGreyColor,
-                ),
-                const SizedBox(width: 5),
-                Flexible(child: _DatabaseBoardMutedCell(widget.source)),
-              ],
-            ),
-            lastOpened: _DatabaseBoardMutedCell(widget.lastOpened),
-            trailing:
-                isFolder && !widget.pinned
-                    ? const SizedBox(width: 16)
-                    : Icon(
-                      widget.pinned
-                          ? Icons.push_pin_rounded
-                          : Icons.more_horiz_rounded,
-                      size: 16,
-                      color: widget.pinned ? chrome.accent : kLightGreyColor,
+                    name: Row(
+                      children: [
+                        SizedBox(width: math.min(widget.depth, 10) * 14.0),
+                        if (widget.expanded != null)
+                          _LibraryFolderDisclosure(expanded: widget.expanded!)
+                        else
+                          const SizedBox(width: 18),
+                        Expanded(
+                          child: Text(
+                            widget.title,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: libraryCatalogTitleStyle(
+                              selected: widget.selected,
+                            ),
+                          ),
+                        ),
+                      ],
                     ),
-          ),
+                    details: _DatabaseBoardMutedCell(widget.details),
+                    source: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(
+                          widget.source == 'Cloud'
+                              ? Icons.cloud_outlined
+                              : Icons.computer_rounded,
+                          size: 12.5,
+                          color: kLightGreyColor,
+                        ),
+                        const SizedBox(width: 5),
+                        Flexible(child: _DatabaseBoardMutedCell(widget.source)),
+                      ],
+                    ),
+                    lastOpened: _DatabaseBoardMutedCell(widget.lastOpened),
+                    trailing:
+                        isFolder && !widget.pinned
+                            ? const SizedBox(width: 16)
+                            : Icon(
+                              widget.pinned
+                                  ? Icons.push_pin_rounded
+                                  : Icons.more_horiz_rounded,
+                              size: 16,
+                              color:
+                                  widget.pinned
+                                      ? chrome.accent
+                                      : kLightGreyColor,
+                            ),
+                  ),
     );
     final reorderKey = widget.reorderKey;
     final onMoveBefore = widget.onMoveBefore;
@@ -5507,6 +5723,74 @@ class _DatabaseBoardRowState extends State<_DatabaseBoardRow> {
           child: row,
         );
       },
+    );
+  }
+
+  Widget _compactRow(_LibraryKindChrome chrome) {
+    final onContextMenu = widget.onContextMenu;
+    return Row(
+      children: [
+        _DatabaseBoardIcon(
+          kind: widget.iconKind,
+          color: chrome.accent,
+          size: 19,
+        ),
+        const SizedBox(width: 10),
+        Expanded(
+          child: Column(
+            mainAxisAlignment: MainAxisAlignment.center,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                widget.title,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: libraryCatalogTitleStyle(selected: widget.selected),
+              ),
+              const SizedBox(height: 2),
+              Text(
+                '${widget.details} · ${widget.source}',
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(color: kWhiteColor70, fontSize: 11),
+              ),
+            ],
+          ),
+        ),
+        if (widget.onPreview != null)
+          SizedBox.square(
+            dimension: 44,
+            child: DesktopDialogIconButton(
+              icon: Icons.preview_outlined,
+              tooltip: 'Preview ${widget.title}',
+              onPress: widget.onPreview,
+            ),
+          ),
+        if (onContextMenu != null)
+          Builder(
+            builder:
+                (context) => SizedBox.square(
+                  dimension: 44,
+                  child: DesktopDialogIconButton(
+                    icon: Icons.more_horiz_rounded,
+                    tooltip: 'Actions for ${widget.title}',
+                    onPress: () {
+                      final box = context.findRenderObject()! as RenderBox;
+                      widget.onSelect();
+                      onContextMenu(
+                        box.localToGlobal(box.size.bottomCenter(Offset.zero)),
+                      );
+                    },
+                  ),
+                ),
+          )
+        else
+          const Icon(
+            Icons.chevron_right_rounded,
+            color: kWhiteColor70,
+            size: 18,
+          ),
+      ],
     );
   }
 }
@@ -11533,6 +11817,15 @@ class _TwicGamesTable extends StatelessWidget {
                           physics: const DesktopScrollPhysics(),
                           padding: EdgeInsets.zero,
                           itemCount: itemCount,
+                          // Every row has a known height, so a scrollbar drag
+                          // or End jumps without laying out each row between.
+                          itemExtentBuilder:
+                              (i, _) =>
+                                  i >= itemCount
+                                      ? null
+                                      : i >= state.games.length
+                                      ? _kDatabaseWorkspaceTwicRowExtent + 16
+                                      : _kDatabaseWorkspaceTwicRowExtent,
                           itemBuilder: (context, i) {
                             if (i >= state.games.length) {
                               return SizedBox(

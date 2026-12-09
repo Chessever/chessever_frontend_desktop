@@ -244,6 +244,13 @@ class NotationExportScope extends InheritedWidget {
       context.getInheritedWidgetOfExactType<NotationExportScope>()?.copyLevel ??
       CollectionCopyLevel.full;
 
+  /// Whether the game's own comments may be handed to the reader, as the
+  /// text a comment editor opens with: only where a copy carries them.
+  static bool textMayLeave(BuildContext context) => collectionTextMayLeave(
+    allowCopy: allowsPgnCopy(context),
+    level: copyLevelOf(context),
+  );
+
   @override
   bool updateShouldNotify(NotationExportScope oldWidget) =>
       oldWidget.allowPgnCopy != allowPgnCopy ||
@@ -268,6 +275,7 @@ class NotationLadderView extends StatefulWidget {
     required this.onJump,
     this.showActiveHighlight = true,
     this.lichessAnnotations = const <int, LichessMoveAnnotation>{},
+    this.fetchedCommentText,
     this.userNags = const <int, List<int>>{},
     this.onSetUserQualityNag,
     this.onToggleUserNag,
@@ -339,6 +347,9 @@ class NotationLadderView extends StatefulWidget {
   /// for moves on the original mainline path; variation moves never have
   /// entries here.
   final Map<int, LichessMoveAnnotation> lichessAnnotations;
+
+  /// Editable fetched text, separate from the merged symbol/report annotation.
+  final Map<int, String>? fetchedCommentText;
 
   /// User-applied NAGs (`!`/`?`/...) keyed by the same zero-based mainline
   /// half-move index. Same scope as [lichessAnnotations] — mainline only.
@@ -1062,12 +1073,23 @@ class _NotationAnnotationToolbar extends StatelessWidget {
 
   Future<void> _editComment(BuildContext context) async {
     if (!_canComment || activeMove == null) return;
+    final textMayLeave = NotationExportScope.textMayLeave(context);
+    final existing = _firstPgnComment(activeMove!.comments);
     final next = await showMoveCommentEditor(
       context,
-      initialComment: _firstPgnComment(activeMove!.comments) ?? '',
+      initialComment: moveCommentEditorSeed(
+        existing,
+        textMayLeave: textMayLeave,
+      ),
     );
     if (!context.mounted || next == null) return;
     final comment = next.trim();
+    // Empty over a comment the reader was not shown keeps that comment.
+    if (!textMayLeave &&
+        comment.isEmpty &&
+        (existing ?? '').trim().isNotEmpty) {
+      return;
+    }
     onSetMoveComment!(activePointer, comment.isEmpty ? null : comment);
   }
 
@@ -3890,6 +3912,15 @@ class _LadderChipState extends State<_LadderChip>
     final cutPointer = widget.pointer;
     final positionedEditor = notationState?.widget.onEditPositionedComment;
     final clearTextComments = notationState?.widget.onClearMoveTextComments;
+    final fetchedComments = notationState?.widget.fetchedCommentText;
+    final fetchedText =
+        cutPointer.length != 1
+            ? null
+            : fetchedComments == null
+            ? widget.annotationComment?.trim()
+            : fetchedComments[cutPointer.single];
+    final hasFetchedComment = fetchedText?.isNotEmpty == true;
+    final editorText = hasFetchedComment ? fetchedText : widget.commentText;
     final commentActions = <DesktopContextMenuItem<Object>>[
       if (positionedEditor != null) ...[
         DesktopContextMenuItem<Object>(
@@ -3901,7 +3932,7 @@ class _LadderChipState extends State<_LadderChip>
         DesktopContextMenuItem<Object>(
           value: _LadderAction.editComment,
           icon: Icons.add_comment_outlined,
-          label: 'Comment after move',
+          label: hasFetchedComment ? 'Edit comment' : 'Comment after move',
           shortcut: notationState?.widget.afterMoveCommentShortcutLabel,
         ),
       ] else if (canComment)
@@ -3909,7 +3940,7 @@ class _LadderChipState extends State<_LadderChip>
           value: _LadderAction.editComment,
           icon: Icons.add_comment_outlined,
           label:
-              (widget.commentText ?? '').trim().isEmpty
+              (editorText ?? '').trim().isEmpty
                   ? 'Add comment'
                   : 'Edit comment',
         ),
@@ -3923,7 +3954,10 @@ class _LadderChipState extends State<_LadderChip>
     final canClearQuality =
         (widget.userHasQualityNag &&
             (canSetQuality || clearStoredQuality != null)) ||
-        (widget.hasStoredQualityNag && clearStoredQuality != null);
+        (clearStoredQuality != null &&
+            (widget.hasStoredQualityNag ||
+                widget.nags.any(_isMoveQualityNag) ||
+                widget.annotation?.useClassificationIcon == true));
     final canAnnotate = canQualityAnnotate || canClearQuality;
     final canClearAllCommentary =
         notationState?.widget.onClearAllCommentary != null;
@@ -4095,8 +4129,9 @@ class _LadderChipState extends State<_LadderChip>
           clearTextComments(cutPointer);
         }
       case _LadderAction.clearAnnotation:
+        if (!identical(notationState?.widget.game, cutGame)) return;
         if (clearStoredQuality != null) {
-          clearStoredQuality(widget.pointer);
+          clearStoredQuality(cutPointer);
         } else {
           widget.onSetUserQualityNag?.call(null);
         }
@@ -4115,13 +4150,23 @@ class _LadderChipState extends State<_LadderChip>
           );
           return;
         }
+        final textMayLeave = NotationExportScope.textMayLeave(context);
         final next = await showMoveCommentEditor(
           context,
-          initialComment: widget.commentText ?? '',
+          initialComment: moveCommentEditorSeed(
+            editorText,
+            textMayLeave: textMayLeave,
+          ),
         );
         if (mounted &&
             next != null &&
             identical(notationState?.widget.game, cutGame)) {
+          // Empty over a comment the reader was not shown keeps it.
+          if (!textMayLeave &&
+              next.trim().isEmpty &&
+              (editorText ?? '').trim().isNotEmpty) {
+            return;
+          }
           widget.onSetComment?.call(next.trim().isEmpty ? null : next.trim());
         }
       case _LadderAction.deletePreviousMoves:
@@ -4385,6 +4430,41 @@ class _NotationClassificationIcon extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final type = annotation?.type;
+    // A selected badge suppresses the portable NAG text in the chip. Keep that
+    // mark readable while browser assets load, and if fetching/decoding fails.
+    // The successful SVG path (including native Desktop) stays unchanged.
+    final fallbackGlyph =
+        manual?.symbol ??
+        switch (type!) {
+          LichessMoveAnnotationType.brilliant => '!!',
+          LichessMoveAnnotationType.goodMove ||
+          LichessMoveAnnotationType.bestMove => '!',
+          LichessMoveAnnotationType.inaccuracy => '?!',
+          LichessMoveAnnotationType.mistake => '?',
+          LichessMoveAnnotationType.blunder ||
+          LichessMoveAnnotationType.missedWin => '??',
+          LichessMoveAnnotationType.forced => '□',
+          LichessMoveAnnotationType.bookMove => null,
+        };
+    // Keep the failure mark high-contrast on the dark notation surface; the
+    // normal good-move navy is intended for a badge, not tiny bare text.
+    Widget fallback(BuildContext context) => Center(
+      child: FittedBox(
+        fit: BoxFit.scaleDown,
+        child:
+            fallbackGlyph == null
+                ? Icon(Icons.menu_book, size: 16, color: kWhiteColor)
+                : Text(
+                  fallbackGlyph,
+                  style: TextStyle(
+                    color: kWhiteColor,
+                    fontSize: 13,
+                    fontWeight: FontWeight.w800,
+                    height: 1,
+                  ),
+                ),
+      ),
+    );
     // Badge SVG already carries its own coloured disc — render bare, no circle.
     return DesktopTooltip(
       message:
@@ -4399,6 +4479,8 @@ class _NotationClassificationIcon extends StatelessWidget {
               ? manualQualityIconAsset(manual!.symbol)!
               : moveAnnotationIconAsset(type),
           fit: BoxFit.contain,
+          placeholderBuilder: fallback,
+          errorBuilder: (context, error, stackTrace) => fallback(context),
         ),
       ),
     );

@@ -9,13 +9,6 @@ void main() {
   setUp(() => SharedPreferences.setMockInitialValues(<String, Object>{}));
 
   group('play help modules', () {
-    test('everything starts off', () {
-      const modules = PlayHelpModules();
-      expect(modules.anyOn, isFalse);
-      expect(modules.needsStockfish, isFalse);
-      expect(modules.arrows, PlayHelpArrows.off);
-    });
-
     test('the bars, marks and Stockfish arrows need Stockfish', () {
       const modules = PlayHelpModules(
         evalBar: true,

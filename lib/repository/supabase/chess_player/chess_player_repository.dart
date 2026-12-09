@@ -93,6 +93,41 @@ class ChessPlayerRepository extends BaseRepository {
     return (data as List).map((row) => ChessPlayer.fromMap(row)).toList();
   }
 
+  /// Players whose name holds every word of [query] in any order, so
+  /// "Magnus Carlsen" finds "Carlsen, Magnus". Words shorter than two
+  /// letters are ignored; `%`, `_` and `\` match themselves.
+  Future<List<ChessPlayer>> searchPlayersByNameWords({
+    required String query,
+    int limit = 30,
+    int offset = 0,
+  }) async {
+    final words =
+        query
+            .trim()
+            .replaceAll(',', ' ')
+            .split(RegExp(r'\s+'))
+            .where((word) => word.length >= 2)
+            .toList();
+    if (words.isEmpty) return [];
+
+    var builder = supabase
+        .from('chess_players')
+        .select('fideid, name, title, rating, country');
+    for (final word in words) {
+      final escaped = word
+          .replaceAll(r'\', r'\\')
+          .replaceAll('%', r'\%')
+          .replaceAll('_', r'\_');
+      builder = builder.ilike('name', '%$escaped%');
+    }
+    final data = await builder
+        .or('rating.lt.3300,rating.is.null')
+        .order('rating', ascending: false, nullsFirst: false)
+        .range(offset, offset + limit - 1);
+
+    return (data as List).map((row) => ChessPlayer.fromMap(row)).toList();
+  }
+
   /// Get players by country (FIDE federation code)
   Future<List<ChessPlayer>> getPlayersByCountry({
     required String countryCode,

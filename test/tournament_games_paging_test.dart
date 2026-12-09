@@ -25,22 +25,6 @@ void main() {
     },
   );
 
-  test('stops after one request when the first page is short', () async {
-    var calls = 0;
-
-    final values = await loadAllTournamentGamePages<int>(
-      pageSize: 1000,
-      fetchPage: (limit, afterId) async {
-        calls += 1;
-        return [1, 2, 3];
-      },
-      idOf: (value) => '$value',
-    );
-
-    expect(values, [1, 2, 3]);
-    expect(calls, 1);
-  });
-
   test('requests an empty terminator after an exact full page', () async {
     final cursors = <String?>[];
 

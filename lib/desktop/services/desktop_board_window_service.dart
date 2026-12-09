@@ -73,6 +73,7 @@ class DesktopBoardWindowService {
     final url = buildDesktopGameShareUrl(
       game: args.sourceGame,
       gameId: args.gameId,
+      collectionContent: args.accessContext?.isCollectionContent ?? false,
     );
     if (url == null) return false;
     final uri = Uri.parse(url);

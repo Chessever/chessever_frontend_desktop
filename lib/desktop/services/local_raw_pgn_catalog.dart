@@ -83,8 +83,7 @@ const _defaultMaxIdleRawPgnCatalogSourceBytes = 256 * 1024 * 1024;
 const _defaultMaxIdleRawPgnCatalogRows = 250000;
 
 var _maxIdleRawPgnCatalogSessions = _defaultMaxIdleRawPgnCatalogSessions;
-var _maxIdleRawPgnCatalogSourceBytes =
-    _defaultMaxIdleRawPgnCatalogSourceBytes;
+var _maxIdleRawPgnCatalogSourceBytes = _defaultMaxIdleRawPgnCatalogSourceBytes;
 var _maxIdleRawPgnCatalogRows = _defaultMaxIdleRawPgnCatalogRows;
 
 @visibleForTesting
@@ -97,8 +96,7 @@ void debugConfigureLocalRawPgnCatalogLimits({
       maxIdleSessions ?? _defaultMaxIdleRawPgnCatalogSessions;
   _maxIdleRawPgnCatalogSourceBytes =
       maxIdleSourceBytes ?? _defaultMaxIdleRawPgnCatalogSourceBytes;
-  _maxIdleRawPgnCatalogRows =
-      maxIdleRows ?? _defaultMaxIdleRawPgnCatalogRows;
+  _maxIdleRawPgnCatalogRows = maxIdleRows ?? _defaultMaxIdleRawPgnCatalogRows;
   _rawPgnCatalogManager.enforceIdleBoundsForTest();
 }
 
@@ -193,9 +191,10 @@ class _RawPgnCatalogManager {
         return null;
       }
       // Concurrent page/open pins are not proof that idle validation finished.
-      final validation = wasIdle
-          ? session.isFresh(strong: true)
-          : session._strongFreshValidation;
+      final validation =
+          wasIdle
+              ? session.isFresh(strong: true)
+              : session._strongFreshValidation;
       if (validation != null && !await validation) return null;
       if (!identical(_sessions[normalized], session) ||
           session.descriptor.sessionId != query.descriptor.sessionId) {
@@ -283,8 +282,7 @@ class _RawPgnCatalogManager {
     _sessions.clear();
     _opening.clear();
     _maxIdleRawPgnCatalogSessions = _defaultMaxIdleRawPgnCatalogSessions;
-    _maxIdleRawPgnCatalogSourceBytes =
-        _defaultMaxIdleRawPgnCatalogSourceBytes;
+    _maxIdleRawPgnCatalogSourceBytes = _defaultMaxIdleRawPgnCatalogSourceBytes;
     _maxIdleRawPgnCatalogRows = _defaultMaxIdleRawPgnCatalogRows;
   }
 }
@@ -661,12 +659,7 @@ Future<void> _runRawPgnCatalogWorker(_RawPgnCatalogOpenRequest request) async {
       throw StateError('The PGN file changed while its catalog was opening.');
     }
     final descriptor = LocalRawPgnCatalogDescriptor(
-      sessionId: _catalogSessionId(
-        request.path,
-        stat,
-        fingerprint,
-        fullSha256,
-      ),
+      sessionId: _catalogSessionId(request.path, stat, fingerprint, fullSha256),
       path: request.path,
       label: fullSource.label,
       rootPath: fullSource.rootPath,

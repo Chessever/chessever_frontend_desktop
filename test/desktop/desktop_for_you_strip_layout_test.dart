@@ -1,5 +1,3 @@
-import 'dart:io';
-
 import 'package:chessever/desktop/widgets/desktop_for_you_game_context.dart';
 import 'package:chessever/desktop/widgets/desktop_for_you_strip_layout.dart';
 import 'package:chessever/desktop/widgets/desktop_game_card.dart';
@@ -7,106 +5,38 @@ import 'package:chessever/screens/tour_detail/games_tour/models/games_tour_model
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
-  test('desktop For You does not hydrate full tours per event', () {
-    final source =
-        File('lib/desktop/panes/tournaments_pane.dart').readAsStringSync();
-
-    expect(source, isNot(contains('_forYouFullEventGamesProvider')));
-    expect(source, isNot(contains('ref.watch(gamesTourProvider(tourId))')));
-  });
-
-  test('For You selection anchors stay attached to their own cards', () {
-    final source =
-        File('lib/desktop/panes/tournaments_pane.dart').readAsStringSync();
-
-    expect(source, isNot(contains('final GlobalKey _selectedItemKey')));
-    expect(source, contains('key: eventItemKey'));
-    expect(
-      source,
-      contains(
-        'return KeyedSubtree(key: gameItemKeyFor(gameId), child: child);',
-      ),
-    );
-    expect(source, contains('key: gameItemKeyFor(games[i].gameId)'));
-  });
-
-  test(
-    'For You event summary card paints selection chrome outside any clip',
-    () {
-      final source =
-          File('lib/desktop/panes/tournaments_pane.dart').readAsStringSync();
-
-      final classStart = source.indexOf(
-        'class _ForYouEventSummaryCardState extends State<_ForYouEventSummaryCard>',
-      );
-      expect(classStart, greaterThanOrEqualTo(0));
-
-      // Next top-level class after the summary card state ends the region.
-      final nextClass = source.indexOf(
-        '\nclass _ForYouEventInfoPanel',
-        classStart,
-      );
-      expect(nextClass, greaterThan(classStart));
-      final cardSource = source.substring(classStart, nextClass);
-
-      // Fail mode: Container(clipBehavior: Clip.antiAlias, decoration: border/shadow)
-      // crops the selection ring and glow. Outer shell must not clip.
-      expect(cardSource, isNot(contains('clipBehavior: Clip.antiAlias')));
-      expect(cardSource, isNot(contains('clipBehavior: Clip.hardEdge')));
-      expect(cardSource, isNot(contains('clipBehavior: Clip.antiAliasWithSaveLayer')));
-
-      // Content rounding is a separate inner clip (desktop_game_card pattern).
-      expect(cardSource, contains('ClipRRect'));
-      expect(cardSource, contains('borderRadius: BorderRadius.circular(9)'));
-
-      // Selected decoration: primary-tinted border width ≥ 2 + soft glow.
-      expect(cardSource, contains('width: widget.selected ? 2 : 1'));
-      expect(
-        cardSource,
-        contains('kPrimaryColor.withValues(alpha: 0.96)'),
-      );
-      expect(
-        cardSource,
-        contains('kPrimaryColor.withValues(alpha: 0.16)'),
-      );
-      expect(cardSource, contains('blurRadius: 8'));
-
-      // Hover chrome shares the same non-clipped shell (white border at 0.12).
-      expect(
-        cardSource,
-        contains('kWhiteColor.withValues(alpha: 0.12)'),
-      );
-
-      // Decoration host is a Container with BoxDecoration — not also clipping.
-      expect(cardSource, contains('decoration: BoxDecoration('));
-      // ClipRRect must be a child of the decorated shell, not a sibling clip host.
-      final decorationIndex = cardSource.indexOf('decoration: BoxDecoration(');
-      final clipRRectIndex = cardSource.indexOf('ClipRRect(');
-      expect(clipRRectIndex, greaterThan(decorationIndex));
-    },
-  );
-
   group('DesktopForYouStripLayout', () {
-    test('fits three Compact rows and two List rows without clipping', () {
-      for (final layout in [
-        DesktopCardLayout.compact,
-        DesktopCardLayout.list,
-      ]) {
-        final metrics = DesktopGameCardsFlow.metricsFor(layout);
-        final result = DesktopForYouStripLayout.compute(
-          available: metrics.targetWidth * 4 + metrics.spacing * 3,
-          gameCount: 30,
-          layout: layout,
-        );
-        expect(result.columns, 4);
-        expect(result.rows, layout == DesktopCardLayout.compact ? 3 : 2);
-        expect(result.visibleCount, result.columns * result.rows);
-        expect(
-          metrics.tileHeight * result.rows +
-              metrics.spacing * (result.rows - 1),
-          DesktopForYouStripLayout.heightFor(layout),
-        );
-      }
+    test('Card view fills columns across two rows; List view is one '
+        'five-row panel, both inside the event height', () {
+      // Card view: 270 px minimum tiles, two rows (Home v3).
+      final card = DesktopGameCardsFlow.metricsFor(DesktopCardLayout.compact);
+      final cards = DesktopForYouStripLayout.compute(
+        available: card.targetWidth * 4 + card.spacing * 3,
+        gameCount: 30,
+        layout: DesktopCardLayout.compact,
+      );
+      expect(cards.columns, 4);
+      expect(cards.rows, 2);
+      expect(cards.visibleCount, 8);
+      expect(
+        card.tileHeight * 2 + card.spacing,
+        DesktopForYouStripLayout.heightFor(DesktopCardLayout.compact),
+      );
+
+      // List view: one full-width column of five rows in a padded panel.
+      final row = DesktopGameCardsFlow.metricsFor(DesktopCardLayout.list);
+      final rows = DesktopForYouStripLayout.compute(
+        available: 1100,
+        gameCount: 30,
+        layout: DesktopCardLayout.list,
+      );
+      expect(rows.columns, 1);
+      expect(rows.rows, 5);
+      expect(rows.visibleCount, 5);
+      expect(
+        row.tileHeight * 5 + kGameListPanelPadding * 2,
+        DesktopForYouStripLayout.heightFor(DesktopCardLayout.list),
+      );
     });
 
     test('empty and invalid widths never allocate visible previews', () {
@@ -165,13 +95,41 @@ void main() {
       expect(layout.cardWidth, DesktopForYouStripLayout.minCardWidth);
     });
 
-    test('caps board width instead of stretching across ultra-wide rows', () {
+    test('an event with few games keeps the same board size as a full row', () {
+      for (final available in [180.0, 700.0, 980.0, 1218.0, 1800.0]) {
+        final full = DesktopForYouStripLayout.compute(
+          available: available,
+          gameCount: 12,
+        );
+        for (final count in [1, 2, 3]) {
+          final few = DesktopForYouStripLayout.compute(
+            available: available,
+            gameCount: count,
+          );
+          expect(few.cardWidth, full.cardWidth, reason: '$available/$count');
+          expect(few.visibleCount, count.clamp(1, full.visibleCount));
+        }
+      }
+    });
+
+    test('fills an ultra-wide row with more boards, never wider ones', () {
       final layout = DesktopForYouStripLayout.compute(
         available: 1800,
+        gameCount: 12,
+      );
+
+      // floor((1800 + 14) / (220 + 14)) = 7 boards of (1800 - 6 * 14) / 7.
+      expect(layout.visibleCount, 7);
+      expect(layout.cardWidth, closeTo((1800 - 6 * 14) / 7, 0.001));
+    });
+
+    test('caps a lone board when only one fits the row', () {
+      final layout = DesktopForYouStripLayout.compute(
+        available: 400,
         gameCount: 5,
       );
 
-      expect(layout.visibleCount, 5);
+      expect(layout.visibleCount, 1);
       expect(layout.cardWidth, DesktopForYouStripLayout.maxCardWidth);
     });
   });

@@ -629,10 +629,7 @@ class _CheckoutStatus extends StatelessWidget {
           SizedBox(
             width: 16,
             height: 16,
-            child: DesktopSpinner(
-              strokeWidth: 2,
-              color: kPrimaryColor,
-            ),
+            child: DesktopSpinner(strokeWidth: 2, color: kPrimaryColor),
           ),
           SizedBox(width: 10),
           Expanded(
@@ -799,10 +796,7 @@ class _PriceLinePlaceholder extends StatelessWidget {
         const SizedBox(
           width: 16,
           height: 16,
-          child: DesktopSpinner(
-            strokeWidth: 2,
-            color: kPrimaryColor,
-          ),
+          child: DesktopSpinner(strokeWidth: 2, color: kPrimaryColor),
         ),
       ],
     );

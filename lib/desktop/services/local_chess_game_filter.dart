@@ -336,10 +336,11 @@ String? _localCatalogPlayerSide(
     if (whiteFide == fide) return 'w';
     if (blackFide == fide) return 'b';
   }
-  final aliases = playerAliases
-      .map(_normalizePlayerName)
-      .where((name) => name.isNotEmpty)
-      .toSet();
+  final aliases =
+      playerAliases
+          .map(_normalizePlayerName)
+          .where((name) => name.isNotEmpty)
+          .toSet();
   if ((fide == null || fide.isEmpty || whiteFide.isEmpty) &&
       aliases.contains(_normalizePlayerName(header('White')))) {
     return 'w';
@@ -715,7 +716,8 @@ String _playerSidePredicateSql({
 
 String _normalizePlayerName(String value) => playerIdentityNameKey(value);
 
-String _normalizedNameSql(String expression) => playerIdentityNameSql(expression);
+String _normalizedNameSql(String expression) =>
+    playerIdentityNameSql(expression);
 
 String _escapeLike(String value) {
   final out = StringBuffer();

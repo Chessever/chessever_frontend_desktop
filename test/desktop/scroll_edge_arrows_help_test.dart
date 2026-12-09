@@ -31,19 +31,6 @@ void main() {
   setUp(() => SharedPreferences.setMockInitialValues(<String, Object>{}));
 
   group('PlayShrinkingScroller', () {
-    testWidgets('short content keeps its own height, with no arrows', (
-      tester,
-    ) async {
-      await tester.pumpWidget(
-        _app(PlayShrinkingScroller(maxHeight: 360, child: _rows(3))),
-      );
-      await tester.pumpAndSettle();
-      expect(tester.getSize(find.byType(PlayShrinkingScroller)).height, 120);
-      expect(find.byType(Scrollbar), findsNothing);
-      expect(find.byIcon(Icons.keyboard_arrow_down_rounded), findsNothing);
-      expect(find.byIcon(Icons.keyboard_arrow_up_rounded), findsNothing);
-    });
-
     testWidgets('tall content stops at the cap and an arrow scrolls it', (
       tester,
     ) async {

@@ -195,4 +195,35 @@ void main() {
       expect(gamebaseCalls, 1);
     });
   });
+
+  group('a game read from a published collection', () {
+    test('has no public game address', () {
+      expect(buildDesktopGameShareUrl(game: _game()), isNotNull);
+      expect(
+        buildDesktopGameShareUrl(game: _game(), collectionContent: true),
+        isNull,
+      );
+      expect(
+        buildDesktopGameShareUrl(
+          gameId: _canonicalGameId,
+          collectionContent: true,
+        ),
+        isNull,
+      );
+    });
+
+    test('gains no ChessEver link in its PGN headers', () {
+      final headers = <String, dynamic>{
+        'Site': 'https://lichess.org/broadcast/smart-event/round-1',
+      };
+      applyDesktopChessEverPgnLinks(
+        headers,
+        game: _game(),
+        collectionContent: true,
+      );
+      expect(headers, {
+        'Site': 'https://lichess.org/broadcast/smart-event/round-1',
+      });
+    });
+  });
 }

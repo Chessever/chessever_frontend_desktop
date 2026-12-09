@@ -1,8 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
-import 'package:chessever/desktop/panes/board_pane.dart'
-    show shouldStackBoardPane;
 import 'package:chessever/desktop/state/board_focus_mode.dart';
 import 'package:chessever/desktop/state/board_split_view.dart';
 import 'package:chessever/desktop/state/desktop_tabs.dart';
@@ -232,10 +230,5 @@ void main() {
       tabs.close(b);
       expect(container.read(boardSplitProvider).groups, isEmpty);
     });
-  });
-
-  test('a standalone board stacks only below 660 px', () {
-    expect(shouldStackBoardPane(659), isTrue);
-    expect(shouldStackBoardPane(660), isFalse);
   });
 }

@@ -1,0 +1,245 @@
+import 'dart:io';
+
+import 'package:chessever/desktop/auth/desktop_access_providers.dart';
+import 'package:chessever/desktop/auth/desktop_entitlement_snapshot.dart';
+import 'package:chessever/desktop/auth/desktop_past_event_access.dart';
+import 'package:chessever/desktop/panes/board_pane.dart';
+import 'package:chessever/desktop/widgets/notation_opening_panel.dart';
+import 'package:chessever/desktop/state/active_board_game.dart';
+import 'package:chessever/desktop/state/board_keyboard_shortcuts.dart';
+import 'package:chessever/desktop/state/tournament_games.dart';
+import 'package:chessever/desktop/widgets/desktop_board_access_gate.dart';
+import 'package:chessever/providers/board_settings_provider_new.dart';
+import 'package:chessever/providers/engine_settings_provider.dart';
+import 'package:chessever/repository/sqlite/app_database.dart';
+import 'package:chessever/repository/supabase/game/game_stream_repository.dart';
+import 'package:chessever/repository/supabase/game/games.dart';
+import 'package:chessever/revenue_cat_service/subscribe_state.dart';
+import 'package:chessever/screens/chessboard/provider/game_pgn_stream_provider.dart';
+import 'package:chessever/utils/date_time_provider.dart';
+import 'package:chessever/screens/tour_detail/games_tour/models/games_tour_model.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:hooks_riverpod/hooks_riverpod.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import 'package:sqflite/sqflite.dart' as sqflite;
+import 'package:sqflite_common_ffi/sqflite_ffi.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
+import 'package:chessever/screens/tour_detail/games_tour/providers/games_tour_provider.dart';
+
+
+PlayerCard _player(String name) => PlayerCard(
+  name: name,
+  federation: 'USA',
+  title: 'GM',
+  rating: 2700,
+  countryCode: 'USA',
+  team: null,
+);
+
+class _PollRepository extends GameStreamRepository {
+  _PollRepository(this.update);
+
+  LiveGameUpdate? update;
+  int reads = 0;
+
+  @override
+  Future<LiveGameUpdate?> fetchCurrentLiveGameUpdate(String gameId) async {
+    reads++;
+    return update;
+  }
+}
+
+class _BoardSettings extends BoardSettingsNotifierNew {
+  @override
+  Future<BoardSettingsNew> build() async =>
+      const BoardSettingsNew(showEvaluationBar: false);
+}
+
+class _EngineSettings extends EngineSettingsNotifierNew {
+  @override
+  Future<EngineSettings> build() async => const EngineSettings();
+}
+
+class _Shortcuts extends KeyboardShortcutsNotifier {
+  @override
+  Future<BoardShortcutMap> build() async =>
+      BoardShortcutMap(defaultBoardShortcuts());
+}
+
+class _IdleGames extends StateNotifier<AsyncValue<List<Games>>>
+    implements GamesTourNotifier {
+  _IdleGames() : super(const AsyncValue.loading());
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+class _Subscription extends SubscriptionNotifier {
+  _Subscription(super.state) : super.stub();
+}
+
+const _finished =
+    '[Event "WCC"]\n[White "Gukesh, D"]\n[Black "Ding, Liren"]\n'
+    '[Result "1-0"]\n[ChessEverReport "v1 cccc"]\n\n'
+    '1. e4 \$1 { [%eval 0.3] } e5 \$6 { [%eval 0.9] } '
+    '2. Qh5 \$2 { [%eval 0.1] } Nc6 \$1 { [%eval 0.2] } 1-0';
+
+GamesTourModel _finishedGame() => GamesTourModel(
+  gameId: 'wcc-final',
+  source: GameSource.supabase,
+  whitePlayer: _player('Gukesh, D'),
+  blackPlayer: _player('Ding, Liren'),
+  whiteTimeDisplay: '00:00',
+  blackTimeDisplay: '00:00',
+  whiteClockCentiseconds: 0,
+  blackClockCentiseconds: 0,
+  whiteClockSeconds: 0,
+  blackClockSeconds: 0,
+  gameStatus: GameStatus.whiteWins,
+  roundId: 'round-8',
+  tourId: 'total-chess',
+  fen: 'r1bqkbnr/pppp1ppp/2n5/4p2Q/4P3/8/PPPP1PPP/RNB1KBNR w KQkq - 2 3',
+  pgn: _finished,
+  lastMove: 'b8c6',
+);
+
+void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+  late Directory directory;
+  const channel = MethodChannel('plugins.flutter.io/path_provider');
+
+  setUpAll(() async {
+    SharedPreferences.setMockInitialValues({});
+    await Supabase.initialize(
+      url: 'http://127.0.0.1:54321',
+      anonKey: 'LOCAL-FIXTURE-KEY',
+      authOptions: const FlutterAuthClientOptions(autoRefreshToken: false),
+      httpClient: MockClient(
+        (request) async => http.Response(
+          '[]',
+          200,
+          headers: {'content-type': 'application/json'},
+          request: request,
+        ),
+      ),
+    );
+    directory = await Directory(
+      Platform.environment['CHESSEVER_TEST_TMP'] ?? Directory.systemTemp.path,
+    ).createTemp('reveal-report-');
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(channel, (_) async => directory.path);
+    sqfliteFfiInit();
+    sqflite.databaseFactory = databaseFactoryFfiNoIsolate;
+    await AppDatabase.instance.database;
+  });
+
+  tearDownAll(() async {
+    await AppDatabase.instance.close();
+    await Supabase.instance.dispose();
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(channel, null);
+    await directory.delete(recursive: true);
+  });
+
+  Future<bool> reportShownAfterOpen(
+    WidgetTester tester, {
+    required bool revealReportOnOpen,
+  }) async {
+    SharedPreferences.setMockInitialValues({});
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(1600, 1000);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    addTearDown(tester.view.resetPhysicalSize);
+    final previousOnError = FlutterError.onError;
+    FlutterError.onError = (details) {
+      if (details.exceptionAsString().contains('A RenderFlex overflowed')) {
+        return;
+      }
+      previousOnError?.call(details);
+    };
+    addTearDown(() => FlutterError.onError = previousOnError);
+
+    final game = _finishedGame();
+    final args = BoardTabGameArgs(
+      gameId: game.gameId,
+      pgn: _finished,
+      label: 'Gukesh vs Ding',
+      whiteName: game.whitePlayer.name,
+      blackName: game.blackPlayer.name,
+      sourceGame: game,
+      eventGames: [TournamentGameSummary.fromGamesTourModel(game)],
+      gameListSelectedId: game.gameId,
+      revealReportOnOpen: revealReportOnOpen,
+    );
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          desktopPastEventAccessEnabledProvider.overrideWithValue(false),
+          desktopBoardMembershipRecheckEnabledProvider.overrideWithValue(false),
+          desktopEntitlementProvider.overrideWithValue(
+            DesktopEntitlementSnapshot.guest,
+          ),
+          subscriptionProvider.overrideWith(
+            (_) => _Subscription(SubscriptionState()),
+          ),
+          boardTabGameArgsByTabIdProvider.overrideWith(
+            (ref) => <String, BoardTabGameArgs>{'tournaments-default': args},
+          ),
+          boardSettingsProviderNew.overrideWith(_BoardSettings.new),
+          engineSettingsProviderNew.overrideWith(_EngineSettings.new),
+          keyboardShortcutsProvider.overrideWith(_Shortcuts.new),
+          gameStreamRepositoryProvider.overrideWithValue(_PollRepository(null)),
+          dateTimeProvider.overrideWith(
+            (ref) => Stream<DateTime>.value(DateTime.now()),
+          ),
+          gamesTourProvider.overrideWith((ref, tourId) => _IdleGames()),
+          liveGameUpdateArrivalStreamProvider.overrideWith(
+            (ref, id) =>
+                const Stream<LiveStreamArrival<LiveGameUpdate?>>.empty(),
+          ),
+          gameUpdatesBatchStreamProvider.overrideWith(
+            (ref, key) => const Stream<Map<String, LiveGameUpdate>>.empty(),
+          ),
+        ],
+        child: const MaterialApp(
+          home: Scaffold(body: BoardPane(tabId: 'tournaments-default')),
+        ),
+      ),
+    );
+    for (var i = 0; i < 6; i++) {
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+    final shown =
+        tester
+            .widget<NotationOpeningPanel>(find.byType(NotationOpeningPanel))
+            .reportSelected;
+    await tester.pumpWidget(const SizedBox());
+    for (var i = 0; i < 4; i++) {
+      await tester.pump(const Duration(seconds: 31));
+    }
+    return shown;
+  }
+
+  testWidgets('a game opened from Reports shows its report on its own', (
+    tester,
+  ) async {
+    expect(
+      await reportShownAfterOpen(tester, revealReportOnOpen: true),
+      isTrue,
+    );
+  });
+
+  testWidgets(
+    'any other open keeps the report hidden until Report is pressed',
+    (tester) async {
+      expect(
+        await reportShownAfterOpen(tester, revealReportOnOpen: false),
+        isFalse,
+      );
+    },
+  );
+}

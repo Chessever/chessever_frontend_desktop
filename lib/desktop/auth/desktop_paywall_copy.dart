@@ -241,6 +241,13 @@ DesktopPaywallCopy _premiumCopy(
             'Upgrade to follow up to nine other boards in Round Wall. Opening a game '
             'on its own board stays free.',
       );
+    case DesktopAccessReason.premiumHeadToHead:
+      return const DesktopPaywallCopy(
+        title: 'Head to Head is Premium',
+        body:
+            'Upgrade to see the score of any two players or countries and '
+            'every game they played. Choosing them stays free.',
+      );
     case DesktopAccessReason.premiumTobyPrediction:
       return const DesktopPaywallCopy(
         title: '$kTobyFeatureLabel is Premium',

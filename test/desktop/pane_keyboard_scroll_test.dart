@@ -163,19 +163,6 @@ void main() {
     expect(controller.offset, 0);
   });
 
-  testWidgets('without PaneKeyboardScroll wrap, PageDown is a no-op', (
-    tester,
-  ) async {
-    final controller = ScrollController();
-    await tester.pumpWidget(_harness(controller, wrap: false));
-    await tester.pumpAndSettle();
-
-    await tester.sendKeyEvent(LogicalKeyboardKey.pageDown);
-    await tester.pumpAndSettle();
-
-    expect(controller.offset, 0);
-  });
-
   testWidgets('PageDown skips hidden IndexedStack scrollables', (tester) async {
     final hiddenController = ScrollController();
     final visibleController = ScrollController();

@@ -1,5 +1,18 @@
 import 'dart:async';
 
+// import 'package:chessever/desktop/head_to_head/versus_models.dart';
+// import 'package:chessever/desktop/head_to_head/versus_provider.dart';
+import 'package:chessever/desktop/news/news_links.dart';
+import 'package:chessever/desktop/news/news_providers.dart'
+    show
+        DesktopNewsFeed,
+        desktopNewsFeedProvider,
+        desktopNewsSelectedArticleIdProvider;
+import 'package:chessever/desktop/reports/report_game_type.dart';
+import 'package:chessever/desktop/site_pages/site_page_model.dart';
+import 'package:chessever/desktop/site_pages/site_page_state.dart';
+import 'package:chessever/desktop/reports/reports_providers.dart'
+    show reportsDateProvider, reportsGameTypeProvider;
 import 'package:chessever/desktop/desktop_app.dart'
     show desktopRootNavigatorKey;
 import 'package:chessever/desktop/widgets/desktop_toast.dart';
@@ -101,7 +114,12 @@ Future<bool> openDesktopWebLocation(
   // Only interpret its path here. External ingress validates the origin below.
   final attachment = desktopAttachmentLocation(
     Uri.https('app.chessever.com', '/').resolveUri(
-      Uri(path: current.path, query: current.hasQuery ? current.query : null),
+      Uri(
+        path: current.path,
+        query: current.hasQuery ? current.query : null,
+        // Kept so `#section` links reach the page they name.
+        fragment: current.hasFragment ? current.fragment : null,
+      ),
     ),
   );
   // The unprefixed calendar address is a retired browser workspace bookmark.
@@ -168,6 +186,67 @@ Future<bool> _openWorkspaceLocation(
     return true;
   }
   final path = current.path;
+  final appSegments =
+      segments.firstOrNull == 'app' ? segments.sublist(1) : segments;
+  if (appSegments.firstOrNull case 'news' || 'auxnews') {
+    // `/news[/partners/<source>]/<id>[/<slug>]` and `/auxnews/<id>[/<slug>]`:
+    // a News article opens in the reader; a bare `/news` opens the list.
+    // Auxiliary News is not offered in the app, so `/auxnews` and its
+    // articles open the News list.
+    final link = NewsLink.parse(
+      Uri.https('chessever.com', '/${appSegments.join('/')}'),
+    );
+    if (appSegments.length > 1 && link?.key == null) return false;
+    final key = link?.key;
+    container.read(desktopTabsProvider.notifier).open(TabKind.news);
+    container.read(desktopNewsFeedProvider.notifier).state =
+        DesktopNewsFeed.main;
+    container.read(desktopNewsSelectedArticleIdProvider.notifier).state =
+        key == null || DesktopNewsFeed.shownOfKey(key) == null ? null : key;
+    return true;
+  }
+  if (SitePage.ofPath(path) case final page?) {
+    final tabId = openSitePage(
+      container.read(desktopSitePageByTabIdProvider.notifier),
+      container.read(desktopTabsProvider.notifier),
+      container.read(desktopTabsProvider).tabs,
+      page,
+    );
+    // `#section` lands on that heading once the page is laid out.
+    final anchor = current.hasFragment ? current.fragment : null;
+    final anchors = container.read(
+      desktopSitePageAnchorByTabIdProvider.notifier,
+    );
+    anchors.state = {
+      for (final entry in anchors.state.entries)
+        if (entry.key != tabId) entry.key: entry.value,
+      if (anchor != null && anchor.isNotEmpty) tabId: anchor,
+    };
+    return true;
+  }
+  // Head to Head is hidden for now (see DesktopDiscoveryActions).
+  // if (appSegments.firstOrNull == 'head-to-head') {
+  //   // `/app/head-to-head[/countries]`: the tab on show. The two sides are
+  //   // picked in the app and kept for the session.
+  //   container.read(versusKindProvider.notifier).state =
+  //       appSegments.elementAtOrNull(1) == 'countries'
+  //           ? VersusKind.countries
+  //           : VersusKind.players;
+  //   container.read(desktopTabsProvider.notifier).open(TabKind.headToHead);
+  //   return true;
+  // }
+  if (appSegments.firstOrNull == 'reports') {
+    // The phone's shared form: `/app/reports[/<type>][?date=YYYY-MM-DD]`.
+    // Unknown or retired types open All.
+    container
+        .read(reportsGameTypeProvider.notifier)
+        .state = ReportGameType.fromKey(appSegments.elementAtOrNull(1));
+    final date = DateTime.tryParse(current.queryParameters['date'] ?? '');
+    container.read(reportsDateProvider.notifier).state =
+        date == null ? null : DateTime.utc(date.year, date.month, date.day);
+    container.read(desktopTabsProvider.notifier).open(TabKind.reports);
+    return true;
+  }
   if (segments.length == 2 && segments.first == 'smart-events') {
     final preset = desktopLinkedSmartPreset(segments[1]);
     if (preset == null) return false;

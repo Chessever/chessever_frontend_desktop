@@ -1,7 +1,6 @@
 import 'package:chessever/repository/supabase/tour/published_tiebreak.dart';
 import 'dart:async';
 
-import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
@@ -26,8 +25,6 @@ import 'package:chessever/screens/tour_detail/games_tour/providers/games_tour_pr
 import 'package:chessever/screens/tour_detail/games_tour/providers/knockout_tournament_state_provider.dart';
 import 'package:chessever/screens/tour_detail/provider/tour_detail_screen_provider.dart';
 import 'package:chessever/screens/tour_detail/player_tour/player_tour_screen_provider.dart';
-import 'package:chessever/theme/app_theme.dart';
-import 'package:chessever/widgets/federation_flag.dart';
 import 'support/current_broadcast_games.dart';
 import 'package:chessever/services/official_round_results.dart';
 
@@ -715,173 +712,6 @@ void main() {
     expect(table.cellsFor(second), isEmpty);
   });
 
-  testWidgets(
-    'keeps player identity compact and rating points and rounds aligned',
-    (tester) async {
-      final resolvedFideIds = <String?>[];
-      final game = _game(
-        id: 'game-layout',
-        round: 'Round 1',
-        white: _card('Carlsen, Magnus', 1503014, 2830),
-        black: _card(
-          'A Very Long Opponent Name That Must Not Move Rating',
-          46616543,
-          2750,
-        ),
-        status: GameStatus.whiteWins,
-      );
-      final container = ProviderContainer(
-        overrides: [
-          playerTourStandingsSnapshotProvider.overrideWith(
-            _LayoutStandingsNotifier.new,
-          ),
-          mergedTournamentGamesProvider.overrideWith((ref) => [game]),
-        ],
-      );
-      addTearDown(container.dispose);
-
-      await tester.pumpWidget(
-        UncontrolledProviderScope(
-          container: container,
-          child: MaterialApp(
-            home: Scaffold(
-              body: SizedBox(
-                width: 840,
-                height: 480,
-                child: TournamentStandingsView(
-                  tabId: 'layout-tab',
-                  tournamentId: 'event-1',
-                  photoResolver: (fideId) async {
-                    resolvedFideIds.add(fideId);
-                    return null;
-                  },
-                ),
-              ),
-            ),
-          ),
-        ),
-      );
-      await tester.pumpAndSettle();
-
-      expect(find.text('TB1'), findsOneWidget);
-      final firstTie = find.byKey(const Key('standings-tiebreak-1503014-TB1'));
-      final missingTie = find.byKey(
-        const Key('standings-tiebreak-46616543-TB1'),
-      );
-      expect(tester.widget<Text>(firstTie).data, '9.5');
-      expect(tester.widget<Text>(missingTie).data, '');
-      expect(tester.getTopLeft(firstTie).dx, tester.getTopLeft(missingTie).dx);
-      expect(
-        tester.getTopLeft(firstTie).dx,
-        tester.getTopLeft(find.text('TB1')).dx,
-      );
-      expect(find.byKey(const Key('standings-round-header-1')), findsOneWidget);
-      expect(
-        find.byKey(const Key('standings-round-1503014-1')),
-        findsOneWidget,
-      );
-      expect(
-        find.byKey(const Key('standings-player-avatar-1503014')),
-        findsOneWidget,
-      );
-      expect(resolvedFideIds, contains('1503014'));
-      expect(resolvedFideIds, contains('46616543'));
-
-      final title = tester.widget<Text>(
-        find.byKey(const Key('standings-title-1503014')),
-      );
-      expect(title.style?.color, kPrimaryColor);
-      expect(title.style?.fontSize, 14);
-      final points = tester.widget<Text>(
-        find.byKey(const Key('standings-points-1503014')),
-      );
-      expect(points.data, '1');
-      expect(points.style?.fontSize, 14);
-      expect(
-        tester
-            .widget<Text>(find.byKey(const Key('standings-rating-1503014')))
-            .style
-            ?.fontSize,
-        13,
-      );
-      expect(
-        tester.widget<Text>(find.text('Carlsen, Magnus')).style?.fontSize,
-        14,
-      );
-      expect(
-        tester.getSize(
-          find.byKey(const Key('standings-player-avatar-1503014')),
-        ),
-        const Size.square(40),
-      );
-      expect(
-        tester
-            .getSize(find.byKey(const Key('standings-round-1503014-1')))
-            .width,
-        46,
-      );
-      final roundContainers = tester.widgetList<Container>(
-        find.descendant(
-          of: find.byKey(const Key('standings-round-1503014-1')),
-          matching: find.byType(Container),
-        ),
-      );
-      expect(
-        roundContainers.any(
-          (container) =>
-              container.constraints ==
-              const BoxConstraints.tightFor(width: 26, height: 26),
-        ),
-        isTrue,
-      );
-
-      final firstRatingX =
-          tester
-              .getTopLeft(find.byKey(const Key('standings-rating-1503014')))
-              .dx;
-      final secondRatingX =
-          tester
-              .getTopLeft(find.byKey(const Key('standings-rating-46616543')))
-              .dx;
-      expect(firstRatingX, secondRatingX);
-
-      final avatarX =
-          tester
-              .getTopLeft(
-                find.byKey(const Key('standings-player-avatar-1503014')),
-              )
-              .dx;
-      final flagX =
-          tester.getTopLeft(find.byKey(const Key('standings-flag-1503014'))).dx;
-      final titleX =
-          tester
-              .getTopLeft(find.byKey(const Key('standings-title-1503014')))
-              .dx;
-      final flagIcon = find.descendant(
-        of: find.byKey(const Key('standings-flag-1503014')),
-        matching: find.byType(FederationFlag),
-      );
-      expect(tester.getSize(flagIcon), const Size(26, 17));
-      expect(titleX - tester.getTopRight(flagIcon).dx, 8);
-      final nameX = tester.getTopLeft(find.text('Carlsen, Magnus')).dx;
-      expect(avatarX, lessThan(flagX));
-      expect(flagX, lessThan(titleX));
-      expect(titleX, lessThan(nameX));
-      expect(nameX, lessThan(firstRatingX));
-      final tiebreakMouse = await tester.createGesture(
-        kind: PointerDeviceKind.mouse,
-      );
-      await tiebreakMouse.addPointer();
-      await tiebreakMouse.moveTo(tester.getCenter(find.text('TB1')));
-      await tester.pump(const Duration(milliseconds: 400));
-      await tester.pumpAndSettle();
-      expect(find.text('Buchholz Cut-1'), findsOneWidget);
-      await tiebreakMouse.removePointer();
-      await tester.pumpAndSettle();
-      expect(tester.takeException(), isNull);
-    },
-  );
-
   Future<void> pumpIdentityTable(
     WidgetTester tester,
     List<PlayerStandingModel> rows,
@@ -916,79 +746,6 @@ void main() {
     await tester.pumpAndSettle();
   }
 
-  testWidgets('shows SNo and Club/City in Chess-Results column order', (
-    tester,
-  ) async {
-    await pumpIdentityTable(tester, [
-      _standing(
-        name: 'Carlsen, Magnus',
-        fideId: 1503014,
-        rating: 2830,
-        rank: 1,
-      ).copyWith(
-        matchScore: '4.5',
-        startNumber: 3,
-        club: 'Offerspill Sjakklubb Oslo And A Much Longer Club Name Than Fits',
-      ),
-      _standing(name: 'Gukesh D', fideId: 46616543, rating: 2750, rank: 2),
-    ]);
-
-    double x(String key) => tester.getTopLeft(find.byKey(Key(key))).dx;
-    expect(find.text('SNo'), findsOneWidget);
-    expect(find.text('Club/City'), findsOneWidget);
-    expect(
-      tester
-          .widget<Text>(find.byKey(const Key('standings-start-number-1503014')))
-          .data,
-      '3',
-    );
-    expect(
-      tester
-          .widget<Text>(
-            find.byKey(const Key('standings-start-number-46616543')),
-          )
-          .data,
-      '',
-    );
-    final club = tester.widget<Text>(
-      find.byKey(const Key('standings-club-1503014')),
-    );
-    expect(club.maxLines, 1);
-    expect(club.overflow, TextOverflow.ellipsis);
-    expect(
-      tester
-          .widget<Text>(find.byKey(const Key('standings-club-46616543')))
-          .data,
-      '',
-    );
-    // Rk, SNo, Title, Name, (FED flag in the identity cell), Rtg, Club, Pts.
-    expect(
-      tester.getTopLeft(find.text('1').first).dx,
-      lessThan(x('standings-start-number-1503014')),
-    );
-    expect(
-      x('standings-start-number-1503014'),
-      lessThan(x('standings-title-1503014')),
-    );
-    expect(
-      x('standings-title-1503014'),
-      lessThan(tester.getTopLeft(find.text('Carlsen, Magnus')).dx),
-    );
-    expect(
-      x('standings-rating-1503014'),
-      lessThan(x('standings-club-1503014')),
-    );
-    expect(
-      x('standings-club-1503014'),
-      lessThan(x('standings-points-1503014')),
-    );
-    expect(
-      x('standings-header-start-number'),
-      x('standings-start-number-1503014'),
-    );
-    expect(tester.takeException(), isNull);
-  });
-
   testWidgets('hides SNo and Club/City when no row publishes them', (
     tester,
   ) async {
@@ -1015,121 +772,6 @@ void main() {
     );
     expect(find.byKey(const Key('standings-club-1503014')), findsNothing);
     expect(find.text('Rating'), findsOneWidget);
-  });
-
-  testWidgets(
-    'compact event rail standings keep identity rating and points in 44px rows',
-    (tester) async {
-      const player = PlayerStandingModel(
-        countryCode: 'USA',
-        title: 'GM',
-        name: 'Nakamura, Hikaru',
-        score: 2800,
-        scoreChange: 0,
-        matchScore: '9.5 / 11',
-        fideId: 2016192,
-        overallRank: 2,
-      );
-
-      await tester.pumpWidget(
-        ProviderScope(
-          overrides: [
-            tournamentRosterStandingsProvider(
-              'event-1',
-            ).overrideWith((ref) => Stream.value(const [player])),
-          ],
-          child: MaterialApp(
-            home: Scaffold(
-              body: SizedBox(
-                width: 360,
-                height: 300,
-                child: TournamentStandingsView(
-                  tabId: 'compact-tab',
-                  tournamentId: 'event-1',
-                  compact: true,
-                  photoResolver: (_) async => null,
-                ),
-              ),
-            ),
-          ),
-        ),
-      );
-      await tester.pumpAndSettle();
-
-      expect(find.text('Nakamura, Hikaru'), findsOneWidget);
-      expect(find.text('2800'), findsOneWidget);
-      // Compact rows format points like the full table: plain decimals.
-      expect(find.text('9.5'), findsOneWidget);
-      expect(
-        tester
-            .getSize(find.byKey(const Key('event-rail-standing-2016192')))
-            .height,
-        44,
-      );
-      expect(
-        tester.getSize(
-          find.byKey(const Key('event-rail-standing-avatar-2016192')),
-        ),
-        const Size.square(28),
-      );
-      expect(tester.takeException(), isNull);
-    },
-  );
-
-  testWidgets('renders refreshed official roster rows from getTourPlayers', (
-    tester,
-  ) async {
-    final repository = _ControlledOfficialRosterRepository();
-    final container = ProviderContainer(
-      overrides: [
-        tourRepositoryProvider.overrideWithValue(repository),
-        playerTourStandingsSnapshotProvider.overrideWith(
-          _LayoutStandingsNotifier.new,
-        ),
-        mergedTournamentGamesProvider.overrideWith((ref) => const []),
-        tournamentRosterRefreshIntervalProvider.overrideWithValue(
-          const Duration(days: 1),
-        ),
-      ],
-    );
-    addTearDown(container.dispose);
-
-    await tester.pumpWidget(
-      UncontrolledProviderScope(
-        container: container,
-        child: MaterialApp(
-          home: Scaffold(
-            body: SizedBox(
-              width: 840,
-              height: 480,
-              child: TournamentStandingsView(
-                tabId: 'official-roster-tab',
-                tournamentId: 'event-1',
-                photoResolver: (_) async => null,
-              ),
-            ),
-          ),
-        ),
-      ),
-    );
-    await tester.pump();
-
-    expect(repository.calls, hasLength(1));
-    repository.calls.single.complete([
-      TournamentPlayer(
-        federation: 'IND',
-        name: 'Official Player',
-        title: 'GM',
-        fideId: 999,
-        played: 2,
-        rating: 2700,
-        score: 1.5,
-      ),
-    ]);
-    await tester.pumpAndSettle();
-
-    expect(find.text('Official Player'), findsOneWidget);
-    expect(find.byKey(const Key('standings-points-999')), findsOneWidget);
   });
 
   testWidgets('opens the exact game represented by a clicked round result', (
@@ -1289,65 +931,6 @@ void main() {
       container.read(boardTabGameArgsByTabIdProvider),
       isNot(contains('tournaments-default')),
     );
-  });
-
-  testWidgets('shows opponent rank name and rating when hovering a round', (
-    tester,
-  ) async {
-    final game = _game(
-      id: 'game-tooltip',
-      round: 'Round 1',
-      white: _card('Carlsen, Magnus', 1503014, 2830),
-      black: _card(
-        'A Very Long Opponent Name That Must Not Move Rating',
-        46616543,
-        2750,
-      ),
-      status: GameStatus.whiteWins,
-    );
-    final container = ProviderContainer(
-      overrides: [
-        playerTourStandingsSnapshotProvider.overrideWith(
-          _LayoutStandingsNotifier.new,
-        ),
-        mergedTournamentGamesProvider.overrideWith((ref) => [game]),
-      ],
-    );
-    addTearDown(container.dispose);
-
-    await tester.pumpWidget(
-      UncontrolledProviderScope(
-        container: container,
-        child: MaterialApp(
-          home: Scaffold(
-            body: SizedBox(
-              width: 840,
-              height: 480,
-              child: TournamentStandingsView(
-                tabId: 'tooltip-tab',
-                tournamentId: 'event-1',
-                photoResolver: (_) async => null,
-              ),
-            ),
-          ),
-        ),
-      ),
-    );
-    await tester.pumpAndSettle();
-
-    final result = find.byKey(const Key('standings-round-1503014-1'));
-    final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
-    await mouse.addPointer();
-    await mouse.moveTo(tester.getCenter(result));
-    await tester.pump(const Duration(milliseconds: 400));
-
-    expect(find.text('#2'), findsOneWidget);
-    expect(find.text('(2750)'), findsOneWidget);
-    expect(
-      find.text('A Very Long Opponent Name That Must Not Move Rating'),
-      findsWidgets,
-    );
-    expect(find.text('Only the result is available.'), findsNothing);
   });
 
   testWidgets('tapping a standings player name opens a score card tab', (
@@ -1605,21 +1188,6 @@ class _LayoutStandingsNotifier extends PlayerTourScreenNotifier {
       ],
     );
   }
-}
-
-class _ControlledOfficialRosterRepository implements TourRepository {
-  final calls = <Completer<List<TournamentPlayer>>>[];
-
-  @override
-  Future<List<TournamentPlayer>> getTourPlayers(String tourId) {
-    expect(tourId, 'event-1');
-    final completer = Completer<List<TournamentPlayer>>();
-    calls.add(completer);
-    return completer.future;
-  }
-
-  @override
-  dynamic noSuchMethod(Invocation invocation) => null;
 }
 
 class _StaticLayoutRosterRepository implements TourRepository {

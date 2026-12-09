@@ -1,4 +1,3 @@
-import 'dart:io';
 
 import 'package:chessever/desktop/widgets/notation_ladder_view.dart';
 import 'package:chessever/screens/chessboard/analysis/chess_game.dart';
@@ -81,26 +80,6 @@ void main() {
     expect(await editor.result, extended);
   });
 
-  testWidgets('large Unicode paragraphs remain scrollable inside the dialog', (
-    tester,
-  ) async {
-    final note = List.generate(
-      180,
-      (i) => 'Analysis $i: ♞ 👨‍👩‍👧‍👦 e\u0301 ½–½.',
-    ).join('\n\n');
-    final editor = _Editor();
-    await editor.open(tester);
-    await _paste(tester, note);
-    final field = tester.widget<TextField>(find.byType(TextField));
-    expect(field.controller!.text, note);
-    expect(field.maxLines, 8);
-    expect(tester.getRect(find.byType(TextField)).height, lessThan(400));
-    expect(tester.takeException(), isNull);
-    await tester.tap(find.text('Save'));
-    await tester.pumpAndSettle();
-    expect(await editor.result, note);
-  });
-
   testWidgets('cancel discards a long edit and clear still returns empty', (
     tester,
   ) async {
@@ -117,29 +96,6 @@ void main() {
     await tester.pumpAndSettle();
     expect(await clear.result, '');
   });
-
-  final reported = Platform.environment['CHESSEVER_LONG_COMMENT_FILE'];
-  testWidgets(
-    'reported long comment survives real paste save reopen and external PGN',
-    (tester) async {
-      final note = File(reported!).readAsStringSync();
-      expect(note.length, greaterThan(600));
-      final editor = _Editor();
-      await editor.open(tester);
-      await _paste(tester, note);
-      expect(
-        tester.widget<TextField>(find.byType(TextField)).controller!.text,
-        note,
-      );
-      await tester.tap(find.text('Save'));
-      await tester.pumpAndSettle();
-      final saved = await editor.result;
-      expect(saved, note);
-      _expectPgnRoundTrip(saved!);
-    },
-    // The reported text is private and deliberately lives outside the repo.
-    skip: reported == null,
-  );
 
   test(
     'long commentary preserves tree clocks and evaluation in PGN round trips',

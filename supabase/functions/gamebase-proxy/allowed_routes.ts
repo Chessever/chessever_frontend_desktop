@@ -102,6 +102,14 @@ const allowedRoutes: AllowedRoute[] = [
     pattern: new RegExp(`^/api/superadmin/collections/${FOLDER}$`),
     member: true,
   })),
+  // The same book's games, read only, so its author can set what a copy of
+  // each game holds (CONTRACT §10.2, `gameCopy` is written on the PATCH
+  // above). Moving or deleting games stays on the console.
+  {
+    method: "GET",
+    pattern: new RegExp(`^/api/superadmin/collections/${FOLDER}/games$`),
+    member: true,
+  },
 
   // Game analysis videos: reading approved videos, your own submissions,
   // following an author, the "may I attach" check, and submitting or editing

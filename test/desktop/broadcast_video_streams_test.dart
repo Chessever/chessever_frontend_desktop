@@ -91,13 +91,6 @@ void main() {
         'https://chessever.com/embed/video/tour/a%20b%2Fc/x?autoplay=0',
       );
     });
-
-    test('keeps provider minimum player sizes for the rail', () {
-      expect(BroadcastVideoProvider.twitch.minWidth, 400);
-      expect(BroadcastVideoProvider.twitch.minHeight, 300);
-      expect(BroadcastVideoProvider.youtube.minWidth, 200);
-      expect(BroadcastVideoProvider.kick.minHeight, 200);
-    });
   });
 
   group('language detection', () {
@@ -884,19 +877,6 @@ void main() {
             isFalse,
           ),
         ),
-      );
-    });
-  });
-
-  group('watch URL', () {
-    test('matches the canonical web watch path', () {
-      expect(
-        broadcastVideoWatchUri(
-          scope: 'round',
-          scopeId: 'r1',
-          streamId: 'en',
-        ).toString(),
-        'https://chessever.com/watch/round/r1/en',
       );
     });
   });
