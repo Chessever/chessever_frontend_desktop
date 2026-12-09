@@ -148,6 +148,64 @@ void main() {
   );
 
   test(
+    'author channels travel only when the server sent them or the author typed them',
+    () {
+      // An older server never sent the key: it stays out of the save.
+      const older = LibraryBookMetadata(title: 'T');
+      expect(older.authorLinks, isNull);
+      expect(older.toJson().containsKey('authorLinks'), isFalse);
+      final known = LibraryBookMetadata.fromJson(const {
+        'title': 'T',
+        'author': 'Ann',
+        'authorLinks': {
+          'youtube': 'https://youtube.com/@ann',
+          'lichess': 'lichess.org/@/ann',
+          'bogus': 'https://example.com/ann',
+        },
+      });
+      expect(known.authorLinks, hasLength(2));
+      expect(
+        known.toJson()['authorLinks'],
+        containsPair('youtube', 'https://youtube.com/@ann'),
+      );
+      expect(known.copyWith(author: 'Anne').authorLinks, known.authorLinks);
+      // An emptied field is an empty map, which clears the channels.
+      expect(
+        const LibraryBookMetadata(
+          title: 'T',
+          authorLinks: {},
+        ).toJson()['authorLinks'],
+        isEmpty,
+      );
+    },
+  );
+
+  test('author channel lines are recognised by site, one per channel', () {
+    final parsed = parseAuthorChannelLines(
+      'youtube.com/@yourchannel\nlichess.org/@/yourname\nhttps://example.com/me',
+    );
+    expect(parsed.error, isNull);
+    expect(
+      authorChannelLines(parsed.links),
+      contains('youtube.com/@yourchannel'),
+    );
+    expect(parsed.links, hasLength(3));
+    expect(
+      parseAuthorChannelLines('youtube.com/@a\nyoutu.be/b').error,
+      'Add one YouTube link only',
+    );
+    expect(
+      parseAuthorChannelLines('https://a.example\nhttps://b.example').error,
+      'Add one website only',
+    );
+    expect(
+      parseAuthorChannelLines('not a link').error,
+      'Use a full link, like https://youtube.com/@you',
+    );
+    expect(parseAuthorChannelLines('').links, isEmpty);
+  });
+
+  test(
     'unsafe endpoint or account environment never receives a token',
     () async {
       final adapter = _Adapter();

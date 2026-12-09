@@ -119,6 +119,7 @@ enum _Field {
   year,
   about,
   authorAbout,
+  authorLinks,
   publisher,
   foreword,
   slug,
@@ -286,6 +287,7 @@ class _LibraryBookDialogState extends ConsumerState<LibraryBookDialog> {
       _Field.year: m.publishedYear?.toString() ?? '',
       _Field.about: m.about,
       _Field.authorAbout: m.authorAbout ?? '',
+      _Field.authorLinks: authorChannelLines(m.authorLinks ?? const {}),
       _Field.publisher: m.publisher,
       _Field.slug: m.slug ?? '',
       _Field.annotator: m.annotator ?? '',
@@ -645,6 +647,12 @@ class _LibraryBookDialogState extends ConsumerState<LibraryBookDialog> {
                   _text(_Field.authorAbout).trim().isNotEmpty
               ? _text(_Field.authorAbout).trim()
               : null,
+      // Likewise: an older server's Library route refuses the key.
+      authorLinks:
+          saved?.authorLinks != null ||
+                  _text(_Field.authorLinks).trim().isNotEmpty
+              ? parseAuthorChannelLines(_text(_Field.authorLinks)).links
+              : null,
       foreword: _text(_Field.foreword).trim(),
       publisher: _text(_Field.publisher).trim(),
       slug:
@@ -897,6 +905,16 @@ class _LibraryBookDialogState extends ConsumerState<LibraryBookDialog> {
           _write(_Field.authorAbout, '');
         } else if (credit == loadedFor && about.isEmpty) {
           _write(_Field.authorAbout, loaded);
+        }
+      }
+      // The channels are that person's too.
+      final loadedLinks = authorChannelLines(saved?.authorLinks ?? const {});
+      if (loadedLinks.isNotEmpty) {
+        final channels = _text(_Field.authorLinks).trim();
+        if (credit != loadedFor && channels == loadedLinks) {
+          _write(_Field.authorLinks, '');
+        } else if (credit == loadedFor && channels.isEmpty) {
+          _write(_Field.authorLinks, loadedLinks);
         }
       }
       _suggestions = const [];
@@ -2188,6 +2206,8 @@ class _LibraryBookDialogState extends ConsumerState<LibraryBookDialog> {
                 RegExp(r'^[a-z0-9]+(?:-[a-z0-9]+)*$').hasMatch(value)
             ? null
             : 'Use lowercase letters, numbers and hyphens.';
+      case _Field.authorLinks:
+        return parseAuthorChannelLines(value).error;
       case _Field.annotator:
       case _Field.authorAbout:
       case _Field.publisher:
@@ -2484,6 +2504,20 @@ class _LibraryBookDialogState extends ConsumerState<LibraryBookDialog> {
                 'e.g. International Master and coach from Baku, writing about endgames since 2015.',
             lines: 3,
             limit: 4000,
+          ),
+          _field(
+            _Field.authorLinks,
+            stage: stage,
+            label: 'Author’s channels',
+            optional: true,
+            where:
+                _credit == AuthorCredit.other
+                    ? 'Where readers find them: YouTube, Twitch, X, Instagram, TikTok, Lichess, Chess.com or a website. One link per line, shown as icons on their author page.'
+                    : 'Where readers find you: YouTube, Twitch, X, Instagram, TikTok, Lichess, Chess.com or a website. One link per line, shown as icons on your author page.',
+            hint: 'youtube.com/@yourchannel\nlichess.org/@/yourname',
+            lines: 2,
+            limit: 2700,
+            below: _channelMarks(),
           ),
           // A year is four digits: the field is as wide as what it holds.
           Align(
@@ -2869,6 +2903,20 @@ class _LibraryBookDialogState extends ConsumerState<LibraryBookDialog> {
     );
   }
 
+  /// The channels the field recognised: a quiet confirmation of which site
+  /// each line was read as, in the words the form already uses.
+  Widget? _channelMarks() {
+    final parsed = parseAuthorChannelLines(_text(_Field.authorLinks));
+    if (parsed.error != null || parsed.links.isEmpty) return null;
+    return Padding(
+      padding: const EdgeInsets.only(top: 8),
+      child: Text(
+        'Recognised: ${parsed.links.keys.map((c) => c.label).join(', ')}',
+        style: _noteStyle,
+      ),
+    );
+  }
+
   Widget _field(
     _Field field, {
     required LibraryBookStage stage,
@@ -2879,79 +2927,93 @@ class _LibraryBookDialogState extends ConsumerState<LibraryBookDialog> {
     bool counter = false,
     int lines = 1,
     required int limit,
+    Widget? below,
   }) {
     return Padding(
       padding: const EdgeInsets.only(bottom: 20),
-      child: FTextFormField(
-        controller: _fields[field],
-        focusNode: _focus[field],
-        autofocus: field == _Field.title,
-        enabled: !_busy && !_frozen(stage),
-        label:
-            label == null
-                ? null
-                : Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Text(label),
-                    if (optional) ...[
-                      const SizedBox(width: 6),
-                      const Text('Optional', style: _optionalStyle),
-                    ],
-                  ],
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          FTextFormField(
+            controller: _fields[field],
+            focusNode: _focus[field],
+            autofocus: field == _Field.title,
+            enabled: !_busy && !_frozen(stage),
+            label:
+                label == null
+                    ? null
+                    : Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Text(label),
+                        if (optional) ...[
+                          const SizedBox(width: 6),
+                          const Text('Optional', style: _optionalStyle),
+                        ],
+                      ],
+                    ),
+            // One quiet size for every helper line in the dialog.
+            description: Text(where, style: _noteStyle),
+            hint: hint,
+            maxLines: lines,
+            minLines: lines == 1 ? 1 : lines,
+            maxLength: limit,
+            // Hard-cap every field; the `counter` flag only decides whether the
+            // running count is shown (Subtitle, Description).
+            maxLengthEnforcement: MaxLengthEnforcement.enforced,
+            counterBuilder:
+                counter
+                    ? null
+                    : (context, current, max, focused) =>
+                        const SizedBox.shrink(),
+            keyboardType: switch (field) {
+              _Field.year => TextInputType.number,
+              _ when lines > 1 => TextInputType.multiline,
+              _ => TextInputType.text,
+            },
+            inputFormatters: switch (field) {
+              _Field.year => [FilteringTextInputFormatter.digitsOnly],
+              _Field.author => [
+                // Names only: letters (any script), spaces and . ' - , &.
+                FilteringTextInputFormatter.allow(
+                  RegExp(r"[\p{L}\p{M} .'’\-,&]", unicode: true),
                 ),
-        // One quiet size for every helper line in the dialog.
-        description: Text(where, style: _noteStyle),
-        hint: hint,
-        maxLines: lines,
-        minLines: lines == 1 ? 1 : lines,
-        maxLength: limit,
-        // Hard-cap every field; the `counter` flag only decides whether the
-        // running count is shown (Subtitle, Description).
-        maxLengthEnforcement: MaxLengthEnforcement.enforced,
-        counterBuilder:
-            counter
-                ? null
-                : (context, current, max, focused) => const SizedBox.shrink(),
-        keyboardType: switch (field) {
-          _Field.year => TextInputType.number,
-          _ when lines > 1 => TextInputType.multiline,
-          _ => TextInputType.text,
-        },
-        inputFormatters: switch (field) {
-          _Field.year => [FilteringTextInputFormatter.digitsOnly],
-          _Field.author => [
-            // Names only: letters (any script), spaces and . ' - , &.
-            FilteringTextInputFormatter.allow(
-              RegExp(r"[\p{L}\p{M} .'’\-,&]", unicode: true),
-            ),
-            const _TidySpacesFormatter(),
-          ],
-          _Field.about ||
-          _Field.authorAbout ||
-          _Field.foreword => [const _TidySpacesFormatter(multiline: true)],
-          _ => [const _TidySpacesFormatter()],
-        },
-        // Author is a proper name: every word starts upper-case.
-        textCapitalization: switch (field) {
-          _Field.year => TextCapitalization.none,
-          _Field.title ||
-          _Field.subtitle ||
-          _Field.author => TextCapitalization.words,
-          _ => TextCapitalization.sentences,
-        },
-        onChange: (value) {
-          // Not an edit: a caret move, a focus change, or a write of ours.
-          if (value == _seen[field]) return;
-          _seen[field] = value;
-          if (field == _Field.author) {
-            _onAuthorChanged(value);
-            return;
-          }
-          if (!_dirty) setState(() => _dirty = true);
-          _scheduleStash();
-        },
-        validator: (raw) => _validate(field, raw),
+                const _TidySpacesFormatter(),
+              ],
+              _Field.about ||
+              _Field.authorAbout ||
+              _Field.foreword => [const _TidySpacesFormatter(multiline: true)],
+              // Links hold no spaces: a pasted one often ends in a few.
+              _Field.authorLinks => [
+                FilteringTextInputFormatter.deny(RegExp(r'[ \t]')),
+              ],
+              _ => [const _TidySpacesFormatter()],
+            },
+            // Author is a proper name: every word starts upper-case.
+            textCapitalization: switch (field) {
+              _Field.year || _Field.authorLinks => TextCapitalization.none,
+              _Field.title ||
+              _Field.subtitle ||
+              _Field.author => TextCapitalization.words,
+              _ => TextCapitalization.sentences,
+            },
+            onChange: (value) {
+              // Not an edit: a caret move, a focus change, or a write of ours.
+              if (value == _seen[field]) return;
+              _seen[field] = value;
+              if (field == _Field.author) {
+                _onAuthorChanged(value);
+                return;
+              }
+              if (!_dirty) setState(() => _dirty = true);
+              // The recognised channels follow every edit.
+              if (field == _Field.authorLinks) setState(() {});
+              _scheduleStash();
+            },
+            validator: (raw) => _validate(field, raw),
+          ),
+          if (below != null) below,
+        ],
       ),
     );
   }

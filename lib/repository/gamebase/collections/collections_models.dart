@@ -1459,3 +1459,54 @@ class CollectionAuthor {
         gameCount: _int(json['gameCount']),
       );
 }
+
+/// Where readers find an author (gamebase stores one link per channel).
+/// The same sites on mobile, partner and the web console.
+enum AuthorChannel {
+  youtube('youtube', 'YouTube', ['youtube.com', 'youtu.be']),
+  twitch('twitch', 'Twitch', ['twitch.tv']),
+  x('x', 'X', ['x.com', 'twitter.com']),
+  instagram('instagram', 'Instagram', ['instagram.com']),
+  tiktok('tiktok', 'TikTok', ['tiktok.com']),
+  lichess('lichess', 'Lichess', ['lichess.org']),
+  chesscom('chesscom', 'Chess.com', ['chess.com']),
+  website('website', 'Website', []);
+
+  const AuthorChannel(this.key, this.label, this.hosts);
+
+  final String key;
+  final String label;
+
+  /// The sites a link of this kind must be on; empty for any site.
+  final List<String> hosts;
+
+  /// The https link [raw] names for this channel, or null when it is not
+  /// one: the server checks the same, so this only drops what it never sends.
+  /// A bare handle or domain ("@anna", "youtube.com/@anna") gains `https://`
+  /// for editors; readers only ever see what the server stored.
+  Uri? linkFrom(String raw) {
+    var text = raw.trim();
+    if (text.isEmpty || text.length > 300) return null;
+    if (!text.contains('://')) text = 'https://$text';
+    final uri = Uri.tryParse(text);
+    if (uri == null || uri.scheme != 'https' || uri.userInfo.isNotEmpty) {
+      return null;
+    }
+    final host = uri.host.toLowerCase().replaceFirst(
+      RegExp(r'^(?:www|m)\.'),
+      '',
+    );
+    if (!host.contains('.')) return null;
+    if (hosts.isNotEmpty && !hosts.contains(host)) return null;
+    return uri;
+  }
+
+  static Map<AuthorChannel, Uri> parseLinks(Object? raw) {
+    if (raw is! Map) return const {};
+    return {
+      for (final channel in values)
+        if (raw[channel.key] case final String value)
+          if (channel.linkFrom(value) case final uri?) channel: uri,
+    };
+  }
+}
