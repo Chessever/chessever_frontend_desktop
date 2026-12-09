@@ -150,6 +150,7 @@ import 'package:chessever/desktop/widgets/spring_tokens.dart';
 import 'package:chessever/providers/engine_settings_provider.dart';
 import 'package:chessever/providers/board_settings_provider_new.dart';
 import 'package:chessever/providers/player_backfill_provider.dart';
+import 'package:chessever/desktop/state/local_game_videos.dart';
 import 'package:chessever/providers/game_video_sources_provider.dart';
 import 'package:chessever/e2e/e2e_ids.dart';
 import 'package:chessever/repository/gamebase/gamebase_repository.dart';
@@ -3309,8 +3310,11 @@ class _BoardPaneContent extends HookConsumerWidget {
         boardArgs != null &&
         (isLiveGame || currentGameIsInPictureInPicture);
     final isLiveAtTip = isLiveGame && isAtMainlineTip;
-    // A live broadcast is in nobody's collection yet; only staff attach there.
-    // Resolved before the menu opens, so the entry never pops in late.
+    // Analysis videos: offered on every game that can keep one on this
+    // device, live or finished, ChessEver's or the reader's own (the phone
+    // app's rule). Decided from the game alone, so the menu entry never
+    // pops in late. A private game sends nothing to Gamebase: its lookup is
+    // empty and its added videos stay on this device.
     final videoRightGameId =
         boardArgs?.gameListSelectedId ??
         boardArgs?.gameId ??
@@ -3320,16 +3324,33 @@ class _BoardPaneContent extends HookConsumerWidget {
       () => isLiveGame ? null : exportGameToPgn(chessGame.value),
       [videoRightGameId, isLiveGame, mainlineLen],
     );
+    final videoKeyPgn = useMemoized(() => exportGameToPgn(chessGame.value), [
+      videoRightGameId,
+      mainlineLen,
+    ]);
+    final videoSourceGame = boardArgs?.sourceGame;
+    final videoSendsForReview = desktopGameVideoSendsForReview(
+      isCollectionContent:
+          boardArgs?.accessContext?.isCollectionContent ?? false,
+      gameId: videoRightGameId,
+      source: videoSourceGame?.source,
+    );
+    final localVideoKey = desktopLocalGameVideoKey(
+      sendsForReview: videoSendsForReview,
+      gameId: videoRightGameId,
+      pgn: videoKeyPgn,
+    );
+    final analysisVideoLookup = desktopGameVideoRemoteLookup(
+      sendsForReview: videoSendsForReview,
+      gameId: videoRightGameId,
+      pgn: videoRightPgn,
+      finished: pgnHeaders.value['Result'] != '*',
+      source: videoSourceGame?.source,
+      sourceGameId: videoSourceGame?.sourceGameId,
+    );
     final canAttachVideo =
-        ref
-            .watch(
-              gameVideoAttachRightProvider((
-                gameId: videoRightGameId,
-                pgn: videoRightPgn,
-              )),
-            )
-            .valueOrNull ??
-        false;
+        gameVideoAddOffered((gameId: videoRightGameId, pgn: videoKeyPgn)) &&
+        localVideoKey.isNotEmpty;
     useEffect(() {
       if (isAtMainlineTip && hasUnseenMoves.value) {
         Future.microtask(() {
@@ -6593,6 +6614,8 @@ class _BoardPaneContent extends HookConsumerWidget {
                 ? () => unawaited(
                   showGameVideoSubmission(
                     context,
+                    gameKey: localVideoKey,
+                    sendForReview: videoSendsForReview,
                     gameId: videoRightGameId,
                     pgn: exportGameToPgn(chessGame.value),
                   ),
@@ -6729,6 +6752,9 @@ class _BoardPaneContent extends HookConsumerWidget {
       surfaceSelected: surfaceSelected,
       onClose: onClose,
       onAvailabilityChanged: onAvailabilityChanged,
+      analysisLookup: analysisVideoLookup,
+      localVideoKey: localVideoKey,
+      localVideosSendForReview: videoSendsForReview,
     );
 
     final boardSplitIndex = showGameRail ? 1 : 0;

@@ -19,6 +19,9 @@ import 'package:window_manager/window_manager.dart';
 import 'package:chessever/desktop/services/broadcast_video_streams.dart';
 import 'package:chessever/desktop/services/desktop_web_link_launcher.dart';
 import 'package:chessever/desktop/state/board_picture_in_picture_mode.dart';
+import 'package:chessever/desktop/state/local_game_videos.dart';
+import 'package:chessever/desktop/widgets/library/game_video_submission.dart'
+    show sendGameVideoForReview;
 import 'package:chessever/desktop/state/broadcast_video_streams_provider.dart';
 import 'package:chessever/desktop/state/broadcast_video_visibility_provider.dart';
 import 'package:chessever/desktop/widgets/broadcast_video_player_retention.dart';
@@ -57,6 +60,9 @@ class BroadcastVideoPanel extends ConsumerStatefulWidget {
     this.surfaceSelected = true,
     this.onClose,
     this.onAvailabilityChanged,
+    this.analysisLookup,
+    this.localVideoKey,
+    this.localVideosSendForReview = false,
   });
 
   /// Tournament that owns the game on the board.
@@ -64,6 +70,20 @@ class BroadcastVideoPanel extends ConsumerStatefulWidget {
   final String gameId;
   final String? gamePgn;
   final bool completed;
+
+  /// What the panel asks Gamebase for this game's analysis videos. Null
+  /// keeps the legacy (gameId, gamePgn) lookup. The board passes the phone
+  /// app's lookup rules: a private game sends nothing (empty id, no PGN),
+  /// so neither its PGN nor any video metadata leaves the device for it.
+  final ({String gameId, String? pgn})? analysisLookup;
+
+  /// Where this game's reader-added videos are kept on the device
+  /// ([desktopLocalGameVideoKey]). Null shows remote videos only.
+  final String? localVideoKey;
+
+  /// Whether unsent local YouTube videos on this game go to ChessEver for
+  /// review (a game ChessEver provides). The panel retries quietly.
+  final bool localVideosSendForReview;
 
   /// Whether the owning Board tab is the foreground surface. Inactive tabs
   /// keep rendering the player in place (the tab stack hides them) for a
@@ -111,6 +131,14 @@ class _BroadcastVideoPanelState extends ConsumerState<BroadcastVideoPanel> {
   bool _frameFailed = false;
   bool _analysisRequested = false;
   bool? _reportedAvailability;
+
+  /// Quiet review-send attempts already made this panel's life, keyed by
+  /// game, video and the PGN length they were attempted with, so a live
+  /// game is retried once its PGN exists.
+  final Set<String> _unsentAttempts = {};
+
+  ({String gameId, String? pgn}) get _lookup =>
+      widget.analysisLookup ?? (gameId: widget.gameId, pgn: widget.gamePgn);
 
   /// A failed frame (site unreachable, page not deployed yet) retries on its
   /// own a few times with growing pauses, and at once from the row's Retry
@@ -701,12 +729,35 @@ class _BroadcastVideoPanelState extends ConsumerState<BroadcastVideoPanel> {
       ref
           .read(
             gameVideoSourcesProvider((
-              gameId: _analysisRequested ? widget.gameId : '',
-              pgn: _analysisRequested ? widget.gamePgn : null,
+              gameId: _analysisRequested ? _lookup.gameId : '',
+              pgn: _analysisRequested ? _lookup.pgn : null,
             )),
           )
           .valueOrNull ??
       const <Map<String, dynamic>>[];
+
+  /// Sends unsent local videos to review, quietly, once per attempt. The
+  /// videos are on the game on this device whatever the answer.
+  void _retryUnsentLocalVideos(List<LocalGameVideo> videos) {
+    final key = widget.localVideoKey;
+    if (key == null || key.isEmpty || videos.isEmpty) return;
+    final lookup = _lookup;
+    final container = ProviderScope.containerOf(context);
+    for (final video in videos) {
+      if (!video.unsent || !video.reviewable) continue;
+      final attempt = '$key|${video.videoId}|${lookup.pgn?.length ?? 0}';
+      if (!_unsentAttempts.add(attempt)) continue;
+      unawaited(
+        sendGameVideoForReview(
+          container,
+          gameKey: key,
+          gameId: lookup.gameId,
+          pgn: lookup.pgn ?? '',
+          video: video,
+        ),
+      );
+    }
+  }
 
   void _toggleAuthorFollow(String streamId) {
     final raw =
@@ -773,16 +824,27 @@ class _BroadcastVideoPanelState extends ConsumerState<BroadcastVideoPanel> {
     if (widget.active) _analysisRequested = true;
     final analyses = ref.watch(
       gameVideoSourcesProvider((
-        gameId: _analysisRequested ? widget.gameId : '',
-        pgn: _analysisRequested ? widget.gamePgn : null,
+        gameId: _analysisRequested ? _lookup.gameId : '',
+        pgn: _analysisRequested ? _lookup.pgn : null,
       )),
     );
+    final localKey = widget.localVideoKey;
+    final localVideos =
+        localKey == null || localKey.isEmpty
+            ? const <LocalGameVideo>[]
+            : ref.watch(localGameVideosProvider)[localKey] ??
+                const <LocalGameVideo>[];
+    if (widget.localVideosSendForReview && widget.active) {
+      _retryUnsentLocalVideos(localVideos);
+    }
     final analysisStreams =
-        analyses.isLoading
+        analyses.isLoading && localVideos.isEmpty
             ? <BroadcastVideoStream>[]
             : [
-              for (final raw
-                  in analyses.valueOrNull ?? const <Map<String, dynamic>>[])
+              for (final raw in withLocalGameVideos(
+                analyses.valueOrNull ?? const <Map<String, dynamic>>[],
+                localVideos,
+              ))
                 if (BroadcastVideoStream.fromJson(raw)
                     case final BroadcastVideoStream stream)
                   stream,
@@ -1012,6 +1074,20 @@ class _BroadcastVideoPanelState extends ConsumerState<BroadcastVideoPanel> {
     );
   }
 
+  /// The site embed page for an analysis video. It frames YouTube only, so
+  /// a Twitch or Kick video (a reader's own addition: Gamebase review takes
+  /// YouTube only) gets no embed page and the panel's fallback offers the
+  /// provider link instead of a broken frame.
+  Uri? _analysisEmbedPage(BroadcastVideoStream stream) {
+    try {
+      return Uri.parse('$broadcastWatchOrigin/embed/analysis-video').replace(
+        queryParameters: {'url': YoutubeVideo.parse(stream.url).url.toString()},
+      );
+    } catch (_) {
+      return null;
+    }
+  }
+
   /// The player lives here for the whole life of the panel State: one
   /// [WebViewWidget] at one tree position, with no [GlobalKey] because it
   /// never moves. A rail too narrow for the provider, or a load that
@@ -1032,11 +1108,7 @@ class _BroadcastVideoPanelState extends ConsumerState<BroadcastVideoPanel> {
     final provider = stream?.provider;
     final embedPage =
         stream?.isAnalysis == true
-            ? Uri.parse('$broadcastWatchOrigin/embed/analysis-video').replace(
-              queryParameters: {
-                'url': YoutubeVideo.parse(stream!.url).url.toString(),
-              },
-            )
+            ? _analysisEmbedPage(stream!)
             : stream == null || source == null
             ? null
             : broadcastVideoEmbedPageUri(
