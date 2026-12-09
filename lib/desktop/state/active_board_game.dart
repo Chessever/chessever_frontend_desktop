@@ -562,6 +562,25 @@ class BoardTabGameArgs {
   }
 }
 
+/// What may leave the board, resolved once for the pane: the args' own
+/// verdicts, or — when the tab has no args at all (a pane restored without
+/// its opener's verdicts) — nothing leaves. A missing verdict must never
+/// read as permission (CONTRACT §12): an args-less board shows no copyable
+/// game, so closing it costs nothing.
+({bool offersCopy, bool offersSave, CollectionCopyLevel copyLevel})
+boardPaneEgress(BoardTabGameArgs? args) =>
+    args == null
+        ? (
+          offersCopy: false,
+          offersSave: false,
+          copyLevel: CollectionCopyLevel.none,
+        )
+        : (
+          offersCopy: args.offersGameCopy,
+          offersSave: args.offersGameSave,
+          copyLevel: args.gameCopyLevel,
+        );
+
 @immutable
 class BoardTabEventGamesKey {
   const BoardTabEventGamesKey({

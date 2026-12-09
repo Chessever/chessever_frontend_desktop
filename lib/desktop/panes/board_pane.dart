@@ -3761,14 +3761,17 @@ class _BoardPaneContent extends HookConsumerWidget {
     // replayed and analysed here, and copied or saved out of the app only
     // where the collection allows this reader (CONTRACT §8: the opener
     // passes the server's canCopy and canSave). Without a verdict nothing
-    // leaves, the rule from before the copy and save rules.
-    final allowGameCopy = boardArgs?.offersGameCopy ?? true;
-    final allowGameSave = boardArgs?.offersGameSave ?? true;
+    // leaves, the rule from before the copy and save rules. A tab with no
+    // args carries no verdict: boardPaneEgress closes copy and save there
+    // instead of defaulting to open (CONTRACT §12).
+    final egress = boardPaneEgress(boardArgs);
+    final allowGameCopy = egress.offersCopy;
+    final allowGameSave = egress.offersSave;
     // What a copy of this game carries (CONTRACT §10), read for the game on
     // the board: at `moves`, everything that leaves it (Copy PGN, share,
     // the file, the Library copy, the like) is the moves-only PGN. The
     // board itself keeps showing the full analysis.
-    final gameCopyLevel = boardArgs?.gameCopyLevel ?? CollectionCopyLevel.full;
+    final gameCopyLevel = egress.copyLevel;
     String pgnLeavingBoard(String pgn) => collectionCopyPgn(pgn, gameCopyLevel);
     final isCollectionBoard =
         boardArgs?.accessContext?.isCollectionContent ?? false;
@@ -6633,9 +6636,7 @@ class _BoardPaneContent extends HookConsumerWidget {
     // game whose copy level is `none`. Elsewhere the Like follows the
     // game's source.
     final boardLikeAction =
-        boardFocusMode ||
-                boardLikeGame == null ||
-                !(boardArgs?.offersGameSave ?? true)
+        boardFocusMode || boardLikeGame == null || !allowGameSave
             ? null
             : DesktopBoardLikeButton(
               key: ValueKey('board-like:${boardLikeGame.likeId}'),

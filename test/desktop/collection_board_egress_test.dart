@@ -220,6 +220,44 @@ void main() {
     });
   });
 
+  group('a board with no args (no verdict)', () {
+    test('offers no copy, no save, and no copyable level', () {
+      final egress = boardPaneEgress(null);
+      expect(egress.offersCopy, isFalse);
+      expect(egress.offersSave, isFalse);
+      expect(egress.copyLevel, CollectionCopyLevel.none);
+    });
+
+    test('an args board resolves through its own verdicts', () {
+      const gated = BoardTabGameArgs(
+        pgn: '1. e4 *',
+        label: 'A vs B',
+        whiteName: 'A',
+        blackName: 'B',
+        accessContext: collectionAccessContext,
+        allowGameCopy: false,
+        allowGameSave: true,
+      );
+      final denied = boardPaneEgress(gated);
+      expect(denied.offersCopy, isFalse);
+      const moves = BoardTabGameArgs(
+        pgn: '1. e4 *',
+        label: 'A vs B',
+        whiteName: 'A',
+        blackName: 'B',
+        accessContext: collectionAccessContext,
+        allowGameCopy: true,
+        allowGameSave: true,
+        gameListSelectedId: 'g1',
+        gameCopyLevels: {'g1': CollectionCopyLevel.moves},
+      );
+      final allowed = boardPaneEgress(moves);
+      expect(allowed.offersCopy, isTrue);
+      expect(allowed.offersSave, isTrue);
+      expect(allowed.copyLevel, CollectionCopyLevel.moves);
+    });
+  });
+
   group('the comment editor', () {
     test("opens empty over the author's comment unless a copy carries it", () {
       for (final (copy, level, mayLeave) in [
