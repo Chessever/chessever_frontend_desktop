@@ -337,7 +337,11 @@ class _DesktopFavoritesMosaicState extends ConsumerState<DesktopFavoritesMosaic>
                             ? const _Disc()
                             : _FaceCircle(
                               face: faces[cell.faceIndex],
-                              diameter: cell.diameter,
+                              // Every circle decodes at the largest one's
+                              // size: the 0.88 to 1.0 size variation made
+                              // up to ten decodes and cache entries of the
+                              // same photo.
+                              decodeDiameter: layout.cellSize,
                               devicePixelRatio: dpr,
                             ),
                   ),
@@ -401,12 +405,14 @@ class _Disc extends StatelessWidget {
 class _FaceCircle extends StatelessWidget {
   const _FaceCircle({
     required this.face,
-    required this.diameter,
+    required this.decodeDiameter,
     required this.devicePixelRatio,
   });
 
   final MosaicFace face;
-  final double diameter;
+
+  /// The diameter the photo is decoded for, at least the circle's own.
+  final double decodeDiameter;
   final double devicePixelRatio;
 
   @override
@@ -423,7 +429,7 @@ class _FaceCircle extends StatelessWidget {
           fit: BoxFit.cover,
           alignment: const Alignment(0, -0.35),
           filterQuality: FilterQuality.medium,
-          cacheWidth: (diameter * devicePixelRatio).round().clamp(16, 512),
+          cacheWidth: (decodeDiameter * devicePixelRatio).ceil().clamp(16, 512),
           gaplessPlayback: true,
           frameBuilder:
               (context, child, frame, synchronous) =>

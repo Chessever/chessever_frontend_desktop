@@ -175,6 +175,10 @@ class ForYouNotifier extends StateNotifier<ForYouState> {
   // In-flight `hydrateEvents` ids, so repeated live-first recomputes cannot
   // stack duplicate fetches for the same event.
   final Set<String> _hydratingEventIds = <String>{};
+  // Events whose top-game preview fetch is in flight, so a top-up pass
+  // ([_ensureTopGameSnapshotsForEvents]) never stacks a second request for
+  // an event a fetch is already answering.
+  final Set<String> _inFlightTopGameEventIds = <String>{};
   // Live first is a query parameter, not a paint-time reshuffle: when it is
   // on, every page fetch also asks Supabase for the ranked `live` slice and
   // publishes the two merged in server order. `_liveCohortIds` is the ranking
@@ -651,6 +655,7 @@ class ForYouNotifier extends StateNotifier<ForYouState> {
     final missing = <GroupEventCardModel>[
       for (final event in events)
         if (event.id.isNotEmpty &&
+            !_inFlightTopGameEventIds.contains(event.id) &&
             (!cache.containsKey(event.id) ||
                 _unresolvedTopGameEventIds.contains(event.id)))
           event,
@@ -717,6 +722,7 @@ class ForYouNotifier extends StateNotifier<ForYouState> {
       return;
     }
 
+    _inFlightTopGameEventIds.addAll(eventIds);
     try {
       final gameRepository = ref.read(gameRepositoryProvider);
       // Kick off both reads together, then await them independently so a games
@@ -763,6 +769,8 @@ class ForYouNotifier extends StateNotifier<ForYouState> {
         replace: replace,
       );
       _markTopGameSnapshotsUnresolved(eventIds);
+    } finally {
+      _inFlightTopGameEventIds.removeAll(eventIds);
     }
   }
 

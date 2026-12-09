@@ -175,8 +175,13 @@ class TournamentsPane extends HookConsumerWidget {
     final activeFilterCount = _activeEventFilterCount(selectedFilterState);
     // Pulls live events the For You feed has not paged in yet into the feed,
     // and asks for a fresh ranking when one of them is newly live. Ordering
-    // itself belongs to the feed providers' queries.
-    if (!readOnlyPresentation && access.isAllowed) {
+    // itself belongs to the feed providers' queries. Only while Home shows:
+    // a hidden tab stays mounted under TickerMode(false), and the live-id
+    // queries behind this poll every minute. They are autoDispose, so they
+    // stop when hidden and query again on reveal.
+    if (!readOnlyPresentation &&
+        access.isAllowed &&
+        TickerMode.valuesOf(context).enabled) {
       ref.watch(tournamentLiveEventPrefetchProvider);
     }
     final globalSearchQuery =
@@ -191,18 +196,16 @@ class TournamentsPane extends HookConsumerWidget {
       keepScrollOffset: !readOnlyPresentation,
     );
 
-    // The "For You" tab is fed by a different provider in the mobile app —
-    // forYouEventsProvider holds personalized recommendations rather than
-    // the global Current/Past list. Mirror that wiring on desktop so the
-    // category actually surfaces useful data.
+    // Current/Past rows. The "For You" body is `_ForYouFeed`, which watches
+    // forYouEventsProvider itself; watching it here too rebuilt the whole
+    // pane (toolbar, Discovery grid, mosaic) on every feed emission.
     final asyncTournaments =
         readOnlyPresentation
             ? presentationData?.selectedEvents ??
                 const AsyncValue<List<GroupEventCardModel>>.loading()
-            : !access.isAllowed
+            : !access.isAllowed ||
+                selectedCategory == ge.GroupEventCategory.forYou
             ? const AsyncValue<List<GroupEventCardModel>>.data([])
-            : selectedCategory == ge.GroupEventCategory.forYou
-            ? ref.watch(forYouEventsProvider).toAsyncValue()
             : ref.watch(groupEventScreenProvider);
 
     // Match the mobile screen: refresh stale data when the user lands on
@@ -286,59 +289,72 @@ class TournamentsPane extends HookConsumerWidget {
       );
     }
 
-    final discoveryActions = DesktopDiscoveryActions(
-      onCollectionsTap: () {
-        if (readOnlyPresentation) return;
-        ref.read(desktopTabsProvider.notifier).open(TabKind.collections);
-      },
-      onFavoritesTap: () {
-        if (readOnlyPresentation) return;
-        ref
-            .read(selectedFavoritesModeProvider.notifier)
-            .update((_) => FavoritesScreenMode.games);
-        ref
-            .read(desktopTabsProvider.notifier)
-            .navigateActive(TabKind.favorites);
-      },
-      onCountrymenTap: () {
-        if (readOnlyPresentation) return;
-        ref
-            .read(selectedCountrymenModeProvider.notifier)
-            .update((_) => CountrymenScreenMode.games);
-        ref
-            .read(desktopTabsProvider.notifier)
-            .navigateActive(TabKind.countrymen);
-      },
-      onSmartCollectionTap: (type) {
-        if (readOnlyPresentation) return;
-        final tabId = ref
-            .read(desktopTabsProvider.notifier)
-            .open(
-              TabKind.smartGames,
-              title: _smartCollectionTitle(type),
-              reuseExisting: false,
-            );
-        ref
-            .read(desktopSmartGamesTypeByTabIdProvider.notifier)
-            .update((types) => {...types, tabId: type});
-      },
-      onLikesTap: () {
-        if (readOnlyPresentation) return;
-        ref.read(desktopTabsProvider.notifier).open(TabKind.likes);
-      },
-      onNewsTap: () {
-        if (readOnlyPresentation) return;
-        ref.read(desktopTabsProvider.notifier).open(TabKind.news);
-      },
-      onReportsTap: () {
-        if (readOnlyPresentation) return;
-        ref.read(desktopTabsProvider.notifier).open(TabKind.reports);
-      },
-      // Head to Head is hidden for now (see DesktopDiscoveryActions).
-      // onHeadToHeadTap: () {
-      //   if (readOnlyPresentation) return;
-      //   ref.read(desktopTabsProvider.notifier).open(TabKind.headToHead);
-      // },
+    // One instance per presentation mode: the callbacks only read providers
+    // when tapped. A stable instance lets the memoized Discovery grid below
+    // skip its rebuild (and the mosaic's ~60 face circles) on pane rebuilds.
+    final discoveryActions = useMemoized(
+      () => DesktopDiscoveryActions(
+        onCollectionsTap: () {
+          if (readOnlyPresentation) return;
+          ref.read(desktopTabsProvider.notifier).open(TabKind.collections);
+        },
+        onFavoritesTap: () {
+          if (readOnlyPresentation) return;
+          ref
+              .read(selectedFavoritesModeProvider.notifier)
+              .update((_) => FavoritesScreenMode.games);
+          ref
+              .read(desktopTabsProvider.notifier)
+              .navigateActive(TabKind.favorites);
+        },
+        onCountrymenTap: () {
+          if (readOnlyPresentation) return;
+          ref
+              .read(selectedCountrymenModeProvider.notifier)
+              .update((_) => CountrymenScreenMode.games);
+          ref
+              .read(desktopTabsProvider.notifier)
+              .navigateActive(TabKind.countrymen);
+        },
+        onSmartCollectionTap: (type) {
+          if (readOnlyPresentation) return;
+          final tabId = ref
+              .read(desktopTabsProvider.notifier)
+              .open(
+                TabKind.smartGames,
+                title: _smartCollectionTitle(type),
+                reuseExisting: false,
+              );
+          ref
+              .read(desktopSmartGamesTypeByTabIdProvider.notifier)
+              .update((types) => {...types, tabId: type});
+        },
+        onLikesTap: () {
+          if (readOnlyPresentation) return;
+          ref.read(desktopTabsProvider.notifier).open(TabKind.likes);
+        },
+        onNewsTap: () {
+          if (readOnlyPresentation) return;
+          ref.read(desktopTabsProvider.notifier).open(TabKind.news);
+        },
+        onReportsTap: () {
+          if (readOnlyPresentation) return;
+          ref.read(desktopTabsProvider.notifier).open(TabKind.reports);
+        },
+        // Head to Head is hidden for now (see DesktopDiscoveryActions).
+        // onHeadToHeadTap: () {
+        //   if (readOnlyPresentation) return;
+        //   ref.read(desktopTabsProvider.notifier).open(TabKind.headToHead);
+        // },
+      ),
+      [readOnlyPresentation],
+    );
+    final discoveryGrid = useMemoized(
+      () => Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 20),
+        child: DesktopCollectionCards(actions: discoveryActions),
+      ),
+      [discoveryActions],
     );
 
     // Home v3: the Discovery grid folds into the toolbar dock once the list
@@ -613,10 +629,7 @@ class TournamentsPane extends HookConsumerWidget {
           builder:
               (context, folded, foldBody) => _DiscoveryFold(
                 folded: folded,
-                grid: Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 20),
-                  child: DesktopCollectionCards(actions: discoveryActions),
-                ),
+                grid: discoveryGrid,
                 body: foldBody!,
               ),
           child: Column(
@@ -1414,7 +1427,9 @@ class _DesktopEventVisual extends ConsumerWidget {
             final presentation = SignedOutEventsPresentationScope.maybeOf(
               context,
             );
-            final fallbackCountry =
+            // Lazy: the artwork's own fallback code usually answers first,
+            // and a photo needs no flag at all.
+            late final fallbackCountry =
                 presentation != null
                     ? presentation.data?.artwork[event.id]?.fallbackCountryCode
                     : _countryCodeFromLocation(ref, event.location);
@@ -1436,8 +1451,13 @@ class _DesktopEventVisual extends ConsumerWidget {
             // when both are given, squashing the source photo to the card's
             // aspect ratio before the selected BoxFit is applied. One free
             // axis keeps the source aspect intact through decode.
-            final cacheWidth =
-                (logicalWidth * dpr).round().clamp(96, 900).toInt();
+            //
+            // Rounded up to a 128 px bucket: the exact width changed on every
+            // frame of a window, sidebar or divider drag, and each new width
+            // was a new cache key, so every visible banner decoded again.
+            final cacheWidth = desktopEventBannerDecodeWidth(
+              logicalWidth * dpr,
+            );
             final image =
                 presentation != null
                     ? AsyncValue<EventImageData>.data(
@@ -1668,9 +1688,43 @@ String _eventInitials(String title) {
   return '${parts.first[0]}${parts[1][0]}'.toUpperCase();
 }
 
+/// The decode width for an event banner [physicalWidth] pixels wide: never
+/// narrower than the box, in 128 px steps, within 96 to 900.
+@visibleForTesting
+int desktopEventBannerDecodeWidth(double physicalWidth) {
+  const bucket = 128;
+  final bucketed = (physicalWidth / bucket).ceil() * bucket;
+  return bucketed.clamp(96, 900).toInt();
+}
+
+/// Resolved country codes by raw location string. A miss walks every part of
+/// the location through the country tables (hundreds of objects, and a thrown
+/// and caught parse error per failed part), and it ran on every build and
+/// relayout of every event card. The answer depends only on the string.
+final Map<String, String?> _locationCountryCodes = <String, String?>{};
+const int _locationCountryCodesLimit = 512;
+
 String? _countryCodeFromLocation(WidgetRef ref, String? location) {
   if (location == null || location.trim().isEmpty) return null;
-  final locationService = ref.read(locationServiceProvider);
+  if (_locationCountryCodes.containsKey(location)) {
+    return _locationCountryCodes[location];
+  }
+  final code = resolveDesktopEventCountryCode(
+    ref.read(locationServiceProvider),
+    location,
+  );
+  if (_locationCountryCodes.length >= _locationCountryCodesLimit) {
+    _locationCountryCodes.remove(_locationCountryCodes.keys.first);
+  }
+  return _locationCountryCodes[location] = code;
+}
+
+/// The country an event [location] names, uncached.
+@visibleForTesting
+String? resolveDesktopEventCountryCode(
+  LocationService locationService,
+  String location,
+) {
   final direct = locationService.getValidCountryCode(location.trim());
   if (direct.isNotEmpty) return direct.toUpperCase();
 
@@ -1720,16 +1774,6 @@ class _EmptySearch extends StatelessWidget {
         ),
       ),
     );
-  }
-}
-
-/// Adapter that lets us drop a `ForYouState` (the State, not AsyncValue) into
-/// the same `.when(data, loading, error)` switch the rest of the pane uses.
-extension on ForYouState {
-  AsyncValue<List<GroupEventCardModel>> toAsyncValue() {
-    if (error != null) return AsyncValue.error(error!, StackTrace.empty);
-    if (isLoading && events.isEmpty) return const AsyncValue.loading();
-    return AsyncValue.data(events);
   }
 }
 
@@ -4029,6 +4073,61 @@ class _ForYouFeedState extends ConsumerState<_ForYouFeed> {
   }
 }
 
+/// Slides a For You row in the first time its event is shown.
+///
+/// The choice is made once per mount and the wrapper never changes type, so
+/// the row (summary card, games strip, live cards and their boards) keeps
+/// its elements across rebuilds. Returning the bare row on the second build,
+/// as before, changed the subtree's type under the AnimatedSize and
+/// remounted every card the moment the first live tick or selection landed.
+class _ForYouRowEntrance extends StatefulWidget {
+  const _ForYouRowEntrance({
+    required this.eventId,
+    required this.readOnlyPresentation,
+    required this.animatedEventIds,
+    required this.child,
+  });
+
+  final String eventId;
+  final bool readOnlyPresentation;
+  final Set<String> animatedEventIds;
+  final Widget child;
+
+  @override
+  State<_ForYouRowEntrance> createState() => _ForYouRowEntranceState();
+}
+
+class _ForYouRowEntranceState extends State<_ForYouRowEntrance> {
+  bool? _animate;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (_animate != null) return;
+    final firstShow =
+        !widget.readOnlyPresentation &&
+        !widget.animatedEventIds.contains(widget.eventId);
+    if (firstShow) widget.animatedEventIds.add(widget.eventId);
+    _animate = firstShow && !MediaQuery.disableAnimationsOf(context);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    // Rows a fling reveals render in place; only the opening screen
+    // slides in.
+    return ScrollSettledEntrance(
+      entrance:
+          _animate!
+              ? (child) =>
+                  child.animate().slideY(begin: 0.02, end: 0, duration: 220.ms)
+              : _noEntrance,
+      child: widget.child,
+    );
+  }
+
+  static Widget _noEntrance(Widget child) => child;
+}
+
 /// One event in the For You feed.
 ///
 /// Layout: one event summary on the left followed by one responsive row of
@@ -4190,12 +4289,6 @@ class _ForYouEventSection extends ConsumerWidget {
       );
     }
 
-    final shouldAnimate =
-        !readOnlyPresentation && !animatedEventIds.contains(event.id);
-    if (shouldAnimate) {
-      animatedEventIds.add(event.id);
-    }
-
     final row = Padding(
       padding: EdgeInsets.only(top: isFirst ? 0 : 28),
       child: SizedBox(
@@ -4221,17 +4314,12 @@ class _ForYouEventSection extends ConsumerWidget {
       ),
     );
 
-    if (shouldAnimate && !MediaQuery.disableAnimationsOf(context)) {
-      // Rows a fling reveals render in place; only the opening screen
-      // slides in.
-      return ScrollSettledEntrance(
-        entrance:
-            (child) =>
-                child.animate().slideY(begin: 0.02, end: 0, duration: 220.ms),
-        child: row,
-      );
-    }
-    return row;
+    return _ForYouRowEntrance(
+      eventId: event.id,
+      readOnlyPresentation: readOnlyPresentation,
+      animatedEventIds: animatedEventIds,
+      child: row,
+    );
   }
 
   static double _rowHeightFor(DesktopCardLayout layout) {

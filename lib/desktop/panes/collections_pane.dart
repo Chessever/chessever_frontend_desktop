@@ -622,6 +622,7 @@ class _AuthorPhoto extends StatelessWidget {
         width: size,
         height: size,
         fit: BoxFit.cover,
+        memCacheWidth: collectionThumbDecodeWidth(context, size),
         fadeInDuration: const Duration(milliseconds: 120),
         placeholder: (_, _) => SizedBox.square(dimension: size, child: glyph),
         errorWidget:
