@@ -341,6 +341,17 @@ class _EnginePanelState extends ConsumerState<EnginePanel> {
         (input) =>
             widget.pvSanFormatter?.call(input) ??
             formatEnginePvSanForDisplay(input),
+    // One worker per reading. An injected per-line formatter keeps its
+    // per-line calls.
+    formatSanLines: (fen, lines) {
+      final injected = widget.pvSanFormatter;
+      if (injected != null) {
+        return Future.wait([
+          for (final moves in lines) injected({'fen': fen, 'moves': moves}),
+        ]);
+      }
+      return formatEnginePvSanLinesForDisplay(fen, lines);
+    },
   );
   int _targetGeneration = 0;
   bool _lastReportedRunning = false;

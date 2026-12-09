@@ -972,8 +972,39 @@ class _TabChipState extends ConsumerState<_TabChip>
     }
   }
 
+  /// How long the board's FEN must hold still, once it is stepping, before
+  /// the eval strip reads it.
+  static const Duration _evalFenSettle = Duration(milliseconds: 500);
+  String? _liveEvalFen;
+  String? _settledEvalFen;
+  Timer? _evalFenTimer;
+
+  /// The FEN the eval strip reads. The board writes its FEN on every ply
+  /// step, and each new FEN starts a cache read that can fall through to a
+  /// Gamebase request. A step after a pause shows at once; while the board
+  /// keeps stepping (a held arrow key) the strip waits until it settles, so
+  /// a run of steps costs one read instead of one per ply.
+  String? _settleEvalFen(String? fen) {
+    if (fen == _liveEvalFen) return _settledEvalFen;
+    _liveEvalFen = fen;
+    final stepping = _evalFenTimer != null;
+    _evalFenTimer?.cancel();
+    // A strip with nothing to show yet takes the FEN at once.
+    final settled = _settledEvalFen;
+    if (!stepping || settled == null || settled.isEmpty) {
+      _settledEvalFen = fen;
+    }
+    _evalFenTimer = Timer(_evalFenSettle, () {
+      _evalFenTimer = null;
+      if (!mounted || _settledEvalFen == _liveEvalFen) return;
+      setState(() => _settledEvalFen = _liveEvalFen);
+    });
+    return _settledEvalFen;
+  }
+
   @override
   void dispose() {
+    _evalFenTimer?.cancel();
     final controller = _heldController;
     final held = _heldBoardId;
     if (identical(_pullingChip, this)) _pullingChip = null;
@@ -1244,6 +1275,7 @@ class _TabChipState extends ConsumerState<_TabChip>
             : null;
     final hasGameFen =
         boardFen != null && boardFen.isNotEmpty && boardFen != _initialFen;
+    final evalFen = _settleEvalFen(boardFen);
     final showGameCardEvalBar =
         !widget.readOnlyPresentation &&
         shouldShowGameCardEvalBarFromSettings(
@@ -1381,9 +1413,9 @@ class _TabChipState extends ConsumerState<_TabChip>
                                     height: 3,
                                     child: _HorizontalEvalBar(
                                       fen:
-                                          (boardFen != null &&
-                                                  boardFen.isNotEmpty)
-                                              ? boardFen
+                                          (evalFen != null &&
+                                                  evalFen.isNotEmpty)
+                                              ? evalFen
                                               : (gameArgs.fenSeed ?? ''),
                                     ),
                                   ),
@@ -1392,7 +1424,7 @@ class _TabChipState extends ConsumerState<_TabChip>
                             : _RegularTabChipContent(
                               tab: widget.tab,
                               fg: fg,
-                              boardFen: boardFen,
+                              boardFen: evalFen,
                               hasGameFen: hasGameFen,
                               showGameCardEvalBar: showGameCardEvalBar,
                               playerProfileArgs: playerProfileArgs,
