@@ -398,13 +398,15 @@ class TournamentsPane extends HookConsumerWidget {
                   Icons.insights_outlined,
                   discoveryActions.onReportsTap,
                 ),
-                (
-                  'Miniatures',
-                  Icons.local_fire_department_outlined,
-                  () => discoveryActions.onSmartCollectionTap(
-                    PremiumGamesType.miniatures,
+                // Miniatures is native-only; the web app never offers it.
+                if (!kIsWeb)
+                  (
+                    'Miniatures',
+                    Icons.local_fire_department_outlined,
+                    () => discoveryActions.onSmartCollectionTap(
+                      PremiumGamesType.miniatures,
+                    ),
                   ),
-                ),
               ],
               showGameView: showGameView,
             ),

@@ -12,7 +12,6 @@ import 'package:chessever/desktop/services/desktop_web_navigation.dart';
 import 'package:chessever/desktop/state/active_board_game.dart';
 import 'package:chessever/desktop/state/active_player.dart';
 import 'package:chessever/desktop/state/community_likes_providers.dart';
-import 'package:chessever/desktop/state/desktop_smart_games.dart';
 import 'package:chessever/desktop/state/desktop_tabs.dart';
 import 'package:chessever/desktop/widgets/collections/collection_actions.dart';
 
@@ -231,7 +230,7 @@ void main() {
     },
   );
 
-  test('Likes view/day and Miniatures sections are navigable state', () async {
+  test('Likes view/day are navigable state', () async {
     final container = ProviderContainer();
     addTearDown(container.dispose);
     final tabs = container.read(desktopTabsProvider.notifier);
@@ -255,18 +254,32 @@ void main() {
       container.read(communityLikesSectionProvider),
       CommunityLikesSection.players,
     );
-    await openDesktopWebLocation(
-      Uri.parse('/app/miniatures/players'),
-      container,
-    );
-    final id = container.read(desktopTabsProvider).activeId!;
-    expect(
-      container.read(desktopMiniaturesSectionByTabIdProvider(id)),
-      DesktopMiniaturesSection.players,
-    );
-    expect(
-      container.read(desktopWebLocationProvider),
+  });
+
+  test('Miniatures web addresses land on Home, never a Miniatures tab', () async {
+    final container = ProviderContainer();
+    addTearDown(container.dispose);
+    for (final path in [
+      '/app/miniatures',
+      '/app/miniatures/games?date=2026-10-10',
       '/app/miniatures/players',
+      '/games/search?collection=miniatures',
+    ]) {
+      expect(await openDesktopWebLocation(Uri.parse(path), container), isTrue);
+      final active = container.read(desktopTabsProvider).active;
+      expect(active?.kind, TabKind.tournaments, reason: path);
+      expect(
+        container.read(desktopWebLocationProvider),
+        startsWith('/broadcast'),
+        reason: path,
+      );
+    }
+    expect(
+      container
+          .read(desktopTabsProvider)
+          .tabs
+          .where((tab) => tab.kind == TabKind.smartGames),
+      isEmpty,
     );
   });
 

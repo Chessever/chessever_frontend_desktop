@@ -141,7 +141,7 @@ and the browser's compositor-thread scrolling never applies:
 | Show in folder, window position | Not applicable | Hidden on the web |
 | Updates | Reload | Nothing to install: the tab compares its compiled `appBuildName`+`appBuildNumber` with the deploy's `/version.json` every 5 min and on refocus (`lib/web/web_release_watcher.dart`); a newer build shows the top-bar chip "New update available", and tapping it reloads the page. Settings has no Updates section on the web |
 | Google and Apple sign-in | Same tab | Supabase-hosted OAuth redirecting back to the page (PKCE) instead of the loopback server; a pending guest merge waits in IndexedDB (`AppDatabaseGuestMergePendingStore`). The origin must be on the Supabase Auth redirect list |
-| Addresses and history | Shared paths and exact page state | Every shell surface has an explicit address; games, player sections, event rounds/scorecards, collections, calendar details, Likes and Miniatures mirror public paths. `WebUrlSync` owns Back/Forward, including same-tab game changes and board cursor/orientation. Flutter URL reporting stays off. See the Browser URL contract below |
+| Addresses and history | Shared paths and exact page state | Every shell surface has an explicit address; games, player sections, event rounds/scorecards, collections, calendar details and Likes mirror public paths (Miniatures is native-only, its web addresses land on Home). `WebUrlSync` owns Back/Forward, including same-tab game changes and board cursor/orientation. Flutter URL reporting stays off. See the Browser URL contract below |
 | Windows analytics account attribution | Windows relay carries signed-in account UUIDs | Guest events use only the installation ID. macOS Firebase SDK and the browser analytics bootstrap keep their existing behavior |
 | Startup page and How to use | Events at the bare domain; direct links keep their destination | Automatic How to use opens in a background tab on the web; native desktop onboarding keeps its existing focus behavior |
 | Events membership | Event lists, rounds and standings stay free; opening archived games requires Premium in every edition | Each opening resolves canonical Past membership and broadcast dates. A game being played right now is current and never classified or membership-checked, so a live board never waits behind an access surface; finished games in current events remain free unless another protected source applies; restored boards recheck access |
@@ -236,7 +236,7 @@ disabled; `WebUrlSync` is the sole browser-history owner.
 | Published collection | `/collections/<slug>` |
 | Database | `/databases/<folderId>`, `/databases/twic` |
 | Likes | `/app/likes` (About), `/app/likes/<period>[?date=YYYY-MM-DD&view=players]` |
-| Miniatures | `/app/miniatures/about`, `/games`, `/players` |
+| Miniatures (native desktop only) | `/app/miniatures/...` and `/games/search?collection=miniatures` land on Home (`/broadcast`); Miniatures has no web tile, route or site link |
 | Head to Head (hidden for now; routes commented out) | `/app/head-to-head` (players), `/app/head-to-head/countries` |
 | Settings | `/broadcast/settings`, `/broadcast/settings?section=board` |
 | Rankings, Play, Inbox, account, help | `/rankings`, `/play`, `/app/inbox`, `/account`, `/learn` |

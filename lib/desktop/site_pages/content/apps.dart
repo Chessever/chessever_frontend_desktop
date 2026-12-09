@@ -87,7 +87,6 @@ const SitePageDocument kAppsPage = SitePageDocument(
     ]),
     SiteLinks(<SiteLink>[
       SiteLink(label: 'Game Report', href: '/app/reports'),
-      SiteLink(label: 'Miniatures', href: '/app/miniatures'),
       SiteLink(label: 'My Likes', href: '/app/likes'),
     ]),
     SiteFacts(<SiteFact>[

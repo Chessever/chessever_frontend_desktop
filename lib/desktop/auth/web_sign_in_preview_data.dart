@@ -272,13 +272,7 @@ class WebSignInPreviewLocation {
             'week',
       );
     }
-    if (app == 'miniatures') {
-      return const WebSignInPreviewLocation(
-        'Miniatures',
-        DesktopPane.tournaments,
-        'games',
-      );
-    }
+    // Miniatures has no web preview: the old address falls through to Home.
     if (first == 'games' || first == 'analysis') {
       return const WebSignInPreviewLocation(
         'Board',
