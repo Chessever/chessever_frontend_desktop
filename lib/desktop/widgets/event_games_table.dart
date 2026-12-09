@@ -7137,12 +7137,16 @@ class _DatabaseGameRowState extends State<_DatabaseGameRow> {
                 duration: const Duration(milliseconds: 90),
                 curve: Curves.easeOutCubic,
                 height: _EventGamesTableState._databaseGameRowExtent,
-                padding: const EdgeInsets.symmetric(horizontal: 10),
-                // The layout border is a constant transparent 1 px; the visible
-                // 1.2 px selection edge paints over it from
-                // foregroundDecoration. Animating the layout border's width
-                // would re-inset the player cells by a fraction of a pixel on
-                // every frame of the selection fade.
+                // 10 px of side padding plus the 1 px all round a transparent
+                // layout border used to add. Padding gives the same inset
+                // without a transparent border stroke recorded per row and
+                // replayed on every scrolled frame. The visible 1.2 px
+                // selection edge paints from foregroundDecoration, so the
+                // player cells never re-inset during the selection fade.
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 11,
+                  vertical: 1,
+                ),
                 foregroundDecoration: BoxDecoration(
                   borderRadius: BorderRadius.circular(6),
                   border: Border.all(color: border, width: 1.2),
@@ -7150,7 +7154,6 @@ class _DatabaseGameRowState extends State<_DatabaseGameRow> {
                 decoration: BoxDecoration(
                   color: bg,
                   borderRadius: BorderRadius.circular(6),
-                  border: Border.all(color: Colors.transparent),
                   boxShadow:
                       selected
                           ? [

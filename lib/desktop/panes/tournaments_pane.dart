@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' as math;
 import 'package:chessever/desktop/state/signed_out_events_presentation.dart';
 import 'package:chessever/widgets/event_card/event_image_provider.dart';
 import 'package:chessever/utils/date_time_provider.dart';
@@ -8,6 +9,7 @@ import 'package:chessever/widgets/raster_country_flag.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_hooks/flutter_hooks.dart';
 import 'package:forui/forui.dart';
@@ -220,6 +222,9 @@ class TournamentsPane extends HookConsumerWidget {
       return null;
     }, [selectedCategory, globalSearchQuery]);
     final discoveryFolded = useValueNotifier(false);
+    // Keeps the list body's state when the compact toolbar swaps for the
+    // Discovery fold. A new key under the signed-out scope remounts it there.
+    final bodyKey = useMemoized(GlobalKey.new, [readOnlyPresentation]);
     // A new list opens at its top, with Discovery unfolded above it.
     useEffect(() {
       discoveryFolded.value = false;
@@ -421,17 +426,104 @@ class TournamentsPane extends HookConsumerWidget {
       height: compact ? 44 : 38,
     );
 
-    final content = Column(
-      children: [
-        Padding(
-          padding:
-              compact
-                  ? const EdgeInsets.fromLTRB(12, 8, 12, 4)
-                  : const EdgeInsets.fromLTRB(20, 14, 20, 8),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              if (compact) ...[
+    // The list body, under either toolbar.
+    final body = NotificationListener<ScrollUpdateNotification>(
+      key: bodyKey,
+      onNotification: onBodyScroll,
+      child: DesktopEventDiscoveryGate(
+        category: selectedCategory,
+        builder:
+            (context) =>
+                hasQuery
+                    ? _SearchResultsView(
+                      query: searchQuery,
+                      pendingQuery: null,
+                      onClearSearch: () {
+                        ref
+                            .read(desktopGlobalSearchQueryProvider.notifier)
+                            .state = null;
+                      },
+                      onOpenTournament: openTournament,
+                    )
+                    : selectedCategory == ge.GroupEventCategory.forYou
+                    ? _ForYouFeed(
+                      key: ValueKey(readOnlyPresentation),
+                      tabId: tabId,
+                      readOnlyPresentation: readOnlyPresentation,
+                      presentationData: presentationData,
+                      onOpenTournament: openTournament,
+                    )
+                    : asyncTournaments.when(
+                      data: (tournaments) {
+                        // Rendered in provider order. Live first re-runs the
+                        // Current query and republishes a ranked list, so
+                        // re-sorting here would only fight it.
+                        // Past is the finished-broadcast bucket; calendar
+                        // date_end can still be in the future (weekend
+                        // leagues), so force Completed chips in this tab.
+                        final displayTournaments =
+                            selectedCategory == ge.GroupEventCategory.past
+                                ? [
+                                  for (final tournament in tournaments)
+                                    tournament.asCompleted(),
+                                ]
+                                : tournaments;
+                        return _TournamentEventGridKeyboardHost(
+                          key: ValueKey(readOnlyPresentation),
+                          enabled: !readOnlyPresentation,
+                          focusNode: listFocusNode,
+                          tournaments: displayTournaments,
+                          selectedId: selectedTournamentId.value,
+                          onSelectedIdChanged: (id) {
+                            selectedTournamentId.value = id;
+                          },
+                          onActivate: openTournament,
+                          tileKeys: tileKeys.value,
+                          child: _TournamentBrowser(
+                            tournaments: displayTournaments,
+                            storageKey: PageStorageKey<String>(
+                              'desktop_tournament_rows_${tabId}_${selectedCategory.name}',
+                            ),
+                            selectedId: selectedTournamentId.value,
+                            onSelect: (id) {
+                              if (readOnlyPresentation) return;
+                              selectedTournamentId.value = id;
+                              listFocusNode.requestFocus();
+                            },
+                            onActivate: openTournament,
+                            loadingId: loadingId.value,
+                            tileKeys: tileKeys.value,
+                            scrollController: listScrollController,
+                            // Every Past event is finished; a Completed
+                            // chip on each tile is redundant there.
+                            showStatusBadge:
+                                selectedCategory != ge.GroupEventCategory.past,
+                          ),
+                        );
+                      },
+                      loading: () => const _LoadingState(),
+                      error:
+                          (e, _) => _ErrorState(
+                            message: e.toString(),
+                            onRetry: () {
+                              if (!readOnlyPresentation) {
+                                ref.invalidate(groupEventScreenProvider);
+                              }
+                            },
+                          ),
+                    ),
+      ),
+    );
+
+    final Widget content;
+    if (compact) {
+      content = Column(
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(12, 8, 12, 4),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
                 categories,
                 const SizedBox(height: 6),
                 Wrap(
@@ -462,156 +554,79 @@ class TournamentsPane extends HookConsumerWidget {
                     ),
                   ],
                 ),
-              ] else ...[
-                // Keep the discovery shortcuts mounted above all category
-                // bodies.
-                ValueListenableBuilder<bool>(
-                  valueListenable: discoveryFolded,
-                  builder:
-                      (context, folded, grid) =>
-                          _DiscoveryFold(folded: folded, child: grid!),
-                  child: DesktopCollectionCards(actions: discoveryActions),
-                ),
-                Row(
-                  children: [
-                    categories,
-                    if (access.isAllowed) ...[
-                      const SizedBox(width: 10),
-                      filters,
-                    ],
-                    // The folded Discovery grid, centred between the
-                    // category controls and the view controls.
-                    Expanded(
-                      child: LayoutBuilder(
-                        builder:
-                            (context, constraints) =>
-                                constraints.maxWidth <
-                                        DesktopDiscoveryDock.width + 24
-                                    ? const SizedBox.shrink()
-                                    : Center(
-                                      child: ValueListenableBuilder<bool>(
-                                        valueListenable: discoveryFolded,
-                                        builder:
-                                            (context, folded, _) =>
-                                                DesktopDiscoveryDock(
-                                                  visible: folded,
-                                                  actions: discoveryActions,
-                                                ),
-                                      ),
-                                    ),
-                      ),
-                    ),
-                    if (showLiveFirst) const TournamentLiveFirstToggle(),
-                    if (showGameView) ...[
-                      const SizedBox(width: 8),
-                      const GameViewModeToggle(buttonSize: 38),
-                    ],
-                    const BotvinnikLaunchButton(
-                      screenContext: botvinnikHomeScreenContext,
-                      variant: BotvinnikLaunchVariant.toolbar,
-                      toolbarHeight: 38,
-                      leadingGap: 8,
-                      tooltip: 'Ask Botvinnik about live chess',
-                    ),
-                  ],
-                ),
               ],
-            ],
+            ),
           ),
-        ),
-        Expanded(
-          child: NotificationListener<ScrollUpdateNotification>(
-            onNotification: onBodyScroll,
-            child: DesktopEventDiscoveryGate(
-              category: selectedCategory,
+          Expanded(child: body),
+        ],
+      );
+    } else {
+      final toolbar = Row(
+        children: [
+          categories,
+          if (access.isAllowed) ...[const SizedBox(width: 10), filters],
+          // The folded Discovery grid, centred between the
+          // category controls and the view controls.
+          Expanded(
+            child: LayoutBuilder(
               builder:
-                  (context) =>
-                      hasQuery
-                          ? _SearchResultsView(
-                            query: searchQuery,
-                            pendingQuery: null,
-                            onClearSearch: () {
-                              ref
-                                  .read(
-                                    desktopGlobalSearchQueryProvider.notifier,
-                                  )
-                                  .state = null;
-                            },
-                            onOpenTournament: openTournament,
-                          )
-                          : selectedCategory == ge.GroupEventCategory.forYou
-                          ? _ForYouFeed(
-                            key: ValueKey(readOnlyPresentation),
-                            tabId: tabId,
-                            readOnlyPresentation: readOnlyPresentation,
-                            presentationData: presentationData,
-                            onOpenTournament: openTournament,
-                          )
-                          : asyncTournaments.when(
-                            data: (tournaments) {
-                              // Rendered in provider order. Live first re-runs the
-                              // Current query and republishes a ranked list, so
-                              // re-sorting here would only fight it.
-                              // Past is the finished-broadcast bucket; calendar
-                              // date_end can still be in the future (weekend
-                              // leagues), so force Completed chips in this tab.
-                              final displayTournaments =
-                                  selectedCategory == ge.GroupEventCategory.past
-                                      ? [
-                                        for (final tournament in tournaments)
-                                          tournament.asCompleted(),
-                                      ]
-                                      : tournaments;
-                              return _TournamentEventGridKeyboardHost(
-                                key: ValueKey(readOnlyPresentation),
-                                enabled: !readOnlyPresentation,
-                                focusNode: listFocusNode,
-                                tournaments: displayTournaments,
-                                selectedId: selectedTournamentId.value,
-                                onSelectedIdChanged: (id) {
-                                  selectedTournamentId.value = id;
-                                },
-                                onActivate: openTournament,
-                                tileKeys: tileKeys.value,
-                                child: _TournamentBrowser(
-                                  tournaments: displayTournaments,
-                                  storageKey: PageStorageKey<String>(
-                                    'desktop_tournament_rows_${tabId}_${selectedCategory.name}',
+                  (context, constraints) =>
+                      constraints.maxWidth < DesktopDiscoveryDock.width + 24
+                          ? const SizedBox.shrink()
+                          : Center(
+                            child: ValueListenableBuilder<bool>(
+                              valueListenable: discoveryFolded,
+                              builder:
+                                  (context, folded, _) => DesktopDiscoveryDock(
+                                    visible: folded,
+                                    actions: discoveryActions,
                                   ),
-                                  selectedId: selectedTournamentId.value,
-                                  onSelect: (id) {
-                                    if (readOnlyPresentation) return;
-                                    selectedTournamentId.value = id;
-                                    listFocusNode.requestFocus();
-                                  },
-                                  onActivate: openTournament,
-                                  loadingId: loadingId.value,
-                                  tileKeys: tileKeys.value,
-                                  scrollController: listScrollController,
-                                  // Every Past event is finished; a Completed
-                                  // chip on each tile is redundant there.
-                                  showStatusBadge:
-                                      selectedCategory !=
-                                      ge.GroupEventCategory.past,
-                                ),
-                              );
-                            },
-                            loading: () => const _LoadingState(),
-                            error:
-                                (e, _) => _ErrorState(
-                                  message: e.toString(),
-                                  onRetry: () {
-                                    if (!readOnlyPresentation) {
-                                      ref.invalidate(groupEventScreenProvider);
-                                    }
-                                  },
-                                ),
+                            ),
                           ),
             ),
           ),
+          if (showLiveFirst) const TournamentLiveFirstToggle(),
+          if (showGameView) ...[
+            const SizedBox(width: 8),
+            const GameViewModeToggle(buttonSize: 38),
+          ],
+          const BotvinnikLaunchButton(
+            screenContext: botvinnikHomeScreenContext,
+            variant: BotvinnikLaunchVariant.toolbar,
+            toolbarHeight: 38,
+            leadingGap: 8,
+            tooltip: 'Ask Botvinnik about live chess',
+          ),
+        ],
+      );
+      // Keep the discovery shortcuts mounted above all category bodies.
+      // The fold slides the toolbar and list down by paint only, so the
+      // list viewport keeps one height for the whole transition.
+      content = Padding(
+        padding: const EdgeInsets.only(top: 14),
+        child: ValueListenableBuilder<bool>(
+          valueListenable: discoveryFolded,
+          builder:
+              (context, folded, foldBody) => _DiscoveryFold(
+                folded: folded,
+                grid: Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 20),
+                  child: DesktopCollectionCards(actions: discoveryActions),
+                ),
+                body: foldBody!,
+              ),
+          child: Column(
+            children: [
+              Padding(
+                padding: const EdgeInsets.fromLTRB(20, 0, 20, 8),
+                child: toolbar,
+              ),
+              Expanded(child: body),
+            ],
+          ),
         ),
-      ],
-    );
+      );
+    }
     if (!readOnlyPresentation) return content;
     return SignedOutEventsPresentationScope(
       data: presentationData,
@@ -718,131 +733,144 @@ class _SearchResultsBody extends StatelessWidget {
     final tournaments = result.tournamentResults;
     final players = result.playerResults;
     final compact = isCompactWebLayout(context);
+    // Slivers, so the grids build only the tiles near the viewport.
     return DesktopScrollHost(
-      child: ListView(
+      child: CustomScrollView(
         physics: const DesktopScrollPhysics(),
-        padding: EdgeInsets.fromLTRB(
-          compact ? 12 : 20,
-          4,
-          compact ? 12 : 20,
-          24,
-        ),
-        children: [
-          _SearchResultsHeader(query: query, onClear: onClearSearch),
-          const SizedBox(height: 12),
-          if (isPending)
-            const Padding(
-              padding: EdgeInsets.symmetric(vertical: 8),
-              child: Row(
-                children: [
-                  SizedBox(
-                    width: 12,
-                    height: 12,
-                    child: DesktopSpinner(
-                      strokeWidth: 2,
-                      valueColor: AlwaysStoppedAnimation(kPrimaryColor),
+        slivers: [
+          SliverPadding(
+            padding: EdgeInsets.fromLTRB(
+              compact ? 12 : 20,
+              4,
+              compact ? 12 : 20,
+              24,
+            ),
+            sliver: SliverMainAxisGroup(
+              slivers: [
+                SliverToBoxAdapter(
+                  child: _SearchResultsHeader(
+                    query: query,
+                    onClear: onClearSearch,
+                  ),
+                ),
+                const SliverToBoxAdapter(child: SizedBox(height: 12)),
+                if (isPending)
+                  const SliverToBoxAdapter(
+                    child: Padding(
+                      padding: EdgeInsets.symmetric(vertical: 8),
+                      child: Row(
+                        children: [
+                          SizedBox(
+                            width: 12,
+                            height: 12,
+                            child: DesktopSpinner(
+                              strokeWidth: 2,
+                              valueColor: AlwaysStoppedAnimation(kPrimaryColor),
+                            ),
+                          ),
+                          SizedBox(width: 8),
+                          Text(
+                            'Refreshing…',
+                            style: TextStyle(
+                              color: kLightGreyColor,
+                              fontSize: 11,
+                            ),
+                          ),
+                        ],
+                      ),
                     ),
                   ),
-                  SizedBox(width: 8),
-                  Text(
-                    'Refreshing…',
-                    style: TextStyle(color: kLightGreyColor, fontSize: 11),
+                if (players.isNotEmpty) ...[
+                  SliverToBoxAdapter(
+                    child: _SectionHeading(
+                      label: 'Players',
+                      icon: Icons.person_rounded,
+                      count: players.length,
+                    ),
+                  ),
+                  const SliverToBoxAdapter(child: SizedBox(height: 8)),
+                  SliverLayoutBuilder(
+                    builder: (context, constraints) {
+                      final width = constraints.crossAxisExtent;
+                      final cols =
+                          compact && width < 480
+                              ? 1
+                              : width >= 1100
+                              ? 4
+                              : (width >= 800 ? 3 : 2);
+                      return SliverGrid.builder(
+                        gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+                          crossAxisCount: cols,
+                          mainAxisSpacing: 12,
+                          crossAxisSpacing: 12,
+                          childAspectRatio: 3.4,
+                          mainAxisExtent: compact ? 66 : null,
+                        ),
+                        itemCount: players.length.clamp(0, 12),
+                        itemBuilder: (context, i) {
+                          final r = players[i];
+                          final p = r.player;
+                          if (p == null) return const SizedBox.shrink();
+                          return _PlayerSearchCard(
+                            player: p,
+                            onTap: () => onOpenPlayer(p),
+                          );
+                        },
+                      );
+                    },
+                  ),
+                  const SliverToBoxAdapter(child: SizedBox(height: 24)),
+                ],
+                if (tournaments.isNotEmpty) ...[
+                  SliverToBoxAdapter(
+                    child: _SectionHeading(
+                      label: 'Events',
+                      icon: Icons.emoji_events_rounded,
+                      count: tournaments.length,
+                    ),
+                  ),
+                  const SliverToBoxAdapter(child: SizedBox(height: 8)),
+                  SliverLayoutBuilder(
+                    builder: (context, constraints) {
+                      final width = constraints.crossAxisExtent;
+                      final cols =
+                          compact && width < 520
+                              ? 1
+                              : width >= 1280
+                              ? 4
+                              : (width >= 960 ? 3 : 2);
+                      return SliverGrid.builder(
+                        gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+                          crossAxisCount: cols,
+                          mainAxisSpacing: 16,
+                          crossAxisSpacing: 16,
+                          childAspectRatio: 1.35,
+                          mainAxisExtent:
+                              compact ? _compactEventCardHeight(context) : null,
+                        ),
+                        itemCount: tournaments.length,
+                        itemBuilder: (context, i) {
+                          final r = tournaments[i];
+                          if (compact) {
+                            return _TournamentRowTile(
+                              tournament: r.tournament,
+                              selected: false,
+                              loading: false,
+                              onTap: () => onOpenTournament(r.tournament),
+                            );
+                          }
+                          return _TournamentSearchTile(
+                            tournament: r.tournament,
+                            onTap: () => onOpenTournament(r.tournament),
+                          );
+                        },
+                      );
+                    },
                   ),
                 ],
-              ),
+              ],
             ),
-          if (players.isNotEmpty) ...[
-            _SectionHeading(
-              label: 'Players',
-              icon: Icons.person_rounded,
-              count: players.length,
-            ),
-            const SizedBox(height: 8),
-            LayoutBuilder(
-              builder: (context, constraints) {
-                final width = constraints.maxWidth;
-                final cols =
-                    compact && width < 480
-                        ? 1
-                        : width >= 1100
-                        ? 4
-                        : (width >= 800 ? 3 : 2);
-                return DesktopScrollHost(
-                  child: GridView.builder(
-                    shrinkWrap: true,
-                    physics: const NeverScrollableScrollPhysics(),
-                    gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-                      crossAxisCount: cols,
-                      mainAxisSpacing: 12,
-                      crossAxisSpacing: 12,
-                      childAspectRatio: 3.4,
-                      mainAxisExtent: compact ? 66 : null,
-                    ),
-                    itemCount: players.length.clamp(0, 12),
-                    itemBuilder: (context, i) {
-                      final r = players[i];
-                      final p = r.player;
-                      if (p == null) return const SizedBox.shrink();
-                      return _PlayerSearchCard(
-                        player: p,
-                        onTap: () => onOpenPlayer(p),
-                      );
-                    },
-                  ),
-                );
-              },
-            ),
-            const SizedBox(height: 24),
-          ],
-          if (tournaments.isNotEmpty) ...[
-            _SectionHeading(
-              label: 'Events',
-              icon: Icons.emoji_events_rounded,
-              count: tournaments.length,
-            ),
-            const SizedBox(height: 8),
-            LayoutBuilder(
-              builder: (context, constraints) {
-                final width = constraints.maxWidth;
-                final cols =
-                    compact && width < 520
-                        ? 1
-                        : width >= 1280
-                        ? 4
-                        : (width >= 960 ? 3 : 2);
-                return DesktopScrollHost(
-                  child: GridView.builder(
-                    shrinkWrap: true,
-                    physics: const NeverScrollableScrollPhysics(),
-                    gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-                      crossAxisCount: cols,
-                      mainAxisSpacing: 16,
-                      crossAxisSpacing: 16,
-                      childAspectRatio: 1.35,
-                      mainAxisExtent:
-                          compact ? _compactEventCardHeight(context) : null,
-                    ),
-                    itemCount: tournaments.length,
-                    itemBuilder: (context, i) {
-                      final r = tournaments[i];
-                      if (compact) {
-                        return _TournamentRowTile(
-                          tournament: r.tournament,
-                          selected: false,
-                          loading: false,
-                          onTap: () => onOpenTournament(r.tournament),
-                        );
-                      }
-                      return _TournamentSearchTile(
-                        tournament: r.tournament,
-                        onTap: () => onOpenTournament(r.tournament),
-                      );
-                    },
-                  ),
-                );
-              },
-            ),
-          ],
+          ),
         ],
       ),
     );
@@ -3085,11 +3113,13 @@ class _ForYouFeed extends ConsumerStatefulWidget {
 class _ForYouFeedState extends ConsumerState<_ForYouFeed> {
   static const Duration _kScrollIdleDelay = Duration(milliseconds: 180);
   // Mode-aware cache extents. Board-grid rows pre-render real chessboards
-  // off-screen; keep that window small so the cache doesn't quietly own a
-  // dozen heavy cards. Compact rows are cheap, so we can keep a wider cache
-  // for smoother scrolls.
+  // off-screen; keep that window to about two rows so the cache doesn't
+  // quietly own a dozen heavy cards, but wide enough that a row mounted
+  // mid-scroll fills in its boards (a few per frame, see
+  // DesktopForYouGamesPreview) before it reaches the edge. Compact rows are
+  // cheap, so we can keep a wider cache for smoother scrolls.
   static const double _kCompactCacheExtent = 900;
-  static const double _kBoardCacheExtent = 360;
+  static const double _kBoardCacheExtent = 640;
 
   final FocusNode _focusNode = FocusNode(
     debugLabel: 'DesktopForYouEventGameCards',
@@ -3101,6 +3131,10 @@ class _ForYouFeedState extends ConsumerState<_ForYouFeed> {
   final Map<String, List<String>> _visibleGameIds = <String, List<String>>{};
   final Map<String, bool> _eventVisibility = <String, bool>{};
   Timer? _scrollIdleTimer;
+
+  /// True while the feed scrolls. Game strips that mount then build their
+  /// cards across frames instead of all in one.
+  final ValueNotifier<bool> _scrollBusy = ValueNotifier<bool>(false);
   _ForYouCardSelection? _selection;
   bool _liveCardsPausedForScroll = false;
   bool _keyboardScrollingActive = false;
@@ -3168,6 +3202,7 @@ class _ForYouFeedState extends ConsumerState<_ForYouFeed> {
     }
     _focusNode.dispose();
     _scroll.dispose();
+    _scrollBusy.dispose();
     super.dispose();
   }
 
@@ -3199,6 +3234,7 @@ class _ForYouFeedState extends ConsumerState<_ForYouFeed> {
   }
 
   void _markScrolling() {
+    _scrollBusy.value = true;
     _setLiveCardsPausedForScroll(true);
     // WEB PARITY: cards that mount mid-fling read only the local eval cache;
     // a miss must not fan out to Gamebase while the feed is moving.
@@ -3209,6 +3245,7 @@ class _ForYouFeedState extends ConsumerState<_ForYouFeed> {
 
   void _markLiveCardsIdle() {
     if (!mounted) return;
+    _scrollBusy.value = false;
     _setLiveCardsPausedForScroll(false);
     releaseGameCardEvalScrollGate(this);
   }
@@ -3966,6 +4003,7 @@ class _ForYouFeedState extends ConsumerState<_ForYouFeed> {
         gameItemKeyFor: (gameId) => _selectionItemKey(event.id, gameId),
         animatedEventIds: _animatedEventIds,
         streamingEnabled: streamingEnabled,
+        scrollBusy: _scrollBusy,
         onOpen: () => _openEvent(event),
         onSelectGame: (gameId) => _selectGame(event, gameId),
         onVisibilityChanged: (visible) {
@@ -4003,6 +4041,7 @@ class _ForYouEventSection extends ConsumerWidget {
     required this.gameItemKeyFor,
     required this.animatedEventIds,
     required this.streamingEnabled,
+    this.scrollBusy,
     required this.onOpen,
     required this.onSelectGame,
     required this.onVisibilityChanged,
@@ -4021,6 +4060,7 @@ class _ForYouEventSection extends ConsumerWidget {
   final Key Function(String gameId) gameItemKeyFor;
   final Set<String> animatedEventIds;
   final bool streamingEnabled;
+  final ValueListenable<bool>? scrollBusy;
   final VoidCallback onOpen;
   final ValueChanged<String> onSelectGame;
   final ValueChanged<bool> onVisibilityChanged;
@@ -4100,6 +4140,7 @@ class _ForYouEventSection extends ConsumerWidget {
       snapshotAsync: snapshotAsync,
       layout: layout,
       streamingEnabled: streamingEnabled,
+      scrollBusy: scrollBusy,
       selectedGameIndex:
           !compact && selection?.isGame == true ? selection!.gameIndex : null,
       gameItemKeyFor: gameItemKeyFor,
@@ -4457,6 +4498,7 @@ class _GamesStrip extends ConsumerWidget {
     required this.snapshotAsync,
     required this.layout,
     required this.streamingEnabled,
+    this.scrollBusy,
     required this.selectedGameIndex,
     required this.gameItemKeyFor,
     required this.onSelectGame,
@@ -4469,11 +4511,23 @@ class _GamesStrip extends ConsumerWidget {
   final AsyncValue<ForYouEventGamesSnapshot> snapshotAsync;
   final DesktopCardLayout layout;
   final bool streamingEnabled;
+  final ValueListenable<bool>? scrollBusy;
   final int? selectedGameIndex;
   final Key Function(String gameId) gameItemKeyFor;
   final ValueChanged<String> onSelectGame;
   final ValueChanged<List<String>> onVisibleGameIdsChanged;
   final bool stretchSingleBoard;
+
+  /// The empty card slot: the loading state, and a card a strip has not
+  /// built yet.
+  static Widget _cardPlaceholder(BuildContext context, int _) =>
+      const DecoratedBox(
+        decoration: BoxDecoration(
+          color: kBlack2Color,
+          borderRadius: BorderRadius.all(Radius.circular(10)),
+          border: Border.fromBorderSide(BorderSide(color: kDividerColor)),
+        ),
+      );
 
   Widget _selectionTarget(String gameId, Widget child) {
     return KeyedSubtree(key: gameItemKeyFor(gameId), child: child);
@@ -4532,9 +4586,15 @@ class _GamesStrip extends ConsumerWidget {
           games: snapshot.visibleGames,
         );
         return DesktopForYouGamesPreview(
+          // Its own state, apart from the loading strip's, so a strip whose
+          // games arrive mid-scroll fills in across frames.
+          key: const ValueKey<String>('for-you-games'),
           layout: layout,
           itemCount: games.length,
           stretchSingleBoard: stretchSingleBoard,
+          deferBuildWhile: scrollBusy,
+          placeholderBuilder: _cardPlaceholder,
+          priorityIndex: selectedGameIndex,
           onLayoutResolved: (strip) {
             final visibleIds = games
                 .take(strip.visibleCount)
@@ -4569,14 +4629,7 @@ class _GamesStrip extends ConsumerWidget {
             layout: layout,
             itemCount: kDesktopForYouGamesPerEvent,
             stretchSingleBoard: stretchSingleBoard,
-            itemBuilder:
-                (context, _) => DecoratedBox(
-                  decoration: BoxDecoration(
-                    color: kBlack2Color,
-                    borderRadius: BorderRadius.circular(10),
-                    border: Border.all(color: kDividerColor),
-                  ),
-                ),
+            itemBuilder: _cardPlaceholder,
           ),
       error:
           (_, __) => const Align(
@@ -5161,36 +5214,210 @@ class _ForYouScorePill extends StatelessWidget {
   }
 }
 
-/// Folds the Discovery grid away (Home v3): its height eases to nothing and
-/// the grid leaves the tree once folded, so a scrolled Home builds no tiles.
-/// One short transition per fold, never a relayout per scroll frame.
+/// Folds the Discovery grid away (Home v3): the visible part of the grid
+/// eases to nothing and the toolbar and list below follow it up. The grid
+/// leaves the tree once folded, so a scrolled Home builds no tiles.
+///
+/// The fold moves [body] by paint only. While it runs, [body] is laid out at
+/// the full height, so the list viewport inside it changes size once when a
+/// fold starts and once when an unfold ends, never on each animation frame.
 class _DiscoveryFold extends StatelessWidget {
-  const _DiscoveryFold({required this.folded, required this.child});
+  const _DiscoveryFold({
+    required this.folded,
+    required this.grid,
+    required this.body,
+  });
 
   final bool folded;
-  final Widget child;
+  final Widget grid;
+  final Widget body;
 
   @override
   Widget build(BuildContext context) {
     final reduceMotion = MediaQuery.disableAnimationsOf(context);
+    // Each layer keeps its own picture, so a fold frame repaints neither the
+    // tiles (and their art masks) nor the list.
+    final gridLayer = RepaintBoundary(
+      key: const ValueKey<String>('discovery-grid'),
+      child: grid,
+    );
+    final bodyLayer = RepaintBoundary(
+      key: const ValueKey<String>('discovery-body'),
+      child: body,
+    );
     return TweenAnimationBuilder<double>(
       tween: Tween<double>(end: folded ? 0 : 1),
       duration:
           reduceMotion ? Duration.zero : const Duration(milliseconds: 220),
       curve: Curves.easeOutCubic,
-      child: child,
-      builder: (context, open, child) {
-        if (open <= 0) return const SizedBox.shrink();
-        if (open >= 1) return child!;
-        return ClipRect(
-          child: Align(
-            alignment: Alignment.topCenter,
-            heightFactor: open,
-            child: child,
+      builder:
+          (context, open, _) => _DiscoveryFoldLayout(
+            open: open,
+            children: [
+              if (open <= 0) const SizedBox.shrink() else gridLayer,
+              bodyLayer,
+            ],
           ),
-        );
-      },
     );
+  }
+}
+
+/// Lays out the Discovery grid at its natural height on top and the body
+/// below the part of the grid that [open] reveals (0 folded, 1 open).
+class _DiscoveryFoldLayout extends MultiChildRenderObjectWidget {
+  const _DiscoveryFoldLayout({required this.open, required super.children})
+    : assert(children.length == 2);
+
+  final double open;
+
+  @override
+  _RenderDiscoveryFold createRenderObject(BuildContext context) =>
+      _RenderDiscoveryFold(open: open);
+
+  @override
+  void updateRenderObject(
+    BuildContext context,
+    _RenderDiscoveryFold renderObject,
+  ) {
+    renderObject.open = open;
+  }
+}
+
+class _DiscoveryFoldParentData extends ContainerBoxParentData<RenderBox> {}
+
+class _RenderDiscoveryFold extends RenderBox
+    with
+        ContainerRenderObjectMixin<RenderBox, _DiscoveryFoldParentData>,
+        RenderBoxContainerDefaultsMixin<RenderBox, _DiscoveryFoldParentData> {
+  _RenderDiscoveryFold({required double open}) : _open = open;
+
+  double _open;
+  set open(double value) {
+    if (value == _open) return;
+    _open = value;
+    // Cheap: the children keep their constraints, so only this box lays out
+    // again and moves the body. The body itself is laid out anew only when
+    // the fold leaves or reaches fully open.
+    markNeedsLayout();
+  }
+
+  /// Height of the grid left showing; the body starts here.
+  double _shown = 0;
+  double _gridHeight = 0;
+  double _bodyHeight = 0;
+
+  final LayerHandle<ClipRectLayer> _gridClip = LayerHandle<ClipRectLayer>();
+  final LayerHandle<ClipRectLayer> _bodyClip = LayerHandle<ClipRectLayer>();
+
+  RenderBox get _grid => firstChild!;
+  RenderBox get _body => lastChild!;
+
+  @override
+  void setupParentData(RenderBox child) {
+    if (child.parentData is! _DiscoveryFoldParentData) {
+      child.parentData = _DiscoveryFoldParentData();
+    }
+  }
+
+  // Its size never depends on the children, so a fold frame lays out this
+  // box alone.
+  @override
+  bool get sizedByParent => true;
+
+  @override
+  Size computeDryLayout(covariant BoxConstraints constraints) =>
+      constraints.biggest;
+
+  @override
+  void performLayout() {
+    final grid = _grid;
+    final body = _body;
+    grid.layout(
+      BoxConstraints.tightFor(width: size.width),
+      parentUsesSize: true,
+    );
+    _gridHeight = grid.size.height;
+    final open = _open.clamp(0.0, 1.0);
+    _shown = _gridHeight * open;
+    // Fully open, the body fits below the grid. Otherwise it keeps the full
+    // height and the part pushed below the bottom edge is clipped.
+    _bodyHeight =
+        open >= 1 ? math.max(0.0, size.height - _gridHeight) : size.height;
+    body.layout(BoxConstraints.tight(Size(size.width, _bodyHeight)));
+    (body.parentData! as _DiscoveryFoldParentData).offset = Offset(0, _shown);
+  }
+
+  bool get _gridClipped => _shown < _gridHeight;
+
+  bool get _bodyClipped => _shown + _bodyHeight > size.height;
+
+  @override
+  void paint(PaintingContext context, Offset offset) {
+    final grid = _grid;
+    if (_shown <= 0) {
+      _gridClip.layer = null;
+    } else if (_gridClipped) {
+      _gridClip.layer = context.pushClipRect(
+        needsCompositing,
+        offset,
+        Offset.zero & Size(size.width, _shown),
+        (context, offset) => context.paintChild(grid, offset),
+        oldLayer: _gridClip.layer,
+      );
+    } else {
+      _gridClip.layer = null;
+      context.paintChild(grid, offset);
+    }
+
+    final body = _body;
+    final bodyOffset = Offset(0, _shown);
+    if (_bodyClipped) {
+      _bodyClip.layer = context.pushClipRect(
+        needsCompositing,
+        offset,
+        Offset.zero & size,
+        (context, offset) => context.paintChild(body, offset + bodyOffset),
+        oldLayer: _bodyClip.layer,
+      );
+    } else {
+      _bodyClip.layer = null;
+      context.paintChild(body, offset + bodyOffset);
+    }
+  }
+
+  @override
+  bool hitTestChildren(BoxHitTestResult result, {required Offset position}) {
+    final body = _body;
+    if (position.dy >= _shown) {
+      final hit = result.addWithPaintOffset(
+        offset: Offset(0, _shown),
+        position: position,
+        hitTest:
+            (result, transformed) =>
+                body.hitTest(result, position: transformed),
+      );
+      if (hit) return true;
+    }
+    if (position.dy < _shown) {
+      return _grid.hitTest(result, position: position);
+    }
+    return false;
+  }
+
+  @override
+  Rect? describeApproximatePaintClip(RenderObject child) {
+    if (child == _grid && _gridClipped) {
+      return Offset.zero & Size(size.width, _shown);
+    }
+    if (child == _body && _bodyClipped) return Offset.zero & size;
+    return null;
+  }
+
+  @override
+  void dispose() {
+    _gridClip.layer = null;
+    _bodyClip.layer = null;
+    super.dispose();
   }
 }
 

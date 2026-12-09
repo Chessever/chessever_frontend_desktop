@@ -21,6 +21,7 @@ import 'package:chessever/desktop/state/desktop_tabs.dart';
 import 'package:chessever/desktop/widgets/board_unsaved_analysis_dialog.dart';
 import 'package:chessever/desktop/widgets/cursor_mode.dart';
 import 'package:chessever/desktop/widgets/desktop_compact_player_identity.dart';
+import 'package:chessever/desktop/widgets/desktop_scroll_controller.dart';
 import 'package:chessever/desktop/widgets/desktop_tooltip.dart';
 import 'package:chessever/desktop/widgets/game_drag_source.dart';
 import 'package:chessever/desktop/widgets/game_tab_drag_payload.dart';
@@ -345,26 +346,28 @@ class _RoundWall extends StatelessWidget {
                   0.0,
                   (width - gapWidth - columns * tile) / 2,
                 );
-                return GridView.builder(
-                  key: PageStorageKey<String>(group.id),
-                  padding: EdgeInsets.symmetric(horizontal: inset),
-                  gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-                    crossAxisCount: columns,
-                    mainAxisExtent: tile + chrome,
-                    mainAxisSpacing: gap,
-                    crossAxisSpacing: gap,
+                return DesktopScrollHost(
+                  child: GridView.builder(
+                    key: PageStorageKey<String>(group.id),
+                    padding: EdgeInsets.symmetric(horizontal: inset),
+                    gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+                      crossAxisCount: columns,
+                      mainAxisExtent: tile + chrome,
+                      mainAxisSpacing: gap,
+                      crossAxisSpacing: gap,
+                    ),
+                    itemCount: watched.length,
+                    itemBuilder: (context, index) {
+                      final id = watched[index];
+                      return _WatchedBoard(
+                        key: ValueKey(id),
+                        tabId: id,
+                        size: tile,
+                        onPromote:
+                            onPromote == null ? null : () => onPromote!(id),
+                      );
+                    },
                   ),
-                  itemCount: watched.length,
-                  itemBuilder: (context, index) {
-                    final id = watched[index];
-                    return _WatchedBoard(
-                      key: ValueKey(id),
-                      tabId: id,
-                      size: tile,
-                      onPromote:
-                          onPromote == null ? null : () => onPromote!(id),
-                    );
-                  },
                 );
               },
             ),

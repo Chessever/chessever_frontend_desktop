@@ -16,6 +16,7 @@ import 'package:chessever/desktop/news/news_rich_blocks.dart';
 import 'package:chessever/desktop/services/desktop_web_link_launcher.dart';
 import 'package:chessever/desktop/services/editorial/editorial_links.dart';
 import 'package:chessever/desktop/widgets/desktop_keyboard_action.dart';
+import 'package:chessever/desktop/widgets/desktop_scroll_controller.dart';
 import 'package:chessever/desktop/widgets/desktop_spinner.dart';
 import 'package:chessever/desktop/widgets/desktop_toast.dart';
 import 'package:chessever/desktop/widgets/desktop_toolbar_pill_button.dart';
@@ -645,38 +646,40 @@ class NewsPaneMessage extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Center(
-    child: SingleChildScrollView(
-      padding: const EdgeInsets.all(24),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Text(
-            title,
-            textAlign: TextAlign.center,
-            style: const TextStyle(
-              color: kWhiteColor,
-              fontSize: 14.5,
-              fontWeight: FontWeight.w700,
-            ),
-          ),
-          const SizedBox(height: 6),
-          ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 420),
-            child: Text(
-              body,
+    child: DesktopScrollHost(
+      child: SingleChildScrollView(
+        padding: const EdgeInsets.all(24),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text(
+              title,
               textAlign: TextAlign.center,
-              style: const TextStyle(color: kWhiteColor70, fontSize: 13),
+              style: const TextStyle(
+                color: kWhiteColor,
+                fontSize: 14.5,
+                fontWeight: FontWeight.w700,
+              ),
             ),
-          ),
-          if (actionLabel != null && onAction != null) ...[
-            const SizedBox(height: 12),
-            _ActionPill(
-              label: actionLabel!,
-              icon: Icons.refresh_rounded,
-              onPress: onAction!,
+            const SizedBox(height: 6),
+            ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 420),
+              child: Text(
+                body,
+                textAlign: TextAlign.center,
+                style: const TextStyle(color: kWhiteColor70, fontSize: 13),
+              ),
             ),
+            if (actionLabel != null && onAction != null) ...[
+              const SizedBox(height: 12),
+              _ActionPill(
+                label: actionLabel!,
+                icon: Icons.refresh_rounded,
+                onPress: onAction!,
+              ),
+            ],
           ],
-        ],
+        ),
       ),
     ),
   );

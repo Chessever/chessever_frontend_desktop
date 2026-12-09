@@ -852,6 +852,7 @@ class _LiveGamesRail extends StatelessWidget {
     return Container(
       color: kBlack2Color,
       child: ScrollEdgeArrows(
+        background: kBlack2Color,
         child: ListView.separated(
           padding: const EdgeInsets.all(10),
           itemCount: rounds.length,
@@ -1793,6 +1794,7 @@ class _StandingsRailState extends State<_StandingsRail> {
           const Divider(height: 1, color: kDividerColor),
           Expanded(
             child: ScrollEdgeArrows(
+              background: kBlack2Color,
               child: SingleChildScrollView(
                 padding: const EdgeInsets.symmetric(vertical: 6),
                 child: SizedBox(

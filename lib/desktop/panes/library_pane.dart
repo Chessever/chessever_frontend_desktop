@@ -2463,45 +2463,47 @@ class _MyDatabasesHeader extends StatelessWidget {
               child: Material(
                 color: kBlack2Color,
                 borderRadius: BorderRadius.circular(12),
-                child: SingleChildScrollView(
-                  padding: const EdgeInsets.all(12),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      Row(
-                        children: [
-                          const Expanded(
-                            child: Text(
-                              'Library actions',
-                              style: TextStyle(
-                                color: kWhiteColor,
-                                fontSize: 15,
-                                fontWeight: FontWeight.w700,
+                child: DesktopScrollHost(
+                  child: SingleChildScrollView(
+                    padding: const EdgeInsets.all(12),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        Row(
+                          children: [
+                            const Expanded(
+                              child: Text(
+                                'Library actions',
+                                style: TextStyle(
+                                  color: kWhiteColor,
+                                  fontSize: 15,
+                                  fontWeight: FontWeight.w700,
+                                ),
                               ),
                             ),
-                          ),
-                          SizedBox.square(
-                            dimension: 44,
-                            child: DesktopDialogIconButton(
-                              icon: Icons.close_rounded,
-                              tooltip: 'Close library actions',
-                              onPress: () => navigator.pop(),
+                            SizedBox.square(
+                              dimension: 44,
+                              child: DesktopDialogIconButton(
+                                icon: Icons.close_rounded,
+                                tooltip: 'Close library actions',
+                                onPress: () => navigator.pop(),
+                              ),
+                            ),
+                          ],
+                        ),
+                        for (final (label, icon, run) in actions) ...[
+                          const SizedBox(height: 6),
+                          SizedBox(
+                            height: 44,
+                            child: DesktopDialogButton(
+                              label: label,
+                              icon: icon,
+                              onPress: () => navigator.pop(run),
                             ),
                           ),
                         ],
-                      ),
-                      for (final (label, icon, run) in actions) ...[
-                        const SizedBox(height: 6),
-                        SizedBox(
-                          height: 44,
-                          child: DesktopDialogButton(
-                            label: label,
-                            icon: icon,
-                            onPress: () => navigator.pop(run),
-                          ),
-                        ),
                       ],
-                    ],
+                    ),
                   ),
                 ),
               ),

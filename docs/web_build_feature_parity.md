@@ -46,7 +46,7 @@ still need a manual pass.
 ### Board and scrolling update (22.28.0)
 
 Desktop and browser scroll views share `DesktopScrollController`: discrete
-wheel steps interpolate for 120 ms, while fine pixel deltas, touch/trackpad
+wheel steps interpolate (see the 22.64.21 note below), while fine pixel deltas, touch/trackpad
 gestures and reduced-motion preferences retain direct input. Nested views keep
 independent controllers and hand wheel input to their parent at the edges.
 Board-wheel navigation coalesces trackpad bursts without queuing later moves.
@@ -64,6 +64,33 @@ The 120 Hz stage budget is 8.33 ms; build and raster are pipelined, so their sum
 is not a throughput test. These timings alone do not prove 120 displayed frames
 per second: confirm browser/display cadence in a foreground performance trace.
 Remove the storage key and reload to disable sampling.
+
+### Wheel scrolling and browser scroll limits (22.64.21)
+
+The wheel animation in `DesktopScrollController` follows Chromium's own smooth
+wheel scrolling (`cc/animation/scroll_offset_animation_curve.cc`): an ease-in-out
+of 200 ms for a step of 120 px or less, down to 100 ms at 480 px. A notch that
+arrives mid-step moves the target and keeps the current speed instead of
+restarting the curve, so a run of notches is one continuous motion. A fine delta
+joins a step in flight rather than cancelling it. Flutter's web engine reports
+every Firefox scroll as a mouse wheel (flutter#139990), so Firefox trackpad
+swipes go through the same animator; retargeting keeps them smooth.
+
+Limits the app cannot remove, because Flutter draws the page itself on a canvas
+and the browser's compositor-thread scrolling never applies:
+
+- Every scrolled frame needs Dart build, layout and paint on the main thread,
+  and the web renderer keeps no raster cache, so each frame redraws every
+  visible picture (flutter#196633). Blur shadows and saveLayer effects on items
+  in a scrolling list cost on every frame.
+- Skwasm rasterizes on a worker only when the page is cross-origin isolated:
+  Chrome and Edge 137+ through `Document-Isolation-Policy` (`web/_headers`).
+  Firefox and Safari draw on the main thread.
+- Safari runs Flutter at about 60 Hz on 120 Hz ProMotion displays
+  (flutter#117714).
+- Trackpads get no rubber-band at list edges in the browser (flutter#187929).
+- Browser-owned scrolling (the `flutter-browser-scroll` experiment) only drives
+  the outer page of a `Column`, so it does not fit the shell's scrolling panes.
 
 ## Features
 
