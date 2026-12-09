@@ -38,8 +38,9 @@ Map<String, Object?> _console({
   'copyRules':
       copyRules ??
       {
-        'copy': {'free': false, 'premium': false, 'buyers': true},
-        'save': {'free': false, 'premium': false, 'buyers': true},
+        // The server's defaults-filled rules: no group allows anyone.
+        'copy': {'free': false, 'premium': false, 'buyers': false},
+        'save': {'free': false, 'premium': false, 'buyers': false},
         'analysis': 'full',
       },
 };
@@ -813,11 +814,12 @@ void main() {
         find.byKey(const ValueKey('collection-offer-access-open')),
       );
       await tester.pumpAndSettle();
+      // Open, but the default groups allow nobody yet.
       expect(
         text(tester, 'collection-offer-copy-summary'),
-        'Buyers can copy the PGN with its analysis.',
+        'Nobody can copy the PGN. It stays in ChessEver.',
       );
-      // Buyers may be refused the PGN even on a sold book.
+      // Buyers may be allowed the PGN even on a sold book.
       await tester.tap(
         find.descendant(
           of: find.byKey(const ValueKey('collection-offer-copy')),
@@ -827,7 +829,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(
         text(tester, 'collection-offer-copy-summary'),
-        'Nobody can copy the PGN. It stays in ChessEver.',
+        'Buyers can copy the PGN with its analysis.',
       );
       await tester.tap(
         find.descendant(
@@ -841,7 +843,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(
         text(tester, 'collection-offer-copy-summary'),
-        'Premium members can copy the moves only.',
+        'Premium members and buyers can copy the moves only.',
       );
       await tester.tap(
         find.descendant(
@@ -859,8 +861,8 @@ void main() {
       await tester.pumpAndSettle();
       expect(fake.patches.single, {
         'copyRules': {
-          'copy': {'free': false, 'premium': true, 'buyers': false},
-          'save': {'free': true, 'premium': false, 'buyers': true},
+          'copy': {'free': false, 'premium': true, 'buyers': true},
+          'save': {'free': true, 'premium': false, 'buyers': false},
           'analysis': 'moves',
           'access': 'open',
           'scope': 'collection',
@@ -936,7 +938,7 @@ void main() {
       expect(text(tester, 'collection-offer-summary'), 'Readers see: Premium');
       expect(
         text(tester, 'collection-offer-copy-summary'),
-        'Premium members and buyers can copy the PGN with its analysis.',
+        'Premium members can copy the PGN with its analysis.',
       );
     });
 

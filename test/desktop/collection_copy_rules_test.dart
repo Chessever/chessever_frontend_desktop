@@ -81,19 +81,28 @@ void main() {
       });
     });
 
-    test('a partial object is completed from the defaults (buyers only)', () {
+    test('a partial object is completed from the defaults (nobody)', () {
       final rules = CollectionCopyRules.tryParse({
         'copy': {'premium': true},
       });
       expect(
         rules!.copy,
-        const CollectionActionGroups(free: false, premium: true, buyers: true),
+        const CollectionActionGroups(free: false, premium: true, buyers: false),
       );
-      expect(rules.save, CollectionActionGroups.buyersOnly);
+      expect(rules.save, CollectionActionGroups.nobody);
       expect(CollectionCopyRules.tryParse('nope'), isNull);
       expect(
         CollectionCopyRules.defaults.copy,
-        const CollectionActionGroups(free: false, premium: false, buyers: true),
+        const CollectionActionGroups(
+          free: false,
+          premium: false,
+          buyers: false,
+        ),
+      );
+      expect(CollectionCopyRules.defaults.save, CollectionActionGroups.nobody);
+      expect(
+        CollectionCopyRules.defaults.access,
+        CollectionPgnAccess.restricted,
       );
     });
 

@@ -43,19 +43,28 @@ class CollectionActionGroups {
   /// Readers who own the collection.
   final bool buyers;
 
-  /// The default for both actions when a collection names none: buyers
-  /// only, so a purchase keeps what it paid for and nothing else changes.
+  /// Buyers only: an author's explicit choice, never a default. A book
+  /// with no stored rules must not send this out as if it were chosen.
   static const CollectionActionGroups buyersOnly = CollectionActionGroups(
     free: false,
     premium: false,
     buyers: true,
   );
 
+  /// Nobody: the default for both actions when a collection names none.
+  /// A new or rule-less book sends no permissive groups; the owner opens
+  /// the PGN and names who may copy or save it.
+  static const CollectionActionGroups nobody = CollectionActionGroups(
+    free: false,
+    premium: false,
+    buyers: false,
+  );
+
   /// [raw] read over [fallback]: a missing or unreadable flag keeps the
   /// fallback's value.
   static CollectionActionGroups parse(
     Object? raw, {
-    CollectionActionGroups fallback = buyersOnly,
+    CollectionActionGroups fallback = nobody,
   }) {
     if (raw is! Map) return fallback;
     bool read(String key, bool otherwise) {
@@ -226,10 +235,12 @@ class CollectionCopyRules {
   /// Open, and each game says who may copy it (`metadata.gameAccess`).
   bool get isPerGame => isOpen && scope == CollectionCopyScope.perGame;
 
-  /// What a collection without rules means: the PGN stays in ChessEver.
+  /// What a collection without rules means: restricted access and nobody
+  /// in either group. The PGN stays in ChessEver until the owner opens it
+  /// and names who may copy or save; no default here may permit anyone.
   static const CollectionCopyRules defaults = CollectionCopyRules(
-    copy: CollectionActionGroups.buyersOnly,
-    save: CollectionActionGroups.buyersOnly,
+    copy: CollectionActionGroups.nobody,
+    save: CollectionActionGroups.nobody,
   );
 
   /// Null when the server sent no rules (an older gamebase); a partial
