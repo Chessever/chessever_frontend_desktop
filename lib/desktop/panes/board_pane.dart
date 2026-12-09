@@ -1620,6 +1620,11 @@ class _BoardPaneContent extends HookConsumerWidget {
             s.valueOrNull?.useFigurine ?? const BoardSettingsNew().useFigurine,
       ),
     );
+    // Raw PGN mode defaults on until settings load, as on the phone, so
+    // annotations never flash before the saved preference arrives.
+    final notationRawPgnMode = ref.watch(
+      boardSettingsProviderNew.select((s) => s.valueOrNull?.rawPgnMode ?? true),
+    );
     final notationPieceAssets = ref.watch(
       boardSettingsProviderNew.select(
         (s) =>
@@ -6514,6 +6519,7 @@ class _BoardPaneContent extends HookConsumerWidget {
           BoardActionKey.cutPreviousMoves,
         ),
         useFigurine: notationUseFigurine,
+        rawPgnMode: notationRawPgnMode,
         pieceAssets: notationPieceAssets,
         layoutModeController: layoutModeController,
         variationCollapseController: notationVariationCollapseController,

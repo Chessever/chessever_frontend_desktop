@@ -40,6 +40,7 @@ class BoardSettingsNew {
         false, // Use letters (KQRBN) instead of chess piece symbols by default
     this.notationInline = true,
     this.showMoveNavigation = false,
+    this.rawPgnMode = false,
   });
 
   /// DEPRECATED: Kept for backwards compatibility migration only
@@ -72,6 +73,11 @@ class BoardSettingsNew {
   /// the board can use the freed vertical space; keyboard and notation clicks
   /// remain the primary navigation path.
   final bool showMoveNavigation;
+
+  /// Raw PGN mode: notation shows mainline moves only. Variations, comments,
+  /// NAG glyphs and source/report annotations stay hidden (the phone app's
+  /// setting of the same name). Device-local, like every field here.
+  final bool rawPgnMode;
 
   /// Get the current piece set from chessground
   PieceSet get pieceSet => getPieceSetByIndex(pieceStyleIndex);
@@ -144,6 +150,7 @@ class BoardSettingsNew {
     bool? useFigurine,
     bool? notationInline,
     bool? showMoveNavigation,
+    bool? rawPgnMode,
   }) {
     return BoardSettingsNew(
       boardColorIndex: boardColorIndex ?? this.boardColorIndex,
@@ -159,6 +166,7 @@ class BoardSettingsNew {
       useFigurine: useFigurine ?? this.useFigurine,
       notationInline: notationInline ?? this.notationInline,
       showMoveNavigation: showMoveNavigation ?? this.showMoveNavigation,
+      rawPgnMode: rawPgnMode ?? this.rawPgnMode,
     );
   }
 }
@@ -347,6 +355,17 @@ class BoardSettingsNotifierNew extends AsyncNotifier<BoardSettingsNew> {
     await _persist(newSettings);
   }
 
+  /// Toggle raw PGN mode (mainline moves only, no variations, comments or
+  /// annotations). A viewing filter only: it never changes what Copy PGN
+  /// offers, which stays governed by the game's own copy verdict.
+  Future<void> toggleRawPgnMode(bool value) async {
+    final currentState = state.valueOrNull ?? const BoardSettingsNew();
+    if (currentState.rawPgnMode == value) return;
+    final newSettings = currentState.copyWith(rawPgnMode: value);
+    state = AsyncValue.data(newSettings);
+    await _persist(newSettings);
+  }
+
   /// Toggle figurine notation (chess piece symbols instead of letters)
   Future<void> toggleFigurine(bool value) async {
     final currentState = state.valueOrNull ?? const BoardSettingsNew();
@@ -416,6 +435,7 @@ class BoardSettingsNotifierNew extends AsyncNotifier<BoardSettingsNew> {
         'useFigurine': settings.useFigurine,
         'notationInline': settings.notationInline,
         'showMoveNavigation': settings.showMoveNavigation,
+        'rawPgnMode': settings.rawPgnMode,
       });
       await db.setString(_cacheKey, json);
       debugPrint('[BoardSettings] Cached settings locally');
@@ -475,6 +495,7 @@ class BoardSettingsNotifierNew extends AsyncNotifier<BoardSettingsNew> {
             map['notationInline'] as bool? ?? defaults.notationInline,
         showMoveNavigation:
             map['showMoveNavigation'] as bool? ?? defaults.showMoveNavigation,
+        rawPgnMode: map['rawPgnMode'] as bool? ?? defaults.rawPgnMode,
       );
       debugPrint('[BoardSettings] Loaded settings from cache');
       return settings;

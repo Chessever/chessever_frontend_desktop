@@ -73,6 +73,9 @@ class OpeningExplorerPane extends HookConsumerWidget {
             s.valueOrNull?.pieceAssets ?? const BoardSettingsNew().pieceAssets,
       ),
     );
+    final notationRawPgnMode = ref.watch(
+      boardSettingsProviderNew.select((s) => s.valueOrNull?.rawPgnMode ?? true),
+    );
     // UCI of the move whose games are pinned in the rail — set when
     // the user clicks the per-row "GAMES" pill in the moves table.
     // Cleared automatically when the explored position changes (the
@@ -521,6 +524,7 @@ class OpeningExplorerPane extends HookConsumerWidget {
                         onClearUserNags: clearNotationNags,
                         onSetMoveComment: setNotationComment,
                         useFigurine: notationUseFigurine,
+                        rawPgnMode: notationRawPgnMode,
                         pieceAssets: notationPieceAssets,
                       ),
                     ),
