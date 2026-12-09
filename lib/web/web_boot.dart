@@ -172,7 +172,9 @@ Future<void> _boot() async {
     overrides: [
       ...webOverrides(),
       // Hidden tabs stay mounted: tours refresh only while shown on screen.
-      onScreenTourRegistryProvider.overrideWithValue(OnScreenTourRegistry()),
+      onScreenTourRegistryProvider.overrideWithValue(
+        OnScreenTourRegistry.followingAppLifecycle(),
+      ),
     ],
   );
 

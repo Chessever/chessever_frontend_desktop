@@ -396,7 +396,9 @@ Future<void> _desktopBoot({
         kDesktopForYouGamesPerEvent,
       ),
       // Hidden tabs stay mounted: tours refresh only while shown on screen.
-      onScreenTourRegistryProvider.overrideWithValue(OnScreenTourRegistry()),
+      onScreenTourRegistryProvider.overrideWithValue(
+        OnScreenTourRegistry.followingAppLifecycle(),
+      ),
       // Desktop never builds the shared push settings; see desktop_push_isolation.
       ...desktopPushIsolationOverrides,
     ],

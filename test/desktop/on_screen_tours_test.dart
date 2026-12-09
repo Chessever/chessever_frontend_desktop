@@ -99,6 +99,18 @@ void main() {
       expect(runs(managed: true, consumers: [true], onScreen: false), isTrue);
       expect(
         shouldRunTournamentSafetyRefresh(
+          globallyEnabled: true,
+          desktopManaged: true,
+          desktopConsumerActivity: const [true],
+          requireOnScreen: true,
+          onScreen: true,
+          appVisible: false,
+        ),
+        isFalse,
+        reason: 'A minimised window polls nothing, active pane or not.',
+      );
+      expect(
+        shouldRunTournamentSafetyRefresh(
           globallyEnabled: false,
           desktopManaged: false,
           desktopConsumerActivity: const [true],
@@ -199,6 +211,115 @@ void main() {
       expect(fetches.value, afterLoad + 2);
     },
   );
+
+  testWidgets(
+    'a minimised window stops an active pane catalog poll and resumes it',
+    (tester) async {
+      final registry = OnScreenTourRegistry();
+      final fetches = _Count();
+      final container = ProviderContainer(
+        overrides: [
+          onScreenTourRegistryProvider.overrideWithValue(registry),
+          roundRepositoryProvider.overrideWithValue(_NoRounds()),
+          liveRoundsIdProvider.overrideWith(
+            (ref) => Stream.value(const <String>[]),
+          ),
+          liveTourIdProvider.overrideWith(
+            (ref) => Stream.value(const <String>['tour']),
+          ),
+          gamesLocalStorage.overrideWith(
+            (ref) => _CountingGamesLocalStorage(ref, fetches),
+          ),
+        ],
+      );
+      final subscription = container.listen(
+        gamesTourProvider('tour'),
+        (_, _) {},
+      );
+      addTearDown(() {
+        subscription.close();
+        container.dispose();
+      });
+
+      await tester.pump();
+      await tester.pump();
+      // The event's Games tab is in front: an active pane, and on screen.
+      container
+          .read(gamesTourProvider('tour').notifier)
+          .setDesktopPollingConsumer(consumerId: 'games:tab', active: true);
+      registry.show('event:tab', ['tour']);
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 3));
+      final visible = fetches.value;
+      expect(visible, greaterThan(0));
+
+      // Two minutes minimised: before, 24 full catalog reads.
+      registry.setAppVisible(false);
+      expect(registry.contains('tour'), isFalse);
+      await tester.pump(const Duration(minutes: 2));
+      expect(fetches.value, visible, reason: 'No reads while minimised.');
+
+      registry.setAppVisible(true);
+      expect(registry.contains('tour'), isTrue);
+      await tester.pump(const Duration(seconds: 3));
+      expect(fetches.value, visible + 1, reason: 'Catches up on restore.');
+    },
+  );
+
+  test(
+    'the roster waits while the window is minimised and catches up',
+    () async {
+      final registry = OnScreenTourRegistry();
+      final roster = _CountingRoster();
+      final container = ProviderContainer(
+        overrides: [
+          onScreenTourRegistryProvider.overrideWithValue(registry),
+          selectedBroadcastModelProvider.overrideWith((ref) => null),
+          tourRepositoryProvider.overrideWithValue(roster),
+          playerTourStandingsSnapshotProvider.overrideWith(_NoLiveRows.new),
+          tournamentRosterRefreshIntervalProvider.overrideWithValue(
+            const Duration(milliseconds: 20),
+          ),
+        ],
+      );
+      addTearDown(container.dispose);
+
+      registry.show('board:tab', ['event']);
+      container.listen(tournamentRosterStandingsProvider('event'), (_, _) {});
+      await Future<void>.delayed(const Duration(milliseconds: 90));
+      expect(roster.reads, greaterThanOrEqualTo(3));
+
+      registry.setAppVisible(false);
+      final hidden = roster.reads;
+      await Future<void>.delayed(const Duration(milliseconds: 120));
+      expect(roster.reads, hidden, reason: 'No roster reads while minimised.');
+
+      registry.setAppVisible(true);
+      await Future<void>.delayed(const Duration(milliseconds: 10));
+      expect(
+        roster.reads,
+        hidden + 1,
+        reason: 'The overdue read runs at once.',
+      );
+    },
+  );
+
+  test('the registry follows the app lifecycle', () {
+    final binding = TestWidgetsFlutterBinding.ensureInitialized();
+    final registry = OnScreenTourRegistry.followingAppLifecycle();
+    registry.show('board:tab', ['t1']);
+    expect(registry.contains('t1'), isTrue);
+    binding
+      ..handleAppLifecycleStateChanged(AppLifecycleState.inactive)
+      ..handleAppLifecycleStateChanged(AppLifecycleState.hidden);
+    expect(registry.appVisible, isFalse);
+    expect(registry.contains('t1'), isFalse);
+    binding
+      ..handleAppLifecycleStateChanged(AppLifecycleState.inactive)
+      ..handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    expect(registry.appVisible, isTrue);
+    expect(registry.contains('t1'), isTrue);
+  });
 
   test(
     'the roster waits while its tour is off screen and catches up on return',

@@ -3175,9 +3175,13 @@ class _BoardPaneContent extends HookConsumerWidget {
     // the game (the Total Chess round-8 report). Read the exact row only when
     // no live packet has arrived recently, and feed it through the same
     // freshness arbitration so a late read can never move the board backwards.
+    // A minimised window or hidden browser tab pauses Realtime, which would
+    // leave this poll as the only transport, reading the full row every 5 s
+    // for a board nobody sees. It stops with the surface; on resume Realtime
+    // reconnects and seeds the latest row, and the poll restarts here.
     useEffect(() {
       if (!shouldRunLiveBoardSafetyPoll(
-        isForegroundTab: isOnScreen,
+        isForegroundTab: isOnScreenSurface,
         gameId: activeGameId,
         args: boardArgs,
       )) {
@@ -3225,7 +3229,7 @@ class _BoardPaneContent extends HookConsumerWidget {
         cancelled = true;
         timer.cancel();
       };
-    }, [activeGameId, isOnScreen, activeTabId]);
+    }, [activeGameId, isOnScreenSurface, activeTabId]);
 
     // ---- Derive the active line from (chessGame, pointer) -----------
     // This is the single recomputation point. Everything below reads

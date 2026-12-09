@@ -1,6 +1,8 @@
 import 'dart:async';
 
+import 'package:chessever/providers/live_stream_lifecycle_provider.dart';
 import 'package:flutter/foundation.dart';
+import 'package:flutter/widgets.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
 /// The tours that a surface on screen shows right now, when the app keeps
@@ -24,13 +26,53 @@ final onScreenTourRegistryProvider = Provider<OnScreenTourRegistry?>(
 );
 
 class OnScreenTourRegistry {
+  OnScreenTourRegistry();
+
+  /// A registry that also follows the app lifecycle: while the window is
+  /// minimised or the browser tab hidden, nothing is on screen. Hidden tabs
+  /// keep [TickerMode] off, but a minimised window keeps it on, so before
+  /// this a live event left in front polled its whole catalog every 5 s and
+  /// its roster every minute with no one looking.
+  factory OnScreenTourRegistry.followingAppLifecycle() {
+    final registry = OnScreenTourRegistry();
+    final binding = WidgetsBinding.instance;
+    registry._appVisible = liveGameStreamingAllowedForLifecycleState(
+      binding.lifecycleState,
+    );
+    binding.addObserver(_OnScreenTourLifecycleObserver(registry));
+    return registry;
+  }
+
   final Map<String, Set<String>> _toursByConsumer = <String, Set<String>>{};
   final Map<String, int> _consumerCounts = <String, int>{};
   final Map<String, List<VoidCallback>> _listeners =
       <String, List<VoidCallback>>{};
+  bool _appVisible = true;
+
+  /// Whether the window (or browser tab) is visible. Resumed and inactive
+  /// (a visible window without focus) count as visible.
+  bool get appVisible => _appVisible;
 
   /// Whether any surface on screen lists [tourId].
-  bool contains(String tourId) => (_consumerCounts[tourId.trim()] ?? 0) > 0;
+  bool contains(String tourId) =>
+      _appVisible && (_consumerCounts[tourId.trim()] ?? 0) > 0;
+
+  /// Records whether the app is visible, and tells every listening tour,
+  /// so polls stop when the window goes away and catch up when it returns.
+  @visibleForTesting
+  void setAppVisible(bool visible) {
+    if (_appVisible == visible) return;
+    _appVisible = visible;
+    final listeners = <VoidCallback>[
+      for (final list in _listeners.values) ...list,
+    ];
+    for (final listener in listeners) {
+      // A listener removed by an earlier one in this loop stays quiet.
+      if (_listeners.values.any((list) => list.contains(listener))) {
+        listener();
+      }
+    }
+  }
 
   /// Sets the tours [consumerId] shows. An empty list removes it.
   void show(String consumerId, Iterable<String> tourIds) {
@@ -91,5 +133,16 @@ class OnScreenTourRegistry {
         _listeners.remove(id);
       }
     };
+  }
+}
+
+class _OnScreenTourLifecycleObserver with WidgetsBindingObserver {
+  _OnScreenTourLifecycleObserver(this.registry);
+
+  final OnScreenTourRegistry registry;
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    registry.setAppVisible(liveGameStreamingAllowedForLifecycleState(state));
   }
 }

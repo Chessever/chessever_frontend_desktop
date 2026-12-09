@@ -27,7 +27,8 @@ const Duration kTournamentGamesRequestTimeout = Duration(seconds: 10);
 /// An active desktop consumer always polls. Otherwise, when the app lists
 /// on-screen tours ([requireOnScreen], desktop and web), the tour polls only
 /// while a surface on screen shows it ([onScreen]); hidden tabs stay quiet
-/// however many providers they keep alive. Phone code keeps the old rule.
+/// however many providers they keep alive. Nothing polls while the app is
+/// not visible ([appVisible]). Phone code keeps the old rule.
 @visibleForTesting
 bool shouldRunTournamentSafetyRefresh({
   required bool globallyEnabled,
@@ -35,8 +36,11 @@ bool shouldRunTournamentSafetyRefresh({
   required Iterable<bool> desktopConsumerActivity,
   bool requireOnScreen = false,
   bool onScreen = false,
+  bool appVisible = true,
 }) {
-  if (!globallyEnabled) return false;
+  // A minimised window or hidden browser tab shows nothing, active pane or
+  // not; the registry calls back when it is visible again.
+  if (!globallyEnabled || !appVisible) return false;
   if (desktopConsumerActivity.any((active) => active)) return true;
   if (requireOnScreen) return onScreen;
   return !desktopManaged;
@@ -190,6 +194,7 @@ class GamesTourNotifier extends StateNotifier<AsyncValue<List<Games>>> {
     desktopConsumerActivity: _desktopPollingConsumers.values,
     requireOnScreen: _onScreenTours != null,
     onScreen: _onScreenTours?.contains(tourId) ?? false,
+    appVisible: _onScreenTours?.appVisible ?? true,
   );
 
   bool get backgroundRefreshAllowed => _periodicRefreshAllowed;
