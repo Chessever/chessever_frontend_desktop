@@ -60,6 +60,7 @@ String desktopWebBasePath(TabKind kind) => switch (kind) {
   // The website's Discovery links these app paths (lib/discovery.ts).
   TabKind.news => '/app/news',
   TabKind.reports => '/app/reports',
+  TabKind.repertoire => '/app/repertoire',
   TabKind.headToHead => '/app/head-to-head',
   TabKind.sitePage => '/about',
 };
@@ -99,6 +100,7 @@ TabKind? desktopWebListKind(Uri uri) {
     '/inbox' || '/app/inbox' => TabKind.inbox,
     '/news' || '/app/news' || '/auxnews' || '/app/auxnews' => TabKind.news,
     '/reports' || '/app/reports' => TabKind.reports,
+    '/repertoire' || '/app/repertoire' => TabKind.repertoire,
     // Head to Head is hidden for now (see DesktopDiscoveryActions).
     // '/head-to-head' || '/app/head-to-head' => TabKind.headToHead,
     _ => null,

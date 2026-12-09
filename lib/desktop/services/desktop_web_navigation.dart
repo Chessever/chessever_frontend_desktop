@@ -17,6 +17,8 @@ import 'package:chessever/desktop/desktop_app.dart'
     show desktopRootNavigatorKey;
 import 'package:chessever/desktop/widgets/desktop_toast.dart';
 import 'package:flutter/widgets.dart' show WidgetsBinding;
+import 'package:chessever/repository/gamebase/gamebase_repository.dart'
+    show MiniatureGamesFilter;
 import 'package:chessever/chat/botvinnik_provider.dart';
 import 'package:chessever/chat/chat_api.dart';
 import 'package:chessever/desktop/state/board_focus_mode.dart';
@@ -233,6 +235,10 @@ Future<bool> _openWorkspaceLocation(
   //   container.read(desktopTabsProvider.notifier).open(TabKind.headToHead);
   //   return true;
   // }
+  if (appSegments.firstOrNull == 'repertoire') {
+    container.read(desktopTabsProvider.notifier).open(TabKind.repertoire);
+    return true;
+  }
   if (appSegments.firstOrNull == 'reports') {
     // The phone's shared form: `/app/reports[/<type>][?date=YYYY-MM-DD]`.
     // Unknown or retired types open All.
@@ -433,7 +439,8 @@ Future<bool> _openWorkspaceLocation(
   }
 
   if (kind != null) {
-    if (kind == TabKind.smartGames &&
+    if (browserNavigation &&
+        kind == TabKind.smartGames &&
         current.queryParameters['collection'] ==
             PremiumGamesType.miniatures.name) {
       // The Miniatures collection is not part of the web app; a shared
@@ -553,9 +560,66 @@ Future<bool> _openWorkspaceLocation(
   if (segments.length >= 2 &&
       segments[0] == 'app' &&
       segments[1] == 'miniatures') {
-    // Miniatures is not part of the web app. Links shared while it was, and
-    // bookmarks to it, land on Home rather than on a removed page.
-    container.read(desktopTabsProvider.notifier).open(TabKind.tournaments);
+    if (browserNavigation) {
+      // Miniatures is not part of the web app. Links shared while it was,
+      // and bookmarks to it, land on Home rather than on a removed page.
+      // OS-delivered links on native desktop (browserNavigation false)
+      // still open Miniatures below, exactly as before.
+      container.read(desktopTabsProvider.notifier).open(TabKind.tournaments);
+      return true;
+    }
+    final date = current.queryParameters['date'];
+    if (date != null &&
+        (!RegExp(r'^\d{4}-\d{2}-\d{2}$').hasMatch(date) ||
+            DateTime.tryParse(date)?.toIso8601String().split('T').first !=
+                date ||
+            segments.elementAtOrNull(2) != 'games')) {
+      return false;
+    }
+    final tabs = container.read(desktopTabsProvider.notifier);
+    final types = container.read(desktopSmartGamesTypeByTabIdProvider);
+    final existing =
+        container
+            .read(desktopTabsProvider)
+            .tabs
+            .where(
+              (tab) =>
+                  tab.kind == TabKind.smartGames &&
+                  types[tab.id] == PremiumGamesType.miniatures,
+            )
+            .firstOrNull;
+    final id =
+        existing?.id ??
+        tabs.open(
+          TabKind.smartGames,
+          title: 'Miniatures',
+          reuseExisting: false,
+        );
+    if (existing != null) tabs.activate(id);
+    container
+        .read(desktopSmartGamesTypeByTabIdProvider.notifier)
+        .update((types) => {...types, id: PremiumGamesType.miniatures});
+    final filter = container.read(miniatureGamesFilterProvider);
+    if (date != null || filter.dateFrom != null || filter.dateTo != null) {
+      final next = MiniatureGamesFilter(dateFrom: date, dateTo: date);
+      // The pane may be open already and its notifier may already own a page.
+      final notifier = container.read(
+        premiumGamesProvider(PremiumGamesType.miniatures).notifier,
+      );
+      unawaited(notifier.applyMiniatureFilter(next));
+    }
+    final section =
+        DesktopMiniaturesSection.values
+            .where(
+              (section) =>
+                  section.name == (segments.length > 2 ? segments[2] : 'games'),
+            )
+            .firstOrNull;
+    if (section != null) {
+      container
+          .read(desktopMiniaturesSectionByTabIdProvider(id).notifier)
+          .state = section;
+    }
     return true;
   }
   if (current.path == '/databases/twic') {

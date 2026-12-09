@@ -1,0 +1,420 @@
+// Ported from the phone app's `screens/my_space/providers/my_repertoire_provider.dart`
+// (chessever-frontend stable), with desktop import paths. The saved-openings
+// storage keys and JSON shape stay identical to the phone's, so a row written
+// by one app reads the same in the other where local storage is shared.
+import 'dart:convert';
+
+import 'package:chessever/desktop/repertoire/repertoire_match.dart';
+import 'package:chessever/desktop/repertoire/repertoire_positions_provider.dart';
+import 'package:chessever/repository/gamebase/search/gamebase_search_models.dart';
+import 'package:chessever/repository/local_storage/local_storage_repository.dart';
+import 'package:chessever/repository/supabase/supabase.dart';
+import 'package:chessever/widgets/game_filter/game_filter_model.dart';
+import 'package:chessever/widgets/search/opening_search_suggestion.dart';
+import 'package:hooks_riverpod/hooks_riverpod.dart';
+import 'package:supabase_flutter/supabase_flutter.dart' show PostgrestException;
+
+/// How many entries Repertoire saves without a paid subscription, openings
+/// and positions together. A watched ad opens Games, never more room, and
+/// nothing saved past the limit is removed.
+const freeRepertoireEntries = 4;
+
+/// Whether a free reader with [openings] and [positions] saved has no room
+/// for another entry.
+bool repertoireFull({required int openings, required int positions}) =>
+    openings + positions >= freeRepertoireEntries;
+
+enum RepertoireSave { saved, duplicate, limit, unavailable }
+
+class RepertoireOpening {
+  RepertoireOpening(OpeningSearchSelection selection)
+    : selection = OpeningSearchSelection(
+        filter: selection.filter,
+        hierarchyLabel: selection.hierarchyLabel,
+        movePath: List.unmodifiable(selection.movePath),
+        isAggregate: selection.isAggregate,
+      );
+
+  final OpeningSearchSelection selection;
+
+  // Named lines sharing an ECO are distinct picks, even though their feeds
+  // overlap. Aggregate choices are identified by the underlying filter.
+  String get id => jsonEncode([
+    selection.filter.code,
+    if (!selection.isAggregate) ...[
+      selection.hierarchyLabel,
+      selection.movePath,
+    ],
+  ]);
+
+  // A family is its codes even on a row saved without the aggregate flag.
+  bool get _isCodes => selection.isAggregate || selection.filter.isFamily;
+
+  /// What this one opening matches games by: a named line whose moves all
+  /// replay is the position it ends on, a whole code or family (and a line
+  /// that does not replay) is its ECO codes.
+  late final RepertoireMatch match = repertoireOpeningMatch(
+    ecoCodes: selection.filter.exactEcoCodes,
+    moves: selection.movePath,
+    aggregate: _isCodes,
+  );
+
+  /// The position a named line ends on, as a FEN: what its older games are
+  /// asked by. Null for an opening matched by ECO code.
+  late final String? positionFen =
+      _isCodes ? null : repertoireLineEnd(selection.movePath)?.fen;
+
+  Map<String, Object?> toJson() => {
+    'eco': selection.filter.code,
+    'label': selection.hierarchyLabel,
+    'moves': selection.movePath,
+    'aggregate': selection.isAggregate,
+  };
+
+  static RepertoireOpening? fromJson(Object? raw) {
+    if (raw is! Map || raw['eco'] is! String || raw['label'] is! String) {
+      return null;
+    }
+    final code = (raw['eco'] as String).trim();
+    final label = (raw['label'] as String).trim();
+    if (code.isEmpty || label.isEmpty) return null;
+    return RepertoireOpening(
+      OpeningSearchSelection(
+        filter: GameEcoFilter.forCode(code),
+        hierarchyLabel: label,
+        movePath: switch (raw['moves']) {
+          final List moves => moves.whereType<String>().toList(),
+          _ => const [],
+        },
+        isAggregate: raw['aggregate'] == true,
+      ),
+    );
+  }
+}
+
+enum RepertoireStarChoice { off, quiet, notify }
+
+/// The push subscription receives the feed's exact union, never its sort or
+/// the floating Live First preference. No code set means alerts are off.
+// Desktop deviation from the phone copy: its GameEcoFilter can hold several
+// codes at once, this app's holds one. The alert criteria therefore read the
+// union from the RepertoireMatch (the same codes the phone unions into its
+// filter) instead of from a combined GameFilter.
+Map<String, dynamic> repertoireAlertParameters({
+  RepertoireMatch? match,
+  GameFilter? filters,
+}) {
+  final codes = match?.fallbackEcoCodes ?? const <String>[];
+  return {
+    'p_on': codes.isNotEmpty,
+    'p_eco_codes': codes,
+    'p_pace': filters?.timeControl.name ?? GameTimeControlFilter.all.name,
+    'p_min_rating': filters?.minRating ?? GameFilter.defaultMinRating,
+    'p_max_rating': filters?.maxRating ?? GameFilter.absoluteMaxRating,
+  };
+}
+
+/// The alert subscription [state] carries: its openings matched, with its
+/// saved pace and rating bounds, or nothing when the star is not on notify.
+Map<String, dynamic> repertoireStateAlertParameters(RepertoireState state) =>
+    repertoireAlertParameters(
+      match:
+          state.star == RepertoireStarChoice.notify
+              ? repertoireMatchOf(openings: state.openings)
+              : null,
+      filters: state.star == RepertoireStarChoice.notify ? state.filters : null,
+    );
+
+typedef RepertoireAlertWriter =
+    Future<void> Function(String account, Map<String, dynamic> params);
+
+final repertoireAlertWriterProvider = Provider<RepertoireAlertWriter>((ref) {
+  return (account, params) async {
+    final supabase = ref.read(supabaseProvider);
+    final user = supabase.auth.currentUser;
+    if (user == null || user.isAnonymous || user.id != account) {
+      throw StateError('Repertoire account changed');
+    }
+    try {
+      await supabase.rpc('set_repertoire_alerts', params: params);
+    } on PostgrestException catch (error) {
+      // Older servers have no subscription to clear. Never report a new
+      // subscription as saved when the server cannot accept it.
+      if (error.code != 'PGRST202' || params['p_on'] == true) rethrow;
+    }
+  };
+});
+
+/// Whether this server takes Repertoire alerts: true or false once
+/// [repertoireAlertProbeProvider] has answered this session, null before.
+final repertoireAlertsAvailableProvider = StateProvider<bool?>((ref) => null);
+
+/// Asks the server whether it has `set_repertoire_alerts`. Null when the
+/// answer is unknown (offline, an unexpected error).
+typedef RepertoireAlertProbe = Future<bool?> Function(String account);
+
+/// Sends "alerts off". Call it only while the star is off: there is no
+/// subscription then, so the probe changes nothing on a server that has the
+/// function, and a server without it answers PGRST202.
+final repertoireAlertProbeProvider = Provider<RepertoireAlertProbe>((ref) {
+  return (account) async {
+    try {
+      final supabase = ref.read(supabaseProvider);
+      final user = supabase.auth.currentUser;
+      if (user == null || user.isAnonymous || user.id != account) return null;
+      await supabase.rpc(
+        'set_repertoire_alerts',
+        params: repertoireAlertParameters(),
+      );
+      return true;
+    } on PostgrestException catch (error) {
+      return error.code == 'PGRST202' ? false : null;
+    } catch (_) {
+      return null;
+    }
+  };
+});
+
+class RepertoireState {
+  RepertoireState({
+    List<RepertoireOpening> openings = const [],
+    GameFilter? filters,
+    RepertoireStarChoice star = RepertoireStarChoice.off,
+  }) : openings = List.unmodifiable(openings),
+       star = openings.isEmpty ? RepertoireStarChoice.off : star,
+       filters = GameFilter().copyWith(
+         eco: GameEcoFilter.all,
+         timeControl: filters?.timeControl,
+         minRating: filters?.minRating,
+         maxRating: filters?.maxRating,
+         sorts: filters?.sorts,
+       );
+
+  final List<RepertoireOpening> openings;
+  final GameFilter filters;
+  final RepertoireStarChoice star;
+
+  // No combined games filter here: desktop GameEcoFilter holds one code.
+  // The feed and the alerts read the RepertoireMatch union instead.
+
+  String encode() => jsonEncode({
+    'openings': openings.map((opening) => opening.toJson()).toList(),
+    'star': star.name,
+    'filters': {
+      'timeControl': filters.timeControl.name,
+      'minRating': filters.minRating,
+      'maxRating': filters.maxRating,
+      'sorts': [
+        for (final sort in filters.sorts)
+          {'field': sort.field.name, 'direction': sort.direction.name},
+      ],
+    },
+  });
+
+  factory RepertoireState.decode(String? raw) {
+    if (raw == null) return RepertoireState();
+    try {
+      final doc = jsonDecode(raw);
+      if (doc is! Map) return RepertoireState();
+      final data = doc['filters'];
+      final filter =
+          data is Map
+              ? GameFilter(
+                timeControl: _enumValue(
+                  GameTimeControlFilter.values,
+                  data['timeControl'],
+                ),
+                sorts: _decodeSorts(data['sorts']),
+                minRating:
+                    (data['minRating'] as int?) ?? GameFilter.defaultMinRating,
+                maxRating:
+                    (data['maxRating'] as int?) ?? GameFilter.absoluteMaxRating,
+              )
+              : null;
+      final seen = <String>{};
+      final items = doc['openings'];
+      return RepertoireState(
+        openings:
+            items is List
+                ? [
+                  for (final item in items)
+                    if (RepertoireOpening.fromJson(item) case final opening?)
+                      if (seen.add(opening.id)) opening,
+                ]
+                : const [],
+        filters: filter,
+        star: _enumValue(RepertoireStarChoice.values, doc['star']),
+      );
+    } on FormatException {
+      return RepertoireState();
+    } on TypeError {
+      return RepertoireState();
+    }
+  }
+
+  static List<GameSortCriterion> _decodeSorts(Object? raw) {
+    if (raw is! List) return const [];
+    return [
+      for (final sort in raw.whereType<Map>())
+        for (final field in GamebaseSortField.values)
+          if (sort['field'] == field.name)
+            GameSortCriterion(
+              field: field,
+              direction:
+                  sort['direction'] == 'asc'
+                      ? GamebaseSortDirection.asc
+                      : GamebaseSortDirection.desc,
+            ),
+    ];
+  }
+
+  static T _enumValue<T extends Enum>(List<T> values, Object? name) =>
+      values.where((value) => value.name == name).firstOrNull ?? values.first;
+}
+
+/// What a whole repertoire matches games by: every opening and every
+/// position together, each as [RepertoireOpening.match] and
+/// [RepertoirePosition.match] read it. Order does not matter, and entries
+/// that reach one position share one key.
+RepertoireMatch repertoireMatchOf({
+  Iterable<RepertoireOpening> openings = const [],
+  Iterable<RepertoirePosition> positions = const [],
+}) => RepertoireMatch.union([
+  for (final opening in openings) opening.match,
+  for (final position in positions) position.match,
+]);
+
+/// The match of everything [account] saved, for the feed of the whole
+/// repertoire. Empty when nothing is saved; a repertoire of positions alone
+/// has one. One entry's feed takes that entry's own `match`.
+final repertoireMatchProvider = Provider.family<RepertoireMatch, String?>(
+  (ref, account) => repertoireMatchOf(
+    openings: ref.watch(
+      myRepertoireProvider(account).select((state) => state.openings),
+    ),
+    positions: ref.watch(repertoirePositionsProvider(account)),
+  ),
+);
+
+/// The saved names and presentation stay local. Only the opted-in, private
+/// alert criteria are sent to the server. The null scope is guest.
+final myRepertoireProvider =
+    NotifierProvider.family<MyRepertoireNotifier, RepertoireState, String?>(
+      MyRepertoireNotifier.new,
+    );
+
+class MyRepertoireNotifier extends FamilyNotifier<RepertoireState, String?> {
+  bool _writing = false;
+
+  String get _storageKey => 'my_repertoire_v1:${arg ?? ''}';
+  SharedPreferences? get _prefs =>
+      SharedPreferencesService.instance.prefsOrNull;
+
+  @override
+  RepertoireState build(String? arg) =>
+      RepertoireState.decode(_prefs?.getString(_storageKey));
+
+  Future<RepertoireSave> save(
+    OpeningSearchSelection selection, {
+    required bool premium,
+    String? replaceId,
+    GameFilter? firstFilters,
+  }) async {
+    if (selection.filter.code == null) return RepertoireSave.unavailable;
+    final opening = RepertoireOpening(selection);
+    final items = state.openings.toList();
+    final replaceIndex = items.indexWhere((item) => item.id == replaceId);
+    if (replaceId != null && replaceIndex < 0) {
+      return RepertoireSave.unavailable;
+    }
+    if (items.asMap().entries.any(
+      (entry) => entry.key != replaceIndex && entry.value.id == opening.id,
+    )) {
+      return RepertoireSave.duplicate;
+    }
+    if (replaceIndex >= 0) {
+      items[replaceIndex] = opening;
+    } else {
+      if (!premium &&
+          repertoireFull(
+            openings: items.length,
+            positions: ref.read(repertoirePositionsProvider(arg)).length,
+          )) {
+        return RepertoireSave.limit;
+      }
+      items.add(opening);
+    }
+    final next = RepertoireState(
+      openings: items,
+      star: state.star,
+      filters:
+          state.openings.isEmpty
+              ? firstFilters ?? state.filters
+              : state.filters,
+    );
+    return await _write(next)
+        ? RepertoireSave.saved
+        : RepertoireSave.unavailable;
+  }
+
+  Future<bool> remove(String id) => _write(
+    RepertoireState(
+      openings: state.openings.where((item) => item.id != id).toList(),
+      filters: state.filters,
+      star: state.star,
+    ),
+  );
+
+  Future<bool> setFilters(GameFilter filter) => _write(
+    RepertoireState(
+      openings: state.openings,
+      filters: filter,
+      star: state.star,
+    ),
+  );
+
+  Future<bool> setStar(RepertoireStarChoice choice) {
+    if (arg == null || state.openings.isEmpty) return Future.value(false);
+    return _write(
+      RepertoireState(
+        openings: state.openings,
+        filters: state.filters,
+        star: choice,
+      ),
+    );
+  }
+
+  Future<bool> _write(RepertoireState next) async {
+    final prefs = _prefs;
+    if (prefs == null || _writing) return false;
+    _writing = true;
+    final previous = state;
+    final before = repertoireStateAlertParameters(previous);
+    final after = repertoireStateAlertParameters(next);
+    final updateAlerts = jsonEncode(before) != jsonEncode(after);
+    var savedLocally = false;
+    try {
+      savedLocally = await prefs.setString(_storageKey, next.encode());
+      if (!savedLocally) return false;
+      if (updateAlerts) {
+        final account = arg;
+        if (account == null) throw StateError('No repertoire account');
+        await ref.read(repertoireAlertWriterProvider)(account, after);
+      }
+      state = next;
+      return true;
+    } catch (_) {
+      if (savedLocally) {
+        try {
+          await prefs.setString(_storageKey, previous.encode());
+        } catch (_) {
+          // Keep the previous visible state rather than claiming the alert
+          // change succeeded.
+        }
+      }
+      return false;
+    } finally {
+      _writing = false;
+    }
+  }
+}

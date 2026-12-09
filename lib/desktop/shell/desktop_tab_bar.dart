@@ -2169,5 +2169,7 @@ IconData _iconFor(TabKind kind) {
     case TabKind.collections:
     case TabKind.collectionWorkspace:
       return Icons.auto_stories_outlined;
+    case TabKind.repertoire:
+      return Icons.account_tree_outlined;
   }
 }

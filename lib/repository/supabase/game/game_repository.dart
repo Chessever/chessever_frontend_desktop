@@ -1,9 +1,11 @@
 // repositories/game_repository.dart
 import 'dart:convert';
 
+import 'package:chessever/desktop/repertoire/repertoire_match.dart';
 import 'package:chessever/repository/supabase/game/games.dart';
 import 'package:chessever/repository/supabase/base_repository.dart';
 import 'package:chessever/widgets/game_filter/game_filter_model.dart';
+import 'package:supabase_flutter/supabase_flutter.dart' show PostgrestException;
 import 'package:flutter/foundation.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
@@ -396,6 +398,54 @@ String formatSmartEventDay(DateTime day) {
       '${day.month.toString().padLeft(2, '0')}-'
       '${day.day.toString().padLeft(2, '0')}';
 }
+
+/// The day rows of a Repertoire feed, read through `repertoire_games`.
+///
+/// [_smartEventDaySelectColumns] with every other column the feed's filters
+/// and orders name: `is_mirror` and `player_max_rating`, and the rounds the
+/// started-round filter reads. Selecting them all is valid whether or not
+/// the server builds the RPC result from the selected columns only, and
+/// should a server still reject the request, the feed reads by ECO code
+/// alone ([repertoireRpcRejected]). Mirrors the phone app's constant.
+const String _repertoireDaySelectColumns =
+    '$_smartEventDaySelectColumns,\n'
+    'is_mirror,\n'
+    'player_max_rating,\n'
+    'rounds!games_round_id_fkey!inner(starts_at)';
+
+/// The arguments of `repertoire_games` for [match] on the inclusive UTC game
+/// days [from]..[to]. Every list always travels, empty when it holds
+/// nothing: the request is a POST, so they go as JSON arrays in its body.
+/// `p_unindexed_eco_codes` lists, for the games the server has not indexed,
+/// the codes of the named lines matched by position.
+@visibleForTesting
+Map<String, dynamic> repertoireGamesRpcParams(
+  RepertoireMatch match, {
+  required DateTime from,
+  required DateTime to,
+}) => {
+  'p_position_keys': match.positionKeys,
+  'p_eco_codes': match.ecoCodes,
+  'p_unindexed_eco_codes': match.unindexedEcoCodes,
+  'p_day_from': formatSmartEventDay(from),
+  'p_day_to': formatSmartEventDay(to),
+};
+
+/// Whether [error], the answer to a Repertoire read through
+/// `repertoire_games` or `repertoire_newest_day`, says this server cannot
+/// take the request as it is built: it has no such function (`PGRST202`, or
+/// `42883` naming one of the two), or it rejects the request's shape
+/// (`PGRST100` parse, `PGRST200` relationship, `PGRST203` overload, `42703`
+/// column). The feed then reads by ECO code alone. A timeout (`57014`), a
+/// network failure and every other error are real ones and propagate.
+@visibleForTesting
+bool repertoireRpcRejected(PostgrestException error) => switch (error.code) {
+  'PGRST202' || 'PGRST100' || 'PGRST200' || 'PGRST203' || '42703' => true,
+  '42883' =>
+    error.message.contains('repertoire_games') ||
+        error.message.contains('repertoire_newest_day'),
+  _ => false,
+};
 
 /// Cap on newest-`game_day` probes for one countrymen date page. Each probe
 /// is a single-row query (~200ms); this is a runaway guard, not a timeout.
@@ -1188,9 +1238,7 @@ class GameRepository extends BaseRepository {
   /// differ: the federation archive names relay games by either.
   /// [rawFetched] counts every row read, decoded or not, so a caller knows
   /// when the last page came back short.
-  Future<
-    ({List<Games> games, Map<String, String> lichessIds, int rawFetched})
-  >
+  Future<({List<Games> games, Map<String, String> lichessIds, int rawFetched})>
   getHeadToHeadGamesPage({
     List<int>? fideIds,
     List<String>? federations,
@@ -1856,6 +1904,160 @@ class GameRepository extends BaseRepository {
       final parsed = DateTime.tryParse(rawDay);
       if (parsed == null) return null;
       return DateTime(parsed.year, parsed.month, parsed.day);
+    });
+  }
+
+  /// Newest day holding games for a Repertoire [match], through
+  /// `repertoire_newest_day`, or null when it matches nothing (or matches by
+  /// position only on a server without the position RPCs, where an ECO
+  /// query has nothing to ask for). [before] walks strictly older, as
+  /// [getCurrentSmartEventDay] does. Mirrors the phone app's read.
+  Future<DateTime?> getRepertoireNewestDay({
+    required RepertoireMatch match,
+    GameFilter? filter,
+    DateTime? before,
+  }) async {
+    return handleApiCall(() async {
+      // The non-ECO arguments `repertoire_newest_day` takes, as the phone
+      // app's day probe sends them for a Repertoire read.
+      Map<String, dynamic> dayParams(GameFilter? f) => {
+        'p_before': before == null ? null : formatSmartEventDay(before),
+        'p_min_rating': null,
+        'p_max_rating': null,
+        'p_time_controls': null,
+        'p_eco_codes': null,
+        'p_live_only': false,
+        'p_completed_only': false,
+        'p_search': null,
+        'p_results': switch (f?.result) {
+          GameResultFilter.whiteWins => const ['1-0'],
+          GameResultFilter.blackWins => const ['0-1'],
+          GameResultFilter.draw => _smartEventDrawStatusValues,
+          GameResultFilter.all || null => null,
+        },
+        'p_min_year':
+            f == null || f.minYear == GameFilter.defaultMinYear
+                ? null
+                : f.minYear,
+        'p_max_year':
+            f == null || f.maxYear >= DateTime.now().year ? null : f.maxYear,
+        'p_online': switch (f?.online) {
+          GameOnlineFilter.online => true,
+          GameOnlineFilter.otb => false,
+          GameOnlineFilter.all || null => null,
+        },
+      };
+      try {
+        final rawDay = await supabase.rpc(
+          'repertoire_newest_day',
+          params: {
+            ...dayParams(filter?.copyWith(eco: GameEcoFilter.all)),
+            'p_eco_codes': match.ecoCodes,
+            'p_position_keys': match.positionKeys,
+            'p_unindexed_eco_codes': match.unindexedEcoCodes,
+          },
+        );
+        if (rawDay == null) return null;
+        final parsed = DateTime.tryParse(rawDay as String);
+        if (parsed == null) return null;
+        return DateTime(parsed.year, parsed.month, parsed.day);
+      } on PostgrestException catch (error) {
+        if (!repertoireRpcRejected(error)) rethrow;
+        // ECO-only fallback: every opening's codes, named lines included.
+        // Desktop GameEcoFilter holds one code, so the union filters the
+        // eco column here directly instead of travelling in a GameFilter.
+        final codes = match.fallbackEcoCodes;
+        if (codes.isEmpty) return null;
+        dynamic dayQuery = supabase
+            .from('games')
+            .select('game_day')
+            .not('game_day', 'is', null)
+            .lte('game_day', formatSmartEventDay(DateTime.now()))
+            .inFilter('eco', codes);
+        if (before != null) {
+          dayQuery = dayQuery.lt('game_day', formatSmartEventDay(before));
+        }
+        final response = await dayQuery
+            .order('game_day', ascending: false, nullsFirst: false)
+            .limit(1);
+        final rows = response as List;
+        if (rows.isEmpty) return null;
+        final rawDay = rows.first['game_day'] as String?;
+        final parsed = rawDay == null ? null : DateTime.tryParse(rawDay);
+        if (parsed == null) return null;
+        return DateTime(parsed.year, parsed.month, parsed.day);
+      }
+    });
+  }
+
+  /// Every game for a Repertoire [match] on [day], through
+  /// `repertoire_games`, newest first. On a server without the position
+  /// RPCs the read falls back to the ECO codes of every opening (named
+  /// lines included), as older phone builds asked. Mirrors the phone app.
+  Future<List<Games>> getRepertoireGamesOnDay({
+    required RepertoireMatch match,
+    required DateTime day,
+    GameFilter? filter,
+  }) async {
+    return handleApiCall(() async {
+      final normalizedDay = DateTime(day.year, day.month, day.day);
+      final withoutEco = filter?.copyWith(eco: GameEcoFilter.all);
+      List<Games> decode(List<dynamic> rows) => [
+        for (final row in rows)
+          if (row is Map) Games.fromJson(Map<String, dynamic>.from(row)),
+      ];
+      try {
+        final rows = await _readAllRows((from, to) {
+          dynamic query = _applyCurrentSmartEventPredicates(
+            supabase.rpc(
+              'repertoire_games',
+              params: repertoireGamesRpcParams(
+                match,
+                from: normalizedDay,
+                to: normalizedDay,
+              ),
+            ),
+            liveOnly: false,
+            requiresMove: false,
+            extraFilter: withoutEco,
+          ).select(_repertoireDaySelectColumns);
+          return query
+              .order('last_move_time', ascending: false, nullsFirst: false)
+              .order('player_max_rating', ascending: false, nullsFirst: false)
+              .order('id', ascending: true)
+              .range(from, to);
+        }, label: 'repertoire games on ${formatSmartEventDay(normalizedDay)}');
+        return decode(rows);
+      } on PostgrestException catch (error) {
+        if (!repertoireRpcRejected(error)) rethrow;
+        final codes = match.fallbackEcoCodes;
+        if (codes.isEmpty) return const <Games>[];
+        final rows = await _readAllRows(
+          (from, to) {
+            dynamic query = _applyCurrentSmartEventPredicates(
+              supabase
+                  .from('games')
+                  .select(
+                    '$_smartEventDaySelectColumns,\n'
+                    'rounds!games_round_id_fkey!inner(starts_at)',
+                  )
+                  .eq('game_day', formatSmartEventDay(normalizedDay))
+                  .inFilter('eco', codes),
+              liveOnly: false,
+              requiresMove: false,
+              extraFilter: withoutEco,
+            );
+            return query
+                .order('last_move_time', ascending: false, nullsFirst: false)
+                .order('player_max_rating', ascending: false, nullsFirst: false)
+                .order('id', ascending: true)
+                .range(from, to);
+          },
+          label:
+              'repertoire games by ECO on ${formatSmartEventDay(normalizedDay)}',
+        );
+        return decode(rows);
+      }
     });
   }
 

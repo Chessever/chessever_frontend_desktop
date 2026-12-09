@@ -25,6 +25,10 @@ enum DesktopPane {
   play,
   settings,
   inbox,
+
+  /// The reader's Repertoire (saved openings and positions). Added last so
+  /// existing pane order and number shortcuts do not reshuffle.
+  repertoire,
 }
 
 /// Maps a sidebar pane identifier to its corresponding tab kind.
@@ -58,6 +62,8 @@ TabKind tabKindForPane(DesktopPane pane) {
       return TabKind.play;
     case DesktopPane.settings:
       return TabKind.settings;
+    case DesktopPane.repertoire:
+      return TabKind.repertoire;
   }
 }
 
@@ -121,6 +127,8 @@ DesktopPane? paneForTabKind(TabKind kind) {
       // Subscreen of the desktop preferences pane: keep the Settings
       // sidebar item highlighted while it is foregrounded.
       return DesktopPane.settings;
+    case TabKind.repertoire:
+      return DesktopPane.repertoire;
   }
 }
 

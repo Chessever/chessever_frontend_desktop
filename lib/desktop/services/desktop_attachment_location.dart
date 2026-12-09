@@ -89,6 +89,7 @@ DesktopAttachment? _attachmentLocation(Uri original) {
   // site-page tab.
   if (!prefixed && SitePage.ofPath('/$page') != null) return local(page);
   if (root == 'reports') return local(['app', ...path].join('/'));
+  if (root == 'repertoire') return local(['app', ...path].join('/'));
   if (page == 'home/my-space') return handoff(['app', 'my-space']);
   if (page == 'my-space/prep') return local('players');
   if (page == 'my-space/library') return local('databases');

@@ -249,6 +249,11 @@ class WebSignInPreviewLocation {
       DesktopPane.settings,
       'private',
     ),
+    TabKind.repertoire => const WebSignInPreviewLocation(
+      'Repertoire',
+      DesktopPane.repertoire,
+      'private',
+    ),
   };
 
   factory WebSignInPreviewLocation.fromUri(Uri uri) {

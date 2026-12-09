@@ -22,6 +22,7 @@ import 'package:chessever/desktop/panes/desktop_likes_pane.dart';
 import 'package:chessever/desktop/panes/desktop_news_pane.dart';
 import 'package:chessever/desktop/panes/desktop_head_to_head_pane.dart';
 import 'package:chessever/desktop/panes/desktop_reports_pane.dart';
+import 'package:chessever/desktop/panes/repertoire_pane.dart';
 import 'package:chessever/desktop/panes/desktop_site_page_pane.dart';
 import 'package:chessever/desktop/panes/desktop_whats_new_home_pane.dart';
 
@@ -1344,6 +1345,8 @@ Widget resolveDesktopTabContent(
       return DesktopReportsPane(tabId: tab.id);
     case TabKind.headToHead:
       return DesktopHeadToHeadPane(tabId: tab.id);
+    case TabKind.repertoire:
+      return RepertoirePane(tabId: tab.id);
     case TabKind.sitePage:
       return DesktopSitePagePane(tabId: tab.id);
     case TabKind.library:

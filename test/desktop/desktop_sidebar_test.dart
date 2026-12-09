@@ -62,7 +62,14 @@ void main() {
   });
 
   test('primary sidebar route shortcuts follow the visual route order', () {
-    const labels = ['Home', 'Library', 'Prepare', 'Board', 'Play'];
+    const labels = [
+      'Home',
+      'Library',
+      'Prepare',
+      'Board',
+      'Play',
+      'Repertoire',
+    ];
     expect(
       debugDesktopSidebarLabelsInOrder().skip(1).take(labels.length),
       labels,
@@ -91,6 +98,7 @@ void main() {
 
       DesktopPane.board,
       DesktopPane.play,
+      DesktopPane.repertoire,
     ]);
     expect(bindings.map((binding) => binding.key), [
       LogicalKeyboardKey.digit1,
@@ -98,6 +106,7 @@ void main() {
       LogicalKeyboardKey.digit3,
       LogicalKeyboardKey.digit4,
       LogicalKeyboardKey.digit5,
+      LogicalKeyboardKey.digit6,
     ]);
     for (var index = 0; index < bindings.length; index++) {
       final label = debugDesktopSidebarLabelsInOrder()[index + 1];
