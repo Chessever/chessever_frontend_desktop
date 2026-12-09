@@ -121,6 +121,7 @@ import 'package:chessever/desktop/widgets/board_annotation_layer.dart';
 import 'package:chessever/desktop/widgets/board_resize_handle.dart';
 import 'package:chessever/desktop/widgets/board_wheel_navigation.dart';
 import 'package:chessever/desktop/widgets/board_3d/desktop_board_3d.dart';
+import 'package:chessever/desktop/widgets/board_game_info_strip.dart';
 import 'package:chessever/desktop/widgets/board_like_button.dart';
 import 'package:chessever/desktop/widgets/cursor_mode.dart';
 import 'package:chessever/desktop/widgets/desktop_chess_board.dart';
@@ -11105,7 +11106,69 @@ class _BoardArea extends ConsumerWidget {
     final topRowHeight = chromeMetrics.topRowHeight;
     final bottomRowHeight = chromeMetrics.bottomRowHeight;
     final headerGapTotal = chromeMetrics.headerGapTotal;
-    final extraVertical = topRowHeight + bottomRowHeight + headerGapTotal;
+    final stripHeight = pictureInPicture ? 0.0 : BoardGameInfoStrip.height;
+    final extraVertical =
+        topRowHeight + bottomRowHeight + headerGapTotal + stripHeight;
+    final gameSummary =
+        boardArgs?.eventGames
+            .where((game) => game.id == activeGameId)
+            .firstOrNull ??
+        tournamentGame;
+
+    String? firstGameInfo(Iterable<String?> options) {
+      for (final option in options) {
+        final value = option?.trim();
+        if (value != null && value.isNotEmpty && value != '?' && value != '-') {
+          return value;
+        }
+      }
+      return null;
+    }
+
+    final eventNames = [
+      sourceGame?.eventName,
+      boardArgs?.tournamentTitle,
+      sourceGame?.tourName,
+      pgn('Event'),
+    ];
+    final eventSlug = RegExp(r'^[a-z0-9]+(?:-[a-z0-9]+)+$');
+    final eventTitle =
+        firstGameInfo(
+          eventNames.where((name) => !eventSlug.hasMatch(name?.trim() ?? '')),
+        ) ??
+        firstGameInfo(eventNames)
+            ?.split('-')
+            .map((part) {
+              if (part.isEmpty) return part;
+              return part == 'fide'
+                  ? 'FIDE'
+                  : part[0].toUpperCase() + part.substring(1);
+            })
+            .join(' ');
+    final pgnRound = firstGameInfo([pgn('Round')]);
+    final roundTitle =
+        firstGameInfo([gameSummary?.roundName, gameSummary?.roundLabel]) ??
+        (pgnRound == null
+            ? null
+            : RegExp(r'^\d').hasMatch(pgnRound)
+            ? 'Round $pgnRound'
+            : pgnRound);
+    final gameStrip =
+        pictureInPicture
+            ? null
+            : BoardGameInfoStrip(
+              tabId: tabId,
+              title:
+                  eventTitle ??
+                  (hasPlayerInfo
+                      ? '$displayWhiteName – $displayBlackName'
+                      : 'Analysis board'),
+              round: roundTitle == eventTitle ? null : roundTitle,
+              boardNumber:
+                  sourceGame?.boardNr ??
+                  gameSummary?.boardNumber ??
+                  int.tryParse(pgn('Board')),
+            );
 
     // Top header is whichever player sits at the top of the board: black
     // when not flipped, white when flipped. Nothing here depends on the
@@ -11314,6 +11377,7 @@ class _BoardArea extends ConsumerWidget {
                   topRowHeight: topRowHeight,
                   bottomRowHeight: bottomRowHeight,
                   topHeader: topHeader,
+                  gameStrip: gameStrip,
                   presentationPlayers: presentationPlayers,
                   bottomHeader: bottomHeader,
                 );
@@ -11378,7 +11442,7 @@ class _BoardArea extends ConsumerWidget {
                                 : constraints.biggest,
                         boardSize: boardSize,
                         boardWithBar: boardWithBar,
-                        topRowHeight: topRowHeight,
+                        topRowHeight: topRowHeight + stripHeight,
                         bottomRowHeight: bottomRowHeight,
                         headerGap: _BoardArea.headerGap,
                       );
@@ -11421,6 +11485,7 @@ class _BoardArea extends ConsumerWidget {
     required double topRowHeight,
     required double bottomRowHeight,
     required Widget? topHeader,
+    required Widget? gameStrip,
     required Board3DPlayers? presentationPlayers,
     required Widget? bottomHeader,
   }) {
@@ -11452,6 +11517,7 @@ class _BoardArea extends ConsumerWidget {
               tabId: tabId,
               boardRenderKey: boardRenderKey,
               presentationPlayers: presentationPlayers,
+              showInlineViewSelector: gameStrip == null,
               liveClockGameId: isOnScreen && isLiveAtTip ? activeGameId : null,
               boardSize: boardSize,
               fen: fen,
@@ -11536,58 +11602,70 @@ class _BoardArea extends ConsumerWidget {
 
     return Center(
       heightFactor: compact ? 1 : null,
-      child: Stack(
-        clipBehavior: Clip.none,
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
         children: [
-          RepaintBoundary(
-            key: shareCaptureKey,
-            child: ColoredBox(
-              color: kBackgroundColor,
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  chromeRow(height: topRowHeight, header: topHeader),
-                  SizedBox(height: _BoardArea.headerGap),
-                  boardRow,
-                  SizedBox(height: _BoardArea.headerGap),
-                  chromeRow(height: bottomRowHeight, header: bottomHeader),
-                ],
-              ),
+          if (gameStrip != null)
+            SizedBox(
+              width: boardWithBar,
+              child: Padding(padding: rowInsets, child: gameStrip),
             ),
-          ),
-          if (showTobyBar)
-            Positioned(
-              top: topRowHeight + _BoardArea.headerGap,
-              right: 0,
-              width: _tobyBarWidth,
-              height: boardSize,
-              child: SizedBox(
-                key: e2eKey(E2eIds.boardTobyBar),
-                width: _tobyBarWidth,
-                height: boardSize,
-                child: TobyBarSurface(
-                  target:
-                      tobyBarSettled
-                          ? tobyTarget
-                          : const TobyTarget.idle(TobyIdleReason.background),
-                  controller: tobyPanel,
-                  result: tobyResult,
-                  positionKey: tobyPositionKey,
-                  flipped: flipped,
-                  width: _tobyBarWidth,
-                  height: boardSize,
+          Stack(
+            clipBehavior: Clip.none,
+            children: [
+              RepaintBoundary(
+                key: shareCaptureKey,
+                child: ColoredBox(
+                  color: kBackgroundColor,
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      chromeRow(height: topRowHeight, header: topHeader),
+                      SizedBox(height: _BoardArea.headerGap),
+                      boardRow,
+                      SizedBox(height: _BoardArea.headerGap),
+                      chromeRow(height: bottomRowHeight, header: bottomHeader),
+                    ],
+                  ),
                 ),
               ),
-            ),
-          if (hasHeaders && !focusMode && resizeHandle != null)
-            Positioned(
-              // Coordinates are inside the squares, not a separate gutter.
-              // Keep the target in the extreme 16px corner, away from the
-              // piece centre, and outside share exports.
-              bottom: bottomRowHeight + _BoardArea.headerGap,
-              right: showTobyBar ? _boardTobyReservation : 0.0,
-              child: SizedBox.square(dimension: 16, child: resizeHandle),
-            ),
+              if (showTobyBar)
+                Positioned(
+                  top: topRowHeight + _BoardArea.headerGap,
+                  right: 0,
+                  width: _tobyBarWidth,
+                  height: boardSize,
+                  child: SizedBox(
+                    key: e2eKey(E2eIds.boardTobyBar),
+                    width: _tobyBarWidth,
+                    height: boardSize,
+                    child: TobyBarSurface(
+                      target:
+                          tobyBarSettled
+                              ? tobyTarget
+                              : const TobyTarget.idle(
+                                TobyIdleReason.background,
+                              ),
+                      controller: tobyPanel,
+                      result: tobyResult,
+                      positionKey: tobyPositionKey,
+                      flipped: flipped,
+                      width: _tobyBarWidth,
+                      height: boardSize,
+                    ),
+                  ),
+                ),
+              if (hasHeaders && !focusMode && resizeHandle != null)
+                Positioned(
+                  // Coordinates are inside the squares, not a separate gutter.
+                  // Keep the target in the extreme 16px corner, away from the
+                  // piece centre, and outside share exports.
+                  bottom: bottomRowHeight + _BoardArea.headerGap,
+                  right: showTobyBar ? _boardTobyReservation : 0.0,
+                  child: SizedBox.square(dimension: 16, child: resizeHandle),
+                ),
+            ],
+          ),
         ],
       ),
     );
@@ -11687,6 +11765,7 @@ class _BoardWithAnnotations extends ConsumerWidget {
     required this.tabId,
     required this.boardRenderKey,
     required this.presentationPlayers,
+    required this.showInlineViewSelector,
     required this.liveClockGameId,
     required this.boardSize,
     required this.fen,
@@ -11721,6 +11800,7 @@ class _BoardWithAnnotations extends ConsumerWidget {
   final String tabId;
   final String boardRenderKey;
   final Board3DPlayers? presentationPlayers;
+  final bool showInlineViewSelector;
   final String? liveClockGameId;
   final double boardSize;
   final String fen;
@@ -12019,6 +12099,7 @@ class _BoardWithAnnotations extends ConsumerWidget {
                     size: boardSize,
                     fen: fen,
                     presentationWorkspace: presentationWorkspace,
+                    showInlineViewSelector: showInlineViewSelector,
                     presentationPlayers: bezelPlayers,
                     onProjectedAnnotation: projectAnnotation,
                     onPresentationPrimaryInput: () {

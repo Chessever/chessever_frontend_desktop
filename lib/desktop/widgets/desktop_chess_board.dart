@@ -44,6 +44,7 @@ class DesktopChessBoard extends ConsumerStatefulWidget {
     this.squareHighlightsUnderPieces = false,
     this.isCheck = false,
     this.presentationWorkspace,
+    this.showInlineViewSelector = true,
     this.onProjectedAnnotation,
     this.onPresentationPrimaryInput,
     this.onPresentationStep,
@@ -81,6 +82,7 @@ class DesktopChessBoard extends ConsumerStatefulWidget {
   final bool squareHighlightsUnderPieces;
   final bool isCheck;
   final String? presentationWorkspace;
+  final bool showInlineViewSelector;
   final Board3DAnnotation? onProjectedAnnotation;
   final VoidCallback? onPresentationPrimaryInput;
   final ValueChanged<int>? onPresentationStep;
@@ -283,6 +285,7 @@ class _DesktopChessBoardState extends ConsumerState<DesktopChessBoard> {
     if (workspace == null) return flatBoard;
     return DesktopBoardPresentation(
       workspace: workspace,
+      showInlineViewSelector: widget.showInlineViewSelector,
       game: _controller.game,
       pieces: _piecesForFen(widget.fen),
       orientation: widget.orientation,

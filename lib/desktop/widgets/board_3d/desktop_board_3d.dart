@@ -38,6 +38,13 @@ final _viewControlPointers = Expando<bool>();
 bool boardViewControlHandled(PointerDownEvent event) =>
     _viewControlPointers[event.original ?? event] == true;
 
+Widget boardViewControlRegion(Widget child) => Listener(
+  behavior: HitTestBehavior.opaque,
+  onPointerDown:
+      (event) => _viewControlPointers[event.original ?? event] = true,
+  child: child,
+);
+
 String? board3DMoveGlyph(String? classification) => switch (classification) {
   'brilliant' => '‼',
   'goodMove' => '!',
@@ -59,6 +66,104 @@ final boardPresentationProvider = StateProvider.autoDispose
     .family<BoardPresentation, String>(
       (ref, workspace) => BoardPresentation.flat,
     );
+
+// A fresh token lets the selector request 3D again after a renderer failure.
+final _boardViewRequests = StateProvider.autoDispose
+    .family<({_BoardViewOption view, Object token})?, String>((ref, _) => null);
+final _boardViewFailed = StateProvider.autoDispose.family<bool, String>(
+  (ref, _) => false,
+);
+
+/// The view control can live in the main board's header or above an embedded board.
+class DesktopBoardViewSelector extends ConsumerWidget {
+  const DesktopBoardViewSelector({
+    super.key,
+    required this.workspace,
+    this.inStrip = false,
+  });
+
+  final String workspace;
+  final bool inStrip;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    if (!board3DFrameSupported) return const SizedBox.shrink();
+    final threeD =
+        ref.watch(boardPresentationProvider(workspace)) ==
+        BoardPresentation.threeD;
+    final failed = ref.watch(_boardViewFailed(workspace));
+    final view = threeD ? _BoardViewOption.threeD : _BoardViewOption.flat;
+    const labels = {
+      _BoardViewOption.flat: '2D',
+      _BoardViewOption.threeD: '3D',
+      _BoardViewOption.immersive: 'Immersive',
+    };
+    return Semantics(
+      label: failed ? 'Retry 3D' : 'Board view',
+      child: FTheme(
+        data: FThemes.zinc.dark,
+        child: SizedBox(
+          width: inStrip ? 106 : 128,
+          child: FSelect<_BoardViewOption>.rich(
+            key: ValueKey(view),
+            initialValue: view,
+            autoHide: true,
+            label: inStrip ? null : Text(failed ? 'Retry 3D' : 'View'),
+            style:
+                inStrip
+                    ? (style) => style.copyWith(
+                      selectFieldStyle:
+                          (field) => field.copyWith(
+                            contentPadding: const EdgeInsets.symmetric(
+                              horizontal: 7,
+                              vertical: 4,
+                            ),
+                            contentTextStyle: const FWidgetStateMap({
+                              WidgetState.any: TextStyle(
+                                fontSize: 12,
+                                color: kWhiteColor,
+                              ),
+                            }),
+                          ),
+                    )
+                    : null,
+            format:
+                (option) =>
+                    failed && inStrip && option == _BoardViewOption.flat
+                        ? 'Retry 3D'
+                        : labels[option]!,
+            children: [
+              for (final MapEntry(:key, :value) in labels.entries)
+                FSelectItem<_BoardViewOption>.raw(
+                  value: key,
+                  child: _viewMenuItem(value, key == view),
+                ),
+            ],
+            onChange: (next) {
+              if (next != null && context.mounted) {
+                ref.read(_boardViewRequests(workspace).notifier).state = (
+                  view: next,
+                  token: Object(),
+                );
+              }
+            },
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _viewMenuItem(String label, bool selected) {
+    final item = Row(
+      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+      children: [
+        Flexible(child: Text(label, maxLines: 1)),
+        if (selected) const Icon(Icons.check, size: 14),
+      ],
+    );
+    return board3DControlShield(boardViewControlRegion(item));
+  }
+}
 
 typedef Board3DFrameBuilder =
     Widget Function(
@@ -95,6 +200,7 @@ class DesktopBoardPresentation extends ConsumerStatefulWidget {
     required this.onMove,
     required this.onPremove,
     required this.flatBoard,
+    this.showInlineViewSelector = true,
     this.onAnnotation,
     this.onPrimaryInput,
     this.onStep,
@@ -111,6 +217,7 @@ class DesktopBoardPresentation extends ConsumerStatefulWidget {
   });
 
   final String workspace;
+  final bool showInlineViewSelector;
   final cg.GameData game;
   final cg.Pieces pieces;
   final Side orientation;
@@ -170,7 +277,6 @@ class _DesktopBoardPresentationState
   bool _foreground = true;
   bool _windowFocused = true;
   bool _ready = false;
-  bool _failed = false;
   bool _camera = false;
   bool _diagnostics = false;
   bool _modal = false;
@@ -284,11 +390,11 @@ class _DesktopBoardPresentationState
     if (_immersive) _overlay.hide();
     _leaveFullScreen();
     setState(() {
-      _failed = true;
       _ready = false;
       _immersive = false;
       _selected = null;
     });
+    ref.read(_boardViewFailed(widget.workspace).notifier).state = true;
     ref.read(boardPresentationProvider(widget.workspace).notifier).state =
         BoardPresentation.flat;
   }
@@ -318,9 +424,9 @@ class _DesktopBoardPresentationState
       setState(() {
         if (immersive && !_immersive) _immersiveUsesClassic = true;
         _immersive = immersive;
-        _failed = false;
         if (!already3D) _ready = false;
       });
+      ref.read(_boardViewFailed(widget.workspace).notifier).state = false;
       if (!already3D) _startTimer();
     }
     ref.read(boardPresentationProvider(widget.workspace).notifier).state = view;
@@ -1554,68 +1660,6 @@ class _DesktopBoardPresentationState
     _viewKey++;
   }
 
-  Widget _boardControls(Widget child) => Listener(
-    behavior: HitTestBehavior.opaque,
-    onPointerDown:
-        (event) => _viewControlPointers[event.original ?? event] = true,
-    child: child,
-  );
-
-  FSelectItem<T> _selectItem<T>(String label, T value, T selected) =>
-      FSelectItem<T>.raw(
-        value: value,
-        child: board3DControlShield(
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              Flexible(child: Text(label, maxLines: 1)),
-              if (value == selected) const Icon(Icons.check, size: 14),
-            ],
-          ),
-        ),
-      );
-
-  Widget _viewSelector({required bool threeD}) {
-    final view = threeD ? _BoardViewOption.threeD : _BoardViewOption.flat;
-    return _boardControls(
-      FTheme(
-        data: FThemes.zinc.dark,
-        child: SizedBox(
-          width: 128,
-          child: FSelect<_BoardViewOption>.rich(
-            key: ValueKey(view),
-            initialValue: view,
-            autoHide: true,
-            label: Text(_failed ? 'Retry 3D' : 'View'),
-            format:
-                (option) => switch (option) {
-                  _BoardViewOption.flat => '2D',
-                  _BoardViewOption.threeD => '3D',
-                  _BoardViewOption.immersive => 'Immersive',
-                },
-            children: [
-              _selectItem('2D', _BoardViewOption.flat, view),
-              _selectItem('3D', _BoardViewOption.threeD, view),
-              _selectItem('Immersive', _BoardViewOption.immersive, view),
-            ],
-            onChange: (next) {
-              switch (next) {
-                case _BoardViewOption.flat:
-                  _choose(BoardPresentation.flat);
-                case _BoardViewOption.threeD:
-                  _choose(BoardPresentation.threeD);
-                case _BoardViewOption.immersive:
-                  _choose(BoardPresentation.threeD, immersive: true);
-                case null:
-                  break;
-              }
-            },
-          ),
-        ),
-      ),
-    );
-  }
-
   Widget _themeOptions() => SizedBox(
     width: 112,
     child: Column(
@@ -1764,7 +1808,7 @@ class _DesktopBoardPresentationState
           final panel = _studioPanel;
           if (panel == null) return const SizedBox.shrink();
           return board3DControlShield(
-            _boardControls(
+            boardViewControlRegion(
               panel == _StudioPanel.theme
                   ? _themeOptions()
                   : _studioOptions(panel, (height - 88).clamp(100.0, 720.0)),
@@ -1786,7 +1830,7 @@ class _DesktopBoardPresentationState
     final step = widget.onStep;
     final previous = widget.onPreviousBoard;
     final next = widget.onNextBoard;
-    return _boardControls(
+    return boardViewControlRegion(
       DecoratedBox(
         decoration: _studioDecoration,
         child: Padding(
@@ -1955,19 +1999,22 @@ class _DesktopBoardPresentationState
               ),
             if (_modal) const Positioned.fill(child: AbsorbPointer()),
             if (!_ready) const Center(child: Text('Loading 3D board…')),
-            Positioned(
-              top: 8,
-              right: 8,
-              child: board3DControlShield(
-                _immersive
-                    ? _iconAction(
-                      Icons.close,
-                      'Close Immersive',
-                      () => _choose(BoardPresentation.threeD),
-                    )
-                    : _viewSelector(threeD: true),
+            if (_immersive || widget.showInlineViewSelector)
+              Positioned(
+                top: 8,
+                right: 8,
+                child: board3DControlShield(
+                  _immersive
+                      ? _iconAction(
+                        Icons.close,
+                        'Close Immersive',
+                        () => _choose(BoardPresentation.threeD),
+                      )
+                      : boardViewControlRegion(
+                        DesktopBoardViewSelector(workspace: widget.workspace),
+                      ),
+                ),
               ),
-            ),
             Positioned(
               bottom: 12,
               left: 8,
@@ -2030,6 +2077,18 @@ class _DesktopBoardPresentationState
   @override
   Widget build(BuildContext context) {
     if (!board3DFrameSupported) return widget.flatBoard;
+    ref.listen(_boardViewRequests(widget.workspace), (_, request) {
+      switch (request?.view) {
+        case _BoardViewOption.flat:
+          _choose(BoardPresentation.flat);
+        case _BoardViewOption.threeD:
+          _choose(BoardPresentation.threeD);
+        case _BoardViewOption.immersive:
+          _choose(BoardPresentation.threeD, immersive: true);
+        case null:
+          break;
+      }
+    });
     final exporting = ref.watch(board3DExportingProvider(widget.workspace));
     final threeD =
         ref.watch(boardPresentationProvider(widget.workspace)) ==
@@ -2051,8 +2110,14 @@ class _DesktopBoardPresentationState
             if (!threeD || _immersive || exporting) widget.flatBoard,
             if (threeD && !_immersive)
               Offstage(offstage: exporting, child: _scene()),
-            if (!threeD && !exporting)
-              Positioned(top: 6, right: 6, child: _viewSelector(threeD: false)),
+            if (!threeD && !exporting && widget.showInlineViewSelector)
+              Positioned(
+                top: 6,
+                right: 6,
+                child: boardViewControlRegion(
+                  DesktopBoardViewSelector(workspace: widget.workspace),
+                ),
+              ),
           ],
         ),
       ),
