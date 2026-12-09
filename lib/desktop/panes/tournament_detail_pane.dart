@@ -31,6 +31,7 @@ import 'package:chessever/screens/tour_detail/provider/tour_detail_mode_provider
 import 'package:chessever/screens/tour_detail/provider/tour_detail_screen_provider.dart';
 import 'package:chessever/theme/app_theme.dart';
 import 'package:chessever/desktop/widgets/motion_translate.dart';
+import 'package:chessever/desktop/widgets/on_screen_tours.dart';
 
 class TournamentDetailContextOwner extends HookConsumerWidget {
   const TournamentDetailContextOwner({super.key, required this.tabId});
@@ -171,6 +172,14 @@ class _TournamentDetailContent extends HookConsumerWidget {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           TournamentDetailContextOwner(tabId: tabId),
+          // Every segment shows this event's tours: they refresh while this
+          // tab is on screen, never behind another tab.
+          OnScreenTours(
+            consumerId: 'event:$tabId',
+            includeSelectedEvent: true,
+            onScreen: ownsSelectedContext,
+            child: const SizedBox.shrink(),
+          ),
           ClipRect(
             child: AnimatedSize(
               duration: const Duration(milliseconds: 140),

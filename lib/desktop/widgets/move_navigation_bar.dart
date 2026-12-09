@@ -4,6 +4,7 @@ import 'package:motor/motor.dart';
 import 'package:chessever/desktop/widgets/cursor_mode.dart';
 import 'package:chessever/desktop/widgets/desktop_tooltip.dart';
 import 'package:chessever/desktop/widgets/spring_tokens.dart';
+import 'package:chessever/desktop/widgets/stepped_blink.dart';
 import 'package:chessever/theme/app_theme.dart';
 import 'package:chessever/desktop/widgets/motion_translate.dart';
 
@@ -243,7 +244,7 @@ const double _kButtonSize = 40;
 /// announce a new broadcast tick. The dot is positioned absolutely on the
 /// button's top-right corner so toggling [showLiveDot] never changes the
 /// surrounding layout.
-class _LastMoveButton extends StatefulWidget {
+class _LastMoveButton extends StatelessWidget {
   const _LastMoveButton({
     required this.enabled,
     required this.onTap,
@@ -261,47 +262,10 @@ class _LastMoveButton extends StatefulWidget {
   final bool compact;
 
   @override
-  State<_LastMoveButton> createState() => _LastMoveButtonState();
-}
-
-class _LastMoveButtonState extends State<_LastMoveButton>
-    with SingleTickerProviderStateMixin {
-  late final AnimationController _blink;
-
-  @override
-  void initState() {
-    super.initState();
-    _blink = AnimationController(
-      duration: const Duration(milliseconds: 800),
-      vsync: this,
-    );
-    if (widget.showLiveDot) _blink.repeat(reverse: true);
-  }
-
-  @override
-  void didUpdateWidget(covariant _LastMoveButton oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    if (oldWidget.showLiveDot == widget.showLiveDot) return;
-    if (widget.showLiveDot) {
-      _blink.repeat(reverse: true);
-    } else {
-      _blink
-        ..stop()
-        ..value = 0;
-    }
-  }
-
-  @override
-  void dispose() {
-    _blink.dispose();
-    super.dispose();
-  }
-
-  @override
   Widget build(BuildContext context) {
     return SizedBox(
-      width: widget.size,
-      height: widget.size,
+      width: size,
+      height: size,
       child: Stack(
         clipBehavior: Clip.none,
         children: [
@@ -309,43 +273,39 @@ class _LastMoveButtonState extends State<_LastMoveButton>
             child: _NavButton(
               icon: Icons.last_page_rounded,
               tooltip: _tooltipWithShortcut(
-                widget.showLiveDot ? 'New move — jump to live' : 'Last move',
-                widget.shortcutLabel,
+                showLiveDot ? 'New move — jump to live' : 'Last move',
+                shortcutLabel,
               ),
-              enabled: widget.enabled,
-              onTap: widget.onTap,
-              size: widget.size,
-              compact: widget.compact,
+              enabled: enabled,
+              onTap: onTap,
+              size: size,
+              compact: compact,
             ),
           ),
-          if (widget.showLiveDot)
+          if (showLiveDot)
             Positioned(
               top: -2,
               right: -2,
-              // Own layer: the endless blink repaints only this dot, not
-              // the whole navigation bar around it, every frame.
-              child: RepaintBoundary(
-                child: IgnorePointer(
-                  child: FadeTransition(
-                    opacity: Tween<double>(begin: 0.35, end: 1.0).animate(
-                      CurvedAnimation(parent: _blink, curve: Curves.easeInOut),
-                    ),
-                    child: Container(
-                      width: 10,
-                      height: 10,
-                      decoration: BoxDecoration(
-                        color: const Color(0xFFE5484D),
-                        shape: BoxShape.circle,
-                        border: Border.all(color: kBackgroundColor, width: 1.5),
-                        boxShadow: [
-                          BoxShadow(
-                            color: const Color(
-                              0xFFE5484D,
-                            ).withValues(alpha: 0.6),
-                            blurRadius: 6,
-                          ),
-                        ],
-                      ),
+              // Stepped, not ticked: the dot holds each state for 800 ms and
+              // costs one frame per step, where a repeating FadeTransition
+              // asked for a frame at the display's refresh rate for as long
+              // as the viewer was behind the live move.
+              child: IgnorePointer(
+                child: SteppedBlink(
+                  interval: const Duration(milliseconds: 800),
+                  child: Container(
+                    width: 10,
+                    height: 10,
+                    decoration: BoxDecoration(
+                      color: const Color(0xFFE5484D),
+                      shape: BoxShape.circle,
+                      border: Border.all(color: kBackgroundColor, width: 1.5),
+                      boxShadow: [
+                        BoxShadow(
+                          color: const Color(0xFFE5484D).withValues(alpha: 0.6),
+                          blurRadius: 6,
+                        ),
+                      ],
                     ),
                   ),
                 ),

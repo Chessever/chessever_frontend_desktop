@@ -40,6 +40,36 @@ class _IdleSearchGames extends StateNotifier<AsyncValue<List<Games>>>
 
   @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+
+  @override
+  void setDesktopPollingConsumer({
+    required String consumerId,
+    required bool active,
+  }) {}
+
+  @override
+  void removeDesktopPollingConsumer(String consumerId) {}
+}
+
+/// Records how a rail reports itself as a polling consumer of its tour.
+class _PollingRecorderGames extends StateNotifier<AsyncValue<List<Games>>>
+    implements GamesTourNotifier {
+  _PollingRecorderGames() : super(const AsyncData(<Games>[]));
+
+  final calls = <String>[];
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+
+  @override
+  void setDesktopPollingConsumer({
+    required String consumerId,
+    required bool active,
+  }) => calls.add('$consumerId:$active');
+
+  @override
+  void removeDesktopPollingConsumer(String consumerId) =>
+      calls.add('$consumerId:removed');
 }
 
 void main() {
@@ -1039,6 +1069,60 @@ void main() {
       await tester.pump(const Duration(milliseconds: 350));
       expect(find.text('Opponent 1'), findsOneWidget);
       expect(find.text(needle), findsNothing);
+    },
+  );
+
+  testWidgets(
+    'event rail lets its tour poll only while its Board tab is on screen',
+    (tester) async {
+      final recorder = _PollingRecorderGames();
+      final onScreen = StateProvider<bool>((ref) => true);
+      await tester.pumpWidget(
+        _wrap(
+          BoardTabGameArgs(
+            gameId: 'poll-1',
+            pgn: '1. e4 e5 *',
+            label: 'Polling event',
+            whiteName: 'White',
+            blackName: 'Black',
+            tournamentTitle: 'Polling event',
+            eventGames: [
+              for (var board = 1; board <= 3; board++)
+                _summary(
+                  id: 'poll-$board',
+                  roundLabel: 'Round 1',
+                  roundId: 'poll-r1',
+                  tourId: 'poll-event',
+                  boardNumber: board,
+                ),
+            ],
+            gameListSelectedId: 'poll-1',
+          ),
+          overrides: [
+            isTeamEventProvider.overrideWith((ref, id) => false),
+            gamesTourProvider.overrideWith((ref, id) => recorder),
+            boardTabOnScreenProvider.overrideWith(
+              (ref, tabId) => ref.watch(onScreen),
+            ),
+          ],
+        ),
+      );
+      await tester.pump();
+      expect(recorder.calls, ['event-rail:fixture-board:true']);
+
+      // The Board tab goes behind Home: the tour must stop polling for it.
+      ProviderScope.containerOf(
+        tester.element(find.byType(EventGamesTable)),
+      ).read(onScreen.notifier).state = false;
+      await tester.pump();
+      await tester.pump();
+      expect(recorder.calls, [
+        'event-rail:fixture-board:true',
+        'event-rail:fixture-board:false',
+      ]);
+
+      await tester.pumpWidget(const SizedBox());
+      expect(recorder.calls.last, 'event-rail:fixture-board:removed');
     },
   );
 

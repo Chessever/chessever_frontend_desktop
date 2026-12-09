@@ -25,6 +25,7 @@ import 'package:chessever/desktop/widgets/library/cover_crop_dialog.dart';
 import 'package:chessever/repository/library/models/library_folder.dart';
 import 'package:chessever/theme/app_theme.dart';
 import 'package:chessever/desktop/widgets/desktop_spinner.dart';
+import 'package:chessever/desktop/widgets/desktop_linear_progress.dart';
 
 Future<void> showLibraryBookDialog(
   BuildContext context, {
@@ -2601,7 +2602,7 @@ class _LibraryBookDialogState extends ConsumerState<LibraryBookDialog> {
             height: 2,
             child:
                 _busy
-                    ? LinearProgressIndicator(
+                    ? DesktopLinearProgress(
                       minHeight: 2,
                       color: kPrimaryColor,
                       backgroundColor: kPrimaryColor.withValues(alpha: 0.12),

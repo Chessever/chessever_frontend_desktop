@@ -152,6 +152,7 @@ import 'package:chessever/utils/pgn_multi_parser.dart';
 import 'package:chessever/utils/time_utils.dart';
 import 'package:chessever/utils/host_platform.dart';
 import 'package:chessever/desktop/widgets/desktop_spinner.dart';
+import 'package:chessever/desktop/widgets/desktop_linear_progress.dart';
 import '../widgets/motion_translate.dart';
 
 /// Desktop library: complete cloud navigation in the rail plus a mixed local
@@ -10575,7 +10576,7 @@ class _ExportProgressDialogState extends State<_ExportProgressDialog> {
               const SizedBox(height: 12),
               ClipRRect(
                 borderRadius: BorderRadius.circular(4),
-                child: LinearProgressIndicator(
+                child: DesktopLinearProgress(
                   value: p.fraction,
                   minHeight: 6,
                   color: kPrimaryColor,
@@ -15097,7 +15098,7 @@ class _LibraryNotationPreviewState extends State<_LibraryNotationPreview> {
               left: 0,
               right: 0,
               top: 0,
-              child: LinearProgressIndicator(
+              child: DesktopLinearProgress(
                 minHeight: 1,
                 backgroundColor: Colors.transparent,
                 valueColor: AlwaysStoppedAnimation(kPrimaryColor),

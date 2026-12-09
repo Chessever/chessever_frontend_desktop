@@ -591,9 +591,7 @@ class GameRepository extends BaseRepository {
         final response = await query
             .order('id', ascending: true)
             .range(pageOffset, pageOffset + pageLimit - 1);
-        final jsonList =
-            (response as List).map((item) => json.encode(item)).toList();
-        return compute(_decodeGamesInIsolate, jsonList);
+        return _decodeGameRows(response as List);
       }
 
       if (limit != null) return fetchPage(limit, pageOffset: offset);
@@ -686,9 +684,7 @@ class GameRepository extends BaseRepository {
     final response = await query
         .order('id', ascending: true)
         .range(offset, offset + pageSize - 1);
-    final jsonList =
-        (response as List).map((item) => json.encode(item)).toList();
-    return compute(_decodeGamesInIsolate, jsonList);
+    return _decodeGameRows(response as List);
   }
 
   Future<List<Games>> getEventRailGamesByTourId(
@@ -706,10 +702,7 @@ class GameRepository extends BaseRepository {
           .order('board_nr', ascending: true, nullsFirst: false)
           .order('id', ascending: true)
           .range(range.from, range.to);
-      final jsonList = (response as List)
-          .map((item) => json.encode(item))
-          .toList(growable: false);
-      return compute(_decodeGamesInIsolate, jsonList);
+      return _decodeGameRows(response as List);
     });
   }
 
@@ -727,10 +720,7 @@ class GameRepository extends BaseRepository {
           .order('board_nr', ascending: true, nullsFirst: false)
           .order('id', ascending: true)
           .range(range.from, range.to);
-      final jsonList = (response as List)
-          .map((item) => json.encode(item))
-          .toList(growable: false);
-      return compute(_decodeGamesInIsolate, jsonList);
+      return _decodeGameRows(response as List);
     });
   }
 
@@ -831,10 +821,7 @@ class GameRepository extends BaseRepository {
           .order('board_nr', ascending: true, nullsFirst: false)
           .order('id', ascending: true)
           .range(range.from, range.to);
-      final jsonList = (response as List)
-          .map((item) => json.encode(item))
-          .toList(growable: false);
-      return compute(_decodeGamesInIsolate, jsonList);
+      return _decodeGameRows(response as List);
     });
   }
 
@@ -1045,10 +1032,7 @@ class GameRepository extends BaseRepository {
       );
       final response = await query;
 
-      final jsonList =
-          (response as List).map((item) => json.encode(item)).toList();
-
-      final games = await compute(_decodeGamesInIsolate, jsonList);
+      final games = await _decodeGameRows(response as List);
 
       return games;
     });
@@ -1073,10 +1057,7 @@ class GameRepository extends BaseRepository {
           .order('time_start', ascending: false)
           .range(offset, offset + limit - 1);
 
-      final jsonList =
-          (response as List).map((item) => json.encode(item)).toList();
-
-      final games = await compute(_decodeGamesInIsolate, jsonList);
+      final games = await _decodeGameRows(response as List);
 
       return games;
     });
@@ -1146,10 +1127,7 @@ class GameRepository extends BaseRepository {
           .order('time_start', ascending: false)
           .range(offset, offset + limit - 1);
 
-      final jsonList =
-          (response as List).map((item) => json.encode(item)).toList();
-
-      final games = await compute(_decodeGamesInIsolate, jsonList);
+      final games = await _decodeGameRows(response as List);
 
       return games;
     });
@@ -1197,10 +1175,7 @@ class GameRepository extends BaseRepository {
           .eq(kGameIsMirrorColumn, false)
           .order('id', ascending: true);
 
-      final jsonList =
-          (response as List).map((item) => json.encode(item)).toList();
-
-      final games = await compute(_decodeGamesInIsolate, jsonList);
+      final games = await _decodeGameRows(response as List);
 
       return games;
     });
@@ -1279,10 +1254,7 @@ class GameRepository extends BaseRepository {
           .order('last_move_time', ascending: false, nullsFirst: false)
           .range(offset, offset + limit - 1);
 
-      final jsonList =
-          (response as List).map((item) => json.encode(item)).toList();
-
-      final games = await compute(_decodeGamesInIsolate, jsonList);
+      final games = await _decodeGameRows(response as List);
 
       debugPrint('===== GameRepository: Fetched ${games.length} games =====');
 
@@ -1316,10 +1288,7 @@ class GameRepository extends BaseRepository {
           .order('last_move_time', ascending: false, nullsFirst: false)
           .range(offset, offset + limit - 1);
 
-      final jsonList =
-          (response as List).map((item) => json.encode(item)).toList();
-
-      final games = await compute(_decodeGamesInIsolate, jsonList);
+      final games = await _decodeGameRows(response as List);
 
       debugPrint(
         '===== GameRepository: Fetched ${games.length} games for favorited players =====',
@@ -1351,10 +1320,7 @@ class GameRepository extends BaseRepository {
           .order('last_move_time', ascending: false, nullsFirst: false)
           .range(offset, offset + limit - 1);
 
-      final jsonList =
-          (response as List).map((item) => json.encode(item)).toList();
-
-      final games = await compute(_decodeGamesInIsolate, jsonList);
+      final games = await _decodeGameRows(response as List);
 
       debugPrint(
         '===== GameRepository: Fetched ${games.length} games for country =====',
@@ -1401,10 +1367,7 @@ class GameRepository extends BaseRepository {
 
       final response = await query;
 
-      final jsonList =
-          (response as List).map((item) => json.encode(item)).toList();
-
-      var games = await compute(_decodeGamesInIsolate, jsonList);
+      var games = await _decodeGameRows(response as List);
 
       // Filter games where at least one player has ELO >= minElo
       games =
@@ -1480,9 +1443,7 @@ class GameRepository extends BaseRepository {
               .order('last_move_time', ascending: false, nullsFirst: false)
               .limit(limit * 2);
 
-          final jsonList =
-              (response as List).map((item) => json.encode(item)).toList();
-          final games = await compute(_decodeGamesInIsolate, jsonList);
+          final games = await _decodeGameRows(response as List);
           collected.addAll(
             games.where(
               (game) => gameStructuredAverageRating(game) >= minAverageElo,
@@ -1512,8 +1473,7 @@ class GameRepository extends BaseRepository {
         exhausted = rawRows.length < rawLimit;
         rawOffset += rawRows.length;
 
-        final jsonList = rawRows.map((item) => json.encode(item)).toList();
-        final games = await compute(_decodeGamesInIsolate, jsonList);
+        final games = await _decodeGameRows(rawRows);
 
         collected.addAll(
           games.where(
@@ -2035,8 +1995,7 @@ class GameRepository extends BaseRepository {
         extraFilter: extraFilter,
       );
 
-      final jsonList = response.map((item) => json.encode(item)).toList();
-      var games = await compute(_decodeGamesInIsolate, jsonList);
+      var games = await _decodeGameRows(response);
 
       if (requiresMove) {
         games = games.where(gameHasAuthoritativeMove).toList();
@@ -2152,9 +2111,7 @@ class GameRepository extends BaseRepository {
             .order('last_move_time', ascending: false, nullsFirst: false)
             .limit(limit);
 
-        final jsonList =
-            (response as List).map((item) => json.encode(item)).toList();
-        final games = await compute(_decodeGamesInIsolate, jsonList);
+        final games = await _decodeGameRows(response as List);
         collected.addAll(games.where(_isClassicalTimeControl));
       }
 
@@ -2189,10 +2146,7 @@ class GameRepository extends BaseRepository {
           .order('last_move_time', ascending: false, nullsFirst: false)
           .range(offset, offset + limit - 1);
 
-      final jsonList =
-          (response as List).map((item) => json.encode(item)).toList();
-
-      final games = await compute(_decodeGamesInIsolate, jsonList);
+      final games = await _decodeGameRows(response as List);
 
       debugPrint(
         '===== GameRepository: Fetched ${games.length} LIVE games =====',
@@ -2236,10 +2190,7 @@ class GameRepository extends BaseRepository {
       final rawCount = (response as List).length;
       debugPrint('===== GameRepository: Raw response count: $rawCount =====');
 
-      final jsonList =
-          (response as List).map((item) => json.encode(item)).toList();
-
-      final games = await compute(_decodeGamesInIsolate, jsonList);
+      final games = await _decodeGameRows(response as List);
 
       debugPrint('===== GameRepository: Decoded ${games.length} games =====');
 
@@ -2288,10 +2239,7 @@ class GameRepository extends BaseRepository {
           .order('last_move_time', ascending: false, nullsFirst: false)
           .limit(limit);
 
-      final jsonList =
-          (response as List).map((item) => json.encode(item)).toList();
-
-      final games = await compute(_decodeGamesInIsolate, jsonList);
+      final games = await _decodeGameRows(response as List);
 
       debugPrint(
         '===== GameRepository: Fetched ${games.length} LIVE games for players =====',
@@ -2324,10 +2272,7 @@ class GameRepository extends BaseRepository {
           .order('last_move_time', ascending: false, nullsFirst: false)
           .limit(limit);
 
-      final jsonList =
-          (response as List).map((item) => json.encode(item)).toList();
-
-      final games = await compute(_decodeGamesInIsolate, jsonList);
+      final games = await _decodeGameRows(response as List);
 
       debugPrint(
         '===== GameRepository: Fetched ${games.length} LIVE games for events =====',
@@ -2360,10 +2305,7 @@ class GameRepository extends BaseRepository {
           ) // Lower board number = higher boards
           .limit(limit * 3); // Fetch extra for filtering
 
-      final jsonList =
-          (response as List).map((item) => json.encode(item)).toList();
-
-      var games = await compute(_decodeGamesInIsolate, jsonList);
+      var games = await _decodeGameRows(response as List);
 
       // Exclude games already in the feed
       if (excludeGameIds != null && excludeGameIds.isNotEmpty) {
@@ -2510,10 +2452,7 @@ class GameRepository extends BaseRepository {
           .order('last_move_time', ascending: false, nullsFirst: false)
           .range(offset, offset + limit - 1);
 
-      final jsonList =
-          (response as List).map((item) => json.encode(item)).toList();
-
-      final games = await compute(_decodeGamesInIsolate, jsonList);
+      final games = await _decodeGameRows(response as List);
       return games;
     });
   }
@@ -2564,8 +2503,7 @@ class GameRepository extends BaseRepository {
       final rawCount = (response as List).length;
       debugPrint('[GameRepository] searchGamesFlexible: got $rawCount results');
 
-      final jsonList = response.map((item) => json.encode(item)).toList();
-      final games = await compute(_decodeGamesInIsolate, jsonList);
+      final games = await _decodeGameRows(response);
       return games;
     });
   }
@@ -2608,8 +2546,7 @@ class GameRepository extends BaseRepository {
         '[GameRepository] searchCountrymenGames: raw results = ${(response as List).length}',
       );
 
-      final jsonList = response.map((item) => json.encode(item)).toList();
-      final games = await compute(_decodeGamesInIsolate, jsonList);
+      final games = await _decodeGameRows(response);
 
       return games;
     });
@@ -2655,9 +2592,7 @@ class GameRepository extends BaseRepository {
         '[GameRepository] searchFavoritesGames: results = ${(response as List).length}',
       );
 
-      final jsonList =
-          (response as List).map((item) => json.encode(item)).toList();
-      final games = await compute(_decodeGamesInIsolate, jsonList);
+      final games = await _decodeGameRows(response as List);
 
       return games;
     });
@@ -2699,9 +2634,7 @@ class GameRepository extends BaseRepository {
         return <Games>[];
       }
 
-      final jsonList = responseList.map((item) => json.encode(item)).toList();
-
-      final games = await compute(_decodeGamesInIsolate, jsonList);
+      final games = await _decodeGameRows(responseList);
 
       debugPrint(
         '[GameRepository] Fetched ${games.length} games from current events',
@@ -3051,9 +2984,7 @@ class GameRepository extends BaseRepository {
 
       final games = <Games>[];
       if (gamesResponse.isNotEmpty) {
-        final jsonList =
-            gamesResponse.map((item) => json.encode(item)).toList();
-        games.addAll(await compute(_decodeGamesInIsolate, jsonList));
+        games.addAll(await _decodeGameRows(gamesResponse));
       }
 
       return games;
@@ -3076,10 +3007,7 @@ class GameRepository extends BaseRepository {
           .order('last_move_time', ascending: false, nullsFirst: false)
           .limit(limit);
 
-      final jsonList =
-          (response as List).map((item) => json.encode(item)).toList();
-
-      final games = await compute(_decodeGamesInIsolate, jsonList);
+      final games = await _decodeGameRows(response as List);
       return games;
     });
   }
@@ -3174,10 +3102,7 @@ class GameRepository extends BaseRepository {
         nullsFirst: false,
       );
 
-      final jsonList =
-          (response as List).map((item) => json.encode(item)).toList();
-
-      final games = await compute(_decodeGamesInIsolate, jsonList);
+      final games = await _decodeGameRows(response as List);
 
       debugPrint(
         '[GameRepository] getGamesByFideIdsAndDate: found ${games.length} games for $dateStr',
@@ -3304,8 +3229,7 @@ class GameRepository extends BaseRepository {
 
       if (rows.isEmpty) return const <Games>[];
 
-      final jsonList = rows.map((item) => json.encode(item)).toList();
-      final games = await compute(_decodeGamesInIsolate, jsonList);
+      final games = await _decodeGameRows(rows);
 
       debugPrint(
         '[GameRepository] getGamesByCountryAndDate: found ${games.length} games',
@@ -3313,6 +3237,28 @@ class GameRepository extends BaseRepository {
       return games;
     });
   }
+}
+
+/// Turns PostgREST game rows into [Games], first occurrence of an id kept.
+///
+/// Native builds ship the rows to a background isolate as JSON strings. The
+/// browser build has no isolates: `compute()` runs inline on the page thread
+/// there, so encoding each already-decoded row only to decode it again doubled
+/// the main-thread work. It parses the rows directly instead, with the same
+/// result and order.
+Future<List<Games>> _decodeGameRows(List<dynamic> rows) async {
+  if (kIsWeb) return decodeGameRowsInline(rows);
+  final jsonList = rows.map((item) => json.encode(item)).toList();
+  return compute(_decodeGamesInIsolate, jsonList);
+}
+
+/// The browser path of [_decodeGameRows]: [_decodeGamesInIsolate] without
+/// the JSON string round trip.
+@visibleForTesting
+List<Games> decodeGameRowsInline(List<dynamic> rows) {
+  return _deduplicateGames([
+    for (final row in rows) Games.fromJson(row as Map<String, dynamic>),
+  ]);
 }
 
 List<Games> _decodeGamesInIsolate(List<String> gameJsonList) {

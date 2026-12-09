@@ -3,7 +3,8 @@
 // ignore_for_file: avoid_print
 import 'dart:async';
 
-import 'package:flutter/foundation.dart' show kReleaseMode;
+import 'package:flutter/foundation.dart'
+    show debugPrint, kDebugMode, kReleaseMode;
 import 'package:flutter/services.dart' show BrowserContextMenu;
 import 'package:flutter/widgets.dart';
 import 'package:flutter_web_plugins/url_strategy.dart';
@@ -37,6 +38,7 @@ import 'package:chessever/web/web_file_system.dart';
 import 'package:chessever/web/web_storage_notice.dart';
 import 'package:chessever/web/web_frame_stats.dart';
 import 'package:chessever/web/web_path_provider.dart';
+import 'package:chessever/screens/tour_detail/games_tour/providers/on_screen_tours.dart';
 import 'package:sentry_flutter/sentry_flutter.dart';
 
 import 'package:path_provider_platform_interface/path_provider_platform_interface.dart';
@@ -78,15 +80,25 @@ Future<void> _startSentry() async {
       options.attachScreenshot = false;
       options.maxBreadcrumbs = 100;
       options.enableAutoSessionTracking = false;
+      // Engine and eval paths debugPrint many lines a second, and each one
+      // became a breadcrumb built on the main thread. Other breadcrumb
+      // sources are unaffected.
+      options.enablePrintBreadcrumbs = false;
       options.sampleRate = 1.0;
       options.beforeSend =
           (event, hint) => shouldDropDesktopSentryEvent(event) ? null : event;
     });
+    // With print breadcrumbs on, Sentry took debugPrint over outside debug
+    // builds and nothing reached the console. Keep the console as it was,
+    // without the breadcrumb.
+    if (!kDebugMode) debugPrint = _dropDebugPrint;
     print('[web] Sentry ready');
   } catch (e) {
     print('[web] Sentry unavailable: $e');
   }
 }
+
+void _dropDebugPrint(String? message, {int? wrapWidth}) {}
 
 Future<void> _boot() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -156,7 +168,13 @@ Future<void> _boot() async {
     ),
     ...desktopPushIsolationOverrides,
   ];
-  final container = ProviderContainer(overrides: webOverrides());
+  final container = ProviderContainer(
+    overrides: [
+      ...webOverrides(),
+      // Hidden tabs stay mounted: tours refresh only while shown on screen.
+      onScreenTourRegistryProvider.overrideWithValue(OnScreenTourRegistry()),
+    ],
+  );
 
   // Picture in picture: the browser's PiP window draws a board with its own
   // providers, as the desktop PiP window does with its own engine.

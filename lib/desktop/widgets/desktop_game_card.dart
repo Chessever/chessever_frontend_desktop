@@ -1147,7 +1147,7 @@ class _CardPlayerLine extends StatelessWidget {
   }
 }
 
-class _GridLayout extends StatefulWidget {
+class _GridLayout extends StatelessWidget {
   const _GridLayout({
     required this.data,
     required this.selected,
@@ -1162,227 +1162,197 @@ class _GridLayout extends StatefulWidget {
   final String? lockedReason;
 
   @override
-  State<_GridLayout> createState() => _GridLayoutState();
-}
-
-class _GridLayoutState extends State<_GridLayout>
-    with DeferredPointerStateMixin<_GridLayout> {
-  bool _hovered = false;
-
-  @override
   Widget build(BuildContext context) {
-    return MouseRegion(
-      onEnter: (_) {
-        if (!scrollHoverSuppressed) {
-          setStateAfterPointerEvent(() => _hovered = true);
-        }
-      },
-      onHover: (_) {
-        if (!_hovered && !scrollHoverSuppressed) {
-          setStateAfterPointerEvent(() => _hovered = true);
-        }
-      },
-      onExit: (_) => setStateAfterPointerEvent(() => _hovered = false),
-      child: MotionCard(
-        borderRadius: 12,
-        // Hover eases fill and border on the same 140 ms easeOutCubic as
-        // the [MotionCard] shadow, so it reads as one motion instead of a
-        // snap beside a fade. Selection stays immediate.
-        child: TweenAnimationBuilder<double>(
-          duration: const Duration(milliseconds: 140),
-          curve: Curves.easeOutCubic,
-          tween: Tween<double>(end: _hovered ? 1 : 0),
-          builder:
-              (context, hover, content) => Container(
-                decoration: BoxDecoration(
-                  color:
-                      widget.selected
-                          ? kBlack3Color
-                          : Color.lerp(kBlack2Color, kBlack3Color, hover),
-                  borderRadius: BorderRadius.circular(12),
-                  // Selection keeps a persistent shadow; hover/press shadow is
-                  // now owned by the [MotionCard] dock above.
-                  boxShadow:
-                      widget.selected
-                          ? [
-                            BoxShadow(
-                              color: kPrimaryColor.withValues(alpha: 0.18),
-                              blurRadius: 8,
-                              spreadRadius: 0.5,
-                            ),
-                          ]
-                          : null,
-                  border: Border.all(
-                    color:
-                        widget.selected
-                            ? kPrimaryColor.withValues(alpha: 0.96)
-                            : Color.lerp(
-                              kDividerColor,
-                              kPrimaryColor.withValues(alpha: 0.16),
-                              hover,
-                            )!,
-                    width: widget.selected ? 2 : 1,
-                  ),
-                ),
-                // Only the shell fill eases per frame; the card body stays cached.
-                child: RepaintBoundary(child: content),
+    return MotionCard(
+      borderRadius: 12,
+      // Hover eases fill and border from the [MotionCard]'s own 140 ms
+      // easeOutCubic intensity, the one that drives its shadow, so it reads as
+      // one motion and needs no second hover region or tween. Selection stays
+      // immediate.
+      hoverBuilder:
+          (context, hover, content) => Container(
+            decoration: BoxDecoration(
+              color:
+                  selected
+                      ? kBlack3Color
+                      : Color.lerp(kBlack2Color, kBlack3Color, hover),
+              borderRadius: BorderRadius.circular(12),
+              // Selection keeps a persistent shadow; hover/press shadow is
+              // owned by the [MotionCard] dock.
+              boxShadow:
+                  selected
+                      ? [
+                        BoxShadow(
+                          color: kPrimaryColor.withValues(alpha: 0.18),
+                          blurRadius: 8,
+                          spreadRadius: 0.5,
+                        ),
+                      ]
+                      : null,
+              border: Border.all(
+                color:
+                    selected
+                        ? kPrimaryColor.withValues(alpha: 0.96)
+                        : Color.lerp(
+                          kDividerColor,
+                          kPrimaryColor.withValues(alpha: 0.16),
+                          hover,
+                        )!,
+                width: selected ? 2 : 1,
               ),
-          child: Padding(
-            // Vertical only: the rows pad themselves, and the board area spans
-            // the card's full inner width so a lock can sit centred in the
-            // gutter beside the board.
-            padding: const EdgeInsets.symmetric(vertical: _kGridCardPadding),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Padding(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: _kGridCardPadding,
-                  ),
-                  child: DesktopDesaturated(
-                    enabled: widget.lockedReason != null,
-                    child: _PlayerRow(
-                      data: widget.data,
-                      isWhite: _gridTopIsWhite(widget.data),
-                      result: _resultFor(
-                        widget.data,
-                        isWhite: _gridTopIsWhite(widget.data),
-                      ),
-                      compact: true,
-                      locked: widget.lockedReason != null,
-                    ),
-                  ),
+            ),
+            // Only the shell eases per frame; [content] is the card body in
+            // the MotionCard's repaint boundary, so it stays cached.
+            child: content,
+          ),
+      child: Padding(
+        // Vertical only: the rows pad themselves, and the board area spans
+        // the card's full inner width so a lock can sit centred in the
+        // gutter beside the board.
+        padding: const EdgeInsets.symmetric(vertical: _kGridCardPadding),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Padding(
+              padding: const EdgeInsets.symmetric(
+                horizontal: _kGridCardPadding,
+              ),
+              child: DesktopDesaturated(
+                enabled: lockedReason != null,
+                child: _PlayerRow(
+                  data: data,
+                  isWhite: _gridTopIsWhite(data),
+                  result: _resultFor(data, isWhite: _gridTopIsWhite(data)),
+                  compact: true,
+                  locked: lockedReason != null,
                 ),
-                const SizedBox(height: 10),
-                Expanded(
-                  // Build the eval-bar + board-preview square *off the cell
-                  // width*, not via AspectRatio inside the Expanded. The
-                  // AspectRatio approach NaN'd during GridView.shrinkWrap's
-                  // intrinsic-sizing pass: the parent column hands its
-                  // Expanded child unbounded height for intrinsic-dry
-                  // layout, AspectRatio of 1 then returns infinity ×
-                  // infinity, the inner LayoutBuilder receives
-                  // maxHeight=infinity, the eval bar's `whiteHeight = ratio
-                  // × infinity` collapses to NaN, and every constraint
-                  // downstream goes NaN. Reading `maxWidth` first (always
-                  // finite for a grid cell from
-                  // SliverGridDelegateWithFixedCrossAxisCount) and forcing
-                  // a square via SizedBox keeps the chain finite.
-                  child: LayoutBuilder(
-                    builder: (context, constraints) {
-                      // The board still fits inside the side padding the
-                      // player rows use.
-                      final w = constraints.maxWidth - 2 * _kGridCardPadding;
-                      final h = constraints.maxHeight;
-                      if (!w.isFinite || w <= 0) {
-                        return const SizedBox.shrink();
-                      }
-                      // Defensive: if maxHeight isn't finite (shrink-wrap
-                      // intrinsic pass), fall back to the cell width so
-                      // the square still has a valid size. The parent
-                      // re-lays-out with finite constraints on the next
-                      // pass; this just keeps us from emitting NaN.
-                      final hSafe = h.isFinite ? h : w;
-                      final side = math.min(w, hSafe);
-                      if (!side.isFinite || side <= 0) {
-                        return const SizedBox.shrink();
-                      }
-                      final railWidth = widget.showEvaluationBar ? 14.0 : 0.0;
-                      final boardSide = math.min(w - railWidth, hSafe);
-                      if (!boardSide.isFinite || boardSide <= 0) {
-                        return const SizedBox.shrink();
-                      }
-                      final board = Center(
-                        child: SizedBox(
-                          width: boardSide + railWidth,
-                          height: boardSide,
-                          child: ClipRRect(
-                            borderRadius: BorderRadius.circular(6),
-                            child: Row(
-                              crossAxisAlignment: CrossAxisAlignment.stretch,
-                              children: [
-                                if (widget.showEvaluationBar)
-                                  // Give the mini-board eval rail enough
-                                  // left-side width for readable numeric
-                                  // labels. The earlier 8px sliver made the
-                                  // top readout effectively disappear in dense
-                                  // tournament grids.
-                                  SizedBox(
-                                    width: railWidth,
-                                    height: boardSide,
-                                    child: _EvalRail(
-                                      fen: widget.data.fen,
-                                      width: railWidth,
-                                      height: boardSide,
-                                      view: PlayerView.gridView,
-                                      flipped: _gridTopIsWhite(widget.data),
-                                      allowStockfishFallback:
-                                          widget.allowStockfishFallback,
-                                    ),
-                                  ),
-                                Expanded(
-                                  child: _BoardPreview(
-                                    data: widget.data,
-                                    // The names sit on the board's edges, so
-                                    // the board turns with them.
-                                    flipped: _gridTopIsWhite(widget.data),
-                                  ),
+              ),
+            ),
+            const SizedBox(height: 10),
+            Expanded(
+              // Build the eval-bar + board-preview square *off the cell
+              // width*, not via AspectRatio inside the Expanded. The
+              // AspectRatio approach NaN'd during GridView.shrinkWrap's
+              // intrinsic-sizing pass: the parent column hands its
+              // Expanded child unbounded height for intrinsic-dry
+              // layout, AspectRatio of 1 then returns infinity ×
+              // infinity, the inner LayoutBuilder receives
+              // maxHeight=infinity, the eval bar's `whiteHeight = ratio
+              // × infinity` collapses to NaN, and every constraint
+              // downstream goes NaN. Reading `maxWidth` first (always
+              // finite for a grid cell from
+              // SliverGridDelegateWithFixedCrossAxisCount) and forcing
+              // a square via SizedBox keeps the chain finite.
+              child: LayoutBuilder(
+                builder: (context, constraints) {
+                  // The board still fits inside the side padding the
+                  // player rows use.
+                  final w = constraints.maxWidth - 2 * _kGridCardPadding;
+                  final h = constraints.maxHeight;
+                  if (!w.isFinite || w <= 0) {
+                    return const SizedBox.shrink();
+                  }
+                  // Defensive: if maxHeight isn't finite (shrink-wrap
+                  // intrinsic pass), fall back to the cell width so
+                  // the square still has a valid size. The parent
+                  // re-lays-out with finite constraints on the next
+                  // pass; this just keeps us from emitting NaN.
+                  final hSafe = h.isFinite ? h : w;
+                  final side = math.min(w, hSafe);
+                  if (!side.isFinite || side <= 0) {
+                    return const SizedBox.shrink();
+                  }
+                  final railWidth = showEvaluationBar ? 14.0 : 0.0;
+                  final boardSide = math.min(w - railWidth, hSafe);
+                  if (!boardSide.isFinite || boardSide <= 0) {
+                    return const SizedBox.shrink();
+                  }
+                  final board = Center(
+                    child: SizedBox(
+                      width: boardSide + railWidth,
+                      height: boardSide,
+                      child: ClipRRect(
+                        borderRadius: BorderRadius.circular(6),
+                        child: Row(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            if (showEvaluationBar)
+                              // Give the mini-board eval rail enough
+                              // left-side width for readable numeric
+                              // labels. The earlier 8px sliver made the
+                              // top readout effectively disappear in dense
+                              // tournament grids.
+                              SizedBox(
+                                width: railWidth,
+                                height: boardSide,
+                                child: _EvalRail(
+                                  fen: data.fen,
+                                  width: railWidth,
+                                  height: boardSide,
+                                  view: PlayerView.gridView,
+                                  flipped: _gridTopIsWhite(data),
+                                  allowStockfishFallback:
+                                      allowStockfishFallback,
                                 ),
-                              ],
+                              ),
+                            Expanded(
+                              child: _BoardPreview(
+                                data: data,
+                                // The names sit on the board's edges, so
+                                // the board turns with them.
+                                flipped: _gridTopIsWhite(data),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  );
+                  final reason = lockedReason;
+                  if (reason == null) return board;
+                  // Centred in the empty gutter between the board and the
+                  // card's right edge: no text, badge or square is there.
+                  final gutter =
+                      (constraints.maxWidth - boardSide - railWidth) / 2;
+                  const lockSize = 14.0;
+                  return Stack(
+                    children: [
+                      DesktopDesaturated(enabled: true, child: board),
+                      if (gutter >= lockSize + 6)
+                        Positioned(
+                          top: 0,
+                          bottom: 0,
+                          right: 0,
+                          width: gutter,
+                          child: Center(
+                            child: DesktopLockGlyph(
+                              reason: reason,
+                              size: lockSize,
                             ),
                           ),
                         ),
-                      );
-                      final lockedReason = widget.lockedReason;
-                      if (lockedReason == null) return board;
-                      // Centred in the empty gutter between the board and the
-                      // card's right edge: no text, badge or square is there.
-                      final gutter =
-                          (constraints.maxWidth - boardSide - railWidth) / 2;
-                      const lockSize = 14.0;
-                      return Stack(
-                        children: [
-                          DesktopDesaturated(enabled: true, child: board),
-                          if (gutter >= lockSize + 6)
-                            Positioned(
-                              top: 0,
-                              bottom: 0,
-                              right: 0,
-                              width: gutter,
-                              child: Center(
-                                child: DesktopLockGlyph(
-                                  reason: lockedReason,
-                                  size: lockSize,
-                                ),
-                              ),
-                            ),
-                        ],
-                      );
-                    },
-                  ),
-                ),
-                const SizedBox(height: 10),
-                Padding(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: _kGridCardPadding,
-                  ),
-                  child: DesktopDesaturated(
-                    enabled: widget.lockedReason != null,
-                    child: _PlayerRow(
-                      data: widget.data,
-                      isWhite: !_gridTopIsWhite(widget.data),
-                      result: _resultFor(
-                        widget.data,
-                        isWhite: !_gridTopIsWhite(widget.data),
-                      ),
-                      compact: true,
-                      locked: widget.lockedReason != null,
-                    ),
-                  ),
-                ),
-              ],
+                    ],
+                  );
+                },
+              ),
             ),
-          ),
+            const SizedBox(height: 10),
+            Padding(
+              padding: const EdgeInsets.symmetric(
+                horizontal: _kGridCardPadding,
+              ),
+              child: DesktopDesaturated(
+                enabled: lockedReason != null,
+                child: _PlayerRow(
+                  data: data,
+                  isWhite: !_gridTopIsWhite(data),
+                  result: _resultFor(data, isWhite: !_gridTopIsWhite(data)),
+                  compact: true,
+                  locked: lockedReason != null,
+                ),
+              ),
+            ),
+          ],
         ),
       ),
     );
@@ -1825,56 +1795,6 @@ Color _resultBadgeColor(GameStatus status, bool isWhite) {
   final won =
       isWhite ? status == GameStatus.whiteWins : status == GameStatus.blackWins;
   return won ? kPrimaryColor : kRedColor;
-}
-
-class _Pulse extends StatefulWidget {
-  const _Pulse({required this.color});
-  final Color color;
-
-  @override
-  State<_Pulse> createState() => _PulseState();
-}
-
-class _PulseState extends State<_Pulse> with SingleTickerProviderStateMixin {
-  late final AnimationController _c = AnimationController(
-    vsync: this,
-    duration: const Duration(milliseconds: 1400),
-  )..repeat(reverse: true);
-
-  @override
-  void dispose() {
-    _c.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    // Isolate the 1.4 s repeating glow on its own layer: with many live cards
-    // on screen, the per-frame shadow repaint stays an 8×8 px raster instead
-    // of dirtying the card around it.
-    return RepaintBoundary(
-      child: AnimatedBuilder(
-        animation: _c,
-        builder: (context, _) {
-          final t = Curves.easeInOut.transform(_c.value);
-          return Container(
-            width: 8,
-            height: 8,
-            decoration: BoxDecoration(
-              color: widget.color,
-              shape: BoxShape.circle,
-              boxShadow: [
-                BoxShadow(
-                  color: widget.color.withValues(alpha: 0.18 + 0.18 * t),
-                  blurRadius: 4 + 2 * t,
-                ),
-              ],
-            ),
-          );
-        },
-      ),
-    );
-  }
 }
 
 class _NoEvalSplit extends StatelessWidget {

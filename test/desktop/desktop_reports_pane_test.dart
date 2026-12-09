@@ -231,7 +231,7 @@ void main() {
     await _settle(tester);
   });
 
-  testWidgets('a report type reloads the list and shows its meaning', (
+  testWidgets('a report type reloads the list with no caption under the row', (
     tester,
   ) async {
     final (repository, container) = await _pump(
@@ -244,16 +244,12 @@ void main() {
         ),
       },
     );
-    expect(
-      find.text('Every saved report, including unclassified games.'),
-      findsOneWidget,
-    );
     await tester.tap(find.text('Brilliant'));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 50));
     expect(container.read(reportsGameTypeProvider), ReportGameType.brilliant);
     expect(repository.requested.last, ReportGameType.brilliant);
-    expect(find.text(ReportGameType.brilliant.description), findsOneWidget);
+    expect(find.text(ReportGameType.brilliant.description), findsNothing);
     final cards = tester.widgetList<LiveDesktopGameCard>(
       find.byType(LiveDesktopGameCard),
     );
