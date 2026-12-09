@@ -6,7 +6,7 @@ import 'package:hooks_riverpod/hooks_riverpod.dart';
 
 import 'package:chessever/desktop/widgets/desktop_scroll_controller.dart'
     show scrollHoverSuppressed;
-import 'package:chessever/desktop/widgets/desktop_favorites_scatter.dart';
+import 'package:chessever/desktop/widgets/desktop_favorites_mosaic.dart';
 import 'package:chessever/desktop/widgets/desktop_tappable.dart';
 import 'package:chessever/desktop/widgets/desktop_tooltip.dart';
 import 'package:chessever/screens/group_event/widget/premium_collection_cards.dart'
@@ -287,10 +287,7 @@ class _DiscoveryTileState extends State<_DiscoveryTile> {
                         width: widget.width,
                         hovered: _hovered,
                       ),
-                      // Favorites keeps its circles clear of the label
-                      // instead, so nothing veils its faces.
-                      if (widget.entry != _DiscoveryEntry.favorites)
-                        const _TileFade(),
+                      const _TileFade(),
                       Positioned(
                         left: 16,
                         bottom: 13,
@@ -360,12 +357,18 @@ class _TileArt extends ConsumerWidget {
     final readOnly = SignedOutEventsPresentationScope.maybeOf(context) != null;
     switch (entry) {
       case _DiscoveryEntry.favorites:
-        // The reader's favorites scattered on the tile, or the rating list's
-        // top players while there are none (and in the signed-out preview).
-        return Positioned.fill(
-          child: DesktopFavoritesScatter(
+        // The reader's favorites in the phone's tilted mosaic, or the rating
+        // list's top players while there are none (and in the signed-out
+        // preview). It drifts only under the pointer: a drift that never
+        // stops would redraw the whole pane every frame, idle or not.
+        return Positioned(
+          right: 0,
+          top: 0,
+          bottom: 0,
+          width: width * 0.64,
+          child: DesktopFavoritesMosaic(
             useFavorites: !readOnly,
-            labelClear: const Size(148, 50),
+            animate: hovered,
           ),
         );
       case _DiscoveryEntry.countrymen:
@@ -575,13 +578,12 @@ class _DockChipState extends State<_DockChip> {
     const size = DesktopDiscoveryDock.chipSize;
     switch (widget.entry) {
       case _DiscoveryEntry.favorites:
-        return DesktopFavoritesScatter(
+        return DesktopFavoritesMosaic(
           useFavorites:
               SignedOutEventsPresentationScope.maybeOf(context) == null,
-          minDiameterFraction: 0.42,
-          maxDiameterFraction: 0.56,
-          maxFaces: 3,
-          animate: false,
+          tilt: 0,
+          feather: false,
+          targetCell: 14,
         );
       case _DiscoveryEntry.countrymen:
         return FlagFullBackground(
