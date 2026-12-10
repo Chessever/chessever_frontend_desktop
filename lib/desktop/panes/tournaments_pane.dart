@@ -238,13 +238,14 @@ class TournamentsPane extends HookConsumerWidget {
 
     Future<void> openTournament(GroupEventCardModel tournament) async {
       if (readOnlyPresentation) return;
-      // Plain click navigates the current Tournaments tab into the event's
-      // game-list scene. Cmd/Ctrl-click takes the browser-style new-tab path.
+      // Resolve the event URL before leaving Home. Cmd/Ctrl-click opens it
+      // in a separate tab.
       await setActiveTournament(
         ref,
         tournament,
         openInNewTab: isNewTabModifierPressed(),
         fromPastList: selectedCategory == ge.GroupEventCategory.past,
+        preferEventRoute: true,
       );
     }
 

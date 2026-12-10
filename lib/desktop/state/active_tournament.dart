@@ -190,6 +190,28 @@ final tournamentDetailSegmentByTabIdProvider =
       (_, __) => TournamentDetailSegment.games,
     );
 
+final _eventOpenIntentProvider = StateProvider<Object?>((_) => null);
+
+Future<EventLocation?> _resolveTournamentEvent(
+  ProviderContainer container,
+  GroupEventCardModel tournament, {
+  Duration catalogTimeout = const Duration(milliseconds: 2500),
+}) async {
+  try {
+    final primary = await container
+        .read(groupBroadcastRepositoryProvider)
+        .getPrimaryTourSlugAndId(tournament.id)
+        .timeout(const Duration(milliseconds: 2500));
+    if (primary == null) return null;
+    return await container
+        .read(desktopEventsReaderProvider)
+        .resolveBroadcast(primary.slug, primary.id)
+        .timeout(catalogTimeout);
+  } catch (_) {
+    return null;
+  }
+}
+
 /// Activates a tournament for the desktop Tournament Detail pane:
 /// 1. Plain event activation navigates the current tab to the event's Games
 ///    list, matching browser "same tab" route semantics from the tournament
@@ -211,27 +233,46 @@ Future<void> setActiveTournament(
   GroupEventCardModel tournament, {
   bool openInNewTab = false,
   bool fromPastList = false,
+  bool preferEventRoute = false,
 }) async {
-  final container = ProviderScope.containerOf(ref.context, listen: false);
+  final context = ref.context;
+  final container = ProviderScope.containerOf(context, listen: false);
   final tabsNotifier = ref.read(desktopTabsProvider.notifier);
-  final String tabId;
-  if (openInNewTab) {
-    tabId = tabsNotifier.open(
-      TabKind.tournamentDetail,
-      title: tournament.title,
-      reuseExisting: false,
+  final hasBroadcast = tournament.eventSource == EventSource.lichessBroadcast;
+  EventLocation? firstLocation;
+  if (preferEventRoute && hasBroadcast) {
+    final origin = ref.read(desktopTabsProvider).activeId;
+    final originPath = ref.read(desktopWebLocationProvider);
+    final intent = Object();
+    if (!openInNewTab) {
+      ref.read(_eventOpenIntentProvider.notifier).state = intent;
+    }
+    firstLocation = await _resolveTournamentEvent(
+      container,
+      tournament,
+      catalogTimeout: const Duration(seconds: 5),
     );
-  } else {
-    tabId =
-        tabsNotifier.navigateActive(
-          TabKind.tournamentDetail,
-          title: tournament.title,
-        ) ??
-        tabsNotifier.open(
-          TabKind.tournamentDetail,
-          title: tournament.title,
-          reuseExisting: false,
-        );
+    if (!context.mounted ||
+        (!openInNewTab &&
+            (ref.read(_eventOpenIntentProvider) != intent ||
+                ref.read(desktopTabsProvider).activeId != origin ||
+                ref.read(desktopWebLocationProvider) != originPath))) {
+      return;
+    }
+  }
+
+  final kind =
+      firstLocation == null ? TabKind.tournamentDetail : TabKind.eventDetail;
+  final tabId =
+      (openInNewTab
+          ? null
+          : tabsNotifier.navigateActive(kind, title: tournament.title)) ??
+      tabsNotifier.open(kind, title: tournament.title, reuseExisting: false);
+  if (firstLocation case final canonical?) {
+    ref
+        .read(eventLocationByTabProvider.notifier)
+        .update((values) => {...values, tabId: canonical});
+    return;
   }
 
   ref.read(tournamentByTabIdProvider.notifier).update((existing) {
@@ -248,18 +289,10 @@ Future<void> setActiveTournament(
     search: const <String>[],
   );
 
-  if (tournament.eventSource != EventSource.lichessBroadcast) return;
+  if (!hasBroadcast || preferEventRoute) return;
   try {
     final originalPath = container.read(desktopWebLocationProvider);
-    final primary = await container
-        .read(groupBroadcastRepositoryProvider)
-        .getPrimaryTourSlugAndId(tournament.id)
-        .timeout(const Duration(milliseconds: 2500));
-    if (primary == null) return;
-    final canonical = await container
-        .read(desktopEventsReaderProvider)
-        .resolveBroadcast(primary.slug, primary.id)
-        .timeout(const Duration(milliseconds: 2500));
+    final canonical = await _resolveTournamentEvent(container, tournament);
     final active = container.read(desktopTabsProvider).active;
     if (canonical == null ||
         active?.id != tabId ||
