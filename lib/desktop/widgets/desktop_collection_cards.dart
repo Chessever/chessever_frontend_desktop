@@ -1,12 +1,13 @@
 import 'dart:math' as math;
 
 import 'package:chessever/desktop/state/signed_out_events_presentation.dart';
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
 import 'package:chessever/desktop/widgets/desktop_scroll_controller.dart'
     show scrollHoverSuppressed;
-import 'package:chessever/desktop/widgets/desktop_favorites_scatter.dart';
+import 'package:chessever/desktop/widgets/desktop_favorites_mosaic.dart';
 import 'package:chessever/desktop/widgets/desktop_tappable.dart';
 import 'package:chessever/desktop/widgets/desktop_tooltip.dart';
 import 'package:chessever/screens/group_event/widget/premium_collection_cards.dart'
@@ -96,9 +97,16 @@ double desktopDiscoveryGridHeight(double width) {
 /// the first column, the others fill the cells beside it, then whole rows.
 int _discoveryRowCount(int columns) {
   final beside = 2 * (columns - 1);
-  final rest = math.max(0, _DiscoveryEntry.values.length - 1 - beside);
+  final rest = math.max(0, _visibleDiscoveryEntries.length - 1 - beside);
   return 2 + (rest / columns).ceil();
 }
+
+/// The Discovery entries this build shows. Miniatures is a native desktop
+/// surface only: the web app has no Miniatures tile, dock chip or route.
+List<_DiscoveryEntry> get _visibleDiscoveryEntries => [
+  for (final entry in _DiscoveryEntry.values)
+    if (!kIsWeb || entry != _DiscoveryEntry.miniatures) entry,
+];
 
 /// The phone Discovery tab's entries, in its order (Feed is phone-only;
 /// Favorites and Countrymen lead, as on desktop. Events is Home itself, so it
@@ -157,7 +165,7 @@ class DesktopCollectionCards extends StatelessWidget {
           final columns = width >= _kTwoColumnBelow ? 4 : 2;
           final tileWidth =
               (width - kDiscoveryTileGap * (columns - 1)) / columns;
-          final entries = _DiscoveryEntry.values;
+          final entries = _visibleDiscoveryEntries;
           Widget tile(int i, {double? width}) =>
               i < entries.length
                   ? _DiscoveryTile(
@@ -287,10 +295,7 @@ class _DiscoveryTileState extends State<_DiscoveryTile> {
                         width: widget.width,
                         hovered: _hovered,
                       ),
-                      // Favorites keeps its circles clear of the label
-                      // instead, so nothing veils its faces.
-                      if (widget.entry != _DiscoveryEntry.favorites)
-                        const _TileFade(),
+                      const _TileFade(),
                       Positioned(
                         left: 16,
                         bottom: 13,
@@ -360,12 +365,18 @@ class _TileArt extends ConsumerWidget {
     final readOnly = SignedOutEventsPresentationScope.maybeOf(context) != null;
     switch (entry) {
       case _DiscoveryEntry.favorites:
-        // The reader's favorites scattered on the tile, or the rating list's
-        // top players while there are none (and in the signed-out preview).
-        return Positioned.fill(
-          child: DesktopFavoritesScatter(
+        // The reader's favorites in the phone's tilted mosaic, or the rating
+        // list's top players while there are none (and in the signed-out
+        // preview). It drifts only under the pointer: a drift that never
+        // stops would redraw the whole pane every frame, idle or not.
+        return Positioned(
+          right: 0,
+          top: 0,
+          bottom: 0,
+          width: width * 0.64,
+          child: DesktopFavoritesMosaic(
             useFavorites: !readOnly,
-            labelClear: const Size(148, 50),
+            animate: hovered,
           ),
         );
       case _DiscoveryEntry.countrymen:
@@ -469,8 +480,8 @@ class DesktopDiscoveryDock extends StatelessWidget {
 
   /// Width of the full row of chips.
   static double get width =>
-      _DiscoveryEntry.values.length * chipSize +
-      (_DiscoveryEntry.values.length - 1) * chipGap;
+      _visibleDiscoveryEntries.length * chipSize +
+      (_visibleDiscoveryEntries.length - 1) * chipGap;
 
   @override
   Widget build(BuildContext context) {
@@ -497,8 +508,9 @@ class DesktopDiscoveryDock extends StatelessWidget {
                 child: Row(
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    for (final entry in _DiscoveryEntry.values) ...[
-                      if (entry.index > 0) const SizedBox(width: chipGap),
+                    for (final entry in _visibleDiscoveryEntries) ...[
+                      if (entry != _visibleDiscoveryEntries.first)
+                        const SizedBox(width: chipGap),
                       _DockChip(entry: entry, onTap: entry.action(actions)),
                     ],
                   ],
@@ -575,13 +587,12 @@ class _DockChipState extends State<_DockChip> {
     const size = DesktopDiscoveryDock.chipSize;
     switch (widget.entry) {
       case _DiscoveryEntry.favorites:
-        return DesktopFavoritesScatter(
+        return DesktopFavoritesMosaic(
           useFavorites:
               SignedOutEventsPresentationScope.maybeOf(context) == null,
-          minDiameterFraction: 0.42,
-          maxDiameterFraction: 0.56,
-          maxFaces: 3,
-          animate: false,
+          tilt: 0,
+          feather: false,
+          targetCell: 14,
         );
       case _DiscoveryEntry.countrymen:
         return FlagFullBackground(

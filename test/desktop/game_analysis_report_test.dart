@@ -1,5 +1,7 @@
 import 'dart:async';
 
+import 'package:fake_async/fake_async.dart';
+
 import 'package:chessever/desktop/services/engine/game_analysis_report.dart';
 import 'package:chessever/desktop/services/engine/game_report_book_lookup.dart';
 import 'package:chessever/repository/lichess/cloud_eval/cloud_eval.dart';
@@ -111,59 +113,103 @@ void main() {
     // Fake evaluator that mirrors Stockfish: it streams many info ticks with a
     // growing cumulative node count (several per depth) before returning, so
     // the controller reports sub-position progress the way it does live.
-    Future<EnhancedCloudEval> deepeningEvaluator(
-      String fen, {
-      required int depth,
-      required int multiPv,
-      required String ownerId,
-      void Function(int reachedDepth, int knodes)? onProgress,
-    }) async {
-      var knodes = 0;
-      for (var d = 1; d <= depth; d++) {
-        for (var tick = 0; tick < 4; tick++) {
-          knodes += 25 * d; // nodes accumulate faster at deeper iterations
-          onProgress?.call(d, knodes);
+    // [tickGap] spaces the ticks the way a real search prints its lines.
+    GameReportEvaluator deepeningEvaluator({Duration? tickGap}) {
+      return (
+        String fen, {
+        required int depth,
+        required int multiPv,
+        required String ownerId,
+        void Function(int reachedDepth, int knodes)? onProgress,
+      }) async {
+        var knodes = 0;
+        for (var d = 1; d <= depth; d++) {
+          for (var tick = 0; tick < 4; tick++) {
+            if (tickGap != null) await Future<void>.delayed(tickGap);
+            knodes += 25 * d; // nodes accumulate faster at deeper iterations
+            onProgress?.call(d, knodes);
+          }
         }
-      }
-      return EnhancedCloudEval(
-        fen: fen,
-        knodes: knodes,
-        depth: depth,
-        pvs: [Pv(moves: 'e2e4', cp: 20)],
-        requestedMultiPv: multiPv,
-      );
+        return EnhancedCloudEval(
+          fen: fen,
+          knodes: knodes,
+          depth: depth,
+          pvs: [Pv(moves: 'e2e4', cp: 20)],
+          requestedMultiPv: multiPv,
+        );
+      };
     }
 
-    test('advances within each search and never moves backwards', () async {
-      final game = ChessGame.fromPgn('smooth', '1. e4 e5 2. Nf3 Nc6 *');
-      final positionCount = gameReportFens(game).length;
+    test('advances within each search and never moves backwards', () {
+      fakeAsync((async) {
+        final game = ChessGame.fromPgn('smooth', '1. e4 e5 2. Nf3 Nc6 *');
+        final positionCount = gameReportFens(game).length;
+        final controller = GameAnalysisReportController(
+          evaluator: deepeningEvaluator(
+            tickGap: const Duration(milliseconds: 40),
+          ),
+        );
+
+        final progresses = <double>[];
+        final heardAt = <Duration>[];
+        controller.addListener(() {
+          if (controller.state.status == GameReportStatus.running) {
+            progresses.add(controller.state.progress);
+            heardAt.add(async.elapsed);
+          }
+        });
+
+        var finished = false;
+        unawaited(controller.analyze(game).then((_) => finished = true));
+        async.elapse(const Duration(minutes: 5));
+
+        expect(finished, isTrue);
+        expect(controller.state.status, GameReportStatus.completed);
+        expect(controller.state.progress, 1.0);
+
+        // Monotonic: the bar only ever eases forward.
+        for (var i = 1; i < progresses.length; i++) {
+          expect(progresses[i], greaterThanOrEqualTo(progresses[i - 1]));
+        }
+
+        // Sub-position granularity: far more updates than positions proves the
+        // bar creeps *during* a search instead of only jumping when a whole
+        // position finishes — the fix for the "stuck then jumps" stall.
+        expect(progresses.length, greaterThan(positionCount * 2));
+        expect(progresses.toSet().length, greaterThan(positionCount));
+
+        // ...but listeners hear running progress at most every 100ms. The
+        // first entry is the start itself, heard at once.
+        for (var i = 2; i < heardAt.length; i++) {
+          expect(
+            heardAt[i] - heardAt[i - 1],
+            greaterThanOrEqualTo(
+              GameAnalysisReportController.progressNotifyInterval,
+            ),
+          );
+        }
+        controller.dispose();
+      });
+    });
+
+    test('a burst of engine ticks is heard once; the end at once', () async {
+      final game = ChessGame.fromPgn('burst', '1. e4 e5 2. Nf3 Nc6 *');
       final controller = GameAnalysisReportController(
-        evaluator: deepeningEvaluator,
+        evaluator: deepeningEvaluator(),
       );
       addTearDown(controller.dispose);
 
-      final progresses = <double>[];
-      controller.addListener(() {
-        if (controller.state.status == GameReportStatus.running) {
-          progresses.add(controller.state.progress);
-        }
-      });
+      final heard = <GameReportState>[];
+      controller.addListener(() => heard.add(controller.state));
 
       await controller.analyze(game);
 
-      expect(controller.state.status, GameReportStatus.completed);
-      expect(controller.state.progress, 1.0);
-
-      // Monotonic: the bar only ever eases forward.
-      for (var i = 1; i < progresses.length; i++) {
-        expect(progresses[i], greaterThanOrEqualTo(progresses[i - 1]));
-      }
-
-      // Sub-position granularity: far more updates than positions proves the
-      // bar creeps *during* a search instead of only jumping when a whole
-      // position finishes — the fix for the "stuck then jumps" stall.
-      expect(progresses.length, greaterThan(positionCount * 2));
-      expect(progresses.toSet().length, greaterThan(positionCount));
+      // Hundreds of node ticks land within one interval: the start, the first
+      // tick and the finished report are what listeners hear.
+      expect(heard.length, lessThanOrEqualTo(4));
+      expect(heard.first.status, GameReportStatus.running);
+      expect(heard.last.status, GameReportStatus.completed);
+      expect(heard.last.progress, 1.0);
     });
 
     test('primary pass is MultiPV 1; MultiPV 3 only on refinement', () async {
@@ -271,8 +317,10 @@ void main() {
         report!.moves.take(3).map((move) => move.classification),
         everyElement(GameMoveClassification.bookMove),
       );
-      expect(report.moves.last.classification,
-          isNot(GameMoveClassification.bookMove));
+      expect(
+        report.moves.last.classification,
+        isNot(GameMoveClassification.bookMove),
+      );
       expect(report.count(GameMoveClassification.bookMove, white: true), 2);
       expect(report.count(GameMoveClassification.bookMove, white: false), 1);
       // Every mainline ply is asked about — the dry streak is longer than this
@@ -280,14 +328,13 @@ void main() {
       expect(probed, hasLength(game.mainline.length));
     });
 
-
     test('a game from a custom position is never book', () async {
       // The gamebase reads a position's ply from the FEN, so a set-up game
       // would have every lookup answering about the wrong ply.
       final game = ChessGame.fromPgn(
         'setup',
         '[FEN "rnbqkbnr/pppp1ppp/8/4p3/4P3/8/PPPP1PPP/RNBQKBNR w KQkq - 0 2"]\n'
-        '[SetUp "1"]\n\n2. Nf3 *',
+            '[SetUp "1"]\n\n2. Nf3 *',
       );
       var probes = 0;
       final controller = GameAnalysisReportController(
@@ -359,10 +406,7 @@ void main() {
       );
       expect(
         _classifyCp(game, beforeCp: 200, afterCp: -400, bestMove: 'a2a3'),
-        anyOf(
-          GameMoveClassification.blunder,
-          GameMoveClassification.mistake,
-        ),
+        anyOf(GameMoveClassification.blunder, GameMoveClassification.mistake),
       );
     });
 
@@ -528,34 +572,36 @@ void main() {
       expect(controller.state.progress, 1.0);
     });
 
-    test('cancelling stops the creep instead of leaving a timer running',
-        () async {
-      final pending = Completer<GameAnalysisReport>();
-      Future<GameAnalysisReport> silentRunner(
-        ChessGame game, {
-        int? whiteRating,
-        int? blackRating,
-        required void Function(double progress, String message) onProgress,
-        required bool Function() isCancelled,
-      }) => pending.future;
+    test(
+      'cancelling stops the creep instead of leaving a timer running',
+      () async {
+        final pending = Completer<GameAnalysisReport>();
+        Future<GameAnalysisReport> silentRunner(
+          ChessGame game, {
+          int? whiteRating,
+          int? blackRating,
+          required void Function(double progress, String message) onProgress,
+          required bool Function() isCancelled,
+        }) => pending.future;
 
-      final controller = GameAnalysisReportController(
-        remoteRunner: silentRunner,
-      );
-      addTearDown(controller.dispose);
+        final controller = GameAnalysisReportController(
+          remoteRunner: silentRunner,
+        );
+        addTearDown(controller.dispose);
 
-      unawaited(controller.analyze(game));
-      await Future<void>.delayed(const Duration(milliseconds: 700));
-      expect(controller.state.progress, greaterThan(0));
+        unawaited(controller.analyze(game));
+        await Future<void>.delayed(const Duration(milliseconds: 700));
+        expect(controller.state.progress, greaterThan(0));
 
-      await controller.cancel();
-      expect(controller.state.status, GameReportStatus.cancelled);
+        await controller.cancel();
+        expect(controller.state.status, GameReportStatus.cancelled);
 
-      final settled = controller.state.progress;
-      await Future<void>.delayed(const Duration(milliseconds: 700));
-      expect(controller.state.status, GameReportStatus.cancelled);
-      expect(controller.state.progress, settled);
-    });
+        final settled = controller.state.progress;
+        await Future<void>.delayed(const Duration(milliseconds: 700));
+        expect(controller.state.status, GameReportStatus.cancelled);
+        expect(controller.state.progress, settled);
+      },
+    );
   });
 }
 

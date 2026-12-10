@@ -146,7 +146,20 @@ class LocalChessFilesView extends ConsumerWidget {
   );
 
   Widget _buildContents(BuildContext context, WidgetRef ref) {
-    final watchedState = ref.watch(localChessLibraryProvider);
+    // Rebuild for the fields this view reads, not for every import progress
+    // tick (`scanProgress`), then read the current state whole.
+    ref.watch(
+      localChessLibraryProvider.select(
+        (state) => (
+          state.source,
+          state.isScanning,
+          state.error,
+          state.treeBuilds,
+          state.backgroundImports,
+        ),
+      ),
+    );
+    final watchedState = ref.read(localChessLibraryProvider);
     final state = stateOverride ?? watchedState;
     final source = state.source;
     final node = source?.nodeForPath(selectedPath);

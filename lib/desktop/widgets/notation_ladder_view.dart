@@ -298,6 +298,7 @@ class NotationLadderView extends StatefulWidget {
     this.autoCollapseMoveThreshold = 1 << 30,
     this.scrollController,
     this.useFigurine = false,
+    this.rawPgnMode = false,
     this.pieceAssets,
     this.layoutModeController,
     this.visibleMoveOrderController,
@@ -413,6 +414,12 @@ class NotationLadderView extends StatefulWidget {
 
   /// Render K/Q/R/B/N as piece-set figurines when enabled in board settings.
   final bool useFigurine;
+
+  /// Raw PGN mode (board settings): mainline moves only. Variations are not
+  /// rendered and every annotation (comments, NAGs, source labels,
+  /// classification badges) is hidden, as on the phone. A display filter
+  /// only; it never widens what may be copied out of the game.
+  final bool rawPgnMode;
   final PieceAssets? pieceAssets;
 
   @override
@@ -446,6 +453,11 @@ class _NotationLadderViewState extends State<NotationLadderView> {
   String? _lastTreeSignature;
   NotationLayoutMode _layoutMode = NotationLayoutMode.ladder;
   bool _annotationsHidden = false;
+
+  /// The per-view hide-annotations toggle, or raw PGN mode pinned on by
+  /// board settings.
+  bool get _effectiveAnnotationsHidden =>
+      widget.rawPgnMode || _annotationsHidden;
   ChessLine? _indexedMainline;
   String? _indexedStartingFen;
   String? _indexedSignature;
@@ -806,6 +818,7 @@ class _NotationLadderViewState extends State<NotationLadderView> {
       expandedIds: _expanded,
       autoCollapseDepth: autoCollapseDepth,
       autoCollapseMoveThreshold: widget.autoCollapseMoveThreshold,
+      mainlineOnly: widget.rawPgnMode,
     );
     if (_layoutMode == NotationLayoutMode.inline) {
       _scheduleRenderedInlineMoveOrderPublish(visibleMoveOrder);
@@ -858,7 +871,7 @@ class _NotationLadderViewState extends State<NotationLadderView> {
                                 child: _MoveComments(
                                   depth: 0,
                                   comments:
-                                      _annotationsHidden
+                                      _effectiveAnnotationsHidden
                                           ? const []
                                           : _cleanPgnComments(
                                             widget.game.rootComments,
@@ -879,7 +892,7 @@ class _NotationLadderViewState extends State<NotationLadderView> {
                               crossAxisAlignment: CrossAxisAlignment.stretch,
                               mainAxisSize: MainAxisSize.min,
                               children: [
-                                if (!_annotationsHidden &&
+                                if (!_effectiveAnnotationsHidden &&
                                     widget.game.rootComments.isNotEmpty)
                                   _MoveComments(
                                     depth: 0,
@@ -1653,7 +1666,8 @@ class _LineBlock extends StatelessWidget {
   Widget build(BuildContext context) {
     final children = <Widget>[];
     final owner = context.findAncestorStateOfType<_NotationLadderViewState>();
-    final annotationsHidden = owner?._annotationsHidden ?? false;
+    final annotationsHidden = owner?._effectiveAnnotationsHidden ?? false;
+    final rawPgnMode = owner?.widget.rawPgnMode ?? false;
     final mainlineRoot = depth == 0 && isMainlineRoot;
     if (mainlineRoot && !annotationsHidden) {
       final roots = _cleanPgnComments(owner?.widget.game.rootComments);
@@ -1677,7 +1691,7 @@ class _LineBlock extends StatelessWidget {
         whiteMove = line[i];
         whitePointer = [...pointerPrefix, i];
         if (i + 1 < line.length &&
-            notationVariationsAfterMove(line, i).isEmpty &&
+            (rawPgnMode || notationVariationsAfterMove(line, i).isEmpty) &&
             (annotationsHidden ||
                 _cleanPgnComments(line[i + 1].startingComments).isEmpty)) {
           blackMove = line[i + 1];
@@ -1890,7 +1904,7 @@ class _LineBlock extends StatelessWidget {
         useFigurine,
         pieceAssets,
         result,
-        owner?._annotationsHidden ?? false,
+        owner?._effectiveAnnotationsHidden ?? false,
       ]);
       final cachedRow = cacheable ? owner!._rowCache[rowCacheKey] : null;
       final Widget row;
@@ -1945,6 +1959,7 @@ class _LineBlock extends StatelessWidget {
       // Display after the replaced move, but retain the original owner and
       // pointer for clicks, editing, collapse state and saved PGN identity.
       void appendVariations(int renderedMoveIndex) {
+        if (rawPgnMode) return;
         for (final placement in notationVariationsAfterMove(
           line,
           renderedMoveIndex,
@@ -2509,7 +2524,8 @@ class _InlineNotationBlock extends StatelessWidget {
     // between mainline runs.
     final spans = <InlineSpan>[];
     final owner = context.findAncestorStateOfType<_NotationLadderViewState>();
-    final annotationsHidden = owner?._annotationsHidden ?? false;
+    final annotationsHidden = owner?._effectiveAnnotationsHidden ?? false;
+    final rawPgnMode = owner?.widget.rawPgnMode ?? false;
 
     final commentColor = depth == 0 ? kCommentaryGreen : kCommentaryGreenDim;
     final commentStyle = TextStyle(
@@ -2539,6 +2555,7 @@ class _InlineNotationBlock extends StatelessWidget {
       final isVariationHead = depth > 0 && i == 0;
 
       final separatesPreviousWhiteMove =
+          !rawPgnMode &&
           i > 0 &&
           ply.isOdd &&
           notationVariationsAfterMove(line, i - 1).isNotEmpty;
@@ -2723,7 +2740,7 @@ class _InlineNotationBlock extends StatelessWidget {
       }
 
       final sourceLabel = _sourceLabelFromComments(move.comments);
-      if (sourceLabel != null) {
+      if (sourceLabel != null && !annotationsHidden) {
         // Credit is the readable tail of its owning move/branch, not a pill.
         // A real TextSpan wraps fully and keeps the closing bracket after it.
         // It precedes this move's sub-variations so it never reads as part
@@ -2736,7 +2753,10 @@ class _InlineNotationBlock extends StatelessWidget {
         );
       }
 
-      final vars = notationVariationsAfterMove(line, i).toList(growable: false);
+      final vars =
+          rawPgnMode
+              ? const <NotationVariationPlacement>[]
+              : notationVariationsAfterMove(line, i).toList(growable: false);
       if (vars.isNotEmpty) {
         // Variations slot directly into the parent run as a WidgetSpan,
         // so Flutter can flow the closing-bracket cluster back into the
@@ -4059,11 +4079,11 @@ class _LadderChipState extends State<_LadderChip>
           DesktopContextMenuItem<Object>(
             value: _LadderAction.toggleAllAnnotations,
             icon:
-                (notationState?._annotationsHidden ?? false)
+                (notationState?._effectiveAnnotationsHidden ?? false)
                     ? Icons.visibility_outlined
                     : Icons.visibility_off_outlined,
             label:
-                (notationState?._annotationsHidden ?? false)
+                (notationState?._effectiveAnnotationsHidden ?? false)
                     ? 'Show All Annotations'
                     : 'Hide All Annotations',
           ),
@@ -4211,7 +4231,7 @@ class _LadderChipState extends State<_LadderChip>
     final annotationsHidden =
         context
             .findAncestorStateOfType<_NotationLadderViewState>()
-            ?._annotationsHidden ??
+            ?._effectiveAnnotationsHidden ??
         false;
     final nags = annotationsHidden ? const <NagDisplay>[] : _resolvedNags();
     final classificationType =

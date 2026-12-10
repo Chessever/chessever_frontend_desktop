@@ -1,4 +1,5 @@
 import 'package:chessever/desktop/widgets/arrow_move_eval_labels.dart';
+import 'package:chessever/desktop/widgets/on_screen_tours.dart';
 import 'package:chessever/desktop/widgets/desktop_scroll_controller.dart';
 import 'package:chessever/desktop/auth/web_pgn_access.dart';
 import 'package:chessever/desktop/auth/desktop_access_admission.dart';
@@ -151,6 +152,7 @@ import 'package:chessever/desktop/widgets/spring_tokens.dart';
 import 'package:chessever/providers/engine_settings_provider.dart';
 import 'package:chessever/providers/board_settings_provider_new.dart';
 import 'package:chessever/providers/player_backfill_provider.dart';
+import 'package:chessever/desktop/state/local_game_videos.dart';
 import 'package:chessever/providers/game_video_sources_provider.dart';
 import 'package:chessever/e2e/e2e_ids.dart';
 import 'package:chessever/repository/gamebase/gamebase_repository.dart';
@@ -1140,6 +1142,15 @@ class _BoardPaneContent extends HookConsumerWidget {
             : ref.watch(
               boardTabGameArgsByTabIdProvider.select((m) => m[activeTabId]),
             );
+    // The game's event (standings under the names, the rail) refreshes while
+    // this board is on screen, never from a tab behind Home.
+    final boardTourId = boardArgs?.sourceGame?.tourId.trim() ?? '';
+    useOnScreenTours(
+      ref,
+      consumerId: 'board:${activeTabId ?? ''}',
+      tourIds: boardTourId.isEmpty ? const <String>[] : [boardTourId],
+      onScreen: isOnScreen,
+    );
     final eventPlayerScope = boardArgs?.eventPlayerScope;
     if (eventPlayerScope is EventPlayerBoardScope && activeTabId != null) {
       ref.watch(
@@ -1611,6 +1622,11 @@ class _BoardPaneContent extends HookConsumerWidget {
         (s) =>
             s.valueOrNull?.useFigurine ?? const BoardSettingsNew().useFigurine,
       ),
+    );
+    // Raw PGN mode defaults on until settings load, as on the phone, so
+    // annotations never flash before the saved preference arrives.
+    final notationRawPgnMode = ref.watch(
+      boardSettingsProviderNew.select((s) => s.valueOrNull?.rawPgnMode ?? true),
     );
     final notationPieceAssets = ref.watch(
       boardSettingsProviderNew.select(
@@ -3161,9 +3177,13 @@ class _BoardPaneContent extends HookConsumerWidget {
     // the game (the Total Chess round-8 report). Read the exact row only when
     // no live packet has arrived recently, and feed it through the same
     // freshness arbitration so a late read can never move the board backwards.
+    // A minimised window or hidden browser tab pauses Realtime, which would
+    // leave this poll as the only transport, reading the full row every 5 s
+    // for a board nobody sees. It stops with the surface; on resume Realtime
+    // reconnects and seeds the latest row, and the poll restarts here.
     useEffect(() {
       if (!shouldRunLiveBoardSafetyPoll(
-        isForegroundTab: isOnScreen,
+        isForegroundTab: isOnScreenSurface,
         gameId: activeGameId,
         args: boardArgs,
       )) {
@@ -3211,7 +3231,7 @@ class _BoardPaneContent extends HookConsumerWidget {
         cancelled = true;
         timer.cancel();
       };
-    }, [activeGameId, isOnScreen, activeTabId]);
+    }, [activeGameId, isOnScreenSurface, activeTabId]);
 
     // ---- Derive the active line from (chessGame, pointer) -----------
     // This is the single recomputation point. Everything below reads
@@ -3296,8 +3316,11 @@ class _BoardPaneContent extends HookConsumerWidget {
         boardArgs != null &&
         (isLiveGame || currentGameIsInPictureInPicture);
     final isLiveAtTip = isLiveGame && isAtMainlineTip;
-    // A live broadcast is in nobody's collection yet; only staff attach there.
-    // Resolved before the menu opens, so the entry never pops in late.
+    // Analysis videos: offered on every game that can keep one on this
+    // device, live or finished, ChessEver's or the reader's own (the phone
+    // app's rule). Decided from the game alone, so the menu entry never
+    // pops in late. A private game sends nothing to Gamebase: its lookup is
+    // empty and its added videos stay on this device.
     final videoRightGameId =
         boardArgs?.gameListSelectedId ??
         boardArgs?.gameId ??
@@ -3307,16 +3330,33 @@ class _BoardPaneContent extends HookConsumerWidget {
       () => isLiveGame ? null : exportGameToPgn(chessGame.value),
       [videoRightGameId, isLiveGame, mainlineLen],
     );
+    final videoKeyPgn = useMemoized(() => exportGameToPgn(chessGame.value), [
+      videoRightGameId,
+      mainlineLen,
+    ]);
+    final videoSourceGame = boardArgs?.sourceGame;
+    final videoSendsForReview = desktopGameVideoSendsForReview(
+      isCollectionContent:
+          boardArgs?.accessContext?.isCollectionContent ?? false,
+      gameId: videoRightGameId,
+      source: videoSourceGame?.source,
+    );
+    final localVideoKey = desktopLocalGameVideoKey(
+      sendsForReview: videoSendsForReview,
+      gameId: videoRightGameId,
+      pgn: videoKeyPgn,
+    );
+    final analysisVideoLookup = desktopGameVideoRemoteLookup(
+      sendsForReview: videoSendsForReview,
+      gameId: videoRightGameId,
+      pgn: videoRightPgn,
+      finished: pgnHeaders.value['Result'] != '*',
+      source: videoSourceGame?.source,
+      sourceGameId: videoSourceGame?.sourceGameId,
+    );
     final canAttachVideo =
-        ref
-            .watch(
-              gameVideoAttachRightProvider((
-                gameId: videoRightGameId,
-                pgn: videoRightPgn,
-              )),
-            )
-            .valueOrNull ??
-        false;
+        gameVideoAddOffered((gameId: videoRightGameId, pgn: videoKeyPgn)) &&
+        localVideoKey.isNotEmpty;
     useEffect(() {
       if (isAtMainlineTip && hasUnseenMoves.value) {
         Future.microtask(() {
@@ -3753,14 +3793,17 @@ class _BoardPaneContent extends HookConsumerWidget {
     // replayed and analysed here, and copied or saved out of the app only
     // where the collection allows this reader (CONTRACT §8: the opener
     // passes the server's canCopy and canSave). Without a verdict nothing
-    // leaves, the rule from before the copy and save rules.
-    final allowGameCopy = boardArgs?.offersGameCopy ?? true;
-    final allowGameSave = boardArgs?.offersGameSave ?? true;
+    // leaves, the rule from before the copy and save rules. A tab with no
+    // args carries no verdict: boardPaneEgress closes copy and save there
+    // instead of defaulting to open (CONTRACT §12).
+    final egress = boardPaneEgress(boardArgs);
+    final allowGameCopy = egress.offersCopy;
+    final allowGameSave = egress.offersSave;
     // What a copy of this game carries (CONTRACT §10), read for the game on
     // the board: at `moves`, everything that leaves it (Copy PGN, share,
     // the file, the Library copy, the like) is the moves-only PGN. The
     // board itself keeps showing the full analysis.
-    final gameCopyLevel = boardArgs?.gameCopyLevel ?? CollectionCopyLevel.full;
+    final gameCopyLevel = egress.copyLevel;
     String pgnLeavingBoard(String pgn) => collectionCopyPgn(pgn, gameCopyLevel);
     final isCollectionBoard =
         boardArgs?.accessContext?.isCollectionContent ?? false;
@@ -6516,6 +6559,7 @@ class _BoardPaneContent extends HookConsumerWidget {
           BoardActionKey.cutPreviousMoves,
         ),
         useFigurine: notationUseFigurine,
+        rawPgnMode: notationRawPgnMode,
         pieceAssets: notationPieceAssets,
         layoutModeController: layoutModeController,
         variationCollapseController: notationVariationCollapseController,
@@ -6589,6 +6633,8 @@ class _BoardPaneContent extends HookConsumerWidget {
                 ? () => unawaited(
                   showGameVideoSubmission(
                     context,
+                    gameKey: localVideoKey,
+                    sendForReview: videoSendsForReview,
                     gameId: videoRightGameId,
                     pgn: exportGameToPgn(chessGame.value),
                   ),
@@ -6638,9 +6684,7 @@ class _BoardPaneContent extends HookConsumerWidget {
     // game whose copy level is `none`. Elsewhere the Like follows the
     // game's source.
     final boardLikeAction =
-        boardFocusMode ||
-                boardLikeGame == null ||
-                !(boardArgs?.offersGameSave ?? true)
+        boardFocusMode || boardLikeGame == null || !allowGameSave
             ? null
             : DesktopBoardLikeButton(
               key: ValueKey('board-like:${boardLikeGame.likeId}'),
@@ -6727,6 +6771,9 @@ class _BoardPaneContent extends HookConsumerWidget {
       surfaceSelected: surfaceSelected,
       onClose: onClose,
       onAvailabilityChanged: onAvailabilityChanged,
+      analysisLookup: analysisVideoLookup,
+      localVideoKey: localVideoKey,
+      localVideosSendForReview: videoSendsForReview,
     );
 
     final boardSplitIndex = showGameRail ? 1 : 0;

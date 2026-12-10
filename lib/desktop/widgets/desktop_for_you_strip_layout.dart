@@ -1,4 +1,6 @@
 import 'package:chessever/desktop/widgets/desktop_game_card.dart';
+import 'package:flutter/foundation.dart';
+import 'package:flutter/scheduler.dart';
 import 'package:flutter/widgets.dart';
 
 class DesktopForYouStripLayout {
@@ -83,7 +85,13 @@ class DesktopForYouStripLayout {
 /// Bounded game previews used for both loaded cards and loading placeholders.
 /// The caller keeps event ordering and controls how many games are fetched;
 /// this widget only chooses how many of those games fit on screen.
-class DesktopForYouGamesPreview extends StatelessWidget {
+///
+/// A strip that mounts while [deferBuildWhile] reads true (its list is
+/// scrolling) builds its cards a few per frame, showing [placeholderBuilder]
+/// in the slots still waiting, so a row entering the cache area never builds
+/// a dozen boards in one frame. A strip that mounts at rest builds them all
+/// at once, as before.
+class DesktopForYouGamesPreview extends StatefulWidget {
   const DesktopForYouGamesPreview({
     super.key,
     required this.layout,
@@ -91,6 +99,9 @@ class DesktopForYouGamesPreview extends StatelessWidget {
     required this.itemBuilder,
     this.onLayoutResolved,
     this.stretchSingleBoard = false,
+    this.deferBuildWhile,
+    this.placeholderBuilder,
+    this.priorityIndex,
   });
 
   final DesktopCardLayout layout;
@@ -99,34 +110,107 @@ class DesktopForYouGamesPreview extends StatelessWidget {
   final bool stretchSingleBoard;
 
   /// Called during layout. State changes must be deferred until after frame.
+  /// Not called again for a rebuild that changes neither the widget nor the
+  /// number of visible cards.
   final ValueChanged<DesktopForYouStripLayout>? onLayoutResolved;
+
+  /// Read once, when the strip mounts: true spreads the card builds across
+  /// frames. Needs [placeholderBuilder].
+  final ValueListenable<bool>? deferBuildWhile;
+
+  /// Stands in for a card not built yet. It fills the card's own slot, so the
+  /// strip's layout does not move when the card replaces it.
+  final IndexedWidgetBuilder? placeholderBuilder;
+
+  /// A card built in the first frame whatever its index (the selected one).
+  final int? priorityIndex;
+
+  /// Cards built per frame while a strip fills in.
+  static const int cardsPerFrame = 3;
+
+  @override
+  State<DesktopForYouGamesPreview> createState() =>
+      _DesktopForYouGamesPreviewState();
+}
+
+class _DesktopForYouGamesPreviewState extends State<DesktopForYouGamesPreview> {
+  /// Cards built so far; null once every card is built.
+  int? _builtCount;
+
+  DesktopForYouGamesPreview? _reportedWidget;
+  int _reportedVisibleCount = -1;
+
+  @override
+  void initState() {
+    super.initState();
+    if (widget.placeholderBuilder != null &&
+        widget.itemCount > DesktopForYouGamesPreview.cardsPerFrame &&
+        (widget.deferBuildWhile?.value ?? false)) {
+      _builtCount = DesktopForYouGamesPreview.cardsPerFrame;
+      _scheduleNextBatch();
+    }
+  }
+
+  void _scheduleNextBatch() {
+    SchedulerBinding.instance.addPostFrameCallback((_) {
+      final built = _builtCount;
+      if (!mounted || built == null) return;
+      final next = built + DesktopForYouGamesPreview.cardsPerFrame;
+      setState(() {
+        _builtCount = next >= widget.itemCount ? null : next;
+      });
+      if (_builtCount != null) _scheduleNextBatch();
+    });
+  }
+
+  /// Cards past [_builtCount] built early as the selected one. They stay
+  /// built when the selection moves on, so a card never unmounts mid-fill.
+  final Set<int> _builtEarly = <int>{};
+
+  Widget _buildItem(BuildContext context, int index) {
+    final built = _builtCount;
+    final placeholder = widget.placeholderBuilder;
+    if (built == null || index < built || placeholder == null) {
+      return widget.itemBuilder(context, index);
+    }
+    if (index == widget.priorityIndex) _builtEarly.add(index);
+    if (_builtEarly.contains(index)) return widget.itemBuilder(context, index);
+    return placeholder(context, index);
+  }
 
   @override
   Widget build(BuildContext context) => LayoutBuilder(
     builder: (context, constraints) {
       final strip = DesktopForYouStripLayout.compute(
         available: constraints.maxWidth,
-        gameCount: itemCount,
-        layout: layout,
+        gameCount: widget.itemCount,
+        layout: widget.layout,
       );
-      onLayoutResolved?.call(strip);
-      if (layout != DesktopCardLayout.grid) {
+      // A fill-in frame rebuilds with the same widget and the same cards in
+      // view; the caller already knows that layout.
+      if (!identical(_reportedWidget, widget) ||
+          _reportedVisibleCount != strip.visibleCount) {
+        _reportedWidget = widget;
+        _reportedVisibleCount = strip.visibleCount;
+        widget.onLayoutResolved?.call(strip);
+      }
+      if (widget.layout != DesktopCardLayout.grid) {
         return DesktopGameCardsFlow(
-          layout: layout,
+          layout: widget.layout,
           itemCount: strip.visibleCount,
           embedded: true,
-          itemBuilder: itemBuilder,
+          itemBuilder: _buildItem,
         );
       }
-      if (stretchSingleBoard && strip.visibleCount == 1) {
-        return SizedBox.expand(child: itemBuilder(context, 0));
+      if (widget.stretchSingleBoard && strip.visibleCount == 1) {
+        return SizedBox.expand(child: _buildItem(context, 0));
       }
       return Row(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           for (var i = 0; i < strip.visibleCount; i++) ...[
             if (i > 0) const SizedBox(width: DesktopForYouStripLayout.gap),
-            SizedBox(width: strip.cardWidth, child: itemBuilder(context, i)),
+            SizedBox(width: strip.cardWidth, child: _buildItem(context, i)),
           ],
           const Spacer(),
         ],

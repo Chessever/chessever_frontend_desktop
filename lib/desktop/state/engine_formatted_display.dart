@@ -24,9 +24,16 @@ class FormattedEngineReading {
 /// display while the engine kept refining its lines. A change of target (or
 /// [clear]) still discards every older result.
 class EngineFormattedDisplay extends ChangeNotifier {
-  EngineFormattedDisplay({required this.formatSan});
+  EngineFormattedDisplay({required this.formatSan, this.formatSanLines});
 
+  /// Formats one line: `{'fen': ..., 'moves': ...}` to numbered SAN.
   final Future<List<String>> Function(Map<String, String>) formatSan;
+
+  /// Formats every line of a reading in one call, when the caller has a
+  /// batch formatter (one worker isolate per reading rather than per line).
+  /// Without it each line goes through [formatSan].
+  final Future<List<List<String>>> Function(String fen, List<String> lines)?
+  formatSanLines;
   FormattedEngineReading? _snapshot;
   String? _target;
   // Newest move set waiting for conversion, with its latest score/depth.
@@ -137,9 +144,16 @@ class EngineFormattedDisplay extends ChangeNotifier {
         target == _target &&
         serial == _activeConversion;
     try {
-      final labels = await Future.wait(
-        source.pvs.map((pv) => formatSan({'fen': target, 'moves': pv.moves})),
-      );
+      final batch = formatSanLines;
+      final labels =
+          batch != null
+              ? await batch(target, [for (final pv in source.pvs) pv.moves])
+              : await Future.wait(
+                source.pvs.map(
+                  (pv) => formatSan({'fen': target, 'moves': pv.moves}),
+                ),
+              );
+      if (labels.length != source.pvs.length) return;
       if (!current()) return;
       final rawUci = RegExp(r'^[a-h][1-8][a-h][1-8][qrbn]?$');
       if (labels.any((row) => row.isEmpty || row.any(rawUci.hasMatch))) {

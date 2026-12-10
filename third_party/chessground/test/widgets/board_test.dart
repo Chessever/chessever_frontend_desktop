@@ -662,6 +662,82 @@ void main() {
       }
     });
 
+    testWidgets(
+      'fast flick released just past the destination magnet-snaps onto it',
+      (WidgetTester tester) async {
+        await tester.pumpWidget(
+          const _TestApp(initialPlayerSide: PlayerSide.both),
+        );
+
+        final e2 = squareOffset(tester, Square.e2);
+        // Release in e5, 0.75 squares above the e4 centre: past the pawn's
+        // destination but within the magnet radius.
+        final release =
+            squareOffset(tester, Square.e4) + const Offset(0, -squareSize * 0.75);
+        await tester.dragFrom(e2, release - e2);
+        await tester.pumpAndSettle();
+
+        expect(_piecesPainter(tester).pieces[Square.e4], Piece.whitePawn);
+        expect(_piecesPainter(tester).pieces.containsKey(Square.e2), isFalse);
+      },
+    );
+
+    testWidgets(
+      'with the drag magnet disabled, a release past the destination cancels',
+      (WidgetTester tester) async {
+        await tester.pumpWidget(
+          const _TestApp(
+            initialPlayerSide: PlayerSide.both,
+            settings: ChessboardSettings(enableDragMagnet: false),
+          ),
+        );
+
+        final e2 = squareOffset(tester, Square.e2);
+        final release =
+            squareOffset(tester, Square.e4) + const Offset(0, -squareSize * 0.75);
+        await tester.dragFrom(e2, release - e2);
+        await tester.pumpAndSettle();
+
+        expect(_piecesPainter(tester).pieces[Square.e2], Piece.whitePawn);
+        expect(_piecesPainter(tester).pieces.containsKey(Square.e4), isFalse);
+      },
+    );
+
+    testWidgets(
+      'a flick with no move events between down and up still moves the piece',
+      (WidgetTester tester) async {
+        await tester.pumpWidget(
+          const _TestApp(initialPlayerSide: PlayerSide.both),
+        );
+
+        // Simulate the web coalescing a fast flick into a bare down+up pair
+        // at different positions, with no pointer-move in between.
+        final pointer = TestPointer(42, PointerDeviceKind.mouse);
+        await tester.sendEventToBinding(
+          pointer.down(
+            squareOffset(tester, Square.e2),
+            timeStamp: Duration.zero,
+          ),
+        );
+        await tester.pump();
+        expect(_isSelectedHighlight(tester, Square.e2), isTrue);
+
+        await tester.sendEventToBinding(
+          PointerUpEvent(
+            viewId: tester.view.viewId,
+            pointer: 42,
+            position: squareOffset(tester, Square.e4),
+            kind: PointerDeviceKind.mouse,
+            timeStamp: const Duration(milliseconds: 80),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        expect(_piecesPainter(tester).pieces[Square.e4], Piece.whitePawn);
+        expect(_piecesPainter(tester).pieces.containsKey(Square.e2), isFalse);
+      },
+    );
+
     testWidgets('Cannot move by drag if piece shift method is tapTwoSquares', (
       WidgetTester tester,
     ) async {
@@ -727,6 +803,44 @@ void main() {
           expect(_piecesPainter(tester).pieces[Square.e2], Piece.whitePawn);
           // selection is cancelled
           expect(_isSelectedHighlight(tester, Square.e2), isFalse);
+        });
+      },
+    );
+
+    testWidgets(
+      'a mouse press after a lost release starts a fresh drag',
+      (WidgetTester tester) async {
+        await tester.pumpWidget(
+          const _TestApp(initialPlayerSide: PlayerSide.both),
+        );
+        await TestAsyncUtils.guard<void>(() async {
+          // Press e2 and never release: the browser lost the pointer up.
+          final lost = await tester.startGesture(
+            squareOffset(tester, Square.e2),
+            kind: PointerDeviceKind.mouse,
+          );
+          await tester.pump();
+          expect(_isSelectedHighlight(tester, Square.e2), isTrue);
+
+          // The next press drags d2 to d4 and must land.
+          final drag = await tester.startGesture(
+            squareOffset(tester, Square.d2),
+            kind: PointerDeviceKind.mouse,
+          );
+          await tester.pump();
+          await drag.moveTo(squareOffset(tester, Square.d3));
+          await tester.pump();
+          await drag.moveTo(squareOffset(tester, Square.d4));
+          await tester.pump();
+          await drag.up();
+          await tester.pump();
+
+          expect(_piecesPainter(tester).pieces[Square.d4], Piece.whitePawn);
+          expect(_piecesPainter(tester).pieces.containsKey(Square.d2), isFalse);
+          // The stale press moved nothing.
+          expect(_piecesPainter(tester).pieces[Square.e2], Piece.whitePawn);
+
+          await lost.up();
         });
       },
     );

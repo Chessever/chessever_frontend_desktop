@@ -236,6 +236,11 @@ class _DesktopChessBoardState extends ConsumerState<DesktopChessBoard> {
                 dragTargetKind: DragTargetKind.square,
                 // Desktop has both fine pointer (mouse) and clicks; allow both.
                 pieceShiftMethod: PieceShiftMethod.either,
+                // Magnet snap: a fast flick released just past (or short
+                // of) a valid destination still lands the intended move,
+                // compensated by the pointer trajectory. A release exactly
+                // on a valid square is never redirected.
+                enableDragMagnet: true,
                 // Premoves are speculative; queueing a pawn premove to the last
                 // rank without a role would drain to an illegal move and flush
                 // the whole queue. Default to queen (chess.com behavior).

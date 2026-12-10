@@ -24,6 +24,14 @@
   <title>ChessEver</title>
   <link rel="manifest" href="manifest.json">
 
+  <!--
+    flutter.js imports the Skwasm renderer (skwasm.js and its .wasm) from
+    www.gstatic.com/flutter-canvaskit/<engine revision>, in CORS mode, at the
+    same moment it starts main.dart.mjs. Open that connection while the head
+    is parsed so the DNS, TCP and TLS setup is not still pending then.
+  -->
+  <link rel="preconnect" href="https://www.gstatic.com" crossorigin>
+
   <script id="chessever-web-analytics">
     // Browser-only, coarse page-load measurement. Never bridge the native
     // AnalyticsService: its account/chess metadata must not enter this stream.
@@ -105,12 +113,13 @@
   </style>
 
   <!--
-    The engine downloads every font in FontManifest.json before the first
-    frame, but only after main.dart.wasm has downloaded and compiled.
+    The engine downloads every font in the FontManifest before the first
+    frame, but only after the main.dart Wasm has downloaded and compiled.
     scripts/build_web.sh replaces the marker below with a preload per font so
     they download alongside the Wasm instead of after it.
   -->
   <!-- flutter-font-preloads -->
+  <!-- board-3d-root -->
 
   <script>
     // Flutter turns the browser's menu off on its own view once the app

@@ -523,6 +523,7 @@ class _PlayPostGameBriefState extends ConsumerState<PlayPostGameBrief> {
                 Flexible(
                   child: ScrollEdgeArrows(
                     shrinkWrap: true,
+                    background: kBlack3Color,
                     child: SingleChildScrollView(
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.stretch,

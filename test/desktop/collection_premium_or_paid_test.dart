@@ -33,7 +33,6 @@ const _premiumOrPaid = {
 
 void main() {
   group('the mode', () {
-
     test('the offer keeps its price and no Premium price', () {
       final book = _book(offer: _premiumOrPaid);
       expect(book.mode, CollectionMode.premiumOrPaid);
@@ -121,10 +120,15 @@ void main() {
     });
 
     test('the buyer copy line follows the rules', () {
-      Map<String, Object?> rules(bool buyers, String analysis) => {
+      Map<String, Object?> rules(
+        bool buyers,
+        String analysis, {
+        String access = 'open',
+      }) => {
         'copy': {'free': false, 'premium': false, 'buyers': buyers},
         'save': {'free': false, 'premium': false, 'buyers': true},
         'analysis': analysis,
+        'access': access,
       };
       expect(collectionBuyerCopyLine(_book()), isNull);
       expect(
@@ -137,6 +141,13 @@ void main() {
       );
       expect(
         collectionBuyerCopyLine(_book(copyRules: rules(false, 'full'))),
+        'The PGN stays in ChessEver',
+      );
+      // Restricted (§12): the buyers group promises nothing.
+      expect(
+        collectionBuyerCopyLine(
+          _book(copyRules: rules(true, 'full', access: 'restricted')),
+        ),
         'The PGN stays in ChessEver',
       );
     });

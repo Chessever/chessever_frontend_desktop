@@ -473,7 +473,7 @@ void main() {
       expect(find.text('Foreword'), findsOneWidget);
       expect(find.text('Publisher'), findsOneWidget);
       // Every optional metadata field remains distinct from required copy.
-      expect(find.text('Optional'), findsNWidgets(9));
+      expect(find.text('Optional'), findsNWidgets(10));
       await tester.enterText(
         find.widgetWithText(TextField, 'Kept foreword'),
         'First paragraph.\n\nSecond paragraph.',
@@ -498,6 +498,43 @@ void main() {
       expect(publisher.saves.single.metadata.publisher, 'Study Press');
       expect(publisher.saves.single.metadata.slug, 'shared-study');
       expect(publisher.saves.single.metadata.annotator, 'Notes Writer');
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'author channels are recognised by site and survive a save',
+    semanticsEnabled: false,
+    (tester) async {
+      final publisher =
+          _Publisher()
+            ..publication = const LibraryBookPublication(
+              status: 'unpublished',
+              metadata: LibraryBookMetadata(
+                title: 'My study',
+                author: 'Owner',
+                about: 'A chess study',
+              ),
+            );
+      await _pump(tester, publisher);
+      expect(find.text('Author’s channels'), findsOneWidget);
+      final channels = find.widgetWithText(
+        TextField,
+        'youtube.com/@yourchannel\nlichess.org/@/yourname',
+      );
+      await tester.ensureVisible(channels);
+      await tester.enterText(
+        channels,
+        'youtube.com/@anna\nhttps://lichess.org/@/anna',
+      );
+      await tester.pump();
+      expect(find.text('Recognised: YouTube, Lichess'), findsOneWidget);
+      await _tap(tester, 'Submit');
+      expect(publisher.saves.single.metadata.authorLinks, hasLength(2));
+      expect(
+        publisher.saves.single.metadata.authorLinks!.keys.map((c) => c.key),
+        containsAll(['youtube', 'lichess']),
+      );
       expect(tester.takeException(), isNull);
     },
   );
@@ -952,13 +989,13 @@ void main() {
       await tester.pumpAndSettle();
       expect(
         tester
-            .widget<TextField>(find.byType(TextField).at(5))
+            .widget<TextField>(find.byType(TextField).at(6))
             .focusNode!
             .hasFocus,
         isTrue,
       );
 
-      await tester.enterText(find.byType(TextField).at(5), 'Annotated wins.');
+      await tester.enterText(find.byType(TextField).at(6), 'Annotated wins.');
       await tester.pump();
       expect(find.text('1 detail left'), findsOneWidget);
       await tester.enterText(find.byType(TextField).at(2), 'Garry Kasparov');

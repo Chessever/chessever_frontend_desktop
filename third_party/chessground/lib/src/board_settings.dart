@@ -109,6 +109,7 @@ class ChessboardSettings {
     this.autoQueenPromotionOnPremove = true,
     this.pieceShiftMethod = PieceShiftMethod.either,
     this.moveOnRelease = false,
+    this.enableDragMagnet = true,
     this.canPromoteToKing = false,
   });
 
@@ -198,6 +199,15 @@ class ChessboardSettings {
   /// This has no effect on drag-and-drop, which always commits on release.
   final bool moveOnRelease;
 
+  /// Whether a drag release that lands just past a valid destination (or a
+  /// hair off the board) is magnet-snapped onto the nearest valid
+  /// destination of the dragged piece, using the pointer trajectory to
+  /// compensate fast-flick overshoot.
+  ///
+  /// A release exactly on a valid destination is never redirected. When
+  /// disabled, a release on any invalid square cancels the drag, as before.
+  final bool enableDragMagnet;
+
   /// Whether the pawn can be promoted to a king (for example in Antichess).
   final bool canPromoteToKing;
 
@@ -239,6 +249,7 @@ class ChessboardSettings {
         other.autoQueenPromotionOnPremove == autoQueenPromotionOnPremove &&
         other.pieceShiftMethod == pieceShiftMethod &&
         other.moveOnRelease == moveOnRelease &&
+        other.enableDragMagnet == enableDragMagnet &&
         other.canPromoteToKing == canPromoteToKing &&
         other.drawShape == drawShape;
   }
@@ -268,6 +279,7 @@ class ChessboardSettings {
     autoQueenPromotionOnPremove,
     pieceShiftMethod,
     moveOnRelease,
+    enableDragMagnet,
     canPromoteToKing,
     drawShape,
   ]);
@@ -296,6 +308,7 @@ class ChessboardSettings {
     bool? autoQueenPromotionOnPremove,
     PieceShiftMethod? pieceShiftMethod,
     bool? moveOnRelease,
+    bool? enableDragMagnet,
     bool? canPromoteToKing,
     DrawShapeOptions? drawShape,
   }) {
@@ -326,6 +339,7 @@ class ChessboardSettings {
       autoQueenPromotion: autoQueenPromotion ?? this.autoQueenPromotion,
       pieceShiftMethod: pieceShiftMethod ?? this.pieceShiftMethod,
       moveOnRelease: moveOnRelease ?? this.moveOnRelease,
+      enableDragMagnet: enableDragMagnet ?? this.enableDragMagnet,
       canPromoteToKing: canPromoteToKing ?? this.canPromoteToKing,
       drawShape: drawShape ?? this.drawShape,
     );

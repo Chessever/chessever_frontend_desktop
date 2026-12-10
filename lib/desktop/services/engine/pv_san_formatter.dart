@@ -10,6 +10,35 @@ Future<List<String>> formatEnginePvSanForDisplay(Map<String, String> input) =>
         ? formatEnginePvSanCooperatively(input)
         : compute(formatEnginePvSanLine, input);
 
+/// Formats every line of one MultiPV reading. On native the whole reading
+/// goes to one worker isolate rather than one isolate per line, so a reading
+/// of N lines costs one spawn, one round trip and one teardown, not N. The
+/// browser formats each line cooperatively, exactly as before.
+Future<List<List<String>>> formatEnginePvSanLinesForDisplay(
+  String fen,
+  List<String> lines,
+) =>
+    kIsWeb
+        ? Future.wait([
+          for (final moves in lines)
+            formatEnginePvSanCooperatively({'fen': fen, 'moves': moves}),
+        ])
+        : compute(formatEnginePvSanLines, <String, Object>{
+          'fen': fen,
+          'lines': lines,
+        });
+
+/// [formatEnginePvSanLine] for every line of one reading, in order. Takes
+/// `{'fen': String, 'lines': List<String>}` so it can run in one isolate.
+List<List<String>> formatEnginePvSanLines(Map<String, Object> input) {
+  final fen = input['fen'] as String;
+  final lines = (input['lines'] as List).cast<String>();
+  return [
+    for (final moves in lines)
+      formatEnginePvSanLine({'fen': fen, 'moves': moves}),
+  ];
+}
+
 /// Shares the same parser and prefix cache as the native formatter, but lets
 /// pending input and frames run during a long principal variation.
 Future<List<String>> formatEnginePvSanCooperatively(

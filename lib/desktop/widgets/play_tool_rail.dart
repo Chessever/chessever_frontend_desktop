@@ -236,6 +236,8 @@ class PlayToolRail extends ConsumerWidget {
         child: LayoutBuilder(
           builder:
               (context, constraints) => ScrollEdgeArrows(
+                background: kBlack2Color,
+                borderRadius: BorderRadius.circular(11),
                 child: SingleChildScrollView(
                   padding: const EdgeInsets.symmetric(vertical: 4),
                   child: ConstrainedBox(

@@ -74,22 +74,35 @@ void main() {
         'save': {'free': false, 'premium': true, 'buyers': false},
         // CONTRACT §10: a collection without a level copies everything.
         'analysis': 'full',
+        // CONTRACT §12: no `access` on the wire reads as restricted, and
+        // the scope defaults to the whole collection.
+        'access': 'restricted',
+        'scope': 'collection',
       });
     });
 
-    test('a partial object is completed from the defaults (buyers only)', () {
+    test('a partial object is completed from the defaults (nobody)', () {
       final rules = CollectionCopyRules.tryParse({
         'copy': {'premium': true},
       });
       expect(
         rules!.copy,
-        const CollectionActionGroups(free: false, premium: true, buyers: true),
+        const CollectionActionGroups(free: false, premium: true, buyers: false),
       );
-      expect(rules.save, CollectionActionGroups.buyersOnly);
+      expect(rules.save, CollectionActionGroups.nobody);
       expect(CollectionCopyRules.tryParse('nope'), isNull);
       expect(
         CollectionCopyRules.defaults.copy,
-        const CollectionActionGroups(free: false, premium: false, buyers: true),
+        const CollectionActionGroups(
+          free: false,
+          premium: false,
+          buyers: false,
+        ),
+      );
+      expect(CollectionCopyRules.defaults.save, CollectionActionGroups.nobody);
+      expect(
+        CollectionCopyRules.defaults.access,
+        CollectionPgnAccess.restricted,
       );
     });
 
@@ -104,6 +117,150 @@ void main() {
       expect(c.mode, CollectionMode.free);
       expect(c.canCopy, isFalse);
       expect(c.canSave, isFalse);
+    });
+  });
+
+  group('restricted by default (CONTRACT §12)', () {
+    test('access: only open opens; missing, null and unknown restrict', () {
+      CollectionPgnAccess access(Object? raw) =>
+          CollectionCopyRules.tryParse({'access': raw})!.access;
+      expect(access('open'), CollectionPgnAccess.open);
+      expect(access('Open'), CollectionPgnAccess.open);
+      expect(access('restricted'), CollectionPgnAccess.restricted);
+      expect(access(null), CollectionPgnAccess.restricted);
+      expect(access('ajar'), CollectionPgnAccess.restricted);
+      expect(access(true), CollectionPgnAccess.restricted);
+      expect(access('open').wireName, 'open');
+      expect(access(null).wireName, 'restricted');
+    });
+
+    test('scope: perGame only, read case-insensitively', () {
+      CollectionCopyScope scope(Object? raw) =>
+          CollectionCopyRules.tryParse({'scope': raw})!.scope;
+      expect(scope('perGame'), CollectionCopyScope.perGame);
+      expect(scope('pergame'), CollectionCopyScope.perGame);
+      expect(scope('PERGAME'), CollectionCopyScope.perGame);
+      expect(scope('collection'), CollectionCopyScope.collection);
+      expect(scope(null), CollectionCopyScope.collection);
+      expect(scope('each'), CollectionCopyScope.collection);
+      expect(
+        CollectionCopyScope.perGame.wireName,
+        'perGame',
+        reason: 'the canonical writer value',
+      );
+    });
+
+    test('per-game access reads its three wire values and nothing else', () {
+      expect(
+        CollectionGameAccess.tryParse('restricted'),
+        CollectionGameAccess.restricted,
+      );
+      expect(
+        CollectionGameAccess.tryParse('buyers'),
+        CollectionGameAccess.buyers,
+      );
+      expect(
+        CollectionGameAccess.tryParse('Everyone'),
+        CollectionGameAccess.everyone,
+      );
+      expect(CollectionGameAccess.tryParse('open'), isNull);
+      expect(CollectionGameAccess.tryParse(null), isNull);
+    });
+
+    test(
+      'an older server\u2019s canCopy true cannot open a restricted PGN',
+      () {
+        // Rules without `access` (a server from before §12): the verdicts say
+        // yes, the effective gate still says no.
+        final c = Collection.fromJson(
+          detail({
+            'copyRules': {
+              'copy': {'free': true, 'premium': true, 'buyers': true},
+              'save': {'free': true, 'premium': true, 'buyers': true},
+              'analysis': 'full',
+            },
+            'canCopy': true,
+            'canSave': true,
+          }),
+        );
+        expect(c.canCopy, isTrue);
+        expect(c.pgnRestricted, isTrue);
+        expect(c.effectiveCanCopy, isFalse);
+        expect(c.effectiveCanSave, isFalse);
+      },
+    );
+
+    test('open: the server verdicts count, each on its own', () {
+      Collection open({required bool canCopy, required bool canSave}) =>
+          Collection.fromJson(
+            detail({
+              'copyRules': {'access': 'open'},
+              'canCopy': canCopy,
+              'canSave': canSave,
+            }),
+          );
+      expect(open(canCopy: true, canSave: true).effectiveCanCopy, isTrue);
+      expect(open(canCopy: true, canSave: true).effectiveCanSave, isTrue);
+      expect(open(canCopy: false, canSave: true).effectiveCanCopy, isFalse);
+      // Save keeps its own verdict while open (CONTRACT §8); only the top
+      // switch and, per game, the level close it.
+      expect(open(canCopy: false, canSave: true).effectiveCanSave, isTrue);
+      expect(open(canCopy: true, canSave: false).effectiveCanSave, isFalse);
+    });
+
+    test('no rules at all fails closed', () {
+      final c = Collection.fromJson(detail({'canCopy': true, 'canSave': true}));
+      expect(c.copyRules, isNull);
+      expect(c.effectiveCanCopy, isFalse);
+      expect(c.effectiveCanSave, isFalse);
+    });
+
+    test('the effective level: restricted wins over the card\u2019s own', () {
+      CollectionGameCard card(Object? copy) => CollectionGameCard.fromJson({
+        'id': 'g1',
+        'white': {'name': 'A'},
+        'black': {'name': 'B'},
+        if (copy != null) 'copy': copy,
+      });
+      Collection withRules(Map<String, Object?> rules) =>
+          Collection.fromJson(detail({'copyRules': rules}));
+
+      final restricted = withRules({
+        'access': 'restricted',
+        'analysis': 'full',
+      });
+      expect(
+        collectionGameCopyLevel(card('full'), restricted),
+        CollectionCopyLevel.none,
+      );
+      final perGame = withRules({'access': 'open', 'scope': 'perGame'});
+      expect(
+        collectionGameCopyLevel(card(null), perGame),
+        CollectionCopyLevel.none,
+        reason: 'no level of its own under a per-game scope fails closed',
+      );
+      expect(
+        collectionGameCopyLevel(card('moves'), perGame),
+        CollectionCopyLevel.moves,
+      );
+      final whole = withRules({
+        'access': 'open',
+        'scope': 'collection',
+        'analysis': 'moves',
+      });
+      expect(
+        collectionGameCopyLevel(card(null), whole),
+        CollectionCopyLevel.moves,
+      );
+      expect(
+        collectionGameCopyLevel(card('full'), whole),
+        CollectionCopyLevel.full,
+      );
+      expect(
+        collectionGameCopyLevel(card(null), Collection.fromJson(detail())),
+        CollectionCopyLevel.full,
+        reason: 'no rules: the old fallback (effectiveCanCopy still decides)',
+      );
     });
   });
 

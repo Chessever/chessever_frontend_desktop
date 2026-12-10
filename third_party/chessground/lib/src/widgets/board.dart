@@ -6,6 +6,7 @@ import 'package:flutter/gestures.dart';
 import 'package:flutter/widgets.dart';
 
 import 'board_border.dart';
+import 'drag_magnet.dart';
 import 'board_controller.dart';
 import 'board_painter.dart';
 import 'color_filter.dart';
@@ -154,6 +155,11 @@ class _BoardState extends State<Chessboard> with TickerProviderStateMixin {
   /// Other simultaneous pointer events are ignored and will cancel the current
   /// gesture.
   PointerDownEvent? _currentPointerDownEvent;
+
+  /// Board-local pointer samples for the current drag/flick, used to
+  /// estimate flick velocity and magnet-snap the drop square on release.
+  /// Reset on pointer down, cleared on up/cancel.
+  final List<DragPointerSample> _pointerSamples = [];
 
   /// Current render box during drag.
   // ignore: use_late_for_private_fields_and_variables
@@ -579,6 +585,7 @@ class _BoardState extends State<Chessboard> with TickerProviderStateMixin {
       _releaseMoveTarget?.cancel();
       _releaseMoveTarget = null;
       _draggedPieceSquareNotifier.value = null;
+      _clearPointerSamples();
       selected = null;
       _premoveDests = null;
       _controller.pendingPromotion = null;
@@ -683,6 +690,18 @@ class _BoardState extends State<Chessboard> with TickerProviderStateMixin {
   }) {
     final square = widget.offsetSquare(localPosition);
     if (square == null) return null;
+    return _squareTargetGlobalOffsetForSquare(
+      square,
+      box,
+      isLargeCircle: isLargeCircle,
+    );
+  }
+
+  Offset? _squareTargetGlobalOffsetForSquare(
+    Square square,
+    RenderBox box, {
+    required bool isLargeCircle,
+  }) {
     final localOffset = widget.squareOffset(square);
     final tmpOffset = box.localToGlobal(localOffset);
     return Offset(
@@ -693,6 +712,92 @@ class _BoardState extends State<Chessboard> with TickerProviderStateMixin {
           tmpOffset.dy -
           (isLargeCircle ? widget.squareSize / 2 : 0),
     );
+  }
+
+  Offset _squareCenter(Square square) =>
+      widget.squareOffset(square) +
+      Offset(widget.squareSize / 2, widget.squareSize / 2);
+
+  /// Valid destinations of the currently selected drag piece (moves when
+  /// movable, premove destinations when premovable).
+  Set<Square> _selectedDragDestinations() {
+    final origin = selected;
+    if (origin == null) return const <Square>{};
+    final piece = pieces[origin];
+    if (piece == null) return const <Square>{};
+    if (_isMovable(piece)) {
+      return _controller.game.validMoves[origin] ?? const <Square>{};
+    }
+    if (_isPremovable(piece)) {
+      return _premoveDests ??
+          premovesOf(
+            origin,
+            pieces,
+            canCastle: widget.settings.enablePremoveCastling,
+          );
+    }
+    return const <Square>{};
+  }
+
+  /// Resolves where a drag at board-local [localPosition] lands: the square
+  /// under the pointer, magnet-snapped to the selected piece's nearest
+  /// valid destination when the release/flick intent falls within the
+  /// snap radius (see `resolveDragDropSquare` in drag_magnet.dart).
+  Square? _resolveDragSquare(Offset localPosition, Duration timeStamp) {
+    final pointerSquare = widget.offsetSquare(localPosition);
+    if (!widget.settings.enableDragMagnet) return pointerSquare;
+    final intent = dragIntentFor(
+      releaseOffset: localPosition,
+      timeStamp: timeStamp,
+      samples: _pointerSamples,
+      squareSize: widget.squareSize,
+    );
+    return resolveDragDropSquare(
+      pointerSquare: pointerSquare,
+      origin: selected,
+      intentOffset: intent.offset,
+      validDestinations: _selectedDragDestinations(),
+      squareCenter: _squareCenter,
+      squareSize: widget.squareSize,
+    );
+  }
+
+  void _resetPointerSamples(PointerEvent details) {
+    _pointerSamples
+      ..clear()
+      ..add(DragPointerSample(details.localPosition, details.timeStamp));
+  }
+
+  void _recordPointerSample(PointerEvent details) {
+    final cutoff =
+        details.timeStamp -
+        kDragIntentWindow -
+        const Duration(milliseconds: 40);
+    _pointerSamples.removeWhere((s) => s.timeStamp < cutoff);
+    _pointerSamples.add(
+      DragPointerSample(details.localPosition, details.timeStamp),
+    );
+  }
+
+  void _clearPointerSamples() => _pointerSamples.clear();
+
+  /// Whether this pointer-up is a fast flick whose move events were
+  /// coalesced away (common at frame rate on the web) so no drag avatar
+  /// was ever created, even though the pointer travelled well past the
+  /// drag threshold from its down point.
+  bool _isFastFlickDrag(PointerUpEvent details) {
+    if (selected == null ||
+        widget.settings.pieceShiftMethod == PieceShiftMethod.tapTwoSquares) {
+      return false;
+    }
+    final originEvent = _currentPointerDownEvent;
+    if (originEvent == null) return false;
+    if ((details.position - originEvent.position).distance <=
+        _kDragDistanceThreshold) {
+      return false;
+    }
+    final piece = pieces[selected!];
+    return piece != null && (_isMovable(piece) || _isPremovable(piece));
   }
 
   void _onPointerDown(PointerDownEvent details) {
@@ -754,12 +859,18 @@ class _BoardState extends State<Chessboard> with TickerProviderStateMixin {
     // pointers will cancel any current gesture.
     if (_currentPointerDownEvent != null) {
       _cancelGesture();
-      return;
+      // A mouse has one pointer: a new press means the previous gesture's
+      // release was lost (it happened outside the window, or a remount or
+      // cancel ate it). Start this press fresh instead of swallowing it, or
+      // the user's next drag silently does nothing. Touch keeps the
+      // second-finger-cancels behaviour.
+      if (details.kind != PointerDeviceKind.mouse) return;
     }
 
     // keep a reference to the current pointer down event to handle simultaneous
     // pointer events
     _currentPointerDownEvent = details;
+    _resetPointerSamples(details);
 
     // a piece was selected and the user taps on a different square:
     // - try to move the piece to the target square
@@ -841,16 +952,27 @@ class _BoardState extends State<Chessboard> with TickerProviderStateMixin {
     if (_releaseMoveTarget != null) {
       if (_currentPointerDownEvent != null &&
           _currentPointerDownEvent!.pointer == details.pointer) {
+        _recordPointerSample(details);
         final bool isMousePointer = details.kind == PointerDeviceKind.mouse;
-        _releaseMoveTarget!.updateSquareTarget(
-          _squareTargetGlobalOffset(
+        final box = _renderBox;
+        if (box != null) {
+          final targetSquare = _resolveDragSquare(
             details.localPosition,
-            _renderBox!,
-            isLargeCircle:
-                !isMousePointer &&
-                widget.settings.dragTargetKind == DragTargetKind.circle,
-          ),
-        );
+            details.timeStamp,
+          );
+          _releaseMoveTarget!.updateSquareTarget(
+            targetSquare == null
+                ? null
+                : _squareTargetGlobalOffsetForSquare(
+                    targetSquare,
+                    box,
+                    isLargeCircle:
+                        !isMousePointer &&
+                        widget.settings.dragTargetKind ==
+                            DragTargetKind.circle,
+                  ),
+          );
+        }
       }
       return;
     }
@@ -861,23 +983,38 @@ class _BoardState extends State<Chessboard> with TickerProviderStateMixin {
       return;
     }
 
+    _recordPointerSample(details);
+
     final distance =
         (details.position - _currentPointerDownEvent!.position).distance;
     if (_dragAvatar == null && distance > _kDragDistanceThreshold) {
       _onDragStart(_currentPointerDownEvent!);
     }
 
+    // No avatar (the down piece is not movable/premovable): nothing to
+    // update. Guarding here also avoids dereferencing _renderBox, which
+    // _onDragStart only sets when an avatar is created.
+    final avatar = _dragAvatar;
+    final box = _renderBox;
+    if (avatar == null || box == null) return;
+
     final bool isMousePointer = details.kind == PointerDeviceKind.mouse;
 
-    _dragAvatar?.update(details);
-    _dragAvatar?.updateSquareTarget(
-      _squareTargetGlobalOffset(
-        details.localPosition,
-        _renderBox!,
-        isLargeCircle:
-            !isMousePointer &&
-            widget.settings.dragTargetKind == DragTargetKind.circle,
-      ),
+    avatar.update(details);
+    final targetSquare = _resolveDragSquare(
+      details.localPosition,
+      details.timeStamp,
+    );
+    avatar.updateSquareTarget(
+      targetSquare == null
+          ? null
+          : _squareTargetGlobalOffsetForSquare(
+              targetSquare,
+              box,
+              isLargeCircle:
+                  !isMousePointer &&
+                  widget.settings.dragTargetKind == DragTargetKind.circle,
+            ),
     );
   }
 
@@ -906,27 +1043,41 @@ class _BoardState extends State<Chessboard> with TickerProviderStateMixin {
     final square = widget.offsetSquare(details.localPosition);
 
     // handle pointer up while choosing a moveOnRelease destination: commit the
-    // move on the square under the released pointer
+    // move on the resolved (magnet-snapped) square under the released pointer
     if (_releaseMoveTarget != null) {
       _endReleaseMoveTarget();
-      if (square != null && square != selected) {
-        _moveSelectedOrSelect(square);
+      final resolvedSquare = _resolveDragSquare(
+        details.localPosition,
+        details.timeStamp,
+      );
+      if (resolvedSquare != null && resolvedSquare != selected) {
+        _moveSelectedOrSelect(resolvedSquare);
       } else {
         _setSelection(null);
       }
       _shouldDeselectOnTapUp = false;
       _shouldCancelPremoveOnTapUp = false;
       _currentPointerDownEvent = null;
+      _clearPointerSamples();
       return;
     }
 
-    // handle pointer up while dragging a piece
-    if (_dragAvatar != null) {
+    // Handle pointer up while dragging a piece. This also covers fast
+    // flicks where every move event was coalesced away before the up
+    // (frame-rate delivery on the web), so no drag avatar was created:
+    // down-to-up travel past the drag threshold proves the drag intent
+    // even when _dragAvatar is still null.
+    final bool syntheticDrag = _dragAvatar == null && _isFastFlickDrag(details);
+    if (_dragAvatar != null || syntheticDrag) {
       bool shouldDeselect = true;
 
-      if (square != null) {
-        if (square != selected) {
-          final couldMove = _tryMoveOrPremoveTo(square, drop: true);
+      final dropSquare = _resolveDragSquare(
+        details.localPosition,
+        details.timeStamp,
+      );
+      if (dropSquare != null) {
+        if (dropSquare != selected) {
+          final couldMove = _tryMoveOrPremoveTo(dropSquare, drop: true);
           // if the premove was not possible, cancel the current premove
           if (!couldMove && _controller.premove != null) {
             _controller.premove = null;
@@ -941,7 +1092,7 @@ class _BoardState extends State<Chessboard> with TickerProviderStateMixin {
       else if (_controller.premove != null) {
         _controller.premove = null;
       }
-      _onDragEnd();
+      if (_dragAvatar != null) _onDragEnd();
       if (shouldDeselect) _setSelection(null);
       _draggedPieceSquareNotifier.value = null;
     }
@@ -966,6 +1117,7 @@ class _BoardState extends State<Chessboard> with TickerProviderStateMixin {
     _shouldDeselectOnTapUp = false;
     _shouldCancelPremoveOnTapUp = false;
     _currentPointerDownEvent = null;
+    _clearPointerSamples();
   }
 
   void _onPointerCancel(PointerCancelEvent details) {
@@ -995,6 +1147,7 @@ class _BoardState extends State<Chessboard> with TickerProviderStateMixin {
     _currentPointerDownEvent = null;
     _shouldCancelPremoveOnTapUp = false;
     _shouldDeselectOnTapUp = false;
+    _clearPointerSamples();
   }
 
   void _onDragStart(PointerEvent origin) {
@@ -1101,6 +1254,7 @@ class _BoardState extends State<Chessboard> with TickerProviderStateMixin {
 
   /// Cancels the current gesture and stops current selection/drag.
   void _cancelGesture() {
+    _clearPointerSamples();
     _dragAvatar?.end();
     _dragAvatar = null;
     _releaseMoveTarget?.end();

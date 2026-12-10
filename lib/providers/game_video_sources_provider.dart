@@ -35,17 +35,23 @@ final gameVideoViewerRightsProvider =
       return ref.read(gamebaseRepositoryProvider).getGameVideoRights();
     });
 
-/// Whether to offer "Attach analysis video" for this game: superadmins on
-/// every game, collection owners only on games in their own collections.
+/// Readers adding videos to games ("Add Analysis" before the stream flags,
+/// the board menu's "Attach analysis video"). Tests may turn it off.
+bool addAnalysisVideoEnabled = true;
+
+/// Whether to offer adding a video to this game: every game, live or
+/// finished, that has a ChessEver id or a PGN, for every reader. The video
+/// is on the game on the reader's device at once and sent to ChessEver for
+/// review (signed-out readers sign in from the entry); any account may send
+/// one (Gamebase 1.21.0+). Answered from the game alone, so the entry never
+/// waits for the network. Mirrors the phone app.
+bool gameVideoAddOffered(({String gameId, String? pgn}) key) =>
+    addAnalysisVideoEnabled &&
+    (key.gameId.isNotEmpty || (key.pgn?.isNotEmpty ?? false));
+
+/// Whether to offer attaching a video to this game. Kept as a provider for
+/// existing callers; the answer is the synchronous [gameVideoAddOffered].
 final gameVideoAttachRightProvider = FutureProvider.autoDispose
-    .family<bool, ({String gameId, String? pgn})>((ref, key) async {
-      final viewer = await ref.watch(gameVideoViewerRightsProvider.future);
-      if (viewer.superadmin) return true;
-      if (!viewer.ownsCollections || key.pgn == null || key.pgn!.isEmpty) {
-        return false;
-      }
-      final rights = await ref
-          .read(gamebaseRepositoryProvider)
-          .getGameVideoRights(gameId: key.gameId, pgn: key.pgn);
-      return rights.canAttach;
-    });
+    .family<bool, ({String gameId, String? pgn})>(
+      (ref, key) async => gameVideoAddOffered(key),
+    );

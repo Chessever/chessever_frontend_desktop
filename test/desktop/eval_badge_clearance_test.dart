@@ -5,6 +5,7 @@ import 'package:chessever/screens/chessboard/widgets/player_first_row_detail_wid
 import 'package:chessever/repository/lichess/cloud_eval/cloud_eval.dart';
 import 'package:chessever/screens/chessboard/provider/current_eval_provider.dart';
 import 'package:chessever/theme/app_theme.dart';
+import 'package:chessever/utils/responsive_helper.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
@@ -32,27 +33,32 @@ void main() {
                 ),
               ],
               child: MaterialApp(
-                home: Center(
-                  child:
-                      mini
-                          ? EvaluationBarWidgetForGames(
-                            width: 24,
-                            height: 401,
-                            fen: fen,
-                            playerView: PlayerView.gridView,
-                            isFlipped: flipped,
-                            allowStockfishFallback: false,
-                            railDecorationBuilder:
-                                DesktopEvalMidpoint.behindLabel,
-                          )
-                          : DesktopEvalBar(
-                            width: 24,
-                            height: 401,
-                            isFlipped: flipped,
-                            evaluation: score,
-                            mate: null,
-                            isEvaluating: true,
-                          ),
+                home: Builder(
+                  builder: (context) {
+                    ResponsiveHelper.init(context);
+                    return Center(
+                      child:
+                          mini
+                              ? EvaluationBarWidgetForGames(
+                                width: 24,
+                                height: 401,
+                                fen: fen,
+                                playerView: PlayerView.gridView,
+                                isFlipped: flipped,
+                                allowStockfishFallback: false,
+                                railDecorationBuilder:
+                                    DesktopEvalMidpoint.behindLabel,
+                              )
+                              : DesktopEvalBar(
+                                width: 24,
+                                height: 401,
+                                isFlipped: flipped,
+                                evaluation: score,
+                                mate: null,
+                                isEvaluating: true,
+                              ),
+                    );
+                  },
                 ),
               ),
             ),
@@ -64,28 +70,49 @@ void main() {
           );
           final origin = tester.getTopLeft(reference);
           final labelBounds = tester.getRect(label).shift(-origin);
-          final clip =
-              tester
-                      .widget<ClipPath>(
-                        find.descendant(
-                          of: reference,
-                          matching: find.byType(ClipPath),
-                        ),
-                      )
-                      .clipper!
-                  as DesktopEvalLabelClearance;
-          expect(clip.labelBounds, labelBounds);
-          final path = clip.getClip(const Size(24, 401));
-          expect(path.contains(labelBounds.center), isFalse);
-          expect(path.contains(Offset(12, labelBounds.top - 1)), isFalse);
-          expect(path.contains(Offset(12, labelBounds.bottom + 1)), isFalse);
-          expect(path.contains(Offset(12, labelBounds.top - 3)), isTrue);
-          expect(path.contains(Offset(12, labelBounds.bottom + 3)), isTrue);
-          final marker = find.byWidgetPredicate(
-            (w) => w is ColoredBox && w.color == const Color(0xFF808080),
+          final paint = tester.widget<CustomPaint>(
+            find.descendant(
+              of: reference,
+              matching: find.byWidgetPredicate(
+                (w) =>
+                    w is CustomPaint &&
+                    w.foregroundPainter is DesktopEvalMidpointPainter,
+              ),
+            ),
           );
-          expect(tester.getSize(marker), const Size(24, 3));
-          expect(tester.getCenter(marker), origin + const Offset(12, 200.5));
+          final painter =
+              paint.foregroundPainter! as DesktopEvalMidpointPainter;
+          expect(painter.labelBounds, rectMoreOrLessEquals(labelBounds));
+          const railSize = Size(24, 401);
+          expect(tester.getSize(reference), railSize);
+          final hole =
+              DesktopEvalLabelClearance(painter.labelBounds).holeIn(railSize)!;
+          expect(hole.contains(labelBounds.center), isTrue);
+          expect(hole.contains(Offset(12, labelBounds.top - 1)), isTrue);
+          expect(hole.contains(Offset(12, labelBounds.bottom + 1)), isTrue);
+          expect(hole.contains(Offset(12, labelBounds.top - 3)), isFalse);
+          expect(hole.contains(Offset(12, labelBounds.bottom + 3)), isFalse);
+          final marker = DesktopEvalMidpointPainter.referenceRect(
+            railSize,
+            painter.axis,
+          );
+          expect(marker.size, const Size(24, 3));
+          expect(marker.center, const Offset(12, 200.5));
+          final cutsLine = hole.overlaps(marker.inflate(1));
+          expect(
+            reference,
+            cutsLine
+                ? (paints
+                  ..clipRect(rect: Offset.zero & railSize)
+                  ..clipRect(rect: hole)
+                  ..rect(rect: marker, color: DesktopEvalMidpointPainter.color))
+                : (paints
+                  ..clipRect(rect: Offset.zero & railSize)
+                  ..rect(
+                    rect: marker,
+                    color: DesktopEvalMidpointPainter.color,
+                  )),
+          );
           // The reference's outer Positioned precedes the opaque label.
           final stack = tester.widget<Stack>(
             find.ancestor(of: label, matching: find.byType(Stack)).first,

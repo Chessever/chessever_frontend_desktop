@@ -16,10 +16,9 @@ import 'package:chessever/desktop/state/desktop_tabs.dart';
 import 'package:chessever/desktop/state/desktop_account_identity.dart';
 import 'package:chessever/desktop/widgets/desktop_dialog_button.dart';
 import 'package:chessever/desktop/widgets/desktop_dialog.dart';
-import 'package:chessever/desktop/widgets/desktop_icon.dart';
 import 'package:chessever/desktop/widgets/sign_in_with_apple_button.dart';
+import 'package:chessever/desktop/widgets/sign_in_with_google_button.dart';
 import 'package:chessever/theme/app_theme.dart';
-import 'package:chessever/utils/svg_asset.dart';
 
 String _guestDaysLabel(int days) => days == 1 ? '1 day' : '$days days';
 
@@ -304,12 +303,10 @@ class _GuestAccountBodyState extends ConsumerState<_GuestAccountBody> {
             ),
           ],
           const SizedBox(height: 20),
-          DesktopDialogButton(
-            label: 'Continue with Google',
-            tone: DesktopDialogButtonTone.primary,
-            fillWidth: true,
-            prefix: const DesktopIcon(SvgAsset.googleColorIcon, size: 16),
-            onPress:
+          SignInWithGoogleButton(
+            // The same height as the Apple button below it.
+            height: 40,
+            onPressed:
                 busy
                     ? null
                     : () => unawaited(_signIn(DesktopAccountProvider.google)),

@@ -248,10 +248,18 @@ class _DesktopTabBarState extends ConsumerState<DesktopTabBar>
   @override
   Widget build(BuildContext context) {
     final state = ref.watch(desktopTabsProvider);
-    final boardArgsByTab =
+    // Tab widths only ask which tabs hold a game, so watch that set: a live
+    // move rewrites the args map without changing it.
+    final gameTabIds =
         widget.readOnlyPresentation
-            ? const <String, BoardTabGameArgs>{}
-            : ref.watch(boardTabGameArgsByTabIdProvider);
+            ? const <String>{}
+            : ref
+                .watch(
+                  boardTabGameArgsByTabIdProvider.select(
+                    (argsByTabId) => _GameTabIds(argsByTabId.keys),
+                  ),
+                )
+                .ids;
     final notifier = ref.read(desktopTabsProvider.notifier);
 
     final groupState =
@@ -361,7 +369,7 @@ class _DesktopTabBarState extends ConsumerState<DesktopTabBar>
                                 }
                                 : _computeTabWidths(
                                   tabs: stripTabs,
-                                  boardArgsByTab: boardArgsByTab,
+                                  gameTabIds: gameTabIds,
                                   availableWidth: constraints.maxWidth,
                                 );
                         final tabsWidth = widths.values.fold<double>(
@@ -744,16 +752,33 @@ const double _regularTabMinWidth = 96;
 const double _gameTabPreferredWidth = 300;
 const double _gameTabMinWidth = 132;
 
+/// The ids of tabs that hold a game, compared by content so a selector over
+/// the args map only fires when a game tab opens or closes.
+@immutable
+class _GameTabIds {
+  _GameTabIds(Iterable<String> ids) : ids = Set<String>.unmodifiable(ids);
+
+  final Set<String> ids;
+
+  @override
+  bool operator ==(Object other) =>
+      other is _GameTabIds &&
+      const SetEquality<String>().equals(ids, other.ids);
+
+  @override
+  int get hashCode => const SetEquality<String>().hash(ids);
+}
+
 Map<String, double> _computeTabWidths({
   required List<DesktopTab> tabs,
-  required Map<String, BoardTabGameArgs> boardArgsByTab,
+  required Set<String> gameTabIds,
   required double availableWidth,
 }) {
   if (tabs.isEmpty) return const <String, double>{};
   if (!availableWidth.isFinite || availableWidth <= 0) {
     return <String, double>{
       for (final tab in tabs)
-        tab.id: _preferredTabWidth(boardArgsByTab.containsKey(tab.id)),
+        tab.id: _preferredTabWidth(gameTabIds.contains(tab.id)),
     };
   }
 
@@ -762,7 +787,7 @@ Map<String, double> _computeTabWidths({
   var minTotal = 0.0;
   final specs = <String, ({double min, double preferred})>{};
   for (final tab in tabs) {
-    final isGameTab = boardArgsByTab.containsKey(tab.id);
+    final isGameTab = gameTabIds.contains(tab.id);
     final spec = (
       min: isGameTab ? _gameTabMinWidth : _regularTabMinWidth,
       preferred: isGameTab ? _gameTabPreferredWidth : _regularTabPreferredWidth,
@@ -972,8 +997,39 @@ class _TabChipState extends ConsumerState<_TabChip>
     }
   }
 
+  /// How long the board's FEN must hold still, once it is stepping, before
+  /// the eval strip reads it.
+  static const Duration _evalFenSettle = Duration(milliseconds: 500);
+  String? _liveEvalFen;
+  String? _settledEvalFen;
+  Timer? _evalFenTimer;
+
+  /// The FEN the eval strip reads. The board writes its FEN on every ply
+  /// step, and each new FEN starts a cache read that can fall through to a
+  /// Gamebase request. A step after a pause shows at once; while the board
+  /// keeps stepping (a held arrow key) the strip waits until it settles, so
+  /// a run of steps costs one read instead of one per ply.
+  String? _settleEvalFen(String? fen) {
+    if (fen == _liveEvalFen) return _settledEvalFen;
+    _liveEvalFen = fen;
+    final stepping = _evalFenTimer != null;
+    _evalFenTimer?.cancel();
+    // A strip with nothing to show yet takes the FEN at once.
+    final settled = _settledEvalFen;
+    if (!stepping || settled == null || settled.isEmpty) {
+      _settledEvalFen = fen;
+    }
+    _evalFenTimer = Timer(_evalFenSettle, () {
+      _evalFenTimer = null;
+      if (!mounted || _settledEvalFen == _liveEvalFen) return;
+      setState(() => _settledEvalFen = _liveEvalFen);
+    });
+    return _settledEvalFen;
+  }
+
   @override
   void dispose() {
+    _evalFenTimer?.cancel();
     final controller = _heldController;
     final held = _heldBoardId;
     if (identical(_pullingChip, this)) _pullingChip = null;
@@ -1244,6 +1300,7 @@ class _TabChipState extends ConsumerState<_TabChip>
             : null;
     final hasGameFen =
         boardFen != null && boardFen.isNotEmpty && boardFen != _initialFen;
+    final evalFen = _settleEvalFen(boardFen);
     final showGameCardEvalBar =
         !widget.readOnlyPresentation &&
         shouldShowGameCardEvalBarFromSettings(
@@ -1381,9 +1438,9 @@ class _TabChipState extends ConsumerState<_TabChip>
                                     height: 3,
                                     child: _HorizontalEvalBar(
                                       fen:
-                                          (boardFen != null &&
-                                                  boardFen.isNotEmpty)
-                                              ? boardFen
+                                          (evalFen != null &&
+                                                  evalFen.isNotEmpty)
+                                              ? evalFen
                                               : (gameArgs.fenSeed ?? ''),
                                     ),
                                   ),
@@ -1392,7 +1449,7 @@ class _TabChipState extends ConsumerState<_TabChip>
                             : _RegularTabChipContent(
                               tab: widget.tab,
                               fg: fg,
-                              boardFen: boardFen,
+                              boardFen: evalFen,
                               hasGameFen: hasGameFen,
                               showGameCardEvalBar: showGameCardEvalBar,
                               playerProfileArgs: playerProfileArgs,
@@ -2169,5 +2226,7 @@ IconData _iconFor(TabKind kind) {
     case TabKind.collections:
     case TabKind.collectionWorkspace:
       return Icons.auto_stories_outlined;
+    case TabKind.repertoire:
+      return Icons.account_tree_outlined;
   }
 }

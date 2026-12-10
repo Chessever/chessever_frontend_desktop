@@ -1,8 +1,10 @@
 // app.chessever.com: the desktop shell compiled to the web (lib/web/web_main.dart).
 // Static assets from build/web; the script in web_worker/ runs only for the
 // /_img image relay, the /_broadcast/ live-stream list relay, the sign-in
-// preview API and /webapp. Build with scripts/build_web.sh, deploy with
-// scripts/deploy_web.sh.
+// preview API, /webapp, and the content-hashed build files (main.dart.*,
+// assets/*), which it serves as immutable and answers with a 404 instead of
+// the SPA fallback when a name is not in this deploy. Build with
+// scripts/build_web.sh, deploy with scripts/deploy_web.sh.
 //
 // The same deploy also serves chessever.com/webapp/: the chessever.com Worker
 // (chessever-web) reaches this one through a service binding, so it needs no
@@ -18,7 +20,7 @@
     "directory": "./build/web",
     "binding": "ASSETS",
     "not_found_handling": "single-page-application",
-    "run_worker_first": ["/_img", "/_broadcast/*", "/api/signin-preview/*", "/webapp", "/webapp/*"]
+    "run_worker_first": ["/_img", "/_broadcast/*", "/api/signin-preview/*", "/webapp", "/webapp/*", "/main.dart.*", "/assets/*"]
   },
   "routes": [{ "pattern": "app.chessever.com", "custom_domain": true }],
   "ratelimits": [{"name": "SIGNIN_PREVIEW_RATE_LIMIT", "namespace_id": "1364546360", "simple": {"limit": 30, "period": 60}}],

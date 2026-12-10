@@ -426,9 +426,11 @@ class _SidebarBodyState extends ConsumerState<_SidebarBody> {
 /// footer.
 List<_NavEntry> _navEntriesInOrder({required bool botvinnikVisible}) => [
   _searchEntry,
-  for (final entry in _primaryNav) ...[
-    entry,
-    if (entry.pane == DesktopPane.play) ...[
+  for (var i = 0; i < _primaryNav.length; i++) ...[
+    _primaryNav[i],
+    // The auxiliary actions follow the last primary route, so the numbered
+    // shortcuts keep following the sidebar from top to bottom.
+    if (i == _primaryNav.length - 1) ...[
       _howToUseEntry,
       _feedbackEntry,
       _inboxEntry,

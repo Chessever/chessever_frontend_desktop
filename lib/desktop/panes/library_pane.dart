@@ -152,6 +152,7 @@ import 'package:chessever/utils/pgn_multi_parser.dart';
 import 'package:chessever/utils/time_utils.dart';
 import 'package:chessever/utils/host_platform.dart';
 import 'package:chessever/desktop/widgets/desktop_spinner.dart';
+import 'package:chessever/desktop/widgets/desktop_linear_progress.dart';
 import '../widgets/motion_translate.dart';
 
 /// Desktop library: complete cloud navigation in the rail plus a mixed local
@@ -212,7 +213,13 @@ class LibraryPane extends HookConsumerWidget {
     );
 
     final import = ref.watch(libraryImportBufferProvider);
-    final localState = ref.watch(localChessLibraryProvider);
+    // Only the opened source and its selected path steer this pane. A full
+    // watch rebuilt the whole Library on every import progress tick.
+    final (localSource, localSelectedPath) = ref.watch(
+      localChessLibraryProvider.select(
+        (state) => (state.source, state.selectedPath),
+      ),
+    );
     final mainSplitController = useMemoized(ResizableSplitViewController.new);
     final currentLibraryFolderId = useState<String?>(null);
     final libraryHomeSelected = useState(true);
@@ -230,7 +237,7 @@ class LibraryPane extends HookConsumerWidget {
 
     useEffect(() {
       syncLibraryLocalSelection(
-        localState: localState,
+        localState: ref.read(localChessLibraryProvider),
         currentSelectedLocalPath: selectedLocalPath.value,
         selectLocalPath: (path) => selectedLocalPath.value = path,
         clearFolderSelection: () => selectedFolderId.value = null,
@@ -239,7 +246,7 @@ class LibraryPane extends HookConsumerWidget {
             () => ref.read(libraryImportBufferProvider.notifier).clear(),
       );
       return null;
-    }, [localState.source, localState.selectedPath]);
+    }, [localSource, localSelectedPath]);
 
     void activateLocalPath(String path) {
       selectedLocalPath.value = path;
@@ -2006,8 +2013,9 @@ class _MyDatabasesHomeView extends HookConsumerWidget {
     final catalogSourceFilter = useState(
       LibraryDatabaseCatalogSourceFilter.all,
     );
-    final localState = ref.watch(localChessLibraryProvider);
-    final localSource = localState.source;
+    final localSource = ref.watch(
+      localChessLibraryProvider.select((state) => state.source),
+    );
     final selectedFolder = folders.firstWhereOrNull(
       (folder) => folder.id == selectedFolderId,
     );
@@ -2463,45 +2471,47 @@ class _MyDatabasesHeader extends StatelessWidget {
               child: Material(
                 color: kBlack2Color,
                 borderRadius: BorderRadius.circular(12),
-                child: SingleChildScrollView(
-                  padding: const EdgeInsets.all(12),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      Row(
-                        children: [
-                          const Expanded(
-                            child: Text(
-                              'Library actions',
-                              style: TextStyle(
-                                color: kWhiteColor,
-                                fontSize: 15,
-                                fontWeight: FontWeight.w700,
+                child: DesktopScrollHost(
+                  child: SingleChildScrollView(
+                    padding: const EdgeInsets.all(12),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        Row(
+                          children: [
+                            const Expanded(
+                              child: Text(
+                                'Library actions',
+                                style: TextStyle(
+                                  color: kWhiteColor,
+                                  fontSize: 15,
+                                  fontWeight: FontWeight.w700,
+                                ),
                               ),
                             ),
-                          ),
-                          SizedBox.square(
-                            dimension: 44,
-                            child: DesktopDialogIconButton(
-                              icon: Icons.close_rounded,
-                              tooltip: 'Close library actions',
-                              onPress: () => navigator.pop(),
+                            SizedBox.square(
+                              dimension: 44,
+                              child: DesktopDialogIconButton(
+                                icon: Icons.close_rounded,
+                                tooltip: 'Close library actions',
+                                onPress: () => navigator.pop(),
+                              ),
+                            ),
+                          ],
+                        ),
+                        for (final (label, icon, run) in actions) ...[
+                          const SizedBox(height: 6),
+                          SizedBox(
+                            height: 44,
+                            child: DesktopDialogButton(
+                              label: label,
+                              icon: icon,
+                              onPress: () => navigator.pop(run),
                             ),
                           ),
                         ],
-                      ),
-                      for (final (label, icon, run) in actions) ...[
-                        const SizedBox(height: 6),
-                        SizedBox(
-                          height: 44,
-                          child: DesktopDialogButton(
-                            label: label,
-                            icon: icon,
-                            onPress: () => navigator.pop(run),
-                          ),
-                        ),
                       ],
-                    ],
+                    ),
                   ),
                 ),
               ),
@@ -10573,7 +10583,7 @@ class _ExportProgressDialogState extends State<_ExportProgressDialog> {
               const SizedBox(height: 12),
               ClipRRect(
                 borderRadius: BorderRadius.circular(4),
-                child: LinearProgressIndicator(
+                child: DesktopLinearProgress(
                   value: p.fraction,
                   minHeight: 6,
                   color: kPrimaryColor,
@@ -15095,7 +15105,7 @@ class _LibraryNotationPreviewState extends State<_LibraryNotationPreview> {
               left: 0,
               right: 0,
               top: 0,
-              child: LinearProgressIndicator(
+              child: DesktopLinearProgress(
                 minHeight: 1,
                 backgroundColor: Colors.transparent,
                 valueColor: AlwaysStoppedAnimation(kPrimaryColor),

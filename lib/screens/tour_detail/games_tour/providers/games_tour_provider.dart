@@ -5,6 +5,8 @@ import 'package:chessever/repository/supabase/game/games.dart';
 import 'package:chessever/repository/supabase/round/round_repository.dart';
 import 'package:chessever/screens/tour_detail/games_tour/providers/initial_tour_round.dart';
 import 'package:chessever/screens/tour_detail/games_tour/providers/live_rounds_id_provider.dart';
+import 'package:chessever/screens/tour_detail/games_tour/providers/live_tour_id_provider.dart';
+import 'package:chessever/screens/tour_detail/games_tour/providers/on_screen_tours.dart';
 import 'package:chessever/screens/tour_detail/provider/tour_detail_screen_provider.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/scheduler.dart';
@@ -20,14 +22,28 @@ final liveGameCardsPausedProvider = Provider<bool>(
 
 const Duration kTournamentGamesRequestTimeout = Duration(seconds: 10);
 
+/// Whether a tour's safety-net poll runs.
+///
+/// An active desktop consumer always polls. Otherwise, when the app lists
+/// on-screen tours ([requireOnScreen], desktop and web), the tour polls only
+/// while a surface on screen shows it ([onScreen]); hidden tabs stay quiet
+/// however many providers they keep alive. Nothing polls while the app is
+/// not visible ([appVisible]). Phone code keeps the old rule.
 @visibleForTesting
 bool shouldRunTournamentSafetyRefresh({
   required bool globallyEnabled,
   required bool desktopManaged,
   required Iterable<bool> desktopConsumerActivity,
+  bool requireOnScreen = false,
+  bool onScreen = false,
+  bool appVisible = true,
 }) {
-  return globallyEnabled &&
-      (!desktopManaged || desktopConsumerActivity.any((active) => active));
+  // A minimised window or hidden browser tab shows nothing, active pane or
+  // not; the registry calls back when it is visible again.
+  if (!globallyEnabled || !appVisible) return false;
+  if (desktopConsumerActivity.any((active) => active)) return true;
+  if (requireOnScreen) return onScreen;
+  return !desktopManaged;
 }
 
 @visibleForTesting
@@ -145,6 +161,9 @@ class GamesTourNotifier extends StateNotifier<AsyncValue<List<Games>>> {
     ) {
       _reconcilePeriodicRefresh();
     });
+    _stopOnScreenListener = _onScreenTours?.listen(tourId, () {
+      if (mounted) _reconcilePeriodicRefresh();
+    });
   }
 
   final Ref ref;
@@ -154,6 +173,14 @@ class GamesTourNotifier extends StateNotifier<AsyncValue<List<Games>>> {
   Object? catalogError;
   int _loadGeneration = 0;
   ProviderSubscription? _shouldStreamListener;
+  late final OnScreenTourRegistry? _onScreenTours = ref.read(
+    onScreenTourRegistryProvider,
+  );
+  VoidCallback? _stopOnScreenListener;
+  ProviderSubscription<AsyncValue<List<String>>>? _liveTourIdsListener;
+
+  /// Whether the server lists this tour as live; null until it says.
+  bool? _tourIsLive;
   Timer? _refreshTimer;
   bool _refreshLoopActive = false;
   bool _refreshInFlight = false;
@@ -165,6 +192,9 @@ class GamesTourNotifier extends StateNotifier<AsyncValue<List<Games>>> {
     globallyEnabled: ref.read(shouldStreamProvider),
     desktopManaged: _desktopPollingManaged,
     desktopConsumerActivity: _desktopPollingConsumers.values,
+    requireOnScreen: _onScreenTours != null,
+    onScreen: _onScreenTours?.contains(tourId) ?? false,
+    appVisible: _onScreenTours?.appVisible ?? true,
   );
 
   bool get backgroundRefreshAllowed => _periodicRefreshAllowed;
@@ -303,13 +333,18 @@ class GamesTourNotifier extends StateNotifier<AsyncValue<List<Games>>> {
   // channels (see liveGameCardProvider / LiveGamesBatchKey), NOT this poll.
   // This timer is only a slow safety net for set-level changes the per-game
   // streams don't cover: newly added games, round rollovers, completions that
-  // arrive while a card is off-screen. Keep the selected tour responsive, but
-  // avoid starting a synchronized network loop for every sibling stage in
-  // multi-stage events.
+  // arrive while a card is off-screen. Keep the selected tour responsive while
+  // it is live, but avoid starting a synchronized network loop for every
+  // sibling stage in multi-stage events, or for a tour with no live round.
   static const Duration _primarySafetyNetInterval = Duration(seconds: 5);
   static const Duration _siblingSafetyNetInterval = Duration(seconds: 45);
   static const Duration _primaryFirstSafetyNetDelay = Duration(seconds: 2);
   static const Duration _siblingFirstSafetyNetDelayBase = Duration(seconds: 24);
+
+  /// The selected tour polls at the fast cadence unless the server's live
+  /// tour list (`settings.live_tour_ids`) says it has no live round. Until the
+  /// list arrives it counts as live, as it always did.
+  bool get _usesFastSafetyNet => _isPrimaryTour && _tourIsLive != false;
 
   bool get _isPrimaryTour {
     final primaryTourId =
@@ -328,10 +363,12 @@ class GamesTourNotifier extends StateNotifier<AsyncValue<List<Games>>> {
   }
 
   Duration get _safetyNetInterval =>
-      _isPrimaryTour ? _primarySafetyNetInterval : _siblingSafetyNetInterval;
+      _usesFastSafetyNet
+          ? _primarySafetyNetInterval
+          : _siblingSafetyNetInterval;
 
   Duration get _firstSafetyNetDelay =>
-      _isPrimaryTour
+      _usesFastSafetyNet
           ? _primaryFirstSafetyNetDelay
           : _siblingFirstSafetyNetDelayBase +
               Duration(seconds: _stableTourJitterSeconds);
@@ -339,7 +376,34 @@ class GamesTourNotifier extends StateNotifier<AsyncValue<List<Games>>> {
   void _startPeriodicRefresh() {
     if (!_periodicRefreshAllowed || !mounted) return;
     _stopPeriodicRefresh();
+    _watchTourLiveness();
+    _armSafetyNet();
+  }
 
+  /// Follows this tour's place in the live tour list while the safety net
+  /// runs, moving the loop between the fast and the quiet cadence.
+  void _watchTourLiveness() {
+    if (_liveTourIdsListener != null) return;
+    final id = tourId.trim();
+    _liveTourIdsListener = ref.listen<AsyncValue<List<String>>>(
+      liveTourIdProvider,
+      (_, next) {
+        final liveIds = next.valueOrNull;
+        if (liveIds == null) return;
+        final isLive = liveIds.any((liveId) => liveId.trim() == id);
+        if (isLive == _tourIsLive) return;
+        final wasFast = _usesFastSafetyNet;
+        _tourIsLive = isLive;
+        if (_refreshLoopActive && mounted && wasFast != _usesFastSafetyNet) {
+          _armSafetyNet();
+        }
+      },
+      fireImmediately: true,
+    );
+  }
+
+  void _armSafetyNet() {
+    _cancelSafetyNetTimer();
     final interval = _safetyNetInterval;
     final firstDelay = _firstSafetyNetDelay;
     final generation = _refreshGeneration;
@@ -364,11 +428,18 @@ class GamesTourNotifier extends StateNotifier<AsyncValue<List<Games>>> {
     );
   }
 
-  void _stopPeriodicRefresh() {
+  void _cancelSafetyNetTimer() {
     _refreshGeneration++;
-    _refreshLoopActive = false;
     _refreshTimer?.cancel();
     _refreshTimer = null;
+  }
+
+  void _stopPeriodicRefresh() {
+    _cancelSafetyNetTimer();
+    _refreshLoopActive = false;
+    _liveTourIdsListener?.close();
+    _liveTourIdsListener = null;
+    _tourIsLive = null;
     debugPrint(
       '🔥 GamesTourNotifier: Stopped periodic refresh for tour $tourId',
     );
@@ -508,6 +579,7 @@ class GamesTourNotifier extends StateNotifier<AsyncValue<List<Games>>> {
   void dispose() {
     _stopPeriodicRefresh();
     _shouldStreamListener?.close();
+    _stopOnScreenListener?.call();
     super.dispose();
   }
 }

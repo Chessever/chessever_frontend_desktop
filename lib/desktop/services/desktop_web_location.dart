@@ -60,6 +60,7 @@ String desktopWebBasePath(TabKind kind) => switch (kind) {
   // The website's Discovery links these app paths (lib/discovery.ts).
   TabKind.news => '/app/news',
   TabKind.reports => '/app/reports',
+  TabKind.repertoire => '/app/repertoire',
   TabKind.headToHead => '/app/head-to-head',
   TabKind.sitePage => '/about',
 };
@@ -99,6 +100,7 @@ TabKind? desktopWebListKind(Uri uri) {
     '/inbox' || '/app/inbox' => TabKind.inbox,
     '/news' || '/app/news' || '/auxnews' || '/app/auxnews' => TabKind.news,
     '/reports' || '/app/reports' => TabKind.reports,
+    '/repertoire' || '/app/repertoire' => TabKind.repertoire,
     // Head to Head is hidden for now (see DesktopDiscoveryActions).
     // '/head-to-head' || '/app/head-to-head' => TabKind.headToHead,
     _ => null,
@@ -130,7 +132,11 @@ final desktopWebLocationProvider = Provider<String>((ref) {
   if (tab == null) return '/broadcast';
   switch (tab.kind) {
     case TabKind.board:
-      final args = ref.watch(boardTabGameArgsByTabIdProvider)[tab.id];
+      final args = ref.watch(
+        boardTabGameArgsByTabIdProvider.select(
+          (argsByTabId) => argsByTabId[tab.id],
+        ),
+      );
       final session = ref.watch(
         boardPaneSessionByTabIdProvider.select((sessions) => sessions[tab.id]),
       );
@@ -314,8 +320,11 @@ final desktopWebLocationProvider = Provider<String>((ref) {
       ).toString();
     case TabKind.smartGames:
       final type = ref.watch(desktopSmartGamesTypeByTabIdProvider)[tab.id];
+      // This provider is the browser address contract. Miniatures is not
+      // part of the web app, so a tab still holding it (a restored session
+      // from before its removal) reports Home, never the retired route.
       return type?.name == 'miniatures'
-          ? '/app/miniatures/${ref.watch(desktopMiniaturesSectionByTabIdProvider(tab.id)).name}'
+          ? '/broadcast'
           : Uri(
             path: '/games/search',
             queryParameters: type == null ? null : {'collection': type.name},

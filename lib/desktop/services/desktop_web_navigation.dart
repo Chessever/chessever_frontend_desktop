@@ -235,6 +235,10 @@ Future<bool> _openWorkspaceLocation(
   //   container.read(desktopTabsProvider.notifier).open(TabKind.headToHead);
   //   return true;
   // }
+  if (appSegments.firstOrNull == 'repertoire') {
+    container.read(desktopTabsProvider.notifier).open(TabKind.repertoire);
+    return true;
+  }
   if (appSegments.firstOrNull == 'reports') {
     // The phone's shared form: `/app/reports[/<type>][?date=YYYY-MM-DD]`.
     // Unknown or retired types open All.
@@ -435,6 +439,15 @@ Future<bool> _openWorkspaceLocation(
   }
 
   if (kind != null) {
+    if (browserNavigation &&
+        kind == TabKind.smartGames &&
+        current.queryParameters['collection'] ==
+            PremiumGamesType.miniatures.name) {
+      // The Miniatures collection is not part of the web app; a shared
+      // search address naming it lands on Home, like the old route above.
+      container.read(desktopTabsProvider.notifier).open(TabKind.tournaments);
+      return true;
+    }
     final tabs = container.read(desktopTabsProvider.notifier);
     final String id;
     if ((kind == TabKind.board && fen == null && ply == null && !flipped) ||
@@ -547,6 +560,14 @@ Future<bool> _openWorkspaceLocation(
   if (segments.length >= 2 &&
       segments[0] == 'app' &&
       segments[1] == 'miniatures') {
+    if (browserNavigation) {
+      // Miniatures is not part of the web app. Links shared while it was,
+      // and bookmarks to it, land on Home rather than on a removed page.
+      // OS-delivered links on native desktop (browserNavigation false)
+      // still open Miniatures below, exactly as before.
+      container.read(desktopTabsProvider.notifier).open(TabKind.tournaments);
+      return true;
+    }
     final date = current.queryParameters['date'];
     if (date != null &&
         (!RegExp(r'^\d{4}-\d{2}-\d{2}$').hasMatch(date) ||

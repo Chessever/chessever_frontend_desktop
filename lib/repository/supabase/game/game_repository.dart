@@ -1,9 +1,10 @@
 // repositories/game_repository.dart
-import 'dart:convert';
 
+import 'package:chessever/desktop/repertoire/repertoire_match.dart';
 import 'package:chessever/repository/supabase/game/games.dart';
 import 'package:chessever/repository/supabase/base_repository.dart';
 import 'package:chessever/widgets/game_filter/game_filter_model.dart';
+import 'package:supabase_flutter/supabase_flutter.dart' show PostgrestException;
 import 'package:flutter/foundation.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
@@ -397,6 +398,54 @@ String formatSmartEventDay(DateTime day) {
       '${day.day.toString().padLeft(2, '0')}';
 }
 
+/// The day rows of a Repertoire feed, read through `repertoire_games`.
+///
+/// [_smartEventDaySelectColumns] with every other column the feed's filters
+/// and orders name: `is_mirror` and `player_max_rating`, and the rounds the
+/// started-round filter reads. Selecting them all is valid whether or not
+/// the server builds the RPC result from the selected columns only, and
+/// should a server still reject the request, the feed reads by ECO code
+/// alone ([repertoireRpcRejected]). Mirrors the phone app's constant.
+const String _repertoireDaySelectColumns =
+    '$_smartEventDaySelectColumns,\n'
+    'is_mirror,\n'
+    'player_max_rating,\n'
+    'rounds!games_round_id_fkey!inner(starts_at)';
+
+/// The arguments of `repertoire_games` for [match] on the inclusive UTC game
+/// days [from]..[to]. Every list always travels, empty when it holds
+/// nothing: the request is a POST, so they go as JSON arrays in its body.
+/// `p_unindexed_eco_codes` lists, for the games the server has not indexed,
+/// the codes of the named lines matched by position.
+@visibleForTesting
+Map<String, dynamic> repertoireGamesRpcParams(
+  RepertoireMatch match, {
+  required DateTime from,
+  required DateTime to,
+}) => {
+  'p_position_keys': match.positionKeys,
+  'p_eco_codes': match.ecoCodes,
+  'p_unindexed_eco_codes': match.unindexedEcoCodes,
+  'p_day_from': formatSmartEventDay(from),
+  'p_day_to': formatSmartEventDay(to),
+};
+
+/// Whether [error], the answer to a Repertoire read through
+/// `repertoire_games` or `repertoire_newest_day`, says this server cannot
+/// take the request as it is built: it has no such function (`PGRST202`, or
+/// `42883` naming one of the two), or it rejects the request's shape
+/// (`PGRST100` parse, `PGRST200` relationship, `PGRST203` overload, `42703`
+/// column). The feed then reads by ECO code alone. A timeout (`57014`), a
+/// network failure and every other error are real ones and propagate.
+@visibleForTesting
+bool repertoireRpcRejected(PostgrestException error) => switch (error.code) {
+  'PGRST202' || 'PGRST100' || 'PGRST200' || 'PGRST203' || '42703' => true,
+  '42883' =>
+    error.message.contains('repertoire_games') ||
+        error.message.contains('repertoire_newest_day'),
+  _ => false,
+};
+
 /// Cap on newest-`game_day` probes for one countrymen date page. Each probe
 /// is a single-row query (~200ms); this is a runaway guard, not a timeout.
 const int countrymenDateProbeCap = 60;
@@ -591,9 +640,7 @@ class GameRepository extends BaseRepository {
         final response = await query
             .order('id', ascending: true)
             .range(pageOffset, pageOffset + pageLimit - 1);
-        final jsonList =
-            (response as List).map((item) => json.encode(item)).toList();
-        return compute(_decodeGamesInIsolate, jsonList);
+        return _decodeGameRows(response as List);
       }
 
       if (limit != null) return fetchPage(limit, pageOffset: offset);
@@ -686,9 +733,7 @@ class GameRepository extends BaseRepository {
     final response = await query
         .order('id', ascending: true)
         .range(offset, offset + pageSize - 1);
-    final jsonList =
-        (response as List).map((item) => json.encode(item)).toList();
-    return compute(_decodeGamesInIsolate, jsonList);
+    return _decodeGameRows(response as List);
   }
 
   Future<List<Games>> getEventRailGamesByTourId(
@@ -706,10 +751,7 @@ class GameRepository extends BaseRepository {
           .order('board_nr', ascending: true, nullsFirst: false)
           .order('id', ascending: true)
           .range(range.from, range.to);
-      final jsonList = (response as List)
-          .map((item) => json.encode(item))
-          .toList(growable: false);
-      return compute(_decodeGamesInIsolate, jsonList);
+      return _decodeGameRows(response as List);
     });
   }
 
@@ -727,10 +769,7 @@ class GameRepository extends BaseRepository {
           .order('board_nr', ascending: true, nullsFirst: false)
           .order('id', ascending: true)
           .range(range.from, range.to);
-      final jsonList = (response as List)
-          .map((item) => json.encode(item))
-          .toList(growable: false);
-      return compute(_decodeGamesInIsolate, jsonList);
+      return _decodeGameRows(response as List);
     });
   }
 
@@ -831,10 +870,7 @@ class GameRepository extends BaseRepository {
           .order('board_nr', ascending: true, nullsFirst: false)
           .order('id', ascending: true)
           .range(range.from, range.to);
-      final jsonList = (response as List)
-          .map((item) => json.encode(item))
-          .toList(growable: false);
-      return compute(_decodeGamesInIsolate, jsonList);
+      return _decodeGameRows(response as List);
     });
   }
 
@@ -1045,10 +1081,7 @@ class GameRepository extends BaseRepository {
       );
       final response = await query;
 
-      final jsonList =
-          (response as List).map((item) => json.encode(item)).toList();
-
-      final games = await compute(_decodeGamesInIsolate, jsonList);
+      final games = await _decodeGameRows(response as List);
 
       return games;
     });
@@ -1073,10 +1106,7 @@ class GameRepository extends BaseRepository {
           .order('time_start', ascending: false)
           .range(offset, offset + limit - 1);
 
-      final jsonList =
-          (response as List).map((item) => json.encode(item)).toList();
-
-      final games = await compute(_decodeGamesInIsolate, jsonList);
+      final games = await _decodeGameRows(response as List);
 
       return games;
     });
@@ -1146,12 +1176,31 @@ class GameRepository extends BaseRepository {
           .order('time_start', ascending: false)
           .range(offset, offset + limit - 1);
 
-      final jsonList =
-          (response as List).map((item) => json.encode(item)).toList();
-
-      final games = await compute(_decodeGamesInIsolate, jsonList);
+      final games = await _decodeGameRows(response as List);
 
       return games;
+    });
+  }
+
+  /// The PGN of each game in [gameIds] it finds, and nothing else: a finished
+  /// game's card reads the eval its PGN records (`CardPgnBatcher`). An id
+  /// left out of the result has no row.
+  Future<Map<String, String?>> getGamePgnsByIds(List<String> gameIds) async {
+    final ids = gameIds.toSet().toList(growable: false);
+    if (ids.isEmpty) return const <String, String?>{};
+    return handleApiCall(() async {
+      final pgns = <String, String?>{};
+      for (final chunk in _chunks(ids, kUnplayedCheckInFilterChunkSize)) {
+        final response = await supabase
+            .from('games')
+            .select('id,pgn')
+            .inFilter('id', chunk);
+        for (final row in response as List) {
+          final id = row['id'];
+          if (id is String) pgns[id] = row['pgn'] as String?;
+        }
+      }
+      return pgns;
     });
   }
 
@@ -1175,10 +1224,7 @@ class GameRepository extends BaseRepository {
           .eq(kGameIsMirrorColumn, false)
           .order('id', ascending: true);
 
-      final jsonList =
-          (response as List).map((item) => json.encode(item)).toList();
-
-      final games = await compute(_decodeGamesInIsolate, jsonList);
+      final games = await _decodeGameRows(response as List);
 
       return games;
     });
@@ -1191,9 +1237,7 @@ class GameRepository extends BaseRepository {
   /// differ: the federation archive names relay games by either.
   /// [rawFetched] counts every row read, decoded or not, so a caller knows
   /// when the last page came back short.
-  Future<
-    ({List<Games> games, Map<String, String> lichessIds, int rawFetched})
-  >
+  Future<({List<Games> games, Map<String, String> lichessIds, int rawFetched})>
   getHeadToHeadGamesPage({
     List<int>? fideIds,
     List<String>? federations,
@@ -1224,9 +1268,7 @@ class GameRepository extends BaseRepository {
                 when alias.isNotEmpty && alias != id)
               id: alias,
       };
-      final games = await compute(_decodeGamesInIsolate, [
-        for (final row in rows) json.encode(row),
-      ]);
+      final games = await _decodeGameRows(rows);
       return (games: games, lichessIds: lichessIds, rawFetched: rows.length);
     });
   }
@@ -1257,10 +1299,7 @@ class GameRepository extends BaseRepository {
           .order('last_move_time', ascending: false, nullsFirst: false)
           .range(offset, offset + limit - 1);
 
-      final jsonList =
-          (response as List).map((item) => json.encode(item)).toList();
-
-      final games = await compute(_decodeGamesInIsolate, jsonList);
+      final games = await _decodeGameRows(response as List);
 
       debugPrint('===== GameRepository: Fetched ${games.length} games =====');
 
@@ -1294,10 +1333,7 @@ class GameRepository extends BaseRepository {
           .order('last_move_time', ascending: false, nullsFirst: false)
           .range(offset, offset + limit - 1);
 
-      final jsonList =
-          (response as List).map((item) => json.encode(item)).toList();
-
-      final games = await compute(_decodeGamesInIsolate, jsonList);
+      final games = await _decodeGameRows(response as List);
 
       debugPrint(
         '===== GameRepository: Fetched ${games.length} games for favorited players =====',
@@ -1329,10 +1365,7 @@ class GameRepository extends BaseRepository {
           .order('last_move_time', ascending: false, nullsFirst: false)
           .range(offset, offset + limit - 1);
 
-      final jsonList =
-          (response as List).map((item) => json.encode(item)).toList();
-
-      final games = await compute(_decodeGamesInIsolate, jsonList);
+      final games = await _decodeGameRows(response as List);
 
       debugPrint(
         '===== GameRepository: Fetched ${games.length} games for country =====',
@@ -1379,10 +1412,7 @@ class GameRepository extends BaseRepository {
 
       final response = await query;
 
-      final jsonList =
-          (response as List).map((item) => json.encode(item)).toList();
-
-      var games = await compute(_decodeGamesInIsolate, jsonList);
+      var games = await _decodeGameRows(response as List);
 
       // Filter games where at least one player has ELO >= minElo
       games =
@@ -1458,9 +1488,7 @@ class GameRepository extends BaseRepository {
               .order('last_move_time', ascending: false, nullsFirst: false)
               .limit(limit * 2);
 
-          final jsonList =
-              (response as List).map((item) => json.encode(item)).toList();
-          final games = await compute(_decodeGamesInIsolate, jsonList);
+          final games = await _decodeGameRows(response as List);
           collected.addAll(
             games.where(
               (game) => gameStructuredAverageRating(game) >= minAverageElo,
@@ -1490,8 +1518,7 @@ class GameRepository extends BaseRepository {
         exhausted = rawRows.length < rawLimit;
         rawOffset += rawRows.length;
 
-        final jsonList = rawRows.map((item) => json.encode(item)).toList();
-        final games = await compute(_decodeGamesInIsolate, jsonList);
+        final games = await _decodeGameRows(rawRows);
 
         collected.addAll(
           games.where(
@@ -1877,6 +1904,160 @@ class GameRepository extends BaseRepository {
     });
   }
 
+  /// Newest day holding games for a Repertoire [match], through
+  /// `repertoire_newest_day`, or null when it matches nothing (or matches by
+  /// position only on a server without the position RPCs, where an ECO
+  /// query has nothing to ask for). [before] walks strictly older, as
+  /// [getCurrentSmartEventDay] does. Mirrors the phone app's read.
+  Future<DateTime?> getRepertoireNewestDay({
+    required RepertoireMatch match,
+    GameFilter? filter,
+    DateTime? before,
+  }) async {
+    return handleApiCall(() async {
+      // The non-ECO arguments `repertoire_newest_day` takes, as the phone
+      // app's day probe sends them for a Repertoire read.
+      Map<String, dynamic> dayParams(GameFilter? f) => {
+        'p_before': before == null ? null : formatSmartEventDay(before),
+        'p_min_rating': null,
+        'p_max_rating': null,
+        'p_time_controls': null,
+        'p_eco_codes': null,
+        'p_live_only': false,
+        'p_completed_only': false,
+        'p_search': null,
+        'p_results': switch (f?.result) {
+          GameResultFilter.whiteWins => const ['1-0'],
+          GameResultFilter.blackWins => const ['0-1'],
+          GameResultFilter.draw => _smartEventDrawStatusValues,
+          GameResultFilter.all || null => null,
+        },
+        'p_min_year':
+            f == null || f.minYear == GameFilter.defaultMinYear
+                ? null
+                : f.minYear,
+        'p_max_year':
+            f == null || f.maxYear >= DateTime.now().year ? null : f.maxYear,
+        'p_online': switch (f?.online) {
+          GameOnlineFilter.online => true,
+          GameOnlineFilter.otb => false,
+          GameOnlineFilter.all || null => null,
+        },
+      };
+      try {
+        final rawDay = await supabase.rpc(
+          'repertoire_newest_day',
+          params: {
+            ...dayParams(filter?.copyWith(eco: GameEcoFilter.all)),
+            'p_eco_codes': match.ecoCodes,
+            'p_position_keys': match.positionKeys,
+            'p_unindexed_eco_codes': match.unindexedEcoCodes,
+          },
+        );
+        if (rawDay == null) return null;
+        final parsed = DateTime.tryParse(rawDay as String);
+        if (parsed == null) return null;
+        return DateTime(parsed.year, parsed.month, parsed.day);
+      } on PostgrestException catch (error) {
+        if (!repertoireRpcRejected(error)) rethrow;
+        // ECO-only fallback: every opening's codes, named lines included.
+        // Desktop GameEcoFilter holds one code, so the union filters the
+        // eco column here directly instead of travelling in a GameFilter.
+        final codes = match.fallbackEcoCodes;
+        if (codes.isEmpty) return null;
+        dynamic dayQuery = supabase
+            .from('games')
+            .select('game_day')
+            .not('game_day', 'is', null)
+            .lte('game_day', formatSmartEventDay(DateTime.now()))
+            .inFilter('eco', codes);
+        if (before != null) {
+          dayQuery = dayQuery.lt('game_day', formatSmartEventDay(before));
+        }
+        final response = await dayQuery
+            .order('game_day', ascending: false, nullsFirst: false)
+            .limit(1);
+        final rows = response as List;
+        if (rows.isEmpty) return null;
+        final rawDay = rows.first['game_day'] as String?;
+        final parsed = rawDay == null ? null : DateTime.tryParse(rawDay);
+        if (parsed == null) return null;
+        return DateTime(parsed.year, parsed.month, parsed.day);
+      }
+    });
+  }
+
+  /// Every game for a Repertoire [match] on [day], through
+  /// `repertoire_games`, newest first. On a server without the position
+  /// RPCs the read falls back to the ECO codes of every opening (named
+  /// lines included), as older phone builds asked. Mirrors the phone app.
+  Future<List<Games>> getRepertoireGamesOnDay({
+    required RepertoireMatch match,
+    required DateTime day,
+    GameFilter? filter,
+  }) async {
+    return handleApiCall(() async {
+      final normalizedDay = DateTime(day.year, day.month, day.day);
+      final withoutEco = filter?.copyWith(eco: GameEcoFilter.all);
+      List<Games> decode(List<dynamic> rows) => [
+        for (final row in rows)
+          if (row is Map) Games.fromJson(Map<String, dynamic>.from(row)),
+      ];
+      try {
+        final rows = await _readAllRows((from, to) {
+          dynamic query = _applyCurrentSmartEventPredicates(
+            supabase.rpc(
+              'repertoire_games',
+              params: repertoireGamesRpcParams(
+                match,
+                from: normalizedDay,
+                to: normalizedDay,
+              ),
+            ),
+            liveOnly: false,
+            requiresMove: false,
+            extraFilter: withoutEco,
+          ).select(_repertoireDaySelectColumns);
+          return query
+              .order('last_move_time', ascending: false, nullsFirst: false)
+              .order('player_max_rating', ascending: false, nullsFirst: false)
+              .order('id', ascending: true)
+              .range(from, to);
+        }, label: 'repertoire games on ${formatSmartEventDay(normalizedDay)}');
+        return decode(rows);
+      } on PostgrestException catch (error) {
+        if (!repertoireRpcRejected(error)) rethrow;
+        final codes = match.fallbackEcoCodes;
+        if (codes.isEmpty) return const <Games>[];
+        final rows = await _readAllRows(
+          (from, to) {
+            dynamic query = _applyCurrentSmartEventPredicates(
+              supabase
+                  .from('games')
+                  .select(
+                    '$_smartEventDaySelectColumns,\n'
+                    'rounds!games_round_id_fkey!inner(starts_at)',
+                  )
+                  .eq('game_day', formatSmartEventDay(normalizedDay))
+                  .inFilter('eco', codes),
+              liveOnly: false,
+              requiresMove: false,
+              extraFilter: withoutEco,
+            );
+            return query
+                .order('last_move_time', ascending: false, nullsFirst: false)
+                .order('player_max_rating', ascending: false, nullsFirst: false)
+                .order('id', ascending: true)
+                .range(from, to);
+          },
+          label:
+              'repertoire games by ECO on ${formatSmartEventDay(normalizedDay)}',
+        );
+        return decode(rows);
+      }
+    });
+  }
+
   /// One day's smart-collection rows, chunking `tour_id IN (...)` so a busy
   /// time-control day with hundreds of tours does not overflow the URL.
   Future<List<dynamic>> _readSmartEventDayGameRows({
@@ -2013,8 +2194,7 @@ class GameRepository extends BaseRepository {
         extraFilter: extraFilter,
       );
 
-      final jsonList = response.map((item) => json.encode(item)).toList();
-      var games = await compute(_decodeGamesInIsolate, jsonList);
+      var games = await _decodeGameRows(response);
 
       if (requiresMove) {
         games = games.where(gameHasAuthoritativeMove).toList();
@@ -2130,9 +2310,7 @@ class GameRepository extends BaseRepository {
             .order('last_move_time', ascending: false, nullsFirst: false)
             .limit(limit);
 
-        final jsonList =
-            (response as List).map((item) => json.encode(item)).toList();
-        final games = await compute(_decodeGamesInIsolate, jsonList);
+        final games = await _decodeGameRows(response as List);
         collected.addAll(games.where(_isClassicalTimeControl));
       }
 
@@ -2167,10 +2345,7 @@ class GameRepository extends BaseRepository {
           .order('last_move_time', ascending: false, nullsFirst: false)
           .range(offset, offset + limit - 1);
 
-      final jsonList =
-          (response as List).map((item) => json.encode(item)).toList();
-
-      final games = await compute(_decodeGamesInIsolate, jsonList);
+      final games = await _decodeGameRows(response as List);
 
       debugPrint(
         '===== GameRepository: Fetched ${games.length} LIVE games =====',
@@ -2214,10 +2389,7 @@ class GameRepository extends BaseRepository {
       final rawCount = (response as List).length;
       debugPrint('===== GameRepository: Raw response count: $rawCount =====');
 
-      final jsonList =
-          (response as List).map((item) => json.encode(item)).toList();
-
-      final games = await compute(_decodeGamesInIsolate, jsonList);
+      final games = await _decodeGameRows(response as List);
 
       debugPrint('===== GameRepository: Decoded ${games.length} games =====');
 
@@ -2266,10 +2438,7 @@ class GameRepository extends BaseRepository {
           .order('last_move_time', ascending: false, nullsFirst: false)
           .limit(limit);
 
-      final jsonList =
-          (response as List).map((item) => json.encode(item)).toList();
-
-      final games = await compute(_decodeGamesInIsolate, jsonList);
+      final games = await _decodeGameRows(response as List);
 
       debugPrint(
         '===== GameRepository: Fetched ${games.length} LIVE games for players =====',
@@ -2302,10 +2471,7 @@ class GameRepository extends BaseRepository {
           .order('last_move_time', ascending: false, nullsFirst: false)
           .limit(limit);
 
-      final jsonList =
-          (response as List).map((item) => json.encode(item)).toList();
-
-      final games = await compute(_decodeGamesInIsolate, jsonList);
+      final games = await _decodeGameRows(response as List);
 
       debugPrint(
         '===== GameRepository: Fetched ${games.length} LIVE games for events =====',
@@ -2338,10 +2504,7 @@ class GameRepository extends BaseRepository {
           ) // Lower board number = higher boards
           .limit(limit * 3); // Fetch extra for filtering
 
-      final jsonList =
-          (response as List).map((item) => json.encode(item)).toList();
-
-      var games = await compute(_decodeGamesInIsolate, jsonList);
+      var games = await _decodeGameRows(response as List);
 
       // Exclude games already in the feed
       if (excludeGameIds != null && excludeGameIds.isNotEmpty) {
@@ -2488,10 +2651,7 @@ class GameRepository extends BaseRepository {
           .order('last_move_time', ascending: false, nullsFirst: false)
           .range(offset, offset + limit - 1);
 
-      final jsonList =
-          (response as List).map((item) => json.encode(item)).toList();
-
-      final games = await compute(_decodeGamesInIsolate, jsonList);
+      final games = await _decodeGameRows(response as List);
       return games;
     });
   }
@@ -2542,8 +2702,7 @@ class GameRepository extends BaseRepository {
       final rawCount = (response as List).length;
       debugPrint('[GameRepository] searchGamesFlexible: got $rawCount results');
 
-      final jsonList = response.map((item) => json.encode(item)).toList();
-      final games = await compute(_decodeGamesInIsolate, jsonList);
+      final games = await _decodeGameRows(response);
       return games;
     });
   }
@@ -2586,8 +2745,7 @@ class GameRepository extends BaseRepository {
         '[GameRepository] searchCountrymenGames: raw results = ${(response as List).length}',
       );
 
-      final jsonList = response.map((item) => json.encode(item)).toList();
-      final games = await compute(_decodeGamesInIsolate, jsonList);
+      final games = await _decodeGameRows(response);
 
       return games;
     });
@@ -2633,9 +2791,7 @@ class GameRepository extends BaseRepository {
         '[GameRepository] searchFavoritesGames: results = ${(response as List).length}',
       );
 
-      final jsonList =
-          (response as List).map((item) => json.encode(item)).toList();
-      final games = await compute(_decodeGamesInIsolate, jsonList);
+      final games = await _decodeGameRows(response as List);
 
       return games;
     });
@@ -2677,9 +2833,7 @@ class GameRepository extends BaseRepository {
         return <Games>[];
       }
 
-      final jsonList = responseList.map((item) => json.encode(item)).toList();
-
-      final games = await compute(_decodeGamesInIsolate, jsonList);
+      final games = await _decodeGameRows(responseList);
 
       debugPrint(
         '[GameRepository] Fetched ${games.length} games from current events',
@@ -2699,79 +2853,80 @@ class GameRepository extends BaseRepository {
   /// 2) most recently moved game
   /// 3) most recently started round
   /// 4) nearest upcoming round when nothing started yet
+  ///
+  /// The four `limit(1)` lookups are sent together and read in that priority
+  /// order, so opening an event waits one round trip instead of up to four.
+  /// The answer is the one the lookups gave one after another: the first
+  /// lookup with a tour wins, and a failed lookup ends the search with null
+  /// only when no lookup ahead of it found a tour.
   Future<String?> getMostRelevantTourId({required List<String> tourIds}) async {
     if (tourIds.isEmpty) return null;
 
     try {
-      final liveResponse = await supabase
-          .from('games')
-          .select('tour_id,last_move_time,date_start')
-          .inFilter('tour_id', tourIds)
-          .eq(kGameIsMirrorColumn, false)
-          .inFilter('status', ['*', 'ongoing'])
-          .not('last_move_time', 'is', null)
-          .order('last_move_time', ascending: false, nullsFirst: false)
-          .order('date_start', ascending: false, nullsFirst: false)
-          .limit(1);
-
-      if (liveResponse.isNotEmpty) {
-        final id = liveResponse.first['tour_id'];
-        if (id is String && id.isNotEmpty) {
-          return id;
-        }
-      }
-
-      final recentResponse = await supabase
-          .from('games')
-          .select('tour_id,last_move_time,date_start')
-          .inFilter('tour_id', tourIds)
-          .eq(kGameIsMirrorColumn, false)
-          .not('last_move_time', 'is', null)
-          .order('last_move_time', ascending: false, nullsFirst: false)
-          .limit(1);
-
-      if (recentResponse.isNotEmpty) {
-        final id = recentResponse.first['tour_id'];
-        if (id is String && id.isNotEmpty) {
-          return id;
-        }
-      }
-
       final nowIso = DateTime.now().toUtc().toIso8601String();
-      final startedRounds = await supabase
-          .from('rounds')
-          .select('tour_id,starts_at,tours!inner(is_mirror)')
-          .inFilter('tour_id', tourIds)
-          .eq('tours.is_mirror', false)
-          .not('starts_at', 'is', null)
-          .lte('starts_at', nowIso)
-          .order('starts_at', ascending: false)
-          .limit(1);
+      final lookups = <Future<List<Map<String, dynamic>>>>[
+        supabase
+            .from('games')
+            .select('tour_id,last_move_time,date_start')
+            .inFilter('tour_id', tourIds)
+            .eq(kGameIsMirrorColumn, false)
+            .inFilter('status', ['*', 'ongoing'])
+            .not('last_move_time', 'is', null)
+            .order('last_move_time', ascending: false, nullsFirst: false)
+            .order('date_start', ascending: false, nullsFirst: false)
+            .limit(1),
+        supabase
+            .from('games')
+            .select('tour_id,last_move_time,date_start')
+            .inFilter('tour_id', tourIds)
+            .eq(kGameIsMirrorColumn, false)
+            .not('last_move_time', 'is', null)
+            .order('last_move_time', ascending: false, nullsFirst: false)
+            .limit(1),
+        supabase
+            .from('rounds')
+            .select('tour_id,starts_at,tours!inner(is_mirror)')
+            .inFilter('tour_id', tourIds)
+            .eq('tours.is_mirror', false)
+            .not('starts_at', 'is', null)
+            .lte('starts_at', nowIso)
+            .order('starts_at', ascending: false)
+            .limit(1),
+        supabase
+            .from('rounds')
+            .select('tour_id,starts_at,tours!inner(is_mirror)')
+            .inFilter('tour_id', tourIds)
+            .eq('tours.is_mirror', false)
+            .not('starts_at', 'is', null)
+            .gte('starts_at', nowIso)
+            .order('starts_at', ascending: true)
+            .limit(1),
+      ];
+      // Every lookup settles before any is read, so none can surface as an
+      // unhandled error once the answer is known.
+      final settled = await Future.wait([
+        for (final lookup in lookups)
+          lookup.then<({List<Map<String, dynamic>> rows, Object? error})>(
+            (rows) => (rows: rows, error: null),
+            onError:
+                (Object e) => (rows: const <Map<String, dynamic>>[], error: e),
+          ),
+      ]);
 
-      if (startedRounds.isNotEmpty) {
-        final id = startedRounds.first['tour_id'];
-        if (id is String && id.isNotEmpty) {
-          return id;
+      for (final result in settled) {
+        if (result.error != null) {
+          debugPrint(
+            '[GameRepository] Error in getMostRelevantTourId: ${result.error}',
+          );
+          return null;
+        }
+        if (result.rows.isNotEmpty) {
+          final id = result.rows.first['tour_id'];
+          if (id is String && id.isNotEmpty) {
+            return id;
+          }
         }
       }
-
-      final upcomingRounds = await supabase
-          .from('rounds')
-          .select('tour_id,starts_at,tours!inner(is_mirror)')
-          .inFilter('tour_id', tourIds)
-          .eq('tours.is_mirror', false)
-          .not('starts_at', 'is', null)
-          .gte('starts_at', nowIso)
-          .order('starts_at', ascending: true)
-          .limit(1);
-
-      if (upcomingRounds.isNotEmpty) {
-        final id = upcomingRounds.first['tour_id'];
-        if (id is String && id.isNotEmpty) {
-          return id;
-        }
-      }
-
       return null;
     } catch (e) {
       debugPrint('[GameRepository] Error in getMostRelevantTourId: $e');
@@ -3029,9 +3184,7 @@ class GameRepository extends BaseRepository {
 
       final games = <Games>[];
       if (gamesResponse.isNotEmpty) {
-        final jsonList =
-            gamesResponse.map((item) => json.encode(item)).toList();
-        games.addAll(await compute(_decodeGamesInIsolate, jsonList));
+        games.addAll(await _decodeGameRows(gamesResponse));
       }
 
       return games;
@@ -3054,10 +3207,7 @@ class GameRepository extends BaseRepository {
           .order('last_move_time', ascending: false, nullsFirst: false)
           .limit(limit);
 
-      final jsonList =
-          (response as List).map((item) => json.encode(item)).toList();
-
-      final games = await compute(_decodeGamesInIsolate, jsonList);
+      final games = await _decodeGameRows(response as List);
       return games;
     });
   }
@@ -3152,10 +3302,7 @@ class GameRepository extends BaseRepository {
         nullsFirst: false,
       );
 
-      final jsonList =
-          (response as List).map((item) => json.encode(item)).toList();
-
-      final games = await compute(_decodeGamesInIsolate, jsonList);
+      final games = await _decodeGameRows(response as List);
 
       debugPrint(
         '[GameRepository] getGamesByFideIdsAndDate: found ${games.length} games for $dateStr',
@@ -3282,8 +3429,7 @@ class GameRepository extends BaseRepository {
 
       if (rows.isEmpty) return const <Games>[];
 
-      final jsonList = rows.map((item) => json.encode(item)).toList();
-      final games = await compute(_decodeGamesInIsolate, jsonList);
+      final games = await _decodeGameRows(rows);
 
       debugPrint(
         '[GameRepository] getGamesByCountryAndDate: found ${games.length} games',
@@ -3293,13 +3439,28 @@ class GameRepository extends BaseRepository {
   }
 }
 
-List<Games> _decodeGamesInIsolate(List<String> gameJsonList) {
-  final games =
-      gameJsonList.map((e) {
-        final decoded = json.decode(e) as Map<String, dynamic>;
-        return Games.fromJson(decoded);
-      }).toList();
-  return _deduplicateGames(games);
+/// Turns PostgREST game rows into [Games], first occurrence of an id kept.
+///
+/// Native builds decode on a background isolate. The rows are already plain
+/// JSON-shaped maps and lists, so they are sent as they are: the isolate
+/// message copy is several times cheaper on the calling thread than
+/// `json.encode`-ing every row there only for the worker to `json.decode` it
+/// again (about 1.6 ms instead of 7 ms of UI-thread time for 1,000 rows).
+/// The browser build has no isolates: `compute()` runs inline on the page
+/// thread there, so it parses the rows directly. Same result and order on
+/// both.
+Future<List<Games>> _decodeGameRows(List<dynamic> rows) async {
+  if (kIsWeb) return decodeGameRowsInline(rows);
+  return compute(decodeGameRowsInline, rows);
+}
+
+/// Parses already-decoded game rows, first occurrence of an id kept. The
+/// worker of [_decodeGameRows] on native builds and its inline path on web.
+@visibleForTesting
+List<Games> decodeGameRowsInline(List<dynamic> rows) {
+  return _deduplicateGames([
+    for (final row in rows) Games.fromJson(row as Map<String, dynamic>),
+  ]);
 }
 
 /// Removes duplicate games by ID, keeping the first occurrence.

@@ -1,5 +1,9 @@
+import 'dart:math' as math;
+
+import 'package:flutter/foundation.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/rendering.dart';
+import 'package:flutter/scheduler.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_hooks/flutter_hooks.dart';
 
@@ -69,26 +73,30 @@ class _DesktopScrollPosition extends ScrollPositionWithSingleContext {
 
   @override
   void pointerScroll(double delta) {
-    if (_ScrollInputKind.lastWasTrackpad) {
-      // The direct path below drops any wheel step still easing. The web
-      // engine can tag the first wheel event of a trackpad swipe as a mouse
-      // wheel, so a step may be in flight when the swipe's trackpad deltas
-      // begin; carry its unplayed distance when it runs the same way.
-      final current = activity;
-      if (current is _WheelScrollActivity) {
-        final remaining = current.target - pixels;
+    final current = activity;
+    final wheel = current is _WheelScrollActivity ? current : null;
+    if (_ScrollInputKind.lastWasTrackpad ||
+        MediaQuery.maybeDisableAnimationsOf(context.storageContext) == true) {
+      // The direct path drops any wheel step still easing. The web engine can
+      // tag the first wheel event of a trackpad swipe as a mouse wheel, so a
+      // step may be in flight when the swipe's trackpad deltas begin; carry
+      // its unplayed distance when it runs the same way.
+      if (wheel != null) {
+        final remaining = wheel.target - pixels;
         if (remaining * delta > 0) delta += remaining;
       }
       super.pointerScroll(delta);
       return;
     }
-    if (delta.abs() < 24 ||
-        MediaQuery.maybeDisableAnimationsOf(context.storageContext) == true) {
+    // A fine delta with nothing in flight (a high-resolution wheel, or a
+    // trackpad the engine could not identify) applies directly, as before.
+    // Once a step is easing, every delta joins it instead: applying one
+    // directly would end the step and drop the distance it had left.
+    if (wheel == null && delta.abs() < 24) {
       super.pointerScroll(delta);
       return;
     }
-    final current = activity;
-    final pending = current is _WheelScrollActivity ? current.target : pixels;
+    final pending = wheel?.target ?? pixels;
     // Reversal responds immediately, without first finishing the old direction.
     final base = (pending - pixels) * delta < 0 ? pixels : pending;
     final target = (base + delta).clamp(minScrollExtent, maxScrollExtent);
@@ -99,7 +107,11 @@ class _DesktopScrollPosition extends ScrollPositionWithSingleContext {
     updateUserScrollDirection(
       delta > 0 ? ScrollDirection.reverse : ScrollDirection.forward,
     );
-    beginActivity(_WheelScrollActivity(this, target: target));
+    if (wheel != null) {
+      wheel.retarget(target);
+    } else {
+      beginActivity(_WheelScrollActivity(this, target: target));
+    }
   }
 }
 
@@ -149,8 +161,8 @@ abstract final class _ScrollInputKind {
 }
 
 /// How long after a wheel or trackpad event hover-enter stays suppressed.
-/// Covers the 120 ms wheel ease plus a frame of slack.
-const Duration kScrollHoverSuppressWindow = Duration(milliseconds: 150);
+/// Covers the longest wheel ease (200 ms) plus a couple of frames of slack.
+const Duration kScrollHoverSuppressWindow = Duration(milliseconds: 230);
 
 /// True while content is moving under a still pointer because of a wheel or
 /// trackpad scroll.
@@ -189,32 +201,158 @@ void debugResetScrollHoverSuppression() {
   _ScrollInputKind._lastOffsetMoveAt = null;
 }
 
-class _WheelScrollActivity extends DrivenScrollActivity {
+/// Eases mouse-wheel steps the way Chromium's own smooth wheel scrolling does
+/// (`cc/animation/scroll_offset_animation_curve.cc`).
+///
+/// A step runs an ease-in-out over 200 ms for a delta of 120 px or less,
+/// shortening linearly to 100 ms at 480 px or more. A notch that arrives while
+/// a step is still moving does not restart the animation: [retarget] starts a
+/// new segment from the current offset *at the current speed*, so a run of
+/// notches blends into one continuous motion instead of a burst of speed per
+/// notch. Like Chromium, a retargeted segment lasts at most 2.5 times the
+/// remaining distance over the current speed, which keeps the curve monotonic
+/// (no overshoot) and lets a fast spin keep up with the wheel.
+///
+/// Each segment is a cubic Hermite curve from (offset, speed) to (target, 0).
+/// With a starting speed of zero that is the smoothstep ease-in-out.
+class _WheelScrollActivity extends ScrollActivity {
   _WheelScrollActivity(
-    _DesktopScrollPosition super.position, {
-    required this.target,
-  }) : super(
-         from: position.pixels,
-         to: target,
-         duration: const Duration(milliseconds: 120),
-         curve: Curves.easeOutCubic,
-         vsync: position.context.vsync,
-       );
+    _DesktopScrollPosition super.delegate, {
+    required double target,
+  }) : _from = delegate.pixels,
+       _target = target,
+       _startVelocity = 0 {
+    _duration = _stepSeconds((target - _from).abs());
+    _ticker = (delegate as ScrollPosition).context.vsync.createTicker(_tick)
+      ..start();
+  }
 
-  final double target;
+  static const double _shortStepPx = 120;
+  static const double _longStepPx = 480;
+  static const double _shortStepSeconds = 0.2;
+  static const double _longStepSeconds = 0.1;
+  static const double _minSegmentSeconds = 1 / 120;
+
+  late final Ticker _ticker;
+  bool _disposed = false;
+
+  double _from;
+  double _target;
+  double _startVelocity;
+  late double _duration;
+
+  /// Ticker time at which the current segment started.
+  Duration _segmentStart = Duration.zero;
+
+  /// Ticker time of the latest frame, i.e. of the offset now on screen.
+  Duration _lastElapsed = Duration.zero;
+  double _velocity = 0;
+
+  double get target => _target;
+
+  static double _stepSeconds(double distance) {
+    if (distance <= _shortStepPx) return _shortStepSeconds;
+    if (distance >= _longStepPx) return _longStepSeconds;
+    final t = (distance - _shortStepPx) / (_longStepPx - _shortStepPx);
+    return _shortStepSeconds + (_longStepSeconds - _shortStepSeconds) * t;
+  }
+
+  double _segmentSeconds(Duration elapsed) =>
+      (elapsed - _segmentStart).inMicroseconds / Duration.microsecondsPerSecond;
+
+  double _offsetAt(double s) {
+    final s2 = s * s;
+    final s3 = s2 * s;
+    return _from +
+        (_target - _from) * (3 * s2 - 2 * s3) +
+        _duration * _startVelocity * (s3 - 2 * s2 + s);
+  }
+
+  double _velocityAt(double s) {
+    final s2 = s * s;
+    return ((_target - _from) * (6 * s - 6 * s2) +
+            _duration * _startVelocity * (3 * s2 - 4 * s + 1)) /
+        _duration;
+  }
+
+  /// Moves the end of the step to [newTarget], continuing at today's speed.
+  void retarget(double newTarget) {
+    final position = delegate as ScrollPosition;
+    final s = (_segmentSeconds(_lastElapsed) / _duration).clamp(0.0, 1.0);
+    var speed = s >= 1 ? 0.0 : _velocityAt(s);
+    final from = position.pixels;
+    final distance = newTarget - from;
+    // A reversal starts the new direction from rest.
+    if (speed * distance <= 0) speed = 0;
+    var duration = _stepSeconds(distance.abs());
+    if (speed != 0) {
+      duration = math.min(duration, 2.5 * distance.abs() / speed.abs());
+    }
+    _from = from;
+    _target = newTarget;
+    _startVelocity = speed;
+    _duration = math.max(duration, _minSegmentSeconds);
+    _segmentStart = _lastElapsed;
+    _velocity = speed;
+  }
+
+  void _tick(Duration elapsed) {
+    _lastElapsed = elapsed;
+    final s = _segmentSeconds(elapsed) / _duration;
+    if (s >= 1) {
+      _velocity = 0;
+      if (!_applyMoveTo(_target)) {
+        delegate.goIdle();
+        return;
+      }
+      delegate.goBallistic(0);
+      return;
+    }
+    _velocity = _velocityAt(s);
+    if (!_applyMoveTo(_offsetAt(s))) delegate.goIdle();
+  }
+
+  bool _applyMoveTo(double value) {
+    final position = delegate as ScrollPosition;
+    final bounded = value.clamp(
+      position.minScrollExtent,
+      position.maxScrollExtent,
+    );
+    return delegate.setPixels(bounded).abs() < precisionErrorTolerance &&
+        bounded == value;
+  }
+
+  @override
+  void dispatchOverscrollNotification(
+    ScrollMetrics metrics,
+    BuildContext context,
+    double overscroll,
+  ) {
+    OverscrollNotification(
+      metrics: metrics,
+      context: context,
+      overscroll: overscroll,
+      velocity: velocity,
+    ).dispatch(context);
+  }
 
   // Wheel events, links and scrollbar drags remain available while settling.
   @override
   bool get shouldIgnorePointer => false;
 
   @override
-  bool applyMoveTo(double value) {
-    final position = delegate as ScrollPosition;
-    final bounded = value.clamp(
-      position.minScrollExtent,
-      position.maxScrollExtent,
-    );
-    return super.applyMoveTo(bounded) && bounded == value;
+  bool get isScrolling => true;
+
+  @override
+  double get velocity => _velocity;
+
+  @override
+  void dispose() {
+    if (!_disposed) {
+      _disposed = true;
+      _ticker.dispose();
+    }
+    super.dispose();
   }
 }
 

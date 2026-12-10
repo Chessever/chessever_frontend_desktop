@@ -1,3 +1,4 @@
+import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:chessever/desktop/services/board_pgn_paste.dart';
@@ -295,6 +296,52 @@ void main() {
       expect(data.whiteName, 'Gukesh D');
       expect(data.blackName, 'So,W');
       expect(game.whitePlayer.name, 'Dommaraju, Gukesh');
+    });
+  });
+
+  group('DesktopCompactPlayerNameText overflow', () {
+    // The test font draws every glyph one em wide, so a 10 px style gives
+    // each character exactly 10 px.
+    Future<String> shown(WidgetTester tester, String name, double width) async {
+      await tester.pumpWidget(
+        Directionality(
+          textDirection: TextDirection.ltr,
+          child: Center(
+            child: SizedBox(
+              width: width,
+              child: DesktopCompactPlayerNameText(
+                name: name,
+                style: const TextStyle(fontSize: 10, letterSpacing: 0),
+              ),
+            ),
+          ),
+        ),
+      );
+      return tester.widget<Text>(find.byType(Text)).data!;
+    }
+
+    testWidgets('keeps the full label while it fits', (tester) async {
+      expect(await shown(tester, 'Carlsen, Magnus', 110), 'Carlsen, M.');
+      expect(await shown(tester, 'Carlsen, Magnus', 400), 'Carlsen, M.');
+    });
+
+    testWidgets('clips the surname at the longest prefix that fits', (
+      tester,
+    ) async {
+      // Reference: the letter-by-letter scan the widget always described.
+      for (var width = 1.0; width < 110; width += 3) {
+        final letters = 'Carlsen'.characters.toList();
+        var expected = '.';
+        for (var length = 1; length <= letters.length; length++) {
+          if ((length + 1) * 10 > width) break;
+          expected = '${letters.take(length).join()}.';
+        }
+        expect(
+          await shown(tester, 'Carlsen, Magnus', width),
+          expected,
+          reason: 'at $width px',
+        );
+      }
     });
   });
 }

@@ -13,3 +13,7 @@
 # web_boot.dart logs `cross-origin isolated: true|false` at startup.
 /*
   Document-Isolation-Policy: isolate-and-credentialless
+
+# The content-hashed build files (main.dart.*, assets/*) are served through
+# web_worker/index.js, which sets their immutable Cache-Control: rules here
+# would not reach them.

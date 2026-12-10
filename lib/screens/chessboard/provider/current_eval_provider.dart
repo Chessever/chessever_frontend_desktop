@@ -5,9 +5,13 @@ import 'package:chessever/providers/engine_settings_provider.dart';
 import 'package:chessever/repository/lichess/cloud_eval/cloud_eval.dart';
 import 'package:chessever/repository/local_storage/local_eval/local_eval_cache.dart';
 import 'package:chessever/repository/gamebase/gamebase_repository.dart';
+import 'package:chessever/repository/supabase/game/game_repository.dart';
 
 import 'package:chessever/repository/supabase/evals/persist_cloud_eval.dart';
-import 'package:hooks_riverpod/hooks_riverpod.dart' show FutureProvider, Ref;
+import 'package:chessever/utils/pgn_last_move_eval.dart';
+import 'package:hooks_riverpod/hooks_riverpod.dart'
+    show FutureProvider, Provider, Ref;
+import 'card_pgn_batcher.dart';
 import 'stockfish_singleton.dart';
 
 // REMOVED: _LichessRateLimitTracker - Lichess API removed, relying only on Stockfish
@@ -50,6 +54,11 @@ const Duration _gameCardEvalKeepAliveDuration = Duration(seconds: 4);
 /// thread in a debug build. Enable with -d CHESSEVER_EVAL_TRACE=true.
 const bool _evalTraceEnabled = bool.fromEnvironment('CHESSEVER_EVAL_TRACE');
 
+/// Per-position Stockfish source lines: debug builds (or the trace flag) only.
+/// A release build otherwise formats and hands off a string for every search;
+/// on the web Sentry kept each one as a breadcrumb.
+const bool _evalJobTraceEnabled = kDebugMode || _evalTraceEnabled;
+
 /// Closed by card surfaces while they are actively scrolling. WEB PARITY:
 /// the web grid does no evaluation I/O for a card that is about to leave
 /// the viewport, so a local-cache miss must not fan out to Gamebase here.
@@ -64,6 +73,103 @@ final ValueNotifier<bool> gameCardEvalScrollGateListenable =
 bool get gameCardEvalScrollGate => gameCardEvalScrollGateListenable.value;
 set gameCardEvalScrollGate(bool closed) =>
     gameCardEvalScrollGateListenable.value = closed;
+
+/// Evaluations the games' own PGNs carry for the positions cards show, by FEN.
+///
+/// The analysis Worker writes `[%eval]` on every move of the finished games it
+/// reports (most finished broadcast games), so a card can show that score
+/// without asking the engine or the network. Cards fill this as they are built
+/// ([rememberGameCardPgnEval]); both card providers read it first.
+final Map<String, _GameCardPgnEval> _gameCardPgnEvals = {};
+const int _gameCardPgnEvalCapacity = 2048;
+
+class _GameCardPgnEval {
+  const _GameCardPgnEval(this.pgnLength, this.eval);
+
+  /// Length of the PGN [eval] was read from. A PGN grows when a report lands,
+  /// so a new length is read again; the same length is not.
+  final int pgnLength;
+  final CloudEval? eval;
+}
+
+/// Finished games whose card row came without a PGN (a tournament list row
+/// carries none), by the FEN the card shows. [gameCardEvalCacheOnlyProvider]
+/// reads such a game's PGN once, on demand, for the eval it records.
+final Map<String, String> _pgnlessFinishedCards = {};
+
+/// Records the eval [pgn] gives for [fen], the position the card shows.
+///
+/// With no [pgn], [finishedGameId] names a finished game whose PGN may be
+/// read later for it. Cheap to call on every build: a PGN already read for
+/// this FEN is not read again until it changes length.
+void rememberGameCardPgnEval({
+  required String? fen,
+  required String? pgn,
+  String? finishedGameId,
+}) {
+  if (fen == null || fen.isEmpty) return;
+  if (pgn == null || pgn.isEmpty) {
+    if (finishedGameId != null &&
+        finishedGameId.isNotEmpty &&
+        !_gameCardPgnEvals.containsKey(fen)) {
+      _pgnlessFinishedCards.remove(fen);
+      _pgnlessFinishedCards[fen] = finishedGameId;
+      _trimOldest(_pgnlessFinishedCards);
+    }
+    return;
+  }
+  _pgnlessFinishedCards.remove(fen);
+  final known = _gameCardPgnEvals[fen];
+  if (known != null && known.pgnLength == pgn.length) return;
+  final eval = lastMoveEvalFromPgn(pgn: pgn, fen: fen) ?? known?.eval;
+  _gameCardPgnEvals.remove(fen);
+  _gameCardPgnEvals[fen] = _GameCardPgnEval(pgn.length, eval);
+  _trimOldest(_gameCardPgnEvals);
+}
+
+void _trimOldest(Map<String, Object?> map) {
+  while (map.length > _gameCardPgnEvalCapacity) {
+    map.remove(map.keys.first);
+  }
+}
+
+CloudEval? _gameCardPgnEval(String fen) => _gameCardPgnEvals[fen]?.eval;
+
+final _cardPgnBatcherProvider = Provider<CardPgnBatcher>((ref) {
+  final batcher = CardPgnBatcher(
+    fetch: GameRepository().getGamePgnsByIds,
+    isHeld: () => gameCardEvalScrollGate,
+  );
+  ref.onDispose(batcher.dispose);
+  return batcher;
+});
+
+/// What a finished game's PGN records for [fen], read for a card whose row
+/// came without one. The score stays in memory only: the local eval cache
+/// feeds boards, and a score with no line must not stand in for theirs.
+Future<CloudEval?> _readFinishedCardPgnEval(Ref ref, String fen) async {
+  final gameId = _pgnlessFinishedCards[fen];
+  if (gameId == null) return null;
+  final batcher = ref.read(_cardPgnBatcherProvider);
+  ref.onDispose(() => batcher.release(gameId));
+  try {
+    final pgn = await batcher.request(gameId);
+    _pgnlessFinishedCards.remove(fen);
+    rememberGameCardPgnEval(fen: fen, pgn: pgn);
+    return _gameCardPgnEval(fen);
+  } catch (e) {
+    // Left listed: the next card built for this position asks again.
+    debugPrint('⚠️ gameCardScroll: PGN read failed for $gameId: $e');
+    return null;
+  }
+}
+
+/// Forgets every remembered PGN eval. Tests only.
+@visibleForTesting
+void resetGameCardPgnEvals() {
+  _gameCardPgnEvals.clear();
+  _pgnlessFinishedCards.clear();
+}
 
 void _keepGameCardEvalAliveBriefly(Ref ref) {
   final link = ref.keepAlive();
@@ -99,9 +205,11 @@ Future<CloudEval?> _readLocalEvalFast({
       final fenParts = fen.split(' ');
       final sideToMove = fenParts.length >= 2 ? fenParts[1] : 'w';
       final cp = cached.pvs.isNotEmpty ? cached.pvs.first.cp : 0;
-      debugPrint(
-        "🔵 EVAL SOURCE ($sourceTag): LOCAL CACHE - fen=$fen, side=$sideToMove, cp=$cp",
-      );
+      if (_evalTraceEnabled) {
+        debugPrint(
+          "🔵 EVAL SOURCE ($sourceTag): LOCAL CACHE - fen=$fen, side=$sideToMove, cp=$cp",
+        );
+      }
       return cached;
     }
   } catch (e) {
@@ -149,9 +257,11 @@ Future<CloudEval?> _readGamebaseEvalFast({
       final fenParts = fen.split(' ');
       final sideToMove = fenParts.length >= 2 ? fenParts[1] : 'w';
       final cp = gamebaseEval.pvs.isNotEmpty ? gamebaseEval.pvs.first.cp : 0;
-      debugPrint(
-        "💎 EVAL SOURCE ($sourceTag): GAMEBASE - fen=$fen, side=$sideToMove, cp=$cp, depth=${gamebaseEval.depth}",
-      );
+      if (_evalTraceEnabled) {
+        debugPrint(
+          "💎 EVAL SOURCE ($sourceTag): GAMEBASE - fen=$fen, side=$sideToMove, cp=$cp, depth=${gamebaseEval.depth}",
+        );
+      }
 
       if (_shouldPersistCloudEval(gamebaseEval)) {
         // OPTIMIZATION: Save to local cache in background
@@ -288,9 +398,11 @@ final cascadeEvalProvider = FutureProvider.family.autoDispose<
   }
 
   try {
-    debugPrint(
-      '⚡ cascadeEval: Using Stockfish (depth=$maxDepthSetting, multiPV=$resolvedMultiPv, duration=${searchDuration?.inSeconds}s) for $fen',
-    );
+    if (_evalJobTraceEnabled) {
+      debugPrint(
+        '⚡ cascadeEval: Using Stockfish (depth=$maxDepthSetting, multiPV=$resolvedMultiPv, duration=${searchDuration?.inSeconds}s) for $fen',
+      );
+    }
     final sfEval = await StockfishSingleton().evaluatePosition(
       fen,
       depth: maxDepthSetting,
@@ -302,9 +414,11 @@ final cascadeEvalProvider = FutureProvider.family.autoDispose<
 
     // Handle cancelled/empty results gracefully - don't throw, return empty
     if (sfEval.pvs.isEmpty || sfEval.pvs.first.moves.isEmpty) {
-      debugPrint(
-        '⚠️ cascadeEval: Stockfish returned empty result for $fen (likely cancelled)',
-      );
+      if (_evalJobTraceEnabled) {
+        debugPrint(
+          '⚠️ cascadeEval: Stockfish returned empty result for $fen (likely cancelled)',
+        );
+      }
       return _emptyCloudEval(fen, multiPV: resolvedMultiPv);
     }
 
@@ -319,9 +433,11 @@ final cascadeEvalProvider = FutureProvider.family.autoDispose<
     final fenParts = fen.split(' ');
     final sideToMove = fenParts.length >= 2 ? fenParts[1] : 'w';
     final cp = cloudFromSf.pvs.isNotEmpty ? cloudFromSf.pvs.first.cp : 0;
-    debugPrint(
-      "🟢 EVAL SOURCE (cascadeEval): STOCKFISH (depth=${cloudFromSf.depth}) - fen=$fen, side=$sideToMove, cp=$cp",
-    );
+    if (_evalJobTraceEnabled) {
+      debugPrint(
+        "🟢 EVAL SOURCE (cascadeEval): STOCKFISH (depth=${cloudFromSf.depth}) - fen=$fen, side=$sideToMove, cp=$cp",
+      );
+    }
 
     if (_shouldPersistCloudEval(cloudFromSf)) {
       // Persist Stockfish result asynchronously for future reuse
@@ -450,9 +566,11 @@ final cascadeEvalProviderForBoard = FutureProvider.family.autoDispose<
   // 3️⃣ Return empty - Stockfish is managed by board notifier directly
   // This provider is for quick cache/Supabase lookups only
   // The board notifier handles Stockfish evaluation separately to avoid duplicate jobs
-  debugPrint(
-    '⚠️ cascadeEvalForBoard: No cached eval for $fen, board notifier will use Stockfish',
-  );
+  if (_evalJobTraceEnabled) {
+    debugPrint(
+      '⚠️ cascadeEvalForBoard: No cached eval for $fen, board notifier will use Stockfish',
+    );
+  }
   return _emptyCloudEval(fen, multiPV: multiPV);
 });
 
@@ -472,9 +590,13 @@ final cascadeEvalProviderForBoard = FutureProvider.family.autoDispose<
 // - Priority: Show depth 12 FAST, then continuously improve to 50
 
 /// Evaluation provider for game cards and FEN previews.
-/// Uses local cache → Gamebase → Supabase first and falls back to low-priority
-/// local Stockfish only when no cached/remote eval exists. Any available depth
-/// is accepted for the remote/cache sources on these non-board surfaces.
+/// Uses the game's own PGN eval → local cache → (a finished game whose row
+/// came without its PGN) that PGN → Gamebase, and falls back to low-priority
+/// local Stockfish only when none has a score. Any available depth is
+/// accepted for these sources on these non-board surfaces.
+///
+/// The analysis Worker writes `[%eval]` on every move of the games it
+/// reports, so the engine is left for the few positions nothing has scored.
 final gameCardEvalWithStockfishFallbackProvider = FutureProvider.family.autoDispose<
   CloudEval,
   String // FEN string
@@ -488,6 +610,9 @@ final gameCardEvalWithStockfishFallbackProvider = FutureProvider.family.autoDisp
     return _emptyCloudEval(fen, multiPV: 1);
   }
 
+  final fromPgn = _gameCardPgnEval(fen);
+  if (fromPgn != null) return fromPgn;
+
   const multiPV = 1;
 
   final cachedLocal = await _readLocalEvalFast(
@@ -499,6 +624,13 @@ final gameCardEvalWithStockfishFallbackProvider = FutureProvider.family.autoDisp
   );
   if (cachedLocal != null) {
     return cachedLocal;
+  }
+  // A finished game whose row came without its PGN: its PGN almost always
+  // records the score, so read it (after the list stops scrolling) before
+  // Gamebase and long before the engine.
+  final fromFinishedPgn = await _readFinishedCardPgnEval(ref, fen);
+  if (fromFinishedPgn != null) {
+    return fromFinishedPgn;
   }
   final gamebaseEval = await _readGamebaseEvalFast(
     gamebase: gamebase,
@@ -554,7 +686,9 @@ final gameCardEvalWithStockfishFallbackProvider = FutureProvider.family.autoDisp
     );
 
     if (sfEval.pvs.isEmpty || sfEval.pvs.first.moves.isEmpty) {
-      debugPrint('⚠️ gameCardEval: Stockfish returned empty result for $fen');
+      if (_evalTraceEnabled) {
+        debugPrint('⚠️ gameCardEval: Stockfish returned empty result for $fen');
+      }
       return _emptyCloudEval(fen, multiPV: multiPV);
     }
 
@@ -569,9 +703,11 @@ final gameCardEvalWithStockfishFallbackProvider = FutureProvider.family.autoDisp
     final fenParts = fen.split(' ');
     final sideToMove = fenParts.length >= 2 ? fenParts[1] : 'w';
     final cp = cloudFromSf.pvs.isNotEmpty ? cloudFromSf.pvs.first.cp : 0;
-    debugPrint(
-      "🟢 EVAL SOURCE (gameCard): STOCKFISH - fen=$fen, side=$sideToMove, cp=$cp, depth=${cloudFromSf.depth}",
-    );
+    if (_evalTraceEnabled) {
+      debugPrint(
+        "🟢 EVAL SOURCE (gameCard): STOCKFISH - fen=$fen, side=$sideToMove, cp=$cp, depth=${cloudFromSf.depth}",
+      );
+    }
 
     if (_shouldPersistGameCardEval(cloudFromSf)) {
       // Supabase persistence disabled as per user request
@@ -592,7 +728,9 @@ final gameCardEvalWithStockfishFallbackProvider = FutureProvider.family.autoDisp
 
     return cloudFromSf;
   } catch (e) {
-    debugPrint('⚠️ gameCardEval: Stockfish error for $fen: $e');
+    if (_evalTraceEnabled) {
+      debugPrint('⚠️ gameCardEval: Stockfish error for $fen: $e');
+    }
     return _emptyCloudEval(fen, multiPV: multiPV);
   }
 });
@@ -609,6 +747,9 @@ final gameCardEvalCacheOnlyProvider = FutureProvider.family
       if (fen.isEmpty) {
         return _emptyCloudEval(fen, multiPV: 1);
       }
+
+      final fromPgn = _gameCardPgnEval(fen);
+      if (fromPgn != null) return fromPgn;
 
       var gated = false;
       final cached = await _readGameCardCacheOrRemoteEval(
@@ -666,6 +807,14 @@ Future<CloudEval?> _readGameCardCacheOrRemoteEval({
   );
   if (cachedLocal != null) {
     return cachedLocal;
+  }
+
+  // A finished game whose row came without its PGN: read the PGN (it waits
+  // for the list to stop scrolling) before asking Gamebase, which rarely
+  // holds broadcast positions.
+  final fromPgn = await _readFinishedCardPgnEval(ref, fen);
+  if (fromPgn != null) {
+    return fromPgn;
   }
 
   if (gameCardEvalScrollGate) {

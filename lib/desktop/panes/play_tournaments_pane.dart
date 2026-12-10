@@ -41,6 +41,7 @@ import 'package:chessever/desktop/widgets/desktop_tooltip.dart';
 import 'package:chessever/desktop/widgets/desktop_value_slider.dart';
 import 'package:chessever/desktop/widgets/motion_translate.dart';
 import 'package:chessever/desktop/widgets/play_forui_styles.dart';
+import 'package:chessever/utils/date_time_provider.dart';
 import 'package:chessever/desktop/widgets/play_setup_layout.dart';
 import 'package:chessever/providers/board_settings_provider_new.dart';
 import 'package:chessever/theme/app_theme.dart';
@@ -852,6 +853,7 @@ class _LiveGamesRail extends StatelessWidget {
     return Container(
       color: kBlack2Color,
       child: ScrollEdgeArrows(
+        background: kBlack2Color,
         child: ListView.separated(
           padding: const EdgeInsets.all(10),
           itemCount: rounds.length,
@@ -1661,7 +1663,7 @@ class _ParticipantRow extends StatelessWidget {
   }
 }
 
-class _LiveClockBadge extends StatelessWidget {
+class _LiveClockBadge extends ConsumerWidget {
   const _LiveClockBadge({
     required this.clockMillis,
     required this.isActive,
@@ -1679,43 +1681,47 @@ class _LiveClockBadge extends StatelessWidget {
   final double verticalPadding;
 
   @override
-  Widget build(BuildContext context) {
-    return StreamBuilder<int>(
-      stream:
-          isActive
-              ? Stream.periodic(const Duration(seconds: 1), (tick) => tick)
-              : null,
-      builder: (context, _) {
-        final displayMillis = _displayClockMillis(
-          clockMillis: clockMillis,
-          isActive: isActive,
-          clockUpdatedAt: clockUpdatedAt,
-        );
-        final color =
-            isActive
-                ? (displayMillis < 10000 ? kRedColor : kPrimaryColor)
-                : kWhiteColor70;
-        return Container(
-          padding: EdgeInsets.symmetric(
-            horizontal: horizontalPadding,
-            vertical: verticalPadding,
-          ),
-          decoration: BoxDecoration(
-            color: isActive ? color.withValues(alpha: 0.12) : kBlack3Color,
-            border: Border.all(color: isActive ? color : kDividerColor),
-            borderRadius: BorderRadius.circular(7),
-          ),
-          child: Text(
-            formatClock(displayMillis),
-            style: TextStyle(
-              color: color,
-              fontSize: fontSize,
-              fontWeight: FontWeight.w700,
-              fontFeatures: const [FontFeature.tabularFigures()],
-            ),
-          ),
-        );
-      },
+  Widget build(BuildContext context, WidgetRef ref) {
+    // A running clock follows the app's one 1 Hz clock, so every badge in the
+    // live-games list (and every other live clock on screen) redraws in the
+    // same frame. A periodic stream per badge started each one at its own
+    // phase, so a list of N running clocks drew N frames a second.
+    final displayMillis =
+        isActive
+            ? ref.watch(
+              dateTimeProvider.select(
+                (tick) => _displayClockMillis(
+                  clockMillis: clockMillis,
+                  isActive: true,
+                  clockUpdatedAt: clockUpdatedAt,
+                  now: tick.valueOrNull ?? DateTime.now(),
+                ),
+              ),
+            )
+            : clockMillis;
+    final color =
+        isActive
+            ? (displayMillis < 10000 ? kRedColor : kPrimaryColor)
+            : kWhiteColor70;
+    return Container(
+      padding: EdgeInsets.symmetric(
+        horizontal: horizontalPadding,
+        vertical: verticalPadding,
+      ),
+      decoration: BoxDecoration(
+        color: isActive ? color.withValues(alpha: 0.12) : kBlack3Color,
+        border: Border.all(color: isActive ? color : kDividerColor),
+        borderRadius: BorderRadius.circular(7),
+      ),
+      child: Text(
+        formatClock(displayMillis),
+        style: TextStyle(
+          color: color,
+          fontSize: fontSize,
+          fontWeight: FontWeight.w700,
+          fontFeatures: const [FontFeature.tabularFigures()],
+        ),
+      ),
     );
   }
 }
@@ -1724,9 +1730,10 @@ int _displayClockMillis({
   required int clockMillis,
   required bool isActive,
   required DateTime? clockUpdatedAt,
+  required DateTime now,
 }) {
   if (!isActive || clockUpdatedAt == null) return clockMillis;
-  final elapsed = DateTime.now().difference(clockUpdatedAt).inMilliseconds;
+  final elapsed = now.difference(clockUpdatedAt).inMilliseconds;
   if (elapsed <= 0) return clockMillis;
   return max(0, clockMillis - elapsed);
 }
@@ -1818,6 +1825,7 @@ class _StandingsRailState extends State<_StandingsRail> {
           const Divider(height: 1, color: kDividerColor),
           Expanded(
             child: ScrollEdgeArrows(
+              background: kBlack2Color,
               child: SingleChildScrollView(
                 padding: const EdgeInsets.symmetric(vertical: 6),
                 child: SizedBox(

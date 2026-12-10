@@ -99,6 +99,15 @@ const List<DesktopMainRoute> desktopMainRoutes = [
     paletteSubtitle: 'Updates and chess tips from the ChessEver team',
     icon: Icons.inbox_outlined,
   ),
+  // Appended last: sidebar-visible routes before it keep their number
+  // shortcuts, and Repertoire takes the next one.
+  DesktopMainRoute(
+    pane: DesktopPane.repertoire,
+    label: 'Repertoire',
+    paletteTitle: 'Open Repertoire',
+    paletteSubtitle: 'Your saved openings and positions, and their games',
+    icon: Icons.account_tree_outlined,
+  ),
 ];
 
 const List<LogicalKeyboardKey> desktopMainRouteShortcutKeys = [

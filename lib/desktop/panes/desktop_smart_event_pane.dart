@@ -13,6 +13,7 @@ import 'package:chessever/desktop/state/desktop_tabs.dart';
 import 'package:chessever/desktop/state/smart_collection_access.dart';
 import 'package:chessever/desktop/widgets/cursor_mode.dart';
 import 'package:chessever/desktop/widgets/desktop_date_group_card.dart';
+import 'package:chessever/desktop/widgets/desktop_linear_progress.dart';
 import 'package:chessever/desktop/widgets/desktop_game_card.dart'
     show DesktopCardLayout;
 import 'package:chessever/desktop/widgets/desktop_search_field.dart';
@@ -31,6 +32,7 @@ import 'package:chessever/screens/group_event/model/tour_event_card_model.dart';
 import 'package:chessever/screens/group_event/smart_event/smart_aggregate_event_provider.dart';
 import 'package:chessever/screens/tour_detail/games_tour/models/games_tour_model.dart';
 import 'package:chessever/theme/app_theme.dart';
+import 'package:chessever/widgets/persistent_tab_state.dart';
 import 'package:chessever/desktop/widgets/desktop_spinner.dart';
 
 /// `TabKind.smartGames` router: a tab carrying a criteria-driven smart event
@@ -372,7 +374,7 @@ class _DesktopSmartEventPaneState extends ConsumerState<DesktopSmartEventPane> {
             height: 2,
             child:
                 isRefreshing
-                    ? const LinearProgressIndicator(
+                    ? const DesktopLinearProgress(
                       minHeight: 2,
                       color: kPrimaryColor,
                       backgroundColor: Colors.transparent,
@@ -383,7 +385,10 @@ class _DesktopSmartEventPaneState extends ConsumerState<DesktopSmartEventPane> {
             child:
                 shown == null
                     ? _buildFirstLoad(async, query)
-                    : IndexedStack(
+                    // Hidden views keep their state but not their tickers:
+                    // a plain IndexedStack left every hidden card animating
+                    // and asking for engine evals.
+                    : PersistentIndexedStack(
                       index: view.index,
                       children: [
                         _SmartEventAboutView(

@@ -46,7 +46,7 @@ still need a manual pass.
 ### Board and scrolling update (22.28.0)
 
 Desktop and browser scroll views share `DesktopScrollController`: discrete
-wheel steps interpolate for 120 ms, while fine pixel deltas, touch/trackpad
+wheel steps interpolate (see the 22.64.21 note below), while fine pixel deltas, touch/trackpad
 gestures and reduced-motion preferences retain direct input. Nested views keep
 independent controllers and hand wheel input to their parent at the edges.
 Board-wheel navigation coalesces trackpad bursts without queuing later moves.
@@ -65,6 +65,48 @@ is not a throughput test. These timings alone do not prove 120 displayed frames
 per second: confirm browser/display cadence in a foreground performance trace.
 Remove the storage key and reload to disable sampling.
 
+### Fast piece flicks (23.0.1)
+
+The shared chessground fork magnet-snaps drag releases: a release just past
+a valid destination (or just short of it, or a hair off the board) lands on
+the nearest legal destination of the dragged piece instead of cancelling,
+and the square target sticks to that destination while dragging inside the
+snap band. Fast flicks are compensated by their pointer trajectory - the
+intent point is pulled back along the recent velocity, covering the
+overshoot frame-rate pointer delivery causes in the browser - and a flick
+the browser coalesces into a bare down+up pair (no move events) still moves
+the piece. A release exactly on a valid destination is never redirected, a
+slow release in the centre of the next square over still cancels, and
+`tapTwoSquares` boards (mobile) are unaffected. Same code on desktop and
+web; `ChessboardSettings.enableDragMagnet` opts a board out.
+
+### Wheel scrolling and browser scroll limits (22.64.21)
+
+The wheel animation in `DesktopScrollController` follows Chromium's own smooth
+wheel scrolling (`cc/animation/scroll_offset_animation_curve.cc`): an ease-in-out
+of 200 ms for a step of 120 px or less, down to 100 ms at 480 px. A notch that
+arrives mid-step moves the target and keeps the current speed instead of
+restarting the curve, so a run of notches is one continuous motion. A fine delta
+joins a step in flight rather than cancelling it. Flutter's web engine reports
+every Firefox scroll as a mouse wheel (flutter#139990), so Firefox trackpad
+swipes go through the same animator; retargeting keeps them smooth.
+
+Limits the app cannot remove, because Flutter draws the page itself on a canvas
+and the browser's compositor-thread scrolling never applies:
+
+- Every scrolled frame needs Dart build, layout and paint on the main thread,
+  and the web renderer keeps no raster cache, so each frame redraws every
+  visible picture (flutter#196633). Blur shadows and saveLayer effects on items
+  in a scrolling list cost on every frame.
+- Skwasm rasterizes on a worker only when the page is cross-origin isolated:
+  Chrome and Edge 137+ through `Document-Isolation-Policy` (`web/_headers`).
+  Firefox and Safari draw on the main thread.
+- Safari runs Flutter at about 60 Hz on 120 Hz ProMotion displays
+  (flutter#117714).
+- Trackpads get no rubber-band at list edges in the browser (flutter#187929).
+- Browser-owned scrolling (the `flutter-browser-scroll` experiment) only drives
+  the outer page of a `Column`, so it does not fit the shell's scrolling panes.
+
 ## Features
 
 | Desktop feature | In the browser | How |
@@ -79,7 +121,7 @@ Remove the storage key and reload to disable sampling.
 | Head to Head (the phone's Discovery Versus) | Same (hidden on both for now) | Hidden in 22.64.15: the Discovery tile and the `/app/head-to-head` routes are commented out. Discovery has no Events tile either (Home is the events list); Favorites stands two rows tall to fill the grid. When restored, the Discovery tile opens `TabKind.headToHead` (`desktop_head_to_head_pane.dart`, `lib/desktop/head_to_head/`): two players or two countries, their score from the Gamebase archive and every broadcast game between them, narrowed by search and the game filters. Choosing sides is free; the score and games are Premium (`DesktopFeature.headToHead`). Supabase and Gamebase reads only, no platform code |
 | Like a game from the board | Same | Heart button first in the board's action row (`board_like_button.dart`): writes the same Liked Games row as the phone and shows the `game_like_count` RPC count. Guests and anonymous accounts get the sign-in prompt first, in both builds |
 | Board, notation, explorer, keyboard shortcuts | Same | Browser-reserved chords (Cmd/Ctrl+W, T, Tab) also answer to Alt (`browser_safe_shortcuts.dart`) |
-| 3D, Immersive and Depth View | Same presentation and local camera tracking | Board, Play, Opening Explorer, and engine tournament boards share the bundled Three.js renderer with Classic, Halloween and Diwali. The main Board has a game-info strip with a view selector and per-tab move sound controls. Immersive uses the website's bottom toolbar layout with anchored Theme, Lighting, and Camera menus and the board's available replay controls. The browser uses a same-origin iframe; desktop uses WKWebView or WebView2 and loopback assets. The camera stays off until the reader enables Depth View and frames are processed on-device. Image exports use the 2D share renderer. |
+| 3D, Immersive and Depth View | Same presentation and local camera tracking | Board, Play, Opening Explorer, and engine tournament boards share the bundled Three.js renderer with Classic, Halloween and Diwali. The main Board has a game-info strip with a view selector and per-tab move sound controls. Immersive uses the website's bottom toolbar layout with anchored Theme, Lighting, and Camera menus and the board's available replay controls. The browser uses a same-origin iframe with an on-demand, versioned renderer bundle in release builds. Desktop uses WKWebView or WebView2 and loopback assets. The camera stays off until the reader enables Depth View and frames are processed on-device. Image exports use the 2D share renderer. |
 | Electronic boards via Chessconnect (22.64.0) | Browser only | The page exposes `window.chessconnectAdapter` (Chessconnect Adapter API v1) for chessconnect.de's extension and apps: Play against Stockfish, Leela and Maia as the user's colour, and the analysis/replay board as spec 4.8 (shown position, `playerColor: both`, moves become variations). Contract and security rules: `docs/chessconnect_adapter.md`. Native desktop has no page for Chessconnect to read; DGT/Chessnut support there would be a separate native integration |
 | Whole-game native report fallback | Same classifier and bounded confirmation | Shared `GameAnalysisReportController` uses completed effective-depth batches and candidate-only depth18/20 confirmations, with count/time/node/cancellation limits. Browser Worker and native binary can differ; session identity never claims verified Lichess provenance. Unresolved evidence is retained as a diagnostic and withholds unsupported praise. Authoritative server/source reports are not re-run through native confirmation. Unit-tested adapters, not a browser/device runtime acceptance claim |
 | Stockfish analysis and Play | Same | Stockfish 19 lite single-threaded Wasm in a Web Worker (`web/stockfish/`). Play pages and the single-game and tournament setup pages are free to browse and configure; Premium admission happens at game/tournament start. A Show threat button always sits beside the player's clock (the Board's red null-move threat arrows, on the player's turn, key X; Stockfish searches only while it is pressed). When a single game ends it stays on the same Play board with a post-game brief (rating change, accuracy, Toby rating, move-mark counts, XP and badge tiers) judged by the same live classifier; Full report opens the Board. Live help is chosen module by module on the Play and tournament setup pages or from the game's folded Live help section (engine lines, eval bar, Toby Predicts, Toby bar, move marks, opening explorer, eval on drawn arrows, and board arrows from Stockfish, Toby or neither), apart from the Board's analysis settings; all off, the game is played as in competition. A help style picks how the chosen help reaches the player: Always on, Hold to peek (shown only while Peek or H is held) or Hints (1, 3 or 5 a game, each showing the help until the next move); held back, the bars keep their room and a help shelf holds the rail's place. A peek or a hint can target one module or all help: H is all help and Shift plus a letter is one module (L lines, E eval bar, T Toby Predicts, B Toby bar, M marks, O explorer, V arrow evals, R arrows), all rebindable in Settings (Play help group) or from each Live help row's keycap; one hint buys one reveal until the next move, and keys for modules that are off do nothing. Same in the browser (shared key handling and `keyboardShortcutsProvider`). A win or a gaining draw keeps only part of its rating gain for the help it used (`playHelpGainFactor`, saved as `metadata.help` on the game record); losses are never softened. Badge tiers earned or claimed, a hovered earned badge and a level reached play short Lottie animations through FastLottie (`play_reward_motion.dart`, authored by `tool/play_rewards_lottie.dart`); in the browser they use its vector playback, so no raster worker script is needed. Move marks are the game report's classes, judged as each move is played (while a side thinks, its likely replies are searched ahead, so an expected move is marked at once): the live classifier (`play_live_move_classifier.dart`) drives its own Stockfish through `UciEngine`, which in the browser is one more Web Worker beside the bot's and the analysis engine's |
@@ -100,7 +142,7 @@ Remove the storage key and reload to disable sampling.
 | Show in folder, window position | Not applicable | Hidden on the web |
 | Updates | Reload | Nothing to install: the tab compares its compiled `appBuildName`+`appBuildNumber` with the deploy's `/version.json` every 5 min and on refocus (`lib/web/web_release_watcher.dart`); a newer build shows the top-bar chip "New update available", and tapping it reloads the page. Settings has no Updates section on the web |
 | Google and Apple sign-in | Same tab | Supabase-hosted OAuth redirecting back to the page (PKCE) instead of the loopback server; a pending guest merge waits in IndexedDB (`AppDatabaseGuestMergePendingStore`). The origin must be on the Supabase Auth redirect list |
-| Addresses and history | Shared paths and exact page state | Every shell surface has an explicit address; games, player sections, event rounds/scorecards, collections, calendar details, Likes and Miniatures mirror public paths. `WebUrlSync` owns Back/Forward, including same-tab game changes and board cursor/orientation. Flutter URL reporting stays off. See the Browser URL contract below |
+| Addresses and history | Shared paths and exact page state | Every shell surface has an explicit address; games, player sections, event rounds/scorecards, collections, calendar details and Likes mirror public paths (Miniatures is native-only, its web addresses land on Home). `WebUrlSync` owns Back/Forward, including same-tab game changes and board cursor/orientation. Flutter URL reporting stays off. See the Browser URL contract below |
 | Windows analytics account attribution | Windows relay carries signed-in account UUIDs | Guest events use only the installation ID. macOS Firebase SDK and the browser analytics bootstrap keep their existing behavior |
 | Startup page and How to use | Events at the bare domain; direct links keep their destination | Automatic How to use opens in a background tab on the web; native desktop onboarding keeps its existing focus behavior |
 | Events membership | Event lists, rounds and standings stay free; opening archived games requires Premium in every edition | Each opening resolves canonical Past membership and broadcast dates. A game being played right now is current and never classified or membership-checked, so a live board never waits behind an access surface; finished games in current events remain free unless another protected source applies; restored boards recheck access |
@@ -108,6 +150,7 @@ Remove the storage key and reload to disable sampling.
 | Phone rewarded features | Upgrade-only web paywall | My Likes/community games, PGN import/copy, every Game Report, Prep content, historical events and the other phone-gated surfaces require verified membership. Free browsing and the phone's latest-20 Likes export allowance remain available |
 | First monthly subscription | $0.99 first month for eligible new subscribers, then the existing monthly price | Checkout verifies purchase history, active USD price and one-time discount server-side. App pricing shows the offer only after a matching server quote. Web and direct-download desktop share the offer and plan selector; guests see explicit first-time-subscriber conditions. Annual and Mac App Store pricing are unchanged. The billing service must be deployed before advertising the offer |
 | Paid collections (22.61.0, Trello #1457) | Same, Stripe Checkout | A collection sold on its own (`offer.mode` `paid` or `paid_discount`) shows its price and one action, "Buy for $X", in the Premium paywall's frame (`collection_purchase_dialog.dart`). The `collection-purchase` edge function creates the Checkout Session and builds the return URLs. Desktop opens Checkout in the system browser after the `checkout.stripe.com` host check, sends `return_to` `desktop` (release) or `desktop-dev`, polls `confirm` every 3 s for up to 3 min while the dialog is open, offers "I've paid, check again", and takes `<urlScheme>://billing/collection-success|collection-cancel`. The browser leaves for Checkout in the same tab (`lib/web/collection_checkout_page*.dart`) and comes back to `/collections/<slug>?purchase=success&session_id=...`; `web_boot.dart` reads and strips those keys before `WebUrlSync` starts, and the signed-in shell confirms them. Only the server's `confirm` answer unlocks or celebrates ("It's yours."). Every collections read sends `offers=stripe`; the Mac App Store edition sends `offers=mac_app_store`, never sees a paid collection and never shows a price or a buy action |
+| Publishing collections (23.1.1, 23.1.2) | Same publisher surface | The browser shell runs the same `lib/desktop/` code: Library folder publishing (including the Author's channels field), and Collections' "My books" for accounts the console calls a publisher (`GET /api/superadmin/me`): create a draft book, edit details, cover and author photo, set the offer and PGN copy rules, edit the section tree, import a PGN file (browser file picker; `.gz` decoded in Dart, no `dart:io`), submit for review, unpublish, archive, restore, and read readers and sales (gamebase stats plus the `affiliate_collection_stats` RPC on the signed-in session). A reader account sees none of it. Live end-to-end verification still needs a publisher-granted E2E account: the configured E2E account holds no publisher role, so `/me` and create answer 403 and nothing is created |
 | Sidebar number shortcuts | Same as desktop | Cmd/Ctrl+1 through 9, then 0 follow the primary sidebar routes from Events to Play; labels and bindings share `desktop_main_routes.dart` |
 | Phone-sized browser | Touch layout on narrow screens and short landscape viewports | The header provides Back, Search and Menu. Events open games with a tap. The game workspace gives the board, moves, round games and available streams their own views. Library previews and single-game Play tools also have separate views. |
 
@@ -195,7 +238,8 @@ disabled; `WebUrlSync` is the sole browser-history owner.
 | Published collection | `/collections/<slug>` |
 | Database | `/databases/<folderId>`, `/databases/twic` |
 | Likes | `/app/likes` (About), `/app/likes/<period>[?date=YYYY-MM-DD&view=players]` |
-| Miniatures | `/app/miniatures/about`, `/games`, `/players` |
+| Repertoire | `/app/repertoire` (saved openings and positions, recent matching games) |
+| Miniatures (native desktop only) | `/app/miniatures/...` and `/games/search?collection=miniatures` land on Home (`/broadcast`); Miniatures has no web tile, route or site link |
 | Head to Head (hidden for now; routes commented out) | `/app/head-to-head` (players), `/app/head-to-head/countries` |
 | Settings | `/broadcast/settings`, `/broadcast/settings?section=board` |
 | Rankings, Play, Inbox, account, help | `/rankings`, `/play`, `/app/inbox`, `/account`, `/learn` |

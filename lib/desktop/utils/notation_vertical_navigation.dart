@@ -112,6 +112,7 @@ List<ChessMovePointer> visibleNotationMoveOrder({
   Set<String> expandedIds = const <String>{},
   int autoCollapseDepth = kDefaultNotationAutoCollapseDepth,
   int autoCollapseMoveThreshold = kDefaultNotationAutoCollapseMoveThreshold,
+  bool mainlineOnly = false,
 }) {
   final model = _visibleNotationModel(
     game: game,
@@ -121,6 +122,7 @@ List<ChessMovePointer> visibleNotationMoveOrder({
     expandedIds: expandedIds,
     autoCollapseDepth: autoCollapseDepth,
     autoCollapseMoveThreshold: autoCollapseMoveThreshold,
+    mainlineOnly: mainlineOnly,
   );
   final order = List<ChessMovePointer>.of(model.anchors);
   if (activePointer.isNotEmpty &&
@@ -154,6 +156,7 @@ _visibleNotationModel({
   required Set<String> expandedIds,
   required int autoCollapseDepth,
   required int autoCollapseMoveThreshold,
+  bool mainlineOnly = false,
 }) {
   final effectiveForcedOpenIds = <String>{
     ...forcedOpenIds,
@@ -176,7 +179,10 @@ _visibleNotationModel({
       tokens.add(pointer);
       if (startsSegment) addAnchor(pointer);
 
-      final vars = notationVariationsAfterMove(line, i).toList(growable: false);
+      final vars =
+          mainlineOnly
+              ? const <NotationVariationPlacement>[]
+              : notationVariationsAfterMove(line, i).toList(growable: false);
       if (vars.isEmpty) {
         segmentStart = false;
         continue;

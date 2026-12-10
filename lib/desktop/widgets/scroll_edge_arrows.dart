@@ -1,3 +1,5 @@
+import 'dart:ui' as ui;
+
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:forui/forui.dart';
@@ -27,6 +29,8 @@ class ScrollEdgeArrows extends StatefulWidget {
     this.fade = 28,
     this.inset = 6,
     this.shrinkWrap = false,
+    this.background = kBackgroundColor,
+    this.borderRadius,
     super.key,
   }) : builder = null;
 
@@ -37,6 +41,8 @@ class ScrollEdgeArrows extends StatefulWidget {
     this.fade = 28,
     this.inset = 6,
     this.shrinkWrap = false,
+    this.background = kBackgroundColor,
+    this.borderRadius,
     super.key,
   }) : child = null;
 
@@ -56,18 +62,20 @@ class ScrollEdgeArrows extends StatefulWidget {
   /// Size to the scroll view along the scroll axis instead of filling.
   final bool shrinkWrap;
 
+  /// The opaque colour this scroller sits on. The fade is painted over the
+  /// content in this colour, so it must match what is behind the scroller.
+  final Color background;
+
+  /// Clips the fade to a rounded box, for a scroller that fills one edge to
+  /// edge (the inner radius of that box).
+  final BorderRadius? borderRadius;
+
   @override
   State<ScrollEdgeArrows> createState() => _ScrollEdgeArrowsState();
 }
 
 class _ScrollEdgeArrowsState extends State<ScrollEdgeArrows> {
   final DesktopScrollController _controller = DesktopScrollController();
-
-  /// Keeps the scroll subtree's state when the fade mask is added or
-  /// removed around it: without it the subtree would remount (scroll
-  /// position, focus, text fields and running animations lost) every time
-  /// the content starts or stops overflowing.
-  final GlobalKey _viewKey = GlobalKey(debugLabel: 'ScrollEdgeArrows.view');
   bool _before = false;
   bool _after = false;
 
@@ -150,7 +158,6 @@ class _ScrollEdgeArrowsState extends State<ScrollEdgeArrows> {
               child: widget.child!,
             );
     view = ScrollConfiguration(
-      key: _viewKey,
       behavior: ScrollConfiguration.of(context).copyWith(scrollbars: false),
       child: NotificationListener<ScrollMetricsNotification>(
         onNotification: (n) => n.depth == 0 && _onMetrics(n.metrics),
@@ -161,38 +168,37 @@ class _ScrollEdgeArrowsState extends State<ScrollEdgeArrows> {
       ),
     );
 
-    // The content fades out under an arrow, so the edge itself says there
-    // is more; the fade lifts when that end is reached.
-    final fade = widget.fade;
-    if (_before || _after) {
-      view = ShaderMask(
-        blendMode: BlendMode.dstIn,
-        shaderCallback: (rect) {
-          final extent = horizontal ? rect.width : rect.height;
-          final stop = extent <= 0 ? 0.0 : (fade / extent).clamp(0.0, 0.5);
-          return LinearGradient(
-            begin: horizontal ? Alignment.centerLeft : Alignment.topCenter,
-            end: horizontal ? Alignment.centerRight : Alignment.bottomCenter,
-            colors: [
-              _before ? Colors.transparent : Colors.black,
-              Colors.black,
-              Colors.black,
-              _after ? Colors.transparent : Colors.black,
-            ],
-            stops: [0, stop, 1 - stop, 1],
-          ).createShader(rect);
-        },
-        child: view,
-      );
-    }
-
     final inset = widget.inset;
     return Stack(
       fit: widget.shrinkWrap ? StackFit.passthrough : StackFit.expand,
       children: [
         // The scroll view is the Stack's only non-positioned child, so the
-        // Stack takes its size; the arrows sit over it.
+        // Stack takes its size; the fade and the arrows sit over it. It is
+        // always the first child, never wrapped, so it keeps its state
+        // when the arrows come and go.
         widget.shrinkWrap ? _FillCrossAxis(axis: axis, child: view) : view,
+        // The content fades out under an arrow, so the edge itself says
+        // there is more; the fade lifts when that end is reached. Painted
+        // over the content in the background colour rather than masking
+        // it, so scrolling needs no offscreen layer: the viewport is its
+        // own repaint boundary and this paints only when an arrow changes.
+        Positioned.fill(
+          child: IgnorePointer(
+            child: CustomPaint(
+              painter:
+                  _before || _after
+                      ? _EdgeFadePainter(
+                        axis: axis,
+                        fade: widget.fade,
+                        color: widget.background,
+                        before: _before,
+                        after: _after,
+                        borderRadius: widget.borderRadius,
+                      )
+                      : null,
+            ),
+          ),
+        ),
         if (_before)
           horizontal
               ? Positioned(
@@ -302,6 +308,92 @@ class _RenderFillCrossAxis extends RenderProxyBox {
     child.layout(_fill(constraints), parentUsesSize: true);
     size = constraints.constrain(child.size);
   }
+}
+
+/// Paints [color] over the edges with more to see, solid at the edge and
+/// clear [fade] pixels in (at most half the extent, so the two fades never
+/// overlap). Over content on an opaque [color] this is the same picture as
+/// masking the content to transparent there.
+class _EdgeFadePainter extends CustomPainter {
+  const _EdgeFadePainter({
+    required this.axis,
+    required this.fade,
+    required this.color,
+    required this.before,
+    required this.after,
+    this.borderRadius,
+  });
+
+  final Axis axis;
+  final double fade;
+  final Color color;
+  final bool before;
+  final bool after;
+  final BorderRadius? borderRadius;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final horizontal = axis == Axis.horizontal;
+    final extent = horizontal ? size.width : size.height;
+    final length = fade.clamp(0.0, extent / 2);
+    if (length <= 0) return;
+    // The same colour fully clear, so the ramp never passes through black.
+    final colors = [color, color.withValues(alpha: 0)];
+    final radius = borderRadius;
+    if (radius != null) {
+      canvas.save();
+      canvas.clipRRect(radius.toRRect(Offset.zero & size));
+    }
+    if (before) {
+      final rect =
+          horizontal
+              ? Rect.fromLTWH(0, 0, length, size.height)
+              : Rect.fromLTWH(0, 0, size.width, length);
+      _fill(
+        canvas,
+        rect,
+        rect.topLeft,
+        horizontal ? rect.topRight : rect.bottomLeft,
+        colors,
+      );
+    }
+    if (after) {
+      final rect =
+          horizontal
+              ? Rect.fromLTWH(size.width - length, 0, length, size.height)
+              : Rect.fromLTWH(0, size.height - length, size.width, length);
+      _fill(
+        canvas,
+        rect,
+        rect.bottomRight,
+        horizontal ? rect.bottomLeft : rect.topRight,
+        colors,
+      );
+    }
+    if (radius != null) canvas.restore();
+  }
+
+  static void _fill(
+    Canvas canvas,
+    Rect rect,
+    Offset from,
+    Offset to,
+    List<Color> colors,
+  ) {
+    canvas.drawRect(
+      rect,
+      Paint()..shader = ui.Gradient.linear(from, to, colors),
+    );
+  }
+
+  @override
+  bool shouldRepaint(_EdgeFadePainter old) =>
+      old.axis != axis ||
+      old.fade != fade ||
+      old.color != color ||
+      old.before != before ||
+      old.after != after ||
+      old.borderRadius != borderRadius;
 }
 
 /// A small rounded button over the content's edge: the shell's button

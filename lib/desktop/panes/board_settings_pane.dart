@@ -574,6 +574,14 @@ class _DisplayCard extends StatelessWidget {
             value: settings.notationInline,
             onChange: notifier.toggleNotationInline,
           ),
+          const _RowDivider(),
+          _SwitchRow(
+            label: 'Raw PGN mode',
+            description:
+                'Show only mainline moves. Variations, comments, and annotations stay hidden until you turn this off.',
+            value: settings.rawPgnMode,
+            onChange: notifier.toggleRawPgnMode,
+          ),
           const SizedBox(height: 18),
           _SegmentedField(
             label: 'Tournament games view',

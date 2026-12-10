@@ -10,6 +10,8 @@ import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import 'package:chessever/desktop/services/desktop_env.dart';
+import 'package:chessever/repository/gamebase/collections/collections_models.dart'
+    show AuthorChannel;
 import 'package:chessever/repository/library/models/library_folder.dart';
 import 'package:chessever/screens/library/providers/library_folders_provider.dart'
     show kTwicBookId;
@@ -249,6 +251,7 @@ class LibraryBookMetadata {
     this.coAuthors = const [],
     this.sendAuthorList = false,
     this.authorAbout,
+    this.authorLinks,
     this.authorUserId,
     this.authorAuthProject,
   });
@@ -291,6 +294,12 @@ class LibraryBookMetadata {
   /// then refuses the key), so it is only sent when known or when one is
   /// written.
   final String? authorAbout;
+
+  /// The first author's channels (gamebase 1.16.0), shown as brand marks on
+  /// their author page. Null when the server predates them: its Library
+  /// route refuses unknown keys, so they are only sent when it served them.
+  /// An empty map clears them.
+  final Map<AuthorChannel, Uri>? authorLinks;
 
   /// The ChessEver account the first author is linked to when they are
   /// credited as themselves but are not the publishing account.
@@ -379,6 +388,10 @@ class LibraryBookMetadata {
               : listed.isNotEmpty
               ? listed.first.about
               : null,
+      authorLinks:
+          json.containsKey('authorLinks')
+              ? AuthorChannel.parseLinks(json['authorLinks'])
+              : null,
       authorUserId: listed.isNotEmpty ? listed.first.userId : null,
       authorAuthProject: listed.isNotEmpty ? listed.first.authProject : null,
     );
@@ -413,6 +426,7 @@ class LibraryBookMetadata {
     coAuthors: coAuthors ?? this.coAuthors,
     sendAuthorList: sendAuthorList ?? this.sendAuthorList,
     authorAbout: authorAbout,
+    authorLinks: authorLinks,
     authorUserId: clearAuthorLink ? null : (authorUserId ?? this.authorUserId),
     authorAuthProject:
         clearAuthorLink ? null : (authorAuthProject ?? this.authorAuthProject),
@@ -437,6 +451,11 @@ class LibraryBookMetadata {
     if (authorCredit != null) 'authorCredit': authorCredit!.wire,
     // Null clears what this collection wrote about its first author.
     if (authorAbout != null) 'authorAbout': _nullable(authorAbout!),
+    if (authorLinks case final links?)
+      'authorLinks': {
+        for (final entry in links.entries)
+          entry.key.key: entry.value.toString(),
+      },
     // Each photo is changed through the author-photo endpoints, and the
     // server keeps a photo with its name when the list is edited. An empty
     // list is refused; with nobody left to credit, the null `author` above
@@ -1137,6 +1156,63 @@ Future<void> deleteLibraryFolderWithPublications({
   }
   await deleteFolder(folder.id);
 }
+
+/// The "Author's channels" field: one link per line, each line's channel
+/// recognised by its site (anything else is the website; one of each).
+/// A bare address ("youtube.com/@anna") gains https://.
+({Map<AuthorChannel, Uri> links, String? error}) parseAuthorChannelLines(
+  String text,
+) {
+  final links = <AuthorChannel, Uri>{};
+  for (final raw in text.split('\n')) {
+    final line = raw.trim();
+    if (line.isEmpty) continue;
+    AuthorChannel? channel;
+    Uri? uri;
+    for (final candidate in AuthorChannel.values) {
+      if (candidate == AuthorChannel.website) continue;
+      final parsed = candidate.linkFrom(line);
+      if (parsed != null) {
+        channel = candidate;
+        uri = parsed;
+        break;
+      }
+    }
+    if (uri == null) {
+      uri = AuthorChannel.website.linkFrom(line);
+      channel = AuthorChannel.website;
+    }
+    if (uri == null || channel == null) {
+      return (
+        links: links,
+        error: 'Use a full link, like https://youtube.com/@you',
+      );
+    }
+    if (links.containsKey(channel)) {
+      return (
+        links: links,
+        error:
+            channel == AuthorChannel.website
+                ? 'Add one website only'
+                : 'Add one ${channel.label} link only',
+      );
+    }
+    links[channel] = uri;
+  }
+  return (
+    links: {
+      for (final channel in AuthorChannel.values)
+        if (links[channel] case final uri?) channel: uri,
+    },
+    error: null,
+  );
+}
+
+/// [links] as the field shows them, in channel order.
+String authorChannelLines(Map<AuthorChannel, Uri> links) => [
+  for (final channel in AuthorChannel.values)
+    if (links[channel] case final uri?) uri.toString(),
+].join('\n');
 
 final libraryBookPublisherProvider = Provider<LibraryBookPublisher>((ref) {
   final dio = Dio(

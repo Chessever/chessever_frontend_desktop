@@ -101,6 +101,11 @@ enum TabKind {
   /// Head to Head: the score of two players or two countries, with the
   /// games behind it (the phone's Discovery › Head to Head).
   headToHead,
+
+  /// The reader's Repertoire: saved openings and positions and their recent
+  /// games (the phone's My Space › Repertoire). Appended last so existing
+  /// tab kinds keep their order.
+  repertoire,
 }
 
 extension TabKindLabel on TabKind {
@@ -166,6 +171,8 @@ extension TabKindLabel on TabKind {
         return 'ChessEver';
       case TabKind.headToHead:
         return 'Head to Head';
+      case TabKind.repertoire:
+        return 'Repertoire';
     }
   }
 }

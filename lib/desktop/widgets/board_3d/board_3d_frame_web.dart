@@ -77,9 +77,12 @@ class Board3DFrame extends StatefulWidget {
 }
 
 class _Board3DFrameState extends State<Board3DFrame> {
-  late final Uri _page = Uri.parse(
-    web.document.baseURI,
-  ).resolve('assets/assets/board_3d/index.html');
+  late final Uri _page = Uri.parse(web.document.baseURI).resolve(
+    web.document
+            .querySelector('meta[name="chessever-board-3d-root"]')
+            ?.getAttribute('content') ??
+        'assets/assets/board_3d/index.html',
+  );
   late final JSFunction _listener;
   StreamSubscription<String>? _subscription;
   web.HTMLIFrameElement? _frame;

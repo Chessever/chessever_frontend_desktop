@@ -23,6 +23,17 @@ import 'package:chessever/desktop/widgets/library/library_catalog_row.dart';
 import 'package:chessever/theme/app_theme.dart';
 import 'package:chessever/utils/svg_asset.dart';
 
+/// The width to decode a cover or photo drawn in a [size] square with
+/// [BoxFit.cover].
+///
+/// Width only, so the source keeps its aspect through decode, and three
+/// times the box so a landscape source up to 3:1 still decodes at least as
+/// tall as the box it covers. Uploaded covers and photos run 600 to 1500 px;
+/// decoded at full size each one held megabytes of the image cache for a
+/// 16 to 56 px slot.
+int collectionThumbDecodeWidth(BuildContext context, double size) =>
+    (size * MediaQuery.devicePixelRatioOf(context) * 3).ceil();
+
 /// A collection's cover at the size of a catalog row's leading well, or the
 /// well itself with the kind's glyph when it has no cover (or the image
 /// cannot be read).
@@ -66,6 +77,7 @@ class CollectionCoverThumb extends StatelessWidget {
         width: size,
         height: size,
         fit: BoxFit.cover,
+        memCacheWidth: collectionThumbDecodeWidth(context, size),
         // A portrait cover keeps its title edge in a square crop.
         alignment: Alignment.topCenter,
         fadeInDuration: const Duration(milliseconds: 120),

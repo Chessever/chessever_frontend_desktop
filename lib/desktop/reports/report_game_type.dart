@@ -112,6 +112,3 @@ IconData reportGameTypeIcon(ReportGameType? type) => switch (type) {
 };
 
 String reportGameTypeLabel(ReportGameType? type) => type?.label ?? 'All';
-
-String reportGameTypeDescription(ReportGameType? type) =>
-    type?.description ?? 'Every saved report, including unclassified games.';

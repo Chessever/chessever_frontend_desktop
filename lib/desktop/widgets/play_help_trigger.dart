@@ -636,6 +636,7 @@ class PlayHelpCurtain extends ConsumerWidget {
                                       ),
                                   ], box);
                               return ScrollEdgeArrows(
+                                background: kBlack2Color,
                                 child: SingleChildScrollView(
                                   scrollDirection: Axis.horizontal,
                                   child: Row(
@@ -662,6 +663,7 @@ class PlayHelpCurtain extends ConsumerWidget {
                   : constraints.hasBoundedHeight
                   ? ScrollEdgeArrows(
                     axis: Axis.vertical,
+                    background: kBlack2Color,
                     child: LayoutBuilder(
                       builder:
                           (context, box) => SingleChildScrollView(

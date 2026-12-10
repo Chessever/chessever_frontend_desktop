@@ -1,3 +1,5 @@
+import 'dart:ui' show ClipOp;
+
 import 'package:flutter/widgets.dart';
 
 /// Fixed neutral reference over a rail, with optional label clearance.
@@ -24,57 +26,87 @@ class DesktopEvalMidpoint extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Stack(
-      children: [
-        child,
-        Positioned.fill(
-          child: IgnorePointer(
-            child: ClipRect(
-              child: ClipPath(
-                clipper: DesktopEvalLabelClearance(labelBounds),
-                clipBehavior: Clip.hardEdge,
-                child: Center(
-                  child: SizedBox(
-                    width: axis == Axis.vertical ? double.infinity : 3,
-                    height: axis == Axis.vertical ? 3 : double.infinity,
-                    child: const ColoredBox(color: Color(0xFF808080)),
-                  ),
-                ),
-              ),
-            ),
-          ),
-        ),
-      ],
+    // One foreground painter instead of a stack of clip, center and box
+    // widgets: every game card carries a rail, and the label clearance moves
+    // on every frame of the eval spring. The Align keeps the child's loose
+    // layout the reference has always had (a Stack's top-start child).
+    return CustomPaint(
+      foregroundPainter: DesktopEvalMidpointPainter(
+        axis: axis,
+        labelBounds: labelBounds,
+      ),
+      child: Align(
+        alignment: AlignmentDirectional.topStart,
+        widthFactor: 1,
+        heightFactor: 1,
+        child: child,
+      ),
     );
   }
 }
 
+/// Paints the 3 px neutral reference across the middle of the rail, leaving
+/// out the label clearance. Never hit-tested, so taps reach the rail below.
+class DesktopEvalMidpointPainter extends CustomPainter {
+  const DesktopEvalMidpointPainter({required this.axis, this.labelBounds});
+
+  final Axis axis;
+  final Rect? labelBounds;
+
+  static const Color color = Color(0xFF808080);
+  static const double thickness = 3;
+
+  static final Paint _paint = Paint()..color = color;
+
+  /// The reference line inside a rail of [size]: [thickness] across the
+  /// evaluation axis, centred, spanning the rail along it.
+  static Rect referenceRect(Size size, Axis axis) {
+    if (axis == Axis.vertical) {
+      final height = thickness < size.height ? thickness : size.height;
+      return Rect.fromLTWH(0, (size.height - height) / 2, size.width, height);
+    }
+    final width = thickness < size.width ? thickness : size.width;
+    return Rect.fromLTWH((size.width - width) / 2, 0, width, size.height);
+  }
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final line = referenceRect(size, axis);
+    if (line.isEmpty) return;
+    // Hard-edged canvas clips (no layer, no path): the rail bounds, and the
+    // label clearance only while it reaches a pixel the line touches.
+    canvas.clipRect(Offset.zero & size, doAntiAlias: false);
+    final hole = DesktopEvalLabelClearance(labelBounds).holeIn(size);
+    if (hole != null && hole.overlaps(line.inflate(1))) {
+      canvas.clipRect(hole, clipOp: ClipOp.difference, doAntiAlias: false);
+    }
+    canvas.drawRect(line, _paint);
+  }
+
+  @override
+  bool? hitTest(Offset position) => false;
+
+  @override
+  bool shouldRepaint(DesktopEvalMidpointPainter oldDelegate) =>
+      axis != oldDelegate.axis || labelBounds != oldDelegate.labelBounds;
+}
+
 /// Remove only reference paint, never move the midpoint, badge or fill.
 /// Two logical pixels of underlying rail separate nearby cyan/grey edges.
-class DesktopEvalLabelClearance extends CustomClipper<Path> {
+@immutable
+class DesktopEvalLabelClearance {
   const DesktopEvalLabelClearance(this.labelBounds);
 
   final Rect? labelBounds;
   static const gap = 2.0;
 
-  @override
-  Path getClip(Size size) {
-    final railRect = Offset.zero & size;
-    final rail = Path()..addRect(railRect);
+  /// The part of a rail of [size] the reference leaves unpainted, or null
+  /// when the label is absent or entirely outside the rail.
+  Rect? holeIn(Size size) {
     final label = labelBounds;
-    if (label == null) return rail;
-    final hole = label.inflate(gap).intersect(railRect);
-    if (hole.width <= 0 || hole.height <= 0) return rail;
-    // The badge moves on every frame of the eval spring, so this runs at the
-    // display rate while the engine streams. A rail with the clamped hole
-    // under even-odd fill is the same region as `Path.combine(difference)`
-    // without a boolean path operation per frame.
-    return rail
-      ..fillType = PathFillType.evenOdd
-      ..addRect(hole);
+    if (label == null) return null;
+    final hole = label.inflate(gap).intersect(Offset.zero & size);
+    if (hole.width <= 0 || hole.height <= 0) return null;
+    return hole;
   }
-
-  @override
-  bool shouldReclip(DesktopEvalLabelClearance oldClipper) =>
-      labelBounds != oldClipper.labelBounds;
 }

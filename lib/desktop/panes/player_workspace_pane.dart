@@ -65,6 +65,7 @@ import 'package:chessever/widgets/federation_flag.dart';
 import 'package:chessever/widgets/player_initials_avatar.dart';
 import 'package:chessever/utils/host_platform.dart';
 import 'package:chessever/desktop/widgets/desktop_spinner.dart';
+import 'package:chessever/desktop/widgets/desktop_linear_progress.dart';
 import '../widgets/motion_translate.dart';
 
 const _startingFen = 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1';
@@ -2297,7 +2298,7 @@ class _OperationProgress extends StatelessWidget {
         const SizedBox(height: 7),
         ClipRRect(
           borderRadius: BorderRadius.circular(999),
-          child: LinearProgressIndicator(
+          child: DesktopLinearProgress(
             value: operation.progress,
             minHeight: 4,
             valueColor: const AlwaysStoppedAnimation(kPrimaryColor),
@@ -2318,7 +2319,7 @@ class _DownloadProgress extends StatelessWidget {
   Widget build(BuildContext context) {
     return ClipRRect(
       borderRadius: BorderRadius.circular(999),
-      child: LinearProgressIndicator(
+      child: DesktopLinearProgress(
         value: account.downloadProgress,
         minHeight: 3,
         valueColor: const AlwaysStoppedAnimation(kPrimaryColor),
@@ -3546,8 +3547,10 @@ class _TreeTargetCard extends HookConsumerWidget {
     final buildState = ref.watch(_playerTreeBuildProvider);
     final progress = buildState.progressFor(target.path);
     final builtIndex = buildState.indexFor(target.path);
-    final localState = ref.watch(localChessLibraryProvider);
-    final node = localState.source?.nodeForPath(target.path);
+    final localSource = ref.watch(
+      localChessLibraryProvider.select((state) => state.source),
+    );
+    final node = localSource?.nodeForPath(target.path);
     final liveIndex =
         node is LocalChessFileNode && node.openingTreeIndex?.isUsable == true
             ? node.openingTreeIndex

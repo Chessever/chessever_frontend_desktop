@@ -38,8 +38,9 @@ Map<String, Object?> _console({
   'copyRules':
       copyRules ??
       {
-        'copy': {'free': false, 'premium': false, 'buyers': true},
-        'save': {'free': false, 'premium': false, 'buyers': true},
+        // The server's defaults-filled rules: no group allows anyone.
+        'copy': {'free': false, 'premium': false, 'buyers': false},
+        'save': {'free': false, 'premium': false, 'buyers': false},
         'analysis': 'full',
       },
 };
@@ -93,6 +94,7 @@ class _FakePublisher implements CollectionOfferPublisher {
   CollectionOfferException? refuse;
   List<CollectionGameCopyRow> games = const [];
   final List<(Set<String>, CollectionCopyLevel?)> gameCopies = [];
+  final List<(Set<String>, CollectionGameAccess?)> gameAccesses = [];
   CollectionOfferException? refuseGameCopy;
 
   @override
@@ -107,6 +109,15 @@ class _FakePublisher implements CollectionOfferPublisher {
     final refused = refuseGameCopy;
     if (refused != null) throw refused;
     gameCopies.add((gameIds.toSet(), level));
+  }
+
+  @override
+  Future<void> setGameAccess(
+    String bookId,
+    Iterable<String> gameIds,
+    CollectionGameAccess? access,
+  ) async {
+    gameAccesses.add((gameIds.toSet(), access));
   }
 
   @override
@@ -232,6 +243,10 @@ void main() {
           'copy': {'free': false, 'premium': true, 'buyers': false},
           'save': {'free': false, 'premium': false, 'buyers': true},
           'analysis': 'moves',
+          // CONTRACT §12: the whole rules go out, top switch included
+          // (restricted and the whole-collection scope by default).
+          'access': 'restricted',
+          'scope': 'collection',
         },
       });
       expect(before.patchFrom(before), isEmpty);
@@ -254,6 +269,51 @@ void main() {
         },
       ]);
       expect(collectionGameCopyBodies(const [], null), isEmpty);
+    });
+
+    test('per-game access bodies hold only gameAccess, 500 games each', () {
+      final ids = [for (var i = 0; i < 501; i++) 'g$i', 'g0', ' '];
+      final bodies = collectionGameAccessBodies(
+        ids,
+        CollectionGameAccess.buyers,
+      );
+      expect(bodies.map((b) => b.keys.single), everyElement('gameAccess'));
+      expect(bodies.map((b) => (b['gameAccess']! as Map).length), [500, 1]);
+      expect((bodies.first['gameAccess']! as Map)['g0'], 'buyers');
+      // Removing the entry reads as restricted again.
+      expect(collectionGameAccessBodies(['g1'], null), [
+        {
+          'gameAccess': {'g1': null},
+        },
+      ]);
+      expect(collectionGameAccessBodies(const [], null), isEmpty);
+    });
+
+    test('a console game row carries its access entry and answer', () {
+      final row = CollectionGameCopyRow.fromConsoleJson({
+        'id': 'g1',
+        'white': {'name': 'A'},
+        'black': {'name': 'B'},
+        'accessOverride': 'buyers',
+        'access': 'buyers',
+      });
+      expect(row.accessOverride, CollectionGameAccess.buyers);
+      expect(row.effectiveAccess, CollectionGameAccess.buyers);
+      final bare = CollectionGameCopyRow.fromConsoleJson({
+        'id': 'g2',
+        'white': {'name': 'A'},
+        'black': {'name': 'B'},
+      });
+      expect(bare.accessOverride, isNull);
+      expect(
+        bare.effectiveAccess,
+        CollectionGameAccess.restricted,
+        reason: 'a missing entry never opens a game',
+      );
+      expect(
+        bare.withAccess(CollectionGameAccess.everyone).effectiveAccess,
+        CollectionGameAccess.everyone,
+      );
     });
   });
 
@@ -470,6 +530,21 @@ void main() {
       }
       expect(((adapter.requests.last.data as Map)['gameCopy'] as Map), {
         'g500': 'moves',
+      });
+    });
+
+    test('per-game access PATCHes only gameAccess, in chunks', () async {
+      final adapter = _Adapter((_) => _json({'status': 'success', 'data': {}}));
+      await _publisher(adapter).setGameAccess(_bookId, [
+        for (var i = 0; i < 501; i++) 'g$i',
+      ], CollectionGameAccess.everyone);
+      expect(adapter.requests.map((r) => r.method), ['PATCH', 'PATCH']);
+      for (final request in adapter.requests) {
+        expect((request.data as Map).keys, ['gameAccess']);
+        expect(request.uri.path, endsWith('/collections/$_bookId'));
+      }
+      expect(((adapter.requests.last.data as Map)['gameAccess'] as Map), {
+        'g500': 'everyone',
       });
     });
 
@@ -730,11 +805,21 @@ void main() {
         ),
         saved: saved,
       );
+      // Restricted by default: nothing copies until the owner opens it.
       expect(
         text(tester, 'collection-offer-copy-summary'),
-        'Buyers can copy the PGN with its analysis.',
+        'Nobody can copy the PGN. It stays in ChessEver.',
       );
-      // Buyers may be refused the PGN even on a sold book.
+      await tester.tap(
+        find.byKey(const ValueKey('collection-offer-access-open')),
+      );
+      await tester.pumpAndSettle();
+      // Open, but the default groups allow nobody yet.
+      expect(
+        text(tester, 'collection-offer-copy-summary'),
+        'Nobody can copy the PGN. It stays in ChessEver.',
+      );
+      // Buyers may be allowed the PGN even on a sold book.
       await tester.tap(
         find.descendant(
           of: find.byKey(const ValueKey('collection-offer-copy')),
@@ -744,7 +829,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(
         text(tester, 'collection-offer-copy-summary'),
-        'Nobody can copy the PGN. It stays in ChessEver.',
+        'Buyers can copy the PGN with its analysis.',
       );
       await tester.tap(
         find.descendant(
@@ -758,7 +843,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(
         text(tester, 'collection-offer-copy-summary'),
-        'Premium members can copy the moves only.',
+        'Premium members and buyers can copy the moves only.',
       );
       await tester.tap(
         find.descendant(
@@ -776,9 +861,11 @@ void main() {
       await tester.pumpAndSettle();
       expect(fake.patches.single, {
         'copyRules': {
-          'copy': {'free': false, 'premium': true, 'buyers': false},
-          'save': {'free': true, 'premium': false, 'buyers': true},
+          'copy': {'free': false, 'premium': true, 'buyers': true},
+          'save': {'free': true, 'premium': false, 'buyers': false},
           'analysis': 'moves',
+          'access': 'open',
+          'scope': 'collection',
         },
       });
       expect(saved.single.$2, isFalse);
@@ -831,6 +918,10 @@ void main() {
         find.byKey(const ValueKey('collection-offer-mode-free')),
       );
       await tester.tap(
+        find.byKey(const ValueKey('collection-offer-access-open')),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(
         find.descendant(
           of: find.byKey(const ValueKey('collection-offer-copy')),
           matching: find.text('Premium members'),
@@ -847,7 +938,7 @@ void main() {
       expect(text(tester, 'collection-offer-summary'), 'Readers see: Premium');
       expect(
         text(tester, 'collection-offer-copy-summary'),
-        'Premium members and buyers can copy the PGN with its analysis.',
+        'Premium members can copy the PGN with its analysis.',
       );
     });
 
@@ -856,6 +947,10 @@ void main() {
         tester,
         const CollectionOfferSettings(mode: CollectionMode.free),
       );
+      await tester.tap(
+        find.byKey(const ValueKey('collection-offer-access-open')),
+      );
+      await tester.pumpAndSettle();
       final buyers = tester.widget<FCheckbox>(
         find.ancestor(
           of: find.descendant(
@@ -919,6 +1014,104 @@ void main() {
       expect(find.text('Saved for 2 games. It applies now.'), findsOneWidget);
       // Per-game choices never touch the book's offer or copy rules.
       expect(fake.patches, isEmpty);
+    });
+
+    testWidgets('per-game access: who may copy, each or several at once', (
+      tester,
+    ) async {
+      CollectionGameCopyRow row(String id, CollectionGameAccess? override) =>
+          CollectionGameCopyRow(
+            card: CollectionGameCard(
+              id: id,
+              white: CollectionPlayerSide(name: 'White $id', key: 'w$id'),
+              black: CollectionPlayerSide(name: 'Black $id', key: 'b$id'),
+            ),
+            accessOverride: override,
+          );
+      final fake = await pump(
+        tester,
+        const CollectionOfferSettings(
+          mode: CollectionMode.premium,
+          copyRules: CollectionCopyRules(
+            copy: CollectionActionGroups.buyersOnly,
+            save: CollectionActionGroups.buyersOnly,
+            analysis: CollectionCopyLevel.full,
+            access: CollectionPgnAccess.open,
+            scope: CollectionCopyScope.perGame,
+          ),
+        ),
+      );
+      fake.games = [row('g1', CollectionGameAccess.buyers), row('g2', null)];
+      // The whole-collection copy groups give way to the per-game choice.
+      expect(find.byKey(const ValueKey('collection-offer-copy')), findsNothing);
+      expect(
+        text(tester, 'collection-offer-copy-summary'),
+        'Each game decides who may copy it.',
+      );
+      await tester.tap(find.byKey(const ValueKey('collection-game-copy-load')));
+      await tester.pumpAndSettle();
+      // g1 keeps its stored entry; g2 has none and reads restricted.
+      Finder inRow(String id, String label) => find.descendant(
+        of: find.byKey(ValueKey('collection-game-copy-row-$id')),
+        matching: find.text(label),
+      );
+      expect(inRow('g1', 'Buyers'), findsOneWidget);
+      expect(inRow('g2', 'Restricted'), findsOneWidget);
+
+      // One game at a time.
+      await tester.tap(inRow('g2', 'Restricted'), warnIfMissed: false);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Everyone').last);
+      await tester.pumpAndSettle();
+      final (oneIds, oneAccess) = fake.gameAccesses.single;
+      expect(oneIds, {'g2'});
+      expect(oneAccess, CollectionGameAccess.everyone);
+      expect(inRow('g2', 'Everyone'), findsOneWidget);
+
+      // Several at once, through the shared selection.
+      await tester.tap(find.byKey(const ValueKey('collection-game-copy-all')));
+      await tester.pumpAndSettle();
+      expect(find.text('2 selected'), findsOneWidget);
+      await tester.tap(find.text('Who may copy the selected games'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Restricted').last);
+      await tester.pumpAndSettle();
+      await tester.tap(
+        find.byKey(const ValueKey('collection-game-access-apply')),
+      );
+      await tester.pumpAndSettle();
+      final (bulkIds, bulkAccess) = fake.gameAccesses.last;
+      expect(bulkIds, {'g1', 'g2'});
+      expect(bulkAccess, CollectionGameAccess.restricted);
+      // Per-game choices never touch the book's offer or copy rules.
+      expect(fake.patches, isEmpty);
+    });
+
+    testWidgets('restricted: no per-game access control, nothing written', (
+      tester,
+    ) async {
+      final fake = await pump(
+        tester,
+        const CollectionOfferSettings(mode: CollectionMode.premium),
+      );
+      fake.games = [
+        CollectionGameCopyRow(
+          card: CollectionGameCard(
+            id: 'g1',
+            white: CollectionPlayerSide(name: 'White g1', key: 'wg1'),
+            black: CollectionPlayerSide(name: 'Black g1', key: 'bg1'),
+            copy: CollectionCopyLevel.full,
+          ),
+          accessOverride: CollectionGameAccess.everyone,
+        ),
+      ];
+      await tester.tap(find.byKey(const ValueKey('collection-game-copy-load')));
+      await tester.pumpAndSettle();
+      expect(find.text('White g1 - Black g1'), findsOneWidget);
+      expect(find.text('Who may copy the selected games'), findsNothing);
+      expect(find.text('Everyone'), findsNothing);
+      // The stored per-game value rides through: nothing was sent.
+      expect(fake.gameAccesses, isEmpty);
     });
 
     testWidgets(

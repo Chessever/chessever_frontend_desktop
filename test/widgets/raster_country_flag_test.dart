@@ -44,12 +44,18 @@ void main() {
     String code = 'DE',
     double width = 18,
     double height = 12,
+    BorderRadius? borderRadius,
   }) async {
     await tester.pumpWidget(
       Directionality(
         textDirection: TextDirection.ltr,
         child: Center(
-          child: RasterCountryFlag(code, width: width, height: height),
+          child: RasterCountryFlag(
+            code,
+            width: width,
+            height: height,
+            borderRadius: borderRadius,
+          ),
         ),
       ),
     );
@@ -111,6 +117,48 @@ void main() {
     expect(pixel(1, 1), [0, 0, 0, 255]);
     expect(pixel(22, 12), [221, 0, 0, 255]);
     expect(pixel(1, 22), [255, 206, 0, 255]);
+    image.dispose();
+  });
+
+  testWidgets('rounds corners inside the cached image, keyed in pixels', (
+    tester,
+  ) async {
+    final rounded = await providerFor(
+      tester,
+      width: 12,
+      height: 12,
+      borderRadius: BorderRadius.circular(3),
+    );
+    final square = await providerFor(tester, width: 12, height: 12);
+    const two = ImageConfiguration(devicePixelRatio: 2);
+    expect(await rounded.obtainKey(two), isNot(await square.obtainKey(two)));
+    // The same corner in image pixels shares one cache entry.
+    final doubled = await providerFor(
+      tester,
+      width: 24,
+      height: 24,
+      borderRadius: BorderRadius.circular(6),
+    );
+    expect(
+      await rounded.obtainKey(two),
+      await doubled.obtainKey(const ImageConfiguration(devicePixelRatio: 1)),
+    );
+
+    final image = await tester.runAsync(() => _resolve(rounded, two));
+    expect(image!.image.width, 24);
+    expect(image.image.height, 24);
+    final bytes = await tester.runAsync(() => image.image.toByteData());
+    final pixels = bytes!.buffer.asUint8List();
+    int alpha(int x, int y) => pixels[(y * 24 + x) * 4 + 3];
+    // A 6 px image-space radius leaves each corner pixel transparent and
+    // the edges between the corners fully covered.
+    expect(alpha(0, 0), 0);
+    expect(alpha(23, 0), 0);
+    expect(alpha(0, 23), 0);
+    expect(alpha(23, 23), 0);
+    expect(alpha(12, 0), 255);
+    expect(alpha(0, 12), 255);
+    expect(alpha(12, 12), 255);
     image.dispose();
   });
 

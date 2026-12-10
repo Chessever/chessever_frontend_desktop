@@ -309,6 +309,12 @@ class GameAnalysisReportController extends ChangeNotifier {
   /// this, and only the finished report takes it to 1.
   static const double remoteProgressCeiling = 0.97;
 
+  /// Listeners hear running progress at most this often. Stockfish reports
+  /// nodes on nearly every info line, far faster than a bar can show, and the
+  /// progress widget eases over 220ms anyway. [state] is always current; the
+  /// start, the end, a cancel or a failure is heard at once.
+  static const Duration progressNotifyInterval = Duration(milliseconds: 100);
+
   final StockfishSingleton _stockfish;
   final GameReportEvaluator? _evaluator;
   final GameReportBookLookup? _bookLookup;
@@ -324,6 +330,8 @@ class GameAnalysisReportController extends ChangeNotifier {
   final Stopwatch _remoteProgressSilence = Stopwatch();
   double _remoteProgressAnchor = 0;
   String _remoteProgressMessage = '';
+  Timer? _progressNotifyCooldown;
+  bool _progressNotifyPending = false;
 
   GameReportState get state => _state;
 
@@ -979,7 +987,7 @@ class GameAnalysisReportController extends ChangeNotifier {
             moves: List<String>.unmodifiable(
               pv.moves
                   .trim()
-                  .split(RegExp(r'\s+'))
+                  .split(_reportWhitespace)
                   .where((move) => move.isNotEmpty),
             ),
             depth: result.depth,
@@ -1024,19 +1032,52 @@ class GameAnalysisReportController extends ChangeNotifier {
     final nextProgress = math.max(progress, _state.progress);
     final advanced = nextProgress > _state.progress;
     if (!advanced && message == _state.message) return;
-    _setState(
-      GameReportState(
-        status: GameReportStatus.running,
-        progress: nextProgress,
-        completedPositions: completedPositions,
-        totalPositions: totalPositions,
-        message: message,
-      ),
+    final next = GameReportState(
+      status: GameReportStatus.running,
+      progress: nextProgress,
+      completedPositions: completedPositions,
+      totalPositions: totalPositions,
+      message: message,
     );
+    if (!_state.isRunning) {
+      _setState(next);
+      return;
+    }
+    _state = next;
+    _notifyProgress();
+  }
+
+  /// Tells listeners about a progress-only change: at once when they have not
+  /// heard one for [progressNotifyInterval], otherwise once that interval is
+  /// up, with whatever [state] holds then.
+  void _notifyProgress() {
+    if (_progressNotifyCooldown != null) {
+      _progressNotifyPending = true;
+      return;
+    }
+    notifyListeners();
+    _startProgressNotifyCooldown();
+  }
+
+  void _startProgressNotifyCooldown() {
+    _progressNotifyCooldown = Timer(progressNotifyInterval, () {
+      _progressNotifyCooldown = null;
+      if (_disposed || !_progressNotifyPending) return;
+      _progressNotifyPending = false;
+      notifyListeners();
+      _startProgressNotifyCooldown();
+    });
+  }
+
+  void _cancelProgressNotify() {
+    _progressNotifyCooldown?.cancel();
+    _progressNotifyCooldown = null;
+    _progressNotifyPending = false;
   }
 
   void _setState(GameReportState value) {
     if (_disposed) return;
+    _cancelProgressNotify();
     _state = value;
     notifyListeners();
   }
@@ -1045,11 +1086,14 @@ class GameAnalysisReportController extends ChangeNotifier {
   void dispose() {
     _disposed = true;
     _generation++;
+    _cancelProgressNotify();
     _stopRemoteProgress();
     unawaited(_stockfish.cancelEvaluationsForOwner(_ownerId));
     super.dispose();
   }
 }
+
+final RegExp _reportWhitespace = RegExp(r'\s+');
 
 class _ReportPositionPreempted implements Exception {
   const _ReportPositionPreempted();

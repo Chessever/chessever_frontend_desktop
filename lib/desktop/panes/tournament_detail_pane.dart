@@ -14,6 +14,7 @@ import 'package:chessever/desktop/widgets/desktop_team_standings_view.dart';
 import 'package:chessever/desktop/state/active_tournament.dart';
 import 'package:chessever/desktop/state/desktop_tabs.dart';
 import 'package:chessever/desktop/widgets/cursor_mode.dart';
+import 'package:chessever/desktop/widgets/desktop_scroll_controller.dart';
 import 'package:chessever/desktop/widgets/spring_tokens.dart';
 import 'package:chessever/desktop/widgets/tournament_about_view.dart';
 import 'package:chessever/desktop/widgets/tournament_bracket_view.dart';
@@ -30,6 +31,7 @@ import 'package:chessever/screens/tour_detail/provider/tour_detail_mode_provider
 import 'package:chessever/screens/tour_detail/provider/tour_detail_screen_provider.dart';
 import 'package:chessever/theme/app_theme.dart';
 import 'package:chessever/desktop/widgets/motion_translate.dart';
+import 'package:chessever/desktop/widgets/on_screen_tours.dart';
 
 class TournamentDetailContextOwner extends HookConsumerWidget {
   const TournamentDetailContextOwner({super.key, required this.tabId});
@@ -170,6 +172,14 @@ class _TournamentDetailContent extends HookConsumerWidget {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           TournamentDetailContextOwner(tabId: tabId),
+          // Every segment shows this event's tours: they refresh while this
+          // tab is on screen, never behind another tab.
+          OnScreenTours(
+            consumerId: 'event:$tabId',
+            includeSelectedEvent: true,
+            onScreen: ownsSelectedContext,
+            child: const SizedBox.shrink(),
+          ),
           ClipRect(
             child: AnimatedSize(
               duration: const Duration(milliseconds: 140),
@@ -753,10 +763,12 @@ class TournamentSegmentBarLayout extends StatelessWidget {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            SingleChildScrollView(
-              scrollDirection: Axis.horizontal,
-              clipBehavior: Clip.none,
-              child: navigation,
+            DesktopScrollHost(
+              child: SingleChildScrollView(
+                scrollDirection: Axis.horizontal,
+                clipBehavior: Clip.none,
+                child: navigation,
+              ),
             ),
             if (trailing case final actions?)
               Padding(

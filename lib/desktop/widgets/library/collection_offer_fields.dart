@@ -45,6 +45,10 @@ String collectionOfferSummary(CollectionOfferSettings settings) {
 /// What a buyer, a Premium member and a free reader may take off the board
 /// under [rules], in one line for the author.
 String collectionCopySummary(CollectionCopyRules rules) {
+  // The §12 top switch first: while restricted, the stored groups decide
+  // nothing yet.
+  if (!rules.isOpen) return 'Nobody can copy the PGN. It stays in ChessEver.';
+  if (rules.isPerGame) return 'Each game decides who may copy it.';
   final groups = rules.copy;
   final who = [
     if (groups.free) 'free readers',
@@ -161,6 +165,19 @@ class _CollectionOfferFieldsState extends ConsumerState<CollectionOfferFields> {
     final draft = _draft;
     if (draft != null) _edit(change(draft));
   }
+
+  /// The §12 top switch. Closing it keeps every stored choice (groups,
+  /// scope, per-game access) exactly as it was; it only stops readers.
+  void _setPgnAccess(CollectionPgnAccess access) => _update(
+    (draft) =>
+        draft.copyWith(copyRules: draft.copyRules.copyWith(access: access)),
+  );
+
+  /// Where an open collection decides who may copy.
+  void _setCopyScope(CollectionCopyScope scope) => _update(
+    (draft) =>
+        draft.copyWith(copyRules: draft.copyRules.copyWith(scope: scope)),
+  );
 
   void _pickMode(CollectionMode mode) {
     final draft = _draft;
@@ -425,41 +442,109 @@ class _CollectionOfferFieldsState extends ConsumerState<CollectionOfferFields> {
         style: _hintStyle,
       ),
       const SizedBox(height: 10),
-      _GroupsRow(
-        key: const ValueKey('collection-offer-copy'),
-        title: 'Copy games',
-        groups: draft.copyRules.copy,
-        enabled: enabled,
-        sold: draft.mode.isPaid,
-        onChanged:
-            (groups) => _update(
-              (draft) => draft.copyWith(
-                copyRules: CollectionCopyRules(
-                  copy: groups,
-                  save: draft.copyRules.save,
-                  analysis: draft.copyRules.analysis,
-                ),
+      _Label('PGN access'),
+      const SizedBox(height: 6),
+      Wrap(
+        spacing: 8,
+        runSpacing: 8,
+        children: [
+          SizedBox(
+            width: 220,
+            child: _ChoiceRow(
+              key: const ValueKey('collection-offer-access-restricted'),
+              title: 'Restricted',
+              detail:
+                  'Nobody but you or ChessEver copies, exports or saves '
+                  'the games.',
+              selected: !draft.copyRules.isOpen,
+              enabled: enabled,
+              onSelect: () => _setPgnAccess(CollectionPgnAccess.restricted),
+            ),
+          ),
+          SizedBox(
+            width: 220,
+            child: _ChoiceRow(
+              key: const ValueKey('collection-offer-access-open'),
+              title: 'Open',
+              detail: 'Choose who may copy and save below.',
+              selected: draft.copyRules.isOpen,
+              enabled: enabled,
+              onSelect: () => _setPgnAccess(CollectionPgnAccess.open),
+            ),
+          ),
+        ],
+      ),
+      if (draft.copyRules.isOpen) ...[
+        const SizedBox(height: 12),
+        _Label('Who decides'),
+        const SizedBox(height: 6),
+        Wrap(
+          spacing: 8,
+          runSpacing: 8,
+          children: [
+            SizedBox(
+              width: 220,
+              child: _ChoiceRow(
+                key: const ValueKey('collection-offer-scope-collection'),
+                title: 'Whole collection',
+                detail: 'The copy choices below apply to every game.',
+                selected:
+                    draft.copyRules.scope == CollectionCopyScope.collection,
+                enabled: enabled,
+                onSelect: () => _setCopyScope(CollectionCopyScope.collection),
               ),
             ),
-      ),
+            SizedBox(
+              width: 220,
+              child: _ChoiceRow(
+                key: const ValueKey('collection-offer-scope-pergame'),
+                title: 'Each game',
+                detail: 'Choose who may copy each game below.',
+                selected: draft.copyRules.scope == CollectionCopyScope.perGame,
+                enabled: enabled,
+                onSelect: () => _setCopyScope(CollectionCopyScope.perGame),
+              ),
+            ),
+          ],
+        ),
+      ],
       const SizedBox(height: 10),
-      _GroupsRow(
-        key: const ValueKey('collection-offer-save'),
-        title: 'Save to Library',
-        groups: draft.copyRules.save,
-        enabled: enabled,
-        sold: draft.mode.isPaid,
-        onChanged:
-            (groups) => _update(
-              (draft) => draft.copyWith(
-                copyRules: CollectionCopyRules(
-                  copy: draft.copyRules.copy,
-                  save: groups,
-                  analysis: draft.copyRules.analysis,
+      if (!draft.copyRules.isOpen)
+        Text(
+          'Open the PGN to choose who may copy or save its games.',
+          key: const ValueKey('collection-offer-access-closed'),
+          style: _hintStyle,
+        )
+      else if (!draft.copyRules.isPerGame)
+        _GroupsRow(
+          key: const ValueKey('collection-offer-copy'),
+          title: 'Copy games',
+          groups: draft.copyRules.copy,
+          enabled: enabled,
+          sold: draft.mode.isPaid,
+          onChanged:
+              (groups) => _update(
+                (draft) => draft.copyWith(
+                  copyRules: draft.copyRules.copyWith(copy: groups),
                 ),
               ),
-            ),
-      ),
+        ),
+      if (draft.copyRules.isOpen) ...[
+        const SizedBox(height: 10),
+        _GroupsRow(
+          key: const ValueKey('collection-offer-save'),
+          title: 'Save to Library',
+          groups: draft.copyRules.save,
+          enabled: enabled,
+          sold: draft.mode.isPaid,
+          onChanged:
+              (groups) => _update(
+                (draft) => draft.copyWith(
+                  copyRules: draft.copyRules.copyWith(save: groups),
+                ),
+              ),
+        ),
+      ],
       const SizedBox(height: 12),
       _Label('A copy includes'),
       const SizedBox(height: 6),
@@ -488,11 +573,7 @@ class _CollectionOfferFieldsState extends ConsumerState<CollectionOfferFields> {
                 onSelect:
                     () => _update(
                       (draft) => draft.copyWith(
-                        copyRules: CollectionCopyRules(
-                          copy: draft.copyRules.copy,
-                          save: draft.copyRules.save,
-                          analysis: level,
-                        ),
+                        copyRules: draft.copyRules.copyWith(analysis: level),
                       ),
                     ),
               ),
@@ -510,6 +591,9 @@ class _CollectionOfferFieldsState extends ConsumerState<CollectionOfferFields> {
         bookId: widget.bookId!,
         bookLevel: saved.copyRules.analysis,
         enabled: widget.enabled,
+        // Per-game who (CONTRACT §12) only while the draft is open and
+        // decides per game; otherwise the stored values are left alone.
+        showAccess: draft.copyRules.isPerGame,
       ),
       const SizedBox(height: 16),
       if (offerChanged && saved.isPublished) ...[
@@ -841,6 +925,20 @@ String collectionCopyLevelLabel(CollectionCopyLevel level) => switch (level) {
   CollectionCopyLevel.none => 'Not copyable',
 };
 
+/// The console's words for who may copy one game (CONTRACT §12).
+String collectionGameAccessLabel(CollectionGameAccess access) =>
+    switch (access) {
+      CollectionGameAccess.restricted => 'Restricted',
+      CollectionGameAccess.buyers => 'Buyers',
+      CollectionGameAccess.everyone => 'Everyone',
+    };
+
+/// The per-game access options, in order, by their label.
+Map<String, CollectionGameAccess> collectionGameAccessChoices() => {
+  for (final access in CollectionGameAccess.values)
+    collectionGameAccessLabel(access): access,
+};
+
 /// The per-game Copy options, in order, by their label: the book default
 /// first, naming what it is now ("Book default (Moves only)").
 Map<String, CollectionGameCopyChoice> collectionGameCopyChoices(
@@ -866,6 +964,7 @@ class _GameCopyList extends ConsumerStatefulWidget {
     required this.bookId,
     required this.bookLevel,
     required this.enabled,
+    this.showAccess = false,
   });
 
   final String bookId;
@@ -873,6 +972,12 @@ class _GameCopyList extends ConsumerStatefulWidget {
   /// The book's own level (`copyRules.analysis`) as saved.
   final CollectionCopyLevel bookLevel;
   final bool enabled;
+
+  /// Whether each game also says who may copy it (CONTRACT §12: the draft
+  /// is open and decides per game). While false no access control shows
+  /// and no `gameAccess` is ever written from here, so the stored
+  /// per-game values ride through unchanged.
+  final bool showAccess;
 
   @override
   ConsumerState<_GameCopyList> createState() => _GameCopyListState();
@@ -882,6 +987,7 @@ class _GameCopyListState extends ConsumerState<_GameCopyList> {
   List<CollectionGameCopyRow>? _rows;
   final Set<String> _selected = {};
   CollectionGameCopyChoice? _bulk;
+  CollectionGameAccess? _bulkAccess;
   bool _loading = false;
   bool _working = false;
   String? _error;
@@ -974,6 +1080,49 @@ class _GameCopyListState extends ConsumerState<_GameCopyList> {
     }
   }
 
+  /// Who may copy [ids], saved at once in bodies holding only
+  /// `gameAccess`, like [_apply] for the copy level.
+  Future<void> _applyAccess(
+    Iterable<String> ids,
+    CollectionGameAccess access,
+  ) async {
+    final targets = ids.toSet();
+    if (targets.isEmpty || _working) return;
+    setState(() {
+      _working = true;
+      _error = null;
+      _notice = null;
+    });
+    try {
+      await ref
+          .read(collectionOfferPublisherProvider)
+          .setGameAccess(widget.bookId, targets, access);
+      if (!mounted) return;
+      setState(() {
+        _rows = [
+          for (final row in _rows ?? const <CollectionGameCopyRow>[])
+            targets.contains(row.id) ? row.withAccess(access) : row,
+        ];
+        _generation++;
+        _notice =
+            targets.length == 1
+                ? 'Saved. It applies now.'
+                : 'Saved for ${targets.length} games. It applies now.';
+      });
+    } on CollectionOfferException catch (e) {
+      if (mounted) _applyFailed(e.message, targets.length);
+    } catch (_) {
+      if (mounted) {
+        _applyFailed(
+          "Couldn't save who may copy the games. Retry when connected.",
+          targets.length,
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _working = false);
+    }
+  }
+
   /// A refused save. Over [kCollectionGameCopyMax] games it went in several
   /// requests, and the first may have been saved: the list is read again
   /// (Retry) rather than shown as it was.
@@ -1000,8 +1149,13 @@ class _GameCopyListState extends ConsumerState<_GameCopyList> {
         _Label('Single games'),
         const SizedBox(height: 4),
         Text(
-          'A game can hold more or less than the book: keep one game back, '
-          'or let one go with its analysis. Who may copy stays as above.',
+          widget.showAccess
+              ? 'A game can hold more or less than the book, and who may '
+                  'copy it can be its own too. A game with no choice '
+                  'stays restricted.'
+              : 'A game can hold more or less than the book: keep one game '
+                  'back, or let one go with its analysis. Who may copy '
+                  'stays as above.',
           style: _hintStyle,
         ),
         const SizedBox(height: 8),
@@ -1064,6 +1218,36 @@ class _GameCopyListState extends ConsumerState<_GameCopyList> {
               ),
             ],
           ),
+          if (widget.showAccess) ...[
+            const SizedBox(height: 8),
+            Wrap(
+              spacing: 12,
+              runSpacing: 8,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              children: [
+                SizedBox(
+                  width: 240,
+                  child: FSelect<CollectionGameAccess>(
+                    key: ValueKey('collection-game-access-bulk-$_generation'),
+                    hint: 'Who may copy the selected games',
+                    enabled: enabled && _selected.isNotEmpty,
+                    initialValue: _bulkAccess,
+                    onChange: (access) => setState(() => _bulkAccess = access),
+                    items: collectionGameAccessChoices(),
+                  ),
+                ),
+                DesktopDialogButton(
+                  key: const ValueKey('collection-game-access-apply'),
+                  label: 'Apply',
+                  onPress:
+                      enabled && _selected.isNotEmpty && _bulkAccess != null
+                          ? () =>
+                              unawaited(_applyAccess(_selected, _bulkAccess!))
+                          : null,
+                ),
+              ],
+            ),
+          ],
           const SizedBox(height: 8),
           ConstrainedBox(
             constraints: const BoxConstraints(maxHeight: 360),
@@ -1089,6 +1273,9 @@ class _GameCopyListState extends ConsumerState<_GameCopyList> {
                         }
                       }),
                   onChoice: (choice) => unawaited(_apply([row.id], choice)),
+                  showAccess: widget.showAccess,
+                  onAccess:
+                      (access) => unawaited(_applyAccess([row.id], access)),
                 );
               },
             ),
@@ -1113,7 +1300,8 @@ class _GameCopyListState extends ConsumerState<_GameCopyList> {
   }
 }
 
-/// One game: a box to select it, who played, and its Copy control.
+/// One game: a box to select it, who played, its Copy control, and (while
+/// the draft decides per game) who may copy it.
 class _GameCopyRow extends StatelessWidget {
   const _GameCopyRow({
     super.key,
@@ -1125,6 +1313,8 @@ class _GameCopyRow extends StatelessWidget {
     required this.enabled,
     required this.onSelected,
     required this.onChoice,
+    this.showAccess = false,
+    this.onAccess,
   });
 
   final CollectionGameCopyRow row;
@@ -1135,6 +1325,8 @@ class _GameCopyRow extends StatelessWidget {
   final bool enabled;
   final ValueChanged<bool> onSelected;
   final ValueChanged<CollectionGameCopyChoice> onChoice;
+  final bool showAccess;
+  final ValueChanged<CollectionGameAccess>? onAccess;
 
   @override
   Widget build(BuildContext context) {
@@ -1196,6 +1388,26 @@ class _GameCopyRow extends StatelessWidget {
               items: choices,
             ),
           ),
+          if (showAccess) ...[
+            const SizedBox(width: 10),
+            SizedBox(
+              width: 200,
+              child: FSelect<CollectionGameAccess>(
+                key: ValueKey(
+                  'collection-game-access-${row.id}-${row.effectiveAccess.name}-$generation',
+                ),
+                hint: 'Who may copy',
+                enabled: enabled,
+                initialValue: row.effectiveAccess,
+                onChange: (access) {
+                  if (access != null && access != row.effectiveAccess) {
+                    onAccess?.call(access);
+                  }
+                },
+                items: collectionGameAccessChoices(),
+              ),
+            ),
+          ],
         ],
       ),
     );

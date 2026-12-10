@@ -12,6 +12,12 @@ import 'package:chessever/desktop/services/engine/stockfish_facade.dart';
 import 'package:chessever/providers/engine_settings_provider.dart';
 import 'package:chessever/utils/host_platform.dart';
 
+/// Per-job queue and search lines (cache hits, coalescing, queue moves, each
+/// search's start and result). Release builds skip them: each was a string
+/// built for every card and board search, and on the web Sentry kept every
+/// one as a breadcrumb. Failures, stalls and engine lifecycle still log.
+const bool _logStockfishJobs = kDebugMode;
+
 // Parsed out of every `info` line, often dozens a second with MultiPV.
 // Built once: on dart2wasm each RegExp construction is a JS round trip.
 final _infoDepthPattern = RegExp(r'depth (\d+)');
@@ -277,16 +283,20 @@ class StockfishSingleton {
     );
 
     if (useEvaluationCache && _evaluationCache.containsKey(cacheKey)) {
-      debugPrint('📦 CACHE HIT for $fen');
+      if (_logStockfishJobs) {
+        debugPrint('📦 CACHE HIT for $fen');
+      }
       return _evaluationCache[cacheKey]!;
     }
 
     // Deduplicate: only coalesce with jobs from the SAME owner
     // Different owners get separate jobs to ensure results go to the correct provider
     if (_currentJob?.key == jobKey) {
-      debugPrint(
-        '📋 QUEUE: Coalesced with CURRENT job for $fen (owner: $ownerId)',
-      );
+      if (_logStockfishJobs) {
+        debugPrint(
+          '📋 QUEUE: Coalesced with CURRENT job for $fen (owner: $ownerId)',
+        );
+      }
       return _currentJob!.completer.future;
     }
     final pending = _pendingJobs[jobKey];
@@ -308,11 +318,15 @@ class StockfishSingleton {
             ),
           );
         }
-        debugPrint('🔄 QUEUE: Replaced pending job (duration changed)');
+        if (_logStockfishJobs) {
+          debugPrint('🔄 QUEUE: Replaced pending job (duration changed)');
+        }
       } else {
-        debugPrint(
-          '📋 QUEUE: Coalesced with PENDING job for $fen (owner: $ownerId)',
-        );
+        if (_logStockfishJobs) {
+          debugPrint(
+            '📋 QUEUE: Coalesced with PENDING job for $fen (owner: $ownerId)',
+          );
+        }
         return pending.completer.future;
       }
     }
@@ -334,9 +348,11 @@ class StockfishSingleton {
         (!_currentJob!.isCurrentPosition ||
             (ownerId == null ? _currentJob!.ownerId == null : true));
     if (isCurrentPosition && canPreemptCurrent) {
-      debugPrint(
-        '🛑 QUEUE: Cancelling in-flight evaluation for ${_currentJob!.fen} → new position $fen',
-      );
+      if (_logStockfishJobs) {
+        debugPrint(
+          '🛑 QUEUE: Cancelling in-flight evaluation for ${_currentJob!.fen} → new position $fen',
+        );
+      }
       await _cancelCurrentEvaluation();
     }
 
@@ -382,9 +398,11 @@ class StockfishSingleton {
         return false;
       });
       if (droppedCount > 0) {
-        debugPrint(
-          '🗑️ QUEUE: Dropped $droppedCount pending jobs (priority cleanup)',
-        );
+        if (_logStockfishJobs) {
+          debugPrint(
+            '🗑️ QUEUE: Dropped $droppedCount pending jobs (priority cleanup)',
+          );
+        }
       }
     }
 
@@ -393,9 +411,11 @@ class StockfishSingleton {
     // fallback requests from starving on-screen board analysis.
     final backlogSize = _jobQueue.length + (_currentJob != null ? 1 : 0);
     if (!isCurrentPosition && backlogSize >= _maxBackgroundBacklog) {
-      debugPrint(
-        '🛑 QUEUE: Skipping low-priority eval for $fen (backlog: $backlogSize)',
-      );
+      if (_logStockfishJobs) {
+        debugPrint(
+          '🛑 QUEUE: Skipping low-priority eval for $fen (backlog: $backlogSize)',
+        );
+      }
       return EnhancedCloudEval(
         fen: fen,
         knodes: 0,
@@ -431,14 +451,18 @@ class StockfishSingleton {
     // PRIORITY: Insert high-priority jobs at the front, low-priority at the back
     if (isCurrentPosition) {
       _jobQueue.insert(0, job); // Current position gets highest priority
-      debugPrint('🔥 PRIORITY: Current position job inserted at front');
+      if (_logStockfishJobs) {
+        debugPrint('🔥 PRIORITY: Current position job inserted at front');
+      }
     } else {
       _jobQueue.add(job); // Background jobs go to the back
     }
     _pendingJobs[jobKey] = job;
-    debugPrint(
-      '📋 QUEUE: Added job for $fen (queue size: ${_jobQueue.length}, priority: ${isCurrentPosition ? "HIGH" : "low"})',
-    );
+    if (_logStockfishJobs) {
+      debugPrint(
+        '📋 QUEUE: Added job for $fen (queue size: ${_jobQueue.length}, priority: ${isCurrentPosition ? "HIGH" : "low"})',
+      );
+    }
 
     // Enforce soft cap: drop oldest overflow jobs safely
     while (_jobQueue.length > _maxQueueSize) {
@@ -464,9 +488,11 @@ class StockfishSingleton {
           ),
         );
       }
-      debugPrint(
-        '🗑️ QUEUE: Dropped overflow job for ${dropped.fen} (priority: ${dropped.isCurrentPosition ? "HIGH" : "low"})',
-      );
+      if (_logStockfishJobs) {
+        debugPrint(
+          '🗑️ QUEUE: Dropped overflow job for ${dropped.fen} (priority: ${dropped.isCurrentPosition ? "HIGH" : "low"})',
+        );
+      }
     }
 
     // Start processing queue if not already processing
@@ -489,13 +515,17 @@ class StockfishSingleton {
         result.pvs.isNotEmpty &&
         result.pvs.first.moves.isNotEmpty) {
       _evaluationCache[cacheKey] = result;
-      debugPrint(
-        '✅ CACHED: Stockfish eval for $fen (depth=${result.depth}, cp=${result.pvs.first.cp})',
-      );
+      if (_logStockfishJobs) {
+        debugPrint(
+          '✅ CACHED: Stockfish eval for $fen (depth=${result.depth}, cp=${result.pvs.first.cp})',
+        );
+      }
     } else if (result.pvs.isEmpty || result.pvs.first.moves.isEmpty) {
-      debugPrint(
-        '⚠️ NOT CACHED: Stockfish returned empty/partial result for $fen',
-      );
+      if (_logStockfishJobs) {
+        debugPrint(
+          '⚠️ NOT CACHED: Stockfish returned empty/partial result for $fen',
+        );
+      }
     }
 
     return result;
@@ -638,11 +668,15 @@ class StockfishSingleton {
   /// Cancel evaluations only for a specific owner (provider instance).
   /// This allows providers to cancel their own jobs without affecting others.
   Future<void> cancelEvaluationsForOwner(String ownerId) async {
-    debugPrint('🛑 STOCKFISH: Cancelling evaluations for owner: $ownerId');
+    if (_logStockfishJobs) {
+      debugPrint('🛑 STOCKFISH: Cancelling evaluations for owner: $ownerId');
+    }
 
     // Cancel current job if it belongs to this owner
     if (_currentJob?.ownerId == ownerId) {
-      debugPrint('🛑 STOCKFISH: Cancelling current job for owner: $ownerId');
+      if (_logStockfishJobs) {
+        debugPrint('🛑 STOCKFISH: Cancelling current job for owner: $ownerId');
+      }
       await _cancelCurrentEvaluation();
     }
 
@@ -672,9 +706,11 @@ class StockfishSingleton {
     }
 
     if (jobsToRemove.isNotEmpty) {
-      debugPrint(
-        '🛑 STOCKFISH: Removed ${jobsToRemove.length} pending jobs for owner: $ownerId',
-      );
+      if (_logStockfishJobs) {
+        debugPrint(
+          '🛑 STOCKFISH: Removed ${jobsToRemove.length} pending jobs for owner: $ownerId',
+        );
+      }
     }
   }
 
@@ -687,22 +723,30 @@ class StockfishSingleton {
 
     _isProcessing = true;
     final myGeneration = _queueGeneration;
-    debugPrint(
-      '🏭 QUEUE PROCESSOR: Starting, ${_jobQueue.length} jobs in queue',
-    );
+    if (_logStockfishJobs) {
+      debugPrint(
+        '🏭 QUEUE PROCESSOR: Starting, ${_jobQueue.length} jobs in queue',
+      );
+    }
 
     try {
       while (_jobQueue.isNotEmpty) {
         // If cancelAllEvaluations was called, this generation is stale — exit.
         if (_queueGeneration != myGeneration) {
-          debugPrint(
-            '🛑 QUEUE PROCESSOR: Generation changed, exiting stale loop',
-          );
+          if (_logStockfishJobs) {
+            debugPrint(
+              '🛑 QUEUE PROCESSOR: Generation changed, exiting stale loop',
+            );
+          }
           return;
         }
         final job = _jobQueue.removeAt(0);
         _currentJob = job;
-        debugPrint('⚙️ PROCESSING: ${job.fen} (${_jobQueue.length} remaining)');
+        if (_logStockfishJobs) {
+          debugPrint(
+            '⚙️ PROCESSING: ${job.fen} (${_jobQueue.length} remaining)',
+          );
+        }
         try {
           await _processCurrentJob();
         } catch (e, st) {
@@ -739,7 +783,9 @@ class StockfishSingleton {
           '⚠️ QUEUE PROCESSOR: Aborted with ${_jobQueue.length} pending jobs',
         );
       } else {
-        debugPrint('✅ QUEUE PROCESSOR: All jobs complete');
+        if (_logStockfishJobs) {
+          debugPrint('✅ QUEUE PROCESSOR: All jobs complete');
+        }
       }
     }
   }
@@ -800,13 +846,15 @@ class StockfishSingleton {
       lastInfoReceived; // Track when we last received info from engine
 
       final isDynamicSearch = searchDuration != null;
-      debugPrint(
-        '🔍 STOCKFISH: Analyzing $fen ${infiniteSearch
-            ? "(infinite)"
-            : isDynamicSearch
-            ? "(dynamic ${searchDuration.inSeconds}s)"
-            : "(depth $depth)"}',
-      );
+      if (_logStockfishJobs) {
+        debugPrint(
+          '🔍 STOCKFISH: Analyzing $fen ${infiniteSearch
+              ? "(infinite)"
+              : isDynamicSearch
+              ? "(dynamic ${searchDuration.inSeconds}s)"
+              : "(depth $depth)"}',
+        );
+      }
 
       void failClosedEngine() {
         if (_currentJob != job || completer.isCompleted) return;
@@ -990,20 +1038,26 @@ class StockfishSingleton {
             }
           }
 
-          debugPrint(
-            '♟️ STOCKFISH RAW PVs (@depth=$finalDepth): ${filteredPvs.map((pv) => pv.moves).join(' | ')}',
-          );
+          if (_logStockfishJobs) {
+            debugPrint(
+              '♟️ STOCKFISH RAW PVs (@depth=$finalDepth): ${filteredPvs.map((pv) => pv.moves).join(' | ')}',
+            );
+          }
           final normalizedPvs = _normalizeToWhitePerspective(filteredPvs, fen);
 
-          debugPrint(
-            '✅ STOCKFISH COMPLETE: depth=$finalDepth, pvs=${filteredPvs.length}, knodes=$knodes',
-          );
+          if (_logStockfishJobs) {
+            debugPrint(
+              '✅ STOCKFISH COMPLETE: depth=$finalDepth, pvs=${filteredPvs.length}, knodes=$knodes',
+            );
+          }
           if (filteredPvs.isEmpty) {
             debugPrint('⚠️ WARNING: No PVs found for $fen');
           } else {
-            debugPrint(
-              '   Best move: ${filteredPvs[0].moves.split(' ').first}, cp=${filteredPvs[0].cp}',
-            );
+            if (_logStockfishJobs) {
+              debugPrint(
+                '   Best move: ${filteredPvs[0].moves.split(' ').first}, cp=${filteredPvs[0].cp}',
+              );
+            }
           }
 
           if (onDepthUpdate != null && finalDepth > 0) {
@@ -1050,13 +1104,17 @@ class StockfishSingleton {
         _engine!.stdin = 'position fen $fen';
 
         if (infiniteSearch) {
-          debugPrint('   → Sending: MultiPV $multiPV, infinite');
+          if (_logStockfishJobs) {
+            debugPrint('   → Sending: MultiPV $multiPV, infinite');
+          }
           _engine!.stdin = 'go infinite';
         } else if (isDynamicSearch) {
           final moveTimeMs = searchDuration.inMilliseconds;
-          debugPrint(
-            '   → Sending: MultiPV $multiPV, movetime ${moveTimeMs}ms${maxDepth != null ? ", depth $maxDepth" : ""}',
-          );
+          if (_logStockfishJobs) {
+            debugPrint(
+              '   → Sending: MultiPV $multiPV, movetime ${moveTimeMs}ms${maxDepth != null ? ", depth $maxDepth" : ""}',
+            );
+          }
           if (maxDepth != null) {
             _engine!.stdin = stockfishReportGoCommand(
               depth: depth,
@@ -1072,7 +1130,9 @@ class StockfishSingleton {
             );
           }
         } else {
-          debugPrint('   → Sending: MultiPV $multiPV, depth $depth');
+          if (_logStockfishJobs) {
+            debugPrint('   → Sending: MultiPV $multiPV, depth $depth');
+          }
           _engine!.stdin = stockfishReportGoCommand(
             depth: depth,
             maxNodes: job.maxNodes,

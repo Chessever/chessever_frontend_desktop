@@ -129,6 +129,15 @@ class _IdleGames extends StateNotifier<AsyncValue<List<Games>>>
 
   @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+
+  @override
+  void setDesktopPollingConsumer({
+    required String consumerId,
+    required bool active,
+  }) {}
+
+  @override
+  void removeDesktopPollingConsumer(String consumerId) {}
 }
 
 class _Subscription extends SubscriptionNotifier {
@@ -263,63 +272,8 @@ void main() {
     'a focused live board falls back to an exact row read when Realtime is '
     'silent',
     (tester) async {
-      SharedPreferences.setMockInitialValues({});
-      tester.view.devicePixelRatio = 1;
-      tester.view.physicalSize = const Size(1600, 1000);
-      addTearDown(tester.view.resetDevicePixelRatio);
-      addTearDown(tester.view.resetPhysicalSize);
-
       final repository = _PollRepository(_liveUpdate());
-      final game = _preStartGame();
-      final args = BoardTabGameArgs(
-        gameId: game.gameId,
-        pgn: '',
-        label: 'Niemann vs Nepomniachtchi',
-        whiteName: game.whitePlayer.name,
-        blackName: game.blackPlayer.name,
-        fenSeed: _startFen,
-        sourceGame: game,
-        eventGames: [TournamentGameSummary.fromGamesTourModel(game)],
-        gameListSelectedId: game.gameId,
-      );
-
-      await tester.pumpWidget(
-        ProviderScope(
-          overrides: [
-            desktopPastEventAccessEnabledProvider.overrideWithValue(false),
-            desktopBoardMembershipRecheckEnabledProvider.overrideWithValue(
-              false,
-            ),
-            desktopEntitlementProvider.overrideWithValue(
-              DesktopEntitlementSnapshot.guest,
-            ),
-            subscriptionProvider.overrideWith(
-              (_) => _Subscription(SubscriptionState()),
-            ),
-            boardTabGameArgsByTabIdProvider.overrideWith(
-              (ref) => <String, BoardTabGameArgs>{'tournaments-default': args},
-            ),
-            boardSettingsProviderNew.overrideWith(_BoardSettings.new),
-            engineSettingsProviderNew.overrideWith(_EngineSettings.new),
-            keyboardShortcutsProvider.overrideWith(_Shortcuts.new),
-            gameStreamRepositoryProvider.overrideWithValue(repository),
-            dateTimeProvider.overrideWith(
-              (ref) => Stream<DateTime>.value(DateTime.now()),
-            ),
-            gamesTourProvider.overrideWith((ref, tourId) => _IdleGames()),
-            liveGameUpdateArrivalStreamProvider.overrideWith(
-              (ref, id) =>
-                  const Stream<LiveStreamArrival<LiveGameUpdate?>>.empty(),
-            ),
-            gameUpdatesBatchStreamProvider.overrideWith(
-              (ref, key) => const Stream<Map<String, LiveGameUpdate>>.empty(),
-            ),
-          ],
-          child: const MaterialApp(
-            home: Scaffold(body: BoardPane(tabId: 'tournaments-default')),
-          ),
-        ),
-      );
+      await _pumpLiveBoard(tester, repository);
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 500));
 
@@ -338,5 +292,101 @@ void main() {
       await tester.pumpWidget(const SizedBox());
       await tester.pump();
     },
+  );
+
+  testWidgets(
+    'a live board in a minimised window or hidden tab does not poll, and '
+    'resumes polling when it is visible again',
+    (tester) async {
+      // No row comes back, so nothing marks the board fresh: every tick on
+      // a visible board reads, which makes the hidden count exact.
+      final repository = _PollRepository(null);
+      // Minimise: resumed -> inactive -> hidden, the order the engine
+      // reports (AppLifecycleListener asserts it).
+      tester.binding
+        ..handleAppLifecycleStateChanged(AppLifecycleState.inactive)
+        ..handleAppLifecycleStateChanged(AppLifecycleState.hidden);
+      await _pumpLiveBoard(tester, repository);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 500));
+
+      // A minute hidden: before the gate this was 12 full-row reads.
+      for (var i = 0; i < 12; i++) {
+        await tester.pump(const Duration(seconds: 5));
+      }
+      expect(repository.reads, 0);
+
+      tester.binding
+        ..handleAppLifecycleStateChanged(AppLifecycleState.inactive)
+        ..handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 5));
+      await tester.pump(const Duration(milliseconds: 200));
+      await tester.pump(const Duration(milliseconds: 200));
+
+      expect(repository.reads, 1);
+
+      await tester.pumpWidget(const SizedBox());
+      await tester.pump();
+    },
+  );
+}
+
+Future<void> _pumpLiveBoard(
+  WidgetTester tester,
+  _PollRepository repository,
+) async {
+  SharedPreferences.setMockInitialValues({});
+  tester.view.devicePixelRatio = 1;
+  tester.view.physicalSize = const Size(1600, 1400);
+  addTearDown(tester.view.resetDevicePixelRatio);
+  addTearDown(tester.view.resetPhysicalSize);
+
+  final game = _preStartGame();
+  final args = BoardTabGameArgs(
+    gameId: game.gameId,
+    pgn: '',
+    label: 'Niemann vs Nepomniachtchi',
+    whiteName: game.whitePlayer.name,
+    blackName: game.blackPlayer.name,
+    fenSeed: _startFen,
+    sourceGame: game,
+    eventGames: [TournamentGameSummary.fromGamesTourModel(game)],
+    gameListSelectedId: game.gameId,
+  );
+
+  await tester.pumpWidget(
+    ProviderScope(
+      overrides: [
+        desktopPastEventAccessEnabledProvider.overrideWithValue(false),
+        desktopBoardMembershipRecheckEnabledProvider.overrideWithValue(false),
+        desktopEntitlementProvider.overrideWithValue(
+          DesktopEntitlementSnapshot.guest,
+        ),
+        subscriptionProvider.overrideWith(
+          (_) => _Subscription(SubscriptionState()),
+        ),
+        boardTabGameArgsByTabIdProvider.overrideWith(
+          (ref) => <String, BoardTabGameArgs>{'tournaments-default': args},
+        ),
+        boardSettingsProviderNew.overrideWith(_BoardSettings.new),
+        engineSettingsProviderNew.overrideWith(_EngineSettings.new),
+        keyboardShortcutsProvider.overrideWith(_Shortcuts.new),
+        gameStreamRepositoryProvider.overrideWithValue(repository),
+        dateTimeProvider.overrideWith(
+          (ref) => Stream<DateTime>.value(DateTime.now()),
+        ),
+        gamesTourProvider.overrideWith((ref, tourId) => _IdleGames()),
+        liveGameUpdateArrivalStreamProvider.overrideWith(
+          (ref, id) => const Stream<LiveStreamArrival<LiveGameUpdate?>>.empty(),
+        ),
+        gameUpdatesBatchStreamProvider.overrideWith(
+          (ref, key) => const Stream<Map<String, LiveGameUpdate>>.empty(),
+        ),
+      ],
+      child: const MaterialApp(
+        home: Scaffold(body: BoardPane(tabId: 'tournaments-default')),
+      ),
+    ),
   );
 }
