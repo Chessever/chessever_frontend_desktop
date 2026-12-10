@@ -4,6 +4,8 @@ import 'package:chessever/providers/board_settings_provider_new.dart';
 import 'package:chessever/providers/engine_settings_provider.dart';
 import 'package:chessever/repository/lichess/cloud_eval/cloud_eval.dart';
 import 'package:chessever/screens/chessboard/provider/current_eval_provider.dart';
+import 'package:chessever/screens/chessboard/widgets/evaluation_bar_widget.dart';
+import 'package:chessever/theme/app_theme.dart';
 import 'package:chessever/screens/tour_detail/games_tour/models/games_tour_model.dart';
 import 'package:chessever/widgets/backfilled_federation_flag.dart';
 import 'package:dartchess/dartchess.dart' show Side;
@@ -11,9 +13,10 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
-/// The list row's fixed column grid: finished, live and not-started rows,
-/// with short, long, titled and untitled names, all land their flags,
-/// names, ratings, result and opening on the same x. Pins the grid the
+/// The list row's fixed column grid: two halves mirrored about the result.
+/// Finished, live and not-started rows, with short, long, titled and
+/// untitled names, all land their flags, the inner edge of their names,
+/// ratings, result and opening on the same x. Pins the grid the
 /// Home sections showed broken: a variable-width score pill pushing the
 /// black side around, live clocks appearing between name and rating, and
 /// titles lengthening or vanishing from row to row.
@@ -43,20 +46,33 @@ void main() {
       );
     }
 
-    // Names start after the same reserved title slot, titled or not, and
-    // a long name truncates inside its column instead of pushing right.
-    // Fragments, because the test font clips long labels surname-first.
-    final whiteNameLefts = {
+    // The halves mirror about the result: the left name is right-aligned
+    // so it ends against its flag on every row, titled or not, live or
+    // finished, and a long name truncates inside its slot instead of
+    // pushing anything.
+    final whiteNameRights = {
       for (final row in _wideRows)
-        row.id: _nameLeft(tester, row.id, _whiteNameFragment[row.id]!),
+        row.id: _nameRight(tester, row.id, _whiteNameFragment[row.id]!),
     };
     expect(
-      whiteNameLefts.values.toSet(),
+      whiteNameRights.values.toSet(),
       hasLength(1),
-      reason: '$whiteNameLefts',
+      reason: '$whiteNameRights',
     );
-    final blackNameLefts = {
+    // The right half starts at one x on every row: the title where there
+    // is one, else the name itself.
+    final blackStarts = {
       for (final row in _wideRows)
+        row.id:
+            row.blackTitle.isEmpty
+                ? _nameLeft(tester, row.id, _blackNameFragment[row.id]!)
+                : tester
+                    .getRect(_inRow(row.id, find.text(row.blackTitle)).last)
+                    .left,
+    };
+    expect(blackStarts.values.toSet(), hasLength(1), reason: '$blackStarts');
+    final blackNameLefts = {
+      for (final row in _wideRows.where((r) => r.blackTitle.isNotEmpty))
         row.id: _nameLeft(tester, row.id, _blackNameFragment[row.id]!),
     };
     expect(
@@ -65,8 +81,8 @@ void main() {
       reason: '$blackNameLefts',
     );
 
-    // Ratings right-align in their fixed columns on finished and live
-    // rows alike (the not-started row is unrated and stays blank).
+    // Ratings hug the result from both sides in fixed columns, on
+    // finished and live rows alike (the not-started row is unrated).
     for (final (row, whiteRating, blackRating) in _ratedWideRows) {
       expect(
         _textRight(tester, row, whiteRating),
@@ -74,14 +90,15 @@ void main() {
         reason: '$row white rating',
       );
       expect(
-        _textRight(tester, row, blackRating),
-        closeTo(_textRight(tester, 'draw', '2579'), 0.001),
+        _textLeft(tester, row, blackRating),
+        closeTo(_textLeft(tester, 'draw', '2579'), 0.001),
         reason: '$row black rating',
       );
     }
 
-    // The result sits centred in one fixed slot: the wide draw pill, the
-    // narrow decisive pills and the live label share a centre x.
+    // The result sits centred in one fixed slot: the draw, the decisive
+    // scores and the live and not-started labels share a centre x, and
+    // the score plate is a compact plate, not a row-high slab.
     final centres = [
       _textCentreX(tester, 'draw', '½–½'),
       _textCentreX(tester, 'decisive', '1–0'),
@@ -92,18 +109,33 @@ void main() {
     for (final centre in centres) {
       expect(centre, closeTo(centres.first, 0.001));
     }
+    final plate = tester.getRect(
+      find
+          .ancestor(
+            of: _inRow('draw', find.text('½–½')),
+            matching: find.byType(DecoratedBox),
+          )
+          .first,
+    );
+    expect(plate.height, closeTo(22, 0.001));
+    expect(
+      plate.center.dy,
+      closeTo(
+        tester.getRect(find.byKey(const ValueKey('draw'))).center.dy,
+        0.001,
+      ),
+    );
 
-    // Both clocks sit in their reserved slots, one grid step apart:
-    // player 232 + elo gap 12 + elo 38 + gap 16 + result 52 + gap 16. The
-    // slots are the FittedBoxes holding the clocks (the test font's wide
-    // figures scale down inside them, as an over-the-hour clock would).
-    expect(_inRow('live', find.text('11:03')), findsOneWidget);
-    expect(_inRow('live', find.text('19:39')), findsOneWidget);
-    final clockSlots = _inRow('live', find.byType(FittedBox));
-    expect(clockSlots, findsNWidgets(2));
-    final whiteClockRight = tester.getRect(clockSlots.at(0)).right;
-    final blackClockRight = tester.getRect(clockSlots.at(1)).right;
-    expect(blackClockRight - whiteClockRight, closeTo(366, 0.001));
+    // Each clock rides on its own name's outer side, clear of the rating,
+    // without moving the name's inner edge.
+    final whiteClock = tester.getRect(_inRow('live', find.text('11:03')));
+    final blackClock = tester.getRect(_inRow('live', find.text('19:39')));
+    final whiteTitle = tester.getRect(_inRow('live', find.text('GM')).first);
+    expect(whiteClock.right + 12, closeTo(whiteTitle.left, 0.001));
+    expect(
+      blackClock.left - 12,
+      closeTo(_nameRight(tester, 'live', 'Esi'), 0.001),
+    );
 
     // The opening column opens at the same x on every row.
     final openingLefts = {
@@ -138,12 +170,16 @@ void main() {
       closeTo(_textRight(tester, 'draw', '2800'), 0.001),
     );
     expect(
-      _textRight(tester, 'live', '2684'),
-      closeTo(_textRight(tester, 'draw', '2579'), 0.001),
+      _textLeft(tester, 'live', '2684'),
+      closeTo(_textLeft(tester, 'draw', '2579'), 0.001),
     );
     expect(
-      _nameLeft(tester, 'live', 'Mak'),
-      closeTo(_nameLeft(tester, 'draw', 'Nak'), 0.001),
+      _nameRight(tester, 'live', 'Mak'),
+      closeTo(_nameRight(tester, 'draw', 'Nak'), 0.001),
+    );
+    expect(
+      _nameLeft(tester, 'live', 'Esi'),
+      closeTo(_nameLeft(tester, 'draw', 'Erd'), 0.001),
     );
     expect(tester.takeException(), isNull);
   });
@@ -157,11 +193,12 @@ void main() {
       _flagLeft(tester, 'live', 1),
       closeTo(_flagLeft(tester, 'draw', 1), 0.001),
     );
-    // Two-letter fragments: the reserved slots clip the displayed
-    // surname to about that at this width in the test font.
+    // One-letter fragments: a running clock leaves the test font's wide
+    // glyphs little room at this width. The right half's names still
+    // start on one x.
     expect(
-      _nameLeft(tester, 'live', 'Ma'),
-      closeTo(_nameLeft(tester, 'draw', 'Na'), 0.001),
+      _nameLeft(tester, 'live', 'E'),
+      closeTo(_nameLeft(tester, 'draw', 'E'), 0.001),
     );
     expect(tester.takeException(), isNull);
   });
@@ -217,6 +254,46 @@ void main() {
 
     expect(_inRow('eval-cp', find.text('+1.3')), findsOneWidget);
     expect(_inRow('eval-mate', find.text('#-3')), findsOneWidget);
+
+    // The eval closes the row: its score right-aligns at one x on every
+    // row, a 40px bar and an 8px gap in from the row's 20px edge, after
+    // the opening.
+    for (final (id, score, opening) in [
+      ('eval-cp', '+1.3', 'English opening'),
+      ('eval-mate', '#-3', 'Sicilian Defense'),
+    ]) {
+      final rowRect = tester.getRect(find.byKey(ValueKey(id)));
+      expect(
+        _textRight(tester, id, score),
+        closeTo(rowRect.right - 20 - 40 - 8, 0.001),
+        reason: '$id score',
+      );
+      expect(
+        _textRight(tester, id, opening),
+        lessThan(_textLeft(tester, id, score)),
+        reason: '$id opening before eval',
+      );
+    }
+
+    // The bar fills for the eval it reads: White leads at +1.3, and a
+    // forced mate for Black leaves White no share (a mate line's
+    // centipawns are 0, which once drew it level at half).
+    double whiteShare(String id) =>
+        tester
+            .getSize(
+              find
+                  .descendant(
+                    of: _inRow(id, find.byType(EvaluationBarWidgetForGames)),
+                    matching: find.byWidgetPredicate(
+                      (w) => w is Container && w.color == kWhiteColor,
+                    ),
+                  )
+                  .first,
+            )
+            .height /
+        40;
+    expect(whiteShare('eval-cp'), inExclusiveRange(0.5, 1.0));
+    expect(whiteShare('eval-mate'), lessThan(0.2));
     expect(tester.takeException(), isNull);
   });
 
@@ -308,6 +385,10 @@ const _blackNameFragment = {
   'not-started': 'Duo',
   'long-name': 'Li',
 };
+
+/// Right edge of a player name, found by a surname fragment.
+double _nameRight(WidgetTester tester, String rowId, String fragment) =>
+    tester.getRect(_inRow(rowId, find.textContaining(fragment))).right;
 
 double _textRight(WidgetTester tester, String rowId, String text) =>
     tester.getRect(_inRow(rowId, find.text(text))).right;

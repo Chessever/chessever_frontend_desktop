@@ -412,9 +412,10 @@ class _ListLayoutState extends State<_ListLayout>
 
   @override
   Widget build(BuildContext context) {
-    // A list row reads like a results table: White | result | Black, both
-    // player columns left-aligned so names line up down the list. The
-    // result appears once, in the middle; the winner's name is bold.
+    // A list row is a scoreboard: the two players mirrored about the
+    // result, each rating hugging it and each name running outward from
+    // its own flag. Then the opening, the only free-length text, taking
+    // the room up to the eval, which closes the row at its right edge.
     final data = widget.data;
     final inPanel = DesktopGameListPanelScope.of(context);
     final leftIsWhite = _firstSideIsWhite(data);
@@ -428,45 +429,39 @@ class _ListLayoutState extends State<_ListLayout>
             : kBlack2Color;
     final likes = DesktopBoardLikeBadge.maybeOf(context);
     final row = Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 16),
+      padding: const EdgeInsets.symmetric(horizontal: _ListColumns.edge),
       child: LayoutBuilder(
         builder: (context, constraints) {
           // Every row of a list has the same width, so these column choices
-          // are the same on every row and the columns line up like the
-          // Table view's.
+          // are the same on every row and the columns line up.
           final columns = _ListColumns.forWidth(
-            constraints.maxWidth,
-            hasOpening: true,
+            constraints.maxWidth -
+                (likes == null ? 0 : _ListColumns.likesWidth),
             showEval: widget.showEvaluationBar,
+            hasMark: data.matchPlayAnchorIsWhite != null,
           );
-          // One fixed grid for every row state: player columns, Elo
-          // columns, the result slot, the opening and the eval keep the
-          // same x whether the game is finished, live or not started, and
-          // whatever the names or titles are. Only the opening flexes.
+          Widget half(bool isWhite, {required bool mirrored}) {
+            final unit = _ListPlayerUnit(
+              data: data,
+              isWhite: isWhite,
+              columns: columns,
+              mirrored: mirrored,
+            );
+            return columns.showOpening
+                ? SizedBox(width: columns.sideWidth, child: unit)
+                : Expanded(child: unit);
+          }
+
           return Row(
             children: [
-              _listPlayerSlot(
-                columns,
-                _ListPlayerCell(data: data, isWhite: leftIsWhite),
-              ),
-              if (columns.showElo) ...[
-                const SizedBox(width: _ListColumns.eloGap),
-                _ListEloCell(rating: _ratingFor(data, isWhite: leftIsWhite)),
-              ],
-              const SizedBox(width: _ListColumns.gap),
+              half(leftIsWhite, mirrored: true),
+              const SizedBox(width: _ListColumns.resultGap),
               SizedBox(
                 width: _ListColumns.resultWidth,
                 child: Center(child: _ListResult(data: data)),
               ),
-              const SizedBox(width: _ListColumns.gap),
-              _listPlayerSlot(
-                columns,
-                _ListPlayerCell(data: data, isWhite: !leftIsWhite),
-              ),
-              if (columns.showElo) ...[
-                const SizedBox(width: _ListColumns.eloGap),
-                _ListEloCell(rating: _ratingFor(data, isWhite: !leftIsWhite)),
-              ],
+              const SizedBox(width: _ListColumns.resultGap),
+              half(!leftIsWhite, mirrored: false),
               if (columns.showOpening) ...[
                 const SizedBox(width: _ListColumns.openingGap),
                 Expanded(child: _ListOpeningCell(opening: data.openingName)),
@@ -535,97 +530,144 @@ class _ListLayoutState extends State<_ListLayout>
   }
 }
 
-/// Column plan for a list row: two mirrored player units flanking the
-/// result, so each side reads flag, title, name, clock, Elo in the same
-/// rhythm. Derived from the row's width only, so every row of one list
-/// makes the same choices and the columns line up. Every column except
-/// the opening is a constant width; the player units step between three
-/// constants as the row widens (never proportional to the width), and
-/// share the row flexibly below the opening tier. Padding rhythm: 12
-/// from a unit to its Elo, 16 around the result, 24 before the opening
-/// and the eval.
+/// The one text style every figure and word in a list row starts from:
+/// one size and one evenly-led line box, so names, ratings, the result,
+/// clocks, the eval and the opening all centre on the same baseline.
+/// Hierarchy comes from weight and tone, never size.
+const TextStyle _kListText = TextStyle(
+  fontSize: 12.5,
+  height: 1.25,
+  leadingDistribution: TextLeadingDistribution.even,
+);
+
+/// Column plan for a list row, decided from the row's width only, so every
+/// row of one list makes the same choices and the columns line up.
+///
+/// The two player halves mirror each other about a fixed result slot. A
+/// half is, from the result outward: Elo, (match-play mark), flag, then
+/// the name slot (title, name, running clock). Every slot is fixed except
+/// the name slot. When the row is wide
+/// enough for the opening, the name slot is a step constant and the
+/// opening takes the rest; below that the halves share the row flexibly.
+/// Rhythm: 16 around the result, 10 from a rating to its flag, 8 from a
+/// flag to its name, 28 before the opening and before the eval, 20 at the
+/// row's edges. The eval closes the row at its right edge.
 @immutable
 class _ListColumns {
   const _ListColumns({
     required this.showElo,
-    required this.playerWidth,
     required this.showEval,
+    required this.showTitle,
+    required this.hasMark,
+    required this.nameWidth,
   });
 
-  /// Padding around the result slot.
-  static const double gap = 16;
+  static const double edge = 20;
+  static const double resultGap = 16;
 
-  /// Padding from a player unit to its Elo column.
-  static const double eloGap = 12;
-  static const double eloWidth = 38;
+  /// The result slot; the finished score plate is this wide.
+  static const double resultWidth = 48;
+  static const double eloWidth = 32;
+  static const double eloGap = 10;
+  static const double markGap = 6;
+  static const double markWidth = 9;
+  static const double flagWidth = 20;
+  static const double flagGap = 8;
+  static const double evalGap = 28;
 
-  /// The result slot. The finished pill fills it exactly, so "1–0" and
-  /// "½–½" pills share one box and the black side starts at the same x.
-  static const double resultWidth = 52;
-  static const double openingGap = 24;
-  static const double evalGap = 24;
+  /// The signed score, right-aligned against its bar.
+  static const double evalBarWidth = 40;
+  static const double evalTextGap = 8;
+  static const double evalTextWidth = 36;
+  static const double evalWidth = evalBarWidth + evalTextGap + evalTextWidth;
+  static const double openingGap = 28;
+  static const double minOpeningWidth = 160;
 
-  /// Bar plus its signed score, stacked. The bar insets 8px within the
-  /// slot, so it never sits flush against the panel edge.
-  static const double evalWidth = 56;
+  /// The Likes heart and its gap, when it closes the row.
+  static const double likesWidth = 38;
 
-  /// Reserved inside every player column, live or finished: the title
-  /// slot before the name and the clock slot after it. A finished row
-  /// leaves both slots' text empty and nothing shifts.
-  static const double titleWidth = 24;
-  static const double clockWidth = 48;
+  /// Name slot steps for the opening tiers, widest first.
+  /// Sized for a titled long name ("GM Praggnanandhaa, R.") or a name
+  /// with its running clock; wider steps only strand short names far
+  /// from the opening.
+  static const List<double> nameSteps = [208, 188, 168, 152];
 
   final bool showElo;
-
-  /// Fixed width of each player column in the opening tiers; 0 when the
-  /// two players share the row flexibly (narrow panes). The opening then
-  /// takes the rest, starting after the fixed columns.
-  final double playerWidth;
   final bool showEval;
 
-  bool get showOpening => playerWidth > 0;
+  /// Phone-width rows give the title up so the name keeps room beside a
+  /// running clock.
+  final bool showTitle;
+  final bool hasMark;
+
+  /// Fixed name slot in the opening tiers; 0 when the halves flex.
+  final double nameWidth;
+
+  /// From a name to its running clock.
+  static const double clockGap = 12;
+
+  bool get showOpening => nameWidth > 0;
+
+  /// Everything in a half except the name.
+  double get sideFixed =>
+      (showElo ? eloWidth + eloGap : 0) +
+      (hasMark ? markWidth + markGap : 0) +
+      flagWidth +
+      flagGap;
+
+  double get sideWidth => sideFixed + nameWidth;
 
   static _ListColumns forWidth(
     double width, {
-    required bool hasOpening,
     required bool showEval,
+    bool hasMark = false,
   }) {
     if (!width.isFinite) width = 1200;
-    // Narrow panes keep players and result; Elo, then the eval, then the
-    // opening join as the row widens. Player units are a step function
-    // of the width (never proportional), each step leaving the opening
-    // at least ~150 px beside the fixed columns (2×player + 288 of
-    // Elo/result/gaps/eval).
-    final elo = width >= 420;
-    final eval = showEval && width >= 560;
-    final player =
-        !hasOpening
-            ? 0.0
-            : width >= 902
-            ? 232.0
-            : width >= 854
-            ? 208.0
-            : width >= 806
-            ? 184.0
-            : 0.0;
-    return _ListColumns(showElo: elo, playerWidth: player, showEval: eval);
+    // Narrow panes keep the players and the result; the Elo, then the
+    // eval and titles, then the opening join as the row widens.
+    final elo = width >= 400;
+    final eval = showEval && width >= 540;
+    final title = width >= 540;
+    var plan = _ListColumns(
+      showElo: elo,
+      showEval: eval,
+      showTitle: title,
+      hasMark: hasMark,
+      nameWidth: 0,
+    );
+    final fixed =
+        2 * plan.sideFixed +
+        2 * resultGap +
+        resultWidth +
+        (eval ? evalGap + evalWidth : 0) +
+        openingGap +
+        minOpeningWidth;
+    for (final step in nameSteps) {
+      if (fixed + 2 * step <= width) {
+        plan = _ListColumns(
+          showElo: elo,
+          showEval: eval,
+          showTitle: title,
+          hasMark: hasMark,
+          nameWidth: step,
+        );
+        break;
+      }
+    }
+    return plan;
   }
 }
-
-Widget _listPlayerSlot(_ListColumns columns, Widget cell) =>
-    columns.showOpening
-        ? SizedBox(width: columns.playerWidth, child: cell)
-        : Expanded(child: cell);
 
 int _ratingFor(GameCardData data, {required bool isWhite}) =>
     isWhite ? data.whiteRating : data.blackRating;
 
-/// A player's rating as the Table view sets it: right-aligned figures in
-/// their own column, blank when unrated.
+/// A player's rating in its own fixed column beside the result: aligned
+/// toward the result on each side, blank when unrated.
 class _ListEloCell extends StatelessWidget {
-  const _ListEloCell({required this.rating});
+  const _ListEloCell({required this.rating, required this.alignEnd});
 
   final int rating;
+  final bool alignEnd;
 
   @override
   Widget build(BuildContext context) {
@@ -634,21 +676,22 @@ class _ListEloCell extends StatelessWidget {
       child: Text(
         rating > 0 ? '$rating' : '',
         maxLines: 1,
-        textAlign: TextAlign.right,
-        style: const TextStyle(
+        softWrap: false,
+        textAlign: alignEnd ? TextAlign.right : TextAlign.left,
+        style: _kListText.copyWith(
           color: kWhiteColor70,
-          fontSize: 12,
-          height: 1.1,
-          fontFeatures: [FontFeature.tabularFigures()],
+          fontWeight: FontWeight.w500,
+          fontFeatures: const [FontFeature.tabularFigures()],
         ),
       ),
     );
   }
 }
 
-/// The middle column, the Table view's result cell: "1–0" / "½–½" / "0–1"
-/// (left side first) in a quiet box once decided, "Live" while it is
-/// played, "vs" before it starts.
+/// The middle column: "1–0" / "½–½" / "0–1" (left side first) on a small
+/// tonal plate once decided, a green "Live" while it is played, a quiet
+/// "vs" before it starts. The plate is a fixed 48×22, centred in the row,
+/// never stretched to the row's height.
 class _ListResult extends StatelessWidget {
   const _ListResult({required this.data});
 
@@ -658,28 +701,27 @@ class _ListResult extends StatelessWidget {
   Widget build(BuildContext context) {
     if (data.status.isFinished) {
       final leftIsWhite = _firstSideIsWhite(data);
-      // The pill fills the fixed result slot exactly: "1–0" and "½–½"
-      // share one box, centred tabular figures, on every row.
-      return Container(
+      return SizedBox(
         width: _ListColumns.resultWidth,
-        alignment: Alignment.center,
-        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
-        decoration: BoxDecoration(
-          color: kBlack3Color,
-          borderRadius: BorderRadius.circular(5),
-          border: Border.all(color: kDividerColor),
-        ),
-        child: Text(
-          '${_resultFor(data, isWhite: leftIsWhite)}–'
-          '${_resultFor(data, isWhite: !leftIsWhite)}',
-          maxLines: 1,
-          textAlign: TextAlign.center,
-          style: const TextStyle(
-            color: kWhiteColor,
-            fontSize: 11.5,
-            fontWeight: FontWeight.w700,
-            height: 1,
-            fontFeatures: [FontFeature.tabularFigures()],
+        height: 22,
+        child: DecoratedBox(
+          decoration: BoxDecoration(
+            color: kDividerColor,
+            borderRadius: BorderRadius.circular(6),
+          ),
+          child: Center(
+            child: Text(
+              '${_resultFor(data, isWhite: leftIsWhite)}–'
+              '${_resultFor(data, isWhite: !leftIsWhite)}',
+              maxLines: 1,
+              softWrap: false,
+              textAlign: TextAlign.center,
+              style: _kListText.copyWith(
+                color: kWhiteColor,
+                fontWeight: FontWeight.w700,
+                fontFeatures: const [FontFeature.tabularFigures()],
+              ),
+            ),
           ),
         ),
       );
@@ -688,17 +730,17 @@ class _ListResult extends StatelessWidget {
     return Text(
       live ? 'Live' : 'vs',
       maxLines: 1,
-      style: TextStyle(
+      softWrap: false,
+      textAlign: TextAlign.center,
+      style: _kListText.copyWith(
         color: live ? kGreenColor2 : kWhiteColor.withValues(alpha: 0.4),
-        fontSize: 11.5,
         fontWeight: live ? FontWeight.w700 : FontWeight.w600,
-        height: 1,
       ),
     );
   }
 }
 
-/// The opening, muted, as the Table view's opening column.
+/// The opening, muted, the row's last and only free-length column.
 class _ListOpeningCell extends StatelessWidget {
   const _ListOpeningCell({required this.opening});
 
@@ -711,16 +753,16 @@ class _ListOpeningCell extends StatelessWidget {
       maxLines: 1,
       softWrap: false,
       overflow: TextOverflow.ellipsis,
-      style: const TextStyle(color: kWhiteColor70, fontSize: 11.5, height: 1.1),
+      style: _kListText.copyWith(color: kWhiteColor.withValues(alpha: 0.5)),
     );
   }
 }
 
-/// The eval at the row's end: a slim horizontal bar, each colour's share
-/// on that player's side, with its signed score under it (White
-/// perspective, as the bar's colours already read). The bar and the
-/// figure read the same eval providers behind the same scroll gate, so
-/// the text never starts an engine the bar would not.
+/// The eval closing the row: the signed score, right-aligned against
+/// a short horizontal bar with each colour's share on that player's side
+/// (White perspective, as the bar's colours already read). The bar and the
+/// figure read the same eval providers behind the same scroll gate, so the
+/// text never starts an engine the bar would not.
 class _ListEval extends StatelessWidget {
   const _ListEval({required this.data, required this.allowStockfishFallback});
 
@@ -734,36 +776,47 @@ class _ListEval extends StatelessWidget {
     Widget bar(bool allowFallback) {
       Widget b = _HorizontalEvalBar(
         fen: data.fen,
-        height: 4,
+        height: 6,
         allowStockfishFallback: allowFallback,
         scrollGated: false,
       );
       if (!_firstSideIsWhite(data)) {
         b = Transform.flip(flipX: true, child: b);
       }
-      return Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 8),
-        child: ClipRRect(borderRadius: BorderRadius.circular(2), child: b),
+      // A faint self-coloured edge frames the whole track, so Black's
+      // near-black share still reads as part of the bar on the dark row.
+      return SizedBox(
+        width: _ListColumns.evalBarWidth,
+        child: DecoratedBox(
+          position: DecorationPosition.foreground,
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(3),
+            border: Border.all(color: kWhiteColor.withValues(alpha: 0.14)),
+          ),
+          child: ClipRRect(borderRadius: BorderRadius.circular(3), child: b),
+        ),
       );
     }
 
-    Widget column(Widget text, bool allowFallback) => Column(
-      mainAxisSize: MainAxisSize.min,
-      mainAxisAlignment: MainAxisAlignment.center,
-      children: [bar(allowFallback), const SizedBox(height: 3), text],
+    Widget line(Widget text, bool allowFallback) => Row(
+      children: [
+        SizedBox(width: _ListColumns.evalTextWidth, child: text),
+        const SizedBox(width: _ListColumns.evalTextGap),
+        bar(allowFallback),
+      ],
     );
 
     final fen = data.fen?.trim() ?? '';
     if (fen.isEmpty) {
       // No position to read: the placeholder bar holds the column's
-      // shape, with the score line reserved empty beneath it.
-      return column(const SizedBox(height: 12), allowStockfishFallback);
+      // shape, with the score slot reserved empty beside it.
+      return line(const SizedBox.shrink(), allowStockfishFallback);
     }
     return _ScrollGatedEvalFallback(
       fen: fen,
       allowed: allowStockfishFallback,
       builder:
-          (context, allowFallback) => column(
+          (context, allowFallback) => line(
             _ListEvalText(fen: fen, allowFallback: allowFallback),
             allowFallback,
           ),
@@ -771,9 +824,9 @@ class _ListEval extends StatelessWidget {
   }
 }
 
-/// The signed score under the list eval bar, from the same provider the
-/// bar drew from. Blank until an eval exists; the reserved line height
-/// keeps the bar centred meanwhile.
+/// The signed score beside the list eval bar, from the same provider the
+/// bar drew from. Blank until an eval exists; its slot is reserved
+/// meanwhile so the bar never moves.
 class _ListEvalText extends ConsumerWidget {
   const _ListEvalText({required this.fen, required this.allowFallback});
 
@@ -801,13 +854,12 @@ class _ListEvalText extends ConsumerWidget {
             whitePerspective: pv.whitePerspective,
           ),
       maxLines: 1,
-      textAlign: TextAlign.center,
-      style: const TextStyle(
+      softWrap: false,
+      textAlign: TextAlign.right,
+      style: _kListText.copyWith(
         color: kWhiteColor70,
-        fontSize: 10.5,
         fontWeight: FontWeight.w600,
-        height: 1,
-        fontFeatures: [FontFeature.tabularFigures()],
+        fontFeatures: const [FontFeature.tabularFigures()],
       ),
     );
   }
@@ -902,114 +954,116 @@ class _HorizontalEvalBar extends StatelessWidget {
   }
 }
 
-/// One player's column, as the Table view's player cell: flag, title and
-/// name, left-aligned so names line up down the list. The title and clock
-/// each hold a fixed slot inside the column: the slot is reserved whether
-/// the title is empty or the game is finished, so the name starts at the
-/// same x and truncates inside the column on every row, and a live clock
-/// never pushes the rating column. The rating has its own column beside
-/// it. The winner's name is bold, the loser's dimmed.
-class _ListPlayerCell extends StatelessWidget {
-  const _ListPlayerCell({required this.data, required this.isWhite});
+/// One player's half of the list row's scoreboard, mirrored about the
+/// result: from the result outward it reads Elo, colour mark (match play),
+/// flag, title and name, and a running clock just past the name. The left
+/// half is the mirror image, its name right-aligned so it ends against its
+/// own flag and rating, just as the right half's name starts against its
+/// own. Every slot is fixed except the name, so flags, ratings and the
+/// inner edge of every name line up down the list, whatever the title,
+/// name length or game state. The winner's name is bold, the loser's
+/// dimmed.
+class _ListPlayerUnit extends StatelessWidget {
+  const _ListPlayerUnit({
+    required this.data,
+    required this.isWhite,
+    required this.columns,
+    required this.mirrored,
+  });
 
   final GameCardData data;
   final bool isWhite;
+  final _ListColumns columns;
+
+  /// True for the left half: its parts run toward the result on the right.
+  final bool mirrored;
 
   @override
   Widget build(BuildContext context) {
     final name = desktopTablePlayerValue(
       isWhite ? data.whiteName : data.blackName,
     );
-    final title = isWhite ? data.whiteTitle : data.blackTitle;
+    final title = (isWhite ? data.whiteTitle : data.blackTitle).trim();
     final result = _resultFor(data, isWhite: isWhite);
     final lost = data.status.isFinished && result == '0';
     final won = data.status.isFinished && result == '1';
-    final clock = _listClock(data, isWhite: isWhite);
-    final hasMark = data.matchPlayAnchorIsWhite != null;
-    return LayoutBuilder(
-      builder: (context, constraints) {
-        // Only a column too narrow for the fixed slots at all gives the
-        // title slot up, and it decides by column width alone: finished
-        // and live rows of one list (same width) always agree, unlike a
-        // rule that also read whether a clock was showing.
-        final markWidth = hasMark ? 15.0 : 0.0;
-        final reserveTitle = constraints.maxWidth - markWidth >= 170;
-        return Row(
-          children: [
-            // Match play keeps side A first, so each player shows which
-            // colour they have in this game. Every row of a match-play
-            // list carries the mark, so the flags still line up there.
-            if (hasMark) ...[
-              MatchPlayColorMark(isWhite: isWhite),
-              const SizedBox(width: 6),
-            ],
-            BackfilledFederationFlag(
-              federation: isWhite ? data.whiteFederation : data.blackFederation,
-              fideId: isWhite ? data.whiteFideId : data.blackFideId,
-              width: 20,
-              height: 14,
-              borderRadius: BorderRadius.circular(2),
+    final clock = _listClock(data, isWhite: isWhite, base: _kListText);
+
+    // The clock rides on the name's outer side, so it belongs to its
+    // player and stays clear of the rating. It never moves a column: the
+    // name gives way to it inside the fixed name slot.
+    final clockParts = <Widget>[
+      if (clock != null) ...[
+        if (!mirrored) const SizedBox(width: _ListColumns.clockGap),
+        clock,
+        if (mirrored) const SizedBox(width: _ListColumns.clockGap),
+      ],
+    ];
+    final identity = Row(
+      mainAxisAlignment:
+          mirrored ? MainAxisAlignment.end : MainAxisAlignment.start,
+      crossAxisAlignment: CrossAxisAlignment.baseline,
+      textBaseline: TextBaseline.alphabetic,
+      children: [
+        if (mirrored) ...clockParts,
+        if (columns.showTitle && title.isNotEmpty) ...[
+          DesktopPlainPlayerTitle(
+            title: title,
+            compact: true,
+            color: kPrimaryColor,
+          ),
+          const SizedBox(width: 5),
+        ],
+        Flexible(
+          child: DesktopCompactPlayerNameText(
+            name: name,
+            textAlign: mirrored ? TextAlign.right : TextAlign.left,
+            style: _kListText.copyWith(
+              color: lost ? kWhiteColor.withValues(alpha: 0.55) : kWhiteColor,
+              fontWeight: won ? FontWeight.w700 : FontWeight.w600,
             ),
-            const SizedBox(width: 8),
-            if (reserveTitle) ...[
-              SizedBox(
-                width: _ListColumns.titleWidth,
-                child:
-                    title.isEmpty
-                        ? null
-                        : DesktopPlainPlayerTitle(
-                          title: title,
-                          compact: true,
-                          color: kPrimaryColor,
-                        ),
-              ),
-              const SizedBox(width: 4),
-            ],
-            Expanded(
-              child: Align(
-                alignment: Alignment.centerLeft,
-                child: DesktopCompactPlayerNameText(
-                  name: name,
-                  style: TextStyle(
-                    color:
-                        lost
-                            ? kWhiteColor.withValues(alpha: 0.55)
-                            : kWhiteColor,
-                    fontSize: 12.5,
-                    fontWeight: won ? FontWeight.w700 : FontWeight.w600,
-                  ),
-                ),
-              ),
-            ),
-            const SizedBox(width: 8),
-            // The clock slot is always reserved, empty when no clock is
-            // running. Figures right-align in it (tabular, so the digits
-            // never jitter as they tick); an over-the-hour clock scales
-            // down instead of overflowing into the rating column.
-            SizedBox(
-              width: _ListColumns.clockWidth,
-              child:
-                  clock == null
-                      ? null
-                      : Align(
-                        alignment: Alignment.centerRight,
-                        child: FittedBox(
-                          fit: BoxFit.scaleDown,
-                          alignment: Alignment.centerRight,
-                          child: clock,
-                        ),
-                      ),
-            ),
-          ],
-        );
-      },
+          ),
+        ),
+        if (!mirrored) ...clockParts,
+      ],
     );
+
+    // Listed from the result outward; the left half reverses it.
+    final outward = <Widget>[
+      if (columns.showElo) ...[
+        _ListEloCell(
+          rating: _ratingFor(data, isWhite: isWhite),
+          alignEnd: mirrored,
+        ),
+        const SizedBox(width: _ListColumns.eloGap),
+      ],
+      if (columns.hasMark) ...[
+        MatchPlayColorMark(isWhite: isWhite),
+        const SizedBox(width: _ListColumns.markGap),
+      ],
+      BackfilledFederationFlag(
+        federation: isWhite ? data.whiteFederation : data.blackFederation,
+        fideId: isWhite ? data.whiteFideId : data.blackFideId,
+        width: _ListColumns.flagWidth,
+        height: 14,
+        borderRadius: BorderRadius.circular(2),
+      ),
+      const SizedBox(width: _ListColumns.flagGap),
+      Expanded(child: identity),
+    ];
+    return Row(children: mirrored ? outward.reversed.toList() : outward);
   }
 }
 
 /// A running game's clock for one side, as plain figures: the side to move
 /// in the accent, the other muted. Null when the game is not running.
-Widget? _listClock(GameCardData data, {required bool isWhite}) {
+/// [base] sets the size and line metrics (the list row passes its shared
+/// text style so the figures sit on the row's baseline).
+Widget? _listClock(
+  GameCardData data, {
+  required bool isWhite,
+  TextStyle base = const TextStyle(fontSize: 12),
+}) {
   if (data.status.isFinished || !data.hasStarted) return null;
   final clockSeconds =
       isWhite ? data.whiteClockSeconds : data.blackClockSeconds;
@@ -1031,9 +1085,8 @@ Widget? _listClock(GameCardData data, {required bool isWhite}) {
       clockCentiseconds: clockCentiseconds,
       lastMoveTime: data.lastMoveTime,
       isActive: running,
-      style: TextStyle(
+      style: base.copyWith(
         color: running ? kPrimaryColor : kWhiteColor.withValues(alpha: 0.55),
-        fontSize: 12,
         fontWeight: FontWeight.w700,
         fontFeatures: const [FontFeature.tabularFigures()],
       ),

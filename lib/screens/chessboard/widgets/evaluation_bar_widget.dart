@@ -398,12 +398,17 @@ class _EvalBarDisplay {
     );
   }
 
+  /// A forced mate fills the bar for the side delivering it; a mate line's
+  /// centipawn field is 0, so reading [evaluation] alone drew it level.
+  double get _barEval =>
+      isMate && mate != 0 ? (mate > 0 ? 10.0 : -10.0) : evaluation;
+
   Widget build(EvaluationBarWidgetForGames widget) {
     return _Bars(
       width: widget.width,
       height: widget.height,
-      whiteHeight: _getWhiteHeight(evaluation, widget.height),
-      blackHeight: _getBlackHeight(evaluation, widget.height),
+      whiteHeight: _getWhiteHeight(_barEval, widget.height),
+      blackHeight: _getBlackHeight(_barEval, widget.height),
       evaluation: evaluation,
       isEvaluating: isEvaluating,
       isMate: isMate,
