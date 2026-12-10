@@ -439,14 +439,20 @@ class _ListLayoutState extends State<_ListLayout>
             hasOpening: true,
             showEval: widget.showEvaluationBar,
           );
+          // One fixed grid for every row state: player columns, Elo
+          // columns, the result slot, the opening and the eval keep the
+          // same x whether the game is finished, live or not started, and
+          // whatever the names or titles are. Only the opening flexes.
           return Row(
             children: [
               _listPlayerSlot(
                 columns,
                 _ListPlayerCell(data: data, isWhite: leftIsWhite),
               ),
-              if (columns.showElo)
+              if (columns.showElo) ...[
+                const SizedBox(width: _ListColumns.eloGap),
                 _ListEloCell(rating: _ratingFor(data, isWhite: leftIsWhite)),
+              ],
               const SizedBox(width: _ListColumns.gap),
               SizedBox(
                 width: _ListColumns.resultWidth,
@@ -457,9 +463,11 @@ class _ListLayoutState extends State<_ListLayout>
                 columns,
                 _ListPlayerCell(data: data, isWhite: !leftIsWhite),
               ),
-              if (columns.showElo)
+              if (columns.showElo) ...[
+                const SizedBox(width: _ListColumns.eloGap),
                 _ListEloCell(rating: _ratingFor(data, isWhite: !leftIsWhite)),
-              if (columns.openingWidth > 0) ...[
+              ],
+              if (columns.showOpening) ...[
                 const SizedBox(width: _ListColumns.gap * 2),
                 Expanded(child: _ListOpeningCell(opening: data.openingName)),
               ],
@@ -528,26 +536,42 @@ class _ListLayoutState extends State<_ListLayout>
 }
 
 /// Column plan for a list row. Derived from the row's width only, so every
-/// row of one list makes the same choices and the columns line up.
+/// row of one list makes the same choices and the columns line up. Every
+/// column except the opening is a constant width; the player columns step
+/// between three constants as the row widens (never proportional to the
+/// width), and share the row flexibly below the opening tier.
 @immutable
 class _ListColumns {
   const _ListColumns({
     required this.showElo,
-    required this.openingWidth,
+    required this.playerWidth,
     required this.showEval,
   });
 
   static const double gap = 10;
+  static const double eloGap = 8;
   static const double eloWidth = 38;
-  static const double resultWidth = 46;
+
+  /// The result slot. The finished pill fills it exactly, so "1–0" and
+  /// "½–½" pills share one box and the black side starts at the same x.
+  static const double resultWidth = 52;
   static const double evalWidth = 44;
+
+  /// Reserved inside every player column, live or finished: the title
+  /// slot before the name and the clock slot after it. A finished row
+  /// leaves both slots' text empty and nothing shifts.
+  static const double titleWidth = 28;
+  static const double clockWidth = 52;
 
   final bool showElo;
 
-  /// Non-zero when the opening column shows: each player column is then this
-  /// wide and the opening takes the rest, so the Elo stays beside its name.
-  final double openingWidth;
+  /// Fixed width of each player column in the opening tiers; 0 when the
+  /// two players share the row flexibly (narrow panes). The opening then
+  /// takes the rest, starting after the fixed columns.
+  final double playerWidth;
   final bool showEval;
+
+  bool get showOpening => playerWidth > 0;
 
   static _ListColumns forWidth(
     double width, {
@@ -556,20 +580,29 @@ class _ListColumns {
   }) {
     if (!width.isFinite) width = 1200;
     // Narrow panes keep players and result; Elo, then the eval, then the
-    // opening join as the row widens.
+    // opening join as the row widens. The thresholds are unchanged; only
+    // the player width becomes a step function instead of 20% of the row,
+    // with each step leaving the opening at least ~125 px beside the
+    // fixed columns (2×player + 248 of Elo/result/gaps/eval).
     final elo = width >= 420;
     final eval = showEval && width >= 560;
-    final opening =
-        hasOpening && width >= 760
-            ? (width * 0.2).clamp(170.0, 250.0).toDouble()
+    final player =
+        !hasOpening
+            ? 0.0
+            : width >= 894
+            ? 248.0
+            : width >= 830
+            ? 216.0
+            : width >= 766
+            ? 196.0
             : 0.0;
-    return _ListColumns(showElo: elo, openingWidth: opening, showEval: eval);
+    return _ListColumns(showElo: elo, playerWidth: player, showEval: eval);
   }
 }
 
 Widget _listPlayerSlot(_ListColumns columns, Widget cell) =>
-    columns.openingWidth > 0
-        ? SizedBox(width: columns.openingWidth, child: cell)
+    columns.showOpening
+        ? SizedBox(width: columns.playerWidth, child: cell)
         : Expanded(child: cell);
 
 int _ratingFor(GameCardData data, {required bool isWhite}) =>
@@ -613,8 +646,11 @@ class _ListResult extends StatelessWidget {
   Widget build(BuildContext context) {
     if (data.status.isFinished) {
       final leftIsWhite = _firstSideIsWhite(data);
+      // The pill fills the fixed result slot exactly: "1–0" and "½–½"
+      // share one box, centred tabular figures, on every row.
       return Container(
-        constraints: const BoxConstraints(minWidth: 38),
+        width: _ListColumns.resultWidth,
+        alignment: Alignment.center,
         padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
         decoration: BoxDecoration(
           color: kBlack3Color,
@@ -753,9 +789,12 @@ class _HorizontalEvalBar extends StatelessWidget {
 }
 
 /// One player's column, as the Table view's player cell: flag, title and
-/// name, left-aligned so names line up down the list; the clock sits at the
-/// column's end while the game runs. The rating has its own column. The
-/// winner's name is bold, the loser's dimmed.
+/// name, left-aligned so names line up down the list. The title and clock
+/// each hold a fixed slot inside the column: the slot is reserved whether
+/// the title is empty or the game is finished, so the name starts at the
+/// same x and truncates inside the column on every row, and a live clock
+/// never pushes the rating column. The rating has its own column beside
+/// it. The winner's name is bold, the loser's dimmed.
 class _ListPlayerCell extends StatelessWidget {
   const _ListPlayerCell({required this.data, required this.isWhite});
 
@@ -772,18 +811,21 @@ class _ListPlayerCell extends StatelessWidget {
     final lost = data.status.isFinished && result == '0';
     final won = data.status.isFinished && result == '1';
     final clock = _listClock(data, isWhite: isWhite);
+    final hasMark = data.matchPlayAnchorIsWhite != null;
     return LayoutBuilder(
       builder: (context, constraints) {
-        // A narrow column gives up the title before the name; the flag and
-        // the clock always stay.
-        final clockRoom = clock == null ? 0.0 : 72.0;
-        final showTitle =
-            title.isNotEmpty && constraints.maxWidth - clockRoom >= 110;
+        // Only a column too narrow for the fixed slots at all gives the
+        // title slot up, and it decides by column width alone: finished
+        // and live rows of one list (same width) always agree, unlike a
+        // rule that also read whether a clock was showing.
+        final markWidth = hasMark ? 15.0 : 0.0;
+        final reserveTitle = constraints.maxWidth - markWidth >= 180;
         return Row(
           children: [
             // Match play keeps side A first, so each player shows which
-            // colour they have in this game.
-            if (data.matchPlayAnchorIsWhite != null) ...[
+            // colour they have in this game. Every row of a match-play
+            // list carries the mark, so the flags still line up there.
+            if (hasMark) ...[
               MatchPlayColorMark(isWhite: isWhite),
               const SizedBox(width: 6),
             ],
@@ -795,13 +837,19 @@ class _ListPlayerCell extends StatelessWidget {
               borderRadius: BorderRadius.circular(2),
             ),
             const SizedBox(width: 8),
-            if (showTitle) ...[
-              DesktopPlainPlayerTitle(
-                title: title,
-                compact: true,
-                color: kPrimaryColor,
+            if (reserveTitle) ...[
+              SizedBox(
+                width: _ListColumns.titleWidth,
+                child:
+                    title.isEmpty
+                        ? null
+                        : DesktopPlainPlayerTitle(
+                          title: title,
+                          compact: true,
+                          color: kPrimaryColor,
+                        ),
               ),
-              const SizedBox(width: 5),
+              const SizedBox(width: 4),
             ],
             Expanded(
               child: Align(
@@ -819,8 +867,25 @@ class _ListPlayerCell extends StatelessWidget {
                 ),
               ),
             ),
-            if (clock != null) ...[const SizedBox(width: 8), clock],
             const SizedBox(width: 8),
+            // The clock slot is always reserved, empty when no clock is
+            // running. Figures right-align in it (tabular, so the digits
+            // never jitter as they tick); an over-the-hour clock scales
+            // down instead of overflowing into the rating column.
+            SizedBox(
+              width: _ListColumns.clockWidth,
+              child:
+                  clock == null
+                      ? null
+                      : Align(
+                        alignment: Alignment.centerRight,
+                        child: FittedBox(
+                          fit: BoxFit.scaleDown,
+                          alignment: Alignment.centerRight,
+                          child: clock,
+                        ),
+                      ),
+            ),
           ],
         );
       },
@@ -2030,30 +2095,37 @@ class DesktopGameCardsFlow extends StatelessWidget {
           final cellHeight = mainAxisExtent ?? cellWidth / aspect;
           final rows = (itemCount / columns).ceil();
           if (layout == DesktopCardLayout.list) {
-            // One panel holds every row; hairlines separate them.
+            // One panel holds every row; hairlines separate them. The
+            // panel wraps its rows instead of filling a tight-height
+            // host: Home's event row is sized for five rows, and a
+            // one-game section must collapse to its single row rather
+            // than stretch the panel into a tall empty box.
             return Padding(
               padding: padding ?? EdgeInsets.zero,
               child: DesktopGameListPanelScope(
-                child: DecoratedBox(
-                  decoration: kDesktopGameListPanelDecoration,
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(
-                      vertical: kGameListPanelPadding,
-                    ),
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      // Rows span the panel's full width.
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        for (var i = 0; i < itemCount; i++)
-                          SizedBox(
-                            height: cellHeight,
-                            child: desktopGameListRowDivider(
-                              i,
-                              itemBuilder(context, i),
+                child: Align(
+                  alignment: Alignment.topLeft,
+                  child: DecoratedBox(
+                    decoration: kDesktopGameListPanelDecoration,
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(
+                        vertical: kGameListPanelPadding,
+                      ),
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        // Rows span the panel's full width.
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          for (var i = 0; i < itemCount; i++)
+                            SizedBox(
+                              height: cellHeight,
+                              child: desktopGameListRowDivider(
+                                i,
+                                itemBuilder(context, i),
+                              ),
                             ),
-                          ),
-                      ],
+                        ],
+                      ),
                     ),
                   ),
                 ),

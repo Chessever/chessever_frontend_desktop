@@ -926,8 +926,10 @@ void main() {
           layout: layout,
           data: _cardData.copyWith(matchPlayAnchorIsWhite: false),
         );
-        final a = tester.getTopLeft(find.textContaining('Naka'));
-        final b = tester.getTopLeft(find.textContaining('Erdo'));
+        // Three-letter fragments: at this harness width the reserved
+        // clock slot clips the displayed surname to three letters.
+        final a = tester.getTopLeft(find.textContaining('Nak'));
+        final b = tester.getTopLeft(find.textContaining('Erd'));
         // List view is a results line (side A on the left); Card and Grid
         // stack the players (side A on top).
         if (layout == DesktopCardLayout.list) {
