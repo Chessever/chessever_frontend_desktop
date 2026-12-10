@@ -856,6 +856,8 @@ class DesktopDeepLinkRouter {
         uri,
         properties: {'link_type': 'broadcast'},
       );
+      // A failed lookup must say so, not leave the user on Home guessing.
+      _notify("Couldn't open that event.", error: true);
       return true;
     } finally {
       _routing = false;
@@ -901,6 +903,8 @@ class DesktopDeepLinkRouter {
         uri,
         properties: {'link_type': 'game'},
       );
+      // A failed lookup must say so, not leave the user on Home guessing.
+      _notify("Couldn't open that game.", error: true);
       return true;
     } finally {
       _routing = false;

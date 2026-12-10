@@ -5,6 +5,7 @@ import 'package:flutter_test/flutter_test.dart';
 
 import 'package:chessever/desktop/services/chessconnect/chessconnect_bridge.dart';
 import 'package:chessever/desktop/services/chessconnect/chessconnect_sources.dart';
+import 'package:chessever/desktop/services/play/bot_identity.dart';
 import 'package:chessever/desktop/services/play/play_models.dart';
 import 'package:chessever/desktop/state/play_session.dart';
 
@@ -115,15 +116,154 @@ void main() {
         'e2e9',
         'e2e4k',
         'e7e8p',
-        'e2e2',
         'O-O',
         'e4',
         'e2e4\u0000',
         '<img src=x onerror=alert(1)>',
         'e2e4' * 1000,
       ]) {
-        expect(bridge.move(raw).ok, isFalse, reason: '$raw');
+        expect(
+          bridge.move(raw),
+          (ok: false, message: 'invalid move'),
+          reason: '$raw',
+        );
       }
+    });
+
+    test('the same answers on the analysis board and in Play', () {
+      // Every well-formed move a board will not play is "refused", on both
+      // surfaces; "invalid move" is only for a string that is not strict UCI.
+      const cases = <String, Map<String, String?>>{
+        // null: played.
+        'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1': {
+          'e2e4': null,
+          'e2e5': 'refused',
+          'e7e5': 'refused',
+          'e2e2': 'refused',
+          'a1a1': 'refused',
+          'e2e4q': 'refused',
+          'e2e4k': 'invalid move',
+          'E2E4': 'invalid move',
+        },
+        '8/4P3/8/8/8/8/k7/4K3 w - - 0 1': {
+          'e7e8': 'refused',
+          'e1d1q': 'refused',
+          'e7e8p': 'invalid move',
+          'e7e8q': null,
+        },
+        'r3k2r/8/8/8/8/8/8/R3K2R w KQkq - 0 1': {
+          'e1g1': null,
+          'e1c1': null,
+          'e1b1': 'refused',
+        },
+      };
+      cases.forEach((fen, moves) {
+        moves.forEach((uci, message) {
+          final expected = (ok: message == null, message: message);
+          now = now.add(const Duration(seconds: 1));
+          bridge.attach(Object(), boardAt(fen));
+          expect(bridge.move(uci), expected, reason: 'board $fen $uci');
+
+          now = now.add(const Duration(seconds: 1));
+          var state = debugInitialPlayState(
+            PlayConfig.defaults.copyWith(color: PlayColorChoice.white),
+          ).copyWith(position: Chess.fromSetup(Setup.parseFen(fen)));
+          bridge.attach(
+            Object(),
+            PlayChessconnectSource(
+              readState: () => state,
+              playHumanMove: (move) {
+                state = state.copyWith(
+                  position: state.position.play(NormalMove.fromUci(move)),
+                );
+                return true;
+              },
+              gameKey: 'g',
+              now: () => now,
+            ),
+          );
+          expect(bridge.move(uci), expected, reason: 'play $fen $uci');
+        });
+      });
+    });
+
+    test('syntax is judged before the board, the board before the rate', () {
+      expect(bridge.move('e2e4k'), (ok: false, message: 'invalid move'));
+      expect(bridge.move('e2e2'), (ok: false, message: 'no board'));
+
+      final source = _CountingSource();
+      bridge.attach(Object(), source);
+      for (var i = 0; i < 8; i++) {
+        expect(bridge.move('e2e4').ok, isTrue);
+      }
+      expect(bridge.move('e2e4k'), (ok: false, message: 'invalid move'));
+      expect(bridge.move('e2e2'), (ok: false, message: 'too many moves'));
+    });
+
+    test('a board with nothing on it answers "no board", free of charge', () {
+      final empty = BoardChessconnectSource(applyMove: (_) {});
+      bridge.attach(Object(), empty);
+      expect(bridge.state(), isNull);
+      for (var i = 0; i < 20; i++) {
+        expect(bridge.move('e2e4'), (ok: false, message: 'no board'));
+      }
+
+      bridge.attach(
+        Object(),
+        PlayChessconnectSource(
+          readState: () => null,
+          playHumanMove: (_) => true,
+          gameKey: 'g',
+          now: () => now,
+        ),
+      );
+      expect(bridge.move('e2e4'), (ok: false, message: 'no board'));
+
+      // No rate token was spent on any of those.
+      bridge.attach(Object(), boardAt(Chess.initial.fen));
+      expect(bridge.move('e2e4').ok, isTrue);
+    });
+
+    test('a dead position still takes moves on the analysis board', () {
+      // K+N vs K is drawn, but, as on Lichess, the user and a self-moving
+      // board can play on. getState stays "ongoing" (spec 4.8).
+      const dead = '8/8/8/4k3/8/8/8/4K1N1 w - - 0 1';
+      final applied = <NormalMove>[];
+      bridge.attach(Object(), boardAt(dead, applied: applied));
+      expect(bridge.move('g1f3'), (ok: true, message: null));
+      expect(applied.single.uci, 'g1f3');
+      expect(bridge.state()!['state'], 'ongoing');
+      expect(bridge.state()!['result'], isNull);
+      expect(bridge.move('e5e4'), (ok: true, message: null));
+      expect(analysisBoardTakesMoves(Chess.fromSetup(Setup.parseFen(dead))),
+          isTrue);
+    });
+
+    test('mate and stalemate take no move, from the mouse or the board', () {
+      // White mates with Qh5xf7; the source still says it accepts moves
+      // until the next build, but the position has none to give.
+      const beforeMate =
+          'r1bqkb1r/pppp1ppp/2n2n2/4p2Q/2B1P3/8/PPPP1PPP/RNB1K1NR w KQkq - 4 4';
+      final applied = <NormalMove>[];
+      bridge.attach(Object(), boardAt(beforeMate, applied: applied));
+      expect(bridge.move('h5f7').ok, isTrue);
+      expect(bridge.move('e8f7'), (ok: false, message: 'refused'));
+      expect(bridge.move('e8e7'), (ok: false, message: 'refused'));
+      expect(applied, hasLength(1));
+
+      const stalemate = '7k/5Q2/6K1/8/8/8/8/8 b - - 0 1';
+      expect(
+        analysisBoardTakesMoves(Chess.fromSetup(Setup.parseFen(stalemate))),
+        isFalse,
+      );
+    });
+
+    test('a legal move is legal in a dead position', () {
+      final dead = Chess.fromSetup(
+        Setup.parseFen('8/8/8/4k3/8/8/8/4K1N1 w - - 0 1'),
+      );
+      expect(chessconnectLegalMove(dead, NormalMove.fromUci('g1f3')), isNotNull);
+      expect(chessconnectLegalMove(dead, NormalMove.fromUci('e5e4')), isNull);
     });
 
     test('plays a legal move and reports the new position at once', () {
@@ -290,6 +430,43 @@ void main() {
       expect(played, ['e2e4']);
     });
 
+    test('a game from a dead position takes the move the mouse takes, then '
+        'ends drawn', () {
+      final notifier = PlaySessionNotifier(
+        config: PlayConfig.defaults.copyWith(
+          color: PlayColorChoice.white,
+          startingFen: '8/8/8/4k3/8/8/8/4K1N1 w - - 0 1',
+        ),
+        engineBinaryPath: '',
+        botIdentity: const BotIdentity(
+          firstName: 'Test',
+          lastName: 'Bot',
+          countryCode: 'US',
+          elo: 1500,
+        ),
+        bootEngine: false,
+      );
+      addTearDown(notifier.dispose);
+      bridge.attach(
+        Object(),
+        PlayChessconnectSource(
+          readState: () => notifier.state,
+          playHumanMove: notifier.playHumanMove,
+          gameKey: 'g',
+          now: () => now,
+        ),
+      );
+
+      expect(bridge.move('g1f3'), (ok: true, message: null));
+      expect(notifier.state.endReason, PlayEndReason.insufficientMaterial);
+      final state = bridge.state()!;
+      expect(state['state'], 'finished');
+      expect(state['result'], '1/2-1/2');
+      expect((state['clock']! as Map)['running'], isNull);
+      now = now.add(const Duration(seconds: 1));
+      expect(bridge.move('e1d1'), (ok: false, message: 'refused'));
+    });
+
     test('the clock counting down is not a change; a move is', () {
       final state = playState().copyWith(
         activeClock: Side.white,
@@ -327,7 +504,12 @@ class _CountingSource implements ChessconnectSource {
   int moves = 0;
 
   @override
-  ChessconnectSnapshot? snapshot() => null;
+  ChessconnectSnapshot? snapshot() => ChessconnectSnapshot(
+    gameKey: 'counting',
+    state: ChessconnectGameState.ongoing,
+    playerColor: ChessconnectPlayerColor.both,
+    fen: Chess.initial.fen,
+  );
 
   @override
   bool playMove(NormalMove move) {

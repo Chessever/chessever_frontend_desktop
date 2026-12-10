@@ -10,7 +10,7 @@ connect button.
 | Surface | What Chessconnect sees | What a board move does |
 |---|---|---|
 | Play vs Stockfish, Leela, Maia | User's colour, live position, clocks, result | `PlaySessionNotifier.playHumanMove`: only on the user's turn, never a premove, no promotion dialog |
-| Board tab (analysis, broadcasts, collections, imported PGNs, Game Report) | The position shown, orientation; `playerColor: both`, no clock or result (spec 4.8) | Follows the line or adds a variation, like a mouse move |
+| Board tab (analysis, broadcasts, collections, imported PGNs, Game Report) | The position shown, orientation; `playerColor: both`, no clock or result (spec 4.8) | Follows the line or adds a variation, like a mouse move. A dead position (K+N vs K) still takes moves, as on Lichess; mate and stalemate do not |
 | Anything else | `getState()` returns `null` | Refused |
 
 Code: `lib/desktop/services/chessconnect/` (shared rules and sources),
@@ -31,6 +31,14 @@ board). Tests: `test/desktop/chessconnect_bridge_test.dart`.
   (`^[a-h][1-8][a-h][1-8][qrbn]?$`), at most 8 per second, to the focused
   board only, and through the same legality and turn rules as a mouse move.
   Takeback, resign, draw, navigation and settings are not exposed.
+- **One answer per case, on every surface.** `move()` returns
+  `{ok: false, message}` with `invalid move` only for a value that is not a
+  string matching the pattern above; `no board` when no focused board has a
+  position (`getState()` is `null`); `too many moves` over the rate limit;
+  and `refused` for every well-formed move the board will not play (illegal,
+  out of turn, a piece put back on its own square, a missing or extra
+  promotion letter, the bot thinking, the game over, a preview or the
+  promotion picker open). `invalid move` and `no board` cost no rate token.
 - **The object cannot be tampered with.** It is frozen and defined read-only,
   non-configurable on `window`, and installed only in the top-level window
   (never when another site frames the app).
@@ -49,6 +57,9 @@ board). Tests: `test/desktop/chessconnect_bridge_test.dart`.
 
 ## Known limits
 
+- Play from a dead starting position (Board Editor "Play from here" with
+  K+N vs K) is not drawn until the first move; the mouse and a board move
+  then end it as `1/2-1/2`, exactly alike.
 - Chess960 is not offered in Play, so `variant` is always `standard`.
 - The connect slot only takes space after Chessconnect has called
   `onConnectionChange`, and shrinks to 1 px when it stays empty (the phone
