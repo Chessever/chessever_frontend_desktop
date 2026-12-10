@@ -52,13 +52,12 @@ class EvalRepository extends BaseRepository {
           'pvs': eval.pvs,
           if (eval.multiPv != null) 'multi_pv': eval.multiPv,
         };
-        final updated =
-            await supabase
-                .from('evals')
-                .update(updatePayload)
-                .eq('id', id)
-                .select()
-                .single();
+        final updated = await supabase
+            .from('evals')
+            .update(updatePayload)
+            .eq('id', id)
+            .select()
+            .single();
         print('Eval record updated for position ${eval.positionId} (id=$id)');
         return Evals.fromJson(updated);
       }
@@ -69,14 +68,20 @@ class EvalRepository extends BaseRepository {
     }
 
     final payload = eval.toJson();
-    final newData =
-        await supabase.from('evals').insert(payload).select().single();
+    final newData = await supabase
+        .from('evals')
+        .insert(payload)
+        .select()
+        .single();
     return Evals.fromJson(newData);
   });
 
   Future<Evals?> getById(int id) => handleApiCall(() async {
-    final data =
-        await supabase.from('evals').select().eq('id', id).maybeSingle();
+    final data = await supabase
+        .from('evals')
+        .select()
+        .eq('id', id)
+        .maybeSingle();
     return data != null ? Evals.fromJson(data) : null;
   });
 
@@ -126,27 +131,26 @@ class EvalRepository extends BaseRepository {
     final pos = await posRepo.getByFen(fen);
     if (pos == null) return null;
 
-    final evals =
-        (await getByPositionId(pos.id))
-            .where((e) => e.depth >= minDepth)
-            .where((e) => _isEvalLegalForFen(fen, e))
-            .toList();
+    final evals = (await getByPositionId(pos.id))
+        .where((e) => e.depth >= minDepth)
+        .where((e) => _isEvalLegalForFen(fen, e))
+        .toList();
     if (evals.isEmpty) return null;
 
     Evals? selectBestMatch(Iterable<Evals> candidates) {
       if (candidates.isEmpty) return null;
-      final sorted =
-          candidates.toList()..sort((a, b) {
-            final multiA = (a.multiPv ?? a.pvs.length);
-            final multiB = (b.multiPv ?? b.pvs.length);
-            if (b.depth != a.depth) {
-              return b.depth.compareTo(a.depth); // prefer deeper depth
-            }
-            if (multiB != multiA) {
-              return multiB.compareTo(multiA); // then prefer higher PV count
-            }
-            return 0;
-          });
+      final sorted = candidates.toList()
+        ..sort((a, b) {
+          final multiA = (a.multiPv ?? a.pvs.length);
+          final multiB = (b.multiPv ?? b.pvs.length);
+          if (b.depth != a.depth) {
+            return b.depth.compareTo(a.depth); // prefer deeper depth
+          }
+          if (multiB != multiA) {
+            return multiB.compareTo(multiA); // then prefer higher PV count
+          }
+          return 0;
+        });
       return sorted.first;
     }
 
@@ -170,6 +174,38 @@ class EvalRepository extends BaseRepository {
     }
 
     return selectBestMatch(evals.where((e) => e.pvs.isNotEmpty));
+  }
+
+  /// The deepest evaluation the live analysis writer published for [fen]
+  /// (the contract's store B fallback behind gamebase), or null.
+  ///
+  /// Server rows are the ones the writer marked: `source = 'server'` once
+  /// the guard migration lands, or every pv carrying
+  /// `"source": "chessever-live"` before it. Client rows never qualify, so
+  /// a phone's shallow cached search cannot masquerade as the server's.
+  /// Scores are read as White's point of view only.
+  Future<CloudEval?> fetchServerEval(String fen) async {
+    final posRepo = ref.read(positionRepositoryProvider);
+    final pos = await posRepo.getByFen(fen);
+    if (pos == null) return null;
+
+    final serverRows = (await getByPositionId(pos.id))
+        .where(_isServerRow)
+        .where((e) => e.pvs.isNotEmpty)
+        .where((e) => _isEvalLegalForFen(fen, e))
+        .toList();
+    if (serverRows.isEmpty) return null;
+
+    serverRows.sort((a, b) {
+      if (b.depth != a.depth) return b.depth.compareTo(a.depth);
+      return b.pvs.length.compareTo(a.pvs.length);
+    });
+    return evalsToCloudEval(fen, serverRows.first);
+  }
+
+  bool _isServerRow(Evals eval) {
+    if (eval.source == 'server') return true;
+    return eval.pvs.any((pv) => pv is Map && pv['source'] == 'chessever-live');
   }
 
   /// Batch fetch evals for multiple FENs - much faster than individual fetches

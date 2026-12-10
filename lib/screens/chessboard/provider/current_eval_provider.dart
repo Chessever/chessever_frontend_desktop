@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 import 'package:chessever/providers/engine_settings_provider.dart';
 import 'package:chessever/repository/lichess/cloud_eval/cloud_eval.dart';
+import 'package:chessever/repository/eval/server_eval.dart';
 import 'package:chessever/repository/local_storage/local_eval/local_eval_cache.dart';
 import 'package:chessever/repository/gamebase/gamebase_repository.dart';
 import 'package:chessever/repository/supabase/game/game_repository.dart';
@@ -11,6 +12,7 @@ import 'package:chessever/repository/supabase/evals/persist_cloud_eval.dart';
 import 'package:chessever/utils/pgn_last_move_eval.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart'
     show FutureProvider, Provider, Ref;
+
 import 'card_pgn_batcher.dart';
 import 'stockfish_singleton.dart';
 
@@ -134,6 +136,65 @@ void _trimOldest(Map<String, Object?> map) {
 }
 
 CloudEval? _gameCardPgnEval(String fen) => _gameCardPgnEvals[fen]?.eval;
+
+/// The depth a PGN `[%eval]` counts for when sources compete (contract rule
+/// for cards): the tag's own depth when it carries a deeper one, else 15 —
+/// the depth the live report lane searches at.
+CloudEval? _pgnEvalAtContractDepth(CloudEval? eval) {
+  if (eval == null) return null;
+  if (eval.depth >= 15) return eval;
+  return CloudEval(
+    fen: eval.fen,
+    knodes: eval.knodes,
+    depth: 15,
+    pvs: eval.pvs,
+    requestedMultiPv: eval.requestedMultiPv,
+  );
+}
+
+/// [primary]'s lines at [primary]'s depth, topped up with [extras] whose
+/// first move primary does not already show.
+CloudEval _mergeCloudEvalLines({
+  required CloudEval primary,
+  required List<Pv> extras,
+  required int desiredLines,
+}) {
+  final seenFirstMoves = <String>{};
+  final pvs = <Pv>[];
+  void offer(Pv pv) {
+    if (pvs.length >= desiredLines) return;
+    final moves = pv.moves.trim();
+    if (moves.isEmpty) return;
+    if (!seenFirstMoves.add(moves.split(RegExp(r'\s+')).first)) return;
+    pvs.add(pv);
+  }
+
+  primary.pvs.forEach(offer);
+  extras.forEach(offer);
+  return CloudEval(
+    fen: primary.fen,
+    knodes: primary.knodes,
+    depth: primary.depth,
+    pvs: pvs,
+    requestedMultiPv: desiredLines,
+  );
+}
+
+/// One server read through the shared reader (gamebase, then Supabase server
+/// rows), validated for board-style consumers.
+Future<CloudEval?> _readServerEval(
+  Ref ref,
+  String fen, {
+  required String sourceTag,
+}) async {
+  try {
+    final eval = await ref.read(serverEvalReaderProvider).fetch(fen);
+    if (eval != null && _isValidEvaluation(eval)) return eval;
+  } catch (e) {
+    debugPrint('⚠️ $sourceTag: server eval error: $e');
+  }
+  return null;
+}
 
 final _cardPgnBatcherProvider = Provider<CardPgnBatcher>((ref) {
   final batcher = CardPgnBatcher(
@@ -313,32 +374,30 @@ final cascadeEvalProvider = FutureProvider.family.autoDispose<
   final fen = params.fen;
   final multiPV = params.multiPV;
   final local = ref.watch(localEvalCacheProvider);
-  final persist = ref.watch(persistCloudEvalProvider);
-  final gamebase = ref.read(gamebaseRepositoryProvider);
 
   if (fen.isEmpty) {
     return _emptyCloudEval(fen, multiPV: multiPV);
   }
 
-  // 1️⃣  Local cache (with multiPV in key)
+  // 1️⃣  Local cache and the server race; the deeper row wins, so a shallow
+  // cached search can no longer hide a deeper server row. A local row that
+  // already stands on its own returns without waiting for the network.
   final cachedLocal = await _readLocalEvalFast(
     local: local,
     fen: fen,
     multiPV: multiPV,
     sourceTag: 'cascadeEval',
   );
-  if (cachedLocal != null) {
+  if (cachedLocal != null &&
+      cachedLocal.depth >= boardEvalSufficientDepth &&
+      cachedLocal.pvs.length >= multiPV) {
     return cachedLocal;
   }
-  final gamebaseEval = await _readGamebaseEvalFast(
-    gamebase: gamebase,
-    local: local,
-    persist: persist,
-    fen: fen,
-    sourceTag: 'cascadeEval',
-  );
-  if (gamebaseEval != null) {
-    return gamebaseEval;
+  final serverEval = await _readServerEval(ref, fen, sourceTag: 'cascadeEval');
+  final bestBeforeEngine = pickDeeperCloudEval(cachedLocal, serverEval);
+  if (bestBeforeEngine != null &&
+      serverEvalIsSufficient(bestBeforeEngine, desiredLines: multiPV)) {
+    return bestBeforeEngine;
   }
 
   // 2️⃣  Supabase (DISABLED - using Gamebase + Stockfish only)
@@ -457,6 +516,16 @@ final cascadeEvalProvider = FutureProvider.family.autoDispose<
       );
     }
 
+    // Deepest wins over the engine too: a shallower local search never
+    // replaces the server/cache reading; it only adds lines it lacks.
+    if (bestBeforeEngine != null &&
+        cloudFromSf.depth <= bestBeforeEngine.depth) {
+      return _mergeCloudEvalLines(
+        primary: bestBeforeEngine,
+        extras: cloudFromSf.pvs,
+        desiredLines: resolvedMultiPv,
+      );
+    }
     return cloudFromSf;
   } catch (engineError, engineStack) {
     debugPrint('❌ cascadeEval: Stockfish failed for $fen: $engineError');
@@ -500,32 +569,29 @@ final cascadeEvalProviderForBoard = FutureProvider.family.autoDispose<
   final fen = params.fen;
   final multiPV = params.multiPV;
   final local = ref.watch(localEvalCacheProvider);
-  final persist = ref.watch(persistCloudEvalProvider);
-  final gamebase = ref.read(gamebaseRepositoryProvider);
 
   if (fen.isEmpty) {
     return _emptyCloudEval(fen, multiPV: multiPV);
   }
 
-  // 1️⃣ Check local cache first (instant, with multiPV in key)
+  // 1️⃣ Local cache and the server race; the deeper row wins (see
+  // cascadeEvalProvider). A local row deep enough to stand on its own
+  // returns without the network wait.
   final cachedLocal = await _readLocalEvalFast(
     local: local,
     fen: fen,
     multiPV: multiPV,
     sourceTag: 'board',
   );
-  if (cachedLocal != null) {
+  if (cachedLocal != null &&
+      cachedLocal.depth >= boardEvalSufficientDepth &&
+      cachedLocal.pvs.length >= multiPV) {
     return cachedLocal;
   }
-  final gamebaseEval = await _readGamebaseEvalFast(
-    gamebase: gamebase,
-    local: local,
-    persist: persist,
-    fen: fen,
-    sourceTag: 'board',
-  );
-  if (gamebaseEval != null) {
-    return gamebaseEval;
+  final serverEval = await _readServerEval(ref, fen, sourceTag: 'board');
+  final best = pickDeeperCloudEval(cachedLocal, serverEval);
+  if (best != null) {
+    return best;
   }
 
   // 2️⃣ Query Supabase (DISABLED - using Gamebase + Stockfish only)
@@ -590,10 +656,11 @@ final cascadeEvalProviderForBoard = FutureProvider.family.autoDispose<
 // - Priority: Show depth 12 FAST, then continuously improve to 50
 
 /// Evaluation provider for game cards and FEN previews.
-/// Uses the game's own PGN eval → local cache → (a finished game whose row
-/// came without its PGN) that PGN → Gamebase, and falls back to low-priority
-/// local Stockfish only when none has a score. Any available depth is
-/// accepted for these sources on these non-board surfaces.
+/// The game's own PGN eval (depth counts as 15), the local cache, (a finished
+/// game whose row came without its PGN) that PGN and Gamebase race; the
+/// deeper row wins. Falls back to low-priority local Stockfish only when
+/// none has a score, so a live game the server is writing never starts an
+/// engine.
 ///
 /// The analysis Worker writes `[%eval]` on every move of the games it
 /// reports, so the engine is left for the few positions nothing has scored.
@@ -610,29 +677,20 @@ final gameCardEvalWithStockfishFallbackProvider = FutureProvider.family.autoDisp
     return _emptyCloudEval(fen, multiPV: 1);
   }
 
-  final fromPgn = _gameCardPgnEval(fen);
-  if (fromPgn != null) return fromPgn;
-
   const multiPV = 1;
 
-  final cachedLocal = await _readLocalEvalFast(
+  // PGN (depth counts as 15), local cache and Gamebase race; the deeper row
+  // wins. While any of them has a score the engine never starts — a live
+  // game the server is writing is never handed to local Stockfish.
+  final fromPgn = _pgnEvalAtContractDepth(_gameCardPgnEval(fen));
+  final localFuture = _readLocalEvalFast(
     local: local,
     fen: fen,
     multiPV: multiPV,
     sourceTag: 'gameCard',
     acceptCpOnly: true,
   );
-  if (cachedLocal != null) {
-    return cachedLocal;
-  }
-  // A finished game whose row came without its PGN: its PGN almost always
-  // records the score, so read it (after the list stops scrolling) before
-  // Gamebase and long before the engine.
-  final fromFinishedPgn = await _readFinishedCardPgnEval(ref, fen);
-  if (fromFinishedPgn != null) {
-    return fromFinishedPgn;
-  }
-  final gamebaseEval = await _readGamebaseEvalFast(
+  final serverFuture = _readGamebaseEvalFast(
     gamebase: gamebase,
     local: local,
     persist: persist,
@@ -640,8 +698,17 @@ final gameCardEvalWithStockfishFallbackProvider = FutureProvider.family.autoDisp
     sourceTag: 'gameCard',
     acceptCpOnly: true,
   );
-  if (gamebaseEval != null) {
-    return gamebaseEval;
+  final cachedLocal = await localFuture;
+  var best = pickDeeperCloudEval(fromPgn, cachedLocal);
+  if (best == null) {
+    // A finished game whose row came without its PGN: its PGN almost always
+    // records the score, so read it (after the list stops scrolling) long
+    // before the engine.
+    best = _pgnEvalAtContractDepth(await _readFinishedCardPgnEval(ref, fen));
+  }
+  best = pickDeeperCloudEval(best, await serverFuture);
+  if (best != null) {
+    return best;
   }
 
   // Supabase lookup (DISABLED - using Gamebase + Stockfish only)
@@ -748,9 +815,6 @@ final gameCardEvalCacheOnlyProvider = FutureProvider.family
         return _emptyCloudEval(fen, multiPV: 1);
       }
 
-      final fromPgn = _gameCardPgnEval(fen);
-      if (fromPgn != null) return fromPgn;
-
       var gated = false;
       final cached = await _readGameCardCacheOrRemoteEval(
         ref: ref,
@@ -798,6 +862,9 @@ Future<CloudEval?> _readGameCardCacheOrRemoteEval({
   final persist = ref.watch(persistCloudEvalProvider);
   final gamebase = ref.read(gamebaseRepositoryProvider);
 
+  // PGN (depth counts as 15) and the local cache race first; the deeper
+  // row wins, so a shallow cached search cannot hide a deeper PGN score.
+  final fromPgn = _pgnEvalAtContractDepth(_gameCardPgnEval(fen));
   final cachedLocal = await _readLocalEvalFast(
     local: local,
     fen: fen,
@@ -805,23 +872,20 @@ Future<CloudEval?> _readGameCardCacheOrRemoteEval({
     sourceTag: sourceTag,
     acceptCpOnly: true,
   );
-  if (cachedLocal != null) {
-    return cachedLocal;
-  }
+  var best = pickDeeperCloudEval(fromPgn, cachedLocal);
 
-  // A finished game whose row came without its PGN: read the PGN (it waits
-  // for the list to stop scrolling) before asking Gamebase, which rarely
-  // holds broadcast positions.
-  final fromPgn = await _readFinishedCardPgnEval(ref, fen);
-  if (fromPgn != null) {
-    return fromPgn;
+  if (best == null) {
+    // A finished game whose row came without its PGN: read the PGN (it waits
+    // for the list to stop scrolling) before asking Gamebase, which rarely
+    // holds broadcast positions.
+    best = _pgnEvalAtContractDepth(await _readFinishedCardPgnEval(ref, fen));
   }
 
   if (gameCardEvalScrollGate) {
     onGated?.call();
-    return null;
+    return best;
   }
-  return _readGamebaseEvalFast(
+  final serverEval = await _readGamebaseEvalFast(
     gamebase: gamebase,
     local: local,
     persist: persist,
@@ -829,4 +893,5 @@ Future<CloudEval?> _readGameCardCacheOrRemoteEval({
     sourceTag: sourceTag,
     acceptCpOnly: true,
   );
+  return pickDeeperCloudEval(best, serverEval);
 }

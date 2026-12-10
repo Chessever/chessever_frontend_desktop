@@ -6,6 +6,12 @@ class Evals {
   final List<dynamic> pvs;
   final int? multiPv; // Number of principal variations
 
+  /// Who wrote the row (`server` for the live analysis writer, `client` for
+  /// app writes), when the table carries the column. Null on rows read from
+  /// a schema without it; the live writer's rows are still recognised by the
+  /// `source` key inside each pv (see `EvalRepository.fetchServerEval`).
+  final String? source;
+
   Evals({
     this.id,
     required this.positionId,
@@ -13,6 +19,7 @@ class Evals {
     required this.depth,
     required this.pvs,
     this.multiPv,
+    this.source,
   });
 
   factory Evals.fromJson(Map<String, dynamic> json) => Evals(
@@ -22,6 +29,7 @@ class Evals {
     depth: json['depth'],
     pvs: json['pvs'] ?? [],
     multiPv: json['multi_pv'],
+    source: json['source'] as String?,
   );
 
   Map<String, dynamic> toJson() => {
@@ -40,5 +48,6 @@ class Evals {
     depth: depth,
     pvs: pvs ?? this.pvs,
     multiPv: multiPv ?? this.multiPv,
+    source: source,
   );
 }

@@ -8,6 +8,7 @@ import 'package:chessever/desktop/state/board_analysis_preferences.dart';
 import 'package:chessever/desktop/state/play_help_modules.dart';
 import 'package:chessever/providers/engine_settings_provider.dart';
 import 'package:chessever/providers/live_stream_lifecycle_provider.dart';
+import 'package:chessever/repository/eval/server_eval.dart';
 import 'package:chessever/repository/lichess/cloud_eval/cloud_eval.dart';
 import 'package:chessever/screens/chessboard/provider/stockfish_singleton.dart';
 
@@ -136,6 +137,124 @@ class BoardEvalState {
   }
 }
 
+/// [primary] kept whole (trimmed to [desiredLines]); [extras] only fill the
+/// slots primary does not have, skipping any line whose first move primary
+/// already shows. This is deepest-wins for lines: a shallower source may add
+/// missing lines, never replace a deeper source's line 1.
+@visibleForTesting
+List<BoardPv> mergeBoardPvs({
+  required List<BoardPv> primary,
+  required List<BoardPv> extras,
+  required int desiredLines,
+}) {
+  final out = <BoardPv>[];
+  final seenFirstMoves = <String>{};
+  void offer(BoardPv pv) {
+    if (out.length >= desiredLines) return;
+    final moves = pv.moves.trim();
+    final first = moves.isEmpty ? '' : moves.split(RegExp(r'\s+')).first;
+    if (first.isEmpty || !seenFirstMoves.add(first)) return;
+    out.add(pv);
+  }
+
+  for (final pv in primary) {
+    offer(pv);
+  }
+  for (final pv in extras) {
+    offer(pv);
+  }
+  return List<BoardPv>.unmodifiable(out);
+}
+
+/// The reading the previous position last showed, kept so the next position
+/// can be seeded from the line that was actually played (contract rule 4)
+/// instead of falling back to a cold depth-0 search. Panel-local display
+/// caches die with their panel; this survives the provider change that a
+/// new move causes.
+({String fen, BoardEvalState state})? _lastBoardReading;
+
+void _recordLastBoardReading(String fen, BoardEvalState state) {
+  if (state.pvs.isEmpty || state.statusText != null) return;
+  _lastBoardReading = (fen: fen, state: state);
+}
+
+@visibleForTesting
+void resetLastBoardReadingForTest() {
+  _lastBoardReading = null;
+}
+
+/// Continuity seed for [childFen]: when the move that led here was the first
+/// move of a line [parent] showed for [parentFen], the child starts from
+/// that line — its score, depth parent.depth - 1, the PV without its first
+/// move — until something deeper arrives. Mate distances move one step
+/// toward zero when the side that just moved is the mating side.
+@visibleForTesting
+BoardEvalState? seededChildBoardEval({
+  required String parentFen,
+  required BoardEvalState parent,
+  required String childFen,
+}) {
+  if (parent.depth < 2 || parent.pvs.isEmpty) return null;
+  try {
+    final position = Chess.fromSetup(Setup.parseFen(parentFen));
+    final childKey = liveEvalFenKey(childFen);
+    for (final pv in parent.pvs) {
+      final tokens = pv.moves
+          .trim()
+          .split(RegExp(r'\s+'))
+          .where((token) => token.isNotEmpty)
+          .toList(growable: false);
+      if (tokens.isEmpty) continue;
+      final spellings = <String>[tokens.first];
+      final alternate = _alternateCastlingUci(tokens.first);
+      if (alternate != null) spellings.add(alternate);
+      for (final uci in spellings) {
+        final move = Move.parse(uci);
+        if (move == null || !position.isLegal(move)) continue;
+        if (liveEvalFenKey(position.play(move).fen) != childKey) continue;
+        var mate = pv.mate;
+        if (mate != null && mate != 0) {
+          final moverIsWhite = position.turn == Side.white;
+          if (mate > 0 && moverIsWhite) {
+            mate = mate - 1;
+          } else if (mate < 0 && !moverIsWhite) {
+            mate = mate + 1;
+          }
+        }
+        return BoardEvalState(
+          pvs: <BoardPv>[
+            BoardPv(
+              evaluation: pv.evaluation,
+              mate: mate,
+              moves: tokens.skip(1).join(' '),
+            ),
+          ],
+          isEvaluating: true,
+          depth: parent.depth - 1,
+        );
+      }
+    }
+  } catch (_) {
+    return null;
+  }
+  return null;
+}
+
+/// The other spelling of a castling UCI (`e1g1` vs dartchess's `e1h1`).
+String? _alternateCastlingUci(String uci) {
+  const pairs = <String, String>{
+    'e1h1': 'e1g1',
+    'e1g1': 'e1h1',
+    'e1a1': 'e1c1',
+    'e1c1': 'e1a1',
+    'e8h8': 'e8g8',
+    'e8g8': 'e8h8',
+    'e8a8': 'e8c8',
+    'e8c8': 'e8a8',
+  };
+  return pairs[uci];
+}
+
 @visibleForTesting
 int monotonicSearchDepth({required int current, required int incoming}) {
   return incoming > current ? incoming : current;
@@ -177,7 +296,9 @@ class BoardEvalNotifier extends StateNotifier<BoardEvalState> {
     this.fen,
     this.config, {
     @visibleForTesting StockfishSingleton? stockfish,
+    @visibleForTesting ServerEvalReader? serverReader,
   }) : _stockfish = stockfish ?? StockfishSingleton(),
+       _injectedServerReader = serverReader,
        super(
          terminalBoardEvalStateForFen(fen) ?? const BoardEvalState.evaluating(),
        ) {
@@ -231,6 +352,13 @@ class BoardEvalNotifier extends StateNotifier<BoardEvalState> {
   bool _pausedWhileHidden = false;
   // A resumed search re-climbs from depth 1; shallower batches are not shown.
   int _resumeDepthFloor = 0;
+  final ServerEvalReader? _injectedServerReader;
+  // The best non-local reading for this position (continuity seed or server
+  // row), deepest wins. While the local engine is at or below this depth it
+  // may only add missing lines; past it, the local search owns the board.
+  List<BoardPv> _floorPvs = const <BoardPv>[];
+  int _floorDepth = 0;
+  int _desiredLines = 1;
 
   bool get _infiniteSearch =>
       config.toEngineSettings().searchDurationFor(
@@ -298,8 +426,38 @@ class BoardEvalNotifier extends StateNotifier<BoardEvalState> {
       if (state.isEvaluating) state = state.copyWith(isEvaluating: false);
       return;
     }
+    _desiredLines = multiPV;
+    _floorPvs = const <BoardPv>[];
+    _floorDepth = 0;
     _clearDepth();
+    _seedFromLastReading();
     if (!state.isEvaluating) state = state.copyWith(isEvaluating: true);
+
+    // Server first (contract rule 1): one read, then bounded retries in the
+    // background while this position stays current. A sufficient server row
+    // stands on its own — no local search starts at all.
+    final reader = _resolveServerReader();
+    if (reader != null) {
+      CloudEval? serverEval;
+      try {
+        serverEval = await reader.fetch(fen);
+      } catch (_) {
+        serverEval = null;
+      }
+      if (!current()) return;
+      if (serverEval != null) {
+        _adoptServerEval(serverEval);
+        if (serverEvalIsSufficient(serverEval, desiredLines: multiPV)) {
+          if (state.isEvaluating) {
+            state = state.copyWith(isEvaluating: false);
+          }
+          _recordLastBoardReading(fen, state);
+          return;
+        }
+      }
+      if (!current()) return;
+      unawaited(_retryServer(reader, current));
+    }
 
     _searchInFlight = true;
     try {
@@ -331,19 +489,30 @@ class BoardEvalNotifier extends StateNotifier<BoardEvalState> {
         return;
       }
       _flushPendingSearchUpdate();
-      final resultPvs = _toBoardPvs(result.pvs, alreadyWhite: true);
+      var resultPvs = _toBoardPvs(result.pvs, alreadyWhite: true);
+      var resultDepth = result.depth;
+      if (_floorDepth > 0 && result.depth <= _floorDepth) {
+        // Deepest wins: the seed/server reading stands; the local search
+        // only contributed lines the floor did not have.
+        resultPvs = _mergeLocalIntoFloor(resultPvs);
+        resultDepth = _floorDepth;
+      } else if (result.depth > _floorDepth) {
+        _floorDepth = 0;
+        _floorPvs = const <BoardPv>[];
+      }
       final nextDepth = monotonicSearchDepth(
         current: state.depth,
-        incoming: result.depth,
+        incoming: resultDepth,
       );
       _publishDepth(nextDepth, result.knodes);
       // Final result PVs are already white-perspective per the singleton.
       state = state.applySearchUpdate(
         pvs: resultPvs,
         isEvaluating: false,
-        depth: result.depth,
+        depth: resultDepth,
         preserveExistingPvsOnDepthRegression: true,
       );
+      _recordLastBoardReading(fen, state);
     } catch (_) {
       if (!current()) return;
       _cancelPendingSearchUpdate();
@@ -363,13 +532,117 @@ class BoardEvalNotifier extends StateNotifier<BoardEvalState> {
     if (!mounted) return;
     if (depth < _resumeDepthFloor) return;
     _resumeDepthFloor = 0;
+    final localPvs = _toBoardPvs(snapshot, alreadyWhite: false);
+    if (_floorDepth > 0 && depth <= _floorDepth) {
+      // At or below the seed/server depth nothing new is shown; the local
+      // batch can still supply lines the floor lacks.
+      _scheduleSearchUpdate(
+        pvs: _mergeLocalIntoFloor(localPvs),
+        depth: _floorDepth,
+        knodes: 0,
+        isEvaluating: true,
+        publishDepth: true,
+      );
+      return;
+    }
+    if (depth > _floorDepth) {
+      _floorDepth = 0;
+      _floorPvs = const <BoardPv>[];
+    }
     _scheduleSearchUpdate(
-      pvs: _toBoardPvs(snapshot, alreadyWhite: false),
+      pvs: localPvs,
       depth: depth,
       knodes: 0,
       isEvaluating: true,
       publishDepth: true,
     );
+  }
+
+  ServerEvalReader? _resolveServerReader() {
+    if (_injectedServerReader != null) return _injectedServerReader;
+    try {
+      return ref.read(serverEvalReaderProvider);
+    } catch (_) {
+      return null;
+    }
+  }
+
+  void _seedFromLastReading() {
+    final last = _lastBoardReading;
+    if (last == null || last.fen == fen) return;
+    final seed = seededChildBoardEval(
+      parentFen: last.fen,
+      parent: last.state,
+      childFen: fen,
+    );
+    if (seed == null) return;
+    _adoptFloor(seed.pvs, seed.depth);
+    state = seed;
+    _publishDepth(seed.depth, 0);
+    _recordLastBoardReading(fen, state);
+  }
+
+  void _adoptFloor(List<BoardPv> pvs, int depth) {
+    if (depth > _floorDepth ||
+        (depth == _floorDepth && pvs.length > _floorPvs.length)) {
+      _floorPvs = List<BoardPv>.unmodifiable(pvs.take(_desiredLines));
+      _floorDepth = depth;
+    }
+  }
+
+  List<BoardPv> _mergeLocalIntoFloor(List<BoardPv> localPvs) {
+    return mergeBoardPvs(
+      primary: _floorPvs,
+      extras: localPvs,
+      desiredLines: _desiredLines,
+    );
+  }
+
+  /// A server row, already White's point of view. It becomes the floor and,
+  /// while it is deeper than what is on screen, the reading itself.
+  void _adoptServerEval(CloudEval eval) {
+    if (!mounted) return;
+    final pvs = _toBoardPvs(eval.pvs, alreadyWhite: true);
+    if (pvs.isEmpty) return;
+    _adoptFloor(pvs, eval.depth);
+    if (eval.depth > state.depth ||
+        (eval.depth == state.depth && _floorPvs.length > state.pvs.length)) {
+      final merged = mergeBoardPvs(
+        primary: _floorPvs,
+        extras: state.pvs,
+        desiredLines: _desiredLines,
+      );
+      state = BoardEvalState(
+        pvs: merged,
+        isEvaluating: state.isEvaluating,
+        depth: eval.depth,
+      );
+      _publishDepth(eval.depth, eval.knodes);
+      _recordLastBoardReading(fen, state);
+    }
+  }
+
+  /// Retries after the immediate read missed or was too shallow, on the
+  /// shared 1/2/4/8s schedule, stopping as soon as a sufficient row lands
+  /// or this position stops being current.
+  Future<void> _retryServer(
+    ServerEvalReader reader,
+    bool Function() current,
+  ) async {
+    for (final delay in liveEvalRetryDelays) {
+      await Future.delayed(delay);
+      if (!mounted || !current()) return;
+      CloudEval? eval;
+      try {
+        eval = await reader.fetch(fen);
+      } catch (_) {
+        eval = null;
+      }
+      if (!mounted || !current()) return;
+      if (eval == null) continue;
+      _adoptServerEval(eval);
+      if (serverEvalIsSufficient(eval, desiredLines: _desiredLines)) return;
+    }
   }
 
   void _scheduleSearchUpdate({
@@ -439,6 +712,7 @@ class BoardEvalNotifier extends StateNotifier<BoardEvalState> {
       _publishDepth(nextDepth, knodes);
     }
     state = nextState;
+    _recordLastBoardReading(fen, state);
   }
 
   void _cancelPendingSearchUpdate() {
@@ -553,7 +827,8 @@ final _boardEvalConfigProvider = Provider<BoardEvalConfig>((ref) {
   // A Play game's help is chosen apart from the Board's analysis.
   final playDemand = ref.watch(playStockfishDemandProvider);
   return BoardEvalConfig(
-    enabled: snapshot.hasValue &&
+    enabled:
+        snapshot.hasValue &&
         (playDemand ||
             (!preferences.paused &&
                 (preferences.stockfishAnalysis ||
@@ -566,13 +841,14 @@ final _boardEvalConfigProvider = Provider<BoardEvalConfig>((ref) {
 final boardEvalProvider = StateNotifierProvider.autoDispose
     .family<BoardEvalNotifier, BoardEvalState, String>((ref, fen) {
       // An absent position is idle regardless of late settings restoration.
-      final config = fen.isEmpty
-          ? const BoardEvalConfig(
-              enabled: false,
-              searchTimeIndex: 0,
-              principalVariationIndex: 0,
-            )
-          : ref.watch(_boardEvalConfigProvider);
+      final config =
+          fen.isEmpty
+              ? const BoardEvalConfig(
+                enabled: false,
+                searchTimeIndex: 0,
+                principalVariationIndex: 0,
+              )
+              : ref.watch(_boardEvalConfigProvider);
       return BoardEvalNotifier(ref, fen, config);
     });
 

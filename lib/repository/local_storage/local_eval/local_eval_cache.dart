@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+
 import 'package:chessever/repository/lichess/cloud_eval/cloud_eval.dart';
 import 'package:chessever/repository/sqlite/app_database.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
@@ -63,6 +64,21 @@ class LocalEvalCache {
       final effectiveMultiPv =
           (multiPV ?? eval.requestedMultiPv ?? eval.pvs.length).clamp(0, 5);
       final cacheKey = _buildKey(fen, effectiveMultiPv, eval.depth);
+      // Deepest wins inside the cache too: a same-depth write with fewer
+      // lines never overwrites the richer entry already stored.
+      final existing = await db.getCacheByPrefixes(prefixes: [cacheKey]);
+      final existingJson = existing[cacheKey]?.value;
+      if (existingJson != null) {
+        try {
+          final stored = CloudEval.fromJson(jsonDecode(existingJson));
+          if (stored.depth == eval.depth &&
+              stored.pvs.length > eval.pvs.length) {
+            return;
+          }
+        } catch (_) {
+          // A corrupted entry is replaced below.
+        }
+      }
       await db.setCacheBatch({cacheKey: jsonEncode(eval.toJson())});
     } catch (e) {
       // Cache failure is not critical
@@ -126,12 +142,12 @@ class LocalEvalCache {
 
       return bestEval.requestedMultiPv == null
           ? CloudEval(
-            fen: bestEval.fen,
-            knodes: bestEval.knodes,
-            depth: bestEval.depth,
-            pvs: bestEval.pvs,
-            requestedMultiPv: bestEval.pvs.length,
-          )
+              fen: bestEval.fen,
+              knodes: bestEval.knodes,
+              depth: bestEval.depth,
+              pvs: bestEval.pvs,
+              requestedMultiPv: bestEval.pvs.length,
+            )
           : bestEval;
     } catch (e) {
       return null;
