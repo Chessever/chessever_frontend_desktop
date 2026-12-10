@@ -63,7 +63,7 @@ test('strips the mount before the asset lookup', async () => {
     'isolate-and-credentialless');
 });
 
-for (const path of ['/webapp', '/webapp/', '/webapp/broadcast/some-event/abc']) {
+for (const path of ['/webapp', '/webapp/', '/webapp/broadcast/some-event/abc/player/123']) {
   test(`serves index.html under the mount for ${path}`, async () => {
     const { seen, env } = assets(page);
     const res = await worker.fetch(
@@ -74,6 +74,15 @@ for (const path of ['/webapp', '/webapp/', '/webapp/broadcast/some-event/abc']) 
       'isolate-and-credentialless');
   });
 }
+
+test('redirects the mounted broadcast index before serving Flutter', async () => {
+  const { seen, env } = assets(page);
+  const res = await worker.fetch(new Request(
+    'https://chessever.com/webapp/broadcast?tab=past&page=02'), env, ctx);
+  assert.equal(res.status, 307);
+  assert.equal(res.headers.get('Location'), '/webapp/events?filter=all&status=past&page=2');
+  assert.deepEqual(seen, []);
+});
 
 test('app.chessever.com keeps its root base', async () => {
   const { seen, env } = assets(page);

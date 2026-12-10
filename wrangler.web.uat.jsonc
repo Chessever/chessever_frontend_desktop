@@ -19,7 +19,7 @@
     "directory": "./build/web",
     "binding": "ASSETS",
     "not_found_handling": "single-page-application",
-    "run_worker_first": ["/_img", "/_broadcast/*", "/api/signin-preview/*", "/webapp", "/webapp/*", "/main.dart.*", "/assets/*"]
+    "run_worker_first": ["/_img", "/_broadcast/*", "/api/signin-preview/*", "/broadcast", "/broadcast/*", "/broadcasts", "/broadcasts/", "/calendar", "/calendar/*", "/event", "/event/", "/webapp", "/webapp/*", "/main.dart.*", "/assets/*"]
   },
   "routes": [{ "pattern": "uat.app.chessever.com", "custom_domain": true }],
   "ratelimits": [{"name": "SIGNIN_PREVIEW_RATE_LIMIT", "namespace_id": "1364546361", "simple": {"limit": 30, "period": 60}}],

@@ -235,7 +235,7 @@ disabled; `WebUrlSync` is the sole browser-history owner.
 | Player profile sections | `/player/<slug>/<identity>[/about|games|events]` |
 | Historical player About | `/player/<slug>/<historical-identity>` |
 | Event player and team scorecards | `/broadcast/<slug>/<id>/player/<fideId>`, `/team/<teamName>` |
-| Legacy event indexes | `/broadcast` opens Major Events, `/broadcast/hubs` opens Event Hub, and `/calendar` opens Full FIDE Calendar. All three use `/events` |
+| Legacy event indexes | The web Worker redirects `/broadcast` to Major Events, `/broadcast/hubs` to Event Hub, and `/calendar` to Full FIDE Calendar before serving the Flutter app. All three use `/events` |
 | Legacy calendar details | `/calendar/<slug>/fide-<id>` or `/calendar/<slug>/date-YYYY-MM-DD` opens the matching unified Events page |
 | Published collection | `/collections/<slug>` |
 | Database | `/databases/<folderId>`, `/databases/twic` |

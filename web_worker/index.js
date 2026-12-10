@@ -1,8 +1,9 @@
 import { handleSignInPreview } from './signin_preview.js';
+import { legacyEventsRedirect } from './legacy_events_redirect.js';
 
 // app.chessever.com: the Flutter web build is served straight from static
 // assets; this script only runs for /_img, /_broadcast/, the sign-in preview
-// API, /webapp and the content-hashed build files (run_worker_first in
+// API, legacy Events paths, /webapp and the content-hashed build files (run_worker_first in
 // wrangler.web.jsonc).
 //
 // The same build is also served at chessever.com/webapp/. The chessever.com
@@ -78,7 +79,7 @@ export default {
   },
 };
 
-function route(request, url, env, ctx) {
+async function route(request, url, env, ctx) {
   if (url.pathname.startsWith('/api/signin-preview/')) {
     return handleSignInPreview(request, env, ctx);
   }
@@ -86,7 +87,7 @@ function route(request, url, env, ctx) {
   if (url.pathname.startsWith(BROADCAST_RELAY_PREFIX)) {
     return relayBroadcastStreams(request, url);
   }
-  return serveAsset(request, env);
+  return await legacyEventsRedirect(request, url) ?? serveAsset(request, env);
 }
 
 async function serveAsset(request, env) {
