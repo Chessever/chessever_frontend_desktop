@@ -103,6 +103,39 @@ void main() {
       expect(parsed.round, 'round-5');
     });
 
+    test('parses src=gamebase archive game links', () {
+      final parsed = parseDesktopGameDeepLink(
+        Uri.parse(
+          'https://chessever.com/games/3f1d2c4b-5a6e-4f70-8a9b-0c1d2e3f4a5b?src=gamebase',
+        ),
+      );
+
+      expect(parsed, isNotNull);
+      expect(parsed!.id, '3f1d2c4b-5a6e-4f70-8a9b-0c1d2e3f4a5b');
+      expect(parsed.fromGamebase, isTrue);
+    });
+
+    test('parses the fen query parameter of a pinned-game link', () {
+      final parsed = parseDesktopGameDeepLink(
+        Uri.parse(
+          'https://chessever.com/games/5Hkz1dp9?fen=rnbqkbnr%2Fpppppppp%2F8%2F8%2F8%2F8%2FPPPPPPPP%2FRNBQKBNR%20w%20KQkq%20-%200%201',
+        ),
+      );
+
+      expect(
+        parsed?.fen,
+        'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1',
+      );
+    });
+
+    test('drops a fen that is not a real position', () {
+      final parsed = parseDesktopGameDeepLink(
+        Uri.parse('https://chessever.com/games/5Hkz1dp9?fen=not-a-position'),
+      );
+
+      expect(parsed?.fen, isNull);
+    });
+
     test('ignores unrelated game-looking links', () {
       expect(
         parseDesktopGameDeepLink(

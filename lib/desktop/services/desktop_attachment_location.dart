@@ -2,6 +2,8 @@ import 'package:chessever/desktop/services/desktop_build_identity.dart';
 import 'package:chessever/desktop/site_pages/site_page_model.dart';
 import 'package:chessever/web/web_mount.dart';
 
+final _shortIdSegment = RegExp(r'^[A-Za-z0-9]{8}$');
+
 /// An attachment is either a workspace location or a page on the public site.
 /// Mobile-only links keep their /app path so the website can offer the exact
 /// destination on a phone. Stripping it produced dead pages such as /feed.
@@ -179,6 +181,36 @@ DesktopAttachment? _attachmentLocation(Uri original) {
         'blitz',
       }.contains(sub)) {
     return local(page);
+  }
+
+  // Broadcast pages the app has no screen for open on the website, as the
+  // phone does: the editor and sign-in hubs, a hub page (a lone
+  // kebab-case slug, where event ids are short ids or snake_case), and an
+  // event's team list. Classifying them workspace would resolve a bogus
+  // event id and fail where the web page itself would have opened. Hubs
+  // and settings keep their workspace routes: desktopWebListKind parses
+  // /broadcast/hubs and /broadcast/settings as tabs before any of this.
+  if (root == 'broadcast' && sub != null) {
+    if (const {'editor', 'signin'}.contains(sub)) {
+      return handoff();
+    }
+    if (path.length == 2 && sub.contains('-')) return handoff();
+    if (path.length == 3 && path[2] == 'teams') return handoff();
+  }
+  // Lichess-shaped broadcast paths are workspace links: five segments
+  // with two short ids at the end name a game, four ending in a short id
+  // after a round-like slug name a round. The router reads them.
+  if (root == 'broadcast' &&
+      ((path.length == 5 &&
+              _shortIdSegment.hasMatch(path[3]) &&
+              _shortIdSegment.hasMatch(path[4])) ||
+          (path.length == 4 &&
+              _shortIdSegment.hasMatch(path[3]) &&
+              path[2] != 'player' &&
+              path[2] != 'team' &&
+              (RegExp('round', caseSensitive: false).hasMatch(path[2]) ||
+                  !_shortIdSegment.hasMatch(path[2]))))) {
+    return (location: target(path, query), website: false);
   }
 
   final workspace = switch (path) {

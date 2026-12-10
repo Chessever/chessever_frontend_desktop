@@ -29,9 +29,6 @@ import 'package:chessever/screens/calendar/calendar_screen.dart';
 import 'package:chessever/screens/group_event/group_event_screen.dart';
 import 'package:chessever/screens/tour_detail/games_tour/providers/games_app_bar_provider.dart';
 
-final desktopWebRoundByTabIdProvider =
-    StateProvider<Map<String, ({String eventId, String roundId})>>((_) => {});
-
 /// Every shell surface owns an address, including app-only tools. Keep shared
 /// paths identical to the Next.js site; adding a TabKind makes this exhaustive
 /// switch fail analysis until its route is chosen.

@@ -1,4 +1,5 @@
 import 'package:chessever/desktop/services/desktop_share_actions.dart';
+import 'package:chessever/desktop/services/desktop_deep_link_router.dart';
 import 'package:chessever/screens/tour_detail/games_tour/models/games_tour_model.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -86,7 +87,7 @@ void main() {
       );
     });
 
-    test('keeps local, short-ID, and non-Gamebase UUID rows unshareable', () {
+    test('keeps local and short-ID Gamebase rows unshareable', () {
       expect(
         buildDesktopGameShareUrl(
           game: _game(gameId: 'gamebase-local-1', source: GameSource.gamebase),
@@ -99,10 +100,54 @@ void main() {
         ),
         isNull,
       );
-      expect(
-        buildDesktopGameShareUrl(game: _game(source: GameSource.twic)),
-        isNull,
+    });
+
+    test('gives a TWIC archive game (the player-profile Games tab) a link', () {
+      // Player-profile rows are GameSource.twic with a gamebase UUID and
+      // display-label tour/round, so the link is the gamebase deep link:
+      // https://chessever.com/games/<uuid>?src=gamebase (mobile parity).
+      final url = buildDesktopGameShareUrl(
+        game: _game(source: GameSource.twic),
       );
+
+      expect(url, 'https://chessever.com/games/$_canonicalGameId?src=gamebase');
+      final link = parseDesktopGameDeepLink(Uri.parse(url!));
+      expect(link?.id, _canonicalGameId);
+      expect(link?.fromGamebase, isTrue);
+    });
+
+    test('derives a TWIC share link from the Lichess Site header', () {
+      const broadcastPgn = '''
+[Event "Norway Chess 2026"]
+[Site "https://lichess.org/broadcast/norway-chess-2026/round-6/AbCd1234/xYz45678"]
+[White "White"]
+[Black "Black"]
+[Result "1-0"]
+
+*
+''';
+      expect(
+        buildDesktopGameShareUrl(
+          game: _game(source: GameSource.twic, pgn: broadcastPgn),
+        ),
+        'https://chessever.com/games/xYz45678',
+      );
+    });
+
+    test('archive PGN headers carry the game link but no event link', () {
+      final headers = <String, dynamic>{'Site': 'chess.com INT'};
+
+      applyDesktopChessEverPgnLinks(
+        headers,
+        game: _game(source: GameSource.twic),
+      );
+
+      expect(
+        headers['ChessEverGameUrl'],
+        'https://chessever.com/games/$_canonicalGameId?src=gamebase',
+      );
+      expect(headers.containsKey('ChessEverEventUrl'), isFalse);
+      expect(headers['Site'], 'chess.com INT');
     });
 
     test('writes only canonical ChessEver links into broadcast PGN headers', () {

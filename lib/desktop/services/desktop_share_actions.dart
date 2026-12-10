@@ -37,8 +37,13 @@ const chessEverGameUrlPgnTag = 'ChessEverGameUrl';
 
 /// Smart Event rows can originate from Gamebase while retaining the canonical
 /// ChessEver game UUID. Those rows resolve through the same public game route
-/// and Supabase PGN endpoint as a normal broadcast game. Other Gamebase rows
-/// are local catalogue records and deliberately remain unshareable.
+/// and Supabase PGN endpoint as a normal broadcast game, so their share link
+/// keeps the plain UUID form (with tour/round context) instead of the
+/// src=gamebase form buildGameShareUrl gives plain Gamebase rows. Every
+/// other Gamebase/TWIC row (the player-profile Games tab reads TWIC) gets
+/// its link from buildGameShareUrl: the Lichess id its PGN carries when it
+/// has one, else its gamebase UUID tagged src=gamebase, which the deep
+/// link resolves through the Gamebase API.
 bool isDesktopCanonicalGamebaseGame(GamesTourModel game) {
   return game.source == GameSource.gamebase &&
       _uuidPattern.hasMatch(game.gameId.trim());
@@ -55,12 +60,18 @@ String? buildDesktopGameShareUrl({
   // inside that collection: a public game address would open it outside
   // the collection's copy rules, so it has none (CONTRACT §8).
   if (collectionContent) return null;
-  final modelUrl = game == null ? null : buildGameShareUrl(game: game);
+  // Canonical Smart Event rows keep the plain Supabase form below; asking
+  // buildGameShareUrl first would tag their UUID src=gamebase and drop the
+  // tour/round context.
+  final canonicalGamebase =
+      game != null && isDesktopCanonicalGamebaseGame(game);
+  final modelUrl =
+      canonicalGamebase || game == null ? null : buildGameShareUrl(game: game);
   if (modelUrl != null && modelUrl.trim().isNotEmpty) return modelUrl;
   if (game != null &&
+      !canonicalGamebase &&
       game.source != GameSource.supabase &&
-      game.source != GameSource.savedAnalysis &&
-      !isDesktopCanonicalGamebaseGame(game)) {
+      game.source != GameSource.savedAnalysis) {
     return null;
   }
 
@@ -128,6 +139,14 @@ const _upstreamPgnLinkTags = <String>{
 
 String? _desktopEventShareUrlForGame(GamesTourModel? game) {
   if (game == null || game.tourId.trim().isEmpty) return null;
+  // Archive rows carry their event name/ECO as tour labels, not real tour
+  // ids or slugs, so a broadcast link built from them would be a dead
+  // address stamped into the PGN. Only broadcast-backed rows have one.
+  if (game.source == GameSource.twic ||
+      (game.source == GameSource.gamebase &&
+          !isDesktopCanonicalGamebaseGame(game))) {
+    return null;
+  }
   final title =
       game.tourName?.trim().isNotEmpty == true
           ? game.tourName!.trim()

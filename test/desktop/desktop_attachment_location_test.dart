@@ -311,6 +311,42 @@ void main() {
     });
   });
 
+  test('web-only broadcast pages hand off, lichess shapes stay workspace', () {
+    for (final path in [
+      'broadcast/editor',
+      'broadcast/signin',
+      'broadcast/some-hub',
+      'broadcast/4TdB92Cj/teams',
+    ]) {
+      final link = desktopAttachmentLocation(
+        Uri.parse('https://chessever.com/$path'),
+      );
+      expect(link?.website, true, reason: path);
+    }
+    // The desktop workspace reservations under /broadcast/ stay in-app.
+    for (final path in [
+      'broadcast/hubs',
+      'broadcast/settings',
+      'broadcast/settings?section=board',
+    ]) {
+      final link = desktopAttachmentLocation(
+        Uri.parse('https://chessever.com/$path'),
+      );
+      expect(link?.website, false, reason: path);
+    }
+    // Lichess-shaped paths are workspace links the router reads.
+    for (final path in [
+      'broadcast/tour/round-6/AbCd1234/xYz45678',
+      'broadcast/tour/round-6/AbCd1234',
+    ]) {
+      final link = desktopAttachmentLocation(
+        Uri.parse('https://chessever.com/$path'),
+      );
+      expect(link?.website, false, reason: path);
+      expect(link?.location.path, '/$path', reason: path);
+    }
+  });
+
   test(
     'OS cold-start delivery waits for shell, coalesces duplicates and drains in order',
     () async {

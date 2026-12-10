@@ -139,6 +139,86 @@ void main() {
     });
   });
 
+  test('a Lichess-shaped broadcast path routes to its game', () {
+    final parsed = _parse(
+      'https://chessever.com/broadcast/norway-chess-2026/round-6/AbCd1234/xYz45678',
+    );
+    expect(parsed.target, DesktopIncomingLinkTarget.game);
+    expect(parsed.game!.id, 'xYz45678');
+  });
+
+  test('a Lichess-shaped round path routes to the round', () {
+    final parsed = _parse(
+      'https://chessever.com/broadcast/norway-chess-2026/round-6/AbCd1234',
+    );
+    expect(parsed.target, DesktopIncomingLinkTarget.broadcast);
+    expect(parsed.broadcast!.id, '');
+    expect(parsed.broadcast!.roundId, 'AbCd1234');
+  });
+
+  test('broadcast links carry their round segment and tab request', () {
+    final round = _parse(
+      'https://chessever.com/broadcast/tata-steel-2026/4TdB92Cj/round/round-5',
+    );
+    expect(round.target, DesktopIncomingLinkTarget.broadcast);
+    expect(round.broadcast!.id, '4TdB92Cj');
+    expect(round.broadcast!.roundId, 'round-5');
+
+    for (final tab in ['standings', 'players']) {
+      final parsed = _parse(
+        'https://chessever.com/broadcast/tata-steel-2026/4TdB92Cj?tab=$tab',
+      );
+      expect(parsed.broadcast!.tabSegment?.name, 'standings', reason: tab);
+    }
+    final bogus = _parse(
+      'https://chessever.com/broadcast/tata-steel-2026/4TdB92Cj?tab=bogus',
+    );
+    expect(bogus.broadcast!.tabSegment, isNull);
+  });
+
+  group('player identity parity with the phone', () {
+    test('an accidental -NN suffix is dropped from a FIDE id', () {
+      final parsed = _parse('https://chessever.com/player/5000017-63');
+      expect(parsed.target, DesktopIncomingLinkTarget.playerProfile);
+      expect(parsed.profileId, '5000017');
+    });
+
+    test('the identity is the first identity segment, the view follows', () {
+      final games = _parse(
+        'https://chessever.com/player/magnus-carlsen/1503014/games',
+      );
+      expect(games.profileId, '1503014');
+      expect(games.profileSection?.name, 'games');
+
+      final streaming = _parse(
+        'https://chessever.com/player/1503014/streaming',
+      );
+      expect(streaming.profileId, '1503014');
+      expect(streaming.profileSection?.name, 'about');
+    });
+
+    test('memorial and reused ids pass through verbatim', () {
+      final memorial = _parse(
+        'https://chessever.com/player/x/memorial-0123456789abcdef/news',
+      );
+      expect(memorial.profileId, 'memorial-0123456789abcdef');
+      expect(memorial.profileSection?.name, 'about');
+
+      final reused = _parse(
+        'https://chessever.com/player/1234567-reused/games',
+      );
+      expect(reused.profileId, '1234567-reused');
+      expect(reused.profileSection?.name, 'games');
+    });
+
+    test('plain memorial slug route ids keep the last-segment fallback', () {
+      final parsed = _parse(
+        'https://chessever.com/player/mikhail-tal/tal-mikhail-1936',
+      );
+      expect(parsed.profileId, 'tal-mikhail-1936');
+    });
+  });
+
   test('games still win over every other target', () {
     final parsed = _parse('https://chessever.com/games/5Hkz1dp9?tour=open');
     expect(parsed.target, DesktopIncomingLinkTarget.game);
