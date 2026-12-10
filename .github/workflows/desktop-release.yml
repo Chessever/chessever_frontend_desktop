@@ -365,9 +365,15 @@ jobs:
 
       - name: Verify Windows PiP engine
         run: |
-          $versionJson = flutter --version --machine
+          # A cold main checkout prints bootstrap lines before the JSON.
+          $lines = flutter --version --machine
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          $version = $versionJson | ConvertFrom-Json
+          $jsonLine = $lines | Where-Object { $_ -match '^\s*\{' } | Select-Object -Last 1
+          if (-not $jsonLine) {
+            throw "flutter --version --machine produced no JSON: $($lines -join ' ')"
+          }
+          $version = $jsonLine | ConvertFrom-Json
+          Write-Output "Windows Flutter engine: $($version.engineContentHash) (framework $($version.frameworkRevision), channel $($version.channel))"
           if ($version.engineContentHash -ne '870c69f250908b14d5138444b00363e82ed4d0de') {
             throw "Unexpected Windows Flutter engine: $($version.engineContentHash)"
           }
