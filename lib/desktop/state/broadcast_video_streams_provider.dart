@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 
+import 'package:equatable/equatable.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:chessever/desktop/services/broadcast_video_origin_resolver.dart';
 
@@ -129,6 +130,53 @@ final broadcastVideoStreamsProvider = AsyncNotifierProvider.autoDispose.family<
   ResolvedBroadcastVideoStreams,
   BroadcastVideoScope
 >(BroadcastVideoStreamsNotifier.new);
+
+class EventVideoScopeRequest extends Equatable {
+  EventVideoScopeRequest({
+    required this.preferred,
+    required this.platform,
+    required Iterable<String> recentCompletedRounds,
+  }) : recentCompletedRounds = List.unmodifiable(recentCompletedRounds);
+
+  final BroadcastVideoScope preferred;
+  final BroadcastVideoClientPlatform platform;
+  final List<String> recentCompletedRounds;
+
+  @override
+  List<Object> get props => [preferred, platform, recentCompletedRounds];
+}
+
+/// A Games overview can feature the next scheduled round before there are
+/// streams assigned to it. Keep recent coverage available in that gap. An
+/// explicitly selected round supplies no fallback candidates.
+final eventVideoScopeProvider = Provider.autoDispose
+    .family<BroadcastVideoScope, EventVideoScopeRequest>((ref, request) {
+      final preferred = request.preferred;
+      if (request.recentCompletedRounds.isEmpty) return preferred;
+
+      bool playable(ResolvedBroadcastVideoStreams data) => data.streams.any(
+        (stream) => broadcastStreamSupportsPlatform(stream, request.platform),
+      );
+
+      final current = ref.watch(broadcastVideoStreamsProvider(preferred));
+      final currentData = current.valueOrNull;
+      // A timeout or a pending read is not evidence that coverage is missing.
+      if (currentData == null || playable(currentData)) return preferred;
+
+      for (final roundId in request.recentCompletedRounds) {
+        final scope = BroadcastVideoScope(
+          tourId: preferred.tourId,
+          roundId: roundId,
+        );
+        if (scope == preferred) continue;
+        final archive = ref.watch(broadcastVideoStreamsProvider(scope));
+        final archiveData = archive.valueOrNull;
+        if (archiveData != null && playable(archiveData)) return scope;
+        // Prefer the most recent candidate over an older cached result.
+        if (archive.isLoading) return preferred;
+      }
+      return preferred;
+    });
 
 typedef BroadcastVideoGameKey = ({BroadcastVideoScope scope, String gameId});
 typedef BroadcastVideoOriginLookup =

@@ -14,6 +14,7 @@ import 'package:chessever/desktop/panes/tournament_detail_pane.dart';
 import 'package:chessever/desktop/services/broadcast_video_streams.dart';
 import 'package:chessever/desktop/services/desktop_web_navigation.dart';
 import 'package:chessever/desktop/state/active_tournament.dart';
+import 'package:chessever/desktop/state/broadcast_video_streams_provider.dart';
 import 'package:chessever/desktop/state/desktop_tabs.dart';
 import 'package:chessever/desktop/state/combined_tournament.dart';
 import 'package:chessever/desktop/widgets/desktop_dialog_button.dart';
@@ -26,6 +27,7 @@ import 'package:chessever/repository/supabase/group_broadcast/group_broadcast.da
 import 'package:chessever/repository/supabase/group_broadcast/group_tour_repository.dart';
 import 'package:chessever/screens/group_event/model/tour_event_card_model.dart';
 import 'package:chessever/screens/tour_detail/games_tour/providers/games_app_bar_provider.dart';
+import 'package:chessever/screens/tour_detail/games_tour/models/games_app_bar_view_model.dart';
 import 'package:chessever/screens/tour_detail/provider/tour_detail_mode_provider.dart';
 import 'package:chessever/screens/tour_detail/provider/tour_detail_screen_provider.dart';
 import 'package:chessever/theme/app_theme.dart';
@@ -1521,6 +1523,38 @@ class _EventGames extends HookConsumerWidget {
               .firstOrNull;
       final videoRound =
           location.round ?? defaultRound?.sourceRoundIds.singleOrNull;
+      final platform =
+          kIsWeb
+              ? BroadcastVideoClientPlatform.web
+              : BroadcastVideoClientPlatform.desktop;
+      final canUseRecentVideo =
+          location.round == null &&
+          defaultRound?.roundStatus != RoundStatus.live &&
+          defaultRound?.roundStatus != RoundStatus.ongoing;
+      final completedRounds =
+          canUseRecentVideo
+              ? (roundBar?.gamesAppBarModels ?? const <GamesAppBarModel>[])
+                  .where((round) => round.roundStatus == RoundStatus.completed)
+                  .toList()
+              : <GamesAppBarModel>[];
+      completedRounds.sort(
+        (a, b) => (b.startsAt?.millisecondsSinceEpoch ?? 0).compareTo(
+          a.startsAt?.millisecondsSinceEpoch ?? 0,
+        ),
+      );
+      final coverageScope = ref.watch(
+        eventVideoScopeProvider(
+          EventVideoScopeRequest(
+            preferred: BroadcastVideoScope(tourId: tour, roundId: videoRound),
+            platform: platform,
+            recentCompletedRounds: completedRounds
+                .expand((round) => round.sourceRoundIds.reversed)
+                .where((roundId) => roundId != videoRound)
+                .toSet()
+                .take(3),
+          ),
+        ),
+      );
       return TournamentDetailPane(
         key: ValueKey((tour, segment)),
         tabId: tabId,
@@ -1536,13 +1570,10 @@ class _EventGames extends HookConsumerWidget {
                     child: BroadcastVideoPanel(
                       tourId: tour,
                       tournamentStorageId: group.id,
-                      roundId: videoRound,
+                      roundId: coverageScope.roundId,
                       active: active,
                       eventOverview: true,
-                      clientPlatform:
-                          kIsWeb
-                              ? BroadcastVideoClientPlatform.web
-                              : BroadcastVideoClientPlatform.desktop,
+                      clientPlatform: platform,
                       maxPlayerWidth: 850,
                       maxPlayerHeight:
                           (MediaQuery.sizeOf(context).height * .44)
