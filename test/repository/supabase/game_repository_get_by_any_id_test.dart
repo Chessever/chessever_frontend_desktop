@@ -23,7 +23,17 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 /// so we can assert which one [getGameByAnyId] chose to delegate to.
 class _TrackingGameRepository extends GameRepository {
   String? calledGetByIdWith;
+  String? calledFindByIdWith;
   String? calledGetByLichessIdWith;
+
+  /// Short ids that exist as games.id; any other id has no games.id row.
+  final Set<String> rowsById = <String>{};
+
+  @override
+  Future<Games?> findGameById(String id) async {
+    calledFindByIdWith = id;
+    return rowsById.contains(id) ? _stubGame(id) : null;
+  }
 
   @override
   Future<Games> getGameById(String id) async {
@@ -158,6 +168,36 @@ void main() {
       },
     );
 
+  });
+
+  // -------------------------------------------------------------------------
+  group('getGameByAnyId — a short id is games.id first', () {
+    test('a short id that is a games.id opens that row', () async {
+      // tour iC7LjG4b: games.id kSsnwYvi carries lichess_id oiDCHYGU, so a
+      // /games/kSsnwYvi link must not be looked up by Lichess id alone.
+      const id = 'kSsnwYvi';
+      repo.rowsById.add(id);
+      final game = await repo.getGameByAnyId(id);
+
+      expect(game.id, id);
+      expect(repo.calledFindByIdWith, id);
+      expect(repo.calledGetByLichessIdWith, isNull);
+    });
+
+    test('a short id with no games.id row falls back to lichess_id', () async {
+      const id = 'oiDCHYGU';
+      await repo.getGameByAnyId(id);
+
+      expect(repo.calledFindByIdWith, id);
+      expect(repo.calledGetByLichessIdWith, id);
+    });
+
+    test('a canonical id never tries the short-id lookup', () async {
+      await repo.getGameByAnyId('fe6351a5-6354-4c16-b7f6-9124e5d9a9ef');
+
+      expect(repo.calledFindByIdWith, isNull);
+      expect(repo.calledGetByLichessIdWith, isNull);
+    });
   });
 
   // -------------------------------------------------------------------------

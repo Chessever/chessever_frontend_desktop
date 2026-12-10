@@ -5268,8 +5268,10 @@ class _BoardPaneContent extends HookConsumerWidget {
     }
 
     final sideToMove = position.turn;
+    // Same gate as a physical board's moves (Chessconnect): a dead position
+    // still takes moves, mate and stalemate do not.
     final playerSide =
-        position.isGameOver
+        !analysisBoardTakesMoves(position)
             ? cg.PlayerSide.none
             : (sideToMove == Side.white
                 ? cg.PlayerSide.white
@@ -5326,8 +5328,8 @@ class _BoardPaneContent extends HookConsumerWidget {
     // Chessconnect (electronic boards, web build): this board reports the
     // position it shows and takes a physical-board move like a mouse move,
     // as a new line or variation (adapter spec 4.8). Only the focused board
-    // is attached; previews, the promotion picker and finished positions
-    // refuse moves.
+    // is attached; previews, the promotion picker, mate and stalemate refuse
+    // moves.
     final chessconnectOwner = useMemoized(Object.new);
     final chessconnectApply = useRef<void Function(NormalMove move)?>(null);
     chessconnectApply.value =

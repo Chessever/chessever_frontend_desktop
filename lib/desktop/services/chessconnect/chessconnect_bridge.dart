@@ -20,6 +20,13 @@ import 'package:flutter/foundation.dart';
 /// - A board move is a strict UCI string. It is rate limited and goes to the
 ///   one focused board, through the same legality and turn rules as a mouse
 ///   move. Anything else is refused with `ok: false`; nothing throws.
+/// - The same answer on every board surface (Play and the analysis/replay
+///   board): `invalid move` only for a value that is not a string matching
+///   `^[a-h][1-8][a-h][1-8][qrbn]?$`; `no board` when no focused board has a
+///   position; `too many moves` over the rate limit; `refused` for every
+///   well-formed move the board will not play (illegal, out of turn, a piece
+///   put back on its own square, a missing or extra promotion letter, the bot
+///   thinking, the game over, a preview or promotion picker open).
 /// - No takeback, resign, draw, navigation or settings are reachable.
 
 /// Kill switch for the browser build: build with
@@ -250,6 +257,9 @@ class ChessconnectBridge {
       }
       final source = _source;
       if (source == null) return (ok: false, message: 'no board');
+      // A surface with nothing on it reports no game in getState(); a move
+      // there is "no board" too, and costs no rate token.
+      if (source.snapshot() == null) return (ok: false, message: 'no board');
       if (!_takeRateToken()) return (ok: false, message: 'too many moves');
       final NormalMove move;
       try {
@@ -257,7 +267,9 @@ class ChessconnectBridge {
       } catch (_) {
         return (ok: false, message: 'invalid move');
       }
-      if (move.from == move.to) return (ok: false, message: 'invalid move');
+      // Well-formed from here on: whatever the board will not play, including
+      // a piece lifted and put back on its own square, is refused.
+      if (move.from == move.to) return (ok: false, message: 'refused');
       if (!source.playMove(move)) return (ok: false, message: 'refused');
       markChanged();
       return (ok: true, message: null);
@@ -341,9 +353,14 @@ class ChessconnectBridge {
 /// [move] if it is legal in [position] as a board move: a pawn reaching the
 /// last rank must name its piece (no promotion dialog is ever opened for a
 /// physical board), and only a pawn reaching the last rank may name one.
+///
+/// Legality only. Whether a surface takes moves at all is the source's
+/// decision, exactly as it is for the mouse: Play refuses once its game has
+/// ended (a move into K+N vs K ends it drawn), and the analysis board stops
+/// only at mate, stalemate or a variant end (`analysisBoardTakesMoves`); a
+/// dead position there still takes moves.
 NormalMove? chessconnectLegalMove(Position position, NormalMove move) {
   try {
-    if (position.isGameOver) return null;
     final piece = position.board.pieceAt(move.from);
     if (piece == null || piece.color != position.turn) return null;
     final reachesLastRank =
