@@ -108,6 +108,13 @@ const List<DesktopMainRoute> desktopMainRoutes = [
     paletteSubtitle: 'Your saved openings and positions, and their games',
     icon: Icons.account_tree_outlined,
   ),
+  DesktopMainRoute(
+    pane: DesktopPane.events,
+    label: 'Events',
+    paletteTitle: 'Open Events',
+    paletteSubtitle: 'Browse live, upcoming, and past chess events',
+    icon: Icons.event_outlined,
+  ),
 ];
 
 const List<LogicalKeyboardKey> desktopMainRouteShortcutKeys = [

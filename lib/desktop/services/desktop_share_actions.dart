@@ -4,6 +4,7 @@ import 'package:flutter/services.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:share_plus/share_plus.dart';
 
+import 'package:chessever/desktop/events/desktop_events.dart';
 import 'package:chessever/desktop/widgets/board_share_dialog.dart';
 import 'package:chessever/desktop/widgets/desktop_toast.dart';
 import 'package:chessever/repository/gamebase/gamebase_repository.dart';
@@ -213,9 +214,26 @@ Future<String?> resolveDesktopEventShareUrl({
   try {
     tour = await ref
         .read(groupBroadcastRepositoryProvider)
-        .getPrimaryTourSlugAndId(event.id);
+        .getPrimaryTourSlugAndId(event.id)
+        .timeout(const Duration(seconds: 3));
   } catch (_) {
     tour = null;
+  }
+
+  if (tour != null) {
+    try {
+      final canonical = await ref
+          .read(desktopEventsReaderProvider)
+          .resolveBroadcast(tour.slug, tour.id)
+          .timeout(const Duration(seconds: 3));
+      if (canonical != null) {
+        return Uri.https(
+          'chessever.com',
+        ).resolveUri(eventLocationUri(canonical)).toString();
+      }
+    } catch (_) {
+      // The established broadcast URL still identifies this event.
+    }
   }
 
   return buildDesktopEventShareUrl(

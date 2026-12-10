@@ -2173,6 +2173,9 @@ IconData _iconFor(TabKind kind) {
       return Icons.grid_4x4_outlined;
     case TabKind.tournaments:
       return Icons.emoji_events_outlined;
+    case TabKind.events:
+    case TabKind.eventDetail:
+      return Icons.event_outlined;
     case TabKind.tournamentDetail:
       return Icons.emoji_events_outlined;
     case TabKind.smartGames:

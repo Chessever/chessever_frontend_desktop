@@ -104,9 +104,18 @@ DesktopAttachment? _attachmentLocation(Uri original) {
   if (const {'feed', 'my-space', 'streaks', 'versus'}.contains(root)) {
     return handoff();
   }
-  if (page == 'events/upcoming' || page == 'profile/account') return handoff();
+  if ((prefixed || schemeLink) && page == 'events/upcoming' ||
+      page == 'profile/account') {
+    return handoff();
+  }
   if (path.isEmpty || page == 'home' || page == 'home/today') {
     return local('broadcast');
+  }
+  if (root == 'events' && sub == 'chesscom') return handoff(path);
+  if (root == 'events' &&
+      !prefixed &&
+      !(schemeLink && (sub == 'current' || sub == 'past'))) {
+    return local(page);
   }
   if (page == 'events' || page == 'events/current' || page == 'events/past') {
     return local('broadcast', sub == null ? query : {'tab': sub});

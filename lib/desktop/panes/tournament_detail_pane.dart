@@ -77,18 +77,36 @@ class TournamentDetailContextOwner extends HookConsumerWidget {
 /// `activeTournamentProvider`; the Tournaments list pane writes there when
 /// the user activates a row.
 class TournamentDetailPane extends ConsumerWidget {
-  const TournamentDetailPane({super.key, required this.tabId});
+  const TournamentDetailPane({
+    super.key,
+    required this.tabId,
+    this.embedded = false,
+    this.initialRoundId,
+  });
+
+  final bool embedded;
+  final String? initialRoundId;
 
   final String tabId;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    return _TournamentDetailContent(tabId: tabId);
+    return _TournamentDetailContent(
+      tabId: tabId,
+      embedded: embedded,
+      initialRoundId: initialRoundId,
+    );
   }
 }
 
 class _TournamentDetailContent extends HookConsumerWidget {
-  const _TournamentDetailContent({required this.tabId});
+  const _TournamentDetailContent({
+    required this.tabId,
+    required this.embedded,
+    this.initialRoundId,
+  });
+  final bool embedded;
+  final String? initialRoundId;
   final String tabId;
 
   @override
@@ -180,79 +198,87 @@ class _TournamentDetailContent extends HookConsumerWidget {
             onScreen: ownsSelectedContext,
             child: const SizedBox.shrink(),
           ),
-          ClipRect(
-            child: AnimatedSize(
-              duration: const Duration(milliseconds: 140),
-              curve: Curves.easeOut,
-              alignment: Alignment.topCenter,
-              child:
-                  collapseTopChrome
-                      ? const SizedBox.shrink()
-                      : Column(
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        children: [
-                          _DetailHeader(
-                            title: tournament.title,
-                            dates: tournament.dates,
-                            compact: compact,
-                            writerLabel:
-                                ownsSelectedContext
-                                    ? ref.watch(
-                                      selectedBroadcastWriterAttributionProvider,
-                                    )
-                                    : 'Powered by Lichess',
-                            botvinnikContext: botvinnikTournamentScreenContext(
-                              eventId: tournament.id,
-                              eventName: tournament.title,
-                              tournamentId: selectedTourId,
-                              // An event with no tours carries a placeholder
-                              // tour ("No Tournament") with an empty id; that
-                              // name is not a subject.
-                              tournamentName:
-                                  (selectedTourId?.isNotEmpty ?? false)
-                                      ? detailState
-                                          .valueOrNull
-                                          ?.aboutTourModel
-                                          .name
-                                      : null,
+          if (!embedded)
+            ClipRect(
+              child: AnimatedSize(
+                duration: const Duration(milliseconds: 140),
+                curve: Curves.easeOut,
+                alignment: Alignment.topCenter,
+                child:
+                    collapseTopChrome
+                        ? const SizedBox.shrink()
+                        : Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            _DetailHeader(
+                              title: tournament.title,
+                              dates: tournament.dates,
+                              compact: compact,
+                              writerLabel:
+                                  ownsSelectedContext
+                                      ? ref.watch(
+                                        selectedBroadcastWriterAttributionProvider,
+                                      )
+                                      : 'Powered by Lichess',
+                              botvinnikContext: botvinnikTournamentScreenContext(
+                                eventId: tournament.id,
+                                eventName: tournament.title,
+                                tournamentId: selectedTourId,
+                                // An event with no tours carries a placeholder
+                                // tour ("No Tournament") with an empty id; that
+                                // name is not a subject.
+                                tournamentName:
+                                    (selectedTourId?.isNotEmpty ?? false)
+                                        ? detailState
+                                            .valueOrNull
+                                            ?.aboutTourModel
+                                            .name
+                                        : null,
+                              ),
                             ),
-                          ),
-                          _SegmentBar(
-                            segments: visibleSegments,
-                            selected: effectiveSegment,
-                            compact: compact,
-                            info:
-                                !compact &&
-                                        effectiveSegment ==
-                                            TournamentDetailSegment.games
-                                    ? const TournamentGamesCountLabel()
-                                    : null,
-                            trailing:
-                                effectiveSegment ==
-                                        TournamentDetailSegment.games
-                                    ? TournamentGamesHeaderControls(
-                                      tabId: tabId,
-                                      compact: compact,
-                                      showKnockoutPresentation:
-                                          layout ==
-                                          TournamentDetailLayout
-                                              .individualKnockout,
-                                    )
-                                    : null,
-                            onSelect:
-                                (next) =>
-                                    ref
-                                        .read(
-                                          tournamentDetailSegmentByTabIdProvider(
-                                            tabId,
-                                          ).notifier,
-                                        )
-                                        .state = next,
-                          ),
-                        ],
-                      ),
+                            _SegmentBar(
+                              segments: visibleSegments,
+                              selected: effectiveSegment,
+                              compact: compact,
+                              info:
+                                  !compact &&
+                                          effectiveSegment ==
+                                              TournamentDetailSegment.games
+                                      ? const TournamentGamesCountLabel()
+                                      : null,
+                              trailing:
+                                  effectiveSegment ==
+                                          TournamentDetailSegment.games
+                                      ? TournamentGamesHeaderControls(
+                                        tabId: tabId,
+                                        compact: compact,
+                                        showKnockoutPresentation:
+                                            layout ==
+                                            TournamentDetailLayout
+                                                .individualKnockout,
+                                      )
+                                      : null,
+                              onSelect:
+                                  (next) =>
+                                      ref
+                                          .read(
+                                            tournamentDetailSegmentByTabIdProvider(
+                                              tabId,
+                                            ).notifier,
+                                          )
+                                          .state = next,
+                            ),
+                          ],
+                        ),
+              ),
             ),
-          ),
+          if (embedded && effectiveSegment == TournamentDetailSegment.games)
+            TournamentGamesHeaderControls(
+              tabId: tabId,
+              compact: compact,
+              showKnockoutPresentation:
+                  layout == TournamentDetailLayout.individualKnockout,
+            ),
           Expanded(
             child: Focus(
               focusNode: bodyFocusNode,
@@ -357,6 +383,7 @@ class _TournamentDetailContent extends HookConsumerWidget {
         return TournamentGamesView(
           tabId: tabId,
           tournamentId: tournamentId,
+          selectedRoundId: initialRoundId,
           onHeaderCollapsedChanged:
               (collapsed) => gamesHeaderCollapsed.value = collapsed,
         );

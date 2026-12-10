@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:math';
 
+import 'package:chessever/desktop/events/desktop_events.dart';
 import 'package:chessever/desktop/auth/desktop_past_event_access.dart';
 import 'package:chessever/desktop/services/desktop_board_window_readiness.dart';
 
@@ -510,6 +511,18 @@ Map<String, Object?> _metadataForTab(
   DesktopTab tab,
 ) {
   switch (tab.kind) {
+    case TabKind.events:
+      final selection = container.read(eventDirectoryByTabProvider)[tab.id];
+      return {
+        'path':
+            eventDirectoryUri(selection ?? defaultEventDirectory).toString(),
+      };
+    case TabKind.eventDetail:
+      final location = container.read(eventLocationByTabProvider)[tab.id];
+      return {
+        if (location != null) 'path': eventLocationUri(location).toString(),
+      };
+
     case TabKind.tournamentDetail:
       final tournament = container.read(tournamentByTabIdProvider)[tab.id];
       if (tournament == null) return const <String, Object?>{};

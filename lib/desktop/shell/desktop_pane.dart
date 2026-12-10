@@ -29,11 +29,14 @@ enum DesktopPane {
   /// The reader's Repertoire (saved openings and positions). Added last so
   /// existing pane order and number shortcuts do not reshuffle.
   repertoire,
+  events,
 }
 
 /// Maps a sidebar pane identifier to its corresponding tab kind.
 TabKind tabKindForPane(DesktopPane pane) {
   switch (pane) {
+    case DesktopPane.events:
+      return TabKind.events;
     case DesktopPane.inbox:
       return TabKind.inbox;
     case DesktopPane.board:
@@ -72,6 +75,9 @@ TabKind tabKindForPane(DesktopPane pane) {
 /// the new-tab menu).
 DesktopPane? paneForTabKind(TabKind kind) {
   switch (kind) {
+    case TabKind.events:
+    case TabKind.eventDetail:
+      return DesktopPane.events;
     case TabKind.inbox:
       return DesktopPane.inbox;
     case TabKind.board:

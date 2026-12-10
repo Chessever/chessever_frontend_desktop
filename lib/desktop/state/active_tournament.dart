@@ -52,7 +52,8 @@ bool canCommitTournamentBracketOpen({
   required int currentEpoch,
 }) =>
     tabs.activeId == originTabId &&
-    tabs.active?.kind == TabKind.tournamentDetail &&
+    (tabs.active?.kind == TabKind.tournamentDetail ||
+        tabs.active?.kind == TabKind.eventDetail) &&
     originEventId == expectedEventId &&
     selectedBroadcastId == expectedEventId &&
     resolvedTourId == expectedTourId &&

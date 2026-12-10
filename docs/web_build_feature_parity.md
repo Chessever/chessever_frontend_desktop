@@ -151,7 +151,7 @@ and the browser's compositor-thread scrolling never applies:
 | First monthly subscription | $0.99 first month for eligible new subscribers, then the existing monthly price | Checkout verifies purchase history, active USD price and one-time discount server-side. App pricing shows the offer only after a matching server quote. Web and direct-download desktop share the offer and plan selector; guests see explicit first-time-subscriber conditions. Annual and Mac App Store pricing are unchanged. The billing service must be deployed before advertising the offer |
 | Paid collections (22.61.0, Trello #1457) | Same, Stripe Checkout | A collection sold on its own (`offer.mode` `paid` or `paid_discount`) shows its price and one action, "Buy for $X", in the Premium paywall's frame (`collection_purchase_dialog.dart`). The `collection-purchase` edge function creates the Checkout Session and builds the return URLs. Desktop opens Checkout in the system browser after the `checkout.stripe.com` host check, sends `return_to` `desktop` (release) or `desktop-dev`, polls `confirm` every 3 s for up to 3 min while the dialog is open, offers "I've paid, check again", and takes `<urlScheme>://billing/collection-success|collection-cancel`. The browser leaves for Checkout in the same tab (`lib/web/collection_checkout_page*.dart`) and comes back to `/collections/<slug>?purchase=success&session_id=...`; `web_boot.dart` reads and strips those keys before `WebUrlSync` starts, and the signed-in shell confirms them. Only the server's `confirm` answer unlocks or celebrates ("It's yours."). Every collections read sends `offers=stripe`; the Mac App Store edition sends `offers=mac_app_store`, never sees a paid collection and never shows a price or a buy action |
 | Publishing collections (23.1.1, 23.1.2) | Same publisher surface | The browser shell runs the same `lib/desktop/` code: Library folder publishing (including the Author's channels field), and Collections' "My books" for accounts the console calls a publisher (`GET /api/superadmin/me`): create a draft book, edit details, cover and author photo, set the offer and PGN copy rules, edit the section tree, import a PGN file (browser file picker; `.gz` decoded in Dart, no `dart:io`), submit for review, unpublish, archive, restore, and read readers and sales (gamebase stats plus the `affiliate_collection_stats` RPC on the signed-in session). A reader account sees none of it. Live end-to-end verification still needs a publisher-granted E2E account: the configured E2E account holds no publisher role, so `/me` and create answer 403 and nothing is created |
-| Sidebar number shortcuts | Same as desktop | Cmd/Ctrl+1 through 9, then 0 follow the primary sidebar routes from Events to Play; labels and bindings share `desktop_main_routes.dart` |
+| Sidebar number shortcuts | Same as desktop | Cmd/Ctrl+1 through 9, then 0 follow the visible primary routes; labels and bindings share `desktop_main_routes.dart` |
 | Phone-sized browser | Touch layout on narrow screens and short landscape viewports | The header provides Back, Search and Menu. Events open games with a tap. The game workspace gives the board, moves, round games and available streams their own views. Library previews and single-game Play tools also have separate views. |
 
 ## Packages weighed (pub.dev, 2026-10-28)
@@ -226,8 +226,10 @@ disabled; `WebUrlSync` is the sole browser-history owner.
 
 | Surface | Path |
 | --- | --- |
-| Events and its discovery modes | `/broadcast?tab=current`, `for-you`, `past`, `search` |
-| Event, selected round and event sections | `/broadcast/<slug>/<id>[/round/<roundId>][?tab=about|standings|bracket]` |
+| Home discovery feed | `/broadcast?tab=current`, `for-you`, `past`, `search` |
+| Events directory | `/events[?filter=all|fide&status=past&q=…&date=YYYY-MM-DD&page=…]` |
+| Event and event sections | `/events/<slug>[/about|games|players|results|schedule|news]` with `edition`, `tour`, and Games coverage `round`, `tab`, `combined` query parameters |
+| Legacy broadcast details | `/broadcast/<slug>/<id>[/round/<roundId>]` resolves to Events when the website catalog recognizes it |
 | Game and move cursor | `/games/<id>[?ply=<half-move>&flip=1]` |
 | Standalone position or variation | `/analysis?fen=<FEN>[&flip=1]` |
 | Player profile sections | `/player/<slug>/<identity>[/about|games|events]` |
@@ -253,6 +255,8 @@ file paths and private PGNs never enter URLs.
 `desktopWebBasePath` exhaustively covers every `TabKind`. New surfaces cannot
 silently inherit `/`. Reserved list/tool words are dispatched before legacy
 id-based deep links, so `settings` and `search` cannot become event/game ids.
+
+The Events directory, event details, and legacy resolver read public data from the website’s `/api/events/` endpoints. Publish those endpoints before releasing a Flutter client that uses them. Game access is evaluated by the existing broadcast workspace.
 
 One user action gets one browser entry, even when opening its tab and attaching
 its arguments update different providers. Entries retain exact per-tab identities

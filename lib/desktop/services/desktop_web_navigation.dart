@@ -1,5 +1,7 @@
 import 'dart:async';
 
+import 'package:chessever/desktop/events/desktop_events.dart';
+
 // import 'package:chessever/desktop/head_to_head/versus_models.dart';
 // import 'package:chessever/desktop/head_to_head/versus_provider.dart';
 import 'package:chessever/desktop/news/news_links.dart';
@@ -235,6 +237,21 @@ Future<bool> _openWorkspaceLocation(
   //   container.read(desktopTabsProvider.notifier).open(TabKind.headToHead);
   //   return true;
   // }
+  if (segments.firstOrNull == 'events') {
+    if (segments.length == 1) {
+      final id = container
+          .read(desktopTabsProvider.notifier)
+          .open(TabKind.events);
+      container
+          .read(eventDirectoryByTabProvider.notifier)
+          .update((values) => {...values, id: parseEventDirectory(current)});
+      return true;
+    }
+    final location = parseEventLocation(current);
+    if (location == null) return false;
+    openEventLocation(container, location);
+    return true;
+  }
   if (appSegments.firstOrNull == 'repertoire') {
     container.read(desktopTabsProvider.notifier).open(TabKind.repertoire);
     return true;
@@ -634,7 +651,48 @@ Future<bool> _openWorkspaceLocation(
     host: 'chessever.com',
     port: null,
   );
-  if (parseDesktopIncomingLink(website) == null) return false;
+  final incoming = parseDesktopIncomingLink(website);
+  if (incoming == null) return false;
+  if (incoming.target == DesktopIncomingLinkTarget.broadcast &&
+      segments.length >= 3 &&
+      segments.first == 'broadcast' &&
+      (segments.length == 3 ||
+          segments.length == 5 && segments[3] == 'round') &&
+      !current.queryParameters.keys.any(
+        const {'game', 'view', 'embed', 'board'}.contains,
+      )) {
+    final query = current.queryParameters;
+    try {
+      final resolved = await container
+          .read(desktopEventsReaderProvider)
+          .resolveBroadcast(segments[1], segments[2])
+          .timeout(const Duration(seconds: 3));
+      if (resolved != null) {
+        final section = switch (query['tab']) {
+          'about' => EventSection.about,
+          'standings' when segments.length == 3 => EventSection.results,
+          _ => EventSection.games,
+        };
+        openEventLocation(container, (
+          slug: resolved.slug,
+          section: section,
+          edition: resolved.edition,
+          tour: resolved.tour,
+          round:
+              section == EventSection.games
+                  ? (segments.length == 5 ? segments[4] : query['round'])
+                  : null,
+          coverage: section == EventSection.games ? query['tab'] : null,
+          combined: section == EventSection.games && query['combined'] == '1',
+        ));
+        return true;
+      }
+    } on Exception {
+      // A public Events API outage should never strand a broadcast link.
+    } on StateError {
+      // An unavailable endpoint is equivalent to no canonical destination.
+    }
+  }
   String? openedTabId;
   final opened = await DesktopDeepLinkRouter.instance.handle(
     website,

@@ -69,6 +69,7 @@ void main() {
       'Board',
       'Play',
       'Repertoire',
+      'Events',
     ];
     expect(
       debugDesktopSidebarLabelsInOrder().skip(1).take(labels.length),
@@ -99,6 +100,7 @@ void main() {
       DesktopPane.board,
       DesktopPane.play,
       DesktopPane.repertoire,
+      DesktopPane.events,
     ]);
     expect(bindings.map((binding) => binding.key), [
       LogicalKeyboardKey.digit1,
@@ -107,6 +109,7 @@ void main() {
       LogicalKeyboardKey.digit4,
       LogicalKeyboardKey.digit5,
       LogicalKeyboardKey.digit6,
+      LogicalKeyboardKey.digit7,
     ]);
     for (var index = 0; index < bindings.length; index++) {
       final label = debugDesktopSidebarLabelsInOrder()[index + 1];

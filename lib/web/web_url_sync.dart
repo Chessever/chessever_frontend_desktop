@@ -4,6 +4,7 @@ import 'dart:js_interop';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:web/web.dart' as web;
 
+import 'package:chessever/desktop/events/desktop_events.dart';
 import 'package:chessever/desktop/services/desktop_web_location.dart';
 import 'package:chessever/desktop/services/desktop_web_navigation.dart';
 import 'package:chessever/web/web_mount.dart';
@@ -67,6 +68,11 @@ class WebUrlSync {
         path.startsWith('/games/') && path != '/games/search';
   }
 
+  static bool _isEventsPath(String location) {
+    final kind = Uri.parse(location).pathSegments.firstOrNull;
+    return kind == 'events';
+  }
+
   static String _browserPath() => webAppPath(
     '${web.window.location.pathname}${web.window.location.search}',
     _mount,
@@ -128,7 +134,8 @@ class WebUrlSync {
     final arrival = _currentUri();
     try {
       if (await openDesktopWebLocation(arrival, container) &&
-          arrival.path != '/') {
+          arrival.path != '/' &&
+          !_isEventsPath(container.read(desktopWebLocationProvider))) {
         _pin(
           container,
           arrival.hasQuery ? '${arrival.path}?${arrival.query}' : arrival.path,
@@ -155,6 +162,36 @@ class WebUrlSync {
         final path = _target(container);
         if (_browserPath() == path) return;
         final previous = _pages[_index];
+        if (previous != null &&
+            previous.tabId == container.read(desktopTabsProvider).activeId) {
+          final redirect = container.read(eventCanonicalizationProvider);
+          if (redirect != null &&
+              redirect.tabId == previous.tabId &&
+              redirect.from == previous.path &&
+              redirect.to == path) {
+            container.read(eventCanonicalizationProvider.notifier).state = null;
+            _pages[_index] = _capture(container, path, previous.workspaceStart);
+            _stamp(path, replace: true);
+            return;
+          }
+          if (Uri.parse(previous.path).path == '/events' &&
+              Uri.parse(path).path == '/events') {
+            final from = parseEventDirectory(Uri.parse(previous.path));
+            final to = parseEventDirectory(Uri.parse(path));
+            if (from.filter == to.filter &&
+                from.past == to.past &&
+                from.date == to.date &&
+                from.query != to.query) {
+              _pages[_index] = _capture(
+                container,
+                path,
+                previous.workspaceStart,
+              );
+              _stamp(path, replace: true);
+              return;
+            }
+          }
+        }
         final sameBoard =
             previous != null &&
             previous.tabId == container.read(desktopTabsProvider).activeId &&
@@ -239,7 +276,9 @@ class WebUrlSync {
       } else {
         await openDesktopWebLocation(uri, container);
       }
-      _pin(container, path);
+      final generated = container.read(desktopWebLocationProvider);
+      final restoredPath = _isEventsPath(generated) ? generated : path;
+      _pin(container, restoredPath);
       final savedStart = decoded is Map ? decoded['workspaceStart'] : null;
       final workspaceStart =
           savedStart is num && savedStart >= 0 && savedStart <= _index
@@ -247,10 +286,10 @@ class WebUrlSync {
               : _index;
       _pages[_index] = _capture(
         container,
-        path,
+        restoredPath,
         page?.workspaceStart ?? workspaceStart,
       );
-      _stamp(path, replace: true);
+      _stamp(restoredPath, replace: true);
     } finally {
       _restoring = false;
     }

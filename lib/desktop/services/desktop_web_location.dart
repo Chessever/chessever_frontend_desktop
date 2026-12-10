@@ -9,6 +9,8 @@ import 'package:chessever/desktop/services/editorial/inbox_provider.dart';
 import 'package:chessever/desktop/state/combined_tournament.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
+import 'package:chessever/desktop/events/desktop_events.dart';
+
 import 'package:chessever/desktop/panes/library_pane.dart';
 import 'package:chessever/desktop/services/desktop_share_actions.dart';
 import 'package:chessever/desktop/state/active_board_game.dart';
@@ -61,6 +63,7 @@ String desktopWebBasePath(TabKind kind) => switch (kind) {
   TabKind.news => '/app/news',
   TabKind.reports => '/app/reports',
   TabKind.repertoire => '/app/repertoire',
+  TabKind.events || TabKind.eventDetail => '/events',
   TabKind.headToHead => '/app/head-to-head',
   TabKind.sitePage => '/about',
 };
@@ -101,6 +104,7 @@ TabKind? desktopWebListKind(Uri uri) {
     '/news' || '/app/news' || '/auxnews' || '/app/auxnews' => TabKind.news,
     '/reports' || '/app/reports' => TabKind.reports,
     '/repertoire' || '/app/repertoire' => TabKind.repertoire,
+    '/events' => TabKind.events,
     // Head to Head is hidden for now (see DesktopDiscoveryActions).
     // '/head-to-head' || '/app/head-to-head' => TabKind.headToHead,
     _ => null,
@@ -192,6 +196,18 @@ final desktopWebLocationProvider = Provider<String>((ref) {
                 : Uri.parse(url).path,
         queryParameters: query.isEmpty ? null : query,
       ).toString();
+    case TabKind.events:
+      final selection = ref.watch(
+        eventDirectoryByTabProvider.select((values) => values[tab.id]),
+      );
+      return eventDirectoryUri(selection ?? defaultEventDirectory).toString();
+    case TabKind.eventDetail:
+      final location = ref.watch(
+        eventLocationByTabProvider.select((values) => values[tab.id]),
+      );
+      return location == null
+          ? '/events'
+          : eventLocationUri(location).toString();
     case TabKind.tournamentDetail:
       final event = ref.watch(tournamentForTabProvider(tab.id));
       if (event == null) return '/broadcast';
@@ -359,6 +375,8 @@ void Function() captureDesktopWebPage(ProviderContainer container) {
   final boards = container.read(boardTabGameArgsByTabIdProvider);
   final sessions = container.read(boardPaneSessionByTabIdProvider);
   final events = container.read(tournamentByTabIdProvider);
+  final directorySelections = container.read(eventDirectoryByTabProvider);
+  final eventLocations = container.read(eventLocationByTabProvider);
   final event = tab == null ? null : events[tab.id];
   final combined =
       event != null &&
@@ -443,6 +461,8 @@ void Function() captureDesktopWebPage(ProviderContainer container) {
           .update((epochs) => {...epochs, tab.id: (epochs[tab.id] ?? 0) + 1});
     }
     restore(tournamentByTabIdProvider, events);
+    restore(eventDirectoryByTabProvider, directorySelections);
+    restore(eventLocationByTabProvider, eventLocations);
     restore(desktopWebRoundByTabIdProvider, scopedRounds);
     restore(playerProfileByTabIdProvider, players);
     restore(playerProfileSectionByTabIdProvider, playerSections);

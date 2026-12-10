@@ -485,11 +485,13 @@ class TournamentGamesView extends ConsumerStatefulWidget {
     required this.tabId,
     required this.tournamentId,
     this.onHeaderCollapsedChanged,
+    this.selectedRoundId,
   });
 
   final String tabId;
   final String tournamentId;
   final ValueChanged<bool>? onHeaderCollapsedChanged;
+  final String? selectedRoundId;
 
   @override
   ConsumerState<TournamentGamesView> createState() =>
@@ -867,11 +869,26 @@ class _TournamentGamesViewState extends ConsumerState<TournamentGamesView> {
     // however far off its start time is, or if it has none at all.
     bool hasRoundGames(GamesAppBarModel model) =>
         (grouped.gamesByRound[model.id] ?? const <GamesTourModel>[]).isNotEmpty;
+    final selectedRound = widget.selectedRoundId;
+    final filteredRounds =
+        selectedRound == null
+            ? grouped.filteredRounds
+            : grouped.filteredRounds
+                .where(
+                  (round) =>
+                      round.id == selectedRound ||
+                      round.sourceRoundIds.contains(selectedRound) ||
+                      (grouped.gamesByRound[round.id]?.any(
+                            (game) => game.roundId == selectedRound,
+                          ) ??
+                          false),
+                )
+                .toList();
     final displayRounds =
         combinedSelected
-            ? grouped.filteredRounds
+            ? filteredRounds
             : sortRoundsForDisplay(
-              grouped.filteredRounds,
+              filteredRounds,
               resolveDate: (model) => model.startsAt,
               hasGames: hasRoundGames,
               isRoundFullyPlayed: (model) {
@@ -1130,8 +1147,7 @@ class _TournamentGamesViewState extends ConsumerState<TournamentGamesView> {
             padding: EdgeInsets.fromLTRB(gutter, compact ? 8 : 12, gutter, 4),
           ),
           const SizedBox(height: 4),
-          if (grouped.filteredRounds.isEmpty &&
-              grouped.matchFormatHeader == null)
+          if (displayRounds.isEmpty && grouped.matchFormatHeader == null)
             Expanded(
               child:
                   _searchController.text.trim().isNotEmpty

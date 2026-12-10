@@ -106,6 +106,8 @@ enum TabKind {
   /// games (the phone's My Space › Repertoire). Appended last so existing
   /// tab kinds keep their order.
   repertoire,
+  events,
+  eventDetail,
 }
 
 extension TabKindLabel on TabKind {
@@ -117,6 +119,10 @@ extension TabKindLabel on TabKind {
         return 'Board';
       case TabKind.tournaments:
         return 'Home';
+      case TabKind.events:
+        return 'Events';
+      case TabKind.eventDetail:
+        return 'Event';
       case TabKind.tournamentDetail:
         return 'Tournament';
       case TabKind.smartGames:

@@ -1,3 +1,4 @@
+import 'package:chessever/desktop/events/desktop_events.dart';
 import 'package:chessever/desktop/services/desktop_web_navigation.dart';
 // Release-mode startup logging is intentional here — these are the only
 // signals users see when something goes wrong before the window appears.
@@ -766,6 +767,24 @@ void _restoreDetachedTabMetadata(
   DesktopBoardWindowPayload payload,
 ) {
   switch (payload.kind) {
+    case TabKind.events:
+      final path = payload.metadata['path'];
+      final uri = path is String ? Uri.tryParse(path) : null;
+      if (uri != null) {
+        container
+            .read(eventDirectoryByTabProvider.notifier)
+            .update((values) => {...values, tabId: parseEventDirectory(uri)});
+      }
+    case TabKind.eventDetail:
+      final path = payload.metadata['path'];
+      final uri = path is String ? Uri.tryParse(path) : null;
+      final location = uri == null ? null : parseEventLocation(uri);
+      if (location != null) {
+        container
+            .read(eventLocationByTabProvider.notifier)
+            .update((values) => {...values, tabId: location});
+      }
+
     case TabKind.tournamentDetail:
       final tournament = _tournamentFromMetadata(payload.metadata);
       if (tournament == null) return;

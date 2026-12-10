@@ -1,0 +1,278 @@
+import 'dart:async';
+import 'dart:convert';
+
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:hooks_riverpod/hooks_riverpod.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
+
+import 'package:chessever/desktop/events/desktop_events.dart';
+import 'package:chessever/desktop/events/desktop_events_panes.dart';
+import 'package:chessever/desktop/services/desktop_attachment_location.dart';
+import 'package:chessever/desktop/services/desktop_web_location.dart';
+import 'package:chessever/desktop/services/desktop_web_navigation.dart';
+import 'package:chessever/desktop/state/desktop_tabs.dart';
+
+http.Response directoryResponse(
+  String title, {
+  int? next = 1,
+  String slug = 'live-open',
+}) => http.Response(
+  jsonEncode({
+    'groups': [
+      {
+        'title': 'Live',
+        'cards': [
+          {'slug': slug, 'title': title, 'state': 'live'},
+        ],
+      },
+    ],
+    'nextPage': next,
+  }),
+  200,
+);
+
+void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+
+  test('directory filters and valid calendar dates round trip', () {
+    const path =
+        '/events?filter=fide&status=past&q=London&date=2024-02-29&page=2';
+    expect(
+      eventDirectoryUri(parseEventDirectory(Uri.parse(path))).toString(),
+      path,
+    );
+    final invalid = parseEventDirectory(
+      Uri.parse('/events?date=2026-02-29&page=-1'),
+    );
+    expect(invalid, defaultEventDirectory);
+  });
+
+  test('website event sections preserve edition, tour, round and coverage', () {
+    const path =
+        '/events/open~TourId/games?edition=2026&tour=TourId&round=R1&tab=bracket';
+    final location = parseEventLocation(Uri.parse(path))!;
+    expect(eventLocationUri(location).toString(), path);
+    expect(
+      eventLocationUri(
+        selectEventSection(location, EventSection.results),
+      ).toString(),
+      '/events/open~TourId/results?edition=2026&tour=TourId',
+    );
+    expect(parseEventLocation(Uri.parse('/events/open/unknown')), isNull);
+  });
+
+  test(
+    'app links open Events and history restores tab-scoped selections',
+    () async {
+      final container = ProviderContainer();
+      addTearDown(container.dispose);
+      final tabs = container.read(desktopTabsProvider.notifier);
+      tabs.showHome();
+      final homeId = container.read(desktopTabsProvider).activeId;
+      expect(
+        container.read(desktopWebLocationProvider),
+        startsWith('/broadcast'),
+      );
+
+      final directory = Uri.parse(
+        'https://app.chessever.com/events?filter=all&status=past',
+      );
+      expect(await openDesktopWebLocation(directory, container), isTrue);
+      final directoryId = container.read(desktopTabsProvider).activeId!;
+      expect(directoryId, isNot(homeId));
+      final restoreDirectory = captureDesktopWebPage(container);
+
+      final detail = Uri.parse(
+        'https://chessever.com/events/titled-tuesday/games?edition=tt-2026-12-01',
+      );
+      expect(await openDesktopAttachment(detail, container), isTrue);
+      final detailId = container.read(desktopTabsProvider).activeId;
+      expect(detailId, isNot(directoryId));
+      expect(
+        container.read(desktopWebLocationProvider),
+        detail.path + '?' + detail.query,
+      );
+      tabs.activate(directoryId);
+      await openDesktopWebLocation(Uri.parse('/events?filter=fide'), container);
+      restoreDirectory();
+      expect(
+        container.read(desktopWebLocationProvider),
+        '/events?filter=all&status=past',
+      );
+    },
+  );
+
+  test('Chess.com and phone Events links preserve their routing', () {
+    expect(
+      desktopAttachmentLocation(
+        Uri.parse('https://chessever.com/events/chesscom'),
+      )!.website,
+      isTrue,
+    );
+    expect(
+      desktopAttachmentLocation(
+        Uri.parse('https://chessever.com/app/events/past'),
+      )!.location.path,
+      '/broadcast',
+    );
+  });
+
+  test('legacy broadcast round bookmarks use the website resolver', () async {
+    final client = MockClient((request) async {
+      expect(request.url.path, '/api/events/resolve');
+      expect(request.url.queryParameters, {'slug': 'old-open', 'id': 'TourId'});
+      return http.Response(
+        '{"path":"/events/new-open/games?edition=2026&tour=TourId"}',
+        200,
+      );
+    });
+    final container = ProviderContainer(
+      overrides: [
+        desktopEventsReaderProvider.overrideWithValue(
+          DesktopEventsReader(client),
+        ),
+      ],
+    );
+    addTearDown(container.dispose);
+    expect(
+      await openDesktopWebLocation(
+        Uri.parse('/broadcast/old-open/TourId/round/R1?tab=standings'),
+        container,
+      ),
+      isTrue,
+    );
+    expect(
+      container.read(desktopWebLocationProvider),
+      '/events/new-open/games?edition=2026&tour=TourId&round=R1&tab=standings',
+    );
+  });
+
+  testWidgets('a slower older search never overwrites the directory', (
+    tester,
+  ) async {
+    final oldSearch = Completer<http.Response>();
+    final newSearch = Completer<http.Response>();
+    final client = MockClient((request) async {
+      expect(request.url.queryParameters['page'], '0');
+      return switch (request.url.queryParameters['q']) {
+        'old' => oldSearch.future,
+        'new' => newSearch.future,
+        _ => directoryResponse('Initial open'),
+      };
+    });
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          desktopEventsReaderProvider.overrideWithValue(
+            DesktopEventsReader(client),
+          ),
+        ],
+        child: const MaterialApp(
+          home: Scaffold(body: DesktopEventsPane(tabId: 'directory')),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('Initial open'), findsOneWidget);
+    await tester.enterText(find.byType(EditableText), 'old');
+    await tester.pump(const Duration(milliseconds: 310));
+    await tester.enterText(find.byType(EditableText), 'new');
+    await tester.pump(const Duration(milliseconds: 310));
+
+    newSearch.complete(directoryResponse('New result'));
+    await tester.pumpAndSettle();
+    expect(find.text('New result'), findsOneWidget);
+
+    oldSearch.complete(directoryResponse('Old result'));
+    await tester.pumpAndSettle();
+    expect(find.text('New result'), findsOneWidget);
+    expect(find.text('Old result'), findsNothing);
+  });
+  testWidgets('a FIDE event renders the sections its data supports', (
+    tester,
+  ) async {
+    final client = MockClient((request) async {
+      expect(request.url.path, '/api/events/detail');
+      expect(request.url.queryParameters['slug'], 'calendar~fide-123');
+      return http.Response(
+        jsonEncode({
+          'card': {
+            'slug': 'calendar~fide-123',
+            'title': 'Autumn Open',
+            'state': 'upcoming',
+          },
+          'sections': ['about', 'players'],
+          'initialSection': 'about',
+          'entries': [
+            {'title': 'Event overview', 'description': 'An open tournament.'},
+          ],
+        }),
+        200,
+      );
+    });
+    final container = ProviderContainer(
+      overrides: [
+        desktopEventsReaderProvider.overrideWithValue(
+          DesktopEventsReader(client),
+        ),
+      ],
+    );
+    addTearDown(container.dispose);
+    final tabId = openEventLocation(
+      container,
+      parseEventLocation(Uri.parse('/events/calendar~fide-123'))!,
+    );
+    await tester.pumpWidget(
+      UncontrolledProviderScope(
+        container: container,
+        child: MaterialApp(
+          home: Scaffold(body: DesktopEventDetailPane(tabId: tabId)),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('Autumn Open'), findsOneWidget);
+    expect(find.text('An open tournament.'), findsOneWidget);
+    expect(find.text('Players'), findsOneWidget);
+    expect(find.text('Games'), findsNothing);
+    expect(
+      container.read(desktopWebLocationProvider),
+      '/events/calendar~fide-123',
+    );
+  });
+  testWidgets('loading another page appends cards to the directory', (
+    tester,
+  ) async {
+    final requested = <String?>[];
+    final client = MockClient((request) async {
+      final page = request.url.queryParameters['page'];
+      requested.add(page);
+      return page == '0'
+          ? directoryResponse('First event')
+          : directoryResponse('Second event', next: null, slug: 'second-open');
+    });
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          desktopEventsReaderProvider.overrideWithValue(
+            DesktopEventsReader(client),
+          ),
+        ],
+        child: const MaterialApp(
+          home: Scaffold(body: DesktopEventsPane(tabId: 'directory')),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Load more'));
+    await tester.pump(const Duration(milliseconds: 250));
+
+    await tester.pumpAndSettle();
+    expect(requested, ['0', '1']);
+    expect(find.text('First event'), findsOneWidget);
+    expect(find.text('Second event'), findsOneWidget);
+    expect(find.text('Load more'), findsNothing);
+  });
+}
