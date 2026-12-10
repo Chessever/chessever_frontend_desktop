@@ -242,6 +242,45 @@ void main() {
       '/events/calendar~fide-123',
     );
   });
+  testWidgets('coverage and event rosters share one Players tab', (
+    tester,
+  ) async {
+    final client = MockClient(
+      (_) async => http.Response(
+        jsonEncode({
+          'card': {'slug': 'league', 'title': 'League', 'state': 'live'},
+          'sections': ['about', 'games', 'players', 'results'],
+          'initialSection': 'games',
+          'coverage': ['standings', 'players'],
+        }),
+        200,
+      ),
+    );
+    final container = ProviderContainer(
+      overrides: [
+        desktopEventsReaderProvider.overrideWithValue(
+          DesktopEventsReader(client),
+        ),
+      ],
+    );
+    addTearDown(container.dispose);
+    final tabId = openEventLocation(
+      container,
+      parseEventLocation(Uri.parse('/events/league/games?tab=players'))!,
+    );
+    await tester.pumpWidget(
+      UncontrolledProviderScope(
+        container: container,
+        child: MaterialApp(
+          home: Scaffold(body: DesktopEventDetailPane(tabId: tabId)),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('Players'), findsOneWidget);
+    expect(find.text('Standings'), findsOneWidget);
+  });
+
   testWidgets('loading another page appends cards to the directory', (
     tester,
   ) async {

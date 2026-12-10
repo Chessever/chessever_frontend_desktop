@@ -304,6 +304,8 @@ class EventDetails {
       isSeries =
           json['isSeries'] as bool? ?? _objects(json['editions']).isNotEmpty,
       nextEditionLabel = json['nextEditionLabel'] as String?,
+      nextEditionHref = json['nextEditionHref'] as String?,
+      latestSeriesWinner = json['latestSeriesWinner'] as Map<String, dynamic>?,
       selectedEditionLabel = json['selectedEditionLabel'] as String?,
       ticketUrl = json['ticketUrl'] as String?,
       boardPrizes = json['boardPrizes'] as Map<String, dynamic>?,
@@ -323,6 +325,8 @@ class EventDetails {
   final bool canCombine;
   final bool isSeries;
   final String? nextEditionLabel;
+  final String? nextEditionHref;
+  final Map<String, dynamic>? latestSeriesWinner;
   final String? selectedEditionLabel;
   final String? ticketUrl;
   final Map<String, dynamic>? boardPrizes;

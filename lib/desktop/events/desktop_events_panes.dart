@@ -936,6 +936,13 @@ class _EventPage extends HookConsumerWidget {
         image == null || card.image == null
             ? null
             : Uri.https('chessever.com').resolveUri(image);
+    final heroDates = [
+      _eventDate(card.start ?? card.end),
+      if (card.start != null &&
+          card.end != null &&
+          card.start!.split('T').first != card.end!.split('T').first)
+        _eventDate(card.end),
+    ].join(' – ');
     return ColoredBox(
       color: kBackgroundColor,
       child: FTheme(
@@ -985,14 +992,12 @@ class _EventPage extends HookConsumerWidget {
                     builder: (context, bounds) {
                       final compact = bounds.maxWidth < 620;
                       final imageWidth = compact ? 96.0 : 176.0;
-                      const fallback = ColoredBox(
-                        color: kPopUpColor,
-                        child: Center(
-                          child: Icon(
-                            Icons.emoji_events_outlined,
-                            size: 28,
-                            color: kWhiteColor70,
-                          ),
+                      final fallback = Center(
+                        child: Image.asset(
+                          'assets/pngs/chessever-logo-mark.png',
+                          width: imageWidth * .28,
+                          cacheWidth: 128,
+                          cacheHeight: 128,
                         ),
                       );
                       return Padding(
@@ -1027,12 +1032,11 @@ class _EventPage extends HookConsumerWidget {
                                       height: 1.15,
                                     ),
                                   ),
-                                  if (!details.isSeries &&
-                                      _eventDates(card).isNotEmpty)
+                                  if (!details.isSeries && heroDates.isNotEmpty)
                                     Padding(
                                       padding: const EdgeInsets.only(top: 6),
                                       child: Text(
-                                        _eventDates(card),
+                                        heroDates,
                                         style: const TextStyle(
                                           fontSize: 14,
                                           color: kWhiteColor70,
@@ -1083,8 +1087,12 @@ class _EventPage extends HookConsumerWidget {
                             _EventTextButton(
                               label: _capitalized(item.name),
                               selected:
-                                  section == item &&
-                                  (!isGames || normalized.coverage == null),
+                                  (section == item &&
+                                      (!isGames ||
+                                          normalized.coverage == null)) ||
+                                  (item == EventSection.players &&
+                                      isGames &&
+                                      normalized.coverage == 'players'),
                               onPress:
                                   () => navigate(
                                     selectEventSection(normalized, item),
@@ -1092,24 +1100,28 @@ class _EventPage extends HookConsumerWidget {
                             ),
                             if (item == EventSection.games)
                               for (final tab in details.coverage)
-                                _EventTextButton(
-                                  label:
-                                      tab == 'board-prizes'
-                                          ? 'Board Prizes'
-                                          : _capitalized(tab),
-                                  selected:
-                                      isGames && normalized.coverage == tab,
-                                  onPress:
-                                      () => navigate((
-                                        slug: card.slug,
-                                        section: EventSection.games,
-                                        edition: edition,
-                                        tour: normalized.tour,
-                                        round: normalized.round,
-                                        coverage: tab,
-                                        combined: false,
-                                      )),
-                                ),
+                                if (tab != 'players' ||
+                                    !details.sections.contains(
+                                      EventSection.players,
+                                    ))
+                                  _EventTextButton(
+                                    label:
+                                        tab == 'board-prizes'
+                                            ? 'Board Prizes'
+                                            : _capitalized(tab),
+                                    selected:
+                                        isGames && normalized.coverage == tab,
+                                    onPress:
+                                        () => navigate((
+                                          slug: card.slug,
+                                          section: EventSection.games,
+                                          edition: edition,
+                                          tour: normalized.tour,
+                                          round: normalized.round,
+                                          coverage: tab,
+                                          combined: false,
+                                        )),
+                                  ),
                           ],
                           if (details.editions.isNotEmpty &&
                               const {
@@ -1230,6 +1242,8 @@ class _EventPage extends HookConsumerWidget {
                         entries: details.entries,
                         section: section,
                         nextEditionLabel: details.nextEditionLabel,
+                        nextEditionHref: details.nextEditionHref,
+                        latestSeriesWinner: details.latestSeriesWinner,
                         selectedEditionLabel: details.selectedEditionLabel,
                         onRound:
                             (round) => navigate((
@@ -1534,9 +1548,13 @@ class _EventEntries extends StatelessWidget {
     required this.section,
     required this.onRound,
     this.nextEditionLabel,
+    this.nextEditionHref,
+    this.latestSeriesWinner,
     this.selectedEditionLabel,
   });
   final String? nextEditionLabel;
+  final String? nextEditionHref;
+  final Map<String, dynamic>? latestSeriesWinner;
   final String? selectedEditionLabel;
   final List<Map<String, dynamic>> entries;
   final EventSection section;
@@ -1557,7 +1575,10 @@ class _EventEntries extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    if (entries.isEmpty) {
+    final hasHighlights =
+        section == EventSection.about &&
+        (nextEditionLabel != null || latestSeriesWinner != null);
+    if (entries.isEmpty && !hasHighlights && selectedEditionLabel == null) {
       return _EventsMessage(switch (section) {
         EventSection.about => 'No additional event details are available.',
         EventSection.games => 'Game coverage is unavailable for this edition.',
@@ -1609,17 +1630,44 @@ class _EventEntries extends StatelessWidget {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              if (nextEditionLabel case final label?
-                  when section == EventSection.about) ...[
-                const Text('Next confirmed edition', style: _eventMetaStyle),
-                const SizedBox(height: 4),
-                Text(
-                  label,
-                  style: const TextStyle(
-                    color: kActiveCalendarColor,
-                    fontSize: 15,
-                    fontWeight: FontWeight.w600,
-                  ),
+              if (hasHighlights) ...[
+                Wrap(
+                  spacing: 32,
+                  runSpacing: 12,
+                  children: [
+                    if (nextEditionLabel case final label?)
+                      Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          const Text(
+                            'Next confirmed edition',
+                            style: _eventMetaStyle,
+                          ),
+                          _highlightLink(context, label, nextEditionHref),
+                        ],
+                      ),
+                    if (latestSeriesWinner case final winner?)
+                      Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          const Text(
+                            'Latest documented winner',
+                            style: _eventMetaStyle,
+                          ),
+                          Wrap(
+                            crossAxisAlignment: WrapCrossAlignment.center,
+                            children: [
+                              Text('${winner['name']} · '),
+                              _highlightLink(
+                                context,
+                                'Results for ${winner['date']}',
+                                winner['href'] as String?,
+                              ),
+                            ],
+                          ),
+                        ],
+                      ),
+                  ],
                 ),
                 const SizedBox(height: 20),
               ],
@@ -1691,6 +1739,20 @@ class _EventEntries extends StatelessWidget {
     ),
   );
 
+  Widget _highlightLink(BuildContext context, String label, String? href) {
+    const style = TextStyle(color: kActiveCalendarColor, fontSize: 15);
+    return href == null
+        ? Text(label, style: style)
+        : FButton.raw(
+          style: _eventButtonStyle(),
+          onPress: () => unawaited(_open(context, href)),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(vertical: 3),
+            child: Text(label, style: style),
+          ),
+        );
+  }
+
   Widget _eventCell(
     BuildContext context,
     Map<String, dynamic> entry,
@@ -1732,7 +1794,13 @@ class _EventEntries extends StatelessWidget {
         horizontalInside: edge,
       ),
       columnWidths: switch (group) {
-        'facts' || 'stages' => {0: const FractionColumnWidth(.26)},
+        'facts' => {
+          0: const MinColumnWidth(
+            FixedColumnWidth(224),
+            FractionColumnWidth(.34),
+          ),
+        },
+        'stages' => {0: const FractionColumnWidth(.26)},
         'standings' => {
           0: const FixedColumnWidth(56),
           2: const FixedColumnWidth(76),
