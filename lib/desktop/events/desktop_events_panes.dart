@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/services.dart';
 import 'package:flutter_hooks/flutter_hooks.dart';
 import 'package:forui/forui.dart';
@@ -10,11 +11,13 @@ import 'package:url_launcher/url_launcher.dart';
 
 import 'package:chessever/desktop/events/desktop_events.dart';
 import 'package:chessever/desktop/panes/tournament_detail_pane.dart';
+import 'package:chessever/desktop/services/broadcast_video_streams.dart';
 import 'package:chessever/desktop/services/desktop_web_navigation.dart';
 import 'package:chessever/desktop/state/active_tournament.dart';
 import 'package:chessever/desktop/state/desktop_tabs.dart';
 import 'package:chessever/desktop/state/combined_tournament.dart';
 import 'package:chessever/desktop/widgets/desktop_dialog_button.dart';
+import 'package:chessever/desktop/widgets/broadcast_video_panel.dart';
 import 'package:chessever/desktop/widgets/desktop_scroll_controller.dart';
 import 'package:chessever/desktop/widgets/desktop_segmented_tabs.dart';
 import 'package:chessever/desktop/widgets/desktop_toast.dart';
@@ -944,7 +947,11 @@ class _EventPage extends HookConsumerWidget {
           card.start!.split('T').first != card.end!.split('T').first)
         _eventDate(card.end),
     ].join(' – ');
-    Widget buildHeader(Widget? gamesControls) => Column(
+    Widget buildHeader(
+      Widget? gamesControls,
+      Widget? search,
+      Widget? roundActions,
+    ) => Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         Padding(
@@ -1195,6 +1202,8 @@ class _EventPage extends HookConsumerWidget {
                             combined: false,
                           )),
                     ),
+                  if (search != null) SizedBox(width: 216, child: search),
+                  if (roundActions != null) roundActions,
                   if (gamesControls != null) gamesControls,
                 ],
               ),
@@ -1226,7 +1235,7 @@ class _EventPage extends HookConsumerWidget {
       body = Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          buildHeader(null),
+          buildHeader(null, null, null),
           Expanded(
             child:
                 normalized.coverage == 'board-prizes'
@@ -1288,7 +1297,7 @@ class _EventToolbar extends StatelessWidget {
             spacing: 12,
             children: actions,
           );
-          if (bounds.maxWidth >= 760) {
+          if (bounds.maxWidth >= 1000) {
             return Row(
               spacing: 16,
               children: [
@@ -1387,7 +1396,12 @@ class _EventGames extends HookConsumerWidget {
   final String tour;
   final EventLocation location;
   final ValueChanged<String> onRound;
-  final Widget Function(Widget? gamesControls) buildHeader;
+  final Widget Function(
+    Widget? gamesControls,
+    Widget? search,
+    Widget? roundActions,
+  )
+  buildHeader;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -1500,11 +1514,44 @@ class _EventGames extends HookConsumerWidget {
       }
     });
     if (group != null && matchingTour && ready.value == location) {
+      final roundBar = ref.watch(gamesAppBarProvider).valueOrNull;
+      final defaultRound =
+          roundBar?.gamesAppBarModels
+              .where((item) => item.id == roundBar.selectedId)
+              .firstOrNull;
+      final videoRound =
+          location.round ?? defaultRound?.sourceRoundIds.singleOrNull;
       return TournamentDetailPane(
         key: ValueKey((tour, segment)),
         tabId: tabId,
         embedded: true,
-        embeddedHeaderBuilder: buildHeader,
+        embeddedHeaderBuilder:
+            (controls, search, roundActions) => Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                buildHeader(controls, search, roundActions),
+                if (controls != null)
+                  Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 24),
+                    child: BroadcastVideoPanel(
+                      tourId: tour,
+                      tournamentStorageId: group.id,
+                      roundId: videoRound,
+                      active: active,
+                      eventOverview: true,
+                      clientPlatform:
+                          kIsWeb
+                              ? BroadcastVideoClientPlatform.web
+                              : BroadcastVideoClientPlatform.desktop,
+                      maxPlayerWidth: 850,
+                      maxPlayerHeight:
+                          (MediaQuery.sizeOf(context).height * .44)
+                              .clamp(160.0, 480.0)
+                              .toDouble(),
+                    ),
+                  ),
+              ],
+            ),
         initialRoundId: location.round,
       );
     }
@@ -1519,7 +1566,7 @@ class _EventGames extends HookConsumerWidget {
     );
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [buildHeader(null), Expanded(child: content)],
+      children: [buildHeader(null, null, null), Expanded(child: content)],
     );
   }
 }

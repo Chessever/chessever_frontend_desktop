@@ -86,7 +86,12 @@ class TournamentDetailPane extends ConsumerWidget {
   });
 
   final bool embedded;
-  final Widget Function(Widget? gamesControls)? embeddedHeaderBuilder;
+  final Widget Function(
+    Widget? gamesControls,
+    Widget? search,
+    Widget? roundActions,
+  )?
+  embeddedHeaderBuilder;
   final String? initialRoundId;
 
   final String tabId;
@@ -110,7 +115,12 @@ class _TournamentDetailContent extends HookConsumerWidget {
     this.initialRoundId,
   });
   final bool embedded;
-  final Widget Function(Widget? gamesControls)? embeddedHeaderBuilder;
+  final Widget Function(
+    Widget? gamesControls,
+    Widget? search,
+    Widget? roundActions,
+  )?
+  embeddedHeaderBuilder;
   final String? initialRoundId;
   final String tabId;
 
@@ -197,6 +207,7 @@ class _TournamentDetailContent extends HookConsumerWidget {
                   layout == TournamentDetailLayout.individualKnockout,
             )
             : null;
+    final buildEmbeddedHeader = embedded ? embeddedHeaderBuilder : null;
 
     return Container(
       color: kBackgroundColor,
@@ -275,11 +286,10 @@ class _TournamentDetailContent extends HookConsumerWidget {
                         ),
               ),
             ),
-          if (embedded)
-            if (embeddedHeaderBuilder case final buildHeader?)
-              buildHeader(gamesControls)
-            else if (gamesControls != null)
-              gamesControls,
+          if (embedded && buildEmbeddedHeader == null && gamesControls != null)
+            gamesControls,
+          if (buildEmbeddedHeader != null && gamesControls == null)
+            buildEmbeddedHeader(null, null, null),
           Expanded(
             child: Focus(
               focusNode: bodyFocusNode,
@@ -357,6 +367,14 @@ class _TournamentDetailContent extends HookConsumerWidget {
                         selectedTourId,
                         gamesHeaderCollapsed,
                         isTeamEvent: layout == TournamentDetailLayout.team,
+                        gamesHeaderBuilder:
+                            buildEmbeddedHeader == null
+                                ? null
+                                : (search, roundActions) => buildEmbeddedHeader(
+                                  gamesControls,
+                                  search,
+                                  roundActions,
+                                ),
                       ),
                     ),
                   ),
@@ -376,6 +394,7 @@ class _TournamentDetailContent extends HookConsumerWidget {
     String? selectedTourId,
     ValueNotifier<bool> gamesHeaderCollapsed, {
     bool isTeamEvent = false,
+    Widget Function(Widget search, Widget? roundActions)? gamesHeaderBuilder,
   }) {
     switch (segment) {
       case TournamentDetailSegment.about:
@@ -385,6 +404,7 @@ class _TournamentDetailContent extends HookConsumerWidget {
           tabId: tabId,
           tournamentId: tournamentId,
           selectedRoundId: initialRoundId,
+          headerBuilder: gamesHeaderBuilder,
           onHeaderCollapsedChanged:
               (collapsed) => gamesHeaderCollapsed.value = collapsed,
         );

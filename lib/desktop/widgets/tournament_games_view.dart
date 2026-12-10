@@ -486,12 +486,14 @@ class TournamentGamesView extends ConsumerStatefulWidget {
     required this.tournamentId,
     this.onHeaderCollapsedChanged,
     this.selectedRoundId,
+    this.headerBuilder,
   });
 
   final String tabId;
   final String tournamentId;
   final ValueChanged<bool>? onHeaderCollapsedChanged;
   final String? selectedRoundId;
+  final Widget Function(Widget search, Widget? roundActions)? headerBuilder;
 
   @override
   ConsumerState<TournamentGamesView> createState() =>
@@ -1071,68 +1073,55 @@ class _TournamentGamesViewState extends ConsumerState<TournamentGamesView> {
       }
     }
 
-    Widget searchField({required EdgeInsetsGeometry padding}) {
-      return Padding(
-        padding: padding,
-        child: Row(
-          children: [
-            Expanded(
-              child: DesktopSearchField(
-                controller: _searchController,
-                hintText:
-                    compact
-                        ? 'Search games'
-                        : 'Search games in this tournament (player, opening, ECO)…',
-                onChanged: _runSearch,
-                onClear: () {
-                  _debounce?.cancel();
-                  ref
-                      .read(
-                        tournamentDetailGamesSearchByTabIdProvider(
-                          widget.tabId,
-                        ).notifier,
-                      )
-                      .state = '';
-                  if (!combinedSelected) {
-                    ref.read(gamesTourScreenProvider.notifier).clearSearch();
-                  }
-                },
-              ),
-            ),
-            if (displayRounds.length > 1) ...[
-              const SizedBox(width: 8),
-              // One Tab stop that Enter and Space press, like the click.
-              DesktopKeyboardAction(
-                label: collapseAllLabel,
-                // The glyph is unboxed, so focus needs a ring of its own.
-                focusRingRadius: 6,
-                onPress: () => setAllRoundsExpanded(allRoundsCollapsed),
-                child: SizedBox(
-                  width: compact ? 44 : null,
-                  height: compact ? 44 : null,
-                  child: header_icon.DesktopHeaderIconButton(
-                    key: const ValueKey<String>(
-                      'tournament-games-collapse-all',
-                    ),
-                    unboxed: true,
-                    message: collapseAllLabel,
-                    icon:
-                        allRoundsCollapsed
-                            ? Icons.unfold_more_rounded
-                            : Icons.unfold_less_rounded,
-                    onPress: () => setAllRoundsExpanded(allRoundsCollapsed),
-                  ),
+    final buildHeader = widget.headerBuilder;
+    final search = DesktopSearchField(
+      controller: _searchController,
+      hintText:
+          buildHeader != null
+              ? 'Search players or teams'
+              : compact
+              ? 'Search games'
+              : 'Search games in this tournament (player, opening, ECO)…',
+      onChanged: _runSearch,
+      onClear: () {
+        _debounce?.cancel();
+        ref
+            .read(
+              tournamentDetailGamesSearchByTabIdProvider(widget.tabId).notifier,
+            )
+            .state = '';
+        if (!combinedSelected) {
+          ref.read(gamesTourScreenProvider.notifier).clearSearch();
+        }
+      },
+    );
+    final roundActions =
+        displayRounds.length <= 1
+            ? null
+            : DesktopKeyboardAction(
+              label: collapseAllLabel,
+              focusRingRadius: 6,
+              onPress: () => setAllRoundsExpanded(allRoundsCollapsed),
+              child: SizedBox(
+                width: compact ? 44 : null,
+                height: compact ? 44 : null,
+                child: header_icon.DesktopHeaderIconButton(
+                  key: const ValueKey<String>('tournament-games-collapse-all'),
+                  unboxed: true,
+                  message: collapseAllLabel,
+                  icon:
+                      allRoundsCollapsed
+                          ? Icons.unfold_more_rounded
+                          : Icons.unfold_less_rounded,
+                  onPress: () => setAllRoundsExpanded(allRoundsCollapsed),
                 ),
               ),
-            ],
-          ],
-        ),
-      );
-    }
+            );
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
+        if (buildHeader != null) buildHeader(search, roundActions),
         if (grouped.loadError != null)
           Expanded(
             child: TournamentGamesLoadError(
@@ -1143,10 +1132,19 @@ class _TournamentGamesViewState extends ConsumerState<TournamentGamesView> {
             _lastStableGrouped == null)
           const Expanded(child: _LoadingState())
         else ...[
-          searchField(
-            padding: EdgeInsets.fromLTRB(gutter, compact ? 8 : 12, gutter, 4),
-          ),
-          const SizedBox(height: 4),
+          if (buildHeader == null) ...[
+            Padding(
+              padding: EdgeInsets.fromLTRB(gutter, compact ? 8 : 12, gutter, 4),
+              child: Row(
+                spacing: 8,
+                children: [
+                  Expanded(child: search),
+                  if (roundActions != null) roundActions,
+                ],
+              ),
+            ),
+            const SizedBox(height: 4),
+          ],
           if (displayRounds.isEmpty && grouped.matchFormatHeader == null)
             Expanded(
               child:
