@@ -64,6 +64,10 @@ recipes.each do |source_id, job_id|
            verifier_index < target_names.index('Get Flutter packages') &&
            steps.fetch(verifier_index).fetch('run').include?('870c69f250908b14d5138444b00363e82ed4d0de'),
            "#{source_id} must verify the fixed engine before using the toolchain")
+    longpaths_index = target_names.index('Enable Git long paths for the Flutter source checkout')
+    verify(longpaths_index && longpaths_index < steps.index(flutter) &&
+           steps.fetch(longpaths_index).fetch('run').include?('core.longpaths true'),
+           "#{source_id} must enable Git long paths before checking out Flutter main on Windows")
   else
     verify(flutter_inputs.fetch('channel') == source.fetch('environment').fetch('flutter'),
            "#{source_id} changed Flutter channel")

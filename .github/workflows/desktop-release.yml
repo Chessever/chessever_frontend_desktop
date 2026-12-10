@@ -338,6 +338,12 @@ jobs:
         with:
           persist-credentials: false
 
+      # The Flutter main checkout below clones the full flutter/flutter tree
+      # into the tool cache, where engine test paths exceed MAX_PATH (260).
+      # Without long paths the clone fails with "Filename too long".
+      - name: Enable Git long paths for the Flutter source checkout
+        run: git config --global core.longpaths true
+
       # Flutter 3.50.x can crash when PiP starts a second Windows engine.
       # Keep the verified upstream ANGLE fix until a fixed stable SDK passes
       # Windows release QA. https://github.com/flutter/flutter/issues/197347
