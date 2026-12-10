@@ -15,6 +15,7 @@ import 'package:chessever/desktop/state/active_tournament.dart';
 import 'package:chessever/desktop/state/desktop_tabs.dart';
 import 'package:chessever/desktop/state/combined_tournament.dart';
 import 'package:chessever/desktop/widgets/desktop_dialog_button.dart';
+import 'package:chessever/desktop/widgets/desktop_scroll_controller.dart';
 import 'package:chessever/desktop/widgets/desktop_segmented_tabs.dart';
 import 'package:chessever/desktop/widgets/desktop_toast.dart';
 import 'package:chessever/desktop/widgets/desktop_team_standings_view.dart';
@@ -943,323 +944,318 @@ class _EventPage extends HookConsumerWidget {
           card.start!.split('T').first != card.end!.split('T').first)
         _eventDate(card.end),
     ].join(' – ');
-    return ColoredBox(
-      color: kBackgroundColor,
-      child: FTheme(
-        data: FThemes.zinc.dark,
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Padding(
-              padding: const EdgeInsets.fromLTRB(24, 18, 24, 4),
-              child: Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: [
-                  _EventTextButton(
-                    label: '← Events',
-                    onPress:
-                        () => ref
-                            .read(desktopTabsProvider.notifier)
-                            .open(TabKind.events),
-                  ),
-                  DesktopDialogIconButton(
-                    icon: Icons.link,
-                    tooltip: 'Copy event link',
-                    onPress: () async {
-                      final link = Uri.https(
-                        'chessever.com',
-                      ).resolveUri(eventLocationUri(normalized));
-                      await Clipboard.setData(
-                        ClipboardData(text: link.toString()),
-                      );
-                      if (context.mounted)
-                        showDesktopToast(context, 'Event link copied.');
-                    },
-                  ),
-                ],
+    Widget buildHeader(Widget? gamesControls) => Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(24, 18, 24, 4),
+          child: Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              _EventTextButton(
+                label: '← Events',
+                onPress:
+                    () => ref
+                        .read(desktopTabsProvider.notifier)
+                        .open(TabKind.events),
               ),
-            ),
-            Container(
-              margin: const EdgeInsets.fromLTRB(24, 4, 24, 12),
-              decoration: BoxDecoration(
-                color: kBlack2Color,
-                border: Border.all(color: kDividerColor),
+              DesktopDialogIconButton(
+                icon: Icons.link,
+                tooltip: 'Copy event link',
+                onPress: () async {
+                  final link = Uri.https(
+                    'chessever.com',
+                  ).resolveUri(eventLocationUri(normalized));
+                  await Clipboard.setData(ClipboardData(text: link.toString()));
+                  if (context.mounted)
+                    showDesktopToast(context, 'Event link copied.');
+                },
               ),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  LayoutBuilder(
-                    builder: (context, bounds) {
-                      final compact = bounds.maxWidth < 620;
-                      final imageWidth = compact ? 96.0 : 176.0;
-                      final fallback = Center(
-                        child: Image.asset(
-                          'assets/pngs/chessever-logo-mark.png',
-                          width: imageWidth * .28,
-                          cacheWidth: 128,
-                          cacheHeight: 128,
-                        ),
-                      );
-                      return Padding(
-                        padding: EdgeInsets.all(compact ? 12 : 20),
-                        child: Row(
-                          children: [
-                            SizedBox(
-                              width: imageWidth,
-                              height: imageWidth * 9 / 16,
-                              child:
-                                  artwork?.scheme == 'https'
-                                      ? Image.network(
-                                        artwork.toString(),
-                                        fit: BoxFit.cover,
-                                        cacheWidth: 352,
-                                        cacheHeight: 198,
-                                        errorBuilder: (_, _, _) => fallback,
-                                      )
-                                      : fallback,
-                            ),
-                            SizedBox(width: compact ? 12 : 20),
-                            Expanded(
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Text(
-                                    card.title,
-                                    style: TextStyle(
-                                      color: kWhiteColor,
-                                      fontSize: compact ? 20 : 30,
-                                      fontWeight: FontWeight.w700,
-                                      height: 1.15,
-                                    ),
-                                  ),
-                                  if (!details.isSeries && heroDates.isNotEmpty)
-                                    Padding(
-                                      padding: const EdgeInsets.only(top: 6),
-                                      child: Text(
-                                        heroDates,
-                                        style: const TextStyle(
-                                          fontSize: 14,
-                                          color: kWhiteColor70,
-                                        ),
-                                      ),
-                                    ),
-                                  if (card.location case final venue?
-                                      when venue.isNotEmpty)
-                                    Text(
-                                      venue,
-                                      style: const TextStyle(
-                                        fontSize: 14,
-                                        color: kWhiteColor70,
-                                      ),
-                                    ),
-                                  if (details.ticketUrl case final href?)
-                                    _EventTextButton(
-                                      label: 'Official tickets',
-                                      onPress: () => launchUrl(Uri.parse(href)),
-                                    ),
-                                  if (card.state == 'live')
-                                    const Padding(
-                                      padding: EdgeInsets.only(top: 8),
-                                      child: _EventStatus(state: 'live'),
-                                    ),
-                                ],
-                              ),
-                            ),
-                          ],
-                        ),
-                      );
-                    },
-                  ),
-                  const Divider(height: 1, color: kDividerColor),
-                  ColoredBox(
-                    color: kBackgroundColor,
-                    child: Padding(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 12,
-                        vertical: 6,
-                      ),
-                      child: Wrap(
-                        spacing: 4,
-                        runSpacing: 4,
-                        crossAxisAlignment: WrapCrossAlignment.center,
-                        children: [
-                          for (final item in details.sections) ...[
-                            _EventTextButton(
-                              label: _capitalized(item.name),
-                              selected:
-                                  (section == item &&
-                                      (!isGames ||
-                                          normalized.coverage == null)) ||
-                                  (item == EventSection.players &&
-                                      isGames &&
-                                      normalized.coverage == 'players'),
-                              onPress:
-                                  () => navigate(
-                                    selectEventSection(normalized, item),
-                                  ),
-                            ),
-                            if (item == EventSection.games)
-                              for (final tab in details.coverage)
-                                if (tab != 'players' ||
-                                    !details.sections.contains(
-                                      EventSection.players,
-                                    ))
-                                  _EventTextButton(
-                                    label:
-                                        tab == 'board-prizes'
-                                            ? 'Board Prizes'
-                                            : _capitalized(tab),
-                                    selected:
-                                        isGames && normalized.coverage == tab,
-                                    onPress:
-                                        () => navigate((
-                                          slug: card.slug,
-                                          section: EventSection.games,
-                                          edition: edition,
-                                          tour: normalized.tour,
-                                          round: normalized.round,
-                                          coverage: tab,
-                                          combined: false,
-                                        )),
-                                  ),
-                          ],
-                          if (details.editions.isNotEmpty &&
-                              const {
-                                EventSection.games,
-                                EventSection.results,
-                                EventSection.schedule,
-                              }.contains(section))
-                            _EventOption(
-                              label: 'Edition',
-                              items: details.editions,
-                              selection: edition,
-                              onChange:
-                                  (id) => navigate((
-                                    slug: card.slug,
-                                    section: section,
-                                    edition: id,
-                                    tour: null,
-                                    round: null,
-                                    coverage: null,
-                                    combined: false,
-                                  )),
-                            ),
-                          if (isGames &&
-                              details.rounds.isNotEmpty &&
-                              !normalized.combined)
-                            _EventOption(
-                              label: 'Round',
-                              items: [
-                                {'id': '', 'title': 'All rounds'},
-                                ...details.rounds,
-                              ],
-                              selection: normalized.round ?? '',
-                              onChange:
-                                  (round) => navigate((
-                                    slug: card.slug,
-                                    section: section,
-                                    edition: normalized.edition,
-                                    tour: normalized.tour,
-                                    round: round.isEmpty ? null : round,
-                                    coverage: normalized.coverage,
-                                    combined: false,
-                                  )),
-                            ),
-                          if (isGames && details.canCombine)
-                            DesktopSegmentedTabs(
-                              tabs: const [
-                                DesktopSegmentedTab(
-                                  value: false,
-                                  label: 'Selected section',
-                                ),
-                                DesktopSegmentedTab(
-                                  value: true,
-                                  label: 'Combined',
-                                ),
-                              ],
-                              selected: normalized.combined,
-                              wrap: true,
-                              onChanged:
-                                  (combined) => navigate((
-                                    slug: card.slug,
-                                    section: section,
-                                    edition: normalized.edition,
-                                    tour: normalized.tour,
-                                    round: null,
-                                    coverage: null,
-                                    combined: combined,
-                                  )),
-                            ),
-                          if (details.tours.length > 1 &&
-                              const {
-                                EventSection.games,
-                                EventSection.results,
-                                EventSection.schedule,
-                              }.contains(section))
-                            _EventOption(
-                              label: 'Section',
-                              items: details.tours,
-                              selection: tour,
-                              onChange:
-                                  (id) => navigate((
-                                    slug: card.slug,
-                                    section: section,
-                                    edition: edition,
-                                    tour: id,
-                                    round: null,
-                                    coverage: normalized.coverage,
-                                    combined: false,
-                                  )),
-                            ),
-                        ],
-                      ),
+            ],
+          ),
+        ),
+        Container(
+          margin: const EdgeInsets.fromLTRB(24, 4, 24, 12),
+          decoration: BoxDecoration(
+            color: kBlack2Color,
+            border: Border.all(color: kDividerColor),
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              LayoutBuilder(
+                builder: (context, bounds) {
+                  final compact = bounds.maxWidth < 620;
+                  final imageWidth = compact ? 96.0 : 176.0;
+                  final fallback = Center(
+                    child: Image.asset(
+                      'assets/pngs/chessever-logo-mark.png',
+                      width: imageWidth * .28,
+                      cacheWidth: 128,
+                      cacheHeight: 128,
                     ),
-                  ),
-                ],
+                  );
+                  return Padding(
+                    padding: EdgeInsets.all(compact ? 12 : 20),
+                    child: Row(
+                      children: [
+                        SizedBox(
+                          width: imageWidth,
+                          height: imageWidth * 9 / 16,
+                          child:
+                              artwork?.scheme == 'https'
+                                  ? Image.network(
+                                    artwork.toString(),
+                                    fit: BoxFit.cover,
+                                    cacheWidth: 352,
+                                    cacheHeight: 198,
+                                    errorBuilder: (_, _, _) => fallback,
+                                  )
+                                  : fallback,
+                        ),
+                        SizedBox(width: compact ? 12 : 20),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                card.title,
+                                style: TextStyle(
+                                  color: kWhiteColor,
+                                  fontSize: compact ? 20 : 30,
+                                  fontWeight: FontWeight.w700,
+                                  height: 1.15,
+                                ),
+                              ),
+                              if (!details.isSeries && heroDates.isNotEmpty)
+                                Padding(
+                                  padding: const EdgeInsets.only(top: 6),
+                                  child: Text(
+                                    heroDates,
+                                    style: const TextStyle(
+                                      fontSize: 14,
+                                      color: kWhiteColor70,
+                                    ),
+                                  ),
+                                ),
+                              if (card.location case final venue?
+                                  when venue.isNotEmpty)
+                                Text(
+                                  venue,
+                                  style: const TextStyle(
+                                    fontSize: 14,
+                                    color: kWhiteColor70,
+                                  ),
+                                ),
+                              if (details.ticketUrl case final href?)
+                                _EventTextButton(
+                                  label: 'Official tickets',
+                                  onPress: () => launchUrl(Uri.parse(href)),
+                                ),
+                              if (card.state == 'live')
+                                const Padding(
+                                  padding: EdgeInsets.only(top: 8),
+                                  child: _EventStatus(state: 'live'),
+                                ),
+                            ],
+                          ),
+                        ),
+                      ],
+                    ),
+                  );
+                },
               ),
-            ),
-            Expanded(
-              child:
-                  normalized.coverage == 'board-prizes'
-                      ? _EventBoardPrizes(snapshot: details.boardPrizes)
-                      : isGames && tour != null
-                      ? _EventGames(
-                        tabId: tabId,
-                        tour: tour,
-                        location: normalized,
-                        onRound:
+              const Divider(height: 1, color: kDividerColor),
+              _EventToolbar(
+                navigation: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  spacing: 4,
+                  children: [
+                    for (final item in details.sections) ...[
+                      _EventTextButton(
+                        label: _capitalized(item.name),
+                        selected:
+                            (section == item &&
+                                (!isGames || normalized.coverage == null)) ||
+                            (item == EventSection.players &&
+                                isGames &&
+                                normalized.coverage == 'players'),
+                        onPress:
+                            () =>
+                                navigate(selectEventSection(normalized, item)),
+                      ),
+                      if (item == EventSection.games)
+                        for (final tab in details.coverage)
+                          if (tab != 'players' ||
+                              !details.sections.contains(EventSection.players))
+                            _EventTextButton(
+                              label:
+                                  tab == 'board-prizes'
+                                      ? 'Board Prizes'
+                                      : _capitalized(tab),
+                              selected: isGames && normalized.coverage == tab,
+                              onPress:
+                                  () => navigate((
+                                    slug: card.slug,
+                                    section: EventSection.games,
+                                    edition: edition,
+                                    tour: normalized.tour,
+                                    round: normalized.round,
+                                    coverage: tab,
+                                    combined: false,
+                                  )),
+                            ),
+                    ],
+                    if (details.editions.isNotEmpty &&
+                        const {
+                          EventSection.games,
+                          EventSection.results,
+                          EventSection.schedule,
+                        }.contains(section))
+                      _EventOption(
+                        label: 'Edition',
+                        items: details.editions,
+                        selection: edition,
+                        onChange:
                             (id) => navigate((
                               slug: card.slug,
                               section: section,
-                              edition: edition,
-                              tour: normalized.tour,
-                              round: id,
-                              coverage: normalized.coverage,
-                              combined: normalized.combined,
-                            )),
-                      )
-                      : _EventEntries(
-                        entries: details.entries,
-                        section: section,
-                        nextEditionLabel: details.nextEditionLabel,
-                        nextEditionHref: details.nextEditionHref,
-                        latestSeriesWinner: details.latestSeriesWinner,
-                        selectedEditionLabel: details.selectedEditionLabel,
-                        onRound:
-                            (round) => navigate((
-                              slug: card.slug,
-                              section: EventSection.games,
-                              edition: edition,
-                              tour: tour,
-                              round: round,
+                              edition: id,
+                              tour: null,
+                              round: null,
                               coverage: null,
                               combined: false,
                             )),
                       ),
-            ),
-          ],
+                    if (isGames && details.canCombine)
+                      DesktopSegmentedTabs(
+                        tabs: const [
+                          DesktopSegmentedTab(
+                            value: false,
+                            label: 'Selected section',
+                          ),
+                          DesktopSegmentedTab(value: true, label: 'Combined'),
+                        ],
+                        selected: normalized.combined,
+                        wrap: true,
+                        onChanged:
+                            (combined) => navigate((
+                              slug: card.slug,
+                              section: section,
+                              edition: normalized.edition,
+                              tour: normalized.tour,
+                              round: null,
+                              coverage: null,
+                              combined: combined,
+                            )),
+                      ),
+                    if (details.tours.length > 1 &&
+                        const {
+                          EventSection.games,
+                          EventSection.results,
+                          EventSection.schedule,
+                        }.contains(section))
+                      _EventOption(
+                        label: 'Section',
+                        items: details.tours,
+                        selection: tour,
+                        onChange:
+                            (id) => navigate((
+                              slug: card.slug,
+                              section: section,
+                              edition: edition,
+                              tour: id,
+                              round: null,
+                              coverage: normalized.coverage,
+                              combined: false,
+                            )),
+                      ),
+                  ],
+                ),
+                actions: [
+                  if (isGames &&
+                      details.rounds.isNotEmpty &&
+                      !normalized.combined)
+                    _EventOption(
+                      label: 'Round',
+                      inlineLabel: true,
+                      items: [
+                        {'id': '', 'title': 'All rounds'},
+                        ...details.rounds,
+                      ],
+                      selection: normalized.round ?? '',
+                      onChange:
+                          (round) => navigate((
+                            slug: card.slug,
+                            section: section,
+                            edition: normalized.edition,
+                            tour: normalized.tour,
+                            round: round.isEmpty ? null : round,
+                            coverage: normalized.coverage,
+                            combined: false,
+                          )),
+                    ),
+                  if (gamesControls != null) gamesControls,
+                ],
+              ),
+            ],
+          ),
         ),
-      ),
+      ],
+    );
+
+    final Widget body;
+    if (normalized.coverage != 'board-prizes' && isGames && tour != null) {
+      body = _EventGames(
+        tabId: tabId,
+        tour: tour,
+        location: normalized,
+        buildHeader: buildHeader,
+        onRound:
+            (id) => navigate((
+              slug: card.slug,
+              section: section,
+              edition: edition,
+              tour: normalized.tour,
+              round: id,
+              coverage: normalized.coverage,
+              combined: normalized.combined,
+            )),
+      );
+    } else {
+      body = Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          buildHeader(null),
+          Expanded(
+            child:
+                normalized.coverage == 'board-prizes'
+                    ? _EventBoardPrizes(snapshot: details.boardPrizes)
+                    : _EventEntries(
+                      entries: details.entries,
+                      section: section,
+                      nextEditionLabel: details.nextEditionLabel,
+                      nextEditionHref: details.nextEditionHref,
+                      latestSeriesWinner: details.latestSeriesWinner,
+                      selectedEditionLabel: details.selectedEditionLabel,
+                      onRound:
+                          (round) => navigate((
+                            slug: card.slug,
+                            section: EventSection.games,
+                            edition: edition,
+                            tour: tour,
+                            round: round,
+                            coverage: null,
+                            combined: false,
+                          )),
+                    ),
+          ),
+        ],
+      );
+    }
+    return ColoredBox(
+      color: kBackgroundColor,
+      child: FTheme(data: FThemes.zinc.dark, child: body),
     );
   }
 }
@@ -1267,17 +1263,69 @@ class _EventPage extends HookConsumerWidget {
 String _capitalized(String value) =>
     '${value[0].toUpperCase()}${value.substring(1)}';
 
+class _EventToolbar extends StatelessWidget {
+  const _EventToolbar({required this.navigation, required this.actions});
+
+  final Widget navigation;
+  final List<Widget> actions;
+
+  Widget _scroll(Widget child) => DesktopScrollHost(
+    child: SingleChildScrollView(
+      scrollDirection: Axis.horizontal,
+      child: child,
+    ),
+  );
+
+  @override
+  Widget build(BuildContext context) => ColoredBox(
+    color: kBackgroundColor,
+    child: Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+      child: LayoutBuilder(
+        builder: (context, bounds) {
+          final trailing = Row(
+            mainAxisSize: MainAxisSize.min,
+            spacing: 12,
+            children: actions,
+          );
+          if (bounds.maxWidth >= 760) {
+            return Row(
+              spacing: 16,
+              children: [
+                Expanded(child: _scroll(navigation)),
+                if (actions.isNotEmpty) trailing,
+              ],
+            );
+          }
+          return _scroll(
+            ConstrainedBox(
+              constraints: BoxConstraints(minWidth: bounds.maxWidth),
+              child: Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                spacing: 16,
+                children: [navigation, if (actions.isNotEmpty) trailing],
+              ),
+            ),
+          );
+        },
+      ),
+    ),
+  );
+}
+
 class _EventOption extends StatelessWidget {
   const _EventOption({
     required this.label,
     required this.items,
     required this.selection,
     required this.onChange,
+    this.inlineLabel = false,
   });
   final String label;
   final List<Map<String, dynamic>> items;
   final String? selection;
   final ValueChanged<String> onChange;
+  final bool inlineLabel;
 
   @override
   Widget build(BuildContext context) {
@@ -1292,17 +1340,29 @@ class _EventOption extends StatelessWidget {
       );
       options[count == 1 ? title : '$title ($count)'] = item['id'] as String;
     }
-    return SizedBox(
+    final select = SizedBox(
       width: 195,
       child: FSelect<String>(
         key: ValueKey((label, selection)),
-        label: Text(label),
+        label: inlineLabel ? null : Text(label),
         initialValue: selection,
         items: options,
         onChange: (value) {
           if (value != null && value != selection) onChange(value);
         },
       ),
+    );
+    if (!inlineLabel) return select;
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      spacing: 8,
+      children: [
+        Text(
+          label,
+          style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600),
+        ),
+        Semantics(label: label, child: select),
+      ],
     );
   }
 }
@@ -1321,11 +1381,13 @@ class _EventGames extends HookConsumerWidget {
     required this.tour,
     required this.location,
     required this.onRound,
+    required this.buildHeader,
   });
   final String tabId;
   final String tour;
   final EventLocation location;
   final ValueChanged<String> onRound;
+  final Widget Function(Widget? gamesControls) buildHeader;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -1437,23 +1499,27 @@ class _EventGames extends HookConsumerWidget {
         onRound(next.id);
       }
     });
-    return broadcast.when(
+    if (group != null && matchingTour && ready.value == location) {
+      return TournamentDetailPane(
+        key: ValueKey((tour, segment)),
+        tabId: tabId,
+        embedded: true,
+        embeddedHeaderBuilder: buildHeader,
+        initialRoundId: location.round,
+      );
+    }
+    final content = broadcast.when(
       loading: () => const _EventsLoading(),
       error:
           (_, _) => _EventsMessage(
             'Game coverage could not be loaded.',
             onRetry: () => ref.invalidate(_eventBroadcastProvider(tour)),
           ),
-      data:
-          (_) =>
-              matchingTour && ready.value == location
-                  ? TournamentDetailPane(
-                    key: ValueKey((tour, segment)),
-                    tabId: tabId,
-                    embedded: true,
-                    initialRoundId: location.round,
-                  )
-                  : _EventCoveragePending(tour: tour),
+      data: (_) => _EventCoveragePending(tour: tour),
+    );
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [buildHeader(null), Expanded(child: content)],
     );
   }
 }

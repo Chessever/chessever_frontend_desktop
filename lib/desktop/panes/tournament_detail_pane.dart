@@ -81,10 +81,12 @@ class TournamentDetailPane extends ConsumerWidget {
     super.key,
     required this.tabId,
     this.embedded = false,
+    this.embeddedHeaderBuilder,
     this.initialRoundId,
   });
 
   final bool embedded;
+  final Widget Function(Widget? gamesControls)? embeddedHeaderBuilder;
   final String? initialRoundId;
 
   final String tabId;
@@ -94,6 +96,7 @@ class TournamentDetailPane extends ConsumerWidget {
     return _TournamentDetailContent(
       tabId: tabId,
       embedded: embedded,
+      embeddedHeaderBuilder: embeddedHeaderBuilder,
       initialRoundId: initialRoundId,
     );
   }
@@ -103,9 +106,11 @@ class _TournamentDetailContent extends HookConsumerWidget {
   const _TournamentDetailContent({
     required this.tabId,
     required this.embedded,
+    required this.embeddedHeaderBuilder,
     this.initialRoundId,
   });
   final bool embedded;
+  final Widget Function(Widget? gamesControls)? embeddedHeaderBuilder;
   final String? initialRoundId;
   final String tabId;
 
@@ -183,6 +188,15 @@ class _TournamentDetailContent extends HookConsumerWidget {
         !compact &&
         effectiveSegment == TournamentDetailSegment.games &&
         gamesHeaderCollapsed.value;
+    final gamesControls =
+        effectiveSegment == TournamentDetailSegment.games
+            ? TournamentGamesHeaderControls(
+              tabId: tabId,
+              compact: compact && embeddedHeaderBuilder == null,
+              showKnockoutPresentation:
+                  layout == TournamentDetailLayout.individualKnockout,
+            )
+            : null;
 
     return Container(
       color: kBackgroundColor,
@@ -246,18 +260,7 @@ class _TournamentDetailContent extends HookConsumerWidget {
                                               TournamentDetailSegment.games
                                       ? const TournamentGamesCountLabel()
                                       : null,
-                              trailing:
-                                  effectiveSegment ==
-                                          TournamentDetailSegment.games
-                                      ? TournamentGamesHeaderControls(
-                                        tabId: tabId,
-                                        compact: compact,
-                                        showKnockoutPresentation:
-                                            layout ==
-                                            TournamentDetailLayout
-                                                .individualKnockout,
-                                      )
-                                      : null,
+                              trailing: gamesControls,
                               onSelect:
                                   (next) =>
                                       ref
@@ -272,13 +275,11 @@ class _TournamentDetailContent extends HookConsumerWidget {
                         ),
               ),
             ),
-          if (embedded && effectiveSegment == TournamentDetailSegment.games)
-            TournamentGamesHeaderControls(
-              tabId: tabId,
-              compact: compact,
-              showKnockoutPresentation:
-                  layout == TournamentDetailLayout.individualKnockout,
-            ),
+          if (embedded)
+            if (embeddedHeaderBuilder case final buildHeader?)
+              buildHeader(gamesControls)
+            else if (gamesControls != null)
+              gamesControls,
           Expanded(
             child: Focus(
               focusNode: bodyFocusNode,

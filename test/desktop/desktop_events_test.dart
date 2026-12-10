@@ -3,6 +3,7 @@ import 'dart:convert';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:forui/forui.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
@@ -242,9 +243,11 @@ void main() {
       '/events/calendar~fide-123',
     );
   });
-  testWidgets('coverage and event rosters share one Players tab', (
+  testWidgets('coverage, roster and round controls share one toolbar row', (
     tester,
   ) async {
+    await tester.binding.setSurfaceSize(const Size(1280, 800));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
     final client = MockClient(
       (_) async => http.Response(
         jsonEncode({
@@ -252,6 +255,9 @@ void main() {
           'sections': ['about', 'games', 'players', 'results'],
           'initialSection': 'games',
           'coverage': ['standings', 'players'],
+          'rounds': [
+            {'id': 'round-1', 'title': 'Round 1'},
+          ],
         }),
         200,
       ),
@@ -279,6 +285,33 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Players'), findsOneWidget);
     expect(find.text('Standings'), findsOneWidget);
+    final games = tester.getCenter(find.text('Games'));
+    final round = tester.getCenter(find.text('Round'));
+    final roundPicker = find.byWidgetPredicate(
+      (widget) => widget is FSelect<String>,
+    );
+    final rounds = tester.getCenter(roundPicker);
+    expect(round.dy, closeTo(games.dy, 2));
+    expect(rounds.dy, closeTo(round.dy, 2));
+    expect(round.dx, greaterThan(games.dx));
+    expect(rounds.dx, greaterThan(round.dx));
+    await tester.binding.setSurfaceSize(const Size(390, 720));
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+    await tester.ensureVisible(roundPicker);
+    await tester.pumpAndSettle();
+    await tester.tap(roundPicker);
+    await tester.pumpAndSettle();
+    final roundOption = find.byWidgetPredicate(
+      (widget) => widget is Text && widget.data == 'Round 1',
+    );
+    expect(roundOption, findsOneWidget);
+    await tester.tap(roundOption);
+    await tester.pumpAndSettle();
+    expect(
+      container.read(desktopWebLocationProvider),
+      '/events/league/games?round=round-1&tab=players',
+    );
   });
 
   testWidgets('loading another page appends cards to the directory', (
