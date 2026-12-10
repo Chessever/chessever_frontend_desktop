@@ -468,11 +468,11 @@ class _ListLayoutState extends State<_ListLayout>
                 _ListEloCell(rating: _ratingFor(data, isWhite: !leftIsWhite)),
               ],
               if (columns.showOpening) ...[
-                const SizedBox(width: _ListColumns.gap * 2),
+                const SizedBox(width: _ListColumns.openingGap),
                 Expanded(child: _ListOpeningCell(opening: data.openingName)),
               ],
               if (columns.showEval) ...[
-                const SizedBox(width: _ListColumns.gap * 2),
+                const SizedBox(width: _ListColumns.evalGap),
                 SizedBox(
                   width: _ListColumns.evalWidth,
                   child:
@@ -535,11 +535,15 @@ class _ListLayoutState extends State<_ListLayout>
   }
 }
 
-/// Column plan for a list row. Derived from the row's width only, so every
-/// row of one list makes the same choices and the columns line up. Every
-/// column except the opening is a constant width; the player columns step
-/// between three constants as the row widens (never proportional to the
-/// width), and share the row flexibly below the opening tier.
+/// Column plan for a list row: two mirrored player units flanking the
+/// result, so each side reads flag, title, name, clock, Elo in the same
+/// rhythm. Derived from the row's width only, so every row of one list
+/// makes the same choices and the columns line up. Every column except
+/// the opening is a constant width; the player units step between three
+/// constants as the row widens (never proportional to the width), and
+/// share the row flexibly below the opening tier. Padding rhythm: 12
+/// from a unit to its Elo, 16 around the result, 24 before the opening
+/// and the eval.
 @immutable
 class _ListColumns {
   const _ListColumns({
@@ -548,20 +552,28 @@ class _ListColumns {
     required this.showEval,
   });
 
-  static const double gap = 10;
-  static const double eloGap = 8;
+  /// Padding around the result slot.
+  static const double gap = 16;
+
+  /// Padding from a player unit to its Elo column.
+  static const double eloGap = 12;
   static const double eloWidth = 38;
 
   /// The result slot. The finished pill fills it exactly, so "1–0" and
   /// "½–½" pills share one box and the black side starts at the same x.
   static const double resultWidth = 52;
-  static const double evalWidth = 44;
+  static const double openingGap = 24;
+  static const double evalGap = 24;
+
+  /// Bar plus its signed score, stacked. The bar insets 8px within the
+  /// slot, so it never sits flush against the panel edge.
+  static const double evalWidth = 56;
 
   /// Reserved inside every player column, live or finished: the title
   /// slot before the name and the clock slot after it. A finished row
   /// leaves both slots' text empty and nothing shifts.
-  static const double titleWidth = 28;
-  static const double clockWidth = 52;
+  static const double titleWidth = 24;
+  static const double clockWidth = 48;
 
   final bool showElo;
 
@@ -580,21 +592,21 @@ class _ListColumns {
   }) {
     if (!width.isFinite) width = 1200;
     // Narrow panes keep players and result; Elo, then the eval, then the
-    // opening join as the row widens. The thresholds are unchanged; only
-    // the player width becomes a step function instead of 20% of the row,
-    // with each step leaving the opening at least ~125 px beside the
-    // fixed columns (2×player + 248 of Elo/result/gaps/eval).
+    // opening join as the row widens. Player units are a step function
+    // of the width (never proportional), each step leaving the opening
+    // at least ~150 px beside the fixed columns (2×player + 288 of
+    // Elo/result/gaps/eval).
     final elo = width >= 420;
     final eval = showEval && width >= 560;
     final player =
         !hasOpening
             ? 0.0
-            : width >= 894
-            ? 248.0
-            : width >= 830
-            ? 216.0
-            : width >= 766
-            ? 196.0
+            : width >= 902
+            ? 232.0
+            : width >= 854
+            ? 208.0
+            : width >= 806
+            ? 184.0
             : 0.0;
     return _ListColumns(showElo: elo, playerWidth: player, showEval: eval);
   }
@@ -704,8 +716,11 @@ class _ListOpeningCell extends StatelessWidget {
   }
 }
 
-/// A slim horizontal eval in its own column at the row's end, each colour's
-/// share on that player's side.
+/// The eval at the row's end: a slim horizontal bar, each colour's share
+/// on that player's side, with its signed score under it (White
+/// perspective, as the bar's colours already read). The bar and the
+/// figure read the same eval providers behind the same scroll gate, so
+/// the text never starts an engine the bar would not.
 class _ListEval extends StatelessWidget {
   const _ListEval({required this.data, required this.allowStockfishFallback});
 
@@ -716,18 +731,107 @@ class _ListEval extends StatelessWidget {
   Widget build(BuildContext context) {
     // The bar draws White's share on the left; mirror it when the left
     // player has Black (match play keeps side A on the left).
-    Widget bar = _HorizontalEvalBar(
-      fen: data.fen,
-      height: 4,
-      allowStockfishFallback: allowStockfishFallback,
-    );
-    if (!_firstSideIsWhite(data)) {
-      bar = Transform.flip(flipX: true, child: bar);
+    Widget bar(bool allowFallback) {
+      Widget b = _HorizontalEvalBar(
+        fen: data.fen,
+        height: 4,
+        allowStockfishFallback: allowFallback,
+        scrollGated: false,
+      );
+      if (!_firstSideIsWhite(data)) {
+        b = Transform.flip(flipX: true, child: b);
+      }
+      return Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 8),
+        child: ClipRRect(borderRadius: BorderRadius.circular(2), child: b),
+      );
     }
-    return Center(
-      child: ClipRRect(borderRadius: BorderRadius.circular(2), child: bar),
+
+    Widget column(Widget text, bool allowFallback) => Column(
+      mainAxisSize: MainAxisSize.min,
+      mainAxisAlignment: MainAxisAlignment.center,
+      children: [bar(allowFallback), const SizedBox(height: 3), text],
+    );
+
+    final fen = data.fen?.trim() ?? '';
+    if (fen.isEmpty) {
+      // No position to read: the placeholder bar holds the column's
+      // shape, with the score line reserved empty beneath it.
+      return column(const SizedBox(height: 12), allowStockfishFallback);
+    }
+    return _ScrollGatedEvalFallback(
+      fen: fen,
+      allowed: allowStockfishFallback,
+      builder:
+          (context, allowFallback) => column(
+            _ListEvalText(fen: fen, allowFallback: allowFallback),
+            allowFallback,
+          ),
     );
   }
+}
+
+/// The signed score under the list eval bar, from the same provider the
+/// bar drew from. Blank until an eval exists; the reserved line height
+/// keeps the bar centred meanwhile.
+class _ListEvalText extends ConsumerWidget {
+  const _ListEvalText({required this.fen, required this.allowFallback});
+
+  final String fen;
+  final bool allowFallback;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final cloud =
+        ref
+            .watch(
+              allowFallback
+                  ? gameCardEvalWithStockfishFallbackProvider(fen)
+                  : gameCardEvalCacheOnlyProvider(fen),
+            )
+            .valueOrNull;
+    final pv = cloud == null || cloud.pvs.isEmpty ? null : cloud.pvs.first;
+    return Text(
+      pv == null
+          ? ''
+          : _listEvalLabel(
+            cp: pv.cp,
+            mate: pv.mate,
+            isMate: pv.isMate,
+            whitePerspective: pv.whitePerspective,
+          ),
+      maxLines: 1,
+      textAlign: TextAlign.center,
+      style: const TextStyle(
+        color: kWhiteColor70,
+        fontSize: 10.5,
+        fontWeight: FontWeight.w600,
+        height: 1,
+        fontFeatures: [FontFeature.tabularFigures()],
+      ),
+    );
+  }
+}
+
+/// The score's label as the eval bar's own text reads it: `+1.3` /
+/// `-0.8` centipawns, `#3` / `#-2` mate, `#` checkmate, all from White's
+/// perspective.
+String _listEvalLabel({
+  required int cp,
+  required int? mate,
+  required bool isMate,
+  required bool whitePerspective,
+}) {
+  final sign = whitePerspective ? 1 : -1;
+  if (isMate && mate != null) {
+    final m = mate * sign;
+    return m == 0 ? '#' : '#$m';
+  }
+  final v = cp * sign / 100;
+  final value = v.abs() < 0.05 ? 0.0 : v;
+  if (value == 0) return '0.0';
+  final formatted = value.toStringAsFixed(1);
+  return value > 0 ? '+$formatted' : formatted;
 }
 
 class _HorizontalEvalBar extends StatelessWidget {
@@ -735,11 +839,17 @@ class _HorizontalEvalBar extends StatelessWidget {
     required this.fen,
     required this.height,
     this.allowStockfishFallback = true,
+    this.scrollGated = true,
   });
 
   final String? fen;
   final double height;
   final bool allowStockfishFallback;
+
+  /// Whether the bar applies its own scroll gate. False when a caller
+  /// already gates once for the bar and something beside it (the list
+  /// eval's score) sharing the same decision.
+  final bool scrollGated;
 
   @override
   Widget build(BuildContext context) {
@@ -764,22 +874,26 @@ class _HorizontalEvalBar extends StatelessWidget {
               ),
             );
           }
+          Widget evalBar(bool allowFallback) => EvaluationBarWidgetForGames(
+            width: h,
+            height: w,
+            fen: f,
+            playerView: PlayerView.gridView,
+            allowStockfishFallback: allowFallback,
+            showText: false,
+          );
           return RotatedBox(
             quarterTurns: 1,
             child: DesktopEvalMidpoint(
-              child: _ScrollGatedEvalFallback(
-                fen: f,
-                allowed: allowStockfishFallback,
-                builder:
-                    (context, allowFallback) => EvaluationBarWidgetForGames(
-                      width: h,
-                      height: w,
-                      fen: f,
-                      playerView: PlayerView.gridView,
-                      allowStockfishFallback: allowFallback,
-                      showText: false,
-                    ),
-              ),
+              child:
+                  scrollGated
+                      ? _ScrollGatedEvalFallback(
+                        fen: f,
+                        allowed: allowStockfishFallback,
+                        builder:
+                            (context, allowFallback) => evalBar(allowFallback),
+                      )
+                      : evalBar(allowStockfishFallback),
             ),
           );
         },
@@ -819,7 +933,7 @@ class _ListPlayerCell extends StatelessWidget {
         // and live rows of one list (same width) always agree, unlike a
         // rule that also read whether a clock was showing.
         final markWidth = hasMark ? 15.0 : 0.0;
-        final reserveTitle = constraints.maxWidth - markWidth >= 180;
+        final reserveTitle = constraints.maxWidth - markWidth >= 170;
         return Row(
           children: [
             // Match play keeps side A first, so each player shows which

@@ -2,6 +2,8 @@ import 'package:chessever/desktop/widgets/desktop_game_card.dart';
 import 'package:chessever/desktop/widgets/game_card_data.dart';
 import 'package:chessever/providers/board_settings_provider_new.dart';
 import 'package:chessever/providers/engine_settings_provider.dart';
+import 'package:chessever/repository/lichess/cloud_eval/cloud_eval.dart';
+import 'package:chessever/screens/chessboard/provider/current_eval_provider.dart';
 import 'package:chessever/screens/tour_detail/games_tour/models/games_tour_model.dart';
 import 'package:chessever/widgets/backfilled_federation_flag.dart';
 import 'package:dartchess/dartchess.dart' show Side;
@@ -92,7 +94,7 @@ void main() {
     }
 
     // Both clocks sit in their reserved slots, one grid step apart:
-    // player 248 + elo gap 8 + elo 38 + gap 10 + result 52 + gap 10. The
+    // player 232 + elo gap 12 + elo 38 + gap 16 + result 52 + gap 16. The
     // slots are the FittedBoxes holding the clocks (the test font's wide
     // figures scale down inside them, as an over-the-hour clock would).
     expect(_inRow('live', find.text('11:03')), findsOneWidget);
@@ -161,6 +163,60 @@ void main() {
       _nameLeft(tester, 'live', 'Ma'),
       closeTo(_nameLeft(tester, 'draw', 'Na'), 0.001),
     );
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('the eval bar carries its signed score', (tester) async {
+    const fenCp = 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1';
+    const fenMate =
+        'rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq - 0 1';
+    final rows = [
+      _row(
+        id: 'eval-cp',
+        whiteName: 'Alpha, A.',
+        blackName: 'Beta, B.',
+        whiteRating: 2600,
+        blackRating: 2500,
+        status: GameStatus.whiteWins,
+        hasStarted: true,
+        openingName: 'English opening',
+        fen: fenCp,
+      ),
+      _row(
+        id: 'eval-mate',
+        whiteName: 'Gamma, G.',
+        blackName: 'Delta, D.',
+        whiteRating: 2400,
+        blackRating: 2300,
+        status: GameStatus.blackWins,
+        hasStarted: true,
+        openingName: 'Sicilian Defense',
+        fen: fenMate,
+      ),
+    ];
+    await _pumpRows(tester, rows, 1400, [
+      gameCardEvalCacheOnlyProvider(fenCp).overrideWith(
+        (ref) async => CloudEval(
+          fen: fenCp,
+          knodes: 1,
+          depth: 12,
+          pvs: [Pv(moves: 'e2e4', cp: 130)],
+        ),
+      ),
+      gameCardEvalCacheOnlyProvider(fenMate).overrideWith(
+        (ref) async => CloudEval(
+          fen: fenMate,
+          knodes: 1,
+          depth: 12,
+          pvs: [Pv(moves: 'e7e5', cp: 0, isMate: true, mate: -3)],
+        ),
+      ),
+    ]);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 1));
+
+    expect(_inRow('eval-cp', find.text('+1.3')), findsOneWidget);
+    expect(_inRow('eval-mate', find.text('#-3')), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 
@@ -265,8 +321,9 @@ Finder _inRow(String rowId, Finder matching) =>
 Future<void> _pumpRows(
   WidgetTester tester,
   List<GameCardData> rows,
-  double width,
-) async {
+  double width, [
+  List<Override> extraOverrides = const [],
+]) async {
   await tester.binding.setSurfaceSize(Size(width + 40, 600));
   addTearDown(() => tester.binding.setSurfaceSize(null));
   await tester.pumpWidget(
@@ -274,6 +331,7 @@ Future<void> _pumpRows(
       overrides: [
         boardSettingsProviderNew.overrideWith(_BoardSettings.new),
         engineSettingsProviderNew.overrideWith(_EngineSettings.new),
+        ...extraOverrides,
       ],
       child: MaterialApp(
         home: Scaffold(
@@ -320,6 +378,7 @@ GameCardData _row({
   int? whiteClockSeconds,
   int? blackClockSeconds,
   Side? activePlayer,
+  String? fen,
 }) => GameCardData(
   id: id,
   title: '$whiteName vs $blackName',
@@ -331,7 +390,7 @@ GameCardData _row({
   blackTitle: blackTitle,
   whiteRating: whiteRating,
   blackRating: blackRating,
-  fen: null,
+  fen: fen,
   status: status,
   hasStarted: hasStarted,
   openingName: openingName,
