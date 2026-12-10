@@ -226,7 +226,7 @@ disabled; `WebUrlSync` is the sole browser-history owner.
 
 | Surface | Path |
 | --- | --- |
-| Home discovery feed | `/broadcast?tab=current`, `for-you`, `past`, `search` |
+| Home discovery feed | `/home?tab=current`, `for-you`, `past`, `search` |
 | Events directory | `/events[?filter=all|fide&status=past&q=…&date=YYYY-MM-DD&page=…]` |
 | Event and event sections | `/events/<slug>[/about|games|players|results|schedule|news]` with `edition`, `tour`, and Games coverage `round`, `tab`, `combined` query parameters |
 | Legacy broadcast details | `/broadcast/<slug>/<id>[/round/<roundId>]` resolves to Events when the website catalog recognizes it |
@@ -235,13 +235,13 @@ disabled; `WebUrlSync` is the sole browser-history owner.
 | Player profile sections | `/player/<slug>/<identity>[/about|games|events]` |
 | Historical player About | `/player/<slug>/<historical-identity>` |
 | Event player and team scorecards | `/broadcast/<slug>/<id>/player/<fideId>`, `/team/<teamName>` |
-| Calendar mode/month | `/calendar?mode=major|live|fide&month=YYYY-MM` |
-| Calendar event | `/calendar/<slug>/fide-<id>` or `/calendar/<slug>/date-YYYY-MM-DD` |
+| Legacy event indexes | `/broadcast` opens Major Events, `/broadcast/hubs` opens Event Hub, and `/calendar` opens Full FIDE Calendar. All three use `/events` |
+| Legacy calendar details | `/calendar/<slug>/fide-<id>` or `/calendar/<slug>/date-YYYY-MM-DD` opens the matching unified Events page |
 | Published collection | `/collections/<slug>` |
 | Database | `/databases/<folderId>`, `/databases/twic` |
 | Likes | `/app/likes` (About), `/app/likes/<period>[?date=YYYY-MM-DD&view=players]` |
 | Repertoire | `/app/repertoire` (saved openings and positions, recent matching games) |
-| Miniatures (native desktop only) | `/app/miniatures/...` and `/games/search?collection=miniatures` land on Home (`/broadcast`); Miniatures has no web tile, route or site link |
+| Miniatures (native desktop only) | `/app/miniatures/...` and `/games/search?collection=miniatures` land on Home (`/home`); Miniatures has no web tile, route or site link |
 | Head to Head (hidden for now; routes commented out) | `/app/head-to-head` (players), `/app/head-to-head/countries` |
 | Settings | `/broadcast/settings`, `/broadcast/settings?section=board` |
 | Rankings, Play, Inbox, account, help | `/rankings`, `/play`, `/app/inbox`, `/account`, `/learn` |

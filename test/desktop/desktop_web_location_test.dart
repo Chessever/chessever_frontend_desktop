@@ -1,4 +1,6 @@
-import 'package:chessever/desktop/state/desktop_calendar_location.dart';
+import 'package:chessever/desktop/events/desktop_events.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
 import 'package:chessever/desktop/state/board_pane_session.dart';
 import 'package:chessever/desktop/state/desktop_web_board_position.dart';
 
@@ -40,7 +42,7 @@ void main() {
         in {
           '/broadcast/settings': TabKind.settings,
           '/broadcast/settings?section=board': TabKind.boardSettings,
-          '/broadcast/hubs': TabKind.tournaments,
+          '/broadcast/hubs': TabKind.events,
           '/games/search': TabKind.smartGames,
           '/analysis?editor=1': TabKind.boardEditor,
           '/analysis?explorer=1': TabKind.openingExplorer,
@@ -86,43 +88,41 @@ void main() {
     );
   });
 
-  test(
-    'Events URLs default to For You without changing explicit tabs',
-    () async {
-      final container = ProviderContainer();
-      addTearDown(container.dispose);
-      for (final entry
-          in {
-            '/': '/broadcast?tab=for-you',
-            '/?utm_source=test': '/broadcast?tab=for-you',
-            '/broadcast?tab=current': '/broadcast?tab=current',
-            '/broadcast?tab=for-you': '/broadcast?tab=for-you',
-            '/broadcast?tab=past': '/broadcast?tab=past',
-            '/broadcast?tab=search': '/broadcast?tab=search',
-            '/broadcast': '/broadcast?tab=for-you',
-            '/broadcast/hubs': '/broadcast?tab=for-you',
-            '/broadcast?tab=bogus': '/broadcast?tab=for-you',
-            '/?tab=current': '/broadcast?tab=current',
-          }.entries) {
-        expect(
-          await openDesktopWebLocation(
-            Uri.parse('https://app.chessever.com${entry.key}'),
-            container,
-          ),
-          true,
-        );
-        expect(
-          container.read(desktopTabsProvider).active?.kind,
-          TabKind.tournaments,
-        );
-        expect(
-          container.read(desktopWebLocationProvider),
-          entry.value,
-          reason: entry.key,
-        );
-      }
-    },
-  );
+  test('legacy listing URLs open the unified Events directory', () async {
+    final container = ProviderContainer();
+    addTearDown(container.dispose);
+    for (final entry
+        in {
+          '/broadcast': '/events?filter=all',
+          '/broadcast?tab=current': '/events?filter=all',
+          '/broadcast?tab=past': '/events?filter=all&status=past',
+          '/broadcast/hubs': '/events',
+          '/broadcasts': '/events?filter=all',
+          '/calendar?mode=major&month=2026-11': '/events?filter=fide',
+          '/calendar?date=2026-11-08': '/events?filter=fide&date=2026-11-08',
+          '/event': '/events',
+        }.entries) {
+      expect(
+        await openDesktopWebLocation(Uri.parse(entry.key), container),
+        isTrue,
+      );
+      expect(container.read(desktopTabsProvider).active?.kind, TabKind.events);
+      expect(
+        container.read(desktopWebLocationProvider),
+        entry.value,
+        reason: entry.key,
+      );
+    }
+    expect(
+      await openDesktopWebLocation(Uri.parse('/?tab=current'), container),
+      isTrue,
+    );
+    expect(
+      container.read(desktopTabsProvider).active?.kind,
+      TabKind.tournaments,
+    );
+    expect(container.read(desktopWebLocationProvider), '/home?tab=current');
+  });
 
   test('direct list URLs select their actual pane', () async {
     final container = ProviderContainer();
@@ -256,47 +256,38 @@ void main() {
     );
   });
 
-  test('Miniatures web addresses land on Home, never a Miniatures tab', () async {
-    final container = ProviderContainer();
-    addTearDown(container.dispose);
-    for (final path in [
-      '/app/miniatures',
-      '/app/miniatures/games?date=2026-10-10',
-      '/app/miniatures/players',
-      '/games/search?collection=miniatures',
-    ]) {
-      expect(await openDesktopWebLocation(Uri.parse(path), container), isTrue);
-      final active = container.read(desktopTabsProvider).active;
-      expect(active?.kind, TabKind.tournaments, reason: path);
+  test(
+    'Miniatures web addresses land on Home, never a Miniatures tab',
+    () async {
+      final container = ProviderContainer();
+      addTearDown(container.dispose);
+      for (final path in [
+        '/app/miniatures',
+        '/app/miniatures/games?date=2026-10-10',
+        '/app/miniatures/players',
+        '/games/search?collection=miniatures',
+      ]) {
+        expect(
+          await openDesktopWebLocation(Uri.parse(path), container),
+          isTrue,
+        );
+        final active = container.read(desktopTabsProvider).active;
+        expect(active?.kind, TabKind.tournaments, reason: path);
+        expect(
+          container.read(desktopWebLocationProvider),
+          startsWith('/home'),
+          reason: path,
+        );
+      }
       expect(
-        container.read(desktopWebLocationProvider),
-        startsWith('/broadcast'),
-        reason: path,
+        container
+            .read(desktopTabsProvider)
+            .tabs
+            .where((tab) => tab.kind == TabKind.smartGames),
+        isEmpty,
       );
-    }
-    expect(
-      container
-          .read(desktopTabsProvider)
-          .tabs
-          .where((tab) => tab.kind == TabKind.smartGames),
-      isEmpty,
-    );
-  });
-
-  test('disabled Calendar URLs return to Home without creating tabs', () async {
-    final container = ProviderContainer();
-    addTearDown(container.dispose);
-    final tabs = container.read(desktopTabsProvider.notifier);
-    final board = tabs.open(TabKind.board);
-    for (final path in [
-      '/calendar?mode=fide&month=2026-10',
-      '/calendar?mode=major&month=2026-11',
-    ]) {
-      expect(await openDesktopWebLocation(Uri.parse(path), container), isTrue);
-      expect(tabs.state.isHomeVisible, isTrue);
-      expect(tabs.state.tabs.map((tab) => tab.id), [board]);
-    }
-  });
+    },
+  );
 
   test(
     'manual help URL requests an overlay while preserving the active tab',
@@ -397,26 +388,36 @@ void main() {
     );
   });
 
-  test('disabled Calendar detail links do not call the event loader', () async {
-    var calls = 0;
+  test('calendar detail links resolve to their published Events hub', () async {
+    final client = MockClient((request) async {
+      expect(request.url.path, '/api/events/resolve');
+      expect(
+        request.url.queryParameters['path'],
+        '/calendar/european-team-championship/fide-54321',
+      );
+      return http.Response(
+        '{"path":"/events/european-team-championship/about"}',
+        200,
+      );
+    });
     final container = ProviderContainer(
       overrides: [
-        desktopCalendarWebEventLoaderProvider.overrideWithValue((_) async {
-          calls++;
-          throw StateError('disabled Calendar must not fetch');
-        }),
+        desktopEventsReaderProvider.overrideWithValue(
+          DesktopEventsReader(client),
+        ),
       ],
     );
     addTearDown(container.dispose);
-    const path = '/calendar/european-team-championship/fide-54321';
-    expect(await openDesktopWebLocation(Uri.parse(path), container), isTrue);
-    expect(container.read(desktopTabsProvider).tabs, isEmpty);
-    expect(container.read(desktopTabsProvider).isHomeVisible, isTrue);
+    final uri = Uri.parse('/calendar/european-team-championship/fide-54321');
+    expect(await openDesktopWebLocation(uri, container), isTrue);
+    expect(
+      container.read(desktopTabsProvider).active?.kind,
+      TabKind.eventDetail,
+    );
     expect(
       container.read(desktopWebLocationProvider),
-      startsWith('/broadcast'),
+      '/events/european-team-championship/about',
     );
-    expect(calls, 0);
   });
 
   test('the Likes About surface has its own public URL', () async {

@@ -30,8 +30,8 @@ void main() {
     () {
       for (final entry
           in {
-            'events/current': '/broadcast?tab=current',
-            'events/past': '/broadcast?tab=past',
+            'events/current': '/events?filter=all',
+            'events/past': '/events?filter=all&status=past',
             'profile': '/account',
             'my-space/prep': '/players',
             'my-space/likes': '/my-likes',

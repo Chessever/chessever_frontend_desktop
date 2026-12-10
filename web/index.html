@@ -167,6 +167,9 @@
           // or chessever.com images there) need no relay.
           if (url.origin === location.origin) return null;
           if (directEngineFile(url)) return null;
+          // The Events API supplies its own CORS policy and returns JSON.
+          if (url.hostname === "chessever.com" &&
+              url.pathname.indexOf("/api/events/") === 0) return null;
           var allowed = relayHosts[url.hostname] ||
             relayPrefixes.some(function (p) {
               return url.hostname === p.host && url.pathname.indexOf(p.path) === 0;

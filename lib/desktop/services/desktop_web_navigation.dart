@@ -57,11 +57,7 @@ import 'package:chessever/desktop/services/desktop_deep_link_router.dart';
 import 'package:chessever/desktop/services/desktop_web_location.dart';
 import 'package:chessever/desktop/state/active_tournament.dart';
 import 'package:chessever/desktop/state/desktop_smart_games.dart';
-import 'package:chessever/desktop/state/desktop_calendar_directory.dart';
-import 'package:chessever/desktop/state/desktop_calendar_directory_provider.dart';
-import 'package:chessever/desktop/state/desktop_calendar_location.dart';
 import 'package:chessever/desktop/state/desktop_tabs.dart';
-import 'package:chessever/screens/calendar/calendar_screen.dart';
 import 'package:chessever/screens/group_event/group_event_screen.dart';
 import 'package:chessever/screens/premium_games/providers/premium_games_provider.dart';
 import 'package:chessever/screens/tour_detail/games_tour/providers/games_app_bar_provider.dart';
@@ -124,8 +120,7 @@ Future<bool> openDesktopWebLocation(
       ),
     ),
   );
-  // The unprefixed calendar address is a retired browser workspace bookmark.
-  if (attachment != null && current.pathSegments.firstOrNull != 'calendar') {
+  if (attachment != null) {
     return _openLocation(attachment, container, true, openWebsite);
   }
   return _openWorkspaceLocation(current, container, browserNavigation: true);
@@ -179,8 +174,21 @@ Future<bool> _openWorkspaceLocation(
   required bool browserNavigation,
 }) async {
   final segments = current.pathSegments;
-  if (segments.isNotEmpty && segments.first == 'calendar') {
-    container.read(desktopTabsProvider.notifier).showHome();
+  if (legacyEventDirectory(current) case final selection?) {
+    final id = container
+        .read(desktopTabsProvider.notifier)
+        .open(TabKind.events);
+    container
+        .read(eventDirectoryByTabProvider.notifier)
+        .update((values) => {...values, id: selection});
+    return true;
+  }
+  if (segments.firstOrNull == 'calendar' && segments.length == 3) {
+    final location =
+        await _resolveLegacyEvent(current, container) ??
+        calendarEventFallback(current);
+    if (location == null) return false;
+    openEventLocation(container, location);
     return true;
   }
   if (desktopWebListKind(current) == TabKind.howToUse) {
@@ -237,17 +245,12 @@ Future<bool> _openWorkspaceLocation(
   //   container.read(desktopTabsProvider.notifier).open(TabKind.headToHead);
   //   return true;
   // }
-  if (segments.firstOrNull == 'events') {
-    if (segments.length == 1) {
-      final id = container
-          .read(desktopTabsProvider.notifier)
-          .open(TabKind.events);
-      container
-          .read(eventDirectoryByTabProvider.notifier)
-          .update((values) => {...values, id: parseEventDirectory(current)});
-      return true;
-    }
-    final location = parseEventLocation(current);
+  if (segments.firstOrNull == 'events' || segments.firstOrNull == 'event') {
+    final eventUri =
+        segments.first == 'event'
+            ? current.replace(pathSegments: ['', 'events', ...segments.skip(1)])
+            : current;
+    final location = parseEventLocation(eventUri);
     if (location == null) return false;
     openEventLocation(container, location);
     return true;
@@ -518,9 +521,7 @@ Future<bool> _openWorkspaceLocation(
       }
     }
     if (kind == TabKind.tournaments) {
-      // For You is the default Events tab, matching the native app. Explicit
-      // `?tab=` URLs keep their selected tab; a missing or unknown one
-      // (`/`, `/broadcast`, `/broadcast/hubs`) lands on For You.
+      // Home retains its discovery feed and its own tab preferences.
       final value = current.queryParameters['tab'];
       container
           .read(selectedGroupCategoryProvider.notifier)
@@ -531,47 +532,6 @@ Future<bool> _openWorkspaceLocation(
         _ => GroupEventCategory.forYou,
       };
     }
-    if (kind == TabKind.calendar) {
-      container
-          .read(desktopCalendarDetailByTabIdProvider.notifier)
-          .update((items) => {...items}..remove(id));
-      final mode =
-          DesktopCalendarMode.values
-              .where((mode) => mode.name == current.queryParameters['mode'])
-              .firstOrNull;
-      if (mode != null) {
-        container.read(desktopCalendarModeProvider.notifier).state = mode;
-      }
-      final date = RegExp(
-        r'^(\d{4})-(\d{2})$',
-      ).firstMatch(current.queryParameters['month'] ?? '');
-      if (date != null) {
-        final year = int.parse(date[1]!);
-        final month = int.parse(date[2]!);
-        if (year >= 1900 && year <= 2200 && month >= 1 && month <= 12) {
-          container.read(selectedYearProvider.notifier).state = year;
-          container.read(selectedMonthProvider.notifier).state = month;
-        }
-      }
-    }
-    return true;
-  }
-  if (segments.length >= 3 && segments[0] == 'calendar') {
-    final event = await container.read(desktopCalendarWebEventLoaderProvider)(
-      current,
-    );
-    if (event == null) return false;
-    final id = container
-        .read(desktopTabsProvider.notifier)
-        .open(TabKind.calendar);
-    container
-        .read(desktopCalendarDetailByTabIdProvider.notifier)
-        .update(
-          (items) => {
-            ...items,
-            id: DesktopCalendarDetail(events: [event], index: 0),
-          },
-        );
     return true;
   }
   if (segments.length >= 2 &&
@@ -645,6 +605,13 @@ Future<bool> _openWorkspaceLocation(
       const DatabaseWorkspaceArgs.twic(),
     );
     return true;
+  }
+  if (segments.length == 2 && segments.first == 'broadcast') {
+    final location = await _resolveLegacyEvent(current, container);
+    if (location != null) {
+      openEventLocation(container, location);
+      return true;
+    }
   }
   final website = current.replace(
     scheme: 'https',
@@ -796,4 +763,20 @@ Future<bool> _openWorkspaceLocation(
     }
   }
   return opened;
+}
+
+Future<EventLocation?> _resolveLegacyEvent(
+  Uri uri,
+  ProviderContainer container,
+) async {
+  try {
+    return await container
+        .read(desktopEventsReaderProvider)
+        .resolveLegacyPath(uri)
+        .timeout(const Duration(seconds: 3));
+  } on Exception {
+    return null;
+  } on StateError {
+    return null;
+  }
 }

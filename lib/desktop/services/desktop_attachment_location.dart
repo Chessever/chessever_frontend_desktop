@@ -96,6 +96,7 @@ DesktopAttachment? _attachmentLocation(Uri original) {
   if (page == 'my-space/likes') return local('my-likes');
   if (page == 'favorites/events') return local('favorites/list');
   if (root == 'calendar') {
+    if (!prefixed && (path.length == 1 || path.length == 3)) return local(page);
     return query.containsKey('date') ? handoff() : handoff(path);
   }
   if (page == 'home/discovery' || page == 'discovery') {
@@ -109,8 +110,9 @@ DesktopAttachment? _attachmentLocation(Uri original) {
     return handoff();
   }
   if (path.isEmpty || page == 'home' || page == 'home/today') {
-    return local('broadcast');
+    return local('home', query);
   }
+  if (root == 'event' && !prefixed) return local(page);
   if (root == 'events' && sub == 'chesscom') return handoff(path);
   if (root == 'events' &&
       !prefixed &&
@@ -118,7 +120,11 @@ DesktopAttachment? _attachmentLocation(Uri original) {
     return local(page);
   }
   if (page == 'events' || page == 'events/current' || page == 'events/past') {
-    return local('broadcast', sub == null ? query : {'tab': sub});
+    return local('events', {
+      ...query,
+      if (sub != null) 'filter': 'all',
+      if (sub == 'past') 'status': 'past',
+    });
   }
   if (page == 'board') return local('analysis');
   if (page == 'profile') return local('account');

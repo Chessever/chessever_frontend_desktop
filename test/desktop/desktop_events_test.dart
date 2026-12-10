@@ -71,10 +71,7 @@ void main() {
       final tabs = container.read(desktopTabsProvider.notifier);
       tabs.showHome();
       final homeId = container.read(desktopTabsProvider).activeId;
-      expect(
-        container.read(desktopWebLocationProvider),
-        startsWith('/broadcast'),
-      );
+      expect(container.read(desktopWebLocationProvider), startsWith('/home'));
 
       final directory = Uri.parse(
         'https://app.chessever.com/events?filter=all&status=past',
@@ -115,7 +112,7 @@ void main() {
       desktopAttachmentLocation(
         Uri.parse('https://chessever.com/app/events/past'),
       )!.location.path,
-      '/broadcast',
+      '/events',
     );
   });
 
@@ -152,6 +149,9 @@ void main() {
   testWidgets('a slower older search never overwrites the directory', (
     tester,
   ) async {
+    await tester.binding.setSurfaceSize(const Size(1440, 900));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+
     final oldSearch = Completer<http.Response>();
     final newSearch = Completer<http.Response>();
     final client = MockClient((request) async {
@@ -245,6 +245,9 @@ void main() {
   testWidgets('loading another page appends cards to the directory', (
     tester,
   ) async {
+    await tester.binding.setSurfaceSize(const Size(1440, 900));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+
     final requested = <String?>[];
     final client = MockClient((request) async {
       final page = request.url.queryParameters['page'];
@@ -275,4 +278,36 @@ void main() {
     expect(find.text('Second event'), findsOneWidget);
     expect(find.text('Load more'), findsNothing);
   });
+  testWidgets(
+    'the website calendar shows seven columns on desktop and narrow layouts',
+    (tester) async {
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+      final client = MockClient(
+        (_) async => directoryResponse('League', next: null),
+      );
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            desktopEventsReaderProvider.overrideWithValue(
+              DesktopEventsReader(client),
+            ),
+          ],
+          child: const MaterialApp(
+            home: Scaffold(body: DesktopEventsPane(tabId: 'directory')),
+          ),
+        ),
+      );
+      for (final size in const [Size(1440, 900), Size(390, 800)]) {
+        await tester.binding.setSurfaceSize(size);
+        await tester.pumpAndSettle();
+        final monday = tester.getCenter(find.text('Mon'));
+        final sunday = tester.getCenter(find.text('Sun'));
+        expect(monday.dx, lessThan(sunday.dx));
+        expect(monday.dy, sunday.dy);
+        expect(sunday.dx, lessThan(size.width));
+        expect(tester.takeException(), isNull);
+      }
+    },
+  );
 }

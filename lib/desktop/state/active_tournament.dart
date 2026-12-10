@@ -1,7 +1,10 @@
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
+import 'package:chessever/desktop/events/desktop_events.dart';
+
 import 'package:chessever/desktop/state/desktop_tabs.dart';
 import 'package:chessever/repository/supabase/group_broadcast/group_broadcast.dart';
+import 'package:chessever/repository/supabase/group_broadcast/group_tour_repository.dart';
 import 'package:chessever/screens/group_event/model/tour_event_card_model.dart';
 import 'package:chessever/screens/tour_detail/provider/tour_detail_mode_provider.dart';
 
@@ -202,6 +205,21 @@ final tournamentDetailSegmentByTabIdProvider =
 /// that board tab intentionally keeps stale tournament metadata keyed by the
 /// same id. Event-card clicks must still land on the event game-list route, not
 /// focus an already-open in-game board tab.
+final _eventOpenRequestProvider = StateProvider<Object?>((_) => null);
+
+Future<EventLocation?> _canonicalTournament(
+  WidgetRef ref,
+  GroupEventCardModel tournament,
+) async {
+  if (tournament.eventSource != EventSource.lichessBroadcast) return null;
+  final reader = ref.read(desktopEventsReaderProvider);
+  final primary = await ref
+      .read(groupBroadcastRepositoryProvider)
+      .getPrimaryTourSlugAndId(tournament.id);
+  if (primary == null) return null;
+  return reader.resolveBroadcast(primary.slug, primary.id);
+}
+
 Future<void> setActiveTournament(
   WidgetRef ref,
   GroupEventCardModel tournament, {
@@ -209,6 +227,45 @@ Future<void> setActiveTournament(
   bool fromPastList = false,
 }) async {
   final tabsNotifier = ref.read(desktopTabsProvider.notifier);
+  final origin = ref.read(desktopTabsProvider).activeId;
+  final intent = Object();
+  if (!openInNewTab)
+    ref.read(_eventOpenRequestProvider.notifier).state = intent;
+
+  EventLocation? canonical;
+  try {
+    canonical = await _canonicalTournament(
+      ref,
+      tournament,
+    ).timeout(const Duration(milliseconds: 2500));
+  } on Exception {
+    // The existing broadcast workspace is available without the catalog.
+  } on StateError {
+    // The existing broadcast workspace is available without the catalog.
+  }
+  if (!ref.context.mounted) return;
+  if (!openInNewTab &&
+      (ref.read(_eventOpenRequestProvider) != intent ||
+          ref.read(desktopTabsProvider).activeId != origin))
+    return;
+  if (canonical != null) {
+    final tab =
+        (openInNewTab
+            ? null
+            : tabsNotifier.navigateActive(
+              TabKind.eventDetail,
+              title: tournament.title,
+            )) ??
+        tabsNotifier.open(
+          TabKind.eventDetail,
+          title: tournament.title,
+          reuseExisting: false,
+        );
+    ref
+        .read(eventLocationByTabProvider.notifier)
+        .update((values) => {...values, tab: canonical!});
+    return;
+  }
 
   final String tabId;
   if (openInNewTab) {

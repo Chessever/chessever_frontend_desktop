@@ -71,6 +71,56 @@ Uri _path(List<String> segments, Map<String, String> query) => Uri(
 Uri eventDirectoryUri(EventDirectorySelection selection) =>
     _path(['events'], eventDirectoryQuery(selection));
 
+/// The old broadcast and calendar indexes are views of the same catalog.
+EventDirectorySelection? legacyEventDirectory(Uri uri) {
+  final path =
+      uri.path.endsWith('/')
+          ? uri.path.substring(0, uri.path.length - 1)
+          : uri.path;
+  final query = uri.queryParameters;
+  final filter = switch (path) {
+    '/events' || '/event' || '/broadcast/hubs' => query['filter'],
+    '/broadcast' || '/broadcasts' => query['filter'] ?? 'all',
+    '/calendar' => 'fide',
+    _ => null,
+  };
+  if (!const {
+    '/events',
+    '/event',
+    '/broadcast',
+    '/broadcasts',
+    '/broadcast/hubs',
+    '/calendar',
+  }.contains(path))
+    return null;
+  return parseEventDirectory(
+    Uri(
+      path: '/events',
+      queryParameters: {
+        ...query,
+        if (filter != null) 'filter': filter,
+        if (query['tab'] == 'past') 'status': 'past',
+      },
+    ),
+  );
+}
+
+/// Calendar identities without a published hub still have a canonical Events URL.
+EventLocation? calendarEventFallback(Uri uri) {
+  final parts = uri.pathSegments;
+  if (parts.length != 3 || parts.first != 'calendar') return null;
+  final identity = parts[2];
+  final slug = switch (identity) {
+    _ when RegExp(r'^fide-[0-9]+$').hasMatch(identity) => 'calendar~$identity',
+    _ when RegExp(r'^date-\d{4}-\d{2}-\d{2}$').hasMatch(identity) =>
+      'calendar~${parts[1]}~${identity.substring(5)}',
+    _ => null,
+  };
+  return slug == null
+      ? null
+      : parseEventLocation(_path(['events', slug, 'about'], const {}));
+}
+
 enum EventSection { about, games, players, results, schedule, news }
 
 typedef EventLocation =
@@ -201,7 +251,8 @@ class EventCardData {
     : slug = json['slug'] as String,
       title = json['title'] as String,
       state = json['state'] as String,
-      start = json['startsAt'] as String? ?? json['start'] as String?,
+      start = json['start'] as String?,
+      startsAt = json['startsAt'] as String?,
       end = json['end'] as String?,
       location = json['location'] as String?,
       edition = json['editionId'] as String?,
@@ -211,6 +262,7 @@ class EventCardData {
   final String title;
   final String state;
   final String? start;
+  final String? startsAt;
   final String? end;
   final String? location;
   final String? edition;
@@ -249,6 +301,11 @@ class EventDetails {
       edition = json['edition'] as String?,
       tour = json['tour'] as String?,
       canCombine = json['canCombine'] == true,
+      isSeries =
+          json['isSeries'] as bool? ?? _objects(json['editions']).isNotEmpty,
+      nextEditionLabel = json['nextEditionLabel'] as String?,
+      selectedEditionLabel = json['selectedEditionLabel'] as String?,
+      ticketUrl = json['ticketUrl'] as String?,
       boardPrizes = json['boardPrizes'] as Map<String, dynamic>?,
       coverage =
           (json['coverage'] as List? ?? const []).whereType<String>().toList();
@@ -264,6 +321,10 @@ class EventDetails {
   final String? tour;
   final List<String> coverage;
   final bool canCombine;
+  final bool isSeries;
+  final String? nextEditionLabel;
+  final String? selectedEditionLabel;
+  final String? ticketUrl;
   final Map<String, dynamic>? boardPrizes;
 }
 
@@ -329,8 +390,17 @@ class DesktopEventsReader {
     return data == null ? null : EventDetails(data);
   }
 
+  Future<EventLocation?> resolveLegacyPath(Uri location) async {
+    final data = await _get(['resolve'], {'path': location.path});
+    return _resolvedLocation(data);
+  }
+
   Future<EventLocation?> resolveBroadcast(String slug, String id) async {
     final data = await _get(['resolve'], {'slug': slug, 'id': id});
+    return _resolvedLocation(data);
+  }
+
+  EventLocation? _resolvedLocation(Map<String, dynamic>? data) {
     final location = data?['path'];
     if (location is! String) return null;
     final uri = Uri.tryParse(location);

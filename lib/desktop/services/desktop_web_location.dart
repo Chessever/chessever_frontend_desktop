@@ -38,13 +38,14 @@ final desktopWebRoundByTabIdProvider =
 /// switch fail analysis until its route is chosen.
 String desktopWebBasePath(TabKind kind) => switch (kind) {
   TabKind.board => '/analysis',
-  TabKind.tournaments || TabKind.tournamentDetail => '/broadcast',
+  TabKind.tournaments => '/home',
+  TabKind.tournamentDetail => '/broadcast',
   TabKind.smartGames => '/games/search',
   TabKind.library || TabKind.databaseWorkspace => '/databases',
   TabKind.favorites => '/favorites',
   TabKind.players => '/players',
   TabKind.rankings => '/rankings',
-  TabKind.calendar => '/broadcast',
+  TabKind.calendar => '/events?filter=fide',
   TabKind.countrymen => '/countrymen',
   TabKind.settings => '/broadcast/settings',
   TabKind.howToUse => '/learn',
@@ -83,16 +84,18 @@ TabKind? desktopWebListKind(Uri uri) {
         : TabKind.settings;
   }
   return switch (path) {
-    '/' ||
+    '/' || '/home' => TabKind.tournaments,
     '/broadcast' ||
     '/broadcasts' ||
-    '/broadcast/hubs' => TabKind.tournaments,
+    '/broadcast/hubs' ||
+    '/calendar' ||
+    '/events' ||
+    '/event' => TabKind.events,
     '/games/search' => TabKind.smartGames,
     '/library' || '/databases' || '/folders' || '/books' => TabKind.library,
     '/favorites' => TabKind.favorites,
     '/players' => TabKind.players,
     '/rankings' || '/chess-players' => TabKind.rankings,
-    '/calendar' => TabKind.calendar,
     '/countrymen' => TabKind.countrymen,
     '/settings' => TabKind.settings,
     '/learn' || '/how-to-use' => TabKind.howToUse,
@@ -104,7 +107,6 @@ TabKind? desktopWebListKind(Uri uri) {
     '/news' || '/app/news' || '/auxnews' || '/app/auxnews' => TabKind.news,
     '/reports' || '/app/reports' => TabKind.reports,
     '/repertoire' || '/app/repertoire' => TabKind.repertoire,
-    '/events' => TabKind.events,
     // Head to Head is hidden for now (see DesktopDiscoveryActions).
     // '/head-to-head' || '/app/head-to-head' => TabKind.headToHead,
     _ => null,
@@ -133,7 +135,7 @@ String _pathOf(String url) {
 /// listeners. Identity and subview changes now update the address as well.
 final desktopWebLocationProvider = Provider<String>((ref) {
   final tab = ref.watch(desktopTabsProvider).active;
-  if (tab == null) return '/broadcast';
+  if (tab == null) return '/home';
   switch (tab.kind) {
     case TabKind.board:
       final args = ref.watch(
@@ -340,14 +342,14 @@ final desktopWebLocationProvider = Provider<String>((ref) {
       // part of the web app, so a tab still holding it (a restored session
       // from before its removal) reports Home, never the retired route.
       return type?.name == 'miniatures'
-          ? '/broadcast'
+          ? '/home'
           : Uri(
             path: '/games/search',
             queryParameters: type == null ? null : {'collection': type.name},
           ).toString();
     case TabKind.tournaments:
       final category = ref.watch(selectedGroupCategoryProvider);
-      return '/broadcast?tab=${category == GroupEventCategory.forYou ? 'for-you' : category.name}';
+      return '/home?tab=${category == GroupEventCategory.forYou ? 'for-you' : category.name}';
     case TabKind.calendar:
       final detail = ref.watch(desktopCalendarDetailByTabIdProvider)[tab.id];
       if (detail != null) return desktopCalendarEventPath(detail.event);
