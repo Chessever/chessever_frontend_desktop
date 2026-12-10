@@ -52,8 +52,22 @@ recipes.each do |source_id, job_id|
   verify(positions == positions.sort, "#{source_id} changed the release step order")
 
   flutter = steps.find { |step| step['uses'] == './.github/actions/setup-flutter' }
-  verify(flutter.fetch('with').fetch('channel') == source.fetch('environment').fetch('flutter'),
-         "#{source_id} changed Flutter channel")
+  flutter_inputs = flutter.fetch('with')
+  if job_id == 'windows'
+    # Explicit, temporary Windows-only divergence from the legacy recipe:
+    # Flutter 3.50.x can terminate when a second engine starts for PiP.
+    verify(flutter_inputs.fetch('channel') == 'main' &&
+           flutter_inputs['flutter-version'] == 'c9a30373097b0edcf38844db8e7fddd87534f46e',
+           "#{source_id} lost the verified Windows PiP Flutter pin")
+    verifier_index = target_names.index('Verify Windows PiP engine')
+    verify(verifier_index && verifier_index > target_names.index('Wait for Windows toolchains') &&
+           verifier_index < target_names.index('Get Flutter packages') &&
+           steps.fetch(verifier_index).fetch('run').include?('870c69f250908b14d5138444b00363e82ed4d0de'),
+           "#{source_id} must verify the fixed engine before using the toolchain")
+  else
+    verify(flutter_inputs.fetch('channel') == source.fetch('environment').fetch('flutter'),
+           "#{source_id} changed Flutter channel")
+  end
   source_body = body(source_steps, 'script')
   target_body = body(steps, 'run')
   verify(source_body.include?('flutter pub get') && target_body.include?('flutter pub get'),

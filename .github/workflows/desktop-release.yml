@@ -338,11 +338,15 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Set up Flutter (stable)
+      # Flutter 3.50.x can crash when PiP starts a second Windows engine.
+      # Keep the verified upstream ANGLE fix until a fixed stable SDK passes
+      # Windows release QA. https://github.com/flutter/flutter/issues/197347
+      - name: Set up Flutter (Windows PiP fix)
         background: true
         uses: ./.github/actions/setup-flutter
         with:
-          channel: stable
+          channel: main
+          flutter-version: c9a30373097b0edcf38844db8e7fddd87534f46e
 
       - name: Set up Python
         background: true
@@ -352,6 +356,15 @@ jobs:
 
       - name: Wait for Windows toolchains
         wait-all:
+
+      - name: Verify Windows PiP engine
+        run: |
+          $versionJson = flutter --version --machine
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $version = $versionJson | ConvertFrom-Json
+          if ($version.engineContentHash -ne '870c69f250908b14d5138444b00363e82ed4d0de') {
+            throw "Unexpected Windows Flutter engine: $($version.engineContentHash)"
+          }
 
       - name: Validate public client configuration
         env:
