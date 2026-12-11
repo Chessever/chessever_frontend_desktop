@@ -1,4 +1,4 @@
-const PATH = /^\/_rankings(\/api\/chess-players\/(?:federations|search|memorial|category\/[a-z0-9-]{1,64}|country\/[A-Z]{3}(?:\/overview)?))$/;
+const PATH = /^\/_rankings(\/api\/chess-players\/(?:federations|search|memorial|category\/[a-z0-9-]{1,64}|country\/[A-Z]{3}(?:\/(?:overview|news))?))$/;
 
 export async function relayRankings(request, url, site) {
   if (request.method !== 'GET' && request.method !== 'HEAD') {
@@ -13,7 +13,11 @@ export async function relayRankings(request, url, site) {
     memorial: [],
     search: ['q'],
     category: ['scope', 'cursor', 'limit'],
-    country: destination.pathname.endsWith('/overview') ? ['list', 'scope'] : ['list', 'scope', 'cursor'],
+    country: destination.pathname.endsWith('/news')
+      ? ['page']
+      : destination.pathname.endsWith('/overview')
+        ? ['list', 'scope']
+        : ['list', 'scope', 'cursor'],
   }[route];
   for (const key of allowed) {
     const value = url.searchParams.get(key);

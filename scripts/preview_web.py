@@ -22,7 +22,7 @@ EVENT_APIS = {
 }
 
 RANKINGS_PATH = re.compile(
-    r'/_rankings(/api/chess-players/(federations|search|memorial|category/[a-z0-9-]{1,64}|country/[A-Z]{3}(?:/overview)?))'
+    r'/_rankings(/api/chess-players/(federations|search|memorial|category/[a-z0-9-]{1,64}|country/[A-Z]{3}(?:/(?:overview|news))?))'
 )
 RANKINGS_QUERY_KEYS = {
     'federations': (),
@@ -285,8 +285,12 @@ class PreviewHandler(SimpleHTTPRequestHandler):
         path, route = match.groups()
         supplied = parse_qs(target.query, keep_blank_values=True)
         query = {}
-        allowed = (('list', 'scope') if route.endswith('/overview')
-                   else RANKINGS_QUERY_KEYS[route.split('/')[0]])
+        if route.endswith('/news'):
+            allowed = ('page',)
+        elif route.endswith('/overview'):
+            allowed = ('list', 'scope')
+        else:
+            allowed = RANKINGS_QUERY_KEYS[route.split('/')[0]]
         for key in allowed:
             if key in supplied:
                 value = supplied[key][0]

@@ -1,7 +1,15 @@
 import 'package:chessever/desktop/state/desktop_tabs.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
-enum RankingsPage { hub, players, category, federations, country, memorial }
+enum RankingsPage {
+  hub,
+  players,
+  category,
+  federations,
+  country,
+  countryNews,
+  memorial,
+}
 
 enum RankingList {
   classical('Classical'),
@@ -92,6 +100,7 @@ typedef RankingsLocation =
       RankingList list,
       bool all,
       String? anchor,
+      int newsPage,
     });
 
 RankingsLocation rankingsLocation(
@@ -100,7 +109,15 @@ RankingsLocation rankingsLocation(
   RankingList list = RankingList.classical,
   bool all = false,
   String? anchor,
-}) => (page: page, slug: slug, list: list, all: all, anchor: anchor);
+  int newsPage = 1,
+}) => (
+  page: page,
+  slug: slug,
+  list: list,
+  all: all,
+  anchor: anchor,
+  newsPage: newsPage,
+);
 
 final rankingsHome = rankingsLocation(RankingsPage.hub);
 
@@ -143,6 +160,11 @@ RankingsLocation? parseRankingsLocation(Uri uri) {
       slug: slug,
       all: all,
     ),
+    ['chess-players', 'country', final slug, 'news'] => rankingsLocation(
+      RankingsPage.countryNews,
+      slug: slug.toLowerCase(),
+      newsPage: _parseNewsPage(uri.queryParameters['page']),
+    ),
     ['chess-players', 'country', final slug] => rankingsLocation(
       RankingsPage.country,
       slug: slug.toLowerCase(),
@@ -155,6 +177,11 @@ RankingsLocation? parseRankingsLocation(Uri uri) {
   };
 }
 
+int _parseNewsPage(String? raw) {
+  final page = int.tryParse(raw ?? '');
+  return page != null && page > 1 && page <= 9999 ? page : 1;
+}
+
 Uri rankingsUri(RankingsLocation location) {
   final path = switch (location.page) {
     RankingsPage.memorial => ['', 'memorial'],
@@ -163,8 +190,17 @@ Uri rankingsUri(RankingsLocation location) {
     RankingsPage.category => ['', 'chess-players', location.slug!],
     RankingsPage.federations => ['', 'chess-players', 'countries'],
     RankingsPage.country => ['', 'chess-players', 'country', location.slug!],
+    RankingsPage.countryNews => [
+      '',
+      'chess-players',
+      'country',
+      location.slug!,
+      'news',
+    ],
   };
   final query = {
+    if (location.page == RankingsPage.countryNews && location.newsPage > 1)
+      'page': '${location.newsPage}',
     if (location.page == RankingsPage.country &&
         location.list != RankingList.classical)
       'list': location.list.name,

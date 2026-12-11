@@ -46,6 +46,7 @@ void main() {
         '/chess-players/rapid-girls-prospects?scope=all',
         '/chess-players/countries',
         '/memorial',
+        '/chess-players/country/norway/news?page=2',
         '/chess-players/country/norway?list=blitz&scope=all',
       ]) {
         expect(
@@ -59,6 +60,18 @@ void main() {
         expect(container.read(desktopWebLocationProvider), path);
       }
       final country = captureDesktopWebPage(container);
+      final newsUri = Uri.parse(
+        'https://chessever.com/chess-players/country/norway/news?page=2',
+      );
+      expect(
+        await openDesktopAttachment(
+          newsUri,
+          container,
+          openWebsite: (_) async => throw StateError('External handoff'),
+        ),
+        isTrue,
+      );
+      final countryNews = captureDesktopWebPage(container);
       expect(
         rankingsUri(parseRankingsLocation(Uri.parse('/chess-memorial'))!).path,
         '/memorial',
@@ -80,6 +93,11 @@ void main() {
       expect(
         container.read(desktopWebLocationProvider),
         '/chess-players/country/norway?list=blitz&scope=all',
+      );
+      countryNews();
+      expect(
+        container.read(desktopWebLocationProvider),
+        '/chess-players/country/norway/news?page=2',
       );
       category();
       expect(container.read(desktopWebLocationProvider), path.path);
@@ -215,11 +233,25 @@ void main() {
     },
   );
   testWidgets(
-    'the hub searches both directories and preserves global search shortcuts',
+    'the hub searches both directories and federation news stays in the app',
     (tester) async {
+      Future<void> tapVisible(String label) async {
+        final target = find.text(label);
+        await tester.ensureVisible(target);
+        await tester.pumpAndSettle();
+        await tester.tap(target);
+        await tester.pump(const Duration(milliseconds: 250));
+        await tester.pumpAndSettle();
+      }
+
       final calls = <Uri>[];
       final client = MockClient((request) async {
         calls.add(request.url);
+        final newsPage = request.url.queryParameters['page'];
+        if (request.url.pathSegments.last == 'news' &&
+            calls.where((uri) => uri == request.url).length == 1) {
+          return http.Response('', 503);
+        }
         return http.Response(
           jsonEncode(switch (request.url.pathSegments.last) {
             'overview' => {
@@ -230,6 +262,21 @@ void main() {
               'dataMonth': 'December 2026',
               'newsCount': 3,
               'events': [],
+            },
+            'news' => {
+              'totalCount': 25,
+              'pageSize': 24,
+              'items': [
+                {
+                  'title':
+                      newsPage == null
+                          ? 'Norwegian chess story'
+                          : 'Older Norwegian chess story',
+                  'path': '/news/42/norwegian-chess-story',
+                  'publishedAt': '2026-12-10T12:00:00Z',
+                  'roles': ['player', 'event-host'],
+                },
+              ],
             },
             'memorial' => {
               'launchCount': 1,
@@ -361,6 +408,42 @@ void main() {
         '/chess-players/country/norway?list=blitz',
       );
 
+      await tapVisible('News (3)');
+      expect(
+        container.read(desktopWebLocationProvider),
+        '/chess-players/country/norway/news',
+      );
+      expect(container.read(desktopTabsProvider).active?.id, tabId);
+      expect(find.text('Could not load federation news.'), findsOneWidget);
+      expect(find.text('Rating list'), findsNothing);
+      await tapVisible('Retry');
+      expect(find.text('Norwegian chess story'), findsOneWidget);
+      expect(
+        tester
+            .widget<DesktopRankingsTab>(
+              find.widgetWithText(DesktopRankingsTab, 'News (25)'),
+            )
+            .selected,
+        isTrue,
+      );
+
+      await tapVisible('Next');
+      expect(
+        container.read(desktopWebLocationProvider),
+        '/chess-players/country/norway/news?page=2',
+      );
+      await tapVisible('Retry');
+      expect(calls.last.queryParameters, {'page': '2'});
+      expect(find.text('Older Norwegian chess story'), findsOneWidget);
+      expect(find.text('Next'), findsNothing);
+      expect(find.text('Previous'), findsOneWidget);
+
+      await tapVisible('Players (1,200)');
+      expect(
+        container.read(desktopWebLocationProvider),
+        '/chess-players/country/norway?list=blitz',
+      );
+
       for (final (label, path) in [
         ('Browse player rankings', '/chess-players'),
         ('Browse every federation', '/chess-players/countries'),
@@ -392,6 +475,28 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.textContaining('Mikhail Tal'), findsOneWidget);
       expect(find.textContaining('Robert James Fischer'), findsNothing);
+
+      await openDesktopWebLocation(
+        Uri.parse('/chess-players/country/norway/news?page=2'),
+        container,
+      );
+      await tester.pumpAndSettle();
+      expect(
+        container.read(desktopWebLocationProvider),
+        '/chess-players/country/norway/news?page=2',
+      );
+      await tester.scrollUntilVisible(
+        find.text('Older Norwegian chess story'),
+        160,
+        scrollable: find.byWidgetPredicate(
+          (widget) =>
+              widget is Scrollable &&
+              widget.axisDirection == AxisDirection.down,
+        ),
+      );
+      await tapVisible('Older Norwegian chess story');
+      expect(container.read(desktopTabsProvider).active?.kind, TabKind.news);
+      expect(container.read(desktopWebLocationProvider), '/app/news/42');
     },
   );
 }

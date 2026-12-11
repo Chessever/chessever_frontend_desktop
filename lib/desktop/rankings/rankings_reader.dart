@@ -101,6 +101,18 @@ typedef FederationOverview =
       List<({String title, String path, String date, String? location})> events,
     });
 
+typedef FederationStory =
+    ({
+      String title,
+      String path,
+      String? imageUrl,
+      DateTime? publishedAt,
+      List<String> roles,
+    });
+
+typedef FederationNews =
+    ({List<FederationStory> items, int totalCount, int pageSize});
+
 typedef MemorialEntry =
     ({
       int rank,
@@ -187,6 +199,31 @@ class RankingsReader {
     );
   }
 
+  Future<FederationNews> federationNews(String code, int page) async {
+    final data = await _get(
+      ['country', code, 'news'],
+      {if (page > 1) 'page': '$page'},
+    );
+    return (
+      items: (data['items'] as List)
+          .cast<Map<String, dynamic>>()
+          .map<FederationStory>(
+            (item) => (
+              title: item['title'] as String,
+              path: item['path'] as String,
+              imageUrl: item['imageUrl'] as String?,
+              publishedAt: DateTime.tryParse(
+                item['publishedAt'] as String? ?? '',
+              ),
+              roles: (item['roles'] as List).cast<String>(),
+            ),
+          )
+          .toList(growable: false),
+      totalCount: data['totalCount'] as int,
+      pageSize: data['pageSize'] as int,
+    );
+  }
+
   Future<MemorialCatalog> memorial() async {
     final data = await _get(['memorial']);
     return (
@@ -251,6 +288,12 @@ final rankingsReaderProvider = Provider<RankingsReader>((ref) {
 
 final rankedFederationsProvider = FutureProvider.autoDispose(
   (ref) => ref.watch(rankingsReaderProvider).federations(),
+);
+
+final federationNewsProvider = FutureProvider.autoDispose.family(
+  (ref, ({String country, int page}) query) => ref
+      .watch(rankingsReaderProvider)
+      .federationNews(query.country, query.page),
 );
 
 final federationOverviewProvider = FutureProvider.autoDispose.family(

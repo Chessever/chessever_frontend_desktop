@@ -53,3 +53,54 @@ class DesktopRankingsButton extends StatelessWidget {
     child: child,
   );
 }
+
+class DesktopRankingsTab extends StatelessWidget {
+  const DesktopRankingsTab({
+    super.key,
+    required this.label,
+    required this.selected,
+    required this.onPress,
+  });
+
+  final String label;
+  final bool selected;
+  final VoidCallback onPress;
+
+  @override
+  Widget build(BuildContext context) => FButton.raw(
+    selected: selected,
+    onPress: onPress,
+    style: FButtonStyle.ghost(
+      (style) => style.copyWith(
+        decoration: FWidgetStateMap({
+          WidgetState.hovered | WidgetState.focused: const BoxDecoration(
+            color: kBlack3Color,
+            borderRadius: BorderRadius.vertical(top: Radius.circular(6)),
+          ),
+          WidgetState.any: const BoxDecoration(),
+        }),
+      ),
+    ),
+    child: DecoratedBox(
+      decoration: BoxDecoration(
+        border: Border(
+          bottom: BorderSide(
+            color: selected ? kPrimaryColor : const Color(0x00000000),
+            width: 2,
+          ),
+        ),
+      ),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 11),
+        child: Text(
+          label,
+          style: TextStyle(
+            color: selected ? kPrimaryColor : kWhiteColor70,
+            fontSize: 13,
+            fontWeight: FontWeight.w600,
+          ),
+        ),
+      ),
+    ),
+  );
+}

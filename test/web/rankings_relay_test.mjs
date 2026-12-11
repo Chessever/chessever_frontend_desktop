@@ -58,6 +58,23 @@ test('relays public country overview and Memorial data with scoped query keys', 
   ]);
 });
 
+test('relays federation news on both mounts with only the page parameter', async () => {
+  const urls = [];
+  const env = { RANKINGS_SITE: { async fetch(request) {
+    urls.push(request.url);
+    return Response.json({ items: [], totalCount: 0, pageSize: 24 });
+  } } };
+  for (const base of ['https://app.chessever.com', 'https://chessever.com/webapp']) {
+    const response = await worker.fetch(new Request(
+      base + '/_rankings/api/chess-players/country/NOR/news?page=2&scope=all&list=blitz',
+    ), env);
+    assert.equal(response.status, 200);
+  }
+  assert.deepEqual(urls, Array(2).fill(
+    'https://chessever.com/api/chess-players/country/NOR/news?page=2',
+  ));
+});
+
 test('returns an error when upstream redirects or serves HTML', async () => {
   const url = 'https://app.chessever.com/_rankings/api/chess-players/federations';
   for (const upstream of [Response.redirect('https://example.com'), new Response('<html>')]) {

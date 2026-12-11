@@ -1,6 +1,8 @@
 import 'dart:async';
 import 'dart:math' as math;
 
+import 'package:chessever/desktop/news/news_cover.dart';
+import 'package:chessever/desktop/news/news_links.dart';
 import 'package:chessever/desktop/services/desktop_player_favorite_actions.dart';
 import 'package:chessever/desktop/services/desktop_web_navigation.dart';
 import 'package:chessever/desktop/state/active_player.dart';
@@ -23,6 +25,7 @@ import 'package:url_launcher/url_launcher.dart';
 import 'package:chessever/desktop/rankings/rankings_location.dart';
 import 'package:chessever/desktop/rankings/rankings_reader.dart';
 
+part '../rankings/rankings_country_news.dart';
 part '../rankings/rankings_layout.dart';
 part '../rankings/rankings_memorial.dart';
 
@@ -58,7 +61,7 @@ class RankingsPane extends ConsumerWidget {
         ),
         RankingsPage.federations => _FederationDirectory(navigate: navigate),
         RankingsPage.memorial => _MemorialPage(navigate: navigate),
-        RankingsPage.country => _CountryPage(
+        RankingsPage.country || RankingsPage.countryNews => _CountryPage(
           location: location,
           navigate: navigate,
         ),
@@ -758,66 +761,91 @@ class _CountryPage extends ConsumerWidget {
           );
           final overview = ref.watch(federationOverviewProvider(query));
           final details = overview.valueOrNull;
+          final showingNews = location.page == RankingsPage.countryNews;
+          final newsQuery = (country: country.code, page: location.newsPage);
+          final news =
+              showingNews ? ref.watch(federationNewsProvider(newsQuery)) : null;
+
+          void selectNews(int page) => navigate(
+            rankingsLocation(
+              RankingsPage.countryNews,
+              slug: country.slug,
+              list: location.list,
+              all: location.all,
+              newsPage: page,
+            ),
+          );
+
+          List<Widget> heading(List<RankedPlayer> players) => [
+            _Breadcrumbs(
+              navigate: navigate,
+              current: country.name,
+              parent: ('Country rankings', RankingsPage.federations),
+            ),
+            _RankingHero(
+              title:
+                  '${country.name} ${location.list == RankingList.classical ? '' : '${location.list.label} '}chess rankings',
+              eyebrow: _ratingLabel(location.list, location.all),
+              description:
+                  'Compare the highest-rated players representing ${country.name} '
+                  'on FIDE’s ${location.list.name} rating list.',
+              note: [
+                if (details?.dataMonth case final month?)
+                  'FIDE rating-list snapshot: $month.',
+                if (country.rank case final rank?)
+                  'Classical federation rank: $rank.',
+                'Federation does not necessarily indicate citizenship.',
+              ].join(' '),
+              icon: FederationFlag(
+                federation: country.code,
+                width: 60,
+                height: 42,
+              ),
+              players: players,
+              list: location.list,
+              federation: country,
+              federationOverview: details,
+              showCountryFacts: true,
+              allCountryPlayers: location.all,
+              officialAverage:
+                  location.list == RankingList.classical && !location.all,
+            ),
+            const SizedBox(height: 16),
+            _FederationTabs(
+              showingNews: showingNews,
+              playersLabel: _labelWithCount('Players', details?.ratedPlayers),
+              newsLabel: _labelWithCount(
+                'News',
+                news?.valueOrNull?.totalCount ?? details?.newsCount,
+              ),
+              onPlayers: () {
+                if (showingNews) select(location.list, location.all);
+              },
+              onNews: () {
+                if (!showingNews) selectNews(1);
+              },
+            ),
+            const SizedBox(height: 20),
+          ];
+
+          if (news != null) {
+            return _FederationNewsPage(
+              key: ValueKey(location),
+              heading: heading(const []),
+              countryName: country.name,
+              news: news,
+              page: location.newsPage,
+              onPage: selectNews,
+              onRetry: () => ref.invalidate(federationNewsProvider(newsQuery)),
+            );
+          }
+
           return _RankingTable(
             key: ValueKey(location),
             query: query,
             heading:
                 (players) => [
-                  _Breadcrumbs(
-                    navigate: navigate,
-                    current: country.name,
-                    parent: ('Country rankings', RankingsPage.federations),
-                  ),
-                  _RankingHero(
-                    title:
-                        '${country.name} ${location.list == RankingList.classical ? '' : '${location.list.label} '}chess rankings',
-                    eyebrow: _ratingLabel(location.list, location.all),
-                    description:
-                        'Compare the highest-rated players representing ${country.name} '
-                        'on FIDE’s ${location.list.name} rating list.',
-                    note: [
-                      if (details?.dataMonth case final month?)
-                        'FIDE rating-list snapshot: $month.',
-                      if (country.rank case final rank?)
-                        'Classical federation rank: $rank.',
-                      'Federation does not necessarily indicate citizenship.',
-                    ].join(' '),
-                    icon: FederationFlag(
-                      federation: country.code,
-                      width: 60,
-                      height: 42,
-                    ),
-                    players: players,
-                    list: location.list,
-                    federation: country,
-                    federationOverview: details,
-                    showCountryFacts: true,
-                    allCountryPlayers: location.all,
-                    officialAverage:
-                        location.list == RankingList.classical && !location.all,
-                  ),
-                  const SizedBox(height: 16),
-                  Wrap(
-                    spacing: 8,
-                    runSpacing: 6,
-                    children: [
-                      Padding(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 8,
-                          vertical: 10,
-                        ),
-                        child: _Eyebrow(
-                          _labelWithCount('Players', details?.ratedPlayers),
-                        ),
-                      ),
-                      _Action(
-                        _labelWithCount('News', details?.newsCount),
-                        () => _openSite(
-                          '/chess-players/country/${country.slug}/news',
-                        ),
-                      ),
-                    ],
-                  ),
+                  ...heading(players),
                   if (overview.hasError)
                     _Message(
                       'Could not load federation statistics.',
@@ -826,7 +854,6 @@ class _CountryPage extends ConsumerWidget {
                         () => ref.invalidate(federationOverviewProvider(query)),
                       ),
                     ),
-                  const SizedBox(height: 20),
                   _Panel(
                     child: Padding(
                       padding: const EdgeInsets.all(14),
@@ -1390,15 +1417,6 @@ class _Loading extends StatelessWidget {
         dimension: 18,
         child: DesktopSpinner(strokeWidth: 2),
       ),
-    ),
-  );
-}
-
-void _openSite(String path) {
-  unawaited(
-    launchUrl(
-      Uri.https('chessever.com', path),
-      mode: LaunchMode.externalApplication,
     ),
   );
 }

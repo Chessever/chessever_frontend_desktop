@@ -76,12 +76,6 @@ DesktopAttachment? _attachmentLocation(Uri original) {
   if (parseRankingsLocation(uri.replace(pathSegments: ['', ...path])) != null) {
     return local(page);
   }
-  if (path.length == 4 &&
-      root == 'chess-players' &&
-      sub == 'country' &&
-      path.last == 'news') {
-    return handoff(path);
-  }
 
   // Public account and checkout pages stay on the website. The explicit
   // /app/profile attachment opens the signed-in workspace profile.
