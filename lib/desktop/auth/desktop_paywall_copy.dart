@@ -382,6 +382,20 @@ DesktopPaywallCopy _premiumCopy(
         title: 'Likes older than 7 days are Premium',
         body: 'Every like stays in your list to view, tag and remove.',
       );
+    case DesktopAccessReason.premiumRepertoireGames:
+      return const DesktopPaywallCopy(
+        title: 'Opening games in Repertoire are Premium',
+        body:
+            'Your saved openings stay in your list. Games that reach a saved '
+            'position stay free.',
+      );
+    case DesktopAccessReason.premiumRepertoireEntries:
+      return const DesktopPaywallCopy(
+        title: 'Repertoire holds 4 entries for free',
+        body:
+            'Premium saves as many openings and positions as you like. '
+            'Nothing you saved is removed.',
+      );
     case DesktopAccessReason.premiumMiniatureNotToday:
       return const DesktopPaywallCopy(
         title: 'Only today\'s Miniatures are free',

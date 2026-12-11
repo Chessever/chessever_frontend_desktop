@@ -6,6 +6,8 @@ import 'package:flutter/services.dart';
 import 'package:forui/forui.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
+import 'package:chessever/desktop/state/current_user_profile.dart'
+    show openMyGamesTab, playProfileShowPrepRequestProvider;
 import 'package:chessever/desktop/widgets/scroll_edge_arrows.dart';
 import 'package:chessever/desktop/models/player_workspace_models.dart';
 import 'package:chessever/desktop/panes/play_pane.dart'
@@ -151,6 +153,19 @@ class _PlayProfilePaneState extends ConsumerState<PlayProfilePane> {
     }
   }
 
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) => _takePrepRequest());
+  }
+
+  /// Home's My Games opens this tab on Prep ([openMyGamesTab]).
+  void _takePrepRequest() {
+    if (!mounted || !ref.read(playProfileShowPrepRequestProvider)) return;
+    ref.read(playProfileShowPrepRequestProvider.notifier).state = false;
+    setState(() => _section = _ProfileSection.prep);
+  }
+
   void _showPlay(_PlayView view) => setState(() {
     _section = _ProfileSection.play;
     _playView = view;
@@ -164,6 +179,9 @@ class _PlayProfilePaneState extends ConsumerState<PlayProfilePane> {
 
   @override
   Widget build(BuildContext context) {
+    ref.listen<bool>(playProfileShowPrepRequestProvider, (_, next) {
+      if (next) _takePrepRequest();
+    });
     final isPermanent = ref.watch(desktopAccountIdentityProvider).isPermanent;
     final profileAsync = ref.watch(playUserProfileProvider);
     final achievements = ref.watch(playAchievementsProvider);

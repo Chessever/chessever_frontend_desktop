@@ -9,23 +9,26 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
-/// Home v3's Discovery entries, in grid order.
+/// Home's Discovery tiles, in reading order: what the reader follows on top,
+/// their own play below, News last.
 const _titles = [
   'Favorites',
   'Countrymen',
-  'Collections',
   'Likes',
-  'News',
+  'Collections',
+  'My Games',
+  'Repertoire',
   'Reports',
-  'Miniatures',
+  'News',
 ];
 
 const _art = {
-  'Collections': 'assets/pngs/hub_collections_simple.webp',
   'Likes': 'assets/pngs/hub_most_liked_icon.webp',
-  'News': 'assets/pngs/hub_news_simple.webp',
+  'Collections': 'assets/pngs/hub_collections_simple.webp',
+  'My Games': 'assets/pngs/hub_my_games_simple.webp',
+  'Repertoire': 'assets/pngs/hub_repertoire_simple.webp',
   'Reports': 'assets/pngs/hub_reports_simple.webp',
-  'Miniatures': 'assets/pngs/hub_miniatures_icon.webp',
+  'News': 'assets/pngs/hub_news_simple.webp',
 };
 
 class _Taps {
@@ -41,6 +44,8 @@ class _Taps {
     onLikesTap: () => hit('Likes'),
     onNewsTap: () => hit('News'),
     onReportsTap: () => hit('Reports'),
+    onRepertoireTap: () => hit('Repertoire'),
+    onMyGamesTap: () => hit('My Games'),
     onSmartCollectionTap: (type) {
       smart = type;
       hit('Miniatures');
@@ -73,7 +78,7 @@ Finder _tile(String title) =>
     find.ancestor(of: find.text(title), matching: find.byType(DesktopTappable));
 
 void main() {
-  testWidgets('Discovery is a four-by-two grid with Favorites two rows tall', (
+  testWidgets('Discovery is four by two, every tile the same size', (
     tester,
   ) async {
     await tester.binding.setSurfaceSize(const Size(1300, 600));
@@ -88,35 +93,38 @@ void main() {
       expect(find.text(title), findsOneWidget);
     }
     expect(find.text('Events'), findsNothing);
-    final size = tester.getSize(_tile('Countrymen'));
+    // Miniatures keeps its door in the dock, not in the grid.
+    expect(find.text('Miniatures'), findsNothing);
+    final size = tester.getSize(_tile('Favorites'));
     expect(size.height, kDiscoveryTileHeight);
-    for (final title in _titles.skip(1)) {
+    for (final title in _titles) {
       expect(tester.getSize(_tile(title)), size, reason: title);
     }
-    // Favorites: one column wide, two rows tall.
-    expect(
-      tester.getSize(_tile('Favorites')),
-      Size(size.width, kDiscoveryTileHeight * 2 + kDiscoveryTileGap),
-    );
-    final top = tester.getTopLeft(_tile('Favorites')).dy;
-    final left = tester.getTopLeft(_tile('Favorites')).dx;
+    final origin = tester.getTopLeft(_tile('Favorites'));
     final step = size.width + kDiscoveryTileGap;
-    // Countrymen..Likes on row one, News..Miniatures on row two, beside it
-    // on the same column lines.
-    const rowOne = ['Countrymen', 'Collections', 'Likes'];
-    const rowTwo = ['News', 'Reports', 'Miniatures'];
-    for (var i = 0; i < 3; i++) {
-      final a = tester.getTopLeft(_tile(rowOne[i]));
-      final b = tester.getTopLeft(_tile(rowTwo[i]));
-      expect(a.dx, closeTo(left + step * (i + 1), 0.01), reason: rowOne[i]);
-      expect(b.dx, closeTo(a.dx, 0.01), reason: rowTwo[i]);
-      expect(a.dy, top, reason: rowOne[i]);
+    for (var i = 0; i < _titles.length; i++) {
+      final at = tester.getTopLeft(_tile(_titles[i]));
       expect(
-        b.dy,
-        top + kDiscoveryTileHeight + kDiscoveryTileGap,
-        reason: rowTwo[i],
+        at.dx,
+        closeTo(origin.dx + step * (i % 4), 0.01),
+        reason: _titles[i],
+      );
+      expect(
+        at.dy,
+        origin.dy + (i ~/ 4) * (kDiscoveryTileHeight + kDiscoveryTileGap),
+        reason: _titles[i],
       );
     }
+    // My Games directly under Favorites; News in the bottom-right corner.
+    expect(
+      tester.getTopLeft(_tile('My Games')).dx,
+      tester.getTopLeft(_tile('Favorites')).dx,
+    );
+    expect(
+      tester.getBottomRight(_tile('News')),
+      tester.getBottomRight(find.byType(DesktopCollectionCards)) -
+          const Offset(0, kDiscoveryGridBottomGap),
+    );
     expect(
       desktopDiscoveryGridHeight(1200),
       kDiscoveryTileHeight * 2 + kDiscoveryTileGap + kDiscoveryGridBottomGap,
@@ -146,7 +154,6 @@ void main() {
     for (final title in _titles) {
       expect(taps.counts[title], 1, reason: title);
     }
-    expect(taps.smart, PremiumGamesType.miniatures);
   });
 
   testWidgets('tiles open from the keyboard', (tester) async {
@@ -164,21 +171,35 @@ void main() {
     expect(taps.counts.values.fold<int>(0, (a, b) => a + b), 1);
   });
 
-  testWidgets('narrow panes wrap the grid to two columns', (tester) async {
+  testWidgets('narrow panes wrap to two columns in the same order', (
+    tester,
+  ) async {
     await tester.binding.setSurfaceSize(const Size(700, 900));
     addTearDown(() => tester.binding.setSurfaceSize(null));
     await tester.pumpWidget(
       _harness(DesktopCollectionCards(actions: _Taps().actions), width: 600),
     );
     await tester.pump();
-    // Favorites and Countrymen/Collections beside it, then whole rows.
+    final size = tester.getSize(_tile('Favorites'));
+    final origin = tester.getTopLeft(_tile('Favorites'));
+    for (var i = 0; i < _titles.length; i++) {
+      expect(tester.getSize(_tile(_titles[i])), size, reason: _titles[i]);
+      final at = tester.getTopLeft(_tile(_titles[i]));
+      expect(
+        at.dx,
+        closeTo(origin.dx + (i % 2) * (size.width + kDiscoveryTileGap), 0.01),
+        reason: _titles[i],
+      );
+      expect(
+        at.dy,
+        origin.dy + (i ~/ 2) * (kDiscoveryTileHeight + kDiscoveryTileGap),
+        reason: _titles[i],
+      );
+    }
+    // News stays last.
     expect(
-      tester.getTopLeft(_tile('Likes')).dx,
-      tester.getTopLeft(_tile('Favorites')).dx,
-    );
-    expect(
-      tester.getTopLeft(_tile('Collections')).dx,
-      tester.getTopLeft(_tile('Countrymen')).dx,
+      tester.getBottomRight(_tile('News')).dy,
+      greaterThan(tester.getBottomRight(_tile('Reports')).dy - 1),
     );
     expect(
       tester.getSize(find.byType(DesktopCollectionCards)).height,
@@ -220,14 +241,18 @@ void main() {
       of: find.byType(DesktopDiscoveryDock),
       matching: find.byType(DesktopTappable),
     );
-    expect(chips, findsNWidgets(_titles.length));
+    // The grid's eight, then Miniatures on a native build.
+    expect(chips, findsNWidgets(_titles.length + 1));
     expect(
       tester.getSize(chips.first),
       const Size.square(DesktopDiscoveryDock.chipSize),
     );
-    await tester.tap(chips.at(4));
+    await tester.tap(chips.at(7));
     await tester.pump(const Duration(milliseconds: 200));
     expect(taps.counts['News'], 1);
+    await tester.tap(chips.at(8));
+    await tester.pump(const Duration(milliseconds: 200));
+    expect(taps.smart, PremiumGamesType.miniatures);
   });
 }
 

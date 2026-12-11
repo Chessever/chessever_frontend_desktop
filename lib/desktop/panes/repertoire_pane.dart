@@ -1,772 +1,529 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
-import 'package:chessever/desktop/auth/desktop_access_admission.dart';
-import 'package:chessever/desktop/auth/desktop_access_context.dart';
-import 'package:chessever/desktop/auth/desktop_access_decision.dart';
-import 'package:chessever/desktop/auth/desktop_access_policy.dart';
 import 'package:chessever/desktop/repertoire/my_repertoire_provider.dart';
-import 'package:chessever/desktop/repertoire/repertoire_match.dart';
+import 'package:chessever/desktop/repertoire/repertoire_actions.dart';
+import 'package:chessever/desktop/repertoire/repertoire_entry.dart';
 import 'package:chessever/desktop/repertoire/repertoire_positions_provider.dart';
-import 'package:chessever/desktop/state/desktop_smart_games.dart'
-    show normalizeSmartEventOpeningCode;
-import 'package:chessever/desktop/widgets/desktop_game_card.dart'
-    show DesktopCardLayout;
+import 'package:chessever/desktop/repertoire/repertoire_sync_status.dart';
+import 'package:chessever/desktop/widgets/desktop_context_menu.dart';
+import 'package:chessever/desktop/widgets/desktop_segmented_tabs.dart';
 import 'package:chessever/desktop/widgets/desktop_toolbar_pill_button.dart';
-import 'package:chessever/desktop/widgets/spring_scroll_physics.dart';
-import 'package:chessever/desktop/widgets/tournament_games_view.dart'
-    show LiveDesktopGameCard;
+import 'package:chessever/desktop/widgets/repertoire/repertoire_feed_view.dart';
+import 'package:chessever/desktop/widgets/repertoire/repertoire_saved_list.dart';
+import 'package:chessever/desktop/widgets/repertoire/repertoire_star_button.dart';
+import 'package:chessever/desktop/widgets/repertoire/repertoire_ui.dart';
 import 'package:chessever/providers/auth_state_provider.dart';
-import 'package:chessever/repository/supabase/game/game_repository.dart';
-import 'package:chessever/repository/supabase/game/games.dart';
 import 'package:chessever/revenue_cat_service/subscribe_state.dart';
-import 'package:chessever/screens/tour_detail/games_tour/models/games_tour_model.dart';
 import 'package:chessever/theme/app_theme.dart';
-import 'package:chessever/widgets/game_filter/game_filter_model.dart';
-import 'package:chessever/widgets/search/opening_search_suggestion.dart';
 
-/// Opening games in Repertoire are Premium, as on the phone; a repertoire of
-/// saved positions only is free to read.
-const _repertoireAccess = DesktopAccessContext(
-  feature: DesktopFeature.prepare,
-  action: DesktopAction.recompute,
-  origin: DesktopDiscoveryOrigin.localFile,
+/// Below this width Repertoire is one column with Games and Saved as
+/// segments, as on the phone; above it the saved list stands beside the
+/// games.
+const double kRepertoireSplitBreakpoint = 900;
+
+/// The saved list's width beside the games.
+const double _kRailWidth = 340;
+
+/// A request to show one saved entry, from a link or a push: a saved
+/// position's four-field key, or the ECO code its game matched by (the
+/// phone's `MyRepertoireScreen.open(positionKey:, ecoCode:)`).
+@immutable
+class RepertoireFocusRequest {
+  const RepertoireFocusRequest({this.positionKey, this.ecoCode});
+
+  final String? positionKey;
+  final String? ecoCode;
+}
+
+/// Set by `/app/repertoire?position=…&eco=…`; the pane takes it and clears it.
+final repertoireFocusRequestProvider = StateProvider<RepertoireFocusRequest?>(
+  (ref) => null,
 );
 
-/// The reader's Repertoire: openings and positions they saved, and the recent
-/// games matching them. The phone app's My Space › Repertoire, in desktop
-/// form. Reads the same server functions (`repertoire_games`,
-/// `repertoire_newest_day`, `set_repertoire_alerts`); nothing here invents a
-/// second backend, and saved entries stay device-local in the phone's shape.
-class RepertoirePane extends ConsumerStatefulWidget {
+/// The reader's Repertoire: openings and positions they saved, and the games
+/// that reach them. The phone's My Space › Repertoire, laid out for a wide
+/// window: the saved list beside the games, every entry with its board.
+class RepertoirePane extends ConsumerWidget {
   const RepertoirePane({super.key, required this.tabId});
 
   final String tabId;
 
   @override
-  ConsumerState<RepertoirePane> createState() => _RepertoirePaneState();
+  Widget build(BuildContext context, WidgetRef ref) {
+    final account = ref.watch(currentUserProvider.select((user) => user?.id));
+    return _RepertoireView(key: ValueKey(account), account: account);
+  }
 }
 
-class _RepertoirePaneState extends ConsumerState<RepertoirePane> {
-  final _ecoController = TextEditingController();
-  final _labelController = TextEditingController();
-  final _fenController = TextEditingController();
-  final _titleController = TextEditingController();
-  final _scrollController = ScrollController();
+enum _NarrowPage { games, saved }
 
-  String? _message;
-  bool _busy = false;
-  bool _loadingGames = false;
-  bool _loadingOlder = false;
-  bool _hasMore = false;
-  String? _gamesError;
-  String? _loadedForMatchKey;
-  final List<({DateTime day, List<GamesTourModel> games})> _days = [];
+class _RepertoireView extends ConsumerStatefulWidget {
+  const _RepertoireView({super.key, required this.account});
+
+  final String? account;
+
+  @override
+  ConsumerState<_RepertoireView> createState() => _RepertoireViewState();
+}
+
+class _RepertoireViewState extends ConsumerState<_RepertoireView> {
+  /// The entry whose games show; null shows the whole repertoire's.
+  String? _selected;
+
+  /// Whether the reader has picked something yet. Until they do, the pane
+  /// may move its own landing as entries load.
+  bool _picked = false;
+
+  _NarrowPage _narrowPage = _NarrowPage.games;
+  final _pages = PageController();
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) => _takeFocusRequest());
+  }
 
   @override
   void dispose() {
-    _ecoController.dispose();
-    _labelController.dispose();
-    _fenController.dispose();
-    _titleController.dispose();
-    _scrollController.dispose();
+    _pages.dispose();
     super.dispose();
   }
 
-  List<GamesTourModel> _toTourModels(List<Games> games) {
-    final models = <GamesTourModel>[];
-    for (final game in games) {
-      try {
-        models.add(GamesTourModel.fromGame(game));
-      } catch (_) {
-        // A row without two named players cannot be drawn as a card.
-      }
+  RepertoireState get _repertoire =>
+      ref.read(myRepertoireProvider(widget.account));
+  List<RepertoirePosition> get _positions =>
+      ref.read(repertoirePositionsProvider(widget.account));
+
+  /// A link or push named an entry: show it. One no longer saved leaves the
+  /// pane where it is.
+  void _takeFocusRequest() {
+    final request = ref.read(repertoireFocusRequestProvider);
+    if (request == null || !mounted) return;
+    ref.read(repertoireFocusRequestProvider.notifier).state = null;
+    final key = request.positionKey?.trim();
+    final eco = request.ecoCode?.trim().toUpperCase();
+    String? found;
+    if (key != null && key.isNotEmpty) {
+      found =
+          _positions.where((position) => position.id == key).firstOrNull?.id ??
+          _repertoire.openings
+              .where((opening) => opening.match.positionKeys.contains(key))
+              .firstOrNull
+              ?.id;
     }
-    return models;
+    if (found == null && eco != null && eco.isNotEmpty) {
+      found =
+          _repertoire.openings
+              .where(
+                (opening) =>
+                    opening.match.ecoCodes.contains(eco) ||
+                    opening.match.fallbackEcoCodes.contains(eco),
+              )
+              .firstOrNull
+              ?.id;
+    }
+    if (found != null) _select(found);
   }
 
-  Future<void> _loadInitial(RepertoireMatch match) async {
-    _loadedForMatchKey = match.toString();
+  void _select(String? id) {
     setState(() {
-      _loadingGames = true;
-      _gamesError = null;
-      _days.clear();
-      _hasMore = false;
+      _picked = true;
+      _selected = id;
+      _narrowPage = _NarrowPage.games;
     });
-    try {
-      final repository = ref.read(gameRepositoryProvider);
-      var day = await repository.getRepertoireNewestDay(match: match);
-      var probes = 0;
-      while (day != null && probes < 60) {
-        probes++;
-        final games = await repository.getRepertoireGamesOnDay(
-          match: match,
-          day: day,
-        );
-        final models = _toTourModels(games);
-        if (models.isNotEmpty) {
-          _days.add((day: day, games: models));
-          _hasMore = true;
-          break;
-        }
-        day = await repository.getRepertoireNewestDay(
-          match: match,
-          before: day,
-        );
-      }
-      if (_days.isEmpty) _hasMore = false;
-    } catch (_) {
-      _gamesError = 'Recent games could not be loaded. Try again.';
-    } finally {
-      if (mounted) setState(() => _loadingGames = false);
-    }
-  }
-
-  Future<void> _loadOlder(RepertoireMatch match) async {
-    if (_days.isEmpty || _loadingOlder) return;
-    setState(() => _loadingOlder = true);
-    try {
-      final repository = ref.read(gameRepositoryProvider);
-      var day = await repository.getRepertoireNewestDay(
-        match: match,
-        before: _days.last.day,
-      );
-      var probes = 0;
-      while (day != null && probes < 60) {
-        probes++;
-        final games = await repository.getRepertoireGamesOnDay(
-          match: match,
-          day: day,
-        );
-        final models = _toTourModels(games);
-        if (models.isNotEmpty) {
-          _days.add((day: day, games: models));
-          break;
-        }
-        day = await repository.getRepertoireNewestDay(
-          match: match,
-          before: day,
-        );
-      }
-      if (!mounted) return;
-      setState(() => _hasMore = day != null);
-    } catch (_) {
-      if (mounted) {
-        setState(
-          () => _gamesError = 'Older games could not be loaded. Try again.',
-        );
-      }
-    } finally {
-      if (mounted) setState(() => _loadingOlder = false);
-    }
-  }
-
-  Future<void> _addOpening({
-    required String? account,
-    required bool premium,
-  }) async {
-    final code = normalizeSmartEventOpeningCode(_ecoController.text);
-    if (code == null) {
-      setState(() => _message = 'Enter a three character ECO code, like B90.');
-      return;
-    }
-    final filter = GameEcoFilter(code: code);
-    final label = _labelController.text.trim();
-    final selection = OpeningSearchSelection(
-      filter: filter,
-      hierarchyLabel: label.isEmpty ? (filter.openingName ?? code) : label,
-      movePath: const [],
-      isAggregate: false,
-    );
-    setState(() {
-      _busy = true;
-      _message = null;
-    });
-    final result = await ref
-        .read(myRepertoireProvider(account).notifier)
-        .save(selection, premium: premium);
-    if (!mounted) return;
-    setState(() {
-      _busy = false;
-      _message = switch (result) {
-        RepertoireSave.saved => null,
-        RepertoireSave.duplicate =>
-          'That opening is already in your repertoire.',
-        RepertoireSave.limit =>
-          'Free Repertoire holds $freeRepertoireEntries entries. Premium saves more.',
-        RepertoireSave.unavailable => 'Could not save this opening. Try again.',
-      };
-      if (result == RepertoireSave.saved) {
-        _ecoController.clear();
-        _labelController.clear();
-      }
-    });
-  }
-
-  Future<void> _addPosition({
-    required String? account,
-    required bool premium,
-  }) async {
-    final title = _titleController.text.trim();
-    if (title.isEmpty) {
-      setState(() => _message = 'Give the position a name first.');
-      return;
-    }
-    final position = RepertoirePosition.fromJson({
-      'fen': _fenController.text.trim(),
-      'title': title,
-      'moves': const <String>[],
-    });
-    if (position == null) {
-      setState(
-        () => _message = 'That FEN could not be read. Check it and try again.',
-      );
-      return;
-    }
-    setState(() {
-      _busy = true;
-      _message = null;
-    });
-    final result = await ref
-        .read(repertoirePositionsProvider(account).notifier)
-        .save(position, premium: premium);
-    if (!mounted) return;
-    setState(() {
-      _busy = false;
-      _message = switch (result) {
-        PositionSave.saved => null,
-        PositionSave.duplicate => 'That position is already saved.',
-        PositionSave.limit =>
-          'Free Repertoire holds $freeRepertoireEntries entries. Premium saves more.',
-        PositionSave.unavailable => 'Could not save this position. Try again.',
-      };
-      if (result == PositionSave.saved) {
-        _fenController.clear();
-        _titleController.clear();
-      }
-    });
-  }
-
-  Future<void> _setStar({
-    required String? account,
-    required RepertoireStarChoice choice,
-  }) async {
-    final saved = await ref
-        .read(myRepertoireProvider(account).notifier)
-        .setStar(choice);
-    if (!mounted) return;
-    setState(() {
-      _message =
-          saved ? null : 'Save an opening and sign in to follow its new games.';
-    });
-  }
-
-  void _showPlans() {
-    unawaited(
-      presentDesktopAccessDecision(
-        ProviderScope.containerOf(context),
-        const DesktopAccessDecision(
-          DesktopAccess.premiumRequired,
-          DesktopAccessReason.premiumPrepareComputed,
+    if (_pages.hasClients) {
+      unawaited(
+        _pages.animateToPage(
+          0,
+          duration: const Duration(milliseconds: 260),
+          curve: Curves.easeOutCubic,
         ),
-        context: _repertoireAccess,
-        surface: 'repertoire_games',
-      ),
+      );
+    }
+  }
+
+  void _showNarrowPage(_NarrowPage page) {
+    setState(() => _narrowPage = page);
+    if (_pages.hasClients) {
+      unawaited(
+        _pages.animateToPage(
+          page.index,
+          duration: const Duration(milliseconds: 260),
+          curve: Curves.easeOutCubic,
+        ),
+      );
+    }
+  }
+
+  Future<void> _add(Offset at) async {
+    final choice = await showDesktopContextMenu<int>(
+      context: context,
+      position: at,
+      width: 220,
+      entries: const [
+        DesktopContextMenuItem(
+          value: 0,
+          icon: Icons.menu_book_outlined,
+          label: 'Add opening…',
+        ),
+        DesktopContextMenuItem(
+          value: 1,
+          icon: Icons.grid_view_outlined,
+          label: 'Add position…',
+        ),
+      ],
     );
+    if (!mounted || choice == null) return;
+    final id =
+        choice == 0
+            ? await addRepertoireOpening(context, ref)
+            : await addRepertoirePosition(context, ref);
+    if (id != null && mounted) _select(id);
+  }
+
+  Future<void> _remove(RepertoireEntry entry, {bool ask = false}) async {
+    if (ask &&
+        !await showRepertoireConfirm(
+          context,
+          title: 'Remove from Repertoire?',
+          message:
+              '${entry.title} leaves your Repertoire. You can restore it with '
+              'Undo.',
+          confirmLabel: 'Remove',
+          destructive: true,
+        )) {
+      return;
+    }
+    if (!mounted) return;
+    final opening = entry.opening;
+    final position = entry.position;
+    final bool removed;
+    if (opening != null) {
+      removed = await removeRepertoireOpening(context, ref, opening);
+    } else if (position != null) {
+      removed = await removeRepertoirePosition(context, ref, position);
+    } else {
+      removed = false;
+    }
+    if (removed && mounted && _selected == entry.id) {
+      setState(() => _selected = null);
+    }
+  }
+
+  KeyEventResult _onKey(FocusNode _, KeyEvent event) {
+    if (event is! KeyDownEvent) return KeyEventResult.ignored;
+    if (event.logicalKey == LogicalKeyboardKey.escape && _selected != null) {
+      _select(null);
+      return KeyEventResult.handled;
+    }
+    return KeyEventResult.ignored;
   }
 
   @override
   Widget build(BuildContext context) {
-    final account = ref.watch(currentUserProvider.select((user) => user?.id));
-    final openingsState = ref.watch(myRepertoireProvider(account));
-    final positions = ref.watch(repertoirePositionsProvider(account));
-    final match = ref.watch(repertoireMatchProvider(account));
-    final subscribed = ref.watch(subscriptionProvider).isSubscribed;
-    final feedOpen = subscribed || openingsState.openings.isEmpty;
-    final matchKey = match.toString();
+    final repertoire = ref.watch(myRepertoireProvider(widget.account));
+    final positions = ref.watch(repertoirePositionsProvider(widget.account));
+    final subscribed = ref.watch(
+      subscriptionProvider.select((state) => state.isSubscribed),
+    );
+    final entries = repertoireEntries(
+      openings: repertoire.openings,
+      positions: positions,
+    );
+    ref.listen(repertoireFocusRequestProvider, (_, next) {
+      if (next != null) _takeFocusRequest();
+    });
 
-    if (feedOpen &&
-        !match.isEmpty &&
-        _loadedForMatchKey != matchKey &&
-        !_loadingGames) {
+    // An entry removed elsewhere (Undo's opposite, another device) leaves
+    // the selection: back to the whole repertoire.
+    var selected = entries.where((entry) => entry.id == _selected).firstOrNull;
+    if (_selected != null && selected == null) {
+      selected = null;
       WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (mounted) unawaited(_loadInitial(match));
+        if (mounted && _selected != null) setState(() => _selected = null);
       });
     }
+    final unionOpen = repertoireUnionGamesOpen(
+      hasOpenings: repertoire.openings.isNotEmpty,
+      subscribed: subscribed,
+    );
+    // The landing, as on the phone: the whole repertoire when its games
+    // are open; otherwise a saved position's free games when there is one.
+    if (!_picked && selected == null && !unionOpen) {
+      selected = entries.where((entry) => !entry.isOpening).firstOrNull;
+    }
 
-    return ColoredBox(
-      color: kBlack2Color,
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          SizedBox(
-            width: 340,
-            child: _SavedColumn(
-              account: account,
-              state: openingsState,
-              positions: positions,
+    final shown = selected;
+    Widget feed({required bool split}) =>
+        shown == null
+            ? RepertoireFeedView.whole(
+              key: const ValueKey('repertoire_whole'),
+              account: widget.account,
+              entries: entries,
+              filters: repertoire.filters,
+              open: unionOpen,
+              onOpenSaved:
+                  split ? null : () => _showNarrowPage(_NarrowPage.saved),
+            )
+            : RepertoireFeedView.entry(
+              key: ValueKey('repertoire_entry:${shown.id}'),
+              account: widget.account,
+              entry: shown,
+              filters: repertoire.filters,
+              open: repertoireEntryGamesOpen(
+                isOpening: shown.isOpening,
+                subscribed: subscribed,
+              ),
+              onRemove: () => _remove(shown, ask: true),
+              // Beside the list, the list is the way back.
+              onBack: split ? null : () => _select(null),
+            );
+
+    return Focus(
+      onKeyEvent: _onKey,
+      child: ColoredBox(
+        color: kBackgroundColor,
+        child: LayoutBuilder(
+          builder: (context, constraints) {
+            final split = constraints.maxWidth >= kRepertoireSplitBreakpoint;
+            final header = _Header(
+              account: widget.account,
+              openings: repertoire.openings.length,
+              positions: positions.length,
+              narrowPage: split || entries.isEmpty ? null : _narrowPage,
+              onNarrowPage: _showNarrowPage,
+              onAdd: _add,
+            );
+            if (entries.isEmpty) {
+              return Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  header,
+                  Expanded(child: _EmptyRepertoire(onAdd: _add)),
+                ],
+              );
+            }
+            final saved = RepertoireSavedList(
+              account: widget.account,
+              entries: entries,
+              selectedId: selected?.id,
               subscribed: subscribed,
-              busy: _busy,
-              message: _message,
-              ecoController: _ecoController,
-              labelController: _labelController,
-              fenController: _fenController,
-              titleController: _titleController,
-              onAddOpening:
-                  () => _addOpening(account: account, premium: subscribed),
-              onAddPosition:
-                  () => _addPosition(account: account, premium: subscribed),
-              onSetStar: (choice) => _setStar(account: account, choice: choice),
-            ),
-          ),
-          const VerticalDivider(width: 1, color: kDividerColor),
-          Expanded(
-            child: _GamesFeed(
-              matchEmpty: match.isEmpty,
-              feedOpen: feedOpen,
-              loading: _loadingGames,
-              loadingOlder: _loadingOlder,
-              hasMore: _hasMore,
-              error: _gamesError,
-              days: _days,
-              scrollController: _scrollController,
-              onLoadOlder: () => _loadOlder(match),
-              onShowPlans: _showPlans,
-            ),
-          ),
-        ],
+              unionOpen: unionOpen,
+              onSelect: _select,
+              onRemove: _remove,
+            );
+            if (split) {
+              return Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  header,
+                  Expanded(
+                    child: Row(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        SizedBox(width: _kRailWidth, child: saved),
+                        Expanded(child: feed(split: true)),
+                      ],
+                    ),
+                  ),
+                ],
+              );
+            }
+            return Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                header,
+                Expanded(
+                  // The segments are pages, as on the phone: a trackpad swipe
+                  // turns between them and a segment press slides there.
+                  child: PageView(
+                    controller: _pages,
+                    onPageChanged:
+                        (index) => setState(
+                          () => _narrowPage = _NarrowPage.values[index],
+                        ),
+                    children: [feed(split: false), saved],
+                  ),
+                ),
+              ],
+            );
+          },
+        ),
       ),
     );
   }
 }
 
-class _SavedColumn extends StatelessWidget {
-  const _SavedColumn({
+class _Header extends ConsumerWidget {
+  const _Header({
     required this.account,
-    required this.state,
+    required this.openings,
     required this.positions,
-    required this.subscribed,
-    required this.busy,
-    required this.message,
-    required this.ecoController,
-    required this.labelController,
-    required this.fenController,
-    required this.titleController,
-    required this.onAddOpening,
-    required this.onAddPosition,
-    required this.onSetStar,
+    required this.narrowPage,
+    required this.onNarrowPage,
+    required this.onAdd,
   });
 
   final String? account;
-  final RepertoireState state;
-  final List<RepertoirePosition> positions;
-  final bool subscribed;
-  final bool busy;
-  final String? message;
-  final TextEditingController ecoController;
-  final TextEditingController labelController;
-  final TextEditingController fenController;
-  final TextEditingController titleController;
-  final VoidCallback onAddOpening;
-  final VoidCallback onAddPosition;
-  final ValueChanged<RepertoireStarChoice> onSetStar;
+  final int openings;
+  final int positions;
+
+  /// The segment on show in one-column mode; null beside the list.
+  final _NarrowPage? narrowPage;
+  final ValueChanged<_NarrowPage> onNarrowPage;
+  final ValueChanged<Offset> onAdd;
 
   @override
-  Widget build(BuildContext context) {
-    return ListView(
-      physics: const DesktopScrollPhysics(),
-      padding: const EdgeInsets.fromLTRB(20, 20, 20, 24),
-      children: [
-        const _SectionTitle('Repertoire'),
-        const SizedBox(height: 6),
-        const Text(
-          'Openings and positions you follow. Recent games that reach them appear here.',
-          style: TextStyle(color: kWhiteColor70, fontSize: 13, height: 1.4),
-        ),
-        if (message != null) ...[
-          const SizedBox(height: 12),
-          Text(
-            message!,
-            style: const TextStyle(
-              color: kWhiteColor70,
-              fontSize: 13,
-              height: 1.4,
-            ),
-          ),
-        ],
-        const SizedBox(height: 24),
-        const _SectionTitle('Follow new games'),
-        const SizedBox(height: 4),
-        const Text(
-          'Starred openings can announce new games.',
-          style: TextStyle(color: kWhiteColor70, fontSize: 13, height: 1.4),
-        ),
-        const SizedBox(height: 10),
-        Wrap(
-          spacing: 8,
-          runSpacing: 8,
-          children: [
-            for (final choice in RepertoireStarChoice.values)
-              DesktopToolbarPillButton(
-                label: switch (choice) {
-                  RepertoireStarChoice.off => 'Off',
-                  RepertoireStarChoice.quiet => 'Quiet',
-                  RepertoireStarChoice.notify => 'Notify',
-                },
-                icon: Icons.star_outline_rounded,
-                tone:
-                    state.star == choice
-                        ? DesktopToolbarPillTone.primary
-                        : DesktopToolbarPillTone.neutral,
-                onPress:
-                    state.openings.isEmpty || busy
-                        ? null
-                        : () => onSetStar(choice),
-              ),
-          ],
-        ),
-        const SizedBox(height: 24),
-        const _SectionTitle('Openings'),
-        const SizedBox(height: 8),
-        if (state.openings.isEmpty)
-          const Text(
-            'No openings saved yet.',
-            style: TextStyle(color: kWhiteColor70, fontSize: 13, height: 1.4),
-          )
-        else
-          for (final opening in state.openings)
-            _SavedRow(
-              title: opening.selection.hierarchyLabel,
-              caption: opening.selection.filter.code ?? '',
-              onRemove: () => _removeOpening(context, opening.id),
-            ),
-        const SizedBox(height: 12),
-        _Field(controller: ecoController, hint: 'ECO code, like B90'),
-        const SizedBox(height: 8),
-        _Field(controller: labelController, hint: 'Name (optional)'),
-        const SizedBox(height: 10),
-        Align(
-          alignment: Alignment.centerLeft,
-          child: DesktopToolbarPillButton(
-            label: 'Add opening',
-            icon: Icons.add_rounded,
-            onPress: busy ? null : onAddOpening,
-            tooltip: 'Add opening',
-          ),
-        ),
-        const SizedBox(height: 24),
-        const _SectionTitle('Positions'),
-        const SizedBox(height: 8),
-        if (positions.isEmpty)
-          const Text(
-            'No positions saved yet.',
-            style: TextStyle(color: kWhiteColor70, fontSize: 13, height: 1.4),
-          )
-        else
-          for (final position in positions)
-            _SavedRow(
-              title: position.title,
-              caption: position.moves.isEmpty ? '' : position.moves.join(' '),
-              onRemove: () => _removePosition(context, position.id),
-            ),
-        const SizedBox(height: 12),
-        _Field(controller: titleController, hint: 'Position name'),
-        const SizedBox(height: 8),
-        _Field(controller: fenController, hint: 'FEN'),
-        const SizedBox(height: 10),
-        Align(
-          alignment: Alignment.centerLeft,
-          child: DesktopToolbarPillButton(
-            label: 'Add position',
-            icon: Icons.add_rounded,
-            onPress: busy ? null : onAddPosition,
-            tooltip: 'Add position',
-          ),
-        ),
-        if (!subscribed) ...[
-          const SizedBox(height: 16),
-          const Text(
-            'Free Repertoire holds $freeRepertoireEntries entries. Premium saves more and opens opening games.',
-            style: TextStyle(color: kWhiteColor70, fontSize: 12, height: 1.4),
-          ),
-        ],
-      ],
-    );
-  }
-
-  Future<void> _removeOpening(BuildContext context, String id) async {
-    final container = ProviderScope.containerOf(context);
-    await container.read(myRepertoireProvider(account).notifier).remove(id);
-  }
-
-  Future<void> _removePosition(BuildContext context, String id) async {
-    final container = ProviderScope.containerOf(context);
-    await container
-        .read(repertoirePositionsProvider(account).notifier)
-        .remove(id);
-  }
-}
-
-class _SectionTitle extends StatelessWidget {
-  const _SectionTitle(this.text);
-  final String text;
-
-  @override
-  Widget build(BuildContext context) {
-    return Text(
-      text,
-      style: const TextStyle(
-        color: kWhiteColor,
-        fontSize: 15,
-        fontWeight: FontWeight.w600,
-      ),
-    );
-  }
-}
-
-class _SavedRow extends StatefulWidget {
-  const _SavedRow({
-    required this.title,
-    required this.caption,
-    required this.onRemove,
-  });
-
-  final String title;
-  final String caption;
-  final VoidCallback onRemove;
-
-  @override
-  State<_SavedRow> createState() => _SavedRowState();
-}
-
-class _SavedRowState extends State<_SavedRow> {
-  bool _hovered = false;
-
-  @override
-  Widget build(BuildContext context) {
-    return MouseRegion(
-      onEnter: (_) => setState(() => _hovered = true),
-      onExit: (_) => setState(() => _hovered = false),
-      child: Container(
-        decoration: BoxDecoration(
-          color: _hovered ? kBlack3Color : Colors.transparent,
-          borderRadius: BorderRadius.circular(8),
-        ),
-        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
-        child: Row(
-          children: [
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
+  Widget build(BuildContext context, WidgetRef ref) {
+    final sync = ref.watch(repertoireSyncStatusProvider(account));
+    final counts = [
+      if (openings > 0) '$openings ${openings == 1 ? 'opening' : 'openings'}',
+      if (positions > 0)
+        '$positions ${positions == 1 ? 'position' : 'positions'}',
+    ].join(' · ');
+    final page = narrowPage;
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(24, 20, 24, 16),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.center,
+        children: [
+          Expanded(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Text('Repertoire', style: RepertoireType.title),
+                if (counts.isNotEmpty || sync != null) ...[
+                  const SizedBox(height: 4),
                   Text(
-                    widget.title,
+                    [
+                      if (counts.isNotEmpty) counts,
+                      if (sync != null) sync,
+                    ].join(' · '),
+                    key: const ValueKey('repertoire_header_meta'),
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(
-                      color: kWhiteColor,
-                      fontSize: 13,
-                      fontWeight: FontWeight.w600,
-                    ),
+                    style: RepertoireType.meta,
                   ),
-                  if (widget.caption.isNotEmpty)
-                    Text(
-                      widget.caption,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
-                        color: kWhiteColor70,
-                        fontSize: 12,
-                      ),
-                    ),
                 ],
-              ),
+              ],
             ),
-            GestureDetector(
-              onTap: widget.onRemove,
-              child: Padding(
-                padding: const EdgeInsets.all(4),
-                child: Icon(
-                  Icons.close_rounded,
-                  size: 16,
-                  color: _hovered ? kWhiteColor : kWhiteColor70,
-                ),
-              ),
+          ),
+          if (page != null) ...[
+            const SizedBox(width: 16),
+            DesktopSegmentedTabs<_NarrowPage>(
+              tabs: const [
+                DesktopSegmentedTab(value: _NarrowPage.games, label: 'Games'),
+                DesktopSegmentedTab(value: _NarrowPage.saved, label: 'Saved'),
+              ],
+              selected: page,
+              onChanged: onNarrowPage,
             ),
           ],
-        ),
-      ),
-    );
-  }
-}
-
-class _Field extends StatelessWidget {
-  const _Field({required this.controller, required this.hint});
-
-  final TextEditingController controller;
-  final String hint;
-
-  @override
-  Widget build(BuildContext context) {
-    return TextField(
-      controller: controller,
-      style: const TextStyle(color: kWhiteColor, fontSize: 13),
-      decoration: InputDecoration(
-        hintText: hint,
-        hintStyle: const TextStyle(color: kWhiteColor70, fontSize: 13),
-        filled: true,
-        fillColor: kBlack3Color,
-        border: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(8),
-          borderSide: BorderSide.none,
-        ),
-        isDense: true,
-        contentPadding: const EdgeInsets.symmetric(
-          horizontal: 12,
-          vertical: 10,
-        ),
-      ),
-    );
-  }
-}
-
-class _GamesFeed extends StatelessWidget {
-  const _GamesFeed({
-    required this.matchEmpty,
-    required this.feedOpen,
-    required this.loading,
-    required this.loadingOlder,
-    required this.hasMore,
-    required this.error,
-    required this.days,
-    required this.scrollController,
-    required this.onLoadOlder,
-    required this.onShowPlans,
-  });
-
-  final bool matchEmpty;
-  final bool feedOpen;
-  final bool loading;
-  final bool loadingOlder;
-  final bool hasMore;
-  final String? error;
-  final List<({DateTime day, List<GamesTourModel> games})> days;
-  final ScrollController scrollController;
-  final VoidCallback onLoadOlder;
-  final VoidCallback onShowPlans;
-
-  @override
-  Widget build(BuildContext context) {
-    if (matchEmpty) {
-      return const _FeedNote(
-        text:
-            'Nothing saved yet. Add an opening or a position and its recent games will appear here.',
-      );
-    }
-    if (!feedOpen) {
-      return _FeedNote(
-        text: 'Opening games in Repertoire are part of Premium.',
-        action: DesktopToolbarPillButton(
-          label: 'View plans',
-          icon: Icons.star_outline_rounded,
-          onPress: onShowPlans,
-          tooltip: 'View plans',
-        ),
-      );
-    }
-    if (loading && days.isEmpty) {
-      return const _FeedNote(text: 'Loading recent games.');
-    }
-    if (error != null && days.isEmpty) {
-      return _FeedNote(text: error!);
-    }
-    if (days.isEmpty) {
-      return const _FeedNote(text: 'No recent games match what you saved.');
-    }
-
-    final allGames = [for (final day in days) ...day.games];
-    final rows = <Object>[];
-    for (final day in days) {
-      rows.add(day.day);
-      rows.addAll(day.games);
-    }
-    return ListView.builder(
-      controller: scrollController,
-      physics: const DesktopScrollPhysics(),
-      padding: const EdgeInsets.fromLTRB(20, 20, 20, 24),
-      itemCount: rows.length + (hasMore ? 1 : 0),
-      itemBuilder: (context, index) {
-        if (index >= rows.length) {
-          return Padding(
-            padding: const EdgeInsets.only(top: 16),
-            child: Align(
-              alignment: Alignment.centerLeft,
-              child: DesktopToolbarPillButton(
-                label: loadingOlder ? 'Loading' : 'Load older games',
-                icon: Icons.history_rounded,
-                busy: loadingOlder,
-                onPress: loadingOlder ? null : onLoadOlder,
-                tooltip: 'Load older games',
-              ),
+          const SizedBox(width: 16),
+          // Nothing saved: the page's own Add to Repertoire is the one way in.
+          if (openings + positions > 0) ...[
+            const RepertoireStarButton(),
+            const SizedBox(width: 8),
+            Builder(
+              builder:
+                  (buttonContext) => DesktopToolbarPillButton(
+                    label: 'Add',
+                    icon: Icons.add_rounded,
+                    tooltip: 'Add an opening or a position',
+                    onPress: () {
+                      final box =
+                          buttonContext.findRenderObject() as RenderBox?;
+                      final at =
+                          box == null
+                              ? Offset.zero
+                              : box.localToGlobal(
+                                Offset(0, box.size.height + 6),
+                              );
+                      onAdd(at);
+                    },
+                  ),
             ),
-          );
-        }
-        final row = rows[index];
-        if (row is DateTime) {
-          return Padding(
-            padding: EdgeInsets.only(top: index == 0 ? 0 : 20, bottom: 10),
-            child: Text(
-              formatSmartEventDay(row),
-              style: const TextStyle(
-                color: kWhiteColor70,
-                fontSize: 13,
-                fontWeight: FontWeight.w600,
-              ),
-            ),
-          );
-        }
-        final game = row as GamesTourModel;
-        return Padding(
-          padding: const EdgeInsets.only(bottom: 10),
-          child: LiveDesktopGameCard(
-            game: game,
-            tournamentTitle:
-                game.tourName ?? game.eventName ?? game.openingName ?? '',
-            routeTitle: 'Repertoire',
-            routeGames: allGames,
-            layout: DesktopCardLayout.list,
-          ),
-        );
-      },
-    );
-  }
-}
-
-class _FeedNote extends StatelessWidget {
-  const _FeedNote({required this.text, this.action});
-
-  final String text;
-  final Widget? action;
-
-  @override
-  Widget build(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(20, 20, 20, 24),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(
-            text,
-            style: const TextStyle(
-              color: kWhiteColor70,
-              fontSize: 14,
-              height: 1.45,
-            ),
-          ),
-          if (action != null) ...[const SizedBox(height: 14), action!],
+          ],
         ],
+      ),
+    );
+  }
+}
+
+/// Nothing saved yet: a real opening on a real board, what the page does in
+/// one line, and the one way in.
+class _EmptyRepertoire extends StatelessWidget {
+  const _EmptyRepertoire({required this.onAdd});
+
+  final ValueChanged<Offset> onAdd;
+
+  /// The Ruy Lopez after 3.Bb5, its last move marked as a game card marks it.
+  static const _example = ['e4', 'e5', 'Nf3', 'Nc6', 'Bb5'];
+
+  @override
+  Widget build(BuildContext context) {
+    final end = repertoireLineBoard(moves: _example);
+    return Center(
+      child: SingleChildScrollView(
+        padding: const EdgeInsets.fromLTRB(24, 0, 24, 48),
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 420),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              RepertoireBoard(
+                fen: end.fen,
+                lastMove: end.lastMove,
+                size: 176,
+                radius: 8,
+              ),
+              const SizedBox(height: 24),
+              const Text(
+                'Follow your openings',
+                style: RepertoireType.title,
+                textAlign: TextAlign.center,
+              ),
+              const SizedBox(height: 8),
+              const Text(
+                'Save an opening or a position. Every game that reaches it '
+                'gathers here, on every device you sign in to.',
+                style: RepertoireType.note,
+                textAlign: TextAlign.center,
+              ),
+              const SizedBox(height: 20),
+              Builder(
+                builder:
+                    (buttonContext) => DesktopToolbarPillButton(
+                      label: 'Add to Repertoire',
+                      icon: Icons.add_rounded,
+                      onPress: () {
+                        final box =
+                            buttonContext.findRenderObject() as RenderBox?;
+                        onAdd(
+                          box == null
+                              ? Offset.zero
+                              : box.localToGlobal(
+                                Offset(0, box.size.height + 6),
+                              ),
+                        );
+                      },
+                    ),
+              ),
+              const SizedBox(height: 16),
+              const Text(
+                'On any board, right-click and choose Save position to '
+                'Repertoire.',
+                style: RepertoireType.meta,
+                textAlign: TextAlign.center,
+              ),
+            ],
+          ),
+        ),
       ),
     );
   }

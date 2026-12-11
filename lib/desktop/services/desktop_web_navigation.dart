@@ -1,5 +1,7 @@
 import 'dart:async';
 
+import 'package:chessever/desktop/panes/repertoire_pane.dart'
+    show RepertoireFocusRequest, repertoireFocusRequestProvider;
 import 'package:chessever/desktop/rankings/rankings_location.dart';
 import 'package:chessever/desktop/events/desktop_events.dart';
 
@@ -261,6 +263,20 @@ Future<bool> _openWorkspaceLocation(
     return true;
   }
   if (appSegments.firstOrNull == 'repertoire') {
+    // `?position=<four-field key>` or `?eco=<code>` names one saved entry,
+    // as a Repertoire push does on the phone (`position_key`, `eco_code`).
+    String? query(String key) {
+      final value = current.queryParameters[key]?.trim();
+      return value == null || value.isEmpty ? null : value;
+    }
+
+    final position = query('position') ?? query('position_key');
+    final eco = query('eco') ?? query('eco_code');
+    if (position != null || eco != null) {
+      container
+          .read(repertoireFocusRequestProvider.notifier)
+          .state = RepertoireFocusRequest(positionKey: position, ecoCode: eco);
+    }
     container.read(desktopTabsProvider.notifier).open(TabKind.repertoire);
     return true;
   }

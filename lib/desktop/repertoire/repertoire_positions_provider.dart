@@ -6,6 +6,7 @@ import 'dart:convert';
 // JSON shape stay identical to the phone's.
 import 'package:chessever/desktop/repertoire/my_repertoire_provider.dart';
 import 'package:chessever/desktop/repertoire/repertoire_match.dart';
+import 'package:chessever/desktop/repertoire/repertoire_sync_hooks.dart';
 import 'package:chessever/repository/local_storage/local_storage_repository.dart';
 import 'package:dartchess/dartchess.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
@@ -66,30 +67,43 @@ final repertoirePositionsProvider = NotifierProvider.family<
   String?
 >(RepertoirePositionsNotifier.new);
 
+/// The device key of a scope's saved positions (the phone's).
+String repertoirePositionsStorageKey(String? scope) =>
+    'my_repertoire_positions_v1:${scope ?? ''}';
+
+/// Reads a scope's saved positions as the device holds them: every row the
+/// phone's `fromJson` takes, one per position.
+List<RepertoirePosition> decodeRepertoirePositions(String? raw) {
+  if (raw == null) return const [];
+  try {
+    final values = jsonDecode(raw);
+    if (values is! List) return const [];
+    final seen = <String>{};
+    return List.unmodifiable([
+      for (final value in values)
+        if (RepertoirePosition.fromJson(value) case final position?)
+          if (seen.add(position.id)) position,
+    ]);
+  } on FormatException {
+    return const [];
+  }
+}
+
+String encodeRepertoirePositions(Iterable<RepertoirePosition> positions) =>
+    jsonEncode([for (final item in positions) item.toJson()]);
+
 class RepertoirePositionsNotifier
     extends FamilyNotifier<List<RepertoirePosition>, String?> {
-  String get _key => 'my_repertoire_positions_v1:${arg ?? ''}';
+  String get _key => repertoirePositionsStorageKey(arg);
   SharedPreferences? get _prefs =>
       SharedPreferencesService.instance.prefsOrNull;
+  RepertoireLocalChanges get _sync =>
+      ref.read(repertoireLocalChangesProvider(arg));
   bool _writing = false;
 
   @override
-  List<RepertoirePosition> build(String? arg) {
-    final raw = _prefs?.getString(_key);
-    if (raw == null) return const [];
-    try {
-      final values = jsonDecode(raw);
-      if (values is! List) return const [];
-      final seen = <String>{};
-      return List.unmodifiable([
-        for (final value in values)
-          if (RepertoirePosition.fromJson(value) case final position?)
-            if (seen.add(position.id)) position,
-      ]);
-    } on FormatException {
-      return const [];
-    }
-  }
+  List<RepertoirePosition> build(String? arg) =>
+      decodeRepertoirePositions(_prefs?.getString(_key));
 
   /// Saves [position]; without [premium] only within
   /// [freeRepertoireEntries], counted with the saved openings.
@@ -107,28 +121,76 @@ class RepertoirePositionsNotifier
         )) {
       return PositionSave.limit;
     }
-    return await _write([...state, position])
-        ? PositionSave.saved
-        : PositionSave.unavailable;
+    if (!await _write([...state, position])) return PositionSave.unavailable;
+    _sync.positionSaved(position);
+    return PositionSave.saved;
   }
 
-  Future<bool> remove(String id) =>
-      _write(state.where((item) => item.id != id).toList());
+  Future<bool> remove(String id) async {
+    final removed = state.where((item) => item.id == id).firstOrNull;
+    final saved = await _write(state.where((item) => item.id != id).toList());
+    if (saved && removed != null) _sync.positionRemoved(removed);
+    return saved;
+  }
+
+  /// Lands what account sync pulled ([MyRepertoireNotifier.applySynced]).
+  Future<void> applySynced(List<RepertoirePosition> next) async {
+    final prefs = _prefs;
+    if (prefs != null) {
+      try {
+        await prefs.setString(_key, encodeRepertoirePositions(next));
+      } catch (_) {
+        // The next pull rewrites the device's copy.
+      }
+    }
+    state = List.unmodifiable(next);
+  }
 
   Future<bool> _write(List<RepertoirePosition> next) async {
     final prefs = _prefs;
     if (prefs == null || _writing) return false;
     _writing = true;
+    var savedLocally = false;
     try {
-      if (!await prefs.setString(
+      savedLocally = await prefs.setString(
         _key,
-        jsonEncode([for (final item in next) item.toJson()]),
-      )) {
-        return false;
+        encodeRepertoirePositions(next),
+      );
+      if (!savedLocally) return false;
+      // A repertoire starred for notifications carries its positions in
+      // the subscription too: saving or removing one updates the same
+      // rows, and a failed update leaves the saved position where it was.
+      // A synced account's subscription follows its rows instead.
+      final repertoire = ref.read(myRepertoireProvider(arg));
+      if (repertoire.star == RepertoireStarChoice.notify &&
+          !_sync.alertsFollowSync) {
+        final account = arg;
+        if (account == null) throw StateError('No repertoire account');
+        await ref.read(repertoireAlertWriterProvider)(
+          account,
+          repertoireMatchOf(openings: repertoire.openings, positions: next),
+          repertoire.filters,
+        );
       }
       state = List.unmodifiable(next);
+      // The star comes off with the last entry, as it does for openings.
+      if (repertoire.star != RepertoireStarChoice.off &&
+          repertoire.openings.isEmpty &&
+          next.isEmpty) {
+        await ref
+            .read(myRepertoireProvider(arg).notifier)
+            .setStar(RepertoireStarChoice.off);
+      }
       return true;
     } catch (_) {
+      if (savedLocally) {
+        try {
+          await prefs.setString(_key, encodeRepertoirePositions(state));
+        } catch (_) {
+          // Keep the previous visible state rather than claiming the
+          // alert change succeeded.
+        }
+      }
       return false;
     } finally {
       _writing = false;
