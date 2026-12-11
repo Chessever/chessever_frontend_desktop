@@ -82,10 +82,17 @@ Future<void> openSiteLink(BuildContext context, Uri uri) async {
   await container.read(desktopEditorialLinkOpenerProvider)(context, uri);
 }
 
-Future<void> _openInBrowser(BuildContext context, Uri uri) async {
+Future<void> openSitePageInBrowser(
+  BuildContext context,
+  Uri uri, {
+  bool sameTab = false,
+}) async {
   var opened = false;
   try {
-    opened = await launchDesktopWebUrl(uri);
+    opened =
+        sameTab
+            ? await launchDesktopAttachmentWebsite(uri)
+            : await launchDesktopWebUrl(uri);
   } catch (_) {
     opened = false;
   }
@@ -133,13 +140,26 @@ class _Section {
 /// End scroll it), and with [tabId] it lands on the section the tab's link
 /// named (`desktopSitePageAnchorByTabIdProvider`).
 class SitePageView extends ConsumerStatefulWidget {
-  const SitePageView({super.key, required this.document, this.tabId});
+  const SitePageView({
+    super.key,
+    required this.document,
+    this.tabId,
+    this.initialAnchor,
+    this.onOpenLink,
+  });
 
   final SitePageDocument document;
 
   /// The workspace tab showing the page, whose pending `#fragment` the page
   /// scrolls to. Null for a page shown outside a tab.
   final String? tabId;
+
+  /// The URL fragment when the page is shown outside the workspace.
+  final String? initialAnchor;
+
+  /// Navigation for links that leave this page. Workspace tabs use the
+  /// editorial opener by default.
+  final Future<void> Function(BuildContext, Uri)? onOpenLink;
 
   @override
   ConsumerState<SitePageView> createState() => _SitePageViewState();
@@ -175,7 +195,9 @@ class _SitePageViewState extends ConsumerState<SitePageView> {
     ];
     _scroll.addListener(_syncCurrentHeading);
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) _claimFocus();
+      if (!mounted) return;
+      _claimFocus();
+      if (widget.initialAnchor case final anchor?) _scrollToAnchor(anchor);
     });
   }
 
@@ -257,7 +279,7 @@ class _SitePageViewState extends ConsumerState<SitePageView> {
       showDesktopToast(context, "Couldn't open the link.", error: true);
       return;
     }
-    unawaited(openSiteLink(context, uri));
+    unawaited((widget.onOpenLink ?? openSiteLink)(context, uri));
   }
 
   /// The fragment of [href] when it points into this page (`#billing`, or
@@ -802,7 +824,7 @@ class _WebsiteLink extends StatelessWidget {
   @override
   Widget build(BuildContext context) => NewsLinkSurface(
     label: 'Open this page on chessever.com',
-    onPress: () => unawaited(_openInBrowser(context, uri)),
+    onPress: () => unawaited(openSitePageInBrowser(context, uri)),
     builder: (hovered) {
       final color = hovered ? kWhiteColor : kWhiteColor70;
       return Padding(
@@ -867,12 +889,14 @@ class SitePageUnavailable extends StatelessWidget {
             const SizedBox(height: 14),
             DesktopKeyboardAction(
               label: 'Open chessever.com',
-              onPress: () => unawaited(_openInBrowser(context, _website)),
+              onPress:
+                  () => unawaited(openSitePageInBrowser(context, _website)),
               child: DesktopToolbarPillButton(
                 label: 'Open chessever.com',
                 icon: Icons.north_east_rounded,
                 height: 34,
-                onPress: () => unawaited(_openInBrowser(context, _website)),
+                onPress:
+                    () => unawaited(openSitePageInBrowser(context, _website)),
               ),
             ),
           ],

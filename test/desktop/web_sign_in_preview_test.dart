@@ -13,6 +13,8 @@ import 'package:chessever/desktop/auth/web_sign_in_preview_data.dart';
 import 'package:chessever/desktop/auth/web_sign_in_preview_gate.dart';
 import 'package:chessever/desktop/services/desktop_web_location.dart';
 import 'package:chessever/desktop/shell/desktop_sidebar.dart';
+import 'package:chessever/desktop/site_pages/site_page_model.dart';
+import 'package:chessever/desktop/site_pages/site_page_view.dart';
 import 'package:chessever/desktop/state/desktop_tabs.dart';
 import 'package:chessever/utils/responsive_helper.dart';
 import 'package:flutter/material.dart';
@@ -30,6 +32,25 @@ Widget _initResponsiveHelper(BuildContext context, Widget? child) {
 }
 
 void main() {
+  for (final page in SitePage.marketingPages) {
+    testWidgets('${page.path} is readable while signed out', (tester) async {
+      await tester.pumpWidget(
+        ProviderScope(
+          child: MaterialApp(
+            home: WebSignInPreviewGate(
+              location: page.webAppUri,
+              loadPreview: () async => throw StateError('Unexpected preview'),
+            ),
+          ),
+        ),
+      );
+      final view = tester.widget<SitePageView>(find.byType(SitePageView));
+      expect(view.document.page, page);
+      expect(find.text(view.document.title).hitTestable(), findsOneWidget);
+      expect(find.byKey(const ValueKey('web-sign-in-barrier')), findsNothing);
+    });
+  }
+
   test('public Likes preview keeps one real tab without a Home work tab', () {
     final tabs = publicSignInPreviewTabsState(
       WebSignInPreviewLocation.fromUri(Uri.parse('/app/likes/week')),

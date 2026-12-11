@@ -2,6 +2,7 @@ import 'package:chessever/desktop/site_pages/site_page_model.dart';
 import 'package:chessever/desktop/site_pages/site_page_registry.dart';
 import 'package:chessever/desktop/site_pages/site_page_state.dart';
 import 'package:chessever/desktop/services/desktop_attachment_location.dart';
+import 'package:chessever/desktop/services/desktop_web_location.dart';
 import 'package:chessever/desktop/services/desktop_web_navigation.dart';
 import 'package:chessever/desktop/state/desktop_tabs.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -24,6 +25,31 @@ void main() {
       expect(sitePageDocument(page).page, page);
     }
     expect(SitePage.ofPath('/news'), isNull);
+  });
+
+  test('marketing browser URLs round-trip to their own app tabs', () async {
+    final container = ProviderContainer();
+    addTearDown(container.dispose);
+    for (final page in SitePage.marketingPages) {
+      final uri = page.webAppUri;
+      expect(uri.origin, 'https://app.chessever.com');
+      expect(uri.path, page.path);
+      expect(await openDesktopWebLocation(uri, container), isTrue);
+      final tab = container.read(desktopTabsProvider).active!;
+      expect(tab.kind, TabKind.sitePage);
+      expect(container.read(desktopWebLocationProvider), uri.path);
+      expect(
+        sitePageForTab(tab, container.read(desktopSitePageByTabIdProvider)),
+        page,
+      );
+    }
+    expect(
+      container
+          .read(desktopTabsProvider)
+          .tabs
+          .where((tab) => tab.kind == TabKind.sitePage),
+      hasLength(3),
+    );
   });
 
   test(

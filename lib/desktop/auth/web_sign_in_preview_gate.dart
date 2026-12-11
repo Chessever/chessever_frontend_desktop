@@ -5,10 +5,14 @@ import 'package:chessever/desktop/auth/web_sign_in_events_data.dart';
 import 'package:chessever/desktop/panes/tournaments_pane.dart';
 import 'package:chessever/desktop/state/signed_out_events_presentation.dart';
 import 'package:chessever/desktop/panes/desktop_likes_pane.dart';
+import 'package:chessever/desktop/services/desktop_web_link_launcher.dart';
 import 'package:chessever/desktop/services/likes/community_likes_models.dart';
 import 'package:chessever/desktop/shell/desktop_tab_bar.dart';
 import 'package:chessever/desktop/state/community_likes_providers.dart';
 import 'package:chessever/desktop/state/desktop_tabs.dart';
+import 'package:chessever/desktop/site_pages/site_page_model.dart';
+import 'package:chessever/desktop/site_pages/site_page_registry.dart';
+import 'package:chessever/desktop/site_pages/site_page_view.dart';
 
 import 'package:chessever/desktop/auth/desktop_welcome_screen.dart';
 import 'package:chessever/desktop/auth/web_sign_in_preview_data.dart';
@@ -28,10 +32,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
-/// The sign-in requirement remains the boundary. Its backdrop is a separately
-/// scoped, inert presentation of PUBLIC preview data, not a mounted signed-in
-/// DesktopShell. No user tabs, private libraries, chat, membership, live feeds,
-/// engine jobs, navigation callbacks or account mutation services are started.
+/// Shows public marketing pages directly. Workspace routes get an inert
+/// preview behind the sign-in prompt, without mounting the workspace.
 class WebSignInPreviewGate extends StatefulWidget {
   const WebSignInPreviewGate({
     super.key,
@@ -107,10 +109,34 @@ class _WebSignInPreviewGateState extends State<WebSignInPreviewGate> {
 
   @override
   Widget build(BuildContext context) {
+    final appUri = widget.location ?? webAppUri(Uri.base, webMountPath);
+    final page = SitePage.ofPath(appUri.path);
+    if (page != null && SitePage.marketingPages.contains(page)) {
+      return SafeArea(
+        child: SitePageView(
+          key: ValueKey(appUri),
+          document: sitePageDocument(page),
+          initialAnchor: appUri.hasFragment ? appUri.fragment : null,
+          onOpenLink: (context, uri) {
+            if (isChesseverWebUri(uri) &&
+                SitePage.marketingPages.contains(SitePage.ofPath(uri.path))) {
+              final destination = webOwnUrl(
+                Uri.base,
+                uri.path,
+                webMountPath,
+              ).replace(
+                query: uri.hasQuery ? uri.query : null,
+                fragment: uri.hasFragment ? uri.fragment : null,
+              );
+              return openSitePageInBrowser(context, destination, sameTab: true);
+            }
+            return openSitePageInBrowser(context, uri);
+          },
+        ),
+      );
+    }
     final compact = isCompactWebViewport(MediaQuery.sizeOf(context));
-    final location = WebSignInPreviewLocation.fromUri(
-      widget.location ?? webAppUri(Uri.base, webMountPath),
-    );
+    final location = WebSignInPreviewLocation.fromUri(appUri);
     return PopScope(
       canPop: false,
       child: Stack(
