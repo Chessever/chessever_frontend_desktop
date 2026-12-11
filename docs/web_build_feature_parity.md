@@ -36,6 +36,11 @@ guest sessions can still restore their data. Native desktop guest access is
 unchanged. This web-specific policy prevents fresh automated visits from
 creating anonymous accounts.
 
+The marketing pages at `/followchess-alternative`, `/apps`, and
+`/chessbase-alternative` are readable without a session. Settings →
+Important links opens them as workspace tabs in the web app. Desktop Settings
+opens their `https://app.chessever.com` addresses in the default browser.
+
 ## Previous verification baseline
 
 What the desktop shell does in a browser, how, and which pub.dev packages
@@ -244,6 +249,7 @@ disabled; `WebUrlSync` is the sole browser-history owner.
 | Miniatures (native desktop only) | `/app/miniatures/...` and `/games/search?collection=miniatures` land on Home (`/home`); Miniatures has no web tile, route or site link |
 | Head to Head (hidden for now; routes commented out) | `/app/head-to-head` (players), `/app/head-to-head/countries` |
 | Settings | `/broadcast/settings`, `/broadcast/settings?section=board` |
+| Marketing pages | `/followchess-alternative`, `/apps`, `/chessbase-alternative` |
 | Rankings | `/rankings`, `/chess-players`, `/chess-players/<category>`, `/chess-players/countries`, `/chess-players/country/<federation>` |
 | Play, Inbox, account, help | `/play`, `/app/inbox`, `/account`, `/learn` |
 

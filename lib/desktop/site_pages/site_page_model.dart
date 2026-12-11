@@ -19,6 +19,12 @@ enum SitePage {
 
   const SitePage(this.path, this.label);
 
+  static const marketingPages = [
+    followchessAlternative,
+    apps,
+    chessbaseAlternative,
+  ];
+
   /// The website path, which is also the app's address for the page.
   final String path;
 
@@ -27,6 +33,9 @@ enum SitePage {
 
   /// The page's canonical address on chessever.com.
   Uri get websiteUri => Uri.https('chessever.com', path);
+
+  /// The same page in the browser app.
+  Uri get webAppUri => Uri.https('app.chessever.com', path);
 
   static SitePage? ofPath(String path) {
     final normalized =

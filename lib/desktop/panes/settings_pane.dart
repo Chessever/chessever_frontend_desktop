@@ -10,6 +10,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 
 import 'package:chessever/desktop/site_pages/site_page_model.dart';
 import 'package:chessever/desktop/site_pages/site_page_state.dart';
+import 'package:chessever/desktop/site_pages/site_page_view.dart';
 import 'package:chessever/desktop/widgets/desktop_scroll_controller.dart';
 import 'package:chessever/desktop/services/auth/desktop_auth_service.dart';
 import 'package:chessever/desktop/services/auth/desktop_guest_upgrade.dart';
@@ -28,6 +29,7 @@ import 'package:chessever/desktop/state/botvinnik_dock.dart';
 import 'package:chessever/desktop/state/desktop_tabs.dart';
 import 'package:chessever/desktop/widgets/cursor_mode.dart';
 import 'package:chessever/desktop/widgets/desktop_dialog_button.dart';
+import 'package:chessever/desktop/widgets/desktop_keyboard_action.dart';
 import 'package:chessever/desktop/widgets/desktop_delete_account_dialog.dart';
 import 'package:chessever/desktop/widgets/botvinnik/botvinnik_ai_consent_dialog.dart';
 import 'package:chessever/desktop/widgets/keyboard_shortcuts_section.dart';
@@ -263,6 +265,8 @@ class SettingsPane extends HookConsumerWidget {
                 const SizedBox(height: 16),
               ],
               const _LegalSection(),
+              const SizedBox(height: 16),
+              const _ImportantLinksSection(),
               const SizedBox(height: 16),
               const _PlatformSection(),
             ],
@@ -754,18 +758,71 @@ class _LegalSection extends ConsumerWidget {
   }
 }
 
+class _ImportantLinksSection extends ConsumerWidget {
+  const _ImportantLinksSection();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    void open(SitePage page) {
+      if (kIsWeb) {
+        openSitePage(
+          ref.read(desktopSitePageByTabIdProvider.notifier),
+          ref.read(desktopTabsProvider.notifier),
+          ref.read(desktopTabsProvider).tabs,
+          page,
+        );
+      } else {
+        unawaited(openSitePageInBrowser(context, page.webAppUri));
+      }
+    }
+
+    return _Card(
+      title: 'Important links',
+      icon: Icons.link_rounded,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        spacing: 8,
+        children: [
+          for (final page in SitePage.marketingPages)
+            _SettingsLinkRow(
+              icon: Icons.link_rounded,
+              title: switch (page) {
+                SitePage.apps => 'ChessEver on every platform',
+                _ => page.label,
+              },
+              subtitle: switch (page) {
+                SitePage.followchessAlternative =>
+                  'Follow live tournaments, players, and standings.',
+                SitePage.chessbaseAlternative =>
+                  'Explore PGN databases, opening trees, and player preparation.',
+                _ => 'Use ChessEver in your browser or download the app.',
+              },
+              trailingIcon:
+                  kIsWeb
+                      ? Icons.chevron_right_rounded
+                      : Icons.open_in_new_rounded,
+              onTap: () => open(page),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
 class _SettingsLinkRow extends StatefulWidget {
   const _SettingsLinkRow({
     required this.icon,
     required this.title,
     required this.subtitle,
     required this.onTap,
+    this.trailingIcon = Icons.chevron_right_rounded,
   });
 
   final IconData icon;
   final String title;
   final String subtitle;
   final VoidCallback onTap;
+  final IconData trailingIcon;
 
   @override
   State<_SettingsLinkRow> createState() => _SettingsLinkRowState();
@@ -778,87 +835,88 @@ class _SettingsLinkRowState extends State<_SettingsLinkRow> {
   @override
   Widget build(BuildContext context) {
     final nudgeX = _pressed ? -0.75 : (_hovered ? 1.5 : 0.0);
-    return ClickCursor(
-      child: MouseRegion(
-        onEnter: (_) => setState(() => _hovered = true),
-        onExit:
-            (_) => setState(() {
-              _hovered = false;
-              _pressed = false;
-            }),
-        child: GestureDetector(
-          behavior: HitTestBehavior.opaque,
-          onTap: widget.onTap,
-          onTapDown: (_) => setState(() => _pressed = true),
-          onTapUp: (_) => setState(() => _pressed = false),
-          onTapCancel: () => setState(() => _pressed = false),
-          // The row fill rides the same hover spring as the nudge, so the
-          // tint and the slide arrive together instead of a 90 ms fade
-          // finishing long before the content settles.
-          child: SingleMotionBuilder(
-            value: _hovered ? 1.0 : 0.0,
-            motion: DesktopMotion.hover,
-            builder:
-                (context, h, child) => Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 4,
-                    vertical: 14,
-                  ),
-                  color: Color.lerp(
-                    Colors.transparent,
-                    kBlack3Color,
-                    h.clamp(0.0, 1.0),
-                  ),
-                  child: child,
-                ),
+    return DesktopKeyboardAction(
+      onPress: widget.onTap,
+      label: '${widget.title}. ${widget.subtitle}',
+      focusRingRadius: 6,
+      child: ClickCursor(
+        child: MouseRegion(
+          onEnter: (_) => setState(() => _hovered = true),
+          onExit:
+              (_) => setState(() {
+                _hovered = false;
+                _pressed = false;
+              }),
+          child: GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            onTap: widget.onTap,
+            onTapDown: (_) => setState(() => _pressed = true),
+            onTapUp: (_) => setState(() => _pressed = false),
+            onTapCancel: () => setState(() => _pressed = false),
+            // The row fill rides the same hover spring as the nudge, so the
+            // tint and the slide arrive together instead of a 90 ms fade
+            // finishing long before the content settles.
             child: SingleMotionBuilder(
-              value: nudgeX,
-              motion: _pressed ? DesktopMotion.tap : DesktopMotion.hover,
+              value: _hovered ? 1.0 : 0.0,
+              motion: DesktopMotion.hover,
               builder:
-                  (context, x, child) =>
-                      MotionTranslate(offset: Offset(x, 0), child: child),
-              child: Row(
-                children: [
-                  Container(
-                    width: 32,
-                    height: 32,
-                    decoration: BoxDecoration(
-                      color: kPrimaryColor.withValues(alpha: 0.10),
-                      borderRadius: BorderRadius.circular(6),
+                  (context, h, child) => Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 4,
+                      vertical: 14,
                     ),
-                    alignment: Alignment.center,
-                    child: Icon(widget.icon, size: 16, color: kPrimaryColor),
-                  ),
-                  const SizedBox(width: 14),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          widget.title,
-                          style: const TextStyle(
-                            color: kWhiteColor,
-                            fontSize: 13,
-                            fontWeight: FontWeight.w600,
-                          ),
-                        ),
-                        const SizedBox(height: 2),
-                        Text(
-                          widget.subtitle,
-                          style: const TextStyle(
-                            color: kWhiteColor70,
-                            fontSize: 12,
-                          ),
-                        ),
-                      ],
+                    color: Color.lerp(
+                      Colors.transparent,
+                      kBlack3Color,
+                      h.clamp(0.0, 1.0),
                     ),
+                    child: child,
                   ),
-                  const Icon(
-                    Icons.chevron_right_rounded,
-                    size: 18,
-                    color: kLightGreyColor,
-                  ),
-                ],
+              child: SingleMotionBuilder(
+                value: nudgeX,
+                motion: _pressed ? DesktopMotion.tap : DesktopMotion.hover,
+                builder:
+                    (context, x, child) =>
+                        MotionTranslate(offset: Offset(x, 0), child: child),
+                child: Row(
+                  children: [
+                    Container(
+                      width: 32,
+                      height: 32,
+                      decoration: BoxDecoration(
+                        color: kPrimaryColor.withValues(alpha: 0.10),
+                        borderRadius: BorderRadius.circular(6),
+                      ),
+                      alignment: Alignment.center,
+                      child: Icon(widget.icon, size: 16, color: kPrimaryColor),
+                    ),
+                    const SizedBox(width: 14),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            widget.title,
+                            style: const TextStyle(
+                              color: kWhiteColor,
+                              fontSize: 13,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                          const SizedBox(height: 2),
+                          Text(
+                            widget.subtitle,
+                            style: const TextStyle(
+                              color: kWhiteColor70,
+                              fontSize: 12,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    Icon(widget.trailingIcon, size: 18, color: kLightGreyColor),
+                  ],
+                ),
               ),
             ),
           ),
