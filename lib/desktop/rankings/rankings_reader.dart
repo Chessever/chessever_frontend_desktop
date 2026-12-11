@@ -88,6 +88,38 @@ class RankedFederation {
   final int? average;
 }
 
+typedef FederationOverview =
+    ({
+      int? ratedPlayers,
+      int? grandmasters,
+      int? women,
+      int? juniors,
+      int? topRating,
+      int? topTenAverage,
+      String? dataMonth,
+      int? newsCount,
+      List<({String title, String path, String date, String? location})> events,
+    });
+
+typedef MemorialEntry =
+    ({
+      int rank,
+      String name,
+      String title,
+      String federation,
+      String? federationName,
+      String? born,
+      String? died,
+      int? peakRating,
+      String? peakDate,
+      String? profilePath,
+      String? wikipediaUrl,
+      String? ratingSourceUrl,
+    });
+
+typedef MemorialCatalog =
+    ({List<MemorialEntry> players, int launchCount, String contributionUrl});
+
 class RankingsReader {
   RankingsReader(this._client, this._base);
 
@@ -122,6 +154,64 @@ class RankingsReader {
   Future<List<RankedPlayer>> search(String query) async {
     final result = await _get(['search'], {'q': query});
     return _players(result['results']);
+  }
+
+  Future<FederationOverview> federationOverview(RankingQuery query) async {
+    final data = await _get(
+      ['country', query.country!, 'overview'],
+      {
+        if (query.list != RankingList.classical) 'list': query.list.name,
+        if (query.all) 'scope': 'all',
+      },
+    );
+    return (
+      ratedPlayers: data['ratedPlayers'] as int?,
+      grandmasters: data['grandmasters'] as int?,
+      women: data['women'] as int?,
+      juniors: data['juniors'] as int?,
+      topRating: data['topRatedPlayerRating'] as int?,
+      topTenAverage: data['topTenAverage'] as int?,
+      dataMonth: data['dataMonth'] as String?,
+      newsCount: data['newsCount'] as int?,
+      events: (data['events'] as List)
+          .cast<Map<String, dynamic>>()
+          .map(
+            (event) => (
+              title: event['title'] as String,
+              path: event['href'] as String,
+              date: event['dateStart'] as String,
+              location: event['location'] as String?,
+            ),
+          )
+          .toList(growable: false),
+    );
+  }
+
+  Future<MemorialCatalog> memorial() async {
+    final data = await _get(['memorial']);
+    return (
+      launchCount: data['launchCount'] as int,
+      contributionUrl: data['contributionUrl'] as String,
+      players: (data['players'] as List)
+          .cast<Map<String, dynamic>>()
+          .map(
+            (player) => (
+              rank: player['rank'] as int,
+              name: player['name'] as String,
+              title: player['title'] as String,
+              federation: player['lastFederationCode'] as String,
+              federationName: player['federationName'] as String?,
+              born: player['born'] as String?,
+              died: player['died'] as String?,
+              peakRating: player['peakRating'] as int?,
+              peakDate: player['peakDate'] as String?,
+              profilePath: player['profilePath'] as String?,
+              wikipediaUrl: player['wikipediaUrl'] as String?,
+              ratingSourceUrl: player['ratingSourceUrl'] as String?,
+            ),
+          )
+          .toList(growable: false),
+    );
   }
 
   Future<RankingPlayers> players(
@@ -161,6 +251,15 @@ final rankingsReaderProvider = Provider<RankingsReader>((ref) {
 
 final rankedFederationsProvider = FutureProvider.autoDispose(
   (ref) => ref.watch(rankingsReaderProvider).federations(),
+);
+
+final federationOverviewProvider = FutureProvider.autoDispose.family(
+  (ref, RankingQuery query) =>
+      ref.watch(rankingsReaderProvider).federationOverview(query),
+);
+
+final memorialCatalogProvider = FutureProvider.autoDispose(
+  (ref) => ref.watch(rankingsReaderProvider).memorial(),
 );
 
 final rankingSearchProvider = FutureProvider.autoDispose.family(

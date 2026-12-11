@@ -1,7 +1,7 @@
 import 'package:chessever/desktop/state/desktop_tabs.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
-enum RankingsPage { hub, players, category, federations, country }
+enum RankingsPage { hub, players, category, federations, country, memorial }
 
 enum RankingList {
   classical('Classical'),
@@ -109,6 +109,8 @@ RankingsLocation? parseRankingsLocation(Uri uri) {
   if (path.lastOrNull == '') path.removeLast();
   final all = uri.queryParameters['scope'] == 'all';
   return switch (path) {
+    ['memorial'] ||
+    ['chess-memorial'] => rankingsLocation(RankingsPage.memorial),
     ['rankings'] => rankingsLocation(
       RankingsPage.hub,
       anchor: switch (uri.fragment) {
@@ -155,6 +157,7 @@ RankingsLocation? parseRankingsLocation(Uri uri) {
 
 Uri rankingsUri(RankingsLocation location) {
   final path = switch (location.page) {
+    RankingsPage.memorial => ['', 'memorial'],
     RankingsPage.hub => ['', 'rankings'],
     RankingsPage.players => ['', 'chess-players'],
     RankingsPage.category => ['', 'chess-players', location.slug!],

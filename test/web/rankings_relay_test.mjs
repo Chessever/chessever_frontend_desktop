@@ -43,6 +43,21 @@ test('rejects unsupported relay paths and write methods', async () => {
   }), env)).status, 405);
 });
 
+test('relays public country overview and Memorial data with scoped query keys', async () => {
+  const urls = [];
+  const env = { RANKINGS_SITE: { async fetch(request) {
+    urls.push(new URL(request.url));
+    return Response.json({});
+  } } };
+  const base = 'https://app.chessever.com/_rankings/api/chess-players';
+  assert.equal((await worker.fetch(new Request(base + '/country/IND/overview?list=blitz&cursor=ignored'), env)).status, 200);
+  assert.equal((await worker.fetch(new Request(base + '/memorial?q=ignored'), env)).status, 200);
+  assert.deepEqual(urls.map(url => url.pathname + url.search), [
+    '/api/chess-players/country/IND/overview?list=blitz',
+    '/api/chess-players/memorial',
+  ]);
+});
+
 test('returns an error when upstream redirects or serves HTML', async () => {
   const url = 'https://app.chessever.com/_rankings/api/chess-players/federations';
   for (const upstream of [Response.redirect('https://example.com'), new Response('<html>')]) {

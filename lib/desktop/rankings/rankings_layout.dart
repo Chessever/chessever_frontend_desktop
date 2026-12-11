@@ -120,6 +120,9 @@ class _RankingHero extends StatelessWidget {
     required this.list,
     this.note,
     this.federation,
+    this.federationOverview,
+    this.showCountryFacts = false,
+    this.allCountryPlayers = false,
     this.officialAverage = false,
   });
 
@@ -131,22 +134,35 @@ class _RankingHero extends StatelessWidget {
   final List<RankedPlayer> players;
   final RankingList list;
   final RankedFederation? federation;
+  final FederationOverview? federationOverview;
+  final bool showCountryFacts;
+  final bool allCountryPlayers;
   final bool officialAverage;
 
   @override
   Widget build(BuildContext context) {
     final ratings =
         players.take(10).map((p) => p.rating(list)).whereType<int>().toList();
-    final top = ratings.firstOrNull;
+    final top = federationOverview?.topRating ?? ratings.firstOrNull;
     final average =
+        federationOverview?.topTenAverage ??
         (officialAverage ? federation?.average : null) ??
         (ratings.isEmpty
             ? null
             : (ratings.reduce((a, b) => a + b) / ratings.length).round());
-    final facts = <(String, int)>[
-      if (federation?.rank case final rank?) ('Federation rank', rank),
+    final facts = <(String, int?)>[
+      if (showCountryFacts)
+        (
+          allCountryPlayers ? 'Rated players' : 'Active rated players',
+          federationOverview?.ratedPlayers,
+        ),
       if (top != null) ('Top rating', top),
       if (average != null) ('Top 10 average', average),
+      if (showCountryFacts) ...[
+        ('Grandmasters', federationOverview?.grandmasters),
+        ('Women players', federationOverview?.women),
+        ('Under 20', federationOverview?.juniors),
+      ],
     ];
     return _Panel(
       child: Padding(
@@ -192,9 +208,12 @@ class _RankingHero extends StatelessWidget {
             if (facts.isNotEmpty) ...[
               const SizedBox(height: 20),
               _RankingGrid(
-                columns: facts.length,
+                columns:
+                    showCountryFacts
+                        ? (facts.length == 6 ? 6 : 3)
+                        : facts.length,
                 narrowColumns: 2,
-                breakpoint: 450,
+                breakpoint: showCountryFacts ? 950 : 450,
                 gap: 8,
                 children: [
                   for (final (label, value) in facts)
@@ -205,7 +224,11 @@ class _RankingHero extends StatelessWidget {
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
                             Text(
-                              NumberFormat.decimalPattern('en').format(value),
+                              value == null
+                                  ? '—'
+                                  : NumberFormat.decimalPattern(
+                                    'en',
+                                  ).format(value),
                               style: const TextStyle(
                                 color: kWhiteColor,
                                 fontSize: 22,
@@ -221,7 +244,7 @@ class _RankingHero extends StatelessWidget {
                 ],
               ),
             ],
-            if (top != null) ...[
+            if (top != null && players.isNotEmpty) ...[
               const SizedBox(height: 16),
               _BodyCopy(
                 '${_presentPlayerName(players.first.name)} leads this '
@@ -233,6 +256,54 @@ class _RankingHero extends StatelessWidget {
       ),
     );
   }
+}
+
+String _labelWithCount(String label, int? count) =>
+    count == null
+        ? label
+        : '$label (${NumberFormat.decimalPattern('en').format(count)})';
+
+class _FederationEvents extends StatelessWidget {
+  const _FederationEvents({required this.country, required this.overview});
+
+  final RankedFederation country;
+  final FederationOverview overview;
+
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.only(bottom: 24),
+    child: _Panel(
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            _Title(
+              'Upcoming chess tournaments in ${country.name}',
+              small: true,
+            ),
+            for (final event in overview.events) ...[
+              const _RankingDivider(),
+              _Action(
+                event.title,
+                () => _openRankingAttachment(context, event.path),
+                link: true,
+              ),
+              _BodyCopy(
+                [
+                  if (DateTime.tryParse(event.date) case final date?)
+                    DateFormat.yMMMd().format(date),
+                  if (event.location case final location?
+                      when location.isNotEmpty)
+                    location,
+                ].join(' · '),
+              ),
+            ],
+          ],
+        ),
+      ),
+    ),
+  );
 }
 
 class _CategoryCard extends StatelessWidget {

@@ -76,11 +76,10 @@ DesktopAttachment? _attachmentLocation(Uri original) {
   if (parseRankingsLocation(uri.replace(pathSegments: ['', ...path])) != null) {
     return local(page);
   }
-  if (page == 'memorial' ||
-      (path.length == 4 &&
-          root == 'chess-players' &&
-          sub == 'country' &&
-          path.last == 'news')) {
+  if (path.length == 4 &&
+      root == 'chess-players' &&
+      sub == 'country' &&
+      path.last == 'news') {
     return handoff(path);
   }
 

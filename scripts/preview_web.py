@@ -2,6 +2,7 @@
 
 import os
 import re
+import shutil
 import subprocess
 from argparse import ArgumentParser
 from functools import partial
@@ -21,10 +22,11 @@ EVENT_APIS = {
 }
 
 RANKINGS_PATH = re.compile(
-    r'/_rankings(/api/chess-players/(federations|search|category/[a-z0-9-]{1,64}|country/[A-Z]{3}))'
+    r'/_rankings(/api/chess-players/(federations|search|memorial|category/[a-z0-9-]{1,64}|country/[A-Z]{3}(?:/overview)?))'
 )
 RANKINGS_QUERY_KEYS = {
     'federations': (),
+    'memorial': (),
     'search': ('q',),
     'category': ('scope', 'cursor', 'limit'),
     'country': ('list', 'scope', 'cursor'),
@@ -106,6 +108,8 @@ class LivePreview:
             # Flutter writes to the inactive directory while every request
             # continues to use the last complete build.
             staged = output / str((revision + 1) % 2)
+            if staged.exists():
+                shutil.rmtree(staged)
             print('Source changed. Rebuilding Flutter web…', flush=True)
             with subprocess.Popen(
                 ['scripts/with_flutter.sh', 'bash', 'scripts/build_web.sh', '--no-pub'],
@@ -281,7 +285,9 @@ class PreviewHandler(SimpleHTTPRequestHandler):
         path, route = match.groups()
         supplied = parse_qs(target.query, keep_blank_values=True)
         query = {}
-        for key in RANKINGS_QUERY_KEYS[route.split('/')[0]]:
+        allowed = (('list', 'scope') if route.endswith('/overview')
+                   else RANKINGS_QUERY_KEYS[route.split('/')[0]])
+        for key in allowed:
             if key in supplied:
                 value = supplied[key][0]
                 if len(value) > (512 if key == 'cursor' else 160):

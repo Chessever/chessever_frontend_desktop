@@ -12,6 +12,7 @@ import 'package:chessever/desktop/shell/desktop_shell.dart';
 import 'package:chessever/desktop/state/active_player.dart';
 import 'package:chessever/desktop/state/desktop_tabs.dart';
 import 'package:chessever/desktop/widgets/desktop_rankings_button.dart';
+import 'package:chessever/desktop/widgets/desktop_search_field.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -44,6 +45,7 @@ void main() {
         '/chess-players',
         '/chess-players/rapid-girls-prospects?scope=all',
         '/chess-players/countries',
+        '/memorial',
         '/chess-players/country/norway?list=blitz&scope=all',
       ]) {
         expect(
@@ -57,6 +59,10 @@ void main() {
         expect(container.read(desktopWebLocationProvider), path);
       }
       final country = captureDesktopWebPage(container);
+      expect(
+        rankingsUri(parseRankingsLocation(Uri.parse('/chess-memorial'))!).path,
+        '/memorial',
+      );
       expect(
         rankingsUri(
           parseRankingsLocation(
@@ -215,7 +221,38 @@ void main() {
       final client = MockClient((request) async {
         calls.add(request.url);
         return http.Response(
-          jsonEncode(switch (request.url.pathSegments[2]) {
+          jsonEncode(switch (request.url.pathSegments.last) {
+            'overview' => {
+              'ratedPlayers': 1200,
+              'grandmasters': 17,
+              'women': 140,
+              'juniors': 310,
+              'dataMonth': 'December 2026',
+              'newsCount': 3,
+              'events': [],
+            },
+            'memorial' => {
+              'launchCount': 1,
+              'contributionUrl': 'https://example.com/contribute',
+              'players': [
+                {
+                  'rank': 1,
+                  'name': 'Fischer, Robert James',
+                  'title': 'GM',
+                  'lastFederationCode': 'USA',
+                  'federationName': 'United States of America',
+                  'peakRating': 2785,
+                },
+                {
+                  'rank': 2,
+                  'name': 'Tal, Mikhail',
+                  'title': 'GM',
+                  'lastFederationCode': 'LAT',
+                  'federationName': 'Latvia',
+                  'peakRating': 2705,
+                },
+              ],
+            },
             'federations' => {
               'federations': [
                 {
@@ -299,8 +336,19 @@ void main() {
       expect(searches, 2);
       await tester.tap(find.text('Norway').first);
       await tester.pumpAndSettle();
-      expect(calls.last.path, '/api/chess-players/country/NOR');
-      expect(find.text('Norway player rankings'), findsOneWidget);
+      expect(
+        calls.any((url) => url.path == '/api/chess-players/country/NOR'),
+        isTrue,
+      );
+      expect(
+        calls.any(
+          (url) => url.path == '/api/chess-players/country/NOR/overview',
+        ),
+        isTrue,
+      );
+      expect(find.text('Norway chess rankings'), findsOneWidget);
+      expect(find.text('1,200'), findsOneWidget);
+      expect(find.text('17'), findsOneWidget);
       final blitz = find.text('Blitz').first;
       await tester.ensureVisible(blitz);
       await tester.pumpAndSettle();
@@ -332,6 +380,18 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('0 federations'), findsOneWidget);
       expect(find.text('No matching federations.'), findsOneWidget);
+      await openDesktopWebLocation(Uri.parse('/memorial'), container);
+      await tester.pumpAndSettle();
+      expect(find.text('ChessEver Memorial'), findsOneWidget);
+      final memorialSearch = find.descendant(
+        of: find.byType(DesktopSearchField),
+        matching: find.byType(TextField),
+      );
+      await tester.ensureVisible(memorialSearch);
+      await tester.enterText(memorialSearch, 'Latvia 2705');
+      await tester.pumpAndSettle();
+      expect(find.textContaining('Mikhail Tal'), findsOneWidget);
+      expect(find.textContaining('Robert James Fischer'), findsNothing);
     },
   );
 }
