@@ -1334,6 +1334,7 @@ class _BoardPaneContent extends HookConsumerWidget {
       [chessGame.value],
     );
     final reportActivation = useRef<Object>(Object());
+    final clipboardCommentActivation = useRef<Object?>(null);
     final savedSourceSeedPgn = useRef(restoredSession?.savedSourceSeedPgn);
     final hasCommittedSave = useRef(restoredSession?.hasCommittedSave ?? false);
     final lastSavedAnalysisPgn = useState(
@@ -2188,6 +2189,10 @@ class _BoardPaneContent extends HookConsumerWidget {
         undoStack.value.clear();
       }
       dirtySinceLoad.value = keepLocalEdits;
+      clipboardCommentActivation.value =
+          origin == 'clipboard' && boardArgs == null && activeGameId == null
+              ? reportActivation.value
+              : null;
       lastAppliedPgn.value = trimmed;
       lastBroadcastPgn.value = trimmed;
       lastAppliedInitialFenKey.value = initialFenKey;
@@ -4541,12 +4546,19 @@ class _BoardPaneContent extends HookConsumerWidget {
               );
       final generated = fetchedText(game);
       final initial = generated ?? _editableCommentForPlacement(move, before);
+      // A plain Board has no export verdict. Allow in-place editing only for
+      // the current, explicitly pasted game; leave collection egress closed.
+      final textMayBeEdited =
+          collectionTextLeaves ||
+          (boardArgs == null &&
+              activeGameId == null &&
+              identical(clipboardCommentActivation.value, activation));
       final next = await showMoveCommentEditor(
         context,
         title: before ? 'Comment before move' : 'Comment after move',
         initialComment: moveCommentEditorSeed(
           initial,
-          textMayLeave: collectionTextLeaves,
+          textMayLeave: textMayBeEdited,
         ),
       );
       if (!context.mounted ||
@@ -4572,7 +4584,7 @@ class _BoardPaneContent extends HookConsumerWidget {
       if (generated != null && comment == initial) return;
       // The editor opened empty over a comment the reader was not shown:
       // leaving it empty keeps that comment, it does not clear it.
-      if (!collectionTextLeaves &&
+      if (!textMayBeEdited &&
           comment.isEmpty &&
           (initial ?? '').trim().isNotEmpty) {
         return;
