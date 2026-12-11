@@ -182,6 +182,21 @@ class _RankingsHub extends HookWidget {
             ),
             const SizedBox(height: 16),
             _FederationPreview(navigate: navigate),
+            const SizedBox(height: 12),
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: [
+                _Action(
+                  'Browse every federation',
+                  () => navigate(rankingsLocation(RankingsPage.federations)),
+                ),
+                _Action(
+                  'Browse player rankings',
+                  () => navigate(rankingsLocation(RankingsPage.players)),
+                ),
+              ],
+            ),
             const SizedBox(height: 24),
           ],
         ),

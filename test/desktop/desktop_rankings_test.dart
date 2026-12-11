@@ -313,11 +313,20 @@ void main() {
         '/chess-players/country/norway?list=blitz',
       );
 
-      await openDesktopWebLocation(
-        Uri.parse('/chess-players/countries'),
-        container,
-      );
-      await tester.pumpAndSettle();
+      for (final (label, path) in [
+        ('Browse player rankings', '/chess-players'),
+        ('Browse every federation', '/chess-players/countries'),
+      ]) {
+        await openDesktopWebLocation(Uri.parse('/rankings'), container);
+        await tester.pumpAndSettle();
+        final browse = find.text(label);
+        await tester.ensureVisible(browse);
+        await tester.pumpAndSettle();
+        await tester.tap(browse);
+        await tester.pump(const Duration(milliseconds: 250));
+        await tester.pumpAndSettle();
+        expect(container.read(desktopWebLocationProvider), path);
+      }
       expect(find.text('1 federation'), findsOneWidget);
       await tester.enterText(find.byType(TextField), 'unknown');
       await tester.pumpAndSettle();

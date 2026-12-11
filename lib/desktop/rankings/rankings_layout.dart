@@ -259,9 +259,10 @@ class _CategoryCard extends StatelessWidget {
             _RatingIcon(list),
             const SizedBox(width: 10),
             Expanded(
-              child: SizedBox(
-                height: 76,
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(minHeight: 76),
                 child: Column(
+                  mainAxisSize: MainAxisSize.min,
                   mainAxisAlignment: MainAxisAlignment.center,
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
