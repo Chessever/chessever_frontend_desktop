@@ -1334,7 +1334,9 @@ class _BoardPaneContent extends HookConsumerWidget {
       [chessGame.value],
     );
     final reportActivation = useRef<Object>(Object());
-    final clipboardCommentActivation = useRef<Object?>(null);
+    final ownedClipboardActivation = useRef<Object?>(
+      restoredSession?.ownsClipboardPgn == true ? reportActivation.value : null,
+    );
     final savedSourceSeedPgn = useRef(restoredSession?.savedSourceSeedPgn);
     final hasCommittedSave = useRef(restoredSession?.hasCommittedSave ?? false);
     final lastSavedAnalysisPgn = useState(
@@ -1768,6 +1770,10 @@ class _BoardPaneContent extends HookConsumerWidget {
           hasCommittedSave: hasCommittedSave.value,
           detachedSeedPgn: restoredSession?.detachedSeedPgn,
           cutBroadcastGameId: cutBroadcastGameId.value,
+          ownsClipboardPgn: identical(
+            ownedClipboardActivation.value,
+            reportActivation.value,
+          ),
           userNags: userNags,
         );
     useEffect(
@@ -1904,6 +1910,7 @@ class _BoardPaneContent extends HookConsumerWidget {
       String? acceptedLiveStatus,
       bool canonicalBroadcastUpdate = false,
       bool isInitialSeed = false,
+      bool fromClipboard = false,
     }) {
       // Opening seeds, late hydrations and accepted feed updates may all
       // carry the original game. None can replace this tab's private cut.
@@ -2189,8 +2196,8 @@ class _BoardPaneContent extends HookConsumerWidget {
         undoStack.value.clear();
       }
       dirtySinceLoad.value = keepLocalEdits;
-      clipboardCommentActivation.value =
-          origin == 'clipboard' && boardArgs == null && activeGameId == null
+      ownedClipboardActivation.value =
+          fromClipboard && boardArgs == null && activeGameId == null
               ? reportActivation.value
               : null;
       lastAppliedPgn.value = trimmed;
@@ -3796,10 +3803,14 @@ class _BoardPaneContent extends HookConsumerWidget {
     // replayed and analysed here, and copied or saved out of the app only
     // where the collection allows this reader (CONTRACT §8: the opener
     // passes the server's canCopy and canSave). Without a verdict nothing
-    // leaves, the rule from before the copy and save rules. A tab with no
-    // args carries no verdict: boardPaneEgress closes copy and save there
-    // instead of defaulting to open (CONTRACT §12).
-    final egress = boardPaneEgress(boardArgs);
+    // leaves, the rule from before the copy and save rules. An args-less
+    // Board still fails closed unless it owns an explicitly pasted tree.
+    final egress = boardPaneEgress(
+      boardArgs,
+      ownsClipboardPgn:
+          activeGameId == null &&
+          identical(ownedClipboardActivation.value, reportActivation.value),
+    );
     final allowGameCopy = egress.offersCopy;
     final allowGameSave = egress.offersSave;
     // What a copy of this game carries (CONTRACT §10), read for the game on
@@ -4085,7 +4096,9 @@ class _BoardPaneContent extends HookConsumerWidget {
 
     Future<void> copyPgnAction() async {
       if (refuseCollectionCopy()) return;
+      final activation = reportActivation.value;
       if (!await ensureWebPgnAccess(context, importing: false)) return;
+      if (!identical(activation, reportActivation.value)) return;
       if (!gameHasMainline()) {
         showToast('No PGN to copy yet — load a game first.');
         return;
@@ -4138,7 +4151,7 @@ class _BoardPaneContent extends HookConsumerWidget {
           activeBoardHasNotation: gameHasMainline(),
         )) {
           case BoardPgnPasteMode.loadIntoCurrentBoard:
-            applyPgn(text, origin: 'clipboard');
+            applyPgn(text, origin: 'clipboard', fromClipboard: true);
             showToast('PGN loaded from clipboard');
           case BoardPgnPasteMode.insertIntoCurrentNotation:
             ref
@@ -4374,7 +4387,9 @@ class _BoardPaneContent extends HookConsumerWidget {
       // A PGN file is a copy of the game: the same Premium gate as Copy PGN
       // in the browser, where the file is a download.
       if (refuseCollectionCopy()) return;
+      final activation = reportActivation.value;
       if (!await ensureWebPgnAccess(context, importing: false)) return;
+      if (!identical(activation, reportActivation.value)) return;
       await runBoardSave(savePgnActionImpl);
     }
 
@@ -4546,19 +4561,12 @@ class _BoardPaneContent extends HookConsumerWidget {
               );
       final generated = fetchedText(game);
       final initial = generated ?? _editableCommentForPlacement(move, before);
-      // A plain Board has no export verdict. Allow in-place editing only for
-      // the current, explicitly pasted game; leave collection egress closed.
-      final textMayBeEdited =
-          collectionTextLeaves ||
-          (boardArgs == null &&
-              activeGameId == null &&
-              identical(clipboardCommentActivation.value, activation));
       final next = await showMoveCommentEditor(
         context,
         title: before ? 'Comment before move' : 'Comment after move',
         initialComment: moveCommentEditorSeed(
           initial,
-          textMayLeave: textMayBeEdited,
+          textMayLeave: collectionTextLeaves,
         ),
       );
       if (!context.mounted ||
@@ -4584,7 +4592,7 @@ class _BoardPaneContent extends HookConsumerWidget {
       if (generated != null && comment == initial) return;
       // The editor opened empty over a comment the reader was not shown:
       // leaving it empty keeps that comment, it does not clear it.
-      if (!textMayBeEdited &&
+      if (!collectionTextLeaves &&
           comment.isEmpty &&
           (initial ?? '').trim().isNotEmpty) {
         return;
