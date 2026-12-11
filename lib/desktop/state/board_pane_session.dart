@@ -94,6 +94,7 @@ class BoardPaneSession {
     this.hasCommittedSave = false,
     this.detachedSeedPgn,
     this.cutBroadcastGameId,
+    this.ownsClipboardPgn = false,
     this.userNags = const <int, List<int>>{},
   });
 
@@ -108,6 +109,9 @@ class BoardPaneSession {
   final bool dirtySinceLoad;
   final bool hasUnseenMoves;
   final List<BoardUndoSnapshot> undoStack;
+
+  /// This retained tree came from an explicit paste into an unbound Board.
+  final bool ownsClipboardPgn;
 
   /// Open-time seed superseded by this tab's successful save. Retained remounts
   /// must not reapply it over the committed baseline or post-save edits.

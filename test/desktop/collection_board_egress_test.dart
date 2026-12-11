@@ -228,7 +228,14 @@ void main() {
       expect(egress.copyLevel, CollectionCopyLevel.none);
     });
 
-    test('an args board resolves through its own verdicts', () {
+    test('a proven clipboard draft can copy the full PGN and save', () {
+      final owned = boardPaneEgress(null, ownsClipboardPgn: true);
+      expect(owned.offersCopy, isTrue);
+      expect(owned.offersSave, isTrue);
+      expect(owned.copyLevel, CollectionCopyLevel.full);
+    });
+
+    test('source args take precedence even with clipboard provenance', () {
       const gated = BoardTabGameArgs(
         pgn: '1. e4 *',
         label: 'A vs B',
@@ -238,7 +245,7 @@ void main() {
         allowGameCopy: false,
         allowGameSave: true,
       );
-      final denied = boardPaneEgress(gated);
+      final denied = boardPaneEgress(gated, ownsClipboardPgn: true);
       expect(denied.offersCopy, isFalse);
       const moves = BoardTabGameArgs(
         pgn: '1. e4 *',
@@ -251,7 +258,7 @@ void main() {
         gameListSelectedId: 'g1',
         gameCopyLevels: {'g1': CollectionCopyLevel.moves},
       );
-      final allowed = boardPaneEgress(moves);
+      final allowed = boardPaneEgress(moves, ownsClipboardPgn: true);
       expect(allowed.offersCopy, isTrue);
       expect(allowed.offersSave, isTrue);
       expect(allowed.copyLevel, CollectionCopyLevel.moves);

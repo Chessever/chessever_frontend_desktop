@@ -6,7 +6,9 @@ import 'package:chessever/desktop/auth/desktop_past_event_access.dart';
 import 'package:chessever/desktop/panes/board_pane.dart';
 import 'package:chessever/desktop/widgets/notation_opening_panel.dart';
 import 'package:chessever/desktop/state/active_board_game.dart';
+import 'package:chessever/desktop/state/board_analysis_preferences.dart';
 import 'package:chessever/desktop/state/board_keyboard_shortcuts.dart';
+import 'package:chessever/desktop/state/desktop_tabs.dart';
 import 'package:chessever/desktop/state/tournament_games.dart';
 import 'package:chessever/desktop/widgets/desktop_board_access_gate.dart';
 import 'package:chessever/desktop/widgets/notation_ladder_view.dart';
@@ -19,8 +21,10 @@ import 'package:chessever/repository/supabase/game/game_stream_repository.dart';
 import 'package:chessever/repository/supabase/game/games.dart';
 import 'package:chessever/revenue_cat_service/subscribe_state.dart';
 import 'package:chessever/screens/chessboard/provider/game_pgn_stream_provider.dart';
+import 'package:chessever/screens/chessboard/provider/stockfish_singleton.dart';
 import 'package:chessever/utils/date_time_provider.dart';
 import 'package:chessever/screens/tour_detail/games_tour/models/games_tour_model.dart';
+import 'package:file_picker/file_picker.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -33,6 +37,39 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:chessever/screens/tour_detail/games_tour/providers/games_tour_provider.dart';
+
+class _PausedAnalysis extends BoardAnalysisSettings {
+  @override
+  BoardAnalysisPreferences build() => const BoardAnalysisPreferences(
+    paused: true,
+    stockfishAnalysis: false,
+    tobyAnalysis: false,
+    tobyEnabled: false,
+    stockfishBarChoice: false,
+    arrowChoice: BoardAnalysisArrows.off,
+  );
+}
+
+class _PgnFilePicker extends FilePicker {
+  _PgnFilePicker(this.path);
+
+  final String path;
+  bool called = false;
+
+  @override
+  Future<String?> saveFile({
+    String? dialogTitle,
+    String? fileName,
+    String? initialDirectory,
+    FileType type = FileType.any,
+    List<String>? allowedExtensions,
+    Uint8List? bytes,
+    bool lockParentWindow = false,
+  }) async {
+    called = true;
+    return path;
+  }
+}
 
 PlayerCard _player(String name) => PlayerCard(
   name: name,
@@ -150,6 +187,7 @@ void main() {
   });
 
   tearDownAll(() async {
+    await StockfishSingleton().disposeAsync();
     await AppDatabase.instance.close();
     await Supabase.instance.dispose();
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
@@ -236,7 +274,7 @@ void main() {
     return shown;
   }
 
-  testWidgets('pasted PGN pre-fills the after-move comment editor', (
+  testWidgets('pasted PGN supports editing, copying and saving', (
     tester,
   ) async {
     const comment =
@@ -250,9 +288,13 @@ void main() {
     final exactPgn = Platform.environment['CHESSEVER_TEST_COMMENT_PGN'];
     final pastedPgn =
         exactPgn == null ? pgn : File(exactPgn).readAsStringSync();
+    String? copiedPgn;
     final messenger = tester.binding.defaultBinaryMessenger;
     messenger.setMockMethodCallHandler(SystemChannels.platform, (call) async {
       if (call.method == 'Clipboard.getData') return {'text': pastedPgn};
+      if (call.method == 'Clipboard.setData') {
+        copiedPgn = (call.arguments as Map)['text'] as String;
+      }
       return null;
     });
     addTearDown(
@@ -274,6 +316,10 @@ void main() {
           boardSettingsProviderNew.overrideWith(_BoardSettings.new),
           engineSettingsProviderNew.overrideWith(_EngineSettings.new),
           keyboardShortcutsProvider.overrideWith(_Shortcuts.new),
+          desktopTabsProvider.overrideWith(
+            (_) => DesktopTabsNotifier()..open(TabKind.board),
+          ),
+          boardAnalysisPreferencesProvider.overrideWith(_PausedAnalysis.new),
         ],
         child: const MaterialApp(home: Scaffold(body: BoardPane())),
       ),
@@ -315,22 +361,28 @@ void main() {
     final editor = await openEditor(viaMenu: true);
     expect(editor.controller.text, comment);
     final original = notation().game;
+    Iterable<Object?> variations(ChessGame game) => game.mainline.expand(
+      (move) => (move.variations ?? []).map(
+        (line) => line.map((move) => move.uci).toList(),
+      ),
+    );
     for (final text in ['My updated comment.', '']) {
       await tester.enterText(find.byType(EditableText), text);
       await tester.tap(find.text('Save').last);
       await settleBoard();
-      final reopened = ChessGame.fromPgn('', exportGameToPgn(notation().game));
+      copiedPgn = null;
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+      await tester.sendKeyEvent(LogicalKeyboardKey.keyC);
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+      await settleBoard();
+      expect(copiedPgn, isNotNull, reason: 'User-pasted PGN must be copyable');
+      final reopened = ChessGame.fromPgn('', copiedPgn!);
       final move = reopened.mainline[2];
       expect(move.clockTime, original.mainline[2].clockTime);
       expect(move.nags, original.mainline[2].nags);
       expect(
         reopened.mainline.map((move) => move.uci),
         original.mainline.map((move) => move.uci),
-      );
-      Iterable<Object?> variations(ChessGame game) => game.mainline.expand(
-        (move) => (move.variations ?? []).map(
-          (line) => line.map((move) => move.uci).toList(),
-        ),
       );
       expect(variations(reopened), variations(original));
       expect(
@@ -340,6 +392,44 @@ void main() {
       expect(exportGameToPgn(reopened), isNot(contains(comment)));
       expect((await openEditor()).controller.text, text);
     }
+    await tester.tap(find.text('Cancel').last);
+    await settleBoard();
+    final savePath = '${directory.path}${Platform.pathSeparator}owned.pgn';
+    final picker = _PgnFilePicker(savePath);
+    FilePicker.platform = picker;
+    await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+    await tester.sendKeyDownEvent(LogicalKeyboardKey.shiftLeft);
+    await tester.sendKeyEvent(LogicalKeyboardKey.keyS);
+    await tester.sendKeyUpEvent(LogicalKeyboardKey.shiftLeft);
+    await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+    await settleBoard();
+    expect(find.text('Save PGN to file'), findsOneWidget);
+    await tester.tap(find.text('Choose file…'));
+    await settleBoard();
+    expect(picker.called, isTrue);
+    final file = File(savePath);
+    String diskPgn() => file.existsSync() ? file.readAsStringSync() : '';
+    final end = original.metadata['Result']?.toString() ?? '*';
+    for (var i = 0; i < 30 && !diskPgn().trimRight().endsWith(end); i++) {
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 20)),
+      );
+      await tester.pump(const Duration(milliseconds: 16));
+    }
+    expect(diskPgn().trimRight(), endsWith(end));
+    final saved = ChessGame.fromPgn('', diskPgn());
+    // Give the native write/flush completion a real event-loop turn before
+    // tearing down the tab and deleting its temporary directory on Windows.
+    for (var i = 0; i < 5; i++) {
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 40)),
+      );
+      await tester.pump();
+    }
+    expect(variations(saved), variations(original));
+    expect(saved.mainline[2].clockTime, original.mainline[2].clockTime);
+    expect(saved.mainline[2].nags, original.mainline[2].nags);
+    expect(saved.mainline[2].comments?.join() ?? '', isNot(contains(comment)));
     await tester.pumpWidget(const SizedBox());
     for (var i = 0; i < 4; i++) {
       await tester.pump(const Duration(seconds: 31));
