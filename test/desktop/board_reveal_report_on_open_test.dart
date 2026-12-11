@@ -9,6 +9,9 @@ import 'package:chessever/desktop/state/active_board_game.dart';
 import 'package:chessever/desktop/state/board_keyboard_shortcuts.dart';
 import 'package:chessever/desktop/state/tournament_games.dart';
 import 'package:chessever/desktop/widgets/desktop_board_access_gate.dart';
+import 'package:chessever/desktop/widgets/notation_ladder_view.dart';
+import 'package:chessever/screens/chessboard/analysis/chess_game.dart';
+import 'package:chessever/screens/chessboard/notation/notation_tree.dart';
 import 'package:chessever/providers/board_settings_provider_new.dart';
 import 'package:chessever/providers/engine_settings_provider.dart';
 import 'package:chessever/repository/sqlite/app_database.dart';
@@ -18,6 +21,7 @@ import 'package:chessever/revenue_cat_service/subscribe_state.dart';
 import 'package:chessever/screens/chessboard/provider/game_pgn_stream_provider.dart';
 import 'package:chessever/utils/date_time_provider.dart';
 import 'package:chessever/screens/tour_detail/games_tour/models/games_tour_model.dart';
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -29,7 +33,6 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:chessever/screens/tour_detail/games_tour/providers/games_tour_provider.dart';
-
 
 PlayerCard _player(String name) => PlayerCard(
   name: name,
@@ -232,6 +235,116 @@ void main() {
     }
     return shown;
   }
+
+  testWidgets('pasted PGN pre-fills the after-move comment editor', (
+    tester,
+  ) async {
+    const comment =
+        'White prepares d4 without committing to the usual Open Sicilian. '
+        'That gives him more control over the opening, but the advanced '
+        'e-pawn can become a target.';
+    const pgn =
+        '[Event "Clipboard study"]\n[Result "*"]\n\n'
+        '1. e4 c5 2. c3 \$5 { [%clk 1:59:53] $comment } '
+        '(2. Nf3 Nc6) 2... Nf6 *';
+    final exactPgn = Platform.environment['CHESSEVER_TEST_COMMENT_PGN'];
+    final pastedPgn =
+        exactPgn == null ? pgn : File(exactPgn).readAsStringSync();
+    final messenger = tester.binding.defaultBinaryMessenger;
+    messenger.setMockMethodCallHandler(SystemChannels.platform, (call) async {
+      if (call.method == 'Clipboard.getData') return {'text': pastedPgn};
+      return null;
+    });
+    addTearDown(
+      () => messenger.setMockMethodCallHandler(SystemChannels.platform, null),
+    );
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(1700, 1350);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    addTearDown(tester.view.resetPhysicalSize);
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          desktopEntitlementProvider.overrideWithValue(
+            DesktopEntitlementSnapshot.guest,
+          ),
+          subscriptionProvider.overrideWith(
+            (_) => _Subscription(SubscriptionState()),
+          ),
+          boardSettingsProviderNew.overrideWith(_BoardSettings.new),
+          engineSettingsProviderNew.overrideWith(_EngineSettings.new),
+          keyboardShortcutsProvider.overrideWith(_Shortcuts.new),
+        ],
+        child: const MaterialApp(home: Scaffold(body: BoardPane())),
+      ),
+    );
+    Future<void> settleBoard() async {
+      for (var i = 0; i < 6; i++) {
+        await tester.pump(const Duration(milliseconds: 100));
+      }
+    }
+
+    NotationLadderView notation() =>
+        tester.widget<NotationLadderView>(find.byType(NotationLadderView));
+
+    await settleBoard();
+    await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+    await tester.sendKeyEvent(LogicalKeyboardKey.keyV);
+    await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+    await settleBoard();
+    expect(notation().game.mainline[2].comments!.join(), contains(comment));
+    notation().onJump(const [2]);
+    await settleBoard();
+    Future<EditableText> openEditor({bool viaMenu = false}) async {
+      if (viaMenu) {
+        final move = find.text('c3', findRichText: true).first;
+        await tester.tapAt(
+          tester.getCenter(move),
+          buttons: kSecondaryMouseButton,
+        );
+        await settleBoard();
+        await tester.tap(find.text('Comment after move'));
+      } else {
+        await tester.sendKeyEvent(LogicalKeyboardKey.semicolon);
+      }
+      await settleBoard();
+      expect(find.text('Comment after move'), findsOneWidget);
+      return tester.widget<EditableText>(find.byType(EditableText));
+    }
+
+    final editor = await openEditor(viaMenu: true);
+    expect(editor.controller.text, comment);
+    final original = notation().game;
+    for (final text in ['My updated comment.', '']) {
+      await tester.enterText(find.byType(EditableText), text);
+      await tester.tap(find.text('Save').last);
+      await settleBoard();
+      final reopened = ChessGame.fromPgn('', exportGameToPgn(notation().game));
+      final move = reopened.mainline[2];
+      expect(move.clockTime, original.mainline[2].clockTime);
+      expect(move.nags, original.mainline[2].nags);
+      expect(
+        reopened.mainline.map((move) => move.uci),
+        original.mainline.map((move) => move.uci),
+      );
+      Iterable<Object?> variations(ChessGame game) => game.mainline.expand(
+        (move) => (move.variations ?? []).map(
+          (line) => line.map((move) => move.uci).toList(),
+        ),
+      );
+      expect(variations(reopened), variations(original));
+      expect(
+        move.comments?.join() ?? '',
+        text.isEmpty ? isNot(contains('My updated comment.')) : contains(text),
+      );
+      expect(exportGameToPgn(reopened), isNot(contains(comment)));
+      expect((await openEditor()).controller.text, text);
+    }
+    await tester.pumpWidget(const SizedBox());
+    for (var i = 0; i < 4; i++) {
+      await tester.pump(const Duration(seconds: 31));
+    }
+  });
 
   testWidgets('a game opened from Reports shows its report on its own', (
     tester,
