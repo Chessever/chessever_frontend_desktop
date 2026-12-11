@@ -1,710 +1,342 @@
 import 'dart:async';
-import 'package:chessever/desktop/widgets/desktop_scroll_controller.dart';
+import 'dart:math' as math;
+
 import 'package:chessever/desktop/services/desktop_player_favorite_actions.dart';
-
-import 'package:flutter/material.dart';
-import 'package:flutter_hooks/flutter_hooks.dart';
-import 'package:hooks_riverpod/hooks_riverpod.dart';
-import 'package:motor/motor.dart';
-
+import 'package:chessever/desktop/services/desktop_web_navigation.dart';
 import 'package:chessever/desktop/state/active_player.dart';
-import 'package:chessever/desktop/state/current_user_profile.dart';
-import 'package:chessever/desktop/widgets/cursor_mode.dart';
 import 'package:chessever/desktop/widgets/desktop_context_menu.dart';
-import 'package:chessever/desktop/widgets/desktop_player_title_chip.dart';
+import 'package:chessever/desktop/widgets/desktop_rankings_button.dart';
 import 'package:chessever/desktop/widgets/desktop_search_field.dart';
-import 'package:chessever/desktop/widgets/desktop_user_profile_button.dart';
-import 'package:chessever/desktop/widgets/list_keyboard_scroll.dart';
-import 'package:chessever/desktop/widgets/new_tab_modifier.dart';
-import 'package:chessever/desktop/widgets/spring_scroll_physics.dart';
-import 'package:chessever/desktop/widgets/spring_tokens.dart';
-import 'package:chessever/providers/favorite_players_provider.dart';
-import 'package:chessever/repository/favorites/models/favorite_player.dart';
-import 'package:chessever/repository/gamebase/memorial_player.dart';
-import 'package:chessever/screens/players/providers/player_providers.dart';
-import 'package:chessever/services/fide_photo_service.dart';
-import 'package:chessever/theme/app_theme.dart';
-
-import 'package:chessever/widgets/federation_flag.dart';
-import 'package:chessever/widgets/player_initials_avatar.dart';
 import 'package:chessever/desktop/widgets/desktop_spinner.dart';
+import 'package:chessever/desktop/widgets/new_tab_modifier.dart';
+import 'package:chessever/providers/favorite_players_provider.dart';
+import 'package:chessever/theme/app_theme.dart';
+import 'package:chessever/widgets/federation_flag.dart';
+import 'package:flutter/widgets.dart';
+import 'package:flutter_hooks/flutter_hooks.dart';
+import 'package:forui/forui.dart';
+import 'package:hooks_riverpod/hooks_riverpod.dart';
+import 'package:url_launcher/url_launcher.dart';
 
-/// Desktop rankings route.
-///
-/// Uses the same player pagination/search provider as onboarding, but presents
-/// it as a persistent desktop main route: search, scroll, open a profile, and
-/// favorite/unfavorite directly from the list.
-class RankingsPane extends HookConsumerWidget {
-  const RankingsPane({super.key});
+import 'package:chessever/desktop/rankings/rankings_location.dart';
+import 'package:chessever/desktop/rankings/rankings_reader.dart';
+
+typedef _Navigate = void Function(RankingsLocation);
+
+class RankingsPane extends ConsumerWidget {
+  const RankingsPane({required this.tabId, super.key});
+
+  final String tabId;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final searchController = useTextEditingController();
-    final scrollController = useDesktopScrollController();
-    final debounceTimer = useRef<Timer?>(null);
-    final asyncPlayers = ref.watch(playerPaginationProvider);
-    final favorites = ref.watch(favoritePlayersProviderNew);
+    final location =
+        ref.watch(
+          rankingsLocationByTabProvider.select((locations) => locations[tabId]),
+        ) ??
+        rankingsHome;
+    final container = ProviderScope.containerOf(context, listen: false);
+    void navigate(RankingsLocation next) =>
+        setRankingsLocation(container, tabId, next);
 
-    useEffect(() {
-      var disposed = false;
+    return ColoredBox(
+      color: kBackgroundColor,
+      child: switch (location.page) {
+        RankingsPage.hub => _RankingsHub(
+          anchor: location.anchor,
+          navigate: navigate,
+        ),
+        RankingsPage.players => _CategoryDirectory(navigate: navigate),
+        RankingsPage.category => _CategoryPage(
+          location: location,
+          navigate: navigate,
+        ),
+        RankingsPage.federations => _FederationDirectory(navigate: navigate),
+        RankingsPage.country => _CountryPage(
+          location: location,
+          navigate: navigate,
+        ),
+      },
+    );
+  }
+}
 
-      // Riverpod forbids synchronous provider mutations while this hook is
-      // mounted during build, so kick the initial load to the next event turn.
-      unawaited(
-        Future<void>(() {
-          if (disposed) return;
-          unawaited(
-            ref.read(playerPaginationProvider.notifier).initFirstPage(),
-          );
-        }),
-      );
+class _RankingsHub extends HookWidget {
+  const _RankingsHub({required this.anchor, required this.navigate});
 
-      void onScroll() {
-        if (!scrollController.hasClients) return;
-        final remaining =
-            scrollController.position.maxScrollExtent -
-            scrollController.position.pixels;
-        if (remaining <= 280) {
-          unawaited(
-            ref.read(playerPaginationProvider.notifier).fetchNextPage(),
-          );
-        }
-      }
+  final String? anchor;
+  final _Navigate navigate;
 
-      scrollController.addListener(onScroll);
-      return () {
-        disposed = true;
-        debounceTimer.value?.cancel();
-        scrollController.removeListener(onScroll);
-      };
-    }, const []);
+  @override
+  Widget build(BuildContext context) {
+    final players = useMemoized(GlobalKey.new);
+    final federations = useMemoized(GlobalKey.new);
+    final scroll = useScrollController();
 
-    void submitSearch(String query) {
-      debounceTimer.value?.cancel();
-      debounceTimer.value = Timer(const Duration(milliseconds: 240), () {
-        ref.read(playerSearchQueryProvider.notifier).state = query;
-        unawaited(
-          ref
-              .read(playerPaginationProvider.notifier)
-              .setSearchQuery(query.trim()),
-        );
-      });
+    void goTo(String section) {
+      final target =
+          (section == 'players' ? players : federations).currentContext;
+      if (target != null) Scrollable.ensureVisible(target);
     }
 
-    final favoritePlayers = favorites.valueOrNull ?? const <FavoritePlayer>[];
+    useEffect(() {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!context.mounted) return;
+        if (anchor != null) {
+          goTo(anchor!);
+        } else if (scroll.hasClients) {
+          scroll.jumpTo(0);
+        }
+      });
+      return null;
+    }, [anchor]);
 
-    return Container(
-      color: kBackgroundColor,
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Padding(
-            padding: const EdgeInsets.fromLTRB(24, 16, 24, 12),
-            child: Row(
-              children: [
-                const Icon(
-                  Icons.groups_outlined,
-                  size: 18,
-                  color: kPrimaryColor,
+    return SingleChildScrollView(
+      controller: scroll,
+      padding: const EdgeInsets.all(24),
+      child: Align(
+        alignment: Alignment.topCenter,
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 1200),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              const _Title('World Chess Rankings'),
+              const SizedBox(height: 6),
+              const Text(
+                'Compare leading FIDE players and federations.',
+                style: TextStyle(color: kWhiteColor70),
+              ),
+              const SizedBox(height: 16),
+              _RankingsSearch(navigate: navigate),
+              const SizedBox(height: 12),
+              Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                children: [
+                  for (final (section, label) in [
+                    ('players', 'Player rankings'),
+                    ('federations', 'Federation rankings'),
+                  ])
+                    _Action(label, () {
+                      navigate(
+                        rankingsLocation(RankingsPage.hub, anchor: section),
+                      );
+                      goTo(section);
+                    }),
+                  _Action('Memorial', () => _openSite('/memorial')),
+                ],
+              ),
+              const SizedBox(height: 24),
+              _SectionHeading(
+                key: players,
+                title: 'Player rankings',
+                action: _Action(
+                  'View all player lists',
+                  () => navigate(rankingsLocation(RankingsPage.players)),
                 ),
-                const SizedBox(width: 10),
-                const Text(
-                  'Rankings',
-                  style: TextStyle(
-                    color: kWhiteColor,
-                    fontSize: 18,
-                    fontWeight: FontWeight.w800,
-                    height: 1,
-                  ),
-                ),
-                const Spacer(),
-                DesktopSearchField(
-                  controller: searchController,
-                  hintText: 'Search players',
-                  maxWidth: 420,
-                  onChanged: submitSearch,
-                  onClear: () => submitSearch(''),
-                ),
-                const SizedBox(width: 10),
-                DesktopUserProfileButton(
-                  size: 32,
-                  showLabel: true,
-                  onPress: () => openCurrentUserProfileTab(ref),
-                ),
-              ],
-            ),
-          ),
-          Expanded(
-            child: asyncPlayers.when(
-              data: (players) {
-                if (players.isEmpty) {
-                  return _PlayersEmpty(
-                    isSearching: searchController.text.isNotEmpty,
+              ),
+              const SizedBox(height: 8),
+              LayoutBuilder(
+                builder: (context, constraints) {
+                  const gap = 12.0;
+                  final width = constraints.maxWidth;
+                  final columns = math.min(
+                    3,
+                    math.max(1, ((width + gap) / 275).floor()),
                   );
-                }
-                return _PlayersList(
-                  controller: scrollController,
-                  players: players,
-                  favoritePlayers: favoritePlayers,
-                );
-              },
-              loading: () => const _CenteredSpinner(),
-              error:
-                  (error, _) => _PlayersError(
-                    message: 'Could not load players: $error',
-                    onRetry:
-                        () => unawaited(
-                          ref
-                              .read(playerPaginationProvider.notifier)
-                              .initFirstPage(),
+                  final cardWidth = (width - gap * (columns - 1)) / columns;
+                  return Wrap(
+                    spacing: gap,
+                    runSpacing: gap,
+                    children: [
+                      for (final list in RankingList.values)
+                        SizedBox(
+                          width: cardWidth,
+                          child: _RankingPreview(
+                            list: list,
+                            navigate: navigate,
+                          ),
                         ),
-                  ),
-            ),
+                    ],
+                  );
+                },
+              ),
+              const SizedBox(height: 24),
+              _SectionHeading(
+                key: federations,
+                title: 'Federation rankings',
+                action: _Action(
+                  'View all countries',
+                  () => navigate(rankingsLocation(RankingsPage.federations)),
+                ),
+              ),
+              const Text(
+                'Official FIDE ranking by the average classical rating of each federation’s top 10 active players.',
+                style: TextStyle(color: kWhiteColor70),
+              ),
+              const SizedBox(height: 8),
+              _FederationList(navigate: navigate, preview: true),
+            ],
           ),
-        ],
+        ),
       ),
     );
   }
 }
 
-class _PlayersList extends HookConsumerWidget {
-  const _PlayersList({
-    required this.controller,
-    required this.players,
-    required this.favoritePlayers,
-  });
+class _RankingsSearch extends HookConsumerWidget {
+  const _RankingsSearch({required this.navigate});
 
-  final ScrollController controller;
-  final List<Map<String, dynamic>> players;
-  final List<FavoritePlayer> favoritePlayers;
+  final _Navigate navigate;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final notifier = ref.read(playerPaginationProvider.notifier);
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(24, 0, 24, 24),
-      child: DecoratedBox(
-        decoration: BoxDecoration(
-          color: kBlack2Color,
-          borderRadius: BorderRadius.circular(8),
-          border: Border.all(color: kDividerColor),
-        ),
-        child: ListKeyboardScrollFocus(
+    final controller = useTextEditingController();
+    final input = useListenable(controller).text.trim();
+    final debounced = useState('');
+    final query = input == debounced.value ? input : '';
+    useEffect(() {
+      final timer = Timer(const Duration(milliseconds: 250), () {
+        debounced.value = input;
+      });
+      return timer.cancel;
+    }, [input]);
+    final playerResults =
+        query.length >= 3
+            ? ref.watch(rankingSearchProvider(query))
+            : const AsyncData(<RankedPlayer>[]);
+    final federations =
+        input.length >= 2
+            ? ref.watch(rankedFederationsProvider).valueOrNull
+            : null;
+    final needle = input.toLowerCase();
+    final matchingFederations =
+        federations
+            ?.where(
+              (value) =>
+                  value.name.toLowerCase().contains(needle) ||
+                  value.code.toLowerCase().startsWith(needle),
+            )
+            .take(5) ??
+        const <RankedFederation>[];
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        DesktopSearchField(
           controller: controller,
-          step: 72,
-          child: ListView.separated(
-            controller: controller,
-            physics: const DesktopScrollPhysics(),
-            padding: const EdgeInsets.symmetric(vertical: 6),
-            itemCount: players.length + (notifier.hasMore ? 1 : 0),
-            separatorBuilder:
-                (_, index) =>
-                    index >= players.length - 1
-                        ? const SizedBox.shrink()
-                        : const Divider(height: 1, color: kDividerColor),
-            itemBuilder: (context, index) {
-              if (index >= players.length) {
-                return const _LoadMoreRow();
-              }
-
-              final player = players[index];
-              final favorite = _isFavorite(
-                player,
-                favoritePlayers: favoritePlayers,
-              );
-              return _PlayerTile(
-                key: ValueKey(_playerKey(player, index)),
-                player: player,
-                rank: index + 1,
-                isFavorite: favorite,
-                onOpen:
-                    ({required bool inNewTab}) =>
-                        _openPlayer(ref, player, focus: !inNewTab),
-                onContextMenu: (position) async {
-                  final action = await showDesktopContextMenu<_PlayerRowAction>(
-                    context: context,
-                    position: position,
-                    entries: [
-                      const DesktopContextMenuItem<_PlayerRowAction>(
-                        value: _PlayerRowAction.openProfile,
-                        icon: Icons.person_outline_rounded,
-                        label: 'Open profile',
-                      ),
-                      const DesktopContextMenuItem<_PlayerRowAction>(
-                        value: _PlayerRowAction.openInNewTab,
-                        icon: Icons.open_in_new_rounded,
-                        label: 'Open in new tab',
-                        shortcut: '⌘·Click',
-                      ),
-                      const DesktopContextMenuDivider<_PlayerRowAction>(),
-                      DesktopContextMenuItem<_PlayerRowAction>(
-                        value: _PlayerRowAction.toggleFavorite,
-                        icon:
-                            favorite
-                                ? Icons.star_rounded
-                                : Icons.star_outline_rounded,
-                        label:
-                            favorite
-                                ? 'Remove from favorites'
-                                : 'Add to favorites',
-                      ),
-                    ],
-                  );
-                  if (action == null) return;
-                  switch (action) {
-                    case _PlayerRowAction.openProfile:
-                      _openPlayer(ref, player, focus: true);
-                      break;
-                    case _PlayerRowAction.openInNewTab:
-                      _openPlayer(ref, player, focus: false);
-                      break;
-                    case _PlayerRowAction.toggleFavorite:
-                      if (!context.mounted) return;
-                      await _toggleFavorite(
-                        context,
-                        ref,
-                        player,
-                        isFavorite: favorite,
-                      );
-                      break;
-                  }
-                },
-                onFavoriteTap:
-                    () => _toggleFavorite(
-                      context,
-                      ref,
-                      player,
-                      isFavorite: favorite,
-                    ),
-              );
-            },
-          ),
+          onChanged: (_) {},
+          hintText: 'Player name, FIDE ID, or country',
+          maxWidth: 460,
         ),
-      ),
-    );
-  }
-}
-
-enum _PlayerRowAction { openProfile, openInNewTab, toggleFavorite }
-
-class _PlayerTile extends StatefulWidget {
-  const _PlayerTile({
-    super.key,
-    required this.player,
-    required this.rank,
-    required this.isFavorite,
-    required this.onOpen,
-    required this.onContextMenu,
-    required this.onFavoriteTap,
-  });
-
-  final Map<String, dynamic> player;
-  final int rank;
-  final bool isFavorite;
-
-  /// Tap handler. `inNewTab` is true when Cmd/Ctrl is held — opens the
-  /// profile in a background tab (Chrome convention).
-  final void Function({required bool inNewTab}) onOpen;
-  final void Function(Offset globalPosition) onContextMenu;
-  final Future<void> Function() onFavoriteTap;
-
-  @override
-  State<_PlayerTile> createState() => _PlayerTileState();
-}
-
-class _PlayerTileState extends State<_PlayerTile> {
-  bool _hovered = false;
-  bool _pressed = false;
-
-  @override
-  Widget build(BuildContext context) {
-    final name = desktopPlayerDisplayName(widget.player);
-    final title = _playerTitle(widget.player);
-    final federation = _playerFederation(widget.player);
-    final fideId = _playerFideId(widget.player);
-    final rating = _playerRating(widget.player);
-
-    return ClickCursor(
-      child: MouseRegion(
-        onEnter: (_) => setState(() => _hovered = true),
-        onExit:
-            (_) => setState(() {
-              _hovered = false;
-              _pressed = false;
-            }),
-        child: GestureDetector(
-          behavior: HitTestBehavior.opaque,
-          onTap: () => widget.onOpen(inNewTab: isNewTabModifierPressed()),
-          onSecondaryTapDown:
-              (details) => widget.onContextMenu(details.globalPosition),
-          onTapDown: (_) => setState(() => _pressed = true),
-          onTapUp: (_) => setState(() => _pressed = false),
-          onTapCancel: () => setState(() => _pressed = false),
-          child: SingleMotionBuilder(
-            value: _pressed ? 0.99 : (_hovered ? 1.003 : 1.0),
-            motion: _pressed ? DesktopMotion.tap : DesktopMotion.hover,
-            builder:
-                (context, scale, child) => Transform.scale(
-                  scale: scale,
-                  // Rasterized only while off rest: the grid of tiles must
-                  // not each carry an image-filter layer while idle.
-                  filterQuality: _scaleFilter(scale),
-                  child: child,
-                ),
-            // The fill rides the same hover spring as the scale, so the
-            // tile brightens and grows together instead of a 140 ms fade
-            // finishing well before the spring settles.
-            child: SingleMotionBuilder(
-              value: _hovered ? 1.0 : 0.0,
-              motion: DesktopMotion.hover,
-              builder:
-                  (context, h, child) => ColoredBox(
-                    color:
-                        Color.lerp(
-                          kBlack2Color,
-                          kBlack3Color,
-                          h.clamp(0.0, 1.0),
-                        )!,
-                    child: child,
+        if (matchingFederations.isNotEmpty || query.length >= 3)
+          SizedBox(
+            width: 460,
+            child: _Panel(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  for (final federation in matchingFederations)
+                    _FederationRow(federation, navigate, showRank: false),
+                  playerResults.when(
+                    data:
+                        (players) =>
+                            players.isEmpty && matchingFederations.isEmpty
+                                ? const _Message(
+                                  'No matching players or federations.',
+                                )
+                                : Column(
+                                  children: [
+                                    for (final player in players)
+                                      _PlayerRow(player, RankingList.classical),
+                                  ],
+                                ),
+                    loading: () => const _Loading(),
+                    error:
+                        (_, _) => _Message(
+                          'Could not search players.',
+                          action: _Action(
+                            'Retry',
+                            () => ref.invalidate(rankingSearchProvider(query)),
+                          ),
+                        ),
                   ),
-              child: Padding(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 14,
-                  vertical: 10,
-                ),
-                child: Row(
-                  children: [
-                    _PlayerRank(label: desktopPlayerRankLabel(widget.rank)),
-                    const SizedBox(width: 12),
-                    _PlayerAvatar(
-                      fideId: fideId,
-                      playerName: name,
-                      memorialSourceIdentity: _stringField(
-                        widget.player,
-                        const ['memorialSourceIdentity'],
-                      ),
-                      initials: _initials(name),
-                      size: 44,
-                    ),
-                    const SizedBox(width: 12),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Row(
-                            children: [
-                              if (title != null) ...[
-                                DesktopPlayerTitleChip(
-                                  title: title,
-                                  compact: true,
-                                ),
-                                const SizedBox(width: 6),
-                              ],
-                              Expanded(
-                                child: Text(
-                                  name.isEmpty ? 'Unknown player' : name,
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: const TextStyle(
-                                    color: kWhiteColor,
-                                    fontSize: 13,
-                                    fontWeight: FontWeight.w600,
-                                  ),
-                                ),
-                              ),
-                            ],
-                          ),
-                          const SizedBox(height: 5),
-                          Row(
-                            children: [
-                              if (federation != null) ...[
-                                FederationFlag(
-                                  federation: federation,
-                                  width: 18,
-                                  height: 13,
-                                  borderRadius: BorderRadius.circular(2),
-                                ),
-                                const SizedBox(width: 6),
-                                Text(
-                                  federation.toUpperCase(),
-                                  style: const TextStyle(
-                                    color: kWhiteColor70,
-                                    fontSize: 11,
-                                  ),
-                                ),
-                              ],
-                              if (rating != null) ...[
-                                if (federation != null)
-                                  const SizedBox(width: 12),
-                                const Icon(
-                                  Icons.equalizer_rounded,
-                                  size: 13,
-                                  color: kLightGreyColor,
-                                ),
-                                const SizedBox(width: 4),
-                                Text(
-                                  rating.toString(),
-                                  style: const TextStyle(
-                                    color: kWhiteColor70,
-                                    fontSize: 11,
-                                    fontFeatures: [
-                                      FontFeature.tabularFigures(),
-                                    ],
-                                  ),
-                                ),
-                              ],
-                              if (fideId.isNotEmpty) ...[
-                                const SizedBox(width: 12),
-                                Text(
-                                  'FIDE $fideId',
-                                  style: const TextStyle(
-                                    color: kLightGreyColor,
-                                    fontSize: 11,
-                                  ),
-                                ),
-                              ],
-                            ],
-                          ),
-                        ],
-                      ),
-                    ),
-                    const SizedBox(width: 10),
-                    _FavoriteToggle(
-                      active: widget.isFavorite,
-                      onTap: () => unawaited(widget.onFavoriteTap()),
-                    ),
-                  ],
-                ),
+                ],
               ),
             ),
           ),
-        ),
-      ),
+      ],
     );
   }
 }
 
-class _FavoriteToggle extends StatefulWidget {
-  const _FavoriteToggle({required this.active, required this.onTap});
+class _RankingPreview extends HookConsumerWidget {
+  const _RankingPreview({required this.list, required this.navigate});
 
-  final bool active;
-  final VoidCallback onTap;
-
-  @override
-  State<_FavoriteToggle> createState() => _FavoriteToggleState();
-}
-
-class _FavoriteToggleState extends State<_FavoriteToggle> {
-  bool _hovered = false;
-  bool _pressed = false;
+  final RankingList list;
+  final _Navigate navigate;
 
   @override
-  Widget build(BuildContext context) {
-    return ClickCursor(
-      child: MouseRegion(
-        onEnter: (_) => setState(() => _hovered = true),
-        onExit:
-            (_) => setState(() {
-              _hovered = false;
-              _pressed = false;
-            }),
-        child: GestureDetector(
-          behavior: HitTestBehavior.opaque,
-          onTap: widget.onTap,
-          onTapDown: (_) => setState(() => _pressed = true),
-          onTapUp: (_) => setState(() => _pressed = false),
-          onTapCancel: () => setState(() => _pressed = false),
-          child: SingleMotionBuilder(
-            value: _pressed ? 0.97 : (_hovered ? 1.02 : 1.0),
-            motion: _pressed ? DesktopMotion.tap : DesktopMotion.hover,
-            builder:
-                (context, scale, child) => Transform.scale(
-                  scale: scale,
-                  filterQuality: _scaleFilter(scale),
-                  child: child,
-                ),
-            child: Container(
-              width: 30,
-              height: 30,
-              alignment: Alignment.center,
-              child: Icon(
-                widget.active
-                    ? Icons.favorite_rounded
-                    : Icons.favorite_border_rounded,
-                size: 19,
-                color: widget.active ? kPrimaryColor : kWhiteColor70,
-              ),
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-class _PlayerAvatar extends HookWidget {
-  const _PlayerAvatar({
-    required this.fideId,
-    required this.playerName,
-    required this.memorialSourceIdentity,
-    required this.initials,
-    required this.size,
-  });
-
-  final String fideId;
-  final String playerName;
-  final String memorialSourceIdentity;
-  final String initials;
-  final double size;
-
-  @override
-  Widget build(BuildContext context) {
-    final photoFuture = useMemoized(() {
-      final memorialUrl = memorialPlayerPhotoUrl(
-        playerName: playerName,
-        sourceIdentity:
-            memorialSourceIdentity.isEmpty ? null : memorialSourceIdentity,
-      );
-      if (fideId.isEmpty) return Future<String?>.value(memorialUrl);
-      return (() async =>
-          await FidePhotoService.getPhotoUrlOrNull(fideId) ?? memorialUrl)();
-    }, [fideId, playerName, memorialSourceIdentity]);
-    final photo = useFuture(photoFuture).data;
-
-    return PlayerInitialsAvatarCompact(
-      photoUrl: photo,
-      initials: initials,
-      size: size,
-      borderRadius: size / 2,
-    );
-  }
-}
-
-class _PlayerRank extends StatelessWidget {
-  const _PlayerRank({required this.label});
-
-  final String label;
-
-  @override
-  Widget build(BuildContext context) {
-    return SizedBox(
-      width: 34,
-      child: Text(
-        label,
-        textAlign: TextAlign.right,
-        style: const TextStyle(
-          color: kWhiteColor70,
-          fontSize: 12,
-          fontWeight: FontWeight.w600,
-          height: 1,
-        ),
-      ),
-    );
-  }
-}
-
-class _LoadMoreRow extends StatelessWidget {
-  const _LoadMoreRow();
-
-  @override
-  Widget build(BuildContext context) {
-    return const SizedBox(
-      height: 54,
-      child: Center(
-        child: SizedBox(
-          width: 16,
-          height: 16,
-          child: DesktopSpinner(
-            strokeWidth: 2,
-            valueColor: AlwaysStoppedAnimation(kPrimaryColor),
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-class _CenteredSpinner extends StatelessWidget {
-  const _CenteredSpinner();
-
-  @override
-  Widget build(BuildContext context) {
-    return const Center(
-      child: SizedBox(
-        width: 18,
-        height: 18,
-        child: DesktopSpinner(
-          strokeWidth: 2,
-          valueColor: AlwaysStoppedAnimation(kPrimaryColor),
-        ),
-      ),
-    );
-  }
-}
-
-class _PlayersEmpty extends StatelessWidget {
-  const _PlayersEmpty({required this.isSearching});
-
-  final bool isSearching;
-
-  @override
-  Widget build(BuildContext context) {
-    return Center(
+  Widget build(BuildContext context, WidgetRef ref) {
+    final group = useState(RankingGroup.open);
+    final category = rankingCategory(list, group.value);
+    final results = ref.watch(rankingPreviewProvider(category));
+    return _Panel(
       child: Padding(
-        padding: const EdgeInsets.all(32),
-        child: Text(
-          isSearching ? 'No players found' : 'No players available yet.',
-          textAlign: TextAlign.center,
-          style: const TextStyle(color: kLightGreyColor, fontSize: 12),
-        ),
-      ),
-    );
-  }
-}
-
-class _PlayersError extends StatelessWidget {
-  const _PlayersError({required this.message, required this.onRetry});
-
-  final String message;
-  final VoidCallback onRetry;
-
-  @override
-  Widget build(BuildContext context) {
-    return Center(
-      child: Padding(
-        padding: const EdgeInsets.all(32),
+        padding: const EdgeInsets.all(10),
         child: Column(
-          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            Text(
-              message,
-              textAlign: TextAlign.center,
-              style: const TextStyle(color: kRedColor, fontSize: 12),
+            Padding(
+              padding: const EdgeInsets.only(left: 8),
+              child: _Title(list.label, small: true),
             ),
-            const SizedBox(height: 12),
-            ClickCursor(
-              child: GestureDetector(
-                behavior: HitTestBehavior.opaque,
-                onTap: onRetry,
-                child: Container(
-                  height: 32,
-                  padding: const EdgeInsets.symmetric(horizontal: 12),
-                  alignment: Alignment.center,
-                  decoration: BoxDecoration(
-                    color: kBlack2Color,
-                    borderRadius: BorderRadius.circular(6),
-                    border: Border.all(color: kDividerColor),
+            const SizedBox(height: 6),
+            Wrap(
+              children: [
+                for (final option in RankingGroup.values)
+                  _Action(
+                    option.label,
+                    () => group.value = option,
+                    selected: group.value == option,
                   ),
-                  child: const Text(
-                    'Retry',
-                    style: TextStyle(
-                      color: kWhiteColor,
-                      fontSize: 12,
-                      fontWeight: FontWeight.w600,
+              ],
+            ),
+            SizedBox(
+              height: 120,
+              child: results.when(
+                data:
+                    (page) =>
+                        page.players.isEmpty
+                            ? const _Message('No rated players.')
+                            : Column(
+                              children: [
+                                for (final (index, player)
+                                    in page.players.take(3).indexed)
+                                  _PlayerRow(
+                                    player,
+                                    list,
+                                    rank: index + 1,
+                                    compact: true,
+                                  ),
+                              ],
+                            ),
+                loading: () => const _Loading(),
+                error:
+                    (_, _) => _Message(
+                      'Could not load rankings.',
+                      action: _Action(
+                        'Retry',
+                        () => ref.invalidate(rankingPreviewProvider(category)),
+                      ),
                     ),
-                  ),
-                ),
+              ),
+            ),
+            _Action(
+              'Full list',
+              () => navigate(
+                rankingsLocation(RankingsPage.category, slug: category.slug),
               ),
             ),
           ],
@@ -714,87 +346,728 @@ class _PlayersError extends StatelessWidget {
   }
 }
 
-Future<void> _toggleFavorite(
-  BuildContext context,
-  WidgetRef ref,
-  Map<String, dynamic> player, {
-  required bool isFavorite,
-}) => setDesktopPlayerFavorite(
-  context,
-  ref,
-  favorite: !isFavorite,
-  playerName: _playerName(player),
-  fideId: _playerFideId(player).isEmpty ? null : _playerFideId(player),
-  countryCode: _playerFederation(player),
-  rating: _playerRating(player),
-  title: _playerTitle(player),
-  gamebasePlayerId: _stringField(player, const ['gamebasePlayerId']),
-  memorialSourceIdentity: _stringField(player, const [
-    'memorialSourceIdentity',
-  ]),
-  memorialRouteId: _stringField(player, const ['memorialRouteId']),
-);
+class _CategoryDirectory extends StatelessWidget {
+  const _CategoryDirectory({required this.navigate});
 
-void _openPlayer(
-  WidgetRef ref,
-  Map<String, dynamic> player, {
-  bool focus = true,
-}) {
-  final name = _playerName(player);
-  if (name.isEmpty) return;
-  openPlayerProfile(
-    ref,
-    PlayerProfileArgs(
-      playerName: name,
-      fideId: int.tryParse(_playerFideId(player)),
-      title: _playerTitle(player),
-      federation: _playerFederation(player),
-      rating: _playerRating(player),
-      gamebasePlayerId: _stringField(player, const ['gamebasePlayerId']),
-      memorialSourceIdentity: _stringField(player, const [
-        'memorialSourceIdentity',
-      ]),
-      memorialRouteId: _stringField(player, const ['memorialRouteId']),
-    ),
-    focus: focus,
+  final _Navigate navigate;
+
+  @override
+  Widget build(BuildContext context) => _Directory(
+    title: 'Player rankings',
+    actions: [_Action('Rankings', () => navigate(rankingsHome))],
+    children: [
+      for (final (label, categories) in [
+        for (final list in RankingList.values)
+          (
+            list.label,
+            [
+              for (final group in RankingGroup.values)
+                rankingCategory(list, group),
+            ],
+          ),
+        ('Featured', featuredRankingCategories),
+      ]) ...[
+        _Title(label, small: true),
+        const SizedBox(height: 6),
+        Wrap(
+          spacing: 8,
+          runSpacing: 6,
+          children: [
+            for (final category in categories)
+              _Action(
+                category.label,
+                () => navigate(
+                  rankingsLocation(RankingsPage.category, slug: category.slug),
+                ),
+              ),
+          ],
+        ),
+        const SizedBox(height: 18),
+      ],
+    ],
   );
 }
 
-bool _isFavorite(
-  Map<String, dynamic> player, {
-  required List<FavoritePlayer> favoritePlayers,
-}) {
-  final fideId = _playerFideId(player).toLowerCase();
-  final name = _playerName(player);
-  final memorialIdentity = _stringField(player, const [
-    'memorialSourceIdentity',
-  ]);
-  return favoritePlayers.any(
-    (favorite) => favoritePlayerMatchesIdentity(
-      favorite,
-      fideId: fideId,
-      playerName: name,
-      memorialSourceIdentity: memorialIdentity,
+class _CategoryPage extends StatelessWidget {
+  const _CategoryPage({required this.location, required this.navigate});
+
+  final RankingsLocation location;
+  final _Navigate navigate;
+
+  @override
+  Widget build(BuildContext context) {
+    final category = rankingCategories[location.slug];
+    final actions = [
+      _Action(
+        'All player lists',
+        () => navigate(rankingsLocation(RankingsPage.players)),
+      ),
+    ];
+    if (category == null) {
+      return _Directory(
+        title: 'Ranking list unavailable',
+        actions: actions,
+        children: const [_Message('This ranking list could not be found.')],
+      );
+    }
+
+    return _Directory(
+      title: category.label,
+      actions: actions,
+      body: _rankingTable((
+        category: category.slug,
+        country: null,
+        list: category.list,
+        all: location.all,
+      )),
+      children: [
+        _ScopeOptions(
+          location.all,
+          (all) => navigate(
+            rankingsLocation(
+              RankingsPage.category,
+              slug: category.slug,
+              all: all,
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+class _FederationDirectory extends StatelessWidget {
+  const _FederationDirectory({required this.navigate});
+
+  final _Navigate navigate;
+
+  @override
+  Widget build(BuildContext context) => _Directory(
+    title: 'FIDE country rankings',
+    actions: [_Action('Rankings', () => navigate(rankingsHome))],
+    body: _FederationList(navigate: navigate),
+  );
+}
+
+class _FederationList extends ConsumerWidget {
+  const _FederationList({required this.navigate, this.preview = false});
+
+  final _Navigate navigate;
+  final bool preview;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    return ref
+        .watch(rankedFederationsProvider)
+        .when(
+          loading: () => const _Loading(),
+          error:
+              (_, _) => _Message(
+                'Could not load federation rankings.',
+                action: _Action(
+                  'Retry',
+                  () => ref.invalidate(rankedFederationsProvider),
+                ),
+              ),
+          data: (federations) {
+            final rows =
+                preview
+                    ? federations
+                        .where(
+                          (entry) =>
+                              entry.rank != null && entry.average != null,
+                        )
+                        .take(10)
+                        .toList()
+                    : federations;
+            if (rows.isEmpty) {
+              return const _Message('No federation rankings available.');
+            }
+            final header = const _Row(
+              rank: 'Rank',
+              label: 'Federation',
+              value: 'Top 10 avg.',
+              header: true,
+            );
+            if (preview) {
+              return _Panel(
+                child: Column(
+                  children: [
+                    header,
+                    for (final entry in rows) _FederationRow(entry, navigate),
+                  ],
+                ),
+              );
+            }
+            return _Panel(
+              child: Column(
+                children: [
+                  header,
+                  Expanded(
+                    child: ListView.builder(
+                      itemCount: rows.length,
+                      itemBuilder:
+                          (_, index) => _FederationRow(rows[index], navigate),
+                    ),
+                  ),
+                ],
+              ),
+            );
+          },
+        );
+  }
+}
+
+class _CountryPage extends ConsumerWidget {
+  const _CountryPage({required this.location, required this.navigate});
+
+  final RankingsLocation location;
+  final _Navigate navigate;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final back = _Action(
+      'All countries',
+      () => navigate(rankingsLocation(RankingsPage.federations)),
+    );
+    return ref
+        .watch(rankedFederationsProvider)
+        .when(
+          loading:
+              () => _Directory(
+                title: 'Country rankings',
+                actions: [back],
+                body: const _Loading(),
+              ),
+          error:
+              (_, _) => _Directory(
+                title: 'Country rankings',
+                actions: [back],
+                body: _Message(
+                  'Could not load the federation.',
+                  action: _Action(
+                    'Retry',
+                    () => ref.invalidate(rankedFederationsProvider),
+                  ),
+                ),
+              ),
+          data: (federations) {
+            final country =
+                federations
+                    .where((entry) => entry.slug == location.slug)
+                    .firstOrNull;
+            if (country == null) {
+              return _Directory(
+                title: 'Country rankings',
+                actions: [back],
+                body: const _Message('This federation could not be found.'),
+              );
+            }
+            void select(RankingList list, bool all) => navigate(
+              rankingsLocation(
+                RankingsPage.country,
+                slug: country.slug,
+                list: list,
+                all: all,
+              ),
+            );
+            return _Directory(
+              title: '${country.name} player rankings',
+              actions: [
+                back,
+                _Action(
+                  'Country news',
+                  () =>
+                      _openSite('/chess-players/country/${country.slug}/news'),
+                ),
+              ],
+              body: _rankingTable((
+                category: null,
+                country: country.code,
+                list: location.list,
+                all: location.all,
+              )),
+              children: [
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
+                  children: [
+                    for (final list in RankingList.values)
+                      _Action(
+                        list.label,
+                        () => select(list, location.all),
+                        selected: list == location.list,
+                      ),
+                    const SizedBox(width: 12),
+                    _ScopeOptions(
+                      location.all,
+                      (all) => select(location.list, all),
+                    ),
+                  ],
+                ),
+              ],
+            );
+          },
+        );
+  }
+}
+
+Widget _rankingTable(RankingQuery query) =>
+    _RankingTable(key: ValueKey(query), query: query);
+
+class _RankingTable extends ConsumerStatefulWidget {
+  const _RankingTable({required this.query, super.key});
+
+  final RankingQuery query;
+
+  @override
+  ConsumerState<_RankingTable> createState() => _RankingTableState();
+}
+
+class _RankingTableState extends ConsumerState<_RankingTable> {
+  final _players = <RankedPlayer>[];
+  final _seenPlayers = <int>{};
+  final _usedCursors = <String>{};
+  String? _nextCursor;
+  bool _loading = false;
+  bool _failed = false;
+
+  @override
+  void initState() {
+    super.initState();
+    unawaited(_load());
+  }
+
+  Future<void> _load() async {
+    if (_loading) return;
+    final cursor = _nextCursor;
+    setState(() {
+      _loading = true;
+      _failed = false;
+    });
+    try {
+      final result = await ref
+          .read(rankingsReaderProvider)
+          .players(widget.query, cursor: cursor);
+      if (!mounted) return;
+      setState(() {
+        _players.addAll(
+          result.players.where((player) => _seenPlayers.add(player.id)),
+        );
+        if (cursor != null) _usedCursors.add(cursor);
+        final next = result.nextCursor;
+        _nextCursor = _usedCursors.contains(next) ? null : next;
+        _loading = false;
+      });
+    } catch (_) {
+      if (!mounted) return;
+      setState(() {
+        _loading = false;
+        _failed = true;
+      });
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final status =
+        _loading
+            ? const _Loading()
+            : _failed
+            ? _Message(
+              'Could not load rankings.',
+              action: _Action('Retry', _load),
+            )
+            : _players.isEmpty
+            ? const _Message('No rated players in this list.')
+            : _nextCursor != null
+            ? _Message(null, action: _Action('Load more', _load))
+            : null;
+    return _Panel(
+      child: Column(
+        children: [
+          _Row(
+            rank: 'Rank',
+            label: 'Player',
+            value: widget.query.list.label,
+            header: true,
+          ),
+          Expanded(
+            child: ListView.builder(
+              itemCount: _players.length + (status == null ? 0 : 1),
+              itemBuilder:
+                  (_, index) =>
+                      index == _players.length
+                          ? status!
+                          : _PlayerRow(
+                            _players[index],
+                            widget.query.list,
+                            rank: index + 1,
+                          ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _PlayerRow extends ConsumerWidget {
+  const _PlayerRow(this.player, this.list, {this.rank, this.compact = false});
+
+  final RankedPlayer player;
+  final RankingList list;
+  final int? rank;
+  final bool compact;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final name = stripDesktopPlayerTitlePrefix(player.name, player.title);
+    void open() {
+      final path = player.profilePath;
+      if (path != null) {
+        final uri = Uri.tryParse(path);
+        if (uri != null &&
+            !uri.hasScheme &&
+            !uri.hasAuthority &&
+            uri.pathSegments.firstOrNull == 'player') {
+          unawaited(
+            openDesktopAttachment(
+              Uri.https('chessever.com', uri.path),
+              ProviderScope.containerOf(context, listen: false),
+            ),
+          );
+          return;
+        }
+      }
+      openPlayerProfile(
+        ref,
+        PlayerProfileArgs(
+          playerName: name,
+          fideId: player.id,
+          title: player.title,
+          federation: player.federation,
+          rating: player.classical,
+        ),
+        focus: !isNewTabModifierPressed(),
+      );
+    }
+
+    final row = DesktopRankingsButton(
+      onPress: open,
+      child: _Row(
+        rank: rank == null ? null : desktopPlayerRankLabel(rank!),
+        label: [
+          if (player.title case final title? when title.isNotEmpty) title,
+          name,
+        ].join(' '),
+        flag: player.federation,
+        value: player.rating(list)?.toString(),
+        compact: compact,
+      ),
+    );
+    return GestureDetector(
+      onSecondaryTapUp: (event) async {
+        final favorites = ref.read(favoritePlayersProviderNew).valueOrNull;
+        final favorite =
+            favorites?.any(
+              (entry) => favoritePlayerMatchesIdentity(
+                entry,
+                fideId: '${player.id}',
+                playerName: name,
+              ),
+            ) ??
+            false;
+        final action = await showDesktopContextMenu<String>(
+          context: context,
+          position: event.globalPosition,
+          entries: [
+            const DesktopContextMenuItem(
+              value: 'profile',
+              label: 'Open profile',
+              icon: FIcons.userRound,
+            ),
+            DesktopContextMenuItem(
+              value: 'favorite',
+              label: favorite ? 'Remove from favorites' : 'Add to favorites',
+              icon: favorite ? FIcons.starOff : FIcons.star,
+            ),
+          ],
+        );
+        if (!context.mounted) return;
+        if (action == 'profile') open();
+        if (action == 'favorite') {
+          await setDesktopPlayerFavorite(
+            context,
+            ref,
+            favorite: !favorite,
+            playerName: name,
+            fideId: '${player.id}',
+            countryCode: player.federation,
+            rating: player.classical,
+            title: player.title,
+          );
+        }
+      },
+      child: row,
+    );
+  }
+}
+
+class _FederationRow extends StatelessWidget {
+  const _FederationRow(this.entry, this.navigate, {this.showRank = true});
+
+  final RankedFederation entry;
+  final _Navigate navigate;
+  final bool showRank;
+
+  @override
+  Widget build(BuildContext context) => DesktopRankingsButton(
+    onPress:
+        () =>
+            navigate(rankingsLocation(RankingsPage.country, slug: entry.slug)),
+    child: _Row(
+      rank: showRank ? entry.rank?.toString() ?? '–' : null,
+      flag: entry.code,
+      label: entry.name,
+      value: showRank ? entry.average?.toString() ?? '–' : entry.code,
     ),
   );
 }
 
-String _playerKey(Map<String, dynamic> player, int index) {
-  final fideId = _playerFideId(player);
-  if (fideId.isNotEmpty) return fideId;
-  final name = _playerName(player);
-  if (name.isNotEmpty) return name;
-  return 'player-$index';
+class _Row extends StatelessWidget {
+  const _Row({
+    this.rank,
+    required this.label,
+    this.flag,
+    this.value,
+    this.header = false,
+    this.compact = false,
+  });
+
+  final String? rank;
+  final String label;
+  final String? flag;
+  final String? value;
+  final bool header;
+  final bool compact;
+
+  @override
+  Widget build(BuildContext context) => Container(
+    height: compact ? 40 : 44,
+    padding: const EdgeInsets.symmetric(horizontal: 10),
+    decoration: BoxDecoration(
+      border: Border(bottom: BorderSide(color: kDividerColor)),
+    ),
+    child: Row(
+      children: [
+        if (rank != null)
+          SizedBox(
+            width: compact ? 24 : 48,
+            child: Text(rank!, style: const TextStyle(color: kWhiteColor70)),
+          ),
+        if (flag != null) ...[
+          FederationFlag(federation: flag, width: 18, height: 12),
+          const SizedBox(width: 8),
+        ],
+        Expanded(
+          child: Text(
+            label,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(
+              fontSize: 13,
+              color: header ? kWhiteColor70 : kWhiteColor,
+              fontWeight: header ? FontWeight.w600 : FontWeight.w500,
+            ),
+          ),
+        ),
+        if (value != null) ...[
+          const SizedBox(width: 8),
+          Text(
+            value!,
+            style: TextStyle(
+              color: header ? kWhiteColor70 : kWhiteColor,
+              fontWeight: FontWeight.w600,
+              fontFeatures: const [FontFeature.tabularFigures()],
+            ),
+          ),
+        ],
+      ],
+    ),
+  );
 }
 
-String _playerName(Map<String, dynamic> player) {
-  return _stringField(player, const ['name', 'playerName']);
+class _Directory extends StatelessWidget {
+  const _Directory({
+    required this.title,
+    required this.actions,
+    this.children = const [],
+    this.body,
+  });
+
+  final String title;
+  final List<Widget> actions;
+  final List<Widget> children;
+  final Widget? body;
+
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.all(24),
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Wrap(spacing: 8, runSpacing: 8, children: actions),
+        const SizedBox(height: 12),
+        _Title(title),
+        const SizedBox(height: 12),
+        if (body == null)
+          Expanded(child: ListView(children: children))
+        else ...[
+          ...children,
+          if (children.isNotEmpty) const SizedBox(height: 12),
+          Expanded(child: body!),
+        ],
+      ],
+    ),
+  );
+}
+
+class _ScopeOptions extends StatelessWidget {
+  const _ScopeOptions(this.all, this.select);
+  final bool all;
+  final ValueChanged<bool> select;
+
+  @override
+  Widget build(BuildContext context) => Wrap(
+    spacing: 4,
+    children: [
+      _Action('Active', () => select(false), selected: !all),
+      _Action('All players', () => select(true), selected: all),
+    ],
+  );
+}
+
+class _Title extends StatelessWidget {
+  const _Title(this.label, {this.small = false});
+  final String label;
+  final bool small;
+
+  @override
+  Widget build(BuildContext context) => Semantics(
+    header: true,
+    child: Text(
+      label,
+      style: TextStyle(
+        color: kWhiteColor,
+        fontWeight: FontWeight.w700,
+        fontSize: small ? 17 : 25,
+      ),
+    ),
+  );
+}
+
+class _SectionHeading extends StatelessWidget {
+  const _SectionHeading({required this.title, required this.action, super.key});
+  final String title;
+  final Widget action;
+
+  @override
+  Widget build(BuildContext context) => Wrap(
+    spacing: 12,
+    runSpacing: 4,
+    crossAxisAlignment: WrapCrossAlignment.center,
+    children: [_Title(title, small: true), action],
+  );
+}
+
+class _Panel extends StatelessWidget {
+  const _Panel({required this.child});
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) => Container(
+    decoration: BoxDecoration(
+      color: kBlack2Color,
+      borderRadius: BorderRadius.circular(8),
+      border: Border.all(color: kDividerColor),
+    ),
+    clipBehavior: Clip.antiAlias,
+    child: child,
+  );
+}
+
+class _Action extends StatelessWidget {
+  const _Action(this.label, this.onPress, {this.selected = false});
+  final String label;
+  final VoidCallback onPress;
+  final bool selected;
+
+  @override
+  Widget build(BuildContext context) => DesktopRankingsButton(
+    onPress: onPress,
+    selected: selected,
+    child: Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 8),
+      child: Text(
+        label,
+        style: TextStyle(
+          color: selected ? kPrimaryColor : kWhiteColor70,
+          fontSize: 13,
+          fontWeight: FontWeight.w600,
+        ),
+      ),
+    ),
+  );
+}
+
+class _Message extends StatelessWidget {
+  const _Message(this.label, {this.action});
+  final String? label;
+  final Widget? action;
+
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.all(10),
+    child: Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        if (label != null)
+          Text(label!, style: const TextStyle(color: kWhiteColor70)),
+        if (action != null) action!,
+      ],
+    ),
+  );
+}
+
+class _Loading extends StatelessWidget {
+  const _Loading();
+
+  @override
+  Widget build(BuildContext context) => const Padding(
+    padding: EdgeInsets.all(12),
+    child: Center(
+      child: SizedBox.square(
+        dimension: 18,
+        child: DesktopSpinner(strokeWidth: 2),
+      ),
+    ),
+  );
+}
+
+void _openSite(String path) {
+  unawaited(
+    launchUrl(
+      Uri.https('chessever.com', path),
+      mode: LaunchMode.externalApplication,
+    ),
+  );
 }
 
 @visibleForTesting
 String desktopPlayerDisplayName(Map<String, dynamic> player) {
   return stripDesktopPlayerTitlePrefix(
-    _playerName(player),
+    _stringField(player, const ['name', 'playerName']),
     _playerTitle(player),
   );
 }
@@ -826,36 +1099,6 @@ String? _playerTitle(Map<String, dynamic> player) {
   return title;
 }
 
-String? _playerFederation(Map<String, dynamic> player) {
-  final federation = _stringField(player, const [
-    'fed',
-    'federation',
-    'country',
-    'countryCode',
-  ]);
-  if (federation.isEmpty ||
-      federation == '-' ||
-      federation.toLowerCase() == 'null') {
-    return null;
-  }
-  return federation;
-}
-
-String _playerFideId(Map<String, dynamic> player) {
-  return _stringField(player, const ['fideId', 'fide_id', 'playerId']);
-}
-
-int? _playerRating(Map<String, dynamic> player) {
-  for (final key in const ['rating', 'elo', 'score']) {
-    final value = player[key];
-    if (value is int) return value > 0 ? value : null;
-    if (value is num) return value > 0 ? value.toInt() : null;
-    final parsed = int.tryParse(value?.toString() ?? '');
-    if (parsed != null && parsed > 0) return parsed;
-  }
-  return null;
-}
-
 String _stringField(Map<String, dynamic> player, List<String> keys) {
   for (final key in keys) {
     final value = player[key];
@@ -865,26 +1108,3 @@ String _stringField(Map<String, dynamic> player, List<String> keys) {
   }
   return '';
 }
-
-String _initials(String name) {
-  final trimmed = name.trim();
-  if (trimmed.isEmpty) return '?';
-  final commaParts = trimmed.split(', ');
-  if (commaParts.length >= 2 &&
-      commaParts[0].isNotEmpty &&
-      commaParts[1].isNotEmpty) {
-    return '${commaParts[1][0]}${commaParts[0][0]}'.toUpperCase();
-  }
-  final words =
-      trimmed.split(RegExp(r'\s+')).where((w) => w.isNotEmpty).toList();
-  if (words.length >= 2) return '${words[0][0]}${words[1][0]}'.toUpperCase();
-  return trimmed
-      .substring(0, trimmed.length >= 2 ? 2 : trimmed.length)
-      .toUpperCase();
-}
-
-/// Hover/press scales move a filtered raster while in flight (no sub-pixel
-/// glyph snapping) and drop back to plain vectors, with no image-filter
-/// layer, once the spring is back at rest.
-FilterQuality? _scaleFilter(double scale) =>
-    (scale - 1).abs() < 0.0002 ? null : FilterQuality.medium;

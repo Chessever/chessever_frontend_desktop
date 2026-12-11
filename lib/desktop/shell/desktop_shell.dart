@@ -1373,7 +1373,7 @@ Widget resolveDesktopTabContent(
     case TabKind.players:
       return PlayerWorkspacePane(tabId: tab.id);
     case TabKind.rankings:
-      return const RankingsPane();
+      return RankingsPane(tabId: tab.id);
     case TabKind.calendar:
       // Compatibility-only route: Calendar is disabled in the workspace.
       return const TournamentsPane(tabId: desktopHomeTabId);

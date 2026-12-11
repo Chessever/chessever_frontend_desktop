@@ -5,6 +5,7 @@ import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:web/web.dart' as web;
 
 import 'package:chessever/desktop/events/desktop_events.dart';
+import 'package:chessever/desktop/rankings/rankings_location.dart';
 import 'package:chessever/desktop/services/desktop_web_location.dart';
 import 'package:chessever/desktop/services/desktop_web_navigation.dart';
 import 'package:chessever/web/web_mount.dart';
@@ -73,10 +74,18 @@ class WebUrlSync {
     return kind == 'events';
   }
 
-  static String _browserPath() => webAppPath(
-    '${web.window.location.pathname}${web.window.location.search}',
-    _mount,
-  );
+  static bool _usesCanonicalPath(String location) {
+    return _isEventsPath(location) ||
+        parseRankingsLocation(Uri.parse(location)) != null;
+  }
+
+  static String _browserPath() {
+    final location = web.window.location;
+    final path = webAppPath('${location.pathname}${location.search}', _mount);
+    return parseRankingsLocation(Uri.parse(path)) == null
+        ? path
+        : '$path${location.hash}';
+  }
 
   static Uri _currentUri() =>
       webAppUri(Uri.parse(web.window.location.href), _mount);
@@ -135,7 +144,7 @@ class WebUrlSync {
     try {
       if (await openDesktopWebLocation(arrival, container) &&
           arrival.path != '/' &&
-          !_isEventsPath(container.read(desktopWebLocationProvider))) {
+          !_usesCanonicalPath(container.read(desktopWebLocationProvider))) {
         _pin(
           container,
           arrival.hasQuery ? '${arrival.path}?${arrival.query}' : arrival.path,
@@ -277,7 +286,7 @@ class WebUrlSync {
         await openDesktopWebLocation(uri, container);
       }
       final generated = container.read(desktopWebLocationProvider);
-      final restoredPath = _isEventsPath(generated) ? generated : path;
+      final restoredPath = _usesCanonicalPath(generated) ? generated : path;
       _pin(container, restoredPath);
       final savedStart = decoded is Map ? decoded['workspaceStart'] : null;
       final workspaceStart =

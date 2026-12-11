@@ -1,3 +1,4 @@
+import 'package:chessever/desktop/rankings/rankings_location.dart';
 import 'package:chessever/desktop/head_to_head/versus_models.dart';
 import 'package:chessever/desktop/head_to_head/versus_provider.dart';
 import 'package:chessever/desktop/news/news_providers.dart'
@@ -72,6 +73,7 @@ String desktopWebBasePath(TabKind kind) => switch (kind) {
 /// Parse list/tool routes BEFORE the deep-link parser: `settings`, `hubs` and
 /// `search` are reserved words, never broadcast or game ids.
 TabKind? desktopWebListKind(Uri uri) {
+  if (parseRankingsLocation(uri) != null) return TabKind.rankings;
   final path = '/${uri.pathSegments.where((s) => s.isNotEmpty).join('/')}';
   if (path == '/analysis') {
     if (uri.queryParameters['editor'] == '1') return TabKind.boardEditor;
@@ -95,7 +97,6 @@ TabKind? desktopWebListKind(Uri uri) {
     '/library' || '/databases' || '/folders' || '/books' => TabKind.library,
     '/favorites' => TabKind.favorites,
     '/players' => TabKind.players,
-    '/rankings' || '/chess-players' => TabKind.rankings,
     '/countrymen' => TabKind.countrymen,
     '/settings' => TabKind.settings,
     '/learn' || '/how-to-use' => TabKind.howToUse,
@@ -198,6 +199,11 @@ final desktopWebLocationProvider = Provider<String>((ref) {
                 : Uri.parse(url).path,
         queryParameters: query.isEmpty ? null : query,
       ).toString();
+    case TabKind.rankings:
+      final location = ref.watch(
+        rankingsLocationByTabProvider.select((values) => values[tab.id]),
+      );
+      return rankingsUri(location ?? rankingsHome).toString();
     case TabKind.events:
       final selection = ref.watch(
         eventDirectoryByTabProvider.select((values) => values[tab.id]),
@@ -378,6 +384,7 @@ void Function() captureDesktopWebPage(ProviderContainer container) {
   final sessions = container.read(boardPaneSessionByTabIdProvider);
   final events = container.read(tournamentByTabIdProvider);
   final directorySelections = container.read(eventDirectoryByTabProvider);
+  final rankings = container.read(rankingsLocationByTabProvider);
   final eventLocations = container.read(eventLocationByTabProvider);
   final event = tab == null ? null : events[tab.id];
   final combined =
@@ -465,6 +472,7 @@ void Function() captureDesktopWebPage(ProviderContainer container) {
     restore(tournamentByTabIdProvider, events);
     restore(eventDirectoryByTabProvider, directorySelections);
     restore(eventLocationByTabProvider, eventLocations);
+    restore(rankingsLocationByTabProvider, rankings);
     restore(desktopWebRoundByTabIdProvider, scopedRounds);
     restore(playerProfileByTabIdProvider, players);
     restore(playerProfileSectionByTabIdProvider, playerSections);

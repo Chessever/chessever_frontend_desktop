@@ -63,15 +63,6 @@ const List<DesktopMainRoute> desktopMainRoutes = [
     icon: Icons.person_search_outlined,
   ),
   DesktopMainRoute(
-    pane: DesktopPane.rankings,
-    showInSidebar: false,
-    label: 'Rankings',
-    paletteTitle: 'Open Rankings',
-    paletteSubtitle: 'Search the ChessEver player index',
-    icon: Icons.groups_outlined,
-  ),
-
-  DesktopMainRoute(
     pane: DesktopPane.countrymen,
     showInSidebar: false,
     label: 'Countrymen',
@@ -114,6 +105,13 @@ const List<DesktopMainRoute> desktopMainRoutes = [
     paletteTitle: 'Open Events',
     paletteSubtitle: 'Browse live, upcoming, and past chess events',
     icon: Icons.event_outlined,
+  ),
+  DesktopMainRoute(
+    pane: DesktopPane.rankings,
+    label: 'Rankings',
+    paletteTitle: 'Open Rankings',
+    paletteSubtitle: 'Browse FIDE player and federation rankings',
+    icon: Icons.groups_outlined,
   ),
 ];
 

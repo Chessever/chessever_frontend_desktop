@@ -1,8 +1,9 @@
+import { relayRankings } from './rankings_relay.js';
 import { handleSignInPreview } from './signin_preview.js';
 import { legacyEventsRedirect } from './legacy_events_redirect.js';
 
 // app.chessever.com: the Flutter web build is served straight from static
-// assets; this script only runs for /_img, /_broadcast/, the sign-in preview
+// assets; this script only runs for /_img, /_broadcast/, /_rankings/, the sign-in preview
 // API, legacy Events paths, /webapp and the content-hashed build files (run_worker_first in
 // wrangler.web.jsonc).
 //
@@ -82,6 +83,9 @@ export default {
 async function route(request, url, env, ctx) {
   if (url.pathname.startsWith('/api/signin-preview/')) {
     return handleSignInPreview(request, env, ctx);
+  }
+  if (url.pathname.startsWith('/_rankings/')) {
+    return relayRankings(request, url, env.RANKINGS_SITE);
   }
   if (url.pathname === '/_img') return relayImage(request, url, ctx);
   if (url.pathname.startsWith(BROADCAST_RELAY_PREFIX)) {

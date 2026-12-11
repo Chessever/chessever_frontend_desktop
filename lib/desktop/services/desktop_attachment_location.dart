@@ -1,3 +1,4 @@
+import 'package:chessever/desktop/rankings/rankings_location.dart';
 import 'package:chessever/desktop/services/desktop_build_identity.dart';
 import 'package:chessever/desktop/site_pages/site_page_model.dart';
 import 'package:chessever/web/web_mount.dart';
@@ -71,6 +72,17 @@ DesktopAttachment? _attachmentLocation(Uri original) {
     location: target(parts ?? ['app', ...path], query),
     website: true,
   );
+
+  if (parseRankingsLocation(uri.replace(pathSegments: ['', ...path])) != null) {
+    return local(page);
+  }
+  if (page == 'memorial' ||
+      (path.length == 4 &&
+          root == 'chess-players' &&
+          sub == 'country' &&
+          path.last == 'news')) {
+    return handoff(path);
+  }
 
   // Public account and checkout pages stay on the website. The explicit
   // /app/profile attachment opens the signed-in workspace profile.

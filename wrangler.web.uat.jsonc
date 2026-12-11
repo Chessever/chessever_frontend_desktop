@@ -1,8 +1,7 @@
 // uat.app.chessever.com: a staging copy of app.chessever.com for trying a web
 // build before it ships. Same Worker script, assets and routes as
-// wrangler.web.jsonc; only the name, the host and the rate-limit counters
-// differ, so a UAT deploy never touches app.chessever.com or
-// chessever.com/webapp/ (that mount binds to chessever-app only).
+// wrangler.web.jsonc, with its own host, rate-limit counters, and website
+// service binding. A UAT deploy leaves the production app and website alone.
 //
 //   WEB_PUBLIC_CONFIG=<file> bash scripts/build_web.sh
 //   CLOUDFLARE_ACCOUNT_ID=<chessever.com account> \
@@ -19,8 +18,9 @@
     "directory": "./build/web",
     "binding": "ASSETS",
     "not_found_handling": "single-page-application",
-    "run_worker_first": ["/_img", "/_broadcast/*", "/api/signin-preview/*", "/broadcast", "/broadcast/*", "/broadcasts", "/broadcasts/", "/calendar", "/calendar/*", "/event", "/event/", "/webapp", "/webapp/*", "/main.dart.*", "/assets/*"]
+    "run_worker_first": ["/_img", "/_broadcast/*", "/_rankings/*", "/api/signin-preview/*", "/broadcast", "/broadcast/*", "/broadcasts", "/broadcasts/", "/calendar", "/calendar/*", "/event", "/event/", "/webapp", "/webapp/*", "/main.dart.*", "/assets/*"]
   },
+  "services": [{ "binding": "RANKINGS_SITE", "service": "chessever-web-uat" }],
   "routes": [{ "pattern": "uat.app.chessever.com", "custom_domain": true }],
   "ratelimits": [{"name": "SIGNIN_PREVIEW_RATE_LIMIT", "namespace_id": "1364546361", "simple": {"limit": 30, "period": 60}}],
   "workers_dev": false,

@@ -293,20 +293,10 @@ class WebSignInPreviewLocation {
         'board',
       );
     }
-    if (first == 'player' ||
-        first == 'players' ||
-        first == 'chess-players' ||
-        app == 'prepare') {
+    if (first == 'player' || first == 'players' || app == 'prepare') {
       return const WebSignInPreviewLocation(
         'Prepare',
         DesktopPane.players,
-        'players',
-      );
-    }
-    if (first == 'rankings') {
-      return const WebSignInPreviewLocation(
-        'Rankings',
-        DesktopPane.rankings,
         'players',
       );
     }

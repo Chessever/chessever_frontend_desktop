@@ -1,5 +1,6 @@
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
+import 'package:chessever/desktop/rankings/rankings_location.dart';
 import 'package:chessever/desktop/events/desktop_events.dart';
 import 'package:chessever/desktop/shell/desktop_pane.dart';
 import 'package:chessever/desktop/state/active_board_game.dart';
@@ -17,6 +18,11 @@ void openDesktopPaneFromContainer(
 }) {
   final tabsNotifier = container.read(desktopTabsProvider.notifier);
   final kind = tabKindForPane(pane);
+
+  if (pane == DesktopPane.rankings) {
+    openRankingsLocation(container, rankingsHome, inNewTab: inNewTab);
+    return;
+  }
 
   if (pane == DesktopPane.calendar) {
     final id = tabsNotifier.open(TabKind.events, reuseExisting: !inNewTab);

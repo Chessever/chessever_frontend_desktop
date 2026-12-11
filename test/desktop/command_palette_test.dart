@@ -12,35 +12,42 @@ import 'package:chessever/widgets/search/enhanced_group_broadcast_local_storage.
 import 'package:chessever/widgets/search/search_result_model.dart';
 
 void main() {
-  testWidgets(
-    'hidden Rankings route still activates from the command palette',
-    (tester) async {
-      DesktopPane? opened;
-      await tester.pumpWidget(
-        ProviderScope(
-          child: MaterialApp(
-            home: Scaffold(
-              body: CommandPalette(
-                onSelectPane: (pane) => opened = pane,
-                onAction: (_) {},
-                onDismiss: () {},
-              ),
+  testWidgets('Rankings activates from the command palette', (tester) async {
+    DesktopPane? opened;
+    await tester.pumpWidget(
+      ProviderScope(
+        child: MaterialApp(
+          home: Scaffold(
+            body: CommandPalette(
+              onSelectPane: (pane) => opened = pane,
+              onAction: (_) {},
+              onDismiss: () {},
             ),
           ),
         ),
-      );
-      await tester.pump();
-      final rankings = find.text('Open Rankings');
-      await tester.ensureVisible(rankings);
-      await tester.pump();
-      await tester.tap(rankings);
-      await tester.pump();
-      expect(opened, DesktopPane.rankings);
-      expect(tester.takeException(), isNull);
-      await tester.pumpWidget(const SizedBox.shrink());
-      await tester.pump(const Duration(seconds: 1));
-    },
-  );
+      ),
+    );
+    await tester.pump();
+    final rankings = find.text('Open Rankings');
+    await tester.scrollUntilVisible(
+      rankings,
+      120,
+      scrollable:
+          find
+              .descendant(
+                of: find.byType(ListView),
+                matching: find.byType(Scrollable),
+              )
+              .first,
+    );
+    await tester.pump();
+    await tester.tap(rankings);
+    await tester.pump();
+    expect(opened, DesktopPane.rankings);
+    expect(tester.takeException(), isNull);
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pump(const Duration(seconds: 1));
+  });
 
   testWidgets('command palette scrollbar thumb is attached to its list', (
     tester,
@@ -228,7 +235,6 @@ void main() {
         'Open Countrymen',
         'Open Favorites',
         'Open Collections',
-        'Open Rankings',
       ]) {
         expect(debugCommandPaletteEntryTitles(), contains(title));
         expect(
@@ -247,6 +253,8 @@ void main() {
 
         'Open Board': 4,
         'Open Play': 5,
+        'Open Events': 7,
+        'Open Rankings': 8,
       };
       for (final entry in expected.entries) {
         expect(

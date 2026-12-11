@@ -112,7 +112,7 @@ and the browser's compositor-thread scrolling never applies:
 | Desktop feature | In the browser | How |
 |---|---|---|
 | Combined event groups | Same, free | Shared generated Combined picker hides organizer mirrors; source separators use web dropdown labels and fold independently; rounds follow the phone app's rules (`combined_round_sections.dart`): each category in its own Games-tab order (next round on top once the latest is fully played; the other future rounds soonest first, as on the phone and chessever.com), the same round name on the same day shares one card titled like "Group Stage · Round 5", categories that share no round stay separate blocks (in play first, finished after), with each real source labeled inside its round card. Cards retain source IDs and board navigation. Shared native/browser loading shows a 16-board anchor preview, reserves one of three request lanes for expanded rounds, batches background publications, keeps metadata headers visible, and refreshes only mounted unfinished rounds. Hidden apps/tabs pause loading; finished and empty round snapshots are cached. Per-event selection uses the existing app database/IndexedDB path; `combined=1` survives browser history. |
-| Live events, games, players, calendar, rankings | Same | Shared code; images from hosts without CORS go through the `/_img` relay (`web_worker/index.js`, `web/index.html`) |
+| Live events, games, players, calendar, rankings | Same | Shared code; images from hosts without CORS go through the `/_img` relay. Rankings reads the public website APIs through the app Worker’s website service binding on web and directly on native. Deploy the website federation endpoint before the shared app update. |
 | Round Wall | Same, Premium | The shared shell keeps one full board with notation below it and up to nine watched previews. Pull an open board tab down to add it, or drag a watched board back to the tab strip. Open game state stays in its existing tab. |
 | Match-play knockouts (22.50.1) | Same | Shared code, no platform mechanism: `lib/desktop/knockout/match_play.dart` groups a match-play round by match in the board rail and the Games tab (side A fixed first, White/Black marks, A–B score, match order) and follows the next game of the watched match. Rule: AGENTS.md "Match-play knockouts" |
 | Feedback reports and optional screenshots | Same | Shared feedback dialog and screenshot capture; the feedback relay allows the exact app origin and returns CORS headers on success and failure |
@@ -244,7 +244,8 @@ disabled; `WebUrlSync` is the sole browser-history owner.
 | Miniatures (native desktop only) | `/app/miniatures/...` and `/games/search?collection=miniatures` land on Home (`/home`); Miniatures has no web tile, route or site link |
 | Head to Head (hidden for now; routes commented out) | `/app/head-to-head` (players), `/app/head-to-head/countries` |
 | Settings | `/broadcast/settings`, `/broadcast/settings?section=board` |
-| Rankings, Play, Inbox, account, help | `/rankings`, `/play`, `/app/inbox`, `/account`, `/learn` |
+| Rankings | `/rankings`, `/chess-players`, `/chess-players/<category>`, `/chess-players/countries`, `/chess-players/country/<federation>` |
+| Play, Inbox, account, help | `/play`, `/app/inbox`, `/account`, `/learn` |
 
 App-only surfaces keep explicit addresses too: Library (`/databases`), Prepare
 (`/players`), Favorites (`/favorites`), Countrymen (`/countrymen`), smart game

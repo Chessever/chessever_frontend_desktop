@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:math';
 
+import 'package:chessever/desktop/rankings/rankings_location.dart';
 import 'package:chessever/desktop/events/desktop_events.dart';
 import 'package:chessever/desktop/auth/desktop_past_event_access.dart';
 import 'package:chessever/desktop/services/desktop_board_window_readiness.dart';
@@ -511,6 +512,9 @@ Map<String, Object?> _metadataForTab(
   DesktopTab tab,
 ) {
   switch (tab.kind) {
+    case TabKind.rankings:
+      final location = container.read(rankingsLocationByTabProvider)[tab.id];
+      return {'path': rankingsUri(location ?? rankingsHome).toString()};
     case TabKind.events:
       final selection = container.read(eventDirectoryByTabProvider)[tab.id];
       return {

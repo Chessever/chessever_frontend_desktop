@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:chessever/desktop/rankings/rankings_location.dart';
 import 'package:chessever/desktop/events/desktop_events.dart';
 
 // import 'package:chessever/desktop/head_to_head/versus_models.dart';
@@ -174,6 +175,10 @@ Future<bool> _openWorkspaceLocation(
   required bool browserNavigation,
 }) async {
   final segments = current.pathSegments;
+  if (parseRankingsLocation(current) case final rankings?) {
+    openRankingsLocation(container, rankings);
+    return true;
+  }
   if (legacyEventDirectory(current) case final selection?) {
     final id = container
         .read(desktopTabsProvider.notifier)
