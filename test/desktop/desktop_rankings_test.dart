@@ -13,6 +13,7 @@ import 'package:chessever/desktop/state/active_player.dart';
 import 'package:chessever/desktop/state/desktop_tabs.dart';
 import 'package:chessever/desktop/widgets/desktop_rankings_button.dart';
 import 'package:chessever/desktop/widgets/desktop_search_field.dart';
+import 'package:chessever/desktop/widgets/desktop_segmented_tabs.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -177,14 +178,16 @@ void main() {
       );
       await tester.pumpAndSettle();
       expect(find.text('Classical Rating Leaders'), findsWidgets);
-      final unselected = tester.widget<DesktopRankingsButton>(
-        find.ancestor(
-          of: find.text('All players'),
-          matching: find.byType(DesktopRankingsButton),
+      final scope = find.byType(DesktopSegmentedTabs<bool>);
+      expect(scope, findsOneWidget);
+      final unselected = tester.widget<FButton>(
+        find.descendant(
+          of: scope,
+          matching: find.widgetWithText(FButton, 'All players'),
         ),
       );
       expect(unselected.selected, isFalse);
-      expect(unselected.outlined, isTrue);
+      expect(tester.widget<DesktopSegmentedTabs<bool>>(scope).wrap, isFalse);
 
       expect(find.text('BORN'), findsOneWidget);
       expect(find.text('PEAK RATING'), findsOneWidget);

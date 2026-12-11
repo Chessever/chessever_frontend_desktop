@@ -9,6 +9,7 @@ import 'package:chessever/desktop/state/active_player.dart';
 import 'package:chessever/desktop/widgets/desktop_context_menu.dart';
 import 'package:chessever/desktop/widgets/desktop_rankings_button.dart';
 import 'package:chessever/desktop/widgets/desktop_search_field.dart';
+import 'package:chessever/desktop/widgets/desktop_segmented_tabs.dart';
 import 'package:chessever/desktop/widgets/desktop_spinner.dart';
 import 'package:chessever/desktop/widgets/desktop_toolbar_metrics.dart';
 import 'package:chessever/desktop/widgets/new_tab_modifier.dart';
@@ -482,35 +483,32 @@ class _CategoryPage extends StatelessWidget {
     );
     final options = [
       if (category.group case final group?) ...[
-        _FilterGroup('Rating list', [
-          for (final list in RankingList.values)
-            _Action(
-              list.label,
-              () => select(rankingCategory(list, group), location.all),
-              compact: true,
-              selected: list == category.list,
-            ),
-        ]),
-        _FilterGroup('Player group', [
-          for (final option in RankingGroup.values)
-            _Action(
-              option.label,
-              () =>
+        _RatingListOptions(
+          category.list,
+          (list) => select(rankingCategory(list, group), location.all),
+        ),
+        _FilterGroup(
+          label: 'Player group',
+          options: [
+            for (final option in RankingGroup.values)
+              DesktopSegmentedTab(value: option, label: option.label),
+          ],
+          selected: group,
+          onChanged:
+              (option) =>
                   select(rankingCategory(category.list, option), location.all),
-              compact: true,
-              selected: option == group,
-            ),
-        ]),
+        ),
       ] else
-        _FilterGroup('Featured ranking', [
-          for (final option in featuredRankingCategories)
-            _Action(
-              option.label,
-              () => select(option, location.all),
-              compact: true,
-              selected: option.slug == category.slug,
-            ),
-        ]),
+        _FilterGroup(
+          label: 'Featured ranking',
+          options: [
+            for (final option in featuredRankingCategories)
+              DesktopSegmentedTab(value: option, label: option.label),
+          ],
+          selected: category,
+          onChanged: (option) => select(option, location.all),
+          wrap: true,
+        ),
       _ScopeOptions(location.all, (all) => select(category, all)),
     ];
 
@@ -876,15 +874,10 @@ class _CountryPage extends ConsumerWidget {
                   ),
                   const SizedBox(height: 20),
                   _RankingFilters([
-                    _FilterGroup('Rating list', [
-                      for (final list in RankingList.values)
-                        _Action(
-                          list.label,
-                          () => select(list, location.all),
-                          compact: true,
-                          selected: list == location.list,
-                        ),
-                    ]),
+                    _RatingListOptions(
+                      location.list,
+                      (list) => select(list, location.all),
+                    ),
                     _ScopeOptions(
                       location.all,
                       (all) => select(location.list, all),

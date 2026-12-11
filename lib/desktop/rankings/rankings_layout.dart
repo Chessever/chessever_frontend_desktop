@@ -411,34 +411,72 @@ class _RankingFilters extends StatelessWidget {
   @override
   Widget build(BuildContext context) => Padding(
     padding: const EdgeInsets.only(bottom: 18),
-    child: Wrap(spacing: 16, runSpacing: 12, children: groups),
+    child: Wrap(spacing: 24, runSpacing: 14, children: groups),
   );
 }
 
-class _FilterGroup extends StatelessWidget {
-  const _FilterGroup(this.label, this.options);
+class _FilterGroup<T> extends StatelessWidget {
+  const _FilterGroup({
+    required this.label,
+    required this.options,
+    required this.selected,
+    required this.onChanged,
+    this.wrap = false,
+  });
+
   final String label;
-  final List<Widget> options;
+  final List<DesktopSegmentedTab<T>> options;
+  final T selected;
+  final ValueChanged<T> onChanged;
+  final bool wrap;
 
   @override
   Widget build(BuildContext context) => Column(
     mainAxisSize: MainAxisSize.min,
     crossAxisAlignment: CrossAxisAlignment.start,
     children: [
-      _Eyebrow(label, muted: true),
-      const SizedBox(height: 6),
-      DecoratedBox(
-        decoration: BoxDecoration(
-          color: kPopUpColor,
-          borderRadius: BorderRadius.circular(desktopToolbarControlRadius),
-          border: Border.all(color: kDividerColor),
-        ),
-        child: Padding(
-          padding: const EdgeInsets.all(3),
-          child: Wrap(spacing: 3, runSpacing: 3, children: options),
+      Text(
+        label,
+        style: const TextStyle(
+          color: kWhiteColor70,
+          fontSize: 12,
+          fontWeight: FontWeight.w600,
         ),
       ),
+      const SizedBox(height: 6),
+      LayoutBuilder(
+        builder:
+            (context, constraints) => DesktopSegmentedTabs(
+              tabs: options,
+              selected: selected,
+              onChanged: (value) {
+                if (value != selected) onChanged(value);
+              },
+              wrap:
+                  wrap ||
+                  constraints.maxWidth <
+                      MediaQuery.textScalerOf(context).scale(280),
+            ),
+      ),
     ],
+  );
+}
+
+class _RatingListOptions extends StatelessWidget {
+  const _RatingListOptions(this.list, this.select);
+
+  final RankingList list;
+  final ValueChanged<RankingList> select;
+
+  @override
+  Widget build(BuildContext context) => _FilterGroup(
+    label: 'Rating list',
+    options: [
+      for (final option in RankingList.values)
+        DesktopSegmentedTab(value: option, label: option.label),
+    ],
+    selected: list,
+    onChanged: select,
   );
 }
 
@@ -448,10 +486,15 @@ class _ScopeOptions extends StatelessWidget {
   final ValueChanged<bool> select;
 
   @override
-  Widget build(BuildContext context) => _FilterGroup('Player status', [
-    _Action('Active', () => select(false), selected: !all, compact: true),
-    _Action('All players', () => select(true), selected: all, compact: true),
-  ]);
+  Widget build(BuildContext context) => _FilterGroup(
+    label: 'Player status',
+    options: const [
+      DesktopSegmentedTab(value: false, label: 'Active'),
+      DesktopSegmentedTab(value: true, label: 'All players'),
+    ],
+    selected: all,
+    onChanged: select,
+  );
 }
 
 class _Title extends StatelessWidget {
