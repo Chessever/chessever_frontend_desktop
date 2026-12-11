@@ -109,6 +109,8 @@ This file is the orientation Claude reads on every Ralph-loop iteration. It is t
 
 On demand — read `docs/agents/desktop-ux-rules.md` before working on this area. Gist: The mobile app navigates through pushed routes.
 
+Deep linking (incoming links, share URLs, browser addresses) follows one contract mirroring the phone's deep-link service: read `docs/agents/deep-linking.md` before changing link parsing, dispatch, share-link generation, or web-location round-trips. The phone repo is the reference and is not edited for desktop parity work.
+
 ## 5. Architecture (target)
 
 On demand — read `docs/agents/architecture.md` before working on this area. Gist: Desktop screens reuse the existing `screens/<feature>/` widgets.

@@ -102,9 +102,7 @@ void main() {
     test('returns a deep link for ChessEver Direct fallback game ids', () {
       // `<8-char round id>-<base36 hash>` minted by the broadcasting backend
       // for self-streamed boards without a stable external id.
-      final url = buildGameShareUrl(
-        game: _game(gameId: 'AbCd1234-1x2y3z'),
-      );
+      final url = buildGameShareUrl(game: _game(gameId: 'AbCd1234-1x2y3z'));
 
       expect(
         url,
@@ -124,6 +122,108 @@ void main() {
       expect(
         url,
         'https://chessever.com/games/AbCd1234-1x2y3z?tour=tour-slug&round=A00',
+      );
+    });
+
+    test(
+      'derives a link from the Lichess broadcast Site header for TWIC games',
+      () {
+        const broadcastPgn = '''
+[Event "Norway Chess 2026"]
+[Site "https://lichess.org/broadcast/norway-chess-2026/round-6/AbCd1234/xYz45678"]
+[White "White"]
+[Black "Black"]
+[Result "1-0"]
+
+*
+''';
+        final url = buildGameShareUrl(
+          game: _game(
+            gameId: 'twic-1',
+            source: GameSource.twic,
+            pgn: broadcastPgn,
+          ),
+        );
+
+        // TWIC tourSlug/roundSlug are display labels, not slugs — no query.
+        expect(url, 'https://chessever.com/games/xYz45678');
+      },
+    );
+
+    test('derives a link from a rebranded direct game URL for gamebase', () {
+      const rebrandedPgn = '''
+[Event "Some Event"]
+[Site "https://chessever.com/aBcDeF12"]
+[White "White"]
+[Black "Black"]
+[Result "1/2-1/2"]
+
+*
+''';
+      final url = buildGameShareUrl(
+        game: _game(
+          gameId: 'gamebase-1',
+          source: GameSource.gamebase,
+          pgn: rebrandedPgn,
+        ),
+      );
+
+      expect(url, 'https://chessever.com/games/aBcDeF12');
+    });
+
+    test('falls back to a gamebase deep link for TWIC games whose Site has no '
+        'game id', () {
+      const plainPgn = '''
+[Event "Titled Tuesday"]
+[Site "chess.com INT"]
+[White "White"]
+[Black "Black"]
+[Result "1-0"]
+
+*
+''';
+      expect(
+        buildGameShareUrl(game: _game(source: GameSource.twic, pgn: plainPgn)),
+        'https://chessever.com/games/$_canonicalGameId?src=gamebase',
+      );
+      expect(
+        buildGameShareUrl(
+          game: _game(source: GameSource.gamebase, pgn: plainPgn),
+        ),
+        'https://chessever.com/games/$_canonicalGameId?src=gamebase',
+      );
+    });
+
+    test('prefers the Lichess game id over the gamebase uuid', () {
+      const broadcastPgn = '''
+[Event "Norway Chess 2026"]
+[Site "https://lichess.org/broadcast/norway-chess-2026/round-6/AbCd1234/xYz45678"]
+[White "White"]
+[Black "Black"]
+[Result "1-0"]
+
+*
+''';
+      expect(
+        buildGameShareUrl(
+          game: _game(source: GameSource.twic, pgn: broadcastPgn),
+        ),
+        'https://chessever.com/games/xYz45678',
+      );
+    });
+
+    test('a saved analysis with no SavedAnalysisData links through the '
+        "model's own source id", () {
+      final url = buildGameShareUrl(
+        game: _game(
+          gameId: 'saved_analysis_1',
+          source: GameSource.savedAnalysis,
+        ).copyWith(sourceGameId: _canonicalGameId),
+      );
+
+      expect(
+        url,
+        'https://chessever.com/games/$_canonicalGameId?tour=tour-slug&round=A00',
       );
     });
 

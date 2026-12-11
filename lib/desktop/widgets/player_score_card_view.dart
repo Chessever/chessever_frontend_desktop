@@ -697,7 +697,6 @@ class _PlayerScoreCardViewState extends ConsumerState<PlayerScoreCardView>
     required String tournamentTitle,
     required List<GamesTourModel> eventGames,
   }) async {
-    final shareUrl = buildDesktopGameShareUrl(game: game);
     final canSaveToLibrary = canSaveDesktopGameToLibrary(game);
     final picked = await showDesktopContextMenu<_RowAction>(
       context: context,
@@ -728,11 +727,10 @@ class _PlayerScoreCardViewState extends ConsumerState<PlayerScoreCardView>
           icon: Icons.share_rounded,
           label: 'Share Game',
         ),
-        DesktopContextMenuItem(
+        const DesktopContextMenuItem(
           value: _RowAction.copyShareLink,
           icon: Icons.copy_rounded,
           label: 'Copy share link',
-          enabled: shareUrl != null,
         ),
         const DesktopContextMenuDivider(),
         const DesktopContextMenuItem(
@@ -770,12 +768,7 @@ class _PlayerScoreCardViewState extends ConsumerState<PlayerScoreCardView>
           game: game,
         );
       case _RowAction.copyShareLink:
-        await copyDesktopShareUrl(
-          context,
-          shareUrl,
-          copiedLabel: 'Game link copied to clipboard',
-          missingLabel: 'This game has no shareable link yet.',
-        );
+        await copyResolvedDesktopGameShareUrl(context, ref: ref, game: game);
       case _RowAction.copyId:
         await Clipboard.setData(ClipboardData(text: game.gameId));
       case _RowAction.copyFen:

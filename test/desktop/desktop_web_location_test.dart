@@ -8,6 +8,7 @@ import 'package:chessever/screens/chessboard/analysis/chess_game.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
+import 'package:chessever/desktop/auth/desktop_access_context.dart';
 import 'package:chessever/desktop/services/desktop_deep_link_router.dart';
 import 'package:chessever/desktop/services/desktop_web_location.dart';
 import 'package:chessever/desktop/services/desktop_web_navigation.dart';
@@ -379,6 +380,63 @@ void main() {
       container.read(desktopWebBoardPositionByTabIdProvider)[id]?.fen,
       chess.mainline.first.fen,
     );
+  });
+
+  test('a Gamebase board address reopens the Gamebase game on reload', () {
+    const uuid = '3f1d2c4b-5a6e-4f70-8a9b-0c1d2e3f4a5b';
+    final container = ProviderContainer();
+    addTearDown(container.dispose);
+    final tabs = container.read(desktopTabsProvider.notifier);
+    final gamebaseTab = tabs.open(TabKind.board);
+    container.read(boardTabGameArgsByTabIdProvider.notifier).state = {
+      gamebaseTab: BoardTabGameArgs(
+        gameId: uuid,
+        pgn: '1. e4 e5 *',
+        label: 'A vs B',
+        whiteName: 'A',
+        blackName: 'B',
+        accessContext: const DesktopAccessContext(
+          feature: DesktopFeature.gamebase,
+          action: DesktopAction.openContent,
+          origin: DesktopDiscoveryOrigin.gamebase,
+        ),
+      ),
+    };
+    final location = container.read(desktopWebLocationProvider);
+    expect(location, '/games/$uuid?src=gamebase');
+    final link = parseDesktopGameDeepLink(
+      Uri.parse('https://app.chessever.com$location'),
+    );
+    expect(link?.id, uuid);
+    expect(link?.fromGamebase, isTrue);
+
+    // A Gamebase row opened for free elsewhere (today's Likes) keeps the
+    // plain address, so a reload never puts it behind the Gamebase gate.
+    final likesTab = tabs.open(TabKind.board);
+    container.read(boardTabGameArgsByTabIdProvider.notifier).state = {
+      ...container.read(boardTabGameArgsByTabIdProvider),
+      likesTab: BoardTabGameArgs(
+        gameId: uuid,
+        pgn: '1. e4 e5 *',
+        label: 'A vs B',
+        whiteName: 'A',
+        blackName: 'B',
+        accessContext: const DesktopAccessContext(
+          feature: DesktopFeature.communityLikes,
+          action: DesktopAction.openContent,
+          origin: DesktopDiscoveryOrigin.communityLikes,
+        ),
+      ),
+    };
+    expect(container.read(desktopWebLocationProvider), '/games/$uuid');
+
+    // A broadcast game keeps its plain address.
+    final broadcastTab = tabs.open(TabKind.board);
+    container.read(boardTabGameArgsByTabIdProvider.notifier).state = {
+      ...container.read(boardTabGameArgsByTabIdProvider),
+      broadcastTab: game('kSsnwYvi'),
+    };
+    expect(container.read(desktopWebLocationProvider), '/games/kSsnwYvi');
   });
 
   test('calendar detail links resolve to their published Events hub', () async {

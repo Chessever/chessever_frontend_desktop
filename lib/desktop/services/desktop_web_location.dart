@@ -13,6 +13,7 @@ import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:chessever/desktop/events/desktop_events.dart';
 
 import 'package:chessever/desktop/panes/library_pane.dart';
+import 'package:chessever/desktop/auth/desktop_access_context.dart';
 import 'package:chessever/desktop/services/desktop_share_actions.dart';
 import 'package:chessever/desktop/state/active_board_game.dart';
 import 'package:chessever/desktop/state/active_player.dart';
@@ -30,9 +31,6 @@ import 'package:chessever/desktop/widgets/collections/collection_actions.dart';
 import 'package:chessever/screens/calendar/calendar_screen.dart';
 import 'package:chessever/screens/group_event/group_event_screen.dart';
 import 'package:chessever/screens/tour_detail/games_tour/providers/games_app_bar_provider.dart';
-
-final desktopWebRoundByTabIdProvider =
-    StateProvider<Map<String, ({String eventId, String roundId})>>((_) => {});
 
 /// Every shell surface owns an address, including app-only tools. Keep shared
 /// paths identical to the Next.js site; adding a TabKind makes this exhaustive
@@ -191,6 +189,14 @@ final desktopWebLocationProvider = Provider<String>((ref) {
         if (currentSession.flipped) query['flip'] = '1';
       } else if (args?.initialBoardFlipped == true) {
         query['flip'] = '1';
+      }
+      // A Gamebase game lives outside the broadcast games table: without
+      // this marker a reload looks its id up there and finds nothing.
+      if (url != null &&
+          (currentSession?.pointer.length ?? 0) <= 1 &&
+          args != null &&
+          _isGamebaseBoard(args)) {
+        query['src'] = 'gamebase';
       }
       return Uri(
         path:
@@ -541,3 +547,24 @@ void Function() captureDesktopWebPage(ProviderContainer container) {
         .restoreBrowserRoute(tab.id, tab.route);
   };
 }
+
+/// A board opened as Gamebase content (a Gamebase list, database or a
+/// `src=gamebase` link). Decided by how the board was opened, not by the
+/// game's source alone: a Gamebase row opened for free elsewhere (today's
+/// Likes) must not reload behind the Gamebase gate. Gamebase ids are UUIDs;
+/// broadcast game ids never are.
+bool _isGamebaseBoard(BoardTabGameArgs args) {
+  final access = args.accessContext;
+  if (access == null) return false;
+  if (access.feature != DesktopFeature.gamebase &&
+      access.origin != DesktopDiscoveryOrigin.gamebase) {
+    return false;
+  }
+  final id = (args.sourceGame?.gameId ?? args.gameId)?.trim() ?? '';
+  return _gamebaseIdPattern.hasMatch(id);
+}
+
+final RegExp _gamebaseIdPattern = RegExp(
+  r'^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$',
+  caseSensitive: false,
+);

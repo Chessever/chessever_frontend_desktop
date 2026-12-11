@@ -565,15 +565,18 @@ class BoardTabGameArgs {
 /// What may leave the board, resolved once for the pane: the args' own
 /// verdicts, or — when the tab has no args at all (a pane restored without
 /// its opener's verdicts) — nothing leaves. A missing verdict must never
-/// read as permission (CONTRACT §12): an args-less board shows no copyable
-/// game, so closing it costs nothing.
+/// read as permission (CONTRACT §12). A positively identified clipboard
+/// draft has its own verdict only when no source args are bound.
 ({bool offersCopy, bool offersSave, CollectionCopyLevel copyLevel})
-boardPaneEgress(BoardTabGameArgs? args) =>
+boardPaneEgress(BoardTabGameArgs? args, {bool ownsClipboardPgn = false}) =>
     args == null
         ? (
-          offersCopy: false,
-          offersSave: false,
-          copyLevel: CollectionCopyLevel.none,
+          offersCopy: ownsClipboardPgn,
+          offersSave: ownsClipboardPgn,
+          copyLevel:
+              ownsClipboardPgn
+                  ? CollectionCopyLevel.full
+                  : CollectionCopyLevel.none,
         )
         : (
           offersCopy: args.offersGameCopy,

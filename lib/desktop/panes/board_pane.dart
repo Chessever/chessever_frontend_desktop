@@ -1336,6 +1336,9 @@ class _BoardPaneContent extends HookConsumerWidget {
       [chessGame.value],
     );
     final reportActivation = useRef<Object>(Object());
+    final ownedClipboardActivation = useRef<Object?>(
+      restoredSession?.ownsClipboardPgn == true ? reportActivation.value : null,
+    );
     final savedSourceSeedPgn = useRef(restoredSession?.savedSourceSeedPgn);
     final hasCommittedSave = useRef(restoredSession?.hasCommittedSave ?? false);
     final lastSavedAnalysisPgn = useState(
@@ -1769,6 +1772,10 @@ class _BoardPaneContent extends HookConsumerWidget {
           hasCommittedSave: hasCommittedSave.value,
           detachedSeedPgn: restoredSession?.detachedSeedPgn,
           cutBroadcastGameId: cutBroadcastGameId.value,
+          ownsClipboardPgn: identical(
+            ownedClipboardActivation.value,
+            reportActivation.value,
+          ),
           userNags: userNags,
         );
     useEffect(
@@ -1905,6 +1912,7 @@ class _BoardPaneContent extends HookConsumerWidget {
       String? acceptedLiveStatus,
       bool canonicalBroadcastUpdate = false,
       bool isInitialSeed = false,
+      bool fromClipboard = false,
     }) {
       // Opening seeds, late hydrations and accepted feed updates may all
       // carry the original game. None can replace this tab's private cut.
@@ -2190,6 +2198,10 @@ class _BoardPaneContent extends HookConsumerWidget {
         undoStack.value.clear();
       }
       dirtySinceLoad.value = keepLocalEdits;
+      ownedClipboardActivation.value =
+          fromClipboard && boardArgs == null && activeGameId == null
+              ? reportActivation.value
+              : null;
       lastAppliedPgn.value = trimmed;
       lastBroadcastPgn.value = trimmed;
       lastAppliedInitialFenKey.value = initialFenKey;
@@ -3793,10 +3805,14 @@ class _BoardPaneContent extends HookConsumerWidget {
     // replayed and analysed here, and copied or saved out of the app only
     // where the collection allows this reader (CONTRACT §8: the opener
     // passes the server's canCopy and canSave). Without a verdict nothing
-    // leaves, the rule from before the copy and save rules. A tab with no
-    // args carries no verdict: boardPaneEgress closes copy and save there
-    // instead of defaulting to open (CONTRACT §12).
-    final egress = boardPaneEgress(boardArgs);
+    // leaves, the rule from before the copy and save rules. An args-less
+    // Board still fails closed unless it owns an explicitly pasted tree.
+    final egress = boardPaneEgress(
+      boardArgs,
+      ownsClipboardPgn:
+          activeGameId == null &&
+          identical(ownedClipboardActivation.value, reportActivation.value),
+    );
     final allowGameCopy = egress.offersCopy;
     final allowGameSave = egress.offersSave;
     // What a copy of this game carries (CONTRACT §10), read for the game on
@@ -4082,7 +4098,9 @@ class _BoardPaneContent extends HookConsumerWidget {
 
     Future<void> copyPgnAction() async {
       if (refuseCollectionCopy()) return;
+      final activation = reportActivation.value;
       if (!await ensureWebPgnAccess(context, importing: false)) return;
+      if (!identical(activation, reportActivation.value)) return;
       if (!gameHasMainline()) {
         showToast('No PGN to copy yet — load a game first.');
         return;
@@ -4135,7 +4153,7 @@ class _BoardPaneContent extends HookConsumerWidget {
           activeBoardHasNotation: gameHasMainline(),
         )) {
           case BoardPgnPasteMode.loadIntoCurrentBoard:
-            applyPgn(text, origin: 'clipboard');
+            applyPgn(text, origin: 'clipboard', fromClipboard: true);
             showToast('PGN loaded from clipboard');
           case BoardPgnPasteMode.insertIntoCurrentNotation:
             ref
@@ -4371,7 +4389,9 @@ class _BoardPaneContent extends HookConsumerWidget {
       // A PGN file is a copy of the game: the same Premium gate as Copy PGN
       // in the browser, where the file is a download.
       if (refuseCollectionCopy()) return;
+      final activation = reportActivation.value;
       if (!await ensureWebPgnAccess(context, importing: false)) return;
+      if (!identical(activation, reportActivation.value)) return;
       await runBoardSave(savePgnActionImpl);
     }
 
@@ -5149,11 +5169,6 @@ class _BoardPaneContent extends HookConsumerWidget {
     }
 
     final lastMove = currentPly.uciMove;
-    final shareUrl = buildDesktopGameShareUrl(
-      game: boardArgs?.sourceGame,
-      gameId: activeGameId,
-      collectionContent: isCollectionBoard,
-    );
 
     Future<void> openShareGameDialog() async {
       try {
@@ -5209,6 +5224,17 @@ class _BoardPaneContent extends HookConsumerWidget {
                 : const BoardEvalState(pvs: [], isEvaluating: false, depth: 0);
         // Share/GIF follows the same activation opt-in as Copy and Save.
         final baseShareGame = chessGame.value;
+        // Build the link from the loaded board PGN, not the list row the
+        // tab was opened with: a player-profile/TWIC row carries only a
+        // header PGN, so the Lichess id in the loaded PGN's Site header
+        // is what makes the game shareable (the phone board does this).
+        final shareUrl = buildDesktopGameShareUrl(
+          game: boardArgs?.sourceGame?.copyWith(
+            pgn: exportGameToPgn(baseShareGame),
+          ),
+          gameId: activeGameId,
+          collectionContent: isCollectionBoard,
+        );
         // A collection game whose copy is moves only (or nothing) gains no
         // report classes or marks on the way out: they are analysis.
         final shareGame =
@@ -5283,8 +5309,10 @@ class _BoardPaneContent extends HookConsumerWidget {
     }
 
     final sideToMove = position.turn;
+    // Same gate as a physical board's moves (Chessconnect): a dead position
+    // still takes moves, mate and stalemate do not.
     final playerSide =
-        position.isGameOver
+        !analysisBoardTakesMoves(position)
             ? cg.PlayerSide.none
             : (sideToMove == Side.white
                 ? cg.PlayerSide.white
@@ -5341,8 +5369,8 @@ class _BoardPaneContent extends HookConsumerWidget {
     // Chessconnect (electronic boards, web build): this board reports the
     // position it shows and takes a physical-board move like a mouse move,
     // as a new line or variation (adapter spec 4.8). Only the focused board
-    // is attached; previews, the promotion picker and finished positions
-    // refuse moves.
+    // is attached; previews, the promotion picker, mate and stalemate refuse
+    // moves.
     final chessconnectOwner = useMemoized(Object.new);
     final chessconnectApply = useRef<void Function(NormalMove move)?>(null);
     chessconnectApply.value =

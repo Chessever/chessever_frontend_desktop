@@ -31,6 +31,27 @@ final _namespacedCanonicalIdPattern = RegExp(
 /// UUID. The hyphen keeps it disjoint from bare 8-char Lichess ids.
 final _directGameIdPattern = RegExp(r'^[A-Za-z0-9]{8}-[A-Za-z0-9]+$');
 
+/// Query param marking a `/games/<uuid>` share link whose id lives in the
+/// gamebase (TWIC archive) rather than the app's Supabase games table. The
+/// deep link resolves these through the gamebase API.
+const kGamebaseShareSourceParam = 'src';
+const kGamebaseShareSourceValue = 'gamebase';
+
+/// Broadcast game URLs keep the game id as the last segment:
+/// lichess.org/broadcast/{tourSlug}/{roundSlug}/{roundId}/{gameId}.
+/// Also match chessever.com — rebrandPgnLinks swaps only the host and
+/// keeps the Lichess path structure intact.
+final _broadcastGameUrlPattern = RegExp(
+  r'(?:lichess\.(?:org|dev)|chessever\.com)/broadcast/[^/\s"]+/[^/\s"]+/[A-Za-z0-9]{8}/([A-Za-z0-9]{8})',
+  caseSensitive: false,
+);
+
+/// Direct game URLs: lichess.org/{gameId} (optionally /white, ?...).
+final _directGameUrlPattern = RegExp(
+  r'(?:lichess\.(?:org|dev)|chessever\.com)/([A-Za-z0-9]{8})(?=[/?#\s"]|$)',
+  caseSensitive: false,
+);
+
 class GameShareSnapshot {
   final String positionFen;
   final Move? lastMove;
@@ -87,20 +108,55 @@ bool isGamebaseBackedSource(GameSource source) {
   return source == GameSource.gamebase || source == GameSource.twic;
 }
 
+/// Recover the Lichess game id from a PGN's link headers (Site,
+/// GameURL, ...). Broadcast-imported gamebase/TWIC games keep their
+/// original Lichess game URL there, and the shared-game deep link resolves
+/// 8-char Lichess ids via getGameByLichessId.
+String? lichessGameIdFromPgn(String? pgn) {
+  if (!_hasText(pgn)) return null;
+  final broadcastMatch = _broadcastGameUrlPattern.firstMatch(pgn!);
+  if (broadcastMatch != null) return broadcastMatch.group(1);
+  return _directGameUrlPattern.firstMatch(pgn)?.group(1);
+}
+
 String? buildGameShareUrl({
   required GamesTourModel game,
   SavedAnalysisData? savedAnalysisData,
 }) {
   String? linkableId;
+  var includeTourContext = false;
+  var isGamebaseDeepLink = false;
   switch (game.source) {
     case GameSource.supabase:
       linkableId = _trimmedOrNull(game.gameId);
+      includeTourContext = true;
       break;
     case GameSource.savedAnalysis:
-      linkableId = _trimmedOrNull(savedAnalysisData?.sourceGameId);
+      // The model carries the same source id (see GamesTourModel.likeId),
+      // for callers that hold no SavedAnalysisData.
+      linkableId = _trimmedOrNull(
+        savedAnalysisData?.sourceGameId ?? game.sourceGameId,
+      );
+      includeTourContext = true;
       break;
     case GameSource.gamebase:
     case GameSource.twic:
+      // Broadcast-imported games carry their Lichess game URL in the PGN
+      // Site header, and that id resolves against the app's own games table —
+      // prefer it. Everything else in the TWIC/gamebase archive (chess.com
+      // imports, OTB events) only has the gamebase uuid, which the deep link
+      // resolves through the gamebase API when tagged with src=gamebase.
+      // Their tourSlug/roundSlug are display labels (event name, ECO), not
+      // real slugs, so leave them out of the URL.
+      linkableId = lichessGameIdFromPgn(game.pgn);
+      if (linkableId == null) {
+        final gamebaseId = _trimmedOrNull(game.gameId);
+        if (gamebaseId != null && _uuidPattern.hasMatch(gamebaseId)) {
+          linkableId = gamebaseId;
+          isGamebaseDeepLink = true;
+        }
+      }
+      break;
     case GameSource.openingExplorer:
     case GameSource.boardEditor:
     case GameSource.localAnalysis:
@@ -115,8 +171,13 @@ String? buildGameShareUrl({
   final encodedId = Uri.encodeComponent(linkableId);
   final uri = Uri.parse('https://chessever.com/games/$encodedId');
   final queryParams = <String, String>{};
-  if (_hasText(game.tourSlug)) queryParams['tour'] = game.tourSlug!;
-  if (_hasText(game.roundSlug)) queryParams['round'] = game.roundSlug!;
+  if (isGamebaseDeepLink) {
+    queryParams[kGamebaseShareSourceParam] = kGamebaseShareSourceValue;
+  }
+  if (includeTourContext) {
+    if (_hasText(game.tourSlug)) queryParams['tour'] = game.tourSlug!;
+    if (_hasText(game.roundSlug)) queryParams['round'] = game.roundSlug!;
+  }
 
   if (queryParams.isEmpty) {
     return uri.toString();

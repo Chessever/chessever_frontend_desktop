@@ -112,6 +112,14 @@ class PlayChessconnectSource implements ChessconnectSource {
   }
 }
 
+/// Whether the analysis or replay board takes a move in [position], from the
+/// mouse and from a physical board alike. As on the Lichess analysis board, a
+/// dead position (K+N vs K) still takes moves: it is drawn, but nothing stops
+/// the user, or a self-moving board, from playing on. Only mate, stalemate or
+/// a variant end leave no side to move.
+bool analysisBoardTakesMoves(Position position) =>
+    !position.isVariantEnd && position.hasSomeLegalMoves;
+
 /// The analysis and replay board (adapter spec 4.8): either colour may move,
 /// the position is the one shown, and there is never a clock or result, even
 /// for a finished game. A board move is added like a mouse move: it follows
@@ -163,6 +171,11 @@ class BoardChessconnectSource implements ChessconnectSource {
   bool playMove(NormalMove move) {
     final position = _position;
     if (!_acceptsMoves || position == null) return false;
+    // The mouse's own gate (board_pane's playerSide), checked against the
+    // current position: [_acceptsMoves] is only refreshed by the next build,
+    // while [_position] already follows a board move. For standard chess a
+    // position with no legal move refuses anyway; this covers variant ends.
+    if (!analysisBoardTakesMoves(position)) return false;
     final legal = chessconnectLegalMove(position, move);
     if (legal == null) return false;
     applyMove(legal);

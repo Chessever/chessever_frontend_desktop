@@ -1013,6 +1013,19 @@ class GameRepository extends BaseRepository {
     });
   }
 
+  /// The game whose games.id is [id], or null when there is none.
+  Future<Games?> findGameById(String id) async {
+    return handleApiCall(() async {
+      final response =
+          await supabase
+              .from('games')
+              .select(_gameListSelectColumns)
+              .eq('id', id)
+              .maybeSingle();
+      return response == null ? null : Games.fromJson(response);
+    });
+  }
+
   // Fetch game by Lichess short ID (games.lichess_id column).
   Future<Games> getGameByLichessId(String lichessId) async {
     debugPrint('Fetching game by Lichess ID: $lichessId');
@@ -1042,7 +1055,12 @@ class GameRepository extends BaseRepository {
 
   /// Resolves a game from a canonical database ID or a Lichess short ID.
   /// UUID / namespaced / Direct ID → queries games.id
-  /// Other                          → queries games.lichess_id (e.g. "4uVwSr9q")
+  /// Other (e.g. "4uVwSr9q")       → games.id first, then games.lichess_id
+  ///
+  /// Every game URL the apps write carries games.id. For most broadcast games
+  /// that equals lichess_id, but not for all (a re-ingested tour keeps its
+  /// ids under new Lichess ids), so a `/games/<id>` link tries games.id before
+  /// a Lichess id shared from elsewhere.
   Future<Games> getGameByAnyId(String id) async {
     final trimmed = id.trim();
     if (_uuidPattern.hasMatch(trimmed) ||
@@ -1050,6 +1068,8 @@ class GameRepository extends BaseRepository {
         _directGameIdPattern.hasMatch(trimmed)) {
       return getGameById(trimmed);
     }
+    final byId = await findGameById(trimmed);
+    if (byId != null) return byId;
     return getGameByLichessId(trimmed);
   }
 

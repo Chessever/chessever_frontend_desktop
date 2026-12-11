@@ -57,17 +57,35 @@ import 'package:chessever/screens/group_event/model/tour_event_card_model.dart';
 import 'package:chessever/screens/tour_detail/games_tour/models/games_tour_model.dart';
 import 'package:chessever/screens/tour_detail/provider/tour_detail_mode_provider.dart';
 import 'package:chessever/services/analytics/analytics_service.dart';
+import 'package:chessever/repository/supabase/round/round_repository.dart';
+import 'package:chessever/screens/tour_detail/games_tour/providers/games_app_bar_provider.dart';
+import 'package:dartchess/dartchess.dart';
 
 @visibleForTesting
 class DesktopBroadcastDeepLink {
-  const DesktopBroadcastDeepLink({required this.id, this.slug});
+  const DesktopBroadcastDeepLink({
+    required this.id,
+    this.slug,
+    this.roundId,
+    this.tabSegment,
+  });
 
   /// Tail identifier from `/broadcast/<slug>/<id>`.
   ///
-  /// For current share URLs this is usually a `tours.id`; legacy links may
-  /// carry a `group_broadcasts.id`. The repository can resolve both shapes.
+  /// For current share URLs this is usually a tours.id; legacy links may
+  /// carry a group_broadcasts.id. The repository can resolve both shapes.
+  /// Empty only for a round-only Lichess-shaped link, whose event is
+  /// resolved from roundId instead.
   final String id;
   final String? slug;
+
+  /// Round named by a `/round/<roundId>` segment (or a round-only
+  /// Lichess-shaped path), preselected when the event opens.
+  final String? roundId;
+
+  /// Detail segment named by the tab query parameter, when the link
+  /// carries a recognised one.
+  final TournamentDetailSegment? tabSegment;
 }
 
 @visibleForTesting
@@ -77,8 +95,14 @@ class DesktopGameDeepLink {
     this.tour,
     this.round,
     this.fromGamebase = false,
+    this.fen,
   });
   final bool fromGamebase;
+
+  /// Focused-move position from a pinned-game link (the fen query
+  /// parameter), already validated. The board opens on that move when it
+  /// is one of the game's positions, like the phone.
+  final String? fen;
 
   /// Tail identifier from `/games/<id>`.
   ///
@@ -106,6 +130,68 @@ String? _nonEmptyQueryValue(Uri uri, String key) {
   return value == null || value.isEmpty ? null : value;
 }
 
+/// The focused-move position a pinned-game link carries (the fen query
+/// parameter), normalised and validated the way browser navigation
+/// validates it. Null when absent or not a real position; the board's
+/// initialFen seek is itself a no-op for a FEN the game never reaches.
+String? _deepLinkFen(Uri uri) {
+  final raw =
+      uri.queryParameters['fen']?.replaceAll(RegExp(r'[_+\s]+'), ' ').trim();
+  if (raw == null || raw.isEmpty || raw.length > 200) return null;
+  try {
+    Chess.fromSetup(Setup.parseFen(raw), ignoreImpossibleCheck: true);
+    return raw;
+  } catch (_) {
+    return null;
+  }
+}
+
+final _shortIdSegment = RegExp(r'^[A-Za-z0-9]{8}$');
+
+/// The game or round a Lichess-shaped broadcast path names, as the phone
+/// and the web legacy redirect read it: five segments with two short ids
+/// at the end are a game, four segments ending in a short id after a
+/// round-like (or non-id) slug are a round. Null for every ChessEver
+/// shape (player, team and round pages carry a literal segment instead).
+({String? gameId, String? roundId})? _lichessShapedBroadcastTarget(
+  List<String> segs,
+) {
+  final parts = [
+    for (final s in segs)
+      if (s.isNotEmpty) s,
+  ];
+  if (parts.isEmpty || parts.first != 'broadcast') return null;
+  if (parts.length == 5 &&
+      _shortIdSegment.hasMatch(parts[3]) &&
+      _shortIdSegment.hasMatch(parts[4])) {
+    return (gameId: parts[4], roundId: parts[3]);
+  }
+  if (parts.length == 4 &&
+      _shortIdSegment.hasMatch(parts[3]) &&
+      parts[2] != 'player' &&
+      parts[2] != 'team' &&
+      (RegExp('round', caseSensitive: false).hasMatch(parts[2]) ||
+          !_shortIdSegment.hasMatch(parts[2]))) {
+    return (gameId: null, roundId: parts[3]);
+  }
+  return null;
+}
+
+/// The detail segment a broadcast link names with its tab query
+/// parameter. Standings answers to both spellings the senders use
+/// (standings on the phone, players in this app's web addresses).
+TournamentDetailSegment? _broadcastTabSegment(String? raw) {
+  final value = raw?.trim().toLowerCase();
+  if (value == null || value.isEmpty) return null;
+  if (value == 'standings' || value == 'players') {
+    return TournamentDetailSegment.standings;
+  }
+  for (final segment in TournamentDetailSegment.values) {
+    if (segment.name == value) return segment;
+  }
+  return null;
+}
+
 @visibleForTesting
 DesktopGameDeepLink? parseDesktopGameDeepLink(Uri uri) {
   // chessever.com/webapp/<path> is the web app at app.chessever.com/<path>.
@@ -124,6 +210,7 @@ DesktopGameDeepLink? parseDesktopGameDeepLink(Uri uri) {
       fromGamebase: uri.queryParameters['src'] == 'gamebase',
       tour: _nonEmptyQueryValue(uri, 'tour'),
       round: _nonEmptyQueryValue(uri, 'round'),
+      fen: _deepLinkFen(uri),
     );
   }
 
@@ -133,6 +220,7 @@ DesktopGameDeepLink? parseDesktopGameDeepLink(Uri uri) {
     fromGamebase: uri.queryParameters['src'] == 'gamebase',
     tour: _nonEmptyQueryValue(uri, 'tour'),
     round: _nonEmptyQueryValue(uri, 'round'),
+    fen: _deepLinkFen(uri),
   );
 }
 
@@ -266,17 +354,56 @@ DesktopIncomingLink? parseDesktopIncomingLink(Uri uri) {
     return DesktopIncomingLink._(DesktopIncomingLinkTarget.likes, likes: likes);
   }
 
+  // A Lichess-shaped broadcast path is a game link wearing a broadcast
+  // path (rebranded PGN Site headers travel this way); the phone routes
+  // it to the game before every broadcast shape.
+  final lichess =
+      isWeb ? _lichessShapedBroadcastTarget(uri.pathSegments) : null;
+  if (lichess?.gameId != null) {
+    return DesktopIncomingLink._(
+      DesktopIncomingLinkTarget.game,
+      game: DesktopGameDeepLink(id: lichess!.gameId!, fen: _deepLinkFen(uri)),
+    );
+  }
+
   final segs = uri.pathSegments;
   String? shareToken;
   String? folderId;
   String? collectionSlug;
   String? broadcastId;
   String? broadcastSlug;
+  String? broadcastRoundId;
   int? fideId;
   String? teamName;
   String? profileId;
   PlayerProfileSection? profileSection;
+  final identityPattern = RegExp(
+    r'^(?:\d+(?:(?:-\d+)|-reused)?|memorial-[0-9a-f]{16})$',
+  );
   String profileIdentity(List<String> path) {
+    // The phone's rule: the first identity-looking segment wins, an
+    // accidental -NN suffix on a FIDE id is dropped, and the segment
+    // after the identity is the view (unknown views open About).
+    final start = path.isNotEmpty && path.first == 'player' ? 1 : 0;
+    for (var i = start; i < path.length; i++) {
+      final segment = path[i].trim();
+      if (!identityPattern.hasMatch(segment)) continue;
+      if (i + 1 < path.length) {
+        profileSection = switch (path[i + 1].trim()) {
+          'games' => PlayerProfileSection.games,
+          'events' => PlayerProfileSection.events,
+          'news' => PlayerProfileSection.news,
+          'overview' => PlayerProfileSection.overview,
+          _ => PlayerProfileSection.about,
+        };
+      }
+      if (segment.startsWith('memorial-') || segment.endsWith('-reused')) {
+        return segment;
+      }
+      return RegExp(r'^(\d+)').firstMatch(segment)!.group(1)!;
+    }
+    // Desktop fallback for bundled memorial route ids that are plain
+    // slugs: the last segment, with the historical view-suffix handling.
     final suffix = path.last;
     if (path.length >= 3 &&
         const [
@@ -306,7 +433,7 @@ DesktopIncomingLink? parseDesktopIncomingLink(Uri uri) {
     if (segs.length >= 2 && segs[0] == 'collections') {
       collectionSlug = _trimmedOrNull(segs[1]);
     }
-    if (segs.isNotEmpty && segs[0] == 'broadcast') {
+    if (segs.isNotEmpty && segs[0] == 'broadcast' && lichess == null) {
       if (segs.length >= 3) {
         broadcastSlug = segs[1];
         broadcastId = segs[2];
@@ -317,6 +444,8 @@ DesktopIncomingLink? parseDesktopIncomingLink(Uri uri) {
         fideId = int.tryParse(segs[4]);
       } else if (segs.length >= 5 && segs[3] == 'team') {
         teamName = _trimmedOrNull(segs[4]);
+      } else if (segs.length >= 5 && segs[3] == 'round') {
+        broadcastRoundId = _trimmedOrNull(segs[4]);
       }
     }
     if (segs.length >= 2 && segs[0] == 'player') {
@@ -336,6 +465,7 @@ DesktopIncomingLink? parseDesktopIncomingLink(Uri uri) {
     if (uri.host == 'broadcast' && segs.isNotEmpty) {
       final playerIdx = segs.indexOf('player');
       final teamIdx = segs.indexOf('team');
+      final roundIdx = segs.indexOf('round');
       if (playerIdx > 0) {
         broadcastId = segs[playerIdx - 1];
         if (playerIdx >= 2) broadcastSlug = segs[playerIdx - 2];
@@ -347,6 +477,12 @@ DesktopIncomingLink? parseDesktopIncomingLink(Uri uri) {
         if (teamIdx >= 2) broadcastSlug = segs[teamIdx - 2];
         if (teamIdx + 1 < segs.length) {
           teamName = _trimmedOrNull(segs[teamIdx + 1]);
+        }
+      } else if (roundIdx > 0) {
+        broadcastId = segs[roundIdx - 1];
+        if (roundIdx >= 2) broadcastSlug = segs[roundIdx - 2];
+        if (roundIdx + 1 < segs.length) {
+          broadcastRoundId = _trimmedOrNull(segs[roundIdx + 1]);
         }
       } else {
         broadcastId = segs.last;
@@ -377,13 +513,23 @@ DesktopIncomingLink? parseDesktopIncomingLink(Uri uri) {
       collectionSlug: collectionSlug,
     );
   }
+  final tabSegment = _broadcastTabSegment(uri.queryParameters['tab']);
+  final lichessRoundId = lichess?.roundId;
   final broadcast =
-      broadcastId == null || broadcastId.isEmpty
-          ? null
-          : DesktopBroadcastDeepLink(
+      broadcastId != null && broadcastId.isNotEmpty
+          ? DesktopBroadcastDeepLink(
             id: broadcastId,
             slug: _trimmedOrNull(broadcastSlug),
-          );
+            roundId: broadcastRoundId,
+            tabSegment: tabSegment,
+          )
+          : lichessRoundId != null
+          ? DesktopBroadcastDeepLink(
+            id: '',
+            roundId: lichessRoundId,
+            tabSegment: tabSegment,
+          )
+          : null;
   if (broadcast != null && fideId != null) {
     return DesktopIncomingLink._(
       DesktopIncomingLinkTarget.playerScoreCard,
@@ -434,6 +580,14 @@ bool isDesktopRoutableWebDeepLink(Uri uri) {
 }
 
 const _linkFetchTimeout = Duration(seconds: 12);
+
+/// Gamebase archive ids and canonical games-table ids are both UUIDs, so a
+/// plain `/games/<uuid>` miss in one store is worth one lookup in the other
+/// (the phone deep link's fallback, mirrored).
+final _sharedGameUuidPattern = RegExp(
+  r'^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$',
+  caseSensitive: false,
+);
 const _standingsTimeout = Duration(seconds: 20);
 
 class DesktopDeepLinkRouter {
@@ -841,7 +995,11 @@ class DesktopDeepLinkRouter {
     _markRouting(uri);
 
     try {
-      final id = await _openBroadcast(broadcast, container);
+      final id = await _openBroadcast(
+        broadcast,
+        container,
+        segment: broadcast.tabSegment ?? TournamentDetailSegment.games,
+      );
       if (id != null) onOpened?.call(id);
       _trackDeepLink(
         'Desktop Deep Link Completed',
@@ -858,6 +1016,8 @@ class DesktopDeepLinkRouter {
         uri,
         properties: {'link_type': 'broadcast'},
       );
+      // A failed lookup must say so, not leave the user on Home guessing.
+      _notify("Couldn't open that event.", error: true);
       return true;
     } finally {
       _routing = false;
@@ -903,6 +1063,8 @@ class DesktopDeepLinkRouter {
         uri,
         properties: {'link_type': 'game'},
       );
+      // A failed lookup must say so, not leave the user on Home guessing.
+      _notify("Couldn't open that game.", error: true);
       return true;
     } finally {
       _routing = false;
@@ -925,19 +1087,64 @@ class DesktopDeepLinkRouter {
     _routing = true;
   }
 
+  /// Resolves a round-only link to its event: round -> tour -> broadcast
+  /// group, the same chain the phone walks for a roundId-only target.
+  /// Null when any step misses.
+  Future<String?> _resolveBroadcastIdFromRound(
+    ProviderContainer container,
+    String roundId,
+  ) async {
+    try {
+      final round = await container
+          .read(roundRepositoryProvider)
+          .getRoundById(roundId)
+          .timeout(_linkFetchTimeout);
+      final tourId = round.tourId.trim();
+      if (tourId.isEmpty) return null;
+      final tours = await container
+          .read(tourRepositoryProvider)
+          .getToursByIds([tourId])
+          .timeout(_linkFetchTimeout);
+      if (tours.isEmpty) return null;
+      final broadcastId = tours.first.groupBroadcastId?.trim();
+      return broadcastId == null || broadcastId.isEmpty ? null : broadcastId;
+    } catch (_) {
+      return null;
+    }
+  }
+
   Future<String?> _openBroadcast(
     DesktopBroadcastDeepLink link,
     ProviderContainer container, {
     TournamentDetailSegment segment = TournamentDetailSegment.games,
   }) async {
+    var resolvedLink = link;
+    if (resolvedLink.id.trim().isEmpty) {
+      // Round-only link: its event is whatever tournament the round
+      // belongs to.
+      final roundId = resolvedLink.roundId?.trim() ?? '';
+      final broadcastId =
+          roundId.isEmpty
+              ? null
+              : await _resolveBroadcastIdFromRound(container, roundId);
+      if (broadcastId == null) {
+        throw Exception('No event found for that round.');
+      }
+      resolvedLink = DesktopBroadcastDeepLink(
+        id: broadcastId,
+        slug: resolvedLink.slug,
+        roundId: resolvedLink.roundId,
+        tabSegment: resolvedLink.tabSegment,
+      );
+    }
     final broadcast = await container
         .read(groupBroadcastRepositoryProvider)
-        .getGroupBroadcastById(link.id)
+        .getGroupBroadcastById(resolvedLink.id)
         .timeout(const Duration(seconds: 12));
 
     await _preselectTourIfSharedLinkUsesTourId(
       container,
-      linkId: link.id,
+      linkId: resolvedLink.id,
       groupBroadcastId: broadcast.id,
     );
 
@@ -964,6 +1171,24 @@ class DesktopDeepLinkRouter {
         segment == TournamentDetailSegment.standings
             ? TournamentDetailScreenMode.standings
             : TournamentDetailScreenMode.games;
+    // A round named by the link opens preselected, the same sticky
+    // selection browser navigation writes, so the tab's own address
+    // (which carries the round) round-trips.
+    final linkRoundId = resolvedLink.roundId?.trim();
+    if (linkRoundId != null && linkRoundId.isNotEmpty) {
+      container.read(userSelectedRoundProvider.notifier).state = (
+        id: linkRoundId,
+        userSelected: true,
+      );
+      container
+          .read(desktopWebRoundByTabIdProvider.notifier)
+          .update(
+            (rounds) => {
+              ...rounds,
+              tabId: (eventId: broadcast.id, roundId: linkRoundId),
+            },
+          );
+    }
     return tabId;
   }
 
@@ -996,48 +1221,85 @@ class DesktopDeepLinkRouter {
     ProviderContainer container,
   ) async {
     if (link.fromGamebase) {
-      const access = DesktopAccessContext(
-        feature: DesktopFeature.gamebase,
-        action: DesktopAction.openContent,
-        origin: DesktopDiscoveryOrigin.gamebase,
-      );
-      if (!await requireDesktopAction(
-        container,
-        access,
-        surface: 'game_link',
-      )) {
-        return null;
+      final gamebase = await _tryOpenGamebaseGame(link, container);
+      if (gamebase.tabId != null || gamebase.accessDenied) {
+        return gamebase.tabId;
       }
-      final game = await container
-          .read(gamebaseRepositoryProvider)
-          .getGameWithPgn(link.id)
-          .timeout(_linkFetchTimeout);
-      final pgn = game?.pgn?.trim();
-      final notation =
-          pgn == null || pgn.isEmpty
-              ? buildPgnFromGamebaseData(game?.data)
-              : pgn;
-      if (game == null || notation == null || notation.isEmpty) {
+      // A Gamebase miss is not final: a canonical broadcast UUID shared
+      // with a src=gamebase tag (or whose Gamebase row has gone) may only
+      // exist in the games table, so try that before telling the reader no.
+      try {
+        return await _openBroadcastGame(link, container);
+      } catch (_) {
         _notify("Couldn't find that game.", error: true);
         return null;
       }
-      final white = game.whiteName ?? 'White';
-      final black = game.blackName ?? 'Black';
-      return openBoardGameTabFromContainer(
-        container,
-        BoardTabGameArgs(
-          gameId: game.id,
-          pgn: notation,
-          label: '$white vs $black',
-          whiteName: white,
-          blackName: black,
-          whiteRating: game.whiteElo ?? 0,
-          blackRating: game.blackElo ?? 0,
-          tournamentTitle: game.event ?? '',
-          accessContext: access,
-        ),
-      );
     }
+    try {
+      return await _openBroadcastGame(link, container);
+    } catch (e) {
+      // The mirror case: an archive UUID shared without its src tag (or
+      // with the tag stripped) has no games-table row, but the Gamebase
+      // API resolves the same UUID.
+      if (!_sharedGameUuidPattern.hasMatch(link.id.trim())) rethrow;
+      final gamebase = await _tryOpenGamebaseGame(link, container);
+      if (gamebase.tabId != null || gamebase.accessDenied) {
+        return gamebase.tabId;
+      }
+      rethrow;
+    }
+  }
+
+  /// Opens a src=gamebase link through the Gamebase API. A miss (no such
+  /// archive game, or no notation for it) comes back as a null tabId with
+  /// accessDenied false so the caller can fall back to the games table;
+  /// a refused gate is final and never falls back.
+  Future<({String? tabId, bool accessDenied})> _tryOpenGamebaseGame(
+    DesktopGameDeepLink link,
+    ProviderContainer container,
+  ) async {
+    const access = DesktopAccessContext(
+      feature: DesktopFeature.gamebase,
+      action: DesktopAction.openContent,
+      origin: DesktopDiscoveryOrigin.gamebase,
+    );
+    if (!await requireDesktopAction(container, access, surface: 'game_link')) {
+      return (tabId: null, accessDenied: true);
+    }
+    final game = await container
+        .read(gamebaseRepositoryProvider)
+        .getGameWithPgn(link.id)
+        .timeout(_linkFetchTimeout);
+    final pgn = game?.pgn?.trim();
+    final notation =
+        pgn == null || pgn.isEmpty ? buildPgnFromGamebaseData(game?.data) : pgn;
+    if (game == null || notation == null || notation.isEmpty) {
+      return (tabId: null, accessDenied: false);
+    }
+    final white = game.whiteName ?? 'White';
+    final black = game.blackName ?? 'Black';
+    final tabId = openBoardGameTabFromContainer(
+      container,
+      BoardTabGameArgs(
+        gameId: game.id,
+        pgn: notation,
+        label: '$white vs $black',
+        whiteName: white,
+        blackName: black,
+        whiteRating: game.whiteElo ?? 0,
+        blackRating: game.blackElo ?? 0,
+        tournamentTitle: game.event ?? '',
+        accessContext: access,
+        initialFen: link.fen,
+      ),
+    );
+    return (tabId: tabId, accessDenied: false);
+  }
+
+  Future<String?> _openBroadcastGame(
+    DesktopGameDeepLink link,
+    ProviderContainer container,
+  ) async {
     final gameRow = await container
         .read(gameRepositoryProvider)
         .getGameByAnyId(link.id)
@@ -1072,10 +1334,23 @@ class DesktopDeepLinkRouter {
       whiteFideId: game.whitePlayer.fideId,
       blackFideId: game.blackPlayer.fideId,
       fenSeed: game.fen,
+      initialFen: link.fen,
       sourceGame: game.copyWith(pgn: pgn.isEmpty ? game.pgn : pgn),
       viewSource: ChessboardView.tour,
       tournamentTitle: link.tour ?? game.tourSlug ?? game.tourId,
       eventGames: [TournamentGameSummary.fromGamesTourModel(game)],
+      // Round context for the rail, like a tournament open: the server
+      // rail loads the round's games around this one instead of leaving
+      // the board with a single-game rail.
+      eventGamesKey:
+          game.tourId.trim().isEmpty
+              ? null
+              : BoardTabEventGamesKey(
+                tourId: game.tourId,
+                selectedGameId: game.gameId,
+                selectedRoundId: game.roundId,
+                selectedBoardNumber: game.boardNr,
+              ),
       gameListSelectedId: game.gameId,
       // Archived links retain their gate through restored tabs and rails.
       accessContext: access,

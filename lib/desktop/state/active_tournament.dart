@@ -190,6 +190,15 @@ final tournamentDetailSegmentByTabIdProvider =
       (_, __) => TournamentDetailSegment.games,
     );
 
+/// The round a Tournament Detail tab's address names (its `/round/<id>`
+/// segment), per tab. Written by whoever opens the tab from a link (the
+/// deep-link router and browser navigation) and read by the web-location
+/// builder, so the address a tab carries always reopens the round it
+/// names. It lives with the other per-tab tournament state, not with the
+/// URL builder.
+final desktopWebRoundByTabIdProvider =
+    StateProvider<Map<String, ({String eventId, String roundId})>>((_) => {});
+
 final _eventOpenIntentProvider = StateProvider<Object?>((_) => null);
 
 Future<EventLocation?> _resolveTournamentEvent(

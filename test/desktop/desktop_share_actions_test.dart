@@ -1,6 +1,13 @@
-import 'package:chessever/desktop/services/desktop_share_actions.dart';
-import 'package:chessever/screens/tour_detail/games_tour/models/games_tour_model.dart';
+import 'package:dio/dio.dart';
+import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:hooks_riverpod/hooks_riverpod.dart';
+
+import 'package:chessever/desktop/services/desktop_share_actions.dart';
+import 'package:chessever/desktop/services/desktop_deep_link_router.dart';
+import 'package:chessever/repository/gamebase/gamebase_repository.dart';
+import 'package:chessever/screens/gamebase/models/models.dart';
+import 'package:chessever/screens/tour_detail/games_tour/models/games_tour_model.dart';
 
 const _canonicalGameId = 'fe6351a5-6354-4c16-b7f6-9124e5d9a9ef';
 const _fullPgn = '''
@@ -71,6 +78,27 @@ GamesTourModel _game({
   );
 }
 
+class _FakeGamebaseRepository extends GamebaseRepository {
+  _FakeGamebaseRepository(this._pgn)
+    : super(Dio(), baseUrl: 'http://localhost');
+
+  final String _pgn;
+
+  @override
+  Future<GamebaseGameWithPgn?> getGameWithPgn(String id) async {
+    return GamebaseGameWithPgn(
+      id: id,
+      date: DateTime(2026),
+      result: GameResult.whiteWins,
+      timeControl: TimeControl.classical,
+      pgn: _pgn,
+    );
+  }
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => null;
+}
+
 void main() {
   group('desktop Gamebase Smart Event sharing', () {
     test('uses the Supabase deep link for a canonical Gamebase UUID', () {
@@ -86,7 +114,7 @@ void main() {
       );
     });
 
-    test('keeps local, short-ID, and non-Gamebase UUID rows unshareable', () {
+    test('keeps local and short-ID Gamebase rows unshareable', () {
       expect(
         buildDesktopGameShareUrl(
           game: _game(gameId: 'gamebase-local-1', source: GameSource.gamebase),
@@ -99,10 +127,105 @@ void main() {
         ),
         isNull,
       );
-      expect(
-        buildDesktopGameShareUrl(game: _game(source: GameSource.twic)),
-        isNull,
+    });
+
+    test('gives a TWIC archive game (the player-profile Games tab) a link', () {
+      // Player-profile rows are GameSource.twic with a gamebase UUID and
+      // display-label tour/round, so the link is the gamebase deep link:
+      // https://chessever.com/games/<uuid>?src=gamebase (mobile parity).
+      final url = buildDesktopGameShareUrl(
+        game: _game(source: GameSource.twic),
       );
+
+      expect(url, 'https://chessever.com/games/$_canonicalGameId?src=gamebase');
+      final link = parseDesktopGameDeepLink(Uri.parse(url!));
+      expect(link?.id, _canonicalGameId);
+      expect(link?.fromGamebase, isTrue);
+    });
+
+    test('derives a TWIC share link from the Lichess Site header', () {
+      const broadcastPgn = '''
+[Event "Norway Chess 2026"]
+[Site "https://lichess.org/broadcast/norway-chess-2026/round-6/AbCd1234/xYz45678"]
+[White "White"]
+[Black "Black"]
+[Result "1-0"]
+
+*
+''';
+      expect(
+        buildDesktopGameShareUrl(
+          game: _game(source: GameSource.twic, pgn: broadcastPgn),
+        ),
+        'https://chessever.com/games/xYz45678',
+      );
+    });
+
+    testWidgets('resolves a TWIC share link from the fetched PGN when the '
+        'list row cannot produce one', (tester) async {
+      // A player-profile/TWIC list row carries only a header PGN and may
+      // hold a non-UUID id, so no link can be built from it alone; the
+      // share dialog resolves the link from the fetched full PGN, whose
+      // Site header names the Lichess game.
+      final game = _game(
+        gameId: 'twic-1',
+        source: GameSource.twic,
+        pgn: _headerOnlyPgn,
+      );
+      expect(buildDesktopGameShareUrl(game: game), isNull);
+
+      const broadcastPgn = '''
+[Event "Norway Chess 2026"]
+[Site "https://lichess.org/broadcast/norway-chess-2026/round-6/AbCd1234/xYz45678"]
+[White "White"]
+[Black "Black"]
+[Result "1-0"]
+
+1. e4 e5 *
+''';
+      WidgetRef? capturedRef;
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            gamebaseRepositoryProvider.overrideWithValue(
+              _FakeGamebaseRepository(broadcastPgn),
+            ),
+          ],
+          child: Directionality(
+            textDirection: TextDirection.ltr,
+            child: Consumer(
+              builder: (context, ref, _) {
+                capturedRef = ref;
+                return const SizedBox.shrink();
+              },
+            ),
+          ),
+        ),
+      );
+      await tester.pump();
+
+      final url = await resolveDesktopGameShareUrl(
+        ref: capturedRef!,
+        game: game,
+      );
+
+      expect(url, 'https://chessever.com/games/xYz45678');
+    });
+
+    test('archive PGN headers carry the game link but no event link', () {
+      final headers = <String, dynamic>{'Site': 'chess.com INT'};
+
+      applyDesktopChessEverPgnLinks(
+        headers,
+        game: _game(source: GameSource.twic),
+      );
+
+      expect(
+        headers['ChessEverGameUrl'],
+        'https://chessever.com/games/$_canonicalGameId?src=gamebase',
+      );
+      expect(headers.containsKey('ChessEverEventUrl'), isFalse);
+      expect(headers['Site'], 'chess.com INT');
     });
 
     test('writes only canonical ChessEver links into broadcast PGN headers', () {
