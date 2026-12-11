@@ -268,3 +268,14 @@ shell's global search shortcuts remain in their existing owners.
 Tests: `flutter test test/desktop/desktop_web_location_test.dart
  test/desktop/desktop_tabs_test.dart test/desktop/desktop_deep_link_router_test.dart
  test/desktop/desktop_deep_link_incoming_test.dart`.
+
+
+## Local preview of an existing web build
+
+Use the app Worker or run `python3 scripts/preview_web.py` to preview
+`build/web` on localhost. A static file server cannot answer the app’s
+same-origin API relays. The preview server forwards Events and Rankings to the
+local website on port 3124. When that website build predates the Rankings API,
+serve the current website checkout on a separate port and pass it as
+`--rankings-port` (for example, `--rankings-port 3125`). The browser can keep
+using the same localhost URL and session.
