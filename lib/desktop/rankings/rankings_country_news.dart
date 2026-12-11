@@ -66,7 +66,24 @@ class _FederationNewsPage extends StatelessWidget {
     child: ListView(
       children: [
         ...heading,
-        _Title('$countryName chess news', small: true),
+        Wrap(
+          alignment: WrapAlignment.spaceBetween,
+          spacing: 16,
+          runSpacing: 4,
+          children: [
+            _Title('News connected to $countryName', small: true),
+            if (news.valueOrNull?.totalCount case final count?)
+              _BodyCopy(
+                "${NumberFormat.decimalPattern('en').format(count)} "
+                "${count == 1 ? 'story' : 'stories'}",
+              ),
+          ],
+        ),
+        const SizedBox(height: 4),
+        const _BodyCopy(
+          'Published stories connected through represented players, teams, '
+          'event hosts, organizers, or direct country context.',
+        ),
         const SizedBox(height: 12),
         news.when(
           loading: () => const _Loading(),

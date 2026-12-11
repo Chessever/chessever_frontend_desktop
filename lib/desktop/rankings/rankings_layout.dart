@@ -144,6 +144,8 @@ class _RankingHero extends StatelessWidget {
     final ratings =
         players.take(10).map((p) => p.rating(list)).whereType<int>().toList();
     final top = federationOverview?.topRating ?? ratings.firstOrNull;
+    final leader =
+        federationOverview?.topPlayerName ?? players.firstOrNull?.name;
     final average =
         federationOverview?.topTenAverage ??
         (officialAverage ? federation?.average : null) ??
@@ -157,7 +159,16 @@ class _RankingHero extends StatelessWidget {
           federationOverview?.ratedPlayers,
         ),
       if (top != null) ('Top rating', top),
-      if (average != null) ('Top 10 average', average),
+      if (average != null)
+        (
+          switch (list) {
+            _ when !showCountryFacts => 'Top 10 average',
+            RankingList.classical when officialAverage => 'FIDE top 10 average',
+            RankingList.classical => 'All-player top 10 average',
+            _ => '${list.label} top 10 average',
+          },
+          average,
+        ),
       if (showCountryFacts) ...[
         ('Grandmasters', federationOverview?.grandmasters),
         ('Women players', federationOverview?.women),
@@ -244,11 +255,22 @@ class _RankingHero extends StatelessWidget {
                 ],
               ),
             ],
-            if (top != null && players.isNotEmpty) ...[
+            if (top != null && leader != null) ...[
               const SizedBox(height: 16),
               _BodyCopy(
-                '${_presentPlayerName(players.first.name)} leads this '
-                '${list.name} ranking with a rating of $top.',
+                showCountryFacts
+                    ? [
+                      '${_presentPlayerName(leader)} is the highest-rated player '
+                          'representing ${federation!.name} on this ${list.name} list '
+                          'with a rating of $top.',
+                      if (average != null)
+                        officialAverage
+                            ? 'FIDE’s federation ranking uses the top 10 '
+                                'active-player average of $average.'
+                            : 'The top 10 average for this view is $average.',
+                    ].join(' ')
+                    : '${_presentPlayerName(leader)} leads this '
+                        '${list.name} ranking with a rating of $top.',
               ),
             ],
           ],
@@ -642,25 +664,28 @@ class _Action extends StatelessWidget {
     this.selected = false,
     this.link = false,
     this.compact = false,
+    this.square = false,
   });
   final String label;
   final VoidCallback onPress;
   final bool selected;
   final bool link;
   final bool compact;
+  final bool square;
 
   @override
   Widget build(BuildContext context) => DesktopRankingsButton(
     onPress: onPress,
     selected: selected,
     outlined: !link,
+    borderRadius: square ? BorderRadius.zero : null,
     child: ConstrainedBox(
       constraints: BoxConstraints(
         minHeight: compact ? 28 : desktopToolbarControlHeight,
       ),
       child: Padding(
         padding: EdgeInsets.symmetric(
-          horizontal: compact ? 9 : 12,
+          horizontal: square ? 16 : (compact ? 9 : 12),
           vertical: compact ? 7 : 9,
         ),
         child: Text(

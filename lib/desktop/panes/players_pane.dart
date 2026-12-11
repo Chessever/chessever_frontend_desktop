@@ -26,6 +26,7 @@ import 'package:url_launcher/url_launcher.dart';
 import 'package:chessever/desktop/rankings/rankings_location.dart';
 import 'package:chessever/desktop/rankings/rankings_reader.dart';
 
+part '../rankings/rankings_country_details.dart';
 part '../rankings/rankings_country_news.dart';
 part '../rankings/rankings_layout.dart';
 part '../rankings/rankings_memorial.dart';
@@ -521,7 +522,7 @@ class _CategoryPage extends StatelessWidget {
         all: location.all,
       ),
       heading:
-          (players) => [
+          (players, _) => [
             _Breadcrumbs(
               navigate: navigate,
               current: category.label,
@@ -539,9 +540,11 @@ class _CategoryPage extends StatelessWidget {
             _RankingFilters(options),
           ],
       about:
-          'Players are ordered by FIDE ${category.list.name} rating, highest '
-          'first. Equal ratings are ordered by FIDE ID. Ratings come from '
-          'FIDE’s monthly rating list.',
+          (_) => _BodyCopy(
+            'Players are ordered by FIDE ${category.list.name} rating, highest '
+            'first. Equal ratings are ordered by FIDE ID. Ratings come from '
+            'FIDE’s monthly rating list.',
+          ),
     );
   }
 }
@@ -842,7 +845,7 @@ class _CountryPage extends ConsumerWidget {
             key: ValueKey(location),
             query: query,
             heading:
-                (players) => [
+                (players, browsePlayers) => [
                   ...heading(players),
                   if (overview.hasError)
                     _Message(
@@ -852,42 +855,25 @@ class _CountryPage extends ConsumerWidget {
                         () => ref.invalidate(federationOverviewProvider(query)),
                       ),
                     ),
-                  _Panel(
-                    child: Padding(
-                      padding: const EdgeInsets.all(14),
-                      child: Row(
-                        children: [
-                          const Icon(
-                            FIcons.bell,
-                            size: 18,
-                            color: kPrimaryColor,
-                          ),
-                          const SizedBox(width: 12),
-                          Expanded(
-                            child: _BodyCopy(
-                              'Open a player profile and select Follow to get notified when they play live.',
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
+                  _FollowFederationPlayers(
+                    countryName: country.name,
+                    browse: browsePlayers,
                   ),
                   const SizedBox(height: 20),
-                  _RankingFilters([
-                    _RatingListOptions(
-                      location.list,
-                      (list) => select(list, location.all),
-                    ),
-                    _ScopeOptions(
-                      location.all,
-                      (all) => select(location.list, all),
-                    ),
-                  ]),
+                  _CountryRankingFilters(
+                    list: location.list,
+                    all: location.all,
+                    select: select,
+                  ),
                 ],
             about:
-                'Players are ordered by FIDE ${location.list.name} rating, highest first. '
-                '${location.all ? 'This list includes players marked inactive by FIDE.' : 'The active list excludes players marked inactive by FIDE.'} '
-                'Equal ratings are ordered by FIDE ID.',
+                (players) => _CountryRankingDetails(
+                  countryName: country.name,
+                  list: location.list,
+                  all: location.all,
+                  overview: details,
+                  leader: players.firstOrNull,
+                ),
             footer:
                 details == null || details.events.isEmpty
                     ? null
@@ -910,8 +896,8 @@ class _RankingTable extends ConsumerStatefulWidget {
   });
 
   final RankingQuery query;
-  final List<Widget> Function(List<RankedPlayer>) heading;
-  final String about;
+  final List<Widget> Function(List<RankedPlayer>, VoidCallback) heading;
+  final Widget Function(List<RankedPlayer>) about;
   final Widget? footer;
 
   @override
@@ -920,6 +906,7 @@ class _RankingTable extends ConsumerStatefulWidget {
 
 class _RankingTableState extends ConsumerState<_RankingTable> {
   final _players = <RankedPlayer>[];
+  final _tableStart = GlobalKey();
   final _seenPlayers = <int>{};
   final _usedCursors = <String>{};
   String? _nextCursor;
@@ -962,6 +949,11 @@ class _RankingTableState extends ConsumerState<_RankingTable> {
     }
   }
 
+  void _browsePlayers() {
+    final target = _tableStart.currentContext;
+    if (target != null) Scrollable.ensureVisible(target);
+  }
+
   @override
   Widget build(BuildContext context) {
     final status =
@@ -975,8 +967,17 @@ class _RankingTableState extends ConsumerState<_RankingTable> {
             : _players.isEmpty
             ? const _Message('No rated players in this list.')
             : _nextCursor != null
-            ? _Message(null, action: _Action('Load more', _load))
-            : null;
+            ? _Message(
+              widget.query.country == null
+                  ? null
+                  : '${_players.length} players loaded',
+              action: _Action('Load more', _load),
+            )
+            : widget.query.country == null
+            ? null
+            : _Message(
+              'All ${_players.length} ${widget.query.all ? '' : 'active '}rated players shown',
+            );
     return _RankingPageFrame(
       maxWidth: 1152,
       child: LayoutBuilder(
@@ -987,7 +988,7 @@ class _RankingTableState extends ConsumerState<_RankingTable> {
               SliverToBoxAdapter(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: widget.heading(_players),
+                  children: widget.heading(_players, _browsePlayers),
                 ),
               ),
               DecoratedSliver(
@@ -999,15 +1000,18 @@ class _RankingTableState extends ConsumerState<_RankingTable> {
                 sliver: SliverMainAxisGroup(
                   slivers: [
                     SliverToBoxAdapter(
-                      child: _Row(
-                        rank: '#',
-                        label: 'Player',
-                        value: 'Rating',
-                        extra:
-                            wide
-                                ? const ['Born', 'Peak rating', 'Peak period']
-                                : null,
-                        header: true,
+                      child: KeyedSubtree(
+                        key: _tableStart,
+                        child: _Row(
+                          rank: '#',
+                          label: 'Player',
+                          value: 'Rating',
+                          extra:
+                              wide
+                                  ? const ['Born', 'Peak rating', 'Peak period']
+                                  : null,
+                          header: true,
+                        ),
                       ),
                     ),
                     SliverList.builder(
@@ -1033,7 +1037,7 @@ class _RankingTableState extends ConsumerState<_RankingTable> {
                     children: [
                       const _Title('About this ranking', small: true),
                       const SizedBox(height: 10),
-                      _BodyCopy(widget.about),
+                      widget.about(_players),
                     ],
                   ),
                 ),

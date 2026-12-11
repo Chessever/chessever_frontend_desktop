@@ -10,11 +10,13 @@ class DesktopRankingsButton extends StatelessWidget {
     required this.onPress,
     this.selected = false,
     this.outlined = false,
+    this.borderRadius,
   });
   final Widget child;
   final VoidCallback onPress;
   final bool selected;
   final bool outlined;
+  final BorderRadius? borderRadius;
 
   @override
   Widget build(BuildContext context) => FButton.raw(
@@ -27,7 +29,9 @@ class DesktopRankingsButton extends StatelessWidget {
             color:
                 selected ? kPrimaryColor.withValues(alpha: .16) : kBlack3Color,
             border: Border.all(color: kPrimaryColor.withValues(alpha: .35)),
-            borderRadius: BorderRadius.circular(desktopToolbarControlRadius),
+            borderRadius:
+                borderRadius ??
+                BorderRadius.circular(desktopToolbarControlRadius),
           ),
           WidgetState.any: BoxDecoration(
             color:
@@ -45,7 +49,9 @@ class DesktopRankingsButton extends StatelessWidget {
                               : kDividerColor,
                     )
                     : null,
-            borderRadius: BorderRadius.circular(desktopToolbarControlRadius),
+            borderRadius:
+                borderRadius ??
+                BorderRadius.circular(desktopToolbarControlRadius),
           ),
         }),
       ),

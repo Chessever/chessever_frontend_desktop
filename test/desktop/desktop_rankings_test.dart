@@ -247,6 +247,16 @@ void main() {
         await tester.pumpAndSettle();
       }
 
+      Future<void> showNewsText(String label) => tester.scrollUntilVisible(
+        find.text(label),
+        160,
+        scrollable: find.byWidgetPredicate(
+          (widget) =>
+              widget is Scrollable &&
+              widget.axisDirection == AxisDirection.down,
+        ),
+      );
+
       final calls = <Uri>[];
       final client = MockClient((request) async {
         calls.add(request.url);
@@ -263,6 +273,9 @@ void main() {
               'women': 140,
               'juniors': 310,
               'dataMonth': 'December 2026',
+              'topRatedPlayerName': 'Carlsen, Magnus',
+              'topRatedPlayerRating': 2830,
+              'topTenAverage': 2630,
               'newsCount': 3,
               'events': [],
             },
@@ -399,6 +412,19 @@ void main() {
       expect(find.text('Norway chess rankings'), findsOneWidget);
       expect(find.text('1,200'), findsOneWidget);
       expect(find.text('17'), findsOneWidget);
+      expect(find.text('FIDE TOP 10 AVERAGE'), findsOneWidget);
+      expect(find.text('Follow players representing Norway'), findsOneWidget);
+      final playerStatus = tester.widget<DesktopRankingsButton>(
+        find.widgetWithText(DesktopRankingsButton, 'All players'),
+      );
+      expect(playerStatus.borderRadius, BorderRadius.zero);
+      expect(playerStatus.outlined, isTrue);
+      await tapVisible('Browse players');
+      expect(find.text('PLAYER').hitTestable(), findsOneWidget);
+      expect(
+        find.text('How many active rated chess players represent Norway?'),
+        findsOneWidget,
+      );
       final blitz = find.text('Blitz').first;
       await tester.ensureVisible(blitz);
       await tester.pumpAndSettle();
@@ -417,10 +443,14 @@ void main() {
         '/chess-players/country/norway/news',
       );
       expect(container.read(desktopTabsProvider).active?.id, tabId);
+      await showNewsText('Could not load federation news.');
       expect(find.text('Could not load federation news.'), findsOneWidget);
-      expect(find.text('Rating list'), findsNothing);
+      expect(find.text('RATING LIST'), findsNothing);
       await tapVisible('Retry');
+      await showNewsText('Norwegian chess story');
       expect(find.text('Norwegian chess story'), findsOneWidget);
+      expect(find.text('News connected to Norway'), findsOneWidget);
+      expect(find.text('25 stories'), findsOneWidget);
       expect(
         tester
             .widget<DesktopRankingsTab>(
@@ -435,7 +465,9 @@ void main() {
         container.read(desktopWebLocationProvider),
         '/chess-players/country/norway/news?page=2',
       );
+      await showNewsText('Could not load federation news.');
       await tapVisible('Retry');
+      await showNewsText('Older Norwegian chess story');
       expect(calls.last.queryParameters, {'page': '2'});
       expect(find.text('Older Norwegian chess story'), findsOneWidget);
       expect(find.text('Next'), findsNothing);
@@ -488,15 +520,7 @@ void main() {
         container.read(desktopWebLocationProvider),
         '/chess-players/country/norway/news?page=2',
       );
-      await tester.scrollUntilVisible(
-        find.text('Older Norwegian chess story'),
-        160,
-        scrollable: find.byWidgetPredicate(
-          (widget) =>
-              widget is Scrollable &&
-              widget.axisDirection == AxisDirection.down,
-        ),
-      );
+      await showNewsText('Older Norwegian chess story');
       await tapVisible('Older Norwegian chess story');
       expect(container.read(desktopTabsProvider).active?.kind, TabKind.news);
       expect(container.read(desktopWebLocationProvider), '/app/news/42');
