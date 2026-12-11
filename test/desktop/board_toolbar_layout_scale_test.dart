@@ -24,36 +24,24 @@ Widget _harness(double width) => ProviderScope(
             dimension: 40,
             child: Icon(Icons.favorite_border_rounded),
           ),
-          secondaryActions: const Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              SizedBox.square(
-                dimension: 40,
-                child: Icon(Icons.flip_camera_android_rounded),
-              ),
-              SizedBox(width: 4),
-              SizedBox.square(dimension: 40, child: Icon(Icons.share_rounded)),
-            ],
-          ),
-          trailingActions: const Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              SizedBox.square(
-                dimension: 40,
-                child: Icon(Icons.bookmark_outline),
-              ),
-              SizedBox(width: 4),
-              SizedBox.square(
-                dimension: 40,
-                child: Icon(Icons.sports_esports_outlined),
-              ),
-              SizedBox(width: 4),
-              SizedBox.square(
-                dimension: 40,
-                child: Icon(Icons.info_outline_rounded),
-              ),
-            ],
-          ),
+          secondaryActions: const [
+            SizedBox.square(
+              dimension: 40,
+              child: Icon(Icons.flip_camera_android_rounded),
+            ),
+            SizedBox.square(dimension: 40, child: Icon(Icons.share_rounded)),
+          ],
+          trailingActions: const [
+            SizedBox.square(dimension: 40, child: Icon(Icons.bookmark_outline)),
+            SizedBox.square(
+              dimension: 40,
+              child: Icon(Icons.sports_esports_outlined),
+            ),
+            SizedBox.square(
+              dimension: 40,
+              child: Icon(Icons.info_outline_rounded),
+            ),
+          ],
         ),
       ),
     ),
@@ -61,44 +49,41 @@ Widget _harness(double width) => ProviderScope(
 );
 
 void main() {
-  testWidgets(
-    'narrow rails omit secondary shortcuts before adding unnecessary rows',
-    (tester) async {
-      for (final width in [700.0, 480.0, 400.0, 320.0, 240.0, 220.0, 700.0]) {
-        await tester.pumpWidget(_harness(width));
-        final roomy = width >= 520;
-        expect(
-          find.byIcon(Icons.share_rounded),
-          roomy ? findsOneWidget : findsNothing,
-        );
-        expect(
-          find.byIcon(Icons.flip_camera_android_rounded),
-          roomy ? findsOneWidget : findsNothing,
-        );
-        for (final icon in [
-          Icons.favorite_border_rounded,
-          Icons.menu_book_outlined,
-          Icons.analytics_outlined,
-          Icons.keyboard_double_arrow_left_rounded,
-          Icons.keyboard_double_arrow_right_rounded,
-          Icons.bookmark_outline,
-          Icons.sports_esports_outlined,
-          Icons.info_outline_rounded,
-        ]) {
-          final rect = tester.getRect(find.byIcon(icon));
-          expect(rect.left, greaterThanOrEqualTo(0));
-          expect(rect.right, lessThanOrEqualTo(width));
-        }
-        if (width >= 400) {
-          expect(
-            tester.getSize(find.byKey(const ValueKey('footer'))).height,
-            107,
-          );
-        }
-        expect(tester.takeException(), isNull);
+  testWidgets('footer fills each row before wrapping individual actions', (
+    tester,
+  ) async {
+    for (final width in [700.0, 480.0, 400.0, 320.0, 240.0, 220.0, 700.0]) {
+      await tester.pumpWidget(_harness(width));
+      final roomy = width >= 520;
+      expect(
+        find.byIcon(Icons.share_rounded),
+        roomy ? findsOneWidget : findsNothing,
+      );
+      expect(
+        find.byIcon(Icons.flip_camera_android_rounded),
+        roomy ? findsOneWidget : findsNothing,
+      );
+      final icons = [
+        Icons.favorite_border_rounded,
+        Icons.menu_book_outlined,
+        Icons.analytics_outlined,
+        if (roomy) ...[Icons.flip_camera_android_rounded, Icons.share_rounded],
+        Icons.bookmark_outline,
+        Icons.sports_esports_outlined,
+        Icons.info_outline_rounded,
+        Icons.keyboard_double_arrow_left_rounded,
+        Icons.keyboard_double_arrow_right_rounded,
+      ];
+      final columns = ((width - 20 + 6) / 46).floor();
+      final first = tester.getCenter(find.byIcon(icons.first));
+      for (final (index, icon) in icons.indexed) {
+        final center = tester.getCenter(find.byIcon(icon));
+        expect(center.dx, first.dx + (index % columns) * 46);
+        expect(center.dy, first.dy + (index ~/ columns) * 48);
       }
-      await tester.pumpWidget(const SizedBox.shrink());
-      await tester.pump(const Duration(seconds: 1));
-    },
-  );
+      expect(tester.takeException(), isNull);
+    }
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pump(const Duration(seconds: 1));
+  });
 }

@@ -2603,30 +2603,26 @@ class _PlayAnalysisRail extends ConsumerWidget {
           // Moves are marked as they are played, so the whole-game report
           // waits for the finished game on its Board tab.
           showReport: false,
-          secondaryActions: _PlayRailSecondaryActions(
-            onFlipBoard: onFlipBoard,
-            onShare:
-                () => unawaited(
-                  _sharePlayPosition(
-                    context,
-                    headers: headers,
-                    review: review,
-                    flipped: orientation == Side.black,
+          secondaryActions: [
+            _PlayRailSecondaryActions(
+              onFlipBoard: onFlipBoard,
+              onShare:
+                  () => unawaited(
+                    _sharePlayPosition(
+                      context,
+                      headers: headers,
+                      review: review,
+                      flipped: orientation == Side.black,
+                    ),
                   ),
-                ),
-          ),
-          trailingActions: FTheme(
-            data: FThemes.zinc.dark,
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                SizedBox.square(
-                  dimension: 40,
-                  child: EventInfoPopover(headers: headers),
-                ),
-              ],
             ),
-          ),
+          ],
+          trailingActions: [
+            SizedBox.square(
+              dimension: 40,
+              child: EventInfoPopover(headers: headers),
+            ),
+          ],
           showExplorer: modules.explorer,
           // Stockfish and Toby share one pane, as on the watching board;
           // it also carries Toby's reading when only his arrows are on.

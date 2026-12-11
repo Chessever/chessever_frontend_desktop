@@ -6692,15 +6692,15 @@ class _BoardPaneContent extends HookConsumerWidget {
             );
     final boardSecondaryActions =
         boardFocusMode
-            ? null
-            : _RightRailBoardSecondaryActions(
+            ? const <Widget>[]
+            : _rightRailBoardSecondaryActions(
               onFlipBoard: () => invokeBoardAction(BoardActionKey.flipBoard),
               onShareGame: shareGameAction,
             );
-    final boardActionCluster =
+    final boardActions =
         boardFocusMode
-            ? null
-            : _RightRailBoardActions(
+            ? const <Widget>[]
+            : _rightRailBoardActions(
               headers: pgnHeaders.value,
               eventInfoTrigger: eventInfoTrigger.value,
               onSaveGame: () => unawaited(saveGameToLibraryAction()),
@@ -7274,7 +7274,7 @@ class _BoardPaneContent extends HookConsumerWidget {
                                 },
                                 leadingActions: boardLikeAction,
                                 secondaryActions: boardSecondaryActions,
-                                trailingActions: boardActionCluster,
+                                trailingActions: boardActions,
                                 onFullToolbarWidthChanged:
                                     publishAnalysisToolbarWidth,
                                 showEngine:
@@ -10075,41 +10075,29 @@ Intent? _intentFor(BoardActionKey action) {
 
 /// Existing Board actions exposed as shortcuts on sufficiently wide rails.
 /// Narrow rails retain both actions in the Board context menu.
-class _RightRailBoardSecondaryActions extends StatelessWidget {
-  const _RightRailBoardSecondaryActions({
-    required this.onFlipBoard,
-    required this.onShareGame,
-  });
-  final VoidCallback onFlipBoard;
-  final VoidCallback onShareGame;
-
-  @override
-  Widget build(BuildContext context) => FTheme(
-    data: FThemes.zinc.dark,
-    child: Row(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        _RailIconAction(
-          tooltip: 'Flip board',
-          icon: Icons.flip_camera_android_rounded,
-          onPress: onFlipBoard,
-        ),
-        const SizedBox(width: 4),
-        _RailIconAction(
-          tooltip: 'Share Game',
-          icon: Icons.share_rounded,
-          onPress: onShareGame,
-        ),
-      ],
-    ),
-  );
-}
-
-@visibleForTesting
-Widget boardSecondaryToolbarActionsForTesting({
+List<Widget> _rightRailBoardSecondaryActions({
   required VoidCallback onFlipBoard,
   required VoidCallback onShareGame,
-}) => _RightRailBoardSecondaryActions(
+}) => [
+  _RailIconAction(
+    key: const ValueKey('board-flip'),
+    tooltip: 'Flip board',
+    icon: Icons.flip_camera_android_rounded,
+    onPress: onFlipBoard,
+  ),
+  _RailIconAction(
+    key: const ValueKey('board-share'),
+    tooltip: 'Share Game',
+    icon: Icons.share_rounded,
+    onPress: onShareGame,
+  ),
+];
+
+@visibleForTesting
+List<Widget> boardSecondaryToolbarActionsForTesting({
+  required VoidCallback onFlipBoard,
+  required VoidCallback onShareGame,
+}) => _rightRailBoardSecondaryActions(
   onFlipBoard: onFlipBoard,
   onShareGame: onShareGame,
 );
@@ -10152,12 +10140,12 @@ PlayFromHereSeedKind collectionPlayFromHereSeed({
 }
 
 @visibleForTesting
-Widget boardGameToolbarActionsForTesting({
+List<Widget> boardGameToolbarActionsForTesting({
   required VoidCallback onSaveGame,
   required VoidCallback? onPlayFromHere,
   VoidCallback? onPlayAgain,
   bool canSaveGame = true,
-}) => _RightRailBoardActions(
+}) => _rightRailBoardActions(
   headers: const {'Event': 'Toolbar verification'},
   eventInfoTrigger: 0,
   onPlayFromHere: onPlayFromHere,
@@ -10167,75 +10155,46 @@ Widget boardGameToolbarActionsForTesting({
   onPlayAgain: onPlayAgain,
 );
 
-class _RightRailBoardActions extends StatelessWidget {
-  const _RightRailBoardActions({
-    required this.headers,
-    required this.eventInfoTrigger,
-    required this.onPlayFromHere,
-    required this.onSaveGame,
-    required this.canSaveGame,
-    required this.saveShortcutLabel,
-    this.onPlayAgain,
-  });
-
-  final Map<String, String> headers;
-  final int eventInfoTrigger;
-
-  /// Null hides "Play from here" (a collection game this reader may not
-  /// copy or save).
-  final VoidCallback? onPlayFromHere;
-  final VoidCallback onSaveGame;
-  final bool canSaveGame;
-  final String? saveShortcutLabel;
-  final VoidCallback? onPlayAgain;
-
-  @override
-  Widget build(BuildContext context) {
-    final saveTooltip =
+List<Widget> _rightRailBoardActions({
+  required Map<String, String> headers,
+  required int eventInfoTrigger,
+  required VoidCallback? onPlayFromHere,
+  required VoidCallback onSaveGame,
+  required bool canSaveGame,
+  required String? saveShortcutLabel,
+  VoidCallback? onPlayAgain,
+}) => [
+  _RailIconAction(
+    key: const ValueKey('board-save'),
+    tooltip:
         saveShortcutLabel == null
             ? 'Save game'
-            : 'Save game  •  $saveShortcutLabel';
-    return FTheme(
-      data: FThemes.zinc.dark,
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          _RailIconAction(
-            tooltip: saveTooltip,
-            icon: FIcons.bookmarkPlus,
-            onPress: canSaveGame ? onSaveGame : null,
-          ),
-          const SizedBox(width: 4),
-          if (onPlayAgain != null) ...[
-            _RailIconAction(
-              tooltip: 'Play again',
-              icon: Icons.replay_rounded,
-              primary: true,
-              onPress: onPlayAgain,
-            ),
-            const SizedBox(width: 4),
-          ],
-          if (onPlayFromHere != null) ...[
-            _RailIconAction(
-              tooltip: 'Play from here',
-              icon: Icons.sports_esports_outlined,
-              primary: true,
-              onPress: onPlayFromHere,
-            ),
-            const SizedBox(width: 4),
-          ],
-          SizedBox.square(
-            dimension: 40,
-            child: EventInfoPopover(
-              headers: headers,
-              openTrigger: eventInfoTrigger,
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
+            : 'Save game  •  $saveShortcutLabel',
+    icon: FIcons.bookmarkPlus,
+    onPress: canSaveGame ? onSaveGame : null,
+  ),
+  if (onPlayAgain != null)
+    _RailIconAction(
+      key: const ValueKey('board-play-again'),
+      tooltip: 'Play again',
+      icon: Icons.replay_rounded,
+      primary: true,
+      onPress: onPlayAgain,
+    ),
+  if (onPlayFromHere != null)
+    _RailIconAction(
+      key: const ValueKey('board-play-from-here'),
+      tooltip: 'Play from here',
+      icon: Icons.sports_esports_outlined,
+      primary: true,
+      onPress: onPlayFromHere,
+    ),
+  SizedBox.square(
+    key: const ValueKey('board-event-info'),
+    dimension: 40,
+    child: EventInfoPopover(headers: headers, openTrigger: eventInfoTrigger),
+  ),
+];
 
 /// Keeps the PiP controller in a dedicated top row while the responsive game
 /// surface below retains its complete board, evaluation bar, and player rows.
@@ -10566,6 +10525,7 @@ class _PictureInPictureOverlayButton extends StatelessWidget {
 
 class _RailIconAction extends StatelessWidget {
   const _RailIconAction({
+    super.key,
     required this.tooltip,
     required this.icon,
     required this.onPress,
@@ -10580,19 +10540,22 @@ class _RailIconAction extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final color = primary ? kPrimaryColor : kWhiteColor70;
-    return DesktopTooltip(
-      message: tooltip,
-      child: SizedBox.square(
-        dimension: 40,
-        child: FButton.icon(
-          style: FButtonStyle.ghost(
-            (style) => style.copyWith(
-              contentStyle:
-                  (content) => content.copyWith(padding: EdgeInsets.zero),
+    return FTheme(
+      data: FThemes.zinc.dark,
+      child: DesktopTooltip(
+        message: tooltip,
+        child: SizedBox.square(
+          dimension: 40,
+          child: FButton.icon(
+            style: FButtonStyle.ghost(
+              (style) => style.copyWith(
+                contentStyle:
+                    (content) => content.copyWith(padding: EdgeInsets.zero),
+              ),
             ),
+            onPress: onPress,
+            child: Icon(icon, size: 21, color: color),
           ),
-          onPress: onPress,
-          child: Icon(icon, size: 21, color: color),
         ),
       ),
     );

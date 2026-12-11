@@ -514,7 +514,7 @@ void main() {
     expect(tester.getSize(moves).height, closeTo(largerSize, 0.5));
   });
 
-  testWidgets('two-row bottom strip reports only the replay minimum width', (
+  testWidgets('wrapping bottom strip reports the preferred replay width', (
     tester,
   ) async {
     _ignoreExplorerEmptyStateOverflowForTest();
@@ -531,7 +531,7 @@ void main() {
       onPreviousGame: () {},
       onNextGame: () {},
       // Stands in for the board's Like / Save / Play / Info cluster.
-      trailingActions: const SizedBox(width: 156, height: 36),
+      trailingActions: const [SizedBox(width: 156, height: 36)],
       onFullToolbarWidthChanged: (width) => reported = width,
       width: width,
       height: 1000,
@@ -600,7 +600,7 @@ void main() {
           onLastMove: () => taps++,
           onPreviousGame: () => taps++,
           onNextGame: () => taps++,
-          trailingActions: const SizedBox(width: 156, height: 36),
+          trailingActions: const [SizedBox(width: 156, height: 36)],
           width: width,
         ),
       );
@@ -2128,7 +2128,7 @@ Widget _harness({
   bool explorerOpenByDefault = false,
   bool reportSelected = false,
   List<Override>? accessOverrides,
-  Widget? trailingActions,
+  List<Widget> trailingActions = const [],
   ValueChanged<double>? onFullToolbarWidthChanged,
 }) {
   return ProviderScope(
