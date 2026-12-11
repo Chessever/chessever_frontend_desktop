@@ -98,11 +98,16 @@ class LivePreview:
         self.stop = Event()
 
     def watch(self, output):
-        snapshot = source_snapshot(self.config)
-        while not self.stop.wait(0.75):
+        snapshot = None
+        while not self.stop.is_set():
             changed = source_snapshot(self.config)
             if changed == snapshot:
+                self.stop.wait(0.75)
                 continue
+            if snapshot is None:
+                print('Building Flutter web from the current checkout…', flush=True)
+            else:
+                print('Source changed. Rebuilding Flutter web…', flush=True)
             snapshot = changed
             _, revision = self.current
             # Flutter writes to the inactive directory while every request
@@ -110,7 +115,6 @@ class LivePreview:
             staged = output / str((revision + 1) % 2)
             if staged.exists():
                 shutil.rmtree(staged)
-            print('Source changed. Rebuilding Flutter web…', flush=True)
             with subprocess.Popen(
                 ['scripts/with_flutter.sh', 'bash', 'scripts/build_web.sh', '--no-pub'],
                 cwd=REPO,
@@ -346,7 +350,7 @@ def main():
     parser.add_argument('--rankings-port', type=int)
     parser.add_argument('--events-worker-port', type=int, default=3140)
     parser.add_argument('--watch', action='store_true',
-                        help='rebuild and refresh browser tabs when source files change')
+                        help='build on startup and refresh browser tabs as sources change')
     args = parser.parse_args()
     root = args.directory.resolve()
     if not (root / 'index.html').is_file():

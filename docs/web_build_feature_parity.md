@@ -286,10 +286,11 @@ To rebuild and refresh on save, start the preview in watch mode from the repo:
 python3 scripts/preview_web.py build/web 3000 --watch
 ```
 
-Watch mode needs an existing `build/web` and uses the pinned Flutter SDK and
-`.env.web` (or the file set in `WEB_PUBLIC_CONFIG`). It watches `lib/`, `web/`,
-`pubspec.yaml`, and the web config. The previous build stays available during
-compilation or after a build error. When a build succeeds, tabs loaded from this
-preview refresh at their current URL. This is a full page refresh, so in-memory
-UI state resets. If dependencies change, run `scripts/with_flutter.sh flutter
-pub get` and save again. Press Ctrl+C to stop the preview.
+Watch mode serves an existing build while it compiles the current checkout on
+startup. It uses the pinned Flutter SDK and `.env.web` (or the file set in
+`WEB_PUBLIC_CONFIG`), then watches `lib/`, `web/`, `pubspec.yaml`, and the web
+config for edits. The last good build stays available during compilation or
+after a build error. When a build succeeds, tabs loaded from this preview refresh
+at their current URL. This is a full page refresh, so in-memory UI state resets.
+If dependencies change, run `scripts/with_flutter.sh flutter pub get` and save
+again. Press Ctrl+C to stop the preview.
