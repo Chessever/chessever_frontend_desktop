@@ -294,6 +294,69 @@ Future<void> copyDesktopShareUrl(
   _toast(context, copiedLabel);
 }
 
+Future<String> _resolveDesktopSharePgn({
+  required WidgetRef ref,
+  required GamesTourModel game,
+}) {
+  return resolveDesktopGameSharePgn(
+    game: game,
+    fetchSupabasePgn: (gameId) async {
+      try {
+        return await ref.read(gameRepositoryProvider).getGamePgn(gameId);
+      } catch (_) {
+        return null;
+      }
+    },
+    fetchGamebasePgn: (gameId) async {
+      try {
+        final resolved = await ref
+            .read(gamebaseRepositoryProvider)
+            .getGameWithPgn(gameId);
+        if (resolved == null) return null;
+        final direct = resolved.pgn?.trim();
+        if (direct != null && direct.isNotEmpty) return direct;
+        return buildPgnFromGamebaseData(resolved.data);
+      } catch (_) {
+        return null;
+      }
+    },
+  );
+}
+
+/// The game's public link, resolved from its full PGN when the list row
+/// alone cannot produce one. A player-profile/TWIC row carries only a
+/// header PGN, so the Lichess id its full PGN's Site header names is
+/// invisible until the PGN is fetched; the phone's archive share builds
+/// its link the same way (`game.copyWith(pgn: fetchedPgn)`).
+Future<String?> resolveDesktopGameShareUrl({
+  required WidgetRef ref,
+  required GamesTourModel game,
+}) async {
+  final direct = buildDesktopGameShareUrl(game: game);
+  if (direct != null) return direct;
+  final pgn = await _resolveDesktopSharePgn(ref: ref, game: game);
+  return buildDesktopGameShareUrl(game: game.copyWith(pgn: pgn));
+}
+
+/// Copies the game's public link, resolving it from the full PGN when
+/// the list row cannot produce one yet.
+Future<void> copyResolvedDesktopGameShareUrl(
+  BuildContext context, {
+  required WidgetRef ref,
+  required GamesTourModel game,
+  String copiedLabel = 'Game link copied to clipboard',
+  String missingLabel = 'This game has no shareable link yet.',
+}) async {
+  final url = await resolveDesktopGameShareUrl(ref: ref, game: game);
+  if (!context.mounted) return;
+  await copyDesktopShareUrl(
+    context,
+    url,
+    copiedLabel: copiedLabel,
+    missingLabel: missingLabel,
+  );
+}
+
 Future<void> showDesktopGameShareDialog({
   required BuildContext context,
   required WidgetRef ref,
@@ -301,34 +364,17 @@ Future<void> showDesktopGameShareDialog({
   bool flipped = false,
 }) async {
   try {
-    final pgn = await resolveDesktopGameSharePgn(
-      game: game,
-      fetchSupabasePgn: (gameId) async {
-        try {
-          return await ref.read(gameRepositoryProvider).getGamePgn(gameId);
-        } catch (_) {
-          return null;
-        }
-      },
-      fetchGamebasePgn: (gameId) async {
-        try {
-          final resolved = await ref
-              .read(gamebaseRepositoryProvider)
-              .getGameWithPgn(gameId);
-          if (resolved == null) return null;
-          final direct = resolved.pgn?.trim();
-          if (direct != null && direct.isNotEmpty) return direct;
-          return buildPgnFromGamebaseData(resolved.data);
-        } catch (_) {
-          return null;
-        }
-      },
-    );
+    final pgn = await _resolveDesktopSharePgn(ref: ref, game: game);
 
-    final shareUrl = buildDesktopGameShareUrl(game: game);
+    // The link is built from the fetched PGN, not the list row: a
+    // player-profile/TWIC row carries only a header PGN, so the Lichess
+    // id in the full PGN's Site header is invisible until it is fetched
+    // (the phone's archive share does the same).
+    final fetchedGame = game.copyWith(pgn: pgn);
+    final shareUrl = buildDesktopGameShareUrl(game: fetchedGame);
     final chessGame = ChessGame.fromPgn(game.gameId, pgn);
     final snapshot = buildGameShareSnapshot(game: game, pgn: pgn);
-    final headers = _headersForGame(chessGame, game, shareUrl: shareUrl);
+    final headers = _headersForGame(chessGame, fetchedGame, shareUrl: shareUrl);
     final shareGame = chessGame.copyWith(metadata: headers);
 
     if (!context.mounted) return;

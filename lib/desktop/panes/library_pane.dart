@@ -10964,7 +10964,6 @@ Future<void> _showTwicGameContextMenu({
   required Offset position,
   required GamesTourModel game,
 }) async {
-  final shareUrl = buildDesktopGameShareUrl(game: game);
   final canSaveToLibrary = canSaveDesktopGameToLibrary(game);
   final picked = await showDesktopContextMenu<_TwicGameContextAction>(
     context: context,
@@ -11005,11 +11004,10 @@ Future<void> _showTwicGameContextMenu({
         icon: Icons.share_rounded,
         label: 'Share Game',
       ),
-      DesktopContextMenuItem(
+      const DesktopContextMenuItem(
         value: _TwicGameContextAction.copyShareLink,
         icon: Icons.copy_rounded,
         label: 'Copy share link',
-        enabled: shareUrl != null,
       ),
       const DesktopContextMenuDivider(),
       const DesktopContextMenuItem(
@@ -11090,12 +11088,7 @@ Future<void> _showTwicGameContextMenu({
     case _TwicGameContextAction.share:
       await showDesktopGameShareDialog(context: context, ref: ref, game: game);
     case _TwicGameContextAction.copyShareLink:
-      await copyDesktopShareUrl(
-        context,
-        shareUrl,
-        copiedLabel: 'Game link copied to clipboard',
-        missingLabel: 'This game has no shareable link yet.',
-      );
+      await copyResolvedDesktopGameShareUrl(context, ref: ref, game: game);
     case _TwicGameContextAction.whiteProfile:
       _openTwicPlayerProfile(ref, game.whitePlayer);
     case _TwicGameContextAction.blackProfile:

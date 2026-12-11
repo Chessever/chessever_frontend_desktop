@@ -3915,7 +3915,6 @@ class _GamesBodyState extends ConsumerState<_GamesBody> {
     required Offset globalPos,
     required GamesTourModel game,
   }) async {
-    final shareUrl = buildDesktopGameShareUrl(game: game);
     final canSaveToLibrary = canSaveDesktopGameToLibrary(game);
     final picked = await showDesktopContextMenu<_RowAction>(
       context: context,
@@ -3951,11 +3950,10 @@ class _GamesBodyState extends ConsumerState<_GamesBody> {
           icon: Icons.share_rounded,
           label: 'Share Game',
         ),
-        DesktopContextMenuItem(
+        const DesktopContextMenuItem(
           value: _RowAction.copyShareLink,
           icon: Icons.copy_rounded,
           label: 'Copy share link',
-          enabled: shareUrl != null,
         ),
         const DesktopContextMenuDivider(),
         const DesktopContextMenuItem(
@@ -4064,12 +4062,7 @@ class _GamesBodyState extends ConsumerState<_GamesBody> {
           game: game,
         );
       case _RowAction.copyShareLink:
-        await copyDesktopShareUrl(
-          context,
-          shareUrl,
-          copiedLabel: 'Game link copied to clipboard',
-          missingLabel: 'This game has no shareable link yet.',
-        );
+        await copyResolvedDesktopGameShareUrl(context, ref: ref, game: game);
       case _RowAction.openWhiteProfile:
         _openContextPlayerProfile(ref, game.whitePlayer);
       case _RowAction.openBlackProfile:

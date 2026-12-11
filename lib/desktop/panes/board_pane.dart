@@ -5167,11 +5167,6 @@ class _BoardPaneContent extends HookConsumerWidget {
     }
 
     final lastMove = currentPly.uciMove;
-    final shareUrl = buildDesktopGameShareUrl(
-      game: boardArgs?.sourceGame,
-      gameId: activeGameId,
-      collectionContent: isCollectionBoard,
-    );
 
     Future<void> openShareGameDialog() async {
       try {
@@ -5214,6 +5209,17 @@ class _BoardPaneContent extends HookConsumerWidget {
                 : const BoardEvalState(pvs: [], isEvaluating: false, depth: 0);
         // Share/GIF follows the same activation opt-in as Copy and Save.
         final baseShareGame = chessGame.value;
+        // Build the link from the loaded board PGN, not the list row the
+        // tab was opened with: a player-profile/TWIC row carries only a
+        // header PGN, so the Lichess id in the loaded PGN's Site header
+        // is what makes the game shareable (the phone board does this).
+        final shareUrl = buildDesktopGameShareUrl(
+          game: boardArgs?.sourceGame?.copyWith(
+            pgn: exportGameToPgn(baseShareGame),
+          ),
+          gameId: activeGameId,
+          collectionContent: isCollectionBoard,
+        );
         // A collection game whose copy is moves only (or nothing) gains no
         // report classes or marks on the way out: they are analysis.
         final shareGame =
