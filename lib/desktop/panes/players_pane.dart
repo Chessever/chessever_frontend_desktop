@@ -135,22 +135,13 @@ class _RankingsHub extends HookWidget {
                   ('players', 'Player rankings'),
                   ('federations', 'Federation rankings'),
                 ])
-                  _Action(
-                    label,
-                    () {
-                      navigate(
-                        rankingsLocation(RankingsPage.hub, anchor: section),
-                      );
-                      goTo(section);
-                    },
-                    selected: section == 'players',
-                    outlined: true,
-                  ),
-                _Action(
-                  'Memorial',
-                  () => _openSite('/memorial'),
-                  outlined: true,
-                ),
+                  _Action(label, () {
+                    navigate(
+                      rankingsLocation(RankingsPage.hub, anchor: section),
+                    );
+                    goTo(section);
+                  }, selected: section == 'players'),
+                _Action('Memorial', () => _openSite('/memorial')),
               ],
             ),
             const SizedBox(height: 26),
@@ -371,7 +362,6 @@ class _RankingPreview extends HookConsumerWidget {
                     option.label,
                     () => group.value = option,
                     selected: group.value == option,
-                    outlined: true,
                     compact: true,
                   ),
               ],

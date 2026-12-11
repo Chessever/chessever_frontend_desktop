@@ -525,14 +525,12 @@ class _Action extends StatelessWidget {
     this.label,
     this.onPress, {
     this.selected = false,
-    this.outlined = false,
     this.link = false,
     this.compact = false,
   });
   final String label;
   final VoidCallback onPress;
   final bool selected;
-  final bool outlined;
   final bool link;
   final bool compact;
 
@@ -540,7 +538,7 @@ class _Action extends StatelessWidget {
   Widget build(BuildContext context) => DesktopRankingsButton(
     onPress: onPress,
     selected: selected,
-    outlined: outlined,
+    outlined: !link,
     child: ConstrainedBox(
       constraints: BoxConstraints(
         minHeight: compact ? 28 : desktopToolbarControlHeight,

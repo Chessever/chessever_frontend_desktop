@@ -11,6 +11,7 @@ import 'package:chessever/desktop/shell/desktop_pane_navigation.dart';
 import 'package:chessever/desktop/shell/desktop_shell.dart';
 import 'package:chessever/desktop/state/active_player.dart';
 import 'package:chessever/desktop/state/desktop_tabs.dart';
+import 'package:chessever/desktop/widgets/desktop_rankings_button.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -152,6 +153,15 @@ void main() {
       );
       await tester.pumpAndSettle();
       expect(find.text('Classical Rating Leaders'), findsWidgets);
+      final unselected = tester.widget<DesktopRankingsButton>(
+        find.ancestor(
+          of: find.text('All players'),
+          matching: find.byType(DesktopRankingsButton),
+        ),
+      );
+      expect(unselected.selected, isFalse);
+      expect(unselected.outlined, isTrue);
+
       expect(find.text('BORN'), findsOneWidget);
       expect(find.text('PEAK RATING'), findsOneWidget);
       expect(find.text('PEAK PERIOD'), findsOneWidget);
