@@ -22,11 +22,12 @@ EVENT_APIS = {
 }
 
 RANKINGS_PATH = re.compile(
-    r'/_rankings(/api/chess-players/(federations|search|memorial|category/[a-z0-9-]{1,64}|country/[A-Z]{3}(?:/(?:overview|news))?))'
+    r'/_rankings(/api/chess-players/(federations|search|memorial|player/[1-9][0-9]{0,15}/editorial|category/[a-z0-9-]{1,64}|country/[A-Z]{3}(?:/(?:overview|news))?))'
 )
 RANKINGS_QUERY_KEYS = {
     'federations': (),
     'memorial': (),
+    'player': (),
     'search': ('q',),
     'category': ('scope', 'cursor', 'limit'),
     'country': ('list', 'scope', 'cursor'),

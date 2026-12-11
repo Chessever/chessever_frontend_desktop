@@ -150,7 +150,13 @@ DesktopAttachment? _attachmentLocation(Uri original) {
       RegExp(r'^[1-9]\d{0,11}$').hasMatch(sub) &&
       (path.length == 2 ||
           path.length == 3 &&
-              const {'about', 'games', 'events'}.contains(path[2]))) {
+              const {
+                'about',
+                'overview',
+                'games',
+                'events',
+                'news',
+              }.contains(path[2]))) {
     return (
       location: target(['player', sub, ...path.skip(2)], query),
       website: false,

@@ -75,6 +75,23 @@ test('relays federation news on both mounts with only the page parameter', async
   ));
 });
 
+test('relays player editorial on both mounts without forwarding query parameters', async () => {
+  const urls = [];
+  const env = { RANKINGS_SITE: { async fetch(request) {
+    urls.push(request.url);
+    return Response.json({ about: null, news: { items: [], totalCount: 0 } });
+  } } };
+  for (const base of ['https://app.chessever.com', 'https://chessever.com/webapp']) {
+    const response = await worker.fetch(new Request(
+      base + '/_rankings/api/chess-players/player/1503014/editorial?target=ignored',
+    ), env);
+    assert.equal(response.status, 200);
+  }
+  assert.deepEqual(urls, Array(2).fill(
+    'https://chessever.com/api/chess-players/player/1503014/editorial',
+  ));
+});
+
 test('returns an error when upstream redirects or serves HTML', async () => {
   const url = 'https://app.chessever.com/_rankings/api/chess-players/federations';
   for (const upstream of [Response.redirect('https://example.com'), new Response('<html>')]) {

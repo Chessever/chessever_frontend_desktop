@@ -102,6 +102,33 @@ typedef FederationOverview =
       List<({String title, String path, String date, String? location})> events,
     });
 
+typedef PlayerBiography =
+    ({
+      List<String> summary,
+      List<({String? year, String label})> achievements,
+      List<({String label, Uri url})> sources,
+    });
+
+typedef PlayerNewsArticle =
+    ({String title, String path, DateTime? publishedAt});
+
+typedef PlayerNewsGroup =
+    ({
+      PlayerNewsArticle latest,
+      String? imageUrl,
+      String description,
+      List<PlayerNewsArticle> articles,
+    });
+
+typedef PlayerEditorial =
+    ({PlayerBiography? about, List<PlayerNewsGroup>? news, int newsCount});
+
+PlayerNewsArticle _playerArticle(Map<String, dynamic> data) => (
+  title: data['title'] as String,
+  path: data['path'] as String,
+  publishedAt: DateTime.tryParse(data['publishedAt'] as String? ?? ''),
+);
+
 typedef FederationStory =
     ({
       String title,
@@ -201,6 +228,54 @@ class RankingsReader {
     );
   }
 
+  Future<PlayerEditorial> playerEditorial(int fideId) async {
+    final data = await _get(['player', '$fideId', 'editorial']);
+    final about = data['about'] as Map<String, dynamic>?;
+    final news = data['news'] as Map<String, dynamic>?;
+    return (
+      about:
+          about == null
+              ? null
+              : (
+                summary: (about['summary'] as List).cast<String>(),
+                achievements: (about['achievements'] as List)
+                    .cast<Map<String, dynamic>>()
+                    .map(
+                      (row) => (
+                        year: row['year'] as String?,
+                        label: row['label'] as String,
+                      ),
+                    )
+                    .toList(growable: false),
+                sources: [
+                  for (final row
+                      in (about['sources'] as List)
+                          .cast<Map<String, dynamic>>())
+                    if (Uri.tryParse(row['url'] as String) case final uri?
+                        when uri.scheme == 'https' &&
+                            uri.host.isNotEmpty &&
+                            uri.userInfo.isEmpty)
+                      (label: row['label'] as String, url: uri),
+                ],
+              ),
+      news: (news?['items'] as List?)
+          ?.cast<Map<String, dynamic>>()
+          .map<PlayerNewsGroup>(
+            (row) => (
+              latest: _playerArticle(row),
+              imageUrl: row['imageUrl'] as String?,
+              description: row['description'] as String,
+              articles: (row['articles'] as List)
+                  .cast<Map<String, dynamic>>()
+                  .map(_playerArticle)
+                  .toList(growable: false),
+            ),
+          )
+          .toList(growable: false),
+      newsCount: news?['totalCount'] as int? ?? 0,
+    );
+  }
+
   Future<FederationNews> federationNews(String code, int page) async {
     final data = await _get(
       ['country', code, 'news'],
@@ -290,6 +365,11 @@ final rankingsReaderProvider = Provider<RankingsReader>((ref) {
 
 final rankedFederationsProvider = FutureProvider.autoDispose(
   (ref) => ref.watch(rankingsReaderProvider).federations(),
+);
+
+final playerEditorialProvider = FutureProvider.autoDispose.family(
+  (ref, int fideId) =>
+      ref.watch(rankingsReaderProvider).playerEditorial(fideId),
 );
 
 final federationNewsProvider = FutureProvider.autoDispose.family(

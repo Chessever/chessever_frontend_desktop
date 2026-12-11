@@ -248,7 +248,9 @@ final desktopWebLocationProvider = Provider<String>((ref) {
       final path = desktopWebPlayerPath(player.playerName, identity);
       final section =
           ref.watch(playerProfileSectionByTabIdProvider)[tab.id] ??
-          PlayerProfileSection.about;
+          (player.memorialRouteId == null
+              ? PlayerProfileSection.overview
+              : PlayerProfileSection.about);
       return section == PlayerProfileSection.about &&
               player.memorialRouteId != null
           ? path

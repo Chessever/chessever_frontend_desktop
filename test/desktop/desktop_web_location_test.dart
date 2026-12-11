@@ -303,21 +303,14 @@ void main() {
     },
   );
   test('public player section suffixes keep the player identity', () {
-    for (final view in ['games', 'events', 'about', 'overview']) {
+    for (final section in PlayerProfileSection.values) {
       final link = parseDesktopIncomingLink(
         Uri.parse(
-          'https://app.chessever.com/player/magnus-carlsen/1503014/$view',
+          'https://app.chessever.com/player/magnus-carlsen/1503014/${section.name}',
         ),
       );
       expect(link?.profileId, '1503014');
-      expect(
-        link?.profileSection,
-        view == 'games'
-            ? PlayerProfileSection.games
-            : view == 'events'
-            ? PlayerProfileSection.events
-            : PlayerProfileSection.about,
-      );
+      expect(link?.profileSection, section);
     }
   });
 
