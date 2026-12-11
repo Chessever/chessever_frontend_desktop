@@ -1,11 +1,15 @@
-"""Serve an existing Flutter web build with the local ChessEver API relays."""
+"""Serve Flutter web with the local ChessEver API relays and optional live reload."""
 
+import os
 import re
+import subprocess
 from argparse import ArgumentParser
 from functools import partial
 from http.client import HTTPConnection
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from tempfile import TemporaryDirectory
+from threading import Event, Thread
 from urllib.error import HTTPError, URLError
 from urllib.parse import parse_qs, urlencode, urlsplit
 from urllib.request import HTTPRedirectHandler, Request, build_opener, urlopen
@@ -26,6 +30,8 @@ RANKINGS_QUERY_KEYS = {
     'country': ('list', 'scope', 'cursor'),
 }
 MAX_RANKINGS_BYTES = 1024 * 1024
+REPO = Path(__file__).resolve().parents[1]
+REVISION_PATH = '/__preview/revision'
 
 
 class NoRedirect(HTTPRedirectHandler):
@@ -51,15 +57,94 @@ LOCAL_EVENTS_FETCH = b"""<script>
 """
 
 
+def live_reload_script(revision):
+    return f"""<script>
+async function checkPreviewRevision() {{
+  try {{
+    const response = await fetch('{REVISION_PATH}', {{cache: 'no-store'}});
+    if (response.ok && (await response.text()) !== '{revision}') {{
+      location.reload();
+      return;
+    }}
+  }} catch {{}}
+  setTimeout(checkPreviewRevision, 1000);
+}}
+setTimeout(checkPreviewRevision, 1000);
+</script>
+""".encode()
+
+
+def source_snapshot(config):
+    paths = [config, REPO / 'pubspec.yaml']
+    for directory in ('lib', 'web'):
+        paths.extend((REPO / directory).rglob('*'))
+    snapshot = {}
+    for path in paths:
+        try:
+            if path.is_file():
+                snapshot[path] = path.stat().st_mtime_ns
+        except FileNotFoundError:
+            # Editors can replace files atomically while a scan is in progress.
+            pass
+    return snapshot
+
+
+class LivePreview:
+    def __init__(self, root, config):
+        self.current = (root, 0)
+        self.config = config
+        self.stop = Event()
+
+    def watch(self, output):
+        snapshot = source_snapshot(self.config)
+        while not self.stop.wait(0.75):
+            changed = source_snapshot(self.config)
+            if changed == snapshot:
+                continue
+            snapshot = changed
+            _, revision = self.current
+            # Flutter writes to the inactive directory while every request
+            # continues to use the last complete build.
+            staged = output / str((revision + 1) % 2)
+            print('Source changed. Rebuilding Flutter web…', flush=True)
+            with subprocess.Popen(
+                ['scripts/with_flutter.sh', 'bash', 'scripts/build_web.sh', '--no-pub'],
+                cwd=REPO,
+                env={**os.environ, 'WEB_PUBLIC_CONFIG': str(self.config),
+                     'WEB_BUILD_OUTPUT': str(staged)},
+            ) as build:
+                while build.poll() is None:
+                    if self.stop.wait(0.25):
+                        build.terminate()
+                        return
+                if build.returncode:
+                    print('Build failed. Still serving the previous build.', flush=True)
+                    continue
+            self.current = (staged, revision + 1)
+            print('Build ready. Reloading the browser.', flush=True)
+
+
 class PreviewHandler(SimpleHTTPRequestHandler):
     extensions_map = {**SimpleHTTPRequestHandler.extensions_map,
                       '.wasm': 'application/wasm', '.mjs': 'text/javascript'}
 
-    def __init__(self, *args, website_port, rankings_port, events_worker_port, **kwargs):
+    def __init__(self, *args, website_port, rankings_port, events_worker_port,
+                 live_preview=None, **kwargs):
         self.website_port = website_port
         self.rankings_port = rankings_port
         self.events_worker_port = events_worker_port
+        self.live_preview = live_preview
         super().__init__(*args, **kwargs)
+
+    def parse_request(self):
+        if self.live_preview:
+            root, self.revision = self.live_preview.current
+            self.directory = str(root)
+        return super().parse_request()
+
+    def log_request(self, code='-', size='-'):
+        if getattr(self, 'path', None) != REVISION_PATH:
+            super().log_request(code, size)
 
     def _legacy_event_redirect(self):
         path = urlsplit(self.path).path.rstrip('/')
@@ -90,6 +175,14 @@ class PreviewHandler(SimpleHTTPRequestHandler):
             super().do_HEAD()
 
     def do_GET(self):
+        if self.live_preview and self.path == REVISION_PATH:
+            body = str(self.revision).encode()
+            self.send_response(200)
+            self.send_header('Content-Type', 'text/plain')
+            self.send_header('Content-Length', str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+            return
         if self._legacy_event_redirect():
             return
         target = urlsplit(self.path)
@@ -110,7 +203,10 @@ class PreviewHandler(SimpleHTTPRequestHandler):
             return super().do_GET()
 
         index = (Path(self.directory) / 'index.html').read_bytes()
-        response = index.replace(b'</head>', LOCAL_EVENTS_FETCH + b'</head>', 1)
+        scripts = LOCAL_EVENTS_FETCH
+        if self.live_preview:
+            scripts += live_reload_script(self.revision)
+        response = index.replace(b'</head>', scripts + b'</head>', 1)
         self.send_response(200)
         self.send_header('Content-Type', 'text/html; charset=utf-8')
         self.send_header('Content-Length', str(len(response)))
@@ -234,15 +330,24 @@ class PreviewHandler(SimpleHTTPRequestHandler):
 def main():
     parser = ArgumentParser(description=__doc__)
     parser.add_argument('directory', nargs='?', type=Path,
-                        default=Path(__file__).resolve().parents[1] / 'build/web')
+                        default=REPO / 'build/web')
     parser.add_argument('port', nargs='?', type=int, default=3000)
     parser.add_argument('--website-port', type=int, default=3124)
     parser.add_argument('--rankings-port', type=int)
     parser.add_argument('--events-worker-port', type=int, default=3140)
+    parser.add_argument('--watch', action='store_true',
+                        help='rebuild and refresh browser tabs when source files change')
     args = parser.parse_args()
     root = args.directory.resolve()
     if not (root / 'index.html').is_file():
         parser.error(f'No existing web build at {root}')
+
+    live_preview = None
+    if args.watch:
+        config = (REPO / os.environ.get('WEB_PUBLIC_CONFIG', '.env.web')).resolve()
+        if not config.is_file():
+            parser.error(f'No web build configuration at {config}')
+        live_preview = LivePreview(root, config)
 
     handler = partial(
         PreviewHandler,
@@ -250,13 +355,23 @@ def main():
         website_port=args.website_port,
         rankings_port=args.rankings_port or args.website_port,
         events_worker_port=args.events_worker_port,
+        live_preview=live_preview,
     )
-    with ThreadingHTTPServer(('127.0.0.1', args.port), handler) as server:
+    with (ThreadingHTTPServer(('127.0.0.1', args.port), handler) as server,
+          TemporaryDirectory(prefix='chessever-web-watch-') as output):
         print(f'ChessEver preview at http://localhost:{args.port}', flush=True)
+        if live_preview:
+            watcher = Thread(target=live_preview.watch, args=(Path(output),))
+            watcher.start()
+            print('Watching lib/ and web/ for changes.', flush=True)
         try:
             server.serve_forever()
         except KeyboardInterrupt:
             pass
+        finally:
+            if live_preview:
+                live_preview.stop.set()
+                watcher.join()
 
 
 if __name__ == '__main__':

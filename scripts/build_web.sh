@@ -10,6 +10,7 @@ set -euo pipefail
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$REPO_ROOT"
 : "${WEB_PUBLIC_CONFIG:?Set WEB_PUBLIC_CONFIG to an allowlisted Dart define file (.json or .env)}"
+web_output="${WEB_BUILD_OUTPUT:-build/web}"
 
 python3 - <<'PY'
 import json, os
@@ -52,6 +53,7 @@ PY
 flutter build web --wasm --release --no-tree-shake-icons --web-content-hash \
   -t lib/web/web_main.dart \
   --dart-define-from-file="$WEB_PUBLIC_CONFIG" \
+  --output="$web_output" \
   "$@"
 
 # Post-processing. Every file left under assets/ must carry the hash of its
@@ -81,15 +83,16 @@ flutter build web --wasm --release --no-tree-shake-icons --web-content-hash \
 #     fetch(), which an `as="fetch" crossorigin` preload matches exactly.
 #  7. The 3D iframe loads its dependencies by relative URL. Give the bundle
 #     a versioned directory while keeping its internal filenames intact.
-python3 - <<'PY'
+python3 - "$web_output" <<'PY'
 import hashlib
 import json
 import re
 import shutil
+import sys
 from pathlib import Path
 from urllib.parse import quote
 
-web = Path('build/web')
+web = Path(sys.argv[1])
 precache_path = web / 'precache_manifest.json'
 precache = json.loads(precache_path.read_text())
 
@@ -240,4 +243,4 @@ print(f'Fonts: dropped {len(dropped)} unused Inter weights, preloading '
       f'{len(links)}; {old_manifest.name} -> {new_manifest.name}')
 PY
 
-echo "Built build/web ($(du -sh build/web | cut -f1))"
+echo "Built $web_output ($(du -sh "$web_output" | cut -f1))"
