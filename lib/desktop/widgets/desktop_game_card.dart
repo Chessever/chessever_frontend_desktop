@@ -184,8 +184,6 @@ class DesktopGameCard extends ConsumerWidget {
         card = _CompactLayout(
           data: data,
           selected: selected,
-          allowStockfishFallback: allowStockfishFallback,
-          showEvaluationBar: showEvaluationBar,
           lockedReason: lockedReason,
         );
       case DesktopCardLayout.list:
@@ -1098,14 +1096,10 @@ class _CompactLayout extends StatefulWidget {
   const _CompactLayout({
     required this.data,
     required this.selected,
-    required this.allowStockfishFallback,
-    required this.showEvaluationBar,
     this.lockedReason,
   });
   final GameCardData data;
   final bool selected;
-  final bool allowStockfishFallback;
-  final bool showEvaluationBar;
   final String? lockedReason;
 
   @override
@@ -1124,9 +1118,11 @@ class _CompactLayoutState extends State<_CompactLayout>
   @override
   Widget build(BuildContext context) {
     // Card view: the pairing read at a glance, with what the list cannot
-    // fit in one line. An eval rail down the left edge, the two players
-    // stacked (top as on the board) with their result as a plain figure at
-    // the end, and the opening underneath.
+    // fit in one line. The two players stacked (top as on the board), each
+    // result pinned to the card's right edge, and the opening underneath.
+    // No eval rail: at card size its dark half vanished into the fill and
+    // left a stray white sliver on the edge. The list's eval column and the
+    // grid's board rail carry the evaluation.
     final data = widget.data;
     final locked = widget.lockedReason != null;
     final topIsWhite = _gridTopIsWhite(data);
@@ -1146,7 +1142,6 @@ class _CompactLayoutState extends State<_CompactLayout>
             ? kGameListRowHoverColor
             : kBlack2Color;
     final opening = desktopTableDisplayValue(data.openingName);
-    const railHeight = _kCompactTileHeight - 2 * _kCompactCardPadding;
     return MouseRegion(
       onEnter: (_) {
         if (!scrollHoverSuppressed) _setHovered(true);
@@ -1173,35 +1168,13 @@ class _CompactLayoutState extends State<_CompactLayout>
               borderRadius: BorderRadius.circular(10),
             ),
             child: Padding(
-              padding: const EdgeInsets.fromLTRB(
-                _kCompactCardPadding,
-                _kCompactCardPadding,
-                _kCompactCardPadding + 2,
-                _kCompactCardPadding,
+              // One inset on every side, so text never runs to the edge.
+              padding: const EdgeInsets.symmetric(
+                horizontal: _kCompactCardInsetX,
+                vertical: _kCompactCardPadding,
               ),
               child: Row(
                 children: [
-                  SizedBox(
-                    width: 3,
-                    height: railHeight,
-                    child:
-                        locked || !widget.showEvaluationBar
-                            ? null
-                            : ClipRRect(
-                              borderRadius: BorderRadius.circular(1.5),
-                              child: _EvalRail(
-                                fen: data.fen,
-                                width: 3,
-                                height: railHeight,
-                                view: PlayerView.gridView,
-                                flipped: topIsWhite,
-                                allowStockfishFallback:
-                                    widget.allowStockfishFallback,
-                                showText: false,
-                              ),
-                            ),
-                  ),
-                  const SizedBox(width: 12),
                   Expanded(
                     child: DesktopDesaturated(
                       enabled: locked,
@@ -1274,8 +1247,9 @@ class _CompactLayoutState extends State<_CompactLayout>
 }
 
 /// One player in the card view: flag, title, name and a muted rating, then
-/// the clock while it runs or the result as a plain figure in a fixed slot,
-/// so the figures of both lines share one right edge. The winner reads
+/// the clock while it runs or the result as a plain figure in a fixed slot
+/// pinned to the right edge, so the figures of both lines, and of every
+/// card in a column, share one right edge. The winner reads
 /// bright and bold, the loser dims; no coloured badges.
 class _CardPlayerLine extends StatelessWidget {
   const _CardPlayerLine({
@@ -1331,30 +1305,39 @@ class _CardPlayerLine extends StatelessWidget {
             ),
             const SizedBox(width: 5),
           ],
-          Flexible(
-            child: DesktopCompactPlayerNameText(
-              name: name,
-              style: TextStyle(
-                color: nameColor,
-                fontSize: 13,
-                fontWeight: won ? FontWeight.w700 : FontWeight.w600,
-              ),
+          // Name and rating share one Expanded slot, so whatever their
+          // length the clock and result after it sit on the card's right
+          // edge. (A Flexible name beside a Spacer split the free space
+          // between them and moved the result with every name.)
+          Expanded(
+            child: Row(
+              children: [
+                Flexible(
+                  child: DesktopCompactPlayerNameText(
+                    name: name,
+                    style: TextStyle(
+                      color: nameColor,
+                      fontSize: 13,
+                      fontWeight: won ? FontWeight.w700 : FontWeight.w600,
+                    ),
+                  ),
+                ),
+                // A running clock needs the room; the rating yields to it.
+                if (rating > 0 && clock == null) ...[
+                  const SizedBox(width: 6),
+                  Text(
+                    '$rating',
+                    maxLines: 1,
+                    style: TextStyle(
+                      color: kWhiteColor.withValues(alpha: 0.45),
+                      fontSize: 11.5,
+                      fontFeatures: const [FontFeature.tabularFigures()],
+                    ),
+                  ),
+                ],
+              ],
             ),
           ),
-          // A running clock needs the room; the rating yields to it.
-          if (rating > 0 && clock == null) ...[
-            const SizedBox(width: 6),
-            Text(
-              '$rating',
-              maxLines: 1,
-              style: TextStyle(
-                color: kWhiteColor.withValues(alpha: 0.45),
-                fontSize: 11.5,
-                fontFeatures: const [FontFeature.tabularFigures()],
-              ),
-            ),
-          ],
-          const Spacer(),
           if (clock != null) ...[const SizedBox(width: 8), clock],
           if (result.isNotEmpty) ...[
             const SizedBox(width: 8),
@@ -1601,16 +1584,12 @@ class _EvalRail extends StatelessWidget {
     required this.view,
     this.flipped = false,
     this.allowStockfishFallback = true,
-    this.showText = true,
   });
 
   final String? fen;
   final double width;
   final double height;
   final PlayerView view;
-
-  /// False for hairline rails too thin to carry the eval label.
-  final bool showText;
 
   /// White's share on top, matching a board drawn from Black's side.
   final bool flipped;
@@ -1642,9 +1621,7 @@ class _EvalRail extends StatelessWidget {
             playerView: view,
             isFlipped: flipped,
             allowStockfishFallback: allowFallback,
-            showText: showText,
-            railDecorationBuilder:
-                showText ? DesktopEvalMidpoint.behindLabel : null,
+            railDecorationBuilder: DesktopEvalMidpoint.behindLabel,
           ),
     );
   }
@@ -2073,6 +2050,7 @@ const double _kListTileHeight = 40;
 const double _kCompactTileTargetWidth = 280;
 const double _kCompactTileHeight = 84;
 const double _kCompactCardPadding = 11;
+const double _kCompactCardInsetX = 14;
 
 /// Card edge and list-row hover, shared by the card and list views.
 const Color kGameCardEdgeColor = Color(0xFF2A2A2D);
