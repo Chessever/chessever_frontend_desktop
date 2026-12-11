@@ -16,6 +16,8 @@ class DesktopValueSlider extends StatefulWidget {
     required this.onChanged,
     this.divisions,
     this.tooltipFormatter,
+    this.style,
+    this.trackHitRegionCrossExtent = 32,
   });
 
   final double min;
@@ -24,6 +26,8 @@ class DesktopValueSlider extends StatefulWidget {
   final ValueChanged<double>? onChanged;
   final int? divisions;
   final String Function(double value)? tooltipFormatter;
+  final FSliderStyle Function(FSliderStyle)? style;
+  final double trackHitRegionCrossExtent;
 
   @override
   State<DesktopValueSlider> createState() => _DesktopValueSliderState();
@@ -52,14 +56,20 @@ class _DesktopValueSliderState extends State<DesktopValueSlider> {
     }
 
     final current = _controller.selection;
-    final targetOffset =
-        _normalize(widget.value.clamp(widget.min, widget.max).toDouble());
+    final targetOffset = _normalize(
+      widget.value.clamp(widget.min, widget.max).toDouble(),
+    );
     final span = widget.max - widget.min;
     // Drag echoes round to the nearest integer (via v.round() at the
     // call-site), so an offset diff up to ~1/span is just the controlled
     // value catching up to the drag. Anything beyond that is a real external
     // update (e.g. seedFromFen) that we should reflect on the thumb.
-    final tolerance = span > 0 ? math.max(0.0005, 1.5 / span) : 0.0005;
+    final tolerance =
+        widget.divisions != null
+            ? 0.0005
+            : span > 0
+            ? math.max(0.0005, 1.5 / span)
+            : 0.0005;
     if ((current.offset.max - targetOffset).abs() <= tolerance) {
       return;
     }
@@ -89,8 +99,8 @@ class _DesktopValueSliderState extends State<DesktopValueSlider> {
         controller: _controller,
         enabled: widget.onChanged != null,
         marks: _marks(),
-        style: _sliderStyle,
-        trackHitRegionCrossExtent: 32,
+        style: widget.style ?? _sliderStyle,
+        trackHitRegionCrossExtent: widget.trackHitRegionCrossExtent,
         onChange:
             widget.onChanged == null
                 ? null

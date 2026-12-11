@@ -112,7 +112,7 @@ and the browser's compositor-thread scrolling never applies:
 | Desktop feature | In the browser | How |
 |---|---|---|
 | Combined event groups | Same, free | Shared generated Combined picker hides organizer mirrors; source separators use web dropdown labels and fold independently; rounds follow the phone app's rules (`combined_round_sections.dart`): each category in its own Games-tab order (next round on top once the latest is fully played; the other future rounds soonest first, as on the phone and chessever.com), the same round name on the same day shares one card titled like "Group Stage · Round 5", categories that share no round stay separate blocks (in play first, finished after), with each real source labeled inside its round card. Cards retain source IDs and board navigation. Shared native/browser loading shows a 16-board anchor preview, reserves one of three request lanes for expanded rounds, batches background publications, keeps metadata headers visible, and refreshes only mounted unfinished rounds. Hidden apps/tabs pause loading; finished and empty round snapshots are cached. Per-event selection uses the existing app database/IndexedDB path; `combined=1` survives browser history. |
-| Live events, games, players, calendar, rankings | Same | Shared code; images from hosts without CORS go through the `/_img` relay (`web_worker/index.js`, `web/index.html`) |
+| Live events, games, players, calendar, rankings | Same | Shared code; images from hosts without CORS go through the `/_img` relay. Rankings reads the public website APIs through the app Worker’s website service binding on web and directly on native. Deploy the website federation endpoint before the shared app update. |
 | Round Wall | Same, Premium | The shared shell keeps one full board with notation below it and up to nine watched previews. Pull an open board tab down to add it, or drag a watched board back to the tab strip. Open game state stays in its existing tab. |
 | Match-play knockouts (22.50.1) | Same | Shared code, no platform mechanism: `lib/desktop/knockout/match_play.dart` groups a match-play round by match in the board rail and the Games tab (side A fixed first, White/Black marks, A–B score, match order) and follows the next game of the watched match. Rule: AGENTS.md "Match-play knockouts" |
 | Feedback reports and optional screenshots | Same | Shared feedback dialog and screenshot capture; the feedback relay allows the exact app origin and returns CORS headers on success and failure |
@@ -121,6 +121,7 @@ and the browser's compositor-thread scrolling never applies:
 | Head to Head (the phone's Discovery Versus) | Same (hidden on both for now) | Hidden in 22.64.15: the Discovery tile and the `/app/head-to-head` routes are commented out. Discovery has no Events tile either (Home is the events list); Favorites stands two rows tall to fill the grid. When restored, the Discovery tile opens `TabKind.headToHead` (`desktop_head_to_head_pane.dart`, `lib/desktop/head_to_head/`): two players or two countries, their score from the Gamebase archive and every broadcast game between them, narrowed by search and the game filters. Choosing sides is free; the score and games are Premium (`DesktopFeature.headToHead`). Supabase and Gamebase reads only, no platform code |
 | Like a game from the board | Same | Heart button first in the board's action row (`board_like_button.dart`): writes the same Liked Games row as the phone and shows the `game_like_count` RPC count. Guests and anonymous accounts get the sign-in prompt first, in both builds |
 | Board, notation, explorer, keyboard shortcuts | Same | Browser-reserved chords (Cmd/Ctrl+W, T, Tab) also answer to Alt (`browser_safe_shortcuts.dart`) |
+| 3D, Immersive and Depth View | Same presentation and local camera tracking | Board, Play, Opening Explorer, and engine tournament boards share the bundled Three.js renderer with Classic, Halloween and Diwali. The main Board has a game-info strip with a view selector and per-tab move sound controls. Immersive uses the website's bottom toolbar layout with anchored Theme, Lighting, and Camera menus and the board's available replay controls. The browser uses a same-origin iframe with an on-demand, versioned renderer bundle in release builds. Desktop uses WKWebView or WebView2 and loopback assets. The camera stays off until the reader enables Depth View and frames are processed on-device. Image exports use the 2D share renderer. |
 | Electronic boards via Chessconnect (22.64.0; same refusal messages on every board, dead positions playable, 23.1.3) | Browser only | The page exposes `window.chessconnectAdapter` (Chessconnect Adapter API v1) for chessconnect.de's extension and apps: Play against Stockfish, Leela and Maia as the user's colour, and the analysis/replay board as spec 4.8 (shown position, `playerColor: both`, moves become variations). Contract and security rules: `docs/chessconnect_adapter.md`. Native desktop has no page for Chessconnect to read; DGT/Chessnut support there would be a separate native integration |
 | Whole-game native report fallback | Same classifier and bounded confirmation | Shared `GameAnalysisReportController` uses completed effective-depth batches and candidate-only depth18/20 confirmations, with count/time/node/cancellation limits. Browser Worker and native binary can differ; session identity never claims verified Lichess provenance. Unresolved evidence is retained as a diagnostic and withholds unsupported praise. Authoritative server/source reports are not re-run through native confirmation. Unit-tested adapters, not a browser/device runtime acceptance claim |
 | Stockfish analysis and Play | Same | Stockfish 19 lite single-threaded Wasm in a Web Worker (`web/stockfish/`). Play pages and the single-game and tournament setup pages are free to browse and configure; Premium admission happens at game/tournament start. A Show threat button always sits beside the player's clock (the Board's red null-move threat arrows, on the player's turn, key X; Stockfish searches only while it is pressed). When a single game ends it stays on the same Play board with a post-game brief (rating change, accuracy, Toby rating, move-mark counts, XP and badge tiers) judged by the same live classifier; Full report opens the Board. Live help is chosen module by module on the Play and tournament setup pages or from the game's folded Live help section (engine lines, eval bar, Toby Predicts, Toby bar, move marks, opening explorer, eval on drawn arrows, and board arrows from Stockfish, Toby or neither), apart from the Board's analysis settings; all off, the game is played as in competition. A help style picks how the chosen help reaches the player: Always on, Hold to peek (shown only while Peek or H is held) or Hints (1, 3 or 5 a game, each showing the help until the next move); held back, the bars keep their room and a help shelf holds the rail's place. A peek or a hint can target one module or all help: H is all help and Shift plus a letter is one module (L lines, E eval bar, T Toby Predicts, B Toby bar, M marks, O explorer, V arrow evals, R arrows), all rebindable in Settings (Play help group) or from each Live help row's keycap; one hint buys one reveal until the next move, and keys for modules that are off do nothing. Same in the browser (shared key handling and `keyboardShortcutsProvider`). A win or a gaining draw keeps only part of its rating gain for the help it used (`playHelpGainFactor`, saved as `metadata.help` on the game record); losses are never softened. Badge tiers earned or claimed, a hovered earned badge and a level reached play short Lottie animations through FastLottie (`play_reward_motion.dart`, authored by `tool/play_rewards_lottie.dart`); in the browser they use its vector playback, so no raster worker script is needed. Move marks are the game report's classes, judged as each move is played (while a side thinks, its likely replies are searched ahead, so an expected move is marked at once): the live classifier (`play_live_move_classifier.dart`) drives its own Stockfish through `UciEngine`, which in the browser is one more Web Worker beside the bot's and the analysis engine's |
@@ -150,7 +151,7 @@ and the browser's compositor-thread scrolling never applies:
 | First monthly subscription | $0.99 first month for eligible new subscribers, then the existing monthly price | Checkout verifies purchase history, active USD price and one-time discount server-side. App pricing shows the offer only after a matching server quote. Web and direct-download desktop share the offer and plan selector; guests see explicit first-time-subscriber conditions. Annual and Mac App Store pricing are unchanged. The billing service must be deployed before advertising the offer |
 | Paid collections (22.61.0, Trello #1457) | Same, Stripe Checkout | A collection sold on its own (`offer.mode` `paid` or `paid_discount`) shows its price and one action, "Buy for $X", in the Premium paywall's frame (`collection_purchase_dialog.dart`). The `collection-purchase` edge function creates the Checkout Session and builds the return URLs. Desktop opens Checkout in the system browser after the `checkout.stripe.com` host check, sends `return_to` `desktop` (release) or `desktop-dev`, polls `confirm` every 3 s for up to 3 min while the dialog is open, offers "I've paid, check again", and takes `<urlScheme>://billing/collection-success|collection-cancel`. The browser leaves for Checkout in the same tab (`lib/web/collection_checkout_page*.dart`) and comes back to `/collections/<slug>?purchase=success&session_id=...`; `web_boot.dart` reads and strips those keys before `WebUrlSync` starts, and the signed-in shell confirms them. Only the server's `confirm` answer unlocks or celebrates ("It's yours."). Every collections read sends `offers=stripe`; the Mac App Store edition sends `offers=mac_app_store`, never sees a paid collection and never shows a price or a buy action |
 | Publishing collections (23.1.1, 23.1.2) | Same publisher surface | The browser shell runs the same `lib/desktop/` code: Library folder publishing (including the Author's channels field), and Collections' "My books" for accounts the console calls a publisher (`GET /api/superadmin/me`): create a draft book, edit details, cover and author photo, set the offer and PGN copy rules, edit the section tree, import a PGN file (browser file picker; `.gz` decoded in Dart, no `dart:io`), submit for review, unpublish, archive, restore, and read readers and sales (gamebase stats plus the `affiliate_collection_stats` RPC on the signed-in session). A reader account sees none of it. Live end-to-end verification still needs a publisher-granted E2E account: the configured E2E account holds no publisher role, so `/me` and create answer 403 and nothing is created |
-| Sidebar number shortcuts | Same as desktop | Cmd/Ctrl+1 through 9, then 0 follow the primary sidebar routes from Events to Play; labels and bindings share `desktop_main_routes.dart` |
+| Sidebar number shortcuts | Same as desktop | Cmd/Ctrl+1 through 9, then 0 follow the visible primary routes; labels and bindings share `desktop_main_routes.dart` |
 | Phone-sized browser | Touch layout on narrow screens and short landscape viewports | The header provides Back, Search and Menu. Events open games with a tap. The game workspace gives the board, moves, round games and available streams their own views. Library previews and single-game Play tools also have separate views. |
 
 ## Packages weighed (pub.dev, 2026-10-28)
@@ -225,23 +226,26 @@ disabled; `WebUrlSync` is the sole browser-history owner.
 
 | Surface | Path |
 | --- | --- |
-| Events and its discovery modes | `/broadcast?tab=current`, `for-you`, `past`, `search` |
-| Event, selected round and event sections | `/broadcast/<slug>/<id>[/round/<roundId>][?tab=about|standings|bracket]` |
+| Home discovery feed | `/home?tab=current`, `for-you`, `past`, `search` |
+| Events directory | `/events[?filter=all|fide&status=past&q=…&date=YYYY-MM-DD&page=…]` |
+| Event and event sections | `/events/<slug>[/about|games|players|results|schedule|news]` with `edition`, `tour`, and Games coverage `round`, `tab`, `combined` query parameters |
+| Legacy broadcast details | `/broadcast/<slug>/<id>[/round/<roundId>]` resolves to Events when the website catalog recognizes it |
 | Game and move cursor | `/games/<id>[?ply=<half-move>&flip=1]` |
 | Standalone position or variation | `/analysis?fen=<FEN>[&flip=1]` |
 | Player profile sections | `/player/<slug>/<identity>[/about|games|events]` |
 | Historical player About | `/player/<slug>/<historical-identity>` |
 | Event player and team scorecards | `/broadcast/<slug>/<id>/player/<fideId>`, `/team/<teamName>` |
-| Calendar mode/month | `/calendar?mode=major|live|fide&month=YYYY-MM` |
-| Calendar event | `/calendar/<slug>/fide-<id>` or `/calendar/<slug>/date-YYYY-MM-DD` |
+| Legacy event indexes | The web Worker redirects `/broadcast` to Major Events, `/broadcast/hubs` to Event Hub, and `/calendar` to Full FIDE Calendar before serving the Flutter app. All three use `/events` |
+| Legacy calendar details | `/calendar/<slug>/fide-<id>` or `/calendar/<slug>/date-YYYY-MM-DD` opens the matching unified Events page |
 | Published collection | `/collections/<slug>` |
 | Database | `/databases/<folderId>`, `/databases/twic` |
 | Likes | `/app/likes` (About), `/app/likes/<period>[?date=YYYY-MM-DD&view=players]` |
 | Repertoire | `/app/repertoire` (saved openings and positions, recent matching games) |
-| Miniatures (native desktop only) | `/app/miniatures/...` and `/games/search?collection=miniatures` land on Home (`/broadcast`); Miniatures has no web tile, route or site link |
+| Miniatures (native desktop only) | `/app/miniatures/...` and `/games/search?collection=miniatures` land on Home (`/home`); Miniatures has no web tile, route or site link |
 | Head to Head (hidden for now; routes commented out) | `/app/head-to-head` (players), `/app/head-to-head/countries` |
 | Settings | `/broadcast/settings`, `/broadcast/settings?section=board` |
-| Rankings, Play, Inbox, account, help | `/rankings`, `/play`, `/app/inbox`, `/account`, `/learn` |
+| Rankings | `/rankings`, `/chess-players`, `/chess-players/<category>`, `/chess-players/countries`, `/chess-players/country/<federation>` |
+| Play, Inbox, account, help | `/play`, `/app/inbox`, `/account`, `/learn` |
 
 App-only surfaces keep explicit addresses too: Library (`/databases`), Prepare
 (`/players`), Favorites (`/favorites`), Countrymen (`/countrymen`), smart game
@@ -253,6 +257,8 @@ file paths and private PGNs never enter URLs.
 silently inherit `/`. Reserved list/tool words are dispatched before legacy
 id-based deep links, so `settings` and `search` cannot become event/game ids.
 
+The Events directory, event details, and legacy resolver read public data from the website’s `/api/events/` endpoints. Publish those endpoints before releasing a Flutter client that uses them. Game access is evaluated by the existing broadcast workspace.
+
 One user action gets one browser entry, even when opening its tab and attaching
 its arguments update different providers. Entries retain exact per-tab identities
 and view state, not just tab ids. Back/Forward restores the board session as well
@@ -262,3 +268,29 @@ shell's global search shortcuts remain in their existing owners.
 Tests: `flutter test test/desktop/desktop_web_location_test.dart
  test/desktop/desktop_tabs_test.dart test/desktop/desktop_deep_link_router_test.dart
  test/desktop/desktop_deep_link_incoming_test.dart`.
+
+
+## Local preview of an existing web build
+
+Use the app Worker or run `python3 scripts/preview_web.py` to preview
+`build/web` on localhost. A static file server cannot answer the app’s
+same-origin API relays. The preview server forwards Events and Rankings to the
+local website on port 3124. When that website build predates the Rankings API,
+serve the current website checkout on a separate port and pass it as
+`--rankings-port` (for example, `--rankings-port 3125`). The browser can keep
+using the same localhost URL and session.
+
+To rebuild and refresh on save, start the preview in watch mode from the repo:
+
+```sh
+python3 scripts/preview_web.py build/web 3000 --watch
+```
+
+Watch mode serves an existing build while it compiles the current checkout on
+startup. It uses the pinned Flutter SDK and `.env.web` (or the file set in
+`WEB_PUBLIC_CONFIG`), then watches `lib/`, `web/`, `pubspec.yaml`, and the web
+config for edits. The last good build stays available during compilation or
+after a build error. When a build succeeds, tabs loaded from this preview refresh
+at their current URL. This is a full page refresh, so in-memory UI state resets.
+If dependencies change, run `scripts/with_flutter.sh flutter pub get` and save
+again. Press Ctrl+C to stop the preview.

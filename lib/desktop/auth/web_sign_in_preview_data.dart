@@ -249,6 +249,11 @@ class WebSignInPreviewLocation {
       DesktopPane.settings,
       'private',
     ),
+    TabKind.events || TabKind.eventDetail => const WebSignInPreviewLocation(
+      'Events',
+      DesktopPane.events,
+      'events',
+    ),
     TabKind.repertoire => const WebSignInPreviewLocation(
       'Repertoire',
       DesktopPane.repertoire,
@@ -262,6 +267,9 @@ class WebSignInPreviewLocation {
     final p = uri.pathSegments;
     final first = p.firstOrNull ?? '';
     final app = first == 'app' && p.length > 1 ? p[1] : first;
+    if (first == 'events') {
+      return WebSignInPreviewLocation.fromKind(TabKind.eventDetail);
+    }
     if (first == 'broadcast' && p.length > 1) {
       return WebSignInPreviewLocation.fromKind(TabKind.tournamentDetail);
     }
@@ -285,20 +293,10 @@ class WebSignInPreviewLocation {
         'board',
       );
     }
-    if (first == 'player' ||
-        first == 'players' ||
-        first == 'chess-players' ||
-        app == 'prepare') {
+    if (first == 'player' || first == 'players' || app == 'prepare') {
       return const WebSignInPreviewLocation(
         'Prepare',
         DesktopPane.players,
-        'players',
-      );
-    }
-    if (first == 'rankings') {
-      return const WebSignInPreviewLocation(
-        'Rankings',
-        DesktopPane.rankings,
         'players',
       );
     }

@@ -3,6 +3,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:chessever/desktop/services/desktop_build_identity.dart';
 import 'package:chessever/desktop/services/desktop_deep_link_router.dart';
 import 'package:chessever/desktop/services/desktop_web_link_launcher.dart';
+import 'package:chessever/desktop/state/active_player.dart';
 
 void main() {
   final currentScheme = DesktopBuildIdentity.current.urlScheme;
@@ -25,6 +26,27 @@ void main() {
       null,
     );
   });
+
+  test(
+    'player profile links select the requested editorial or overview tab',
+    () {
+      for (final section in [
+        PlayerProfileSection.about,
+        PlayerProfileSection.overview,
+        PlayerProfileSection.news,
+      ]) {
+        for (final root in [
+          'https://chessever.com/player/magnus-carlsen/1503014',
+          '$currentScheme://player/1503014',
+        ]) {
+          final link = parseDesktopIncomingLink(
+            Uri.parse('$root/${section.name}'),
+          );
+          expect(link?.profileSection, section);
+        }
+      }
+    },
+  );
 
   group('parseDesktopBroadcastDeepLink', () {
     test('parses chessever.com broadcast slug and tour id links', () {

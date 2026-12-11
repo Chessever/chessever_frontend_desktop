@@ -1,0 +1,401 @@
+import 'dart:convert';
+
+import 'package:chessever/web/web_mount.dart';
+import 'package:flutter/foundation.dart';
+import 'package:hooks_riverpod/hooks_riverpod.dart';
+import 'package:http/http.dart' as http;
+
+import 'rankings_location.dart';
+
+Uri rankingsApiBase({required bool inBrowser, Uri? page, String? mount}) {
+  const api = '/api/chess-players';
+  if (!inBrowser) return Uri.https('chessever.com', api);
+  final origin = page ?? Uri.base;
+  return origin.resolve(
+    webBrowserPath('/_rankings$api', mount ?? webMountPath),
+  );
+}
+
+typedef RankingPlayers = ({List<RankedPlayer> players, String? nextCursor});
+typedef RankingQuery =
+    ({String? category, String? country, RankingList list, bool all});
+
+typedef RankingPeak = ({int? rating, DateTime? period});
+
+RankingPeak _readPeak(Map<String, dynamic> json, String prefix) => (
+  rating: json['${prefix}peak_rating'] as int?,
+  period: DateTime.tryParse(
+    json['${prefix}peak_rating_period'] as String? ?? '',
+  ),
+);
+
+class RankedPlayer {
+  RankedPlayer.fromJson(Map<String, dynamic> json)
+    : id = (json['fideid'] ?? json['fideId']) as int,
+      name = json['name'] as String,
+      title = json['title'] as String?,
+      federation = json['country'] as String?,
+      classical = json['rating'] as int?,
+      rapid = json['rapid_rating'] as int?,
+      blitz = json['blitz_rating'] as int?,
+      profilePath = json['profilePath'] as String?,
+      birthYear = json['birthday'] as int?,
+      inactive =
+          (json['flag'] as String?)?.toLowerCase().contains('i') ?? false,
+      classicalPeak = _readPeak(json, ''),
+      rapidPeak = _readPeak(json, 'rapid_'),
+      blitzPeak = _readPeak(json, 'blitz_');
+
+  final int id;
+  final String name;
+  final String? title;
+  final String? federation;
+  final int? classical;
+  final int? rapid;
+  final int? blitz;
+  final String? profilePath;
+  final int? birthYear;
+  final bool inactive;
+  final RankingPeak classicalPeak;
+  final RankingPeak rapidPeak;
+  final RankingPeak blitzPeak;
+
+  RankingPeak peak(RankingList list) => switch (list) {
+    RankingList.classical => classicalPeak,
+    RankingList.rapid => rapidPeak,
+    RankingList.blitz => blitzPeak,
+  };
+
+  int? rating(RankingList list) => switch (list) {
+    RankingList.classical => classical,
+    RankingList.rapid => rapid,
+    RankingList.blitz => blitz,
+  };
+}
+
+class RankedFederation {
+  RankedFederation.fromJson(Map<String, dynamic> json)
+    : code = json['code'] as String,
+      name = json['name'] as String,
+      slug = json['slug'] as String,
+      rank = json['rank'] as int?,
+      average = json['topTenAverage'] as int?;
+
+  final String code;
+  final String name;
+  final String slug;
+  final int? rank;
+  final int? average;
+}
+
+typedef FederationOverview =
+    ({
+      int? ratedPlayers,
+      int? grandmasters,
+      int? women,
+      int? juniors,
+      String? topPlayerName,
+      int? topRating,
+      int? topTenAverage,
+      String? dataMonth,
+      int? newsCount,
+      List<({String title, String path, String date, String? location})> events,
+    });
+
+typedef PlayerBiography =
+    ({
+      List<String> summary,
+      List<({String? year, String label})> achievements,
+      List<({String label, Uri url})> sources,
+    });
+
+typedef PlayerNewsArticle =
+    ({String title, String path, DateTime? publishedAt});
+
+typedef PlayerNewsGroup =
+    ({
+      PlayerNewsArticle latest,
+      String? imageUrl,
+      String description,
+      List<PlayerNewsArticle> articles,
+    });
+
+typedef PlayerEditorial =
+    ({PlayerBiography? about, List<PlayerNewsGroup>? news, int newsCount});
+
+PlayerNewsArticle _playerArticle(Map<String, dynamic> data) => (
+  title: data['title'] as String,
+  path: data['path'] as String,
+  publishedAt: DateTime.tryParse(data['publishedAt'] as String? ?? ''),
+);
+
+typedef FederationStory =
+    ({
+      String title,
+      String path,
+      String? imageUrl,
+      DateTime? publishedAt,
+      List<String> roles,
+    });
+
+typedef FederationNews =
+    ({List<FederationStory> items, int totalCount, int pageSize});
+
+typedef MemorialEntry =
+    ({
+      int rank,
+      String name,
+      String title,
+      String federation,
+      String? federationName,
+      String? born,
+      String? died,
+      int? peakRating,
+      String? peakDate,
+      String? profilePath,
+      String? wikipediaUrl,
+      String? ratingSourceUrl,
+    });
+
+typedef MemorialCatalog =
+    ({List<MemorialEntry> players, int launchCount, String contributionUrl});
+
+class RankingsReader {
+  RankingsReader(this._client, this._base);
+
+  final http.Client _client;
+  final Uri _base;
+
+  Future<Map<String, dynamic>> _get(
+    List<String> segments, [
+    Map<String, String>? query,
+  ]) async {
+    final uri = _base.replace(
+      pathSegments: ['', ..._base.pathSegments, ...segments],
+      queryParameters: query == null || query.isEmpty ? null : query,
+    );
+    final response = await _client
+        .get(uri, headers: {'Accept': 'application/json'})
+        .timeout(const Duration(seconds: 12));
+    if (response.statusCode != 200) {
+      throw http.ClientException('HTTP ${response.statusCode}', uri);
+    }
+    return jsonDecode(utf8.decode(response.bodyBytes)) as Map<String, dynamic>;
+  }
+
+  Future<List<RankedFederation>> federations() async {
+    final result = await _get(['federations']);
+    return (result['federations'] as List)
+        .cast<Map<String, dynamic>>()
+        .map(RankedFederation.fromJson)
+        .toList(growable: false);
+  }
+
+  Future<List<RankedPlayer>> search(String query) async {
+    final result = await _get(['search'], {'q': query});
+    return _players(result['results']);
+  }
+
+  Future<FederationOverview> federationOverview(RankingQuery query) async {
+    final data = await _get(
+      ['country', query.country!, 'overview'],
+      {
+        if (query.list != RankingList.classical) 'list': query.list.name,
+        if (query.all) 'scope': 'all',
+      },
+    );
+    return (
+      ratedPlayers: data['ratedPlayers'] as int?,
+      grandmasters: data['grandmasters'] as int?,
+      women: data['women'] as int?,
+      juniors: data['juniors'] as int?,
+      topPlayerName: data['topRatedPlayerName'] as String?,
+      topRating: data['topRatedPlayerRating'] as int?,
+      topTenAverage: data['topTenAverage'] as int?,
+      dataMonth: data['dataMonth'] as String?,
+      newsCount: data['newsCount'] as int?,
+      events: (data['events'] as List)
+          .cast<Map<String, dynamic>>()
+          .map(
+            (event) => (
+              title: event['title'] as String,
+              path: event['href'] as String,
+              date: event['dateStart'] as String,
+              location: event['location'] as String?,
+            ),
+          )
+          .toList(growable: false),
+    );
+  }
+
+  Future<PlayerEditorial> playerEditorial(int fideId) async {
+    final data = await _get(['player', '$fideId', 'editorial']);
+    final about = data['about'] as Map<String, dynamic>?;
+    final news = data['news'] as Map<String, dynamic>?;
+    return (
+      about:
+          about == null
+              ? null
+              : (
+                summary: (about['summary'] as List).cast<String>(),
+                achievements: (about['achievements'] as List)
+                    .cast<Map<String, dynamic>>()
+                    .map(
+                      (row) => (
+                        year: row['year'] as String?,
+                        label: row['label'] as String,
+                      ),
+                    )
+                    .toList(growable: false),
+                sources: [
+                  for (final row
+                      in (about['sources'] as List)
+                          .cast<Map<String, dynamic>>())
+                    if (Uri.tryParse(row['url'] as String) case final uri?
+                        when uri.scheme == 'https' &&
+                            uri.host.isNotEmpty &&
+                            uri.userInfo.isEmpty)
+                      (label: row['label'] as String, url: uri),
+                ],
+              ),
+      news: (news?['items'] as List?)
+          ?.cast<Map<String, dynamic>>()
+          .map<PlayerNewsGroup>(
+            (row) => (
+              latest: _playerArticle(row),
+              imageUrl: row['imageUrl'] as String?,
+              description: row['description'] as String,
+              articles: (row['articles'] as List)
+                  .cast<Map<String, dynamic>>()
+                  .map(_playerArticle)
+                  .toList(growable: false),
+            ),
+          )
+          .toList(growable: false),
+      newsCount: news?['totalCount'] as int? ?? 0,
+    );
+  }
+
+  Future<FederationNews> federationNews(String code, int page) async {
+    final data = await _get(
+      ['country', code, 'news'],
+      {if (page > 1) 'page': '$page'},
+    );
+    return (
+      items: (data['items'] as List)
+          .cast<Map<String, dynamic>>()
+          .map<FederationStory>(
+            (item) => (
+              title: item['title'] as String,
+              path: item['path'] as String,
+              imageUrl: item['imageUrl'] as String?,
+              publishedAt: DateTime.tryParse(
+                item['publishedAt'] as String? ?? '',
+              ),
+              roles: (item['roles'] as List).cast<String>(),
+            ),
+          )
+          .toList(growable: false),
+      totalCount: data['totalCount'] as int,
+      pageSize: data['pageSize'] as int,
+    );
+  }
+
+  Future<MemorialCatalog> memorial() async {
+    final data = await _get(['memorial']);
+    return (
+      launchCount: data['launchCount'] as int,
+      contributionUrl: data['contributionUrl'] as String,
+      players: (data['players'] as List)
+          .cast<Map<String, dynamic>>()
+          .map(
+            (player) => (
+              rank: player['rank'] as int,
+              name: player['name'] as String,
+              title: player['title'] as String,
+              federation: player['lastFederationCode'] as String,
+              federationName: player['federationName'] as String?,
+              born: player['born'] as String?,
+              died: player['died'] as String?,
+              peakRating: player['peakRating'] as int?,
+              peakDate: player['peakDate'] as String?,
+              profilePath: player['profilePath'] as String?,
+              wikipediaUrl: player['wikipediaUrl'] as String?,
+              ratingSourceUrl: player['ratingSourceUrl'] as String?,
+            ),
+          )
+          .toList(growable: false),
+    );
+  }
+
+  Future<RankingPlayers> players(
+    RankingQuery query, {
+    String? cursor,
+    int? limit,
+  }) async {
+    final result = await _get(
+      query.country == null
+          ? ['category', query.category!]
+          : ['country', query.country!],
+      {
+        if (query.country != null && query.list != RankingList.classical)
+          'list': query.list.name,
+        if (query.all) 'scope': 'all',
+        if (cursor != null) 'cursor': cursor,
+        if (limit != null) 'limit': '$limit',
+      },
+    );
+    return (
+      players: _players(result['players']),
+      nextCursor: result['nextCursor'] as String?,
+    );
+  }
+
+  List<RankedPlayer> _players(Object? value) => (value as List)
+      .cast<Map<String, dynamic>>()
+      .map(RankedPlayer.fromJson)
+      .toList(growable: false);
+}
+
+final rankingsReaderProvider = Provider<RankingsReader>((ref) {
+  final client = http.Client();
+  ref.onDispose(client.close);
+  return RankingsReader(client, rankingsApiBase(inBrowser: kIsWeb));
+});
+
+final rankedFederationsProvider = FutureProvider.autoDispose(
+  (ref) => ref.watch(rankingsReaderProvider).federations(),
+);
+
+final playerEditorialProvider = FutureProvider.autoDispose.family(
+  (ref, int fideId) =>
+      ref.watch(rankingsReaderProvider).playerEditorial(fideId),
+);
+
+final federationNewsProvider = FutureProvider.autoDispose.family(
+  (ref, ({String country, int page}) query) => ref
+      .watch(rankingsReaderProvider)
+      .federationNews(query.country, query.page),
+);
+
+final federationOverviewProvider = FutureProvider.autoDispose.family(
+  (ref, RankingQuery query) =>
+      ref.watch(rankingsReaderProvider).federationOverview(query),
+);
+
+final memorialCatalogProvider = FutureProvider.autoDispose(
+  (ref) => ref.watch(rankingsReaderProvider).memorial(),
+);
+
+final rankingSearchProvider = FutureProvider.autoDispose.family(
+  (ref, String query) => ref.watch(rankingsReaderProvider).search(query),
+);
+
+final rankingPreviewProvider = FutureProvider.autoDispose.family(
+  (ref, RankingCategory category) => ref.watch(rankingsReaderProvider).players((
+    category: category.slug,
+    country: null,
+    list: category.list,
+    all: false,
+  ), limit: 3),
+);

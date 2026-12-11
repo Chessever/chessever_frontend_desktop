@@ -1,3 +1,4 @@
+import 'package:chessever/desktop/rankings/rankings_location.dart';
 import 'package:chessever/desktop/head_to_head/versus_models.dart';
 import 'package:chessever/desktop/head_to_head/versus_provider.dart';
 import 'package:chessever/desktop/news/news_providers.dart'
@@ -8,6 +9,8 @@ import 'package:chessever/desktop/site_pages/site_page_state.dart';
 import 'package:chessever/desktop/services/editorial/inbox_provider.dart';
 import 'package:chessever/desktop/state/combined_tournament.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
+
+import 'package:chessever/desktop/events/desktop_events.dart';
 
 import 'package:chessever/desktop/panes/library_pane.dart';
 import 'package:chessever/desktop/auth/desktop_access_context.dart';
@@ -34,13 +37,14 @@ import 'package:chessever/screens/tour_detail/games_tour/providers/games_app_bar
 /// switch fail analysis until its route is chosen.
 String desktopWebBasePath(TabKind kind) => switch (kind) {
   TabKind.board => '/analysis',
-  TabKind.tournaments || TabKind.tournamentDetail => '/broadcast',
+  TabKind.tournaments => '/home',
+  TabKind.tournamentDetail => '/broadcast',
   TabKind.smartGames => '/games/search',
   TabKind.library || TabKind.databaseWorkspace => '/databases',
   TabKind.favorites => '/favorites',
   TabKind.players => '/players',
   TabKind.rankings => '/rankings',
-  TabKind.calendar => '/broadcast',
+  TabKind.calendar => '/events?filter=fide',
   TabKind.countrymen => '/countrymen',
   TabKind.settings => '/broadcast/settings',
   TabKind.howToUse => '/learn',
@@ -59,6 +63,7 @@ String desktopWebBasePath(TabKind kind) => switch (kind) {
   TabKind.news => '/app/news',
   TabKind.reports => '/app/reports',
   TabKind.repertoire => '/app/repertoire',
+  TabKind.events || TabKind.eventDetail => '/events',
   TabKind.headToHead => '/app/head-to-head',
   TabKind.sitePage => '/about',
 };
@@ -66,6 +71,7 @@ String desktopWebBasePath(TabKind kind) => switch (kind) {
 /// Parse list/tool routes BEFORE the deep-link parser: `settings`, `hubs` and
 /// `search` are reserved words, never broadcast or game ids.
 TabKind? desktopWebListKind(Uri uri) {
+  if (parseRankingsLocation(uri) != null) return TabKind.rankings;
   final path = '/${uri.pathSegments.where((s) => s.isNotEmpty).join('/')}';
   if (path == '/analysis') {
     if (uri.queryParameters['editor'] == '1') return TabKind.boardEditor;
@@ -78,16 +84,17 @@ TabKind? desktopWebListKind(Uri uri) {
         : TabKind.settings;
   }
   return switch (path) {
-    '/' ||
+    '/' || '/home' => TabKind.tournaments,
     '/broadcast' ||
     '/broadcasts' ||
-    '/broadcast/hubs' => TabKind.tournaments,
+    '/broadcast/hubs' ||
+    '/calendar' ||
+    '/events' ||
+    '/event' => TabKind.events,
     '/games/search' => TabKind.smartGames,
     '/library' || '/databases' || '/folders' || '/books' => TabKind.library,
     '/favorites' => TabKind.favorites,
     '/players' => TabKind.players,
-    '/rankings' || '/chess-players' => TabKind.rankings,
-    '/calendar' => TabKind.calendar,
     '/countrymen' => TabKind.countrymen,
     '/settings' => TabKind.settings,
     '/learn' || '/how-to-use' => TabKind.howToUse,
@@ -127,7 +134,7 @@ String _pathOf(String url) {
 /// listeners. Identity and subview changes now update the address as well.
 final desktopWebLocationProvider = Provider<String>((ref) {
   final tab = ref.watch(desktopTabsProvider).active;
-  if (tab == null) return '/broadcast';
+  if (tab == null) return '/home';
   switch (tab.kind) {
     case TabKind.board:
       final args = ref.watch(
@@ -198,6 +205,23 @@ final desktopWebLocationProvider = Provider<String>((ref) {
                 : Uri.parse(url).path,
         queryParameters: query.isEmpty ? null : query,
       ).toString();
+    case TabKind.rankings:
+      final location = ref.watch(
+        rankingsLocationByTabProvider.select((values) => values[tab.id]),
+      );
+      return rankingsUri(location ?? rankingsHome).toString();
+    case TabKind.events:
+      final selection = ref.watch(
+        eventDirectoryByTabProvider.select((values) => values[tab.id]),
+      );
+      return eventDirectoryUri(selection ?? defaultEventDirectory).toString();
+    case TabKind.eventDetail:
+      final location = ref.watch(
+        eventLocationByTabProvider.select((values) => values[tab.id]),
+      );
+      return location == null
+          ? '/events'
+          : eventLocationUri(location).toString();
     case TabKind.tournamentDetail:
       final event = ref.watch(tournamentForTabProvider(tab.id));
       if (event == null) return '/broadcast';
@@ -230,7 +254,9 @@ final desktopWebLocationProvider = Provider<String>((ref) {
       final path = desktopWebPlayerPath(player.playerName, identity);
       final section =
           ref.watch(playerProfileSectionByTabIdProvider)[tab.id] ??
-          PlayerProfileSection.about;
+          (player.memorialRouteId == null
+              ? PlayerProfileSection.overview
+              : PlayerProfileSection.about);
       return section == PlayerProfileSection.about &&
               player.memorialRouteId != null
           ? path
@@ -330,14 +356,14 @@ final desktopWebLocationProvider = Provider<String>((ref) {
       // part of the web app, so a tab still holding it (a restored session
       // from before its removal) reports Home, never the retired route.
       return type?.name == 'miniatures'
-          ? '/broadcast'
+          ? '/home'
           : Uri(
             path: '/games/search',
             queryParameters: type == null ? null : {'collection': type.name},
           ).toString();
     case TabKind.tournaments:
       final category = ref.watch(selectedGroupCategoryProvider);
-      return '/broadcast?tab=${category == GroupEventCategory.forYou ? 'for-you' : category.name}';
+      return '/home?tab=${category == GroupEventCategory.forYou ? 'for-you' : category.name}';
     case TabKind.calendar:
       final detail = ref.watch(desktopCalendarDetailByTabIdProvider)[tab.id];
       if (detail != null) return desktopCalendarEventPath(detail.event);
@@ -365,6 +391,9 @@ void Function() captureDesktopWebPage(ProviderContainer container) {
   final boards = container.read(boardTabGameArgsByTabIdProvider);
   final sessions = container.read(boardPaneSessionByTabIdProvider);
   final events = container.read(tournamentByTabIdProvider);
+  final directorySelections = container.read(eventDirectoryByTabProvider);
+  final rankings = container.read(rankingsLocationByTabProvider);
+  final eventLocations = container.read(eventLocationByTabProvider);
   final event = tab == null ? null : events[tab.id];
   final combined =
       event != null &&
@@ -449,6 +478,9 @@ void Function() captureDesktopWebPage(ProviderContainer container) {
           .update((epochs) => {...epochs, tab.id: (epochs[tab.id] ?? 0) + 1});
     }
     restore(tournamentByTabIdProvider, events);
+    restore(eventDirectoryByTabProvider, directorySelections);
+    restore(eventLocationByTabProvider, eventLocations);
+    restore(rankingsLocationByTabProvider, rankings);
     restore(desktopWebRoundByTabIdProvider, scopedRounds);
     restore(playerProfileByTabIdProvider, players);
     restore(playerProfileSectionByTabIdProvider, playerSections);

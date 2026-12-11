@@ -34,11 +34,9 @@ void main() {
             isPlaying: playing,
             onPreviousGame: () => onAction?.call('previous-game'),
             onNextGame: () => onAction?.call('next-game'),
-            trailingActions: const SizedBox(
-              key: ValueKey('game-actions'),
-              width: 156,
-              height: 40,
-            ),
+            trailingActions: const [
+              SizedBox(key: ValueKey('game-actions'), width: 156, height: 40),
+            ],
           ),
         ),
       ),
@@ -72,7 +70,7 @@ void main() {
                 )
                 .toList();
         for (final rect in rects) {
-          expect(rect.height, 44);
+          expect(rect.height, 34);
           expect(rect.width, closeTo((width - 20 - 24) / 5, 0.01));
           expect(rect.top, rects.first.top);
           expect(rect.left, greaterThanOrEqualTo(0));

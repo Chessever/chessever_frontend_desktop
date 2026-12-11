@@ -10,6 +10,7 @@ set -euo pipefail
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$REPO_ROOT"
 : "${WEB_PUBLIC_CONFIG:?Set WEB_PUBLIC_CONFIG to an allowlisted Dart define file (.json or .env)}"
+web_output="${WEB_BUILD_OUTPUT:-build/web}"
 
 python3 - <<'PY'
 import json, os
@@ -52,6 +53,7 @@ PY
 flutter build web --wasm --release --no-tree-shake-icons --web-content-hash \
   -t lib/web/web_main.dart \
   --dart-define-from-file="$WEB_PUBLIC_CONFIG" \
+  --output="$web_output" \
   "$@"
 
 # Post-processing. Every file left under assets/ must carry the hash of its
@@ -79,15 +81,18 @@ flutter build web --wasm --release --no-tree-shake-icons --web-content-hash \
 #     them after main.dart.wasm has downloaded and compiled; preloaded, they
 #     download alongside it. The engine fetches 'assets/<asset>' with a plain
 #     fetch(), which an `as="fetch" crossorigin` preload matches exactly.
-python3 - <<'PY'
+#  7. The 3D iframe loads its dependencies by relative URL. Give the bundle
+#     a versioned directory while keeping its internal filenames intact.
+python3 - "$web_output" <<'PY'
 import hashlib
 import json
 import re
 import shutil
+import sys
 from pathlib import Path
 from urllib.parse import quote
 
-web = Path('build/web')
+web = Path(sys.argv[1])
 precache_path = web / 'precache_manifest.json'
 precache = json.loads(precache_path.read_text())
 
@@ -167,9 +172,6 @@ for name in ('index.html', 'flutter_bootstrap.js'):
     path.write_text(text.replace(f'"{old_manifest.name}"',
                                  f'"{new_manifest.name}"'))
 
-precache['entries'].sort(key=lambda e: e['url'])
-precache_path.write_text(json.dumps(precache, indent=2) + '\n')
-
 # 5. Files loaded by their plain path. purchases_flutter's web plugin adds
 # <script src="assets/packages/purchases_flutter/assets/web/
 # purchases_js_hybrid_mappings.js"> itself (purchases_flutter_web.dart) on
@@ -206,6 +208,29 @@ if html.count(marker) != 1:
     raise SystemExit(f'{index} must contain {marker} exactly once')
 index.write_text(html.replace(marker, '\n  '.join(links)))
 
+# 7. The 3D renderer, seasonal models and tracking assets load on demand.
+board_source = Path('assets/board_3d')
+board_hash = hashlib.sha256()
+for path in sorted(board_source.rglob('*')):
+    relative = path.relative_to(board_source)
+    if not path.is_file() or any(part.startswith('.') for part in relative.parts):
+        continue
+    board_hash.update(relative.as_posix().encode() + b'\0')
+    board_hash.update(hashlib.sha256(path.read_bytes()).digest())
+board_root = f'board-3d/{board_hash.hexdigest()[:16]}/'
+shutil.copytree(board_source, web / board_root, ignore=shutil.ignore_patterns('.*'))
+shutil.rmtree(web / 'assets' / 'assets' / 'board_3d')
+drop_entries(lambda url: url.startswith('assets/assets/board_3d/'))
+board_marker = '<!-- board-3d-root -->'
+html = index.read_text()
+if html.count(board_marker) != 1:
+    raise SystemExit(f'{index} must contain {board_marker} exactly once')
+index.write_text(html.replace(board_marker,
+                              f'<meta name="chessever-board-3d-root" content="{board_root}">'))
+
+precache['entries'].sort(key=lambda e: e['url'])
+precache_path.write_text(json.dumps(precache, indent=2) + '\n')
+
 # Everything else under assets/ must be content-hashed (see
 # web_worker/index.js).
 plain_names = {f'assets/{asset}' for asset in loaded_by_name}
@@ -218,4 +243,4 @@ print(f'Fonts: dropped {len(dropped)} unused Inter weights, preloading '
       f'{len(links)}; {old_manifest.name} -> {new_manifest.name}')
 PY
 
-echo "Built build/web ($(du -sh build/web | cut -f1))"
+echo "Built $web_output ($(du -sh "$web_output" | cut -f1))"

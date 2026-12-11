@@ -79,8 +79,8 @@ final playerProfileByTabIdProvider =
 ///
 /// This lives outside the profile widget because opening a game temporarily
 /// replaces the tab's route. Browser-style Back then remounts the profile,
-/// which should return to the same About / Games / Events section.
-enum PlayerProfileSection { about, games, events }
+/// which should return to the selected section.
+enum PlayerProfileSection { about, overview, games, events, news }
 
 final playerProfileSectionByTabIdProvider =
     StateProvider<Map<String, PlayerProfileSection>>(

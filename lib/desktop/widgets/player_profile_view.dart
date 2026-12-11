@@ -21,6 +21,8 @@ import 'package:chessever/chat/chat_api.dart';
 import 'package:chessever/desktop/state/botvinnik_dock.dart';
 import 'package:chessever/desktop/widgets/botvinnik/botvinnik_launch_button.dart';
 import 'package:chessever/desktop/models/player_workspace_models.dart';
+import 'package:chessever/desktop/rankings/rankings_reader.dart';
+import 'package:chessever/desktop/widgets/player_profile_editorial_views.dart';
 import 'package:chessever/repository/gamebase/memorial_player.dart';
 import 'package:chessever/desktop/services/desktop_board_window_service.dart';
 import 'package:chessever/desktop/services/desktop_game_library_saver.dart';
@@ -95,13 +97,17 @@ import 'motion_translate.dart';
 @visibleForTesting
 List<PlayerProfileSection> playerProfileSectionsFor({
   required bool isMemorial,
-}) =>
-    isMemorial
-        ? const <PlayerProfileSection>[
-          PlayerProfileSection.about,
-          PlayerProfileSection.games,
-        ]
-        : PlayerProfileSection.values;
+  bool hasAbout = false,
+  bool showNews = false,
+}) => [
+  if (isMemorial || hasAbout) PlayerProfileSection.about,
+  if (!isMemorial) PlayerProfileSection.overview,
+  PlayerProfileSection.games,
+  if (!isMemorial) ...[
+    PlayerProfileSection.events,
+    if (showNews) PlayerProfileSection.news,
+  ],
+];
 
 /// Desktop-native player profile pane.
 ///
@@ -122,16 +128,13 @@ class PlayerProfileView extends ConsumerStatefulWidget {
 }
 
 extension on PlayerProfileSection {
-  String get label {
-    switch (this) {
-      case PlayerProfileSection.about:
-        return 'Overview';
-      case PlayerProfileSection.games:
-        return 'Games';
-      case PlayerProfileSection.events:
-        return 'Events';
-    }
-  }
+  String get label => switch (this) {
+    PlayerProfileSection.about => 'About',
+    PlayerProfileSection.overview => 'Overview',
+    PlayerProfileSection.games => 'Games',
+    PlayerProfileSection.events => 'Events',
+    PlayerProfileSection.news => 'News',
+  };
 }
 
 class _PlayerProfileViewState extends ConsumerState<PlayerProfileView> {
@@ -180,9 +183,14 @@ class _PlayerProfileViewState extends ConsumerState<PlayerProfileView> {
     memorialSourceIdentity: widget.args.memorialSourceIdentity,
   );
 
+  PlayerProfileSection get _defaultSection =>
+      widget.args.memorialSourceIdentity?.trim().isNotEmpty == true
+          ? PlayerProfileSection.about
+          : PlayerProfileSection.overview;
+
   void _setTab(PlayerProfileSection next) {
     final sections = ref.read(playerProfileSectionByTabIdProvider);
-    if ((sections[widget.tabId] ?? PlayerProfileSection.about) == next) return;
+    if ((sections[widget.tabId] ?? _defaultSection) == next) return;
     ref
         .read(playerProfileSectionByTabIdProvider.notifier)
         .update(
@@ -295,10 +303,14 @@ class _PlayerProfileViewState extends ConsumerState<PlayerProfileView> {
     if (tabId.isEmpty) return;
     // A scoped Board with no local index starts the Gamebase build/snapshot
     // provider from Explorer, after opening the tab, just like the phone.
-    ref.read(boardExplorerScopeByTabIdProvider.notifier).update((scopes) => {
-      ...scopes,
-      tabId: BoardExplorerScope(player: player, initialFilters: filters),
-    });
+    ref
+        .read(boardExplorerScopeByTabIdProvider.notifier)
+        .update(
+          (scopes) => {
+            ...scopes,
+            tabId: BoardExplorerScope(player: player, initialFilters: filters),
+          },
+        );
     ref.read(rightRailActivePageProvider(tabId).notifier).state = 1;
   }
 
@@ -478,15 +490,9 @@ class _PlayerProfileViewState extends ConsumerState<PlayerProfileView> {
     final gamesState = ref.watch(playerProfileGamesKeyProvider(activeKey));
     final selectedTab = ref.watch(
       playerProfileSectionByTabIdProvider.select(
-        (sections) => sections[widget.tabId] ?? PlayerProfileSection.about,
+        (sections) => sections[widget.tabId] ?? _defaultSection,
       ),
     );
-    final isMemorial =
-        widget.args.memorialSourceIdentity?.trim().isNotEmpty == true;
-    final currentTab =
-        isMemorial && selectedTab == PlayerProfileSection.events
-            ? PlayerProfileSection.about
-            : selectedTab;
     final hasActiveFilter = gamesState.hasActiveFilters;
     final isTwicLoading =
         _dataSource == PlayerProfileDataSource.twic && gamesState.isLoading;
@@ -551,7 +557,8 @@ class _PlayerProfileViewState extends ConsumerState<PlayerProfileView> {
             hasPlayerWorkspace: workspacePlayer != null,
             isBuildingProfile: _isBuildingProfile,
             isBuildingTree: _isBuildingTree,
-            hasBuildTree: treePlayerId != null || hasFideId || hasMemorialIdentity,
+            hasBuildTree:
+                treePlayerId != null || hasFideId || hasMemorialIdentity,
             onToggleFavorite: _toggleFavorite,
             botvinnikContext: botvinnikPlayerScreenContext(
               playerName: effectiveName,
@@ -582,16 +589,17 @@ class _PlayerProfileViewState extends ConsumerState<PlayerProfileView> {
                       fideId: effectiveFideId,
                       rating: ratings.classical,
                       sex: activeProfile?.sex,
-                      filters: gamesState.filter.hasExplorerMappableFilters
-                          ? gamesState.filter.toGamebaseFilters()
-                          : const GamebaseFilters(),
+                      filters:
+                          gamesState.filter.hasExplorerMappableFilters
+                              ? gamesState.filter.toGamebaseFilters()
+                              : const GamebaseFilters(),
                     ),
           ),
           const Divider(height: 1, thickness: 1, color: kDividerColor),
           Expanded(
             child: _RightPane(
               tabId: widget.tabId,
-              currentTab: currentTab,
+              requestedTab: selectedTab,
               onSelectTab: _setTab,
               hasActiveFilter: hasActiveFilter,
               isTwicLoading: isTwicLoading,
@@ -600,6 +608,8 @@ class _PlayerProfileViewState extends ConsumerState<PlayerProfileView> {
               activeKey: activeKey,
               fideId: effectiveFideId,
               playerName: effectiveName,
+              playerTitle: effectiveTitle,
+              birthday: activeProfile?.birthday,
               dataSource: _dataSource,
               gamebasePlayerId: _gamebasePlayerId,
               ratings: ratings,
@@ -1999,10 +2009,10 @@ String _ratingMonthLabel(DateTime month, bool yearOnly) {
 // Right pane (tabs + body)
 // ---------------------------------------------------------------------
 
-class _RightPane extends StatelessWidget {
+class _RightPane extends ConsumerWidget {
   const _RightPane({
     required this.tabId,
-    required this.currentTab,
+    required this.requestedTab,
     required this.onSelectTab,
     required this.hasActiveFilter,
     required this.isTwicLoading,
@@ -2011,6 +2021,8 @@ class _RightPane extends StatelessWidget {
     required this.activeKey,
     required this.fideId,
     required this.playerName,
+    required this.playerTitle,
+    required this.birthday,
     required this.dataSource,
     required this.gamebasePlayerId,
     required this.ratings,
@@ -2020,7 +2032,7 @@ class _RightPane extends StatelessWidget {
   });
 
   final String tabId;
-  final PlayerProfileSection currentTab;
+  final PlayerProfileSection requestedTab;
   final ValueChanged<PlayerProfileSection> onSelectTab;
   final bool hasActiveFilter;
   final bool isTwicLoading;
@@ -2029,6 +2041,8 @@ class _RightPane extends StatelessWidget {
   final PlayerProfileKey activeKey;
   final int? fideId;
   final String playerName;
+  final String? playerTitle;
+  final String? birthday;
   final PlayerProfileDataSource dataSource;
   final String? gamebasePlayerId;
   final _ProfileRatings ratings;
@@ -2037,10 +2051,38 @@ class _RightPane extends StatelessWidget {
   final ValueChanged<GameTimeControlFilter> onSelectTimeControl;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     final memorialIdentity = memorialSourceIdentity?.trim();
     final isMemorial = memorialIdentity?.isNotEmpty == true;
-    final sections = playerProfileSectionsFor(isMemorial: isMemorial);
+    final id = fideId;
+    final editorial =
+        !isMemorial && id != null && id > 0
+            ? ref.watch(playerEditorialProvider(id))
+            : null;
+    final biography = editorial?.valueOrNull?.about;
+    final newsCount = editorial?.valueOrNull?.newsCount ?? 0;
+    final sections = playerProfileSectionsFor(
+      isMemorial: isMemorial,
+      hasAbout:
+          biography != null ||
+          requestedTab == PlayerProfileSection.about &&
+              editorial != null &&
+              (editorial.isLoading || editorial.hasError),
+      showNews:
+          newsCount > 0 ||
+          (editorial != null && requestedTab == PlayerProfileSection.news),
+    );
+    final currentTab =
+        sections.contains(requestedTab)
+            ? requestedTab
+            : isMemorial
+            ? PlayerProfileSection.about
+            : PlayerProfileSection.overview;
+
+    void retryEditorial() {
+      if (id != null) ref.invalidate(playerEditorialProvider(id));
+    }
+
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -2050,6 +2092,7 @@ class _RightPane extends StatelessWidget {
           gameCount: filteredGameCount,
           gameCountLoading: isGameCountLoading,
           hasActiveFilter: hasActiveFilter,
+          newsCount: newsCount,
           sections: sections,
         ),
         _IndicatorBar(
@@ -2061,35 +2104,57 @@ class _RightPane extends StatelessWidget {
             index: sections.indexOf(currentTab),
             sizing: StackFit.expand,
             children: [
-              if (isMemorial)
-                MemorialPlayerAboutView(
-                  sourceIdentity: memorialIdentity!,
-                  playerName: playerName,
-                  playerKey: activeKey,
-                )
-              else
-                _AboutBody(
-                  activeKey: activeKey,
-                  fideId: fideId,
-                  playerName: playerName,
-                  ratings: ratings,
-                  currentTimeControl: currentTimeControl,
-                  onSelectTimeControl: onSelectTimeControl,
-                  onShowEvents: () => onSelectTab(PlayerProfileSection.events),
-                ),
-              _GamesBody(
-                tabId: tabId,
-                activeKey: activeKey,
-                playerName: playerName,
-                dataSource: dataSource,
-                isActive: currentTab == PlayerProfileSection.games,
-              ),
-              if (!isMemorial)
-                _EventsBody(
-                  activeKey: activeKey,
-                  fideId: fideId,
-                  dataSource: dataSource,
-                  isActive: currentTab == PlayerProfileSection.events,
+              for (final section in sections)
+                KeyedSubtree(
+                  key: ValueKey(section),
+                  child: switch (section) {
+                    PlayerProfileSection.about =>
+                      isMemorial
+                          ? MemorialPlayerAboutView(
+                            sourceIdentity: memorialIdentity!,
+                            playerName: playerName,
+                            playerKey: activeKey,
+                          )
+                          : biography != null
+                          ? PlayerBiographyView(
+                            biography: biography,
+                            title: playerTitle,
+                            birthday: birthday,
+                          )
+                          : PlayerEditorialStatus(
+                            loading: editorial?.isLoading == true,
+                            message: 'Could not load the player biography.',
+                            onRetry: retryEditorial,
+                          ),
+                    PlayerProfileSection.overview => _AboutBody(
+                      activeKey: activeKey,
+                      fideId: fideId,
+                      playerName: playerName,
+                      ratings: ratings,
+                      currentTimeControl: currentTimeControl,
+                      onSelectTimeControl: onSelectTimeControl,
+                      onShowEvents:
+                          () => onSelectTab(PlayerProfileSection.events),
+                    ),
+                    PlayerProfileSection.games => _GamesBody(
+                      tabId: tabId,
+                      activeKey: activeKey,
+                      playerName: playerName,
+                      dataSource: dataSource,
+                      isActive: currentTab == PlayerProfileSection.games,
+                    ),
+                    PlayerProfileSection.events => _EventsBody(
+                      activeKey: activeKey,
+                      fideId: fideId,
+                      dataSource: dataSource,
+                      isActive: currentTab == PlayerProfileSection.events,
+                    ),
+                    PlayerProfileSection.news => PlayerRelatedNewsView(
+                      playerName: playerName,
+                      editorial: editorial!,
+                      onRetry: retryEditorial,
+                    ),
+                  },
                 ),
             ],
           ),
@@ -2106,6 +2171,7 @@ class _TabStrip extends StatelessWidget {
     required this.gameCount,
     required this.gameCountLoading,
     required this.hasActiveFilter,
+    required this.newsCount,
     required this.sections,
   });
   final PlayerProfileSection current;
@@ -2113,6 +2179,7 @@ class _TabStrip extends StatelessWidget {
   final int gameCount;
   final bool gameCountLoading;
   final bool hasActiveFilter;
+  final int newsCount;
   final List<PlayerProfileSection> sections;
 
   @override
@@ -2122,21 +2189,27 @@ class _TabStrip extends StatelessWidget {
         border: Border(bottom: BorderSide(color: kDividerColor)),
       ),
       padding: const EdgeInsets.symmetric(horizontal: 16),
-      child: Row(
-        children: [
-          for (final t in sections)
-            _TabUnderlineItem(
-              label: t.label,
-              badge:
-                  t == PlayerProfileSection.games
-                      ? (gameCountLoading ? '…' : formatCompactCount(gameCount))
-                      : null,
-              emphasizeBadge:
-                  t == PlayerProfileSection.games && hasActiveFilter,
-              selected: t == current,
-              onTap: () => onSelect(t),
-            ),
-        ],
+      child: SingleChildScrollView(
+        scrollDirection: Axis.horizontal,
+        child: Row(
+          children: [
+            for (final section in sections)
+              _TabUnderlineItem(
+                label: section.label,
+                badge: switch (section) {
+                  PlayerProfileSection.games =>
+                    gameCountLoading ? '…' : formatCompactCount(gameCount),
+                  PlayerProfileSection.news when newsCount > 0 =>
+                    formatCompactCount(newsCount),
+                  _ => null,
+                },
+                emphasizeBadge:
+                    section == PlayerProfileSection.games && hasActiveFilter,
+                selected: section == current,
+                onTap: () => onSelect(section),
+              ),
+          ],
+        ),
       ),
     );
   }

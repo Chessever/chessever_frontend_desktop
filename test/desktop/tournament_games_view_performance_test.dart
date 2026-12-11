@@ -408,123 +408,147 @@ void main() {
     expect(repository.activeBatchSubscriptions, 0);
   });
 
-  testWidgets(
-    'search focus survives populated-to-empty results and Backspace edits text',
-    (tester) async {
-      final game = GamesTourModel(
-        gameId: 'search-focus-game',
-        whitePlayer: _player('White'),
-        blackPlayer: _player('Black'),
-        whiteTimeDisplay: '05:00',
-        blackTimeDisplay: '05:00',
-        whiteClockCentiseconds: 30000,
-        blackClockCentiseconds: 30000,
-        gameStatus: GameStatus.ongoing,
-        roundId: 'search-focus-round',
-        tourId: '',
-      );
-      final round = GamesAppBarModel(
-        id: game.roundId,
-        name: 'Round 1',
-        startsAt: DateTime.utc(2026, 7, 24, 12),
-        roundStatus: RoundStatus.ongoing,
-      );
-      final populated = GroupedGamesData(
-        filteredRounds: [round],
-        gamesByRound: {
-          round.id: [game],
-        },
-        isKnockoutTournament: false,
-        isMultiStageKnockout: false,
-        isLoading: false,
-        rounds: [round],
-        allGames: [game],
-        providerGameCount: 1,
-      );
-      final empty = GroupedGamesData(
-        filteredRounds: const [],
-        gamesByRound: const {},
-        isKnockoutTournament: false,
-        isMultiStageKnockout: false,
-        isLoading: false,
-        rounds: const [],
-        allGames: const [],
-        providerGameCount: 1,
-      );
-      final container = ProviderContainer(
-        overrides: [
-          _searchFocusGroupedStateProvider.overrideWith((ref) => populated),
-          gamesTourGroupedProvider.overrideWith(
-            (ref) => ref.watch(_searchFocusGroupedStateProvider),
-          ),
-          gamesTourScreenProvider.overrideWith(
-            (ref) => _SearchFocusGamesNotifier(ref),
-          ),
-          boardSettingsProviderNew.overrideWith(_EvaluationBarOffNotifier.new),
-          engineSettingsProviderNew.overrideWith(
-            _EngineSettingsOffNotifier.new,
-          ),
-          gameStreamRepositoryProvider.overrideWithValue(
-            _TrackingGameStreamRepository(),
-          ),
-        ],
-      );
-      addTearDown(container.dispose);
+  for (final inlineSearch in [false, true]) {
+    testWidgets(
+      '${inlineSearch ? 'header' : 'standalone'} search keeps focus when results are empty',
+      (tester) async {
+        final game = GamesTourModel(
+          gameId: 'search-focus-game',
+          whitePlayer: _player('White'),
+          blackPlayer: _player('Black'),
+          whiteTimeDisplay: '05:00',
+          blackTimeDisplay: '05:00',
+          whiteClockCentiseconds: 30000,
+          blackClockCentiseconds: 30000,
+          gameStatus: GameStatus.ongoing,
+          roundId: 'search-focus-round',
+          tourId: '',
+        );
+        final round = GamesAppBarModel(
+          id: game.roundId,
+          name: 'Round 1',
+          startsAt: DateTime.utc(2026, 7, 24, 12),
+          roundStatus: RoundStatus.ongoing,
+        );
+        final populated = GroupedGamesData(
+          filteredRounds: [round],
+          gamesByRound: {
+            round.id: [game],
+          },
+          isKnockoutTournament: false,
+          isMultiStageKnockout: false,
+          isLoading: false,
+          rounds: [round],
+          allGames: [game],
+          providerGameCount: 1,
+        );
+        final empty = GroupedGamesData(
+          filteredRounds: const [],
+          gamesByRound: const {},
+          isKnockoutTournament: false,
+          isMultiStageKnockout: false,
+          isLoading: false,
+          rounds: const [],
+          allGames: const [],
+          providerGameCount: 1,
+        );
+        final container = ProviderContainer(
+          overrides: [
+            _searchFocusGroupedStateProvider.overrideWith((ref) => populated),
+            gamesTourGroupedProvider.overrideWith(
+              (ref) => ref.watch(_searchFocusGroupedStateProvider),
+            ),
+            gamesTourScreenProvider.overrideWith(
+              (ref) => _SearchFocusGamesNotifier(ref),
+            ),
+            boardSettingsProviderNew.overrideWith(
+              _EvaluationBarOffNotifier.new,
+            ),
+            engineSettingsProviderNew.overrideWith(
+              _EngineSettingsOffNotifier.new,
+            ),
+            gameStreamRepositoryProvider.overrideWithValue(
+              _TrackingGameStreamRepository(),
+            ),
+          ],
+        );
+        addTearDown(container.dispose);
 
-      var backNavigationCount = 0;
-      await tester.pumpWidget(
-        UncontrolledProviderScope(
-          container: container,
-          child: MaterialApp(
-            home: Scaffold(
-              body: Focus(
-                autofocus: true,
-                onKeyEvent:
-                    (node, event) => handleDesktopShellBackspaceKeyEvent(
-                      event: event,
-                      canGoBack: true,
-                      primaryFocus: FocusManager.instance.primaryFocus,
-                      onBack: () => backNavigationCount += 1,
-                    ),
-                child: const TournamentGamesView(
-                  tabId: 'search-focus-tab',
-                  tournamentId: 'search-focus-tour',
+        var backNavigationCount = 0;
+        await tester.pumpWidget(
+          UncontrolledProviderScope(
+            container: container,
+            child: MaterialApp(
+              home: Scaffold(
+                body: Focus(
+                  autofocus: true,
+                  onKeyEvent:
+                      (node, event) => handleDesktopShellBackspaceKeyEvent(
+                        event: event,
+                        canGoBack: true,
+                        primaryFocus: FocusManager.instance.primaryFocus,
+                        onBack: () => backNavigationCount += 1,
+                      ),
+                  child: TournamentGamesView(
+                    tabId: 'search-focus-tab',
+                    tournamentId: 'search-focus-tour',
+                    headerBuilder:
+                        inlineSearch
+                            ? (search, actions) => Row(
+                              key: const ValueKey('embedded-games-header'),
+                              children: [
+                                Expanded(child: search),
+                                if (actions != null) actions,
+                              ],
+                            )
+                            : null,
+                  ),
                 ),
               ),
             ),
           ),
-        ),
-      );
-      await tester.pump();
+        );
+        await tester.pump();
 
-      final search = find.byType(TextField);
-      expect(search, findsOneWidget);
-      await tester.tap(search);
-      await tester.enterText(search, 'definitely no matching game');
-      await tester.pump(const Duration(milliseconds: 350));
-      container.read(_searchFocusGroupedStateProvider.notifier).state = empty;
-      await tester.pump();
+        final search = find.byType(TextField);
+        expect(search, findsOneWidget);
+        if (inlineSearch) {
+          expect(
+            find.descendant(
+              of: find.byKey(const ValueKey('embedded-games-header')),
+              matching: search,
+            ),
+            findsOneWidget,
+          );
+          expect(find.text('Search players or teams'), findsOneWidget);
+        }
+        await tester.tap(search);
+        await tester.enterText(search, 'definitely no matching game');
+        await tester.pump(const Duration(milliseconds: 350));
+        container.read(_searchFocusGroupedStateProvider.notifier).state = empty;
+        await tester.pump();
 
-      expect(
-        find.text('No games match "definitely no matching game"'),
-        findsOneWidget,
-      );
-      final editable = tester.widget<EditableText>(find.byType(EditableText));
-      expect(editable.focusNode.hasPrimaryFocus, isTrue);
+        expect(
+          find.text('No games match "definitely no matching game"'),
+          findsOneWidget,
+        );
+        final editable = tester.widget<EditableText>(find.byType(EditableText));
+        expect(editable.focusNode.hasPrimaryFocus, isTrue);
 
-      await tester.sendKeyEvent(LogicalKeyboardKey.backspace);
-      await tester.pump();
+        await tester.sendKeyEvent(LogicalKeyboardKey.backspace);
+        await tester.pump();
 
-      expect(
-        tester.widget<TextField>(search).controller?.text,
-        'definitely no matching gam',
-      );
-      expect(backNavigationCount, 0);
+        expect(
+          tester.widget<TextField>(search).controller?.text,
+          'definitely no matching gam',
+        );
+        expect(backNavigationCount, 0);
 
-      await tester.pumpWidget(const SizedBox.shrink());
-      await tester.pump();
-    },
-  );
+        await tester.pumpWidget(const SizedBox.shrink());
+        await tester.pump();
+      },
+    );
+  }
   testWidgets('one click beside the search folds and opens every round', (
     tester,
   ) async {

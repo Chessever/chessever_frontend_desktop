@@ -4,6 +4,8 @@ import 'package:chessever/desktop/state/prep_profiles_cloud.dart';
 import 'package:chessever/desktop/state/desktop_web_board_position.dart';
 import 'package:chessever/desktop/panes/inbox_pane.dart';
 import 'dart:async';
+
+import 'package:chessever/desktop/events/desktop_events_panes.dart';
 import 'package:chessever/desktop/auth/web_pgn_access.dart';
 
 import 'package:chessever/desktop/services/billing/store_collection_purchase.dart';
@@ -948,7 +950,9 @@ class DesktopShell extends HookConsumerWidget {
                                     CompactWebToolbar(
                                       title: switch (tabsState.active?.kind) {
                                         TabKind.tournaments => 'ChessEver',
-                                        TabKind.tournamentDetail => 'Events',
+                                        TabKind.tournamentDetail ||
+                                        TabKind.eventDetail ||
+                                        TabKind.events => 'Events',
                                         _ =>
                                           tabsState.active?.title ??
                                               'ChessEver',
@@ -1338,6 +1342,10 @@ Widget resolveDesktopTabContent(
       );
     case TabKind.tournaments:
       return TournamentsPane(tabId: tab.id);
+    case TabKind.events:
+      return DesktopEventsPane(tabId: tab.id);
+    case TabKind.eventDetail:
+      return DesktopEventDetailPane(tabId: tab.id);
     case TabKind.tournamentDetail:
       return TournamentDetailPane(tabId: tab.id);
     case TabKind.smartGames:
@@ -1365,7 +1373,7 @@ Widget resolveDesktopTabContent(
     case TabKind.players:
       return PlayerWorkspacePane(tabId: tab.id);
     case TabKind.rankings:
-      return const RankingsPane();
+      return RankingsPane(tabId: tab.id);
     case TabKind.calendar:
       // Compatibility-only route: Calendar is disabled in the workspace.
       return const TournamentsPane(tabId: desktopHomeTabId);

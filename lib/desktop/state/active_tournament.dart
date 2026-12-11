@@ -1,7 +1,11 @@
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
+import 'package:chessever/desktop/events/desktop_events.dart';
+import 'package:chessever/desktop/services/desktop_web_location.dart';
+
 import 'package:chessever/desktop/state/desktop_tabs.dart';
 import 'package:chessever/repository/supabase/group_broadcast/group_broadcast.dart';
+import 'package:chessever/repository/supabase/group_broadcast/group_tour_repository.dart';
 import 'package:chessever/screens/group_event/model/tour_event_card_model.dart';
 import 'package:chessever/screens/tour_detail/provider/tour_detail_mode_provider.dart';
 
@@ -52,7 +56,8 @@ bool canCommitTournamentBracketOpen({
   required int currentEpoch,
 }) =>
     tabs.activeId == originTabId &&
-    tabs.active?.kind == TabKind.tournamentDetail &&
+    (tabs.active?.kind == TabKind.tournamentDetail ||
+        tabs.active?.kind == TabKind.eventDetail) &&
     originEventId == expectedEventId &&
     selectedBroadcastId == expectedEventId &&
     resolvedTourId == expectedTourId &&
@@ -194,6 +199,28 @@ final tournamentDetailSegmentByTabIdProvider =
 final desktopWebRoundByTabIdProvider =
     StateProvider<Map<String, ({String eventId, String roundId})>>((_) => {});
 
+final _eventOpenIntentProvider = StateProvider<Object?>((_) => null);
+
+Future<EventLocation?> _resolveTournamentEvent(
+  ProviderContainer container,
+  GroupEventCardModel tournament, {
+  Duration catalogTimeout = const Duration(milliseconds: 2500),
+}) async {
+  try {
+    final primary = await container
+        .read(groupBroadcastRepositoryProvider)
+        .getPrimaryTourSlugAndId(tournament.id)
+        .timeout(const Duration(milliseconds: 2500));
+    if (primary == null) return null;
+    return await container
+        .read(desktopEventsReaderProvider)
+        .resolveBroadcast(primary.slug, primary.id)
+        .timeout(catalogTimeout);
+  } catch (_) {
+    return null;
+  }
+}
+
 /// Activates a tournament for the desktop Tournament Detail pane:
 /// 1. Plain event activation navigates the current tab to the event's Games
 ///    list, matching browser "same tab" route semantics from the tournament
@@ -215,27 +242,46 @@ Future<void> setActiveTournament(
   GroupEventCardModel tournament, {
   bool openInNewTab = false,
   bool fromPastList = false,
+  bool preferEventRoute = false,
 }) async {
+  final context = ref.context;
+  final container = ProviderScope.containerOf(context, listen: false);
   final tabsNotifier = ref.read(desktopTabsProvider.notifier);
-
-  final String tabId;
-  if (openInNewTab) {
-    tabId = tabsNotifier.open(
-      TabKind.tournamentDetail,
-      title: tournament.title,
-      reuseExisting: false,
+  final hasBroadcast = tournament.eventSource == EventSource.lichessBroadcast;
+  EventLocation? firstLocation;
+  if (preferEventRoute && hasBroadcast) {
+    final origin = ref.read(desktopTabsProvider).activeId;
+    final originPath = ref.read(desktopWebLocationProvider);
+    final intent = Object();
+    if (!openInNewTab) {
+      ref.read(_eventOpenIntentProvider.notifier).state = intent;
+    }
+    firstLocation = await _resolveTournamentEvent(
+      container,
+      tournament,
+      catalogTimeout: const Duration(seconds: 5),
     );
-  } else {
-    tabId =
-        tabsNotifier.navigateActive(
-          TabKind.tournamentDetail,
-          title: tournament.title,
-        ) ??
-        tabsNotifier.open(
-          TabKind.tournamentDetail,
-          title: tournament.title,
-          reuseExisting: false,
-        );
+    if (!context.mounted ||
+        (!openInNewTab &&
+            (ref.read(_eventOpenIntentProvider) != intent ||
+                ref.read(desktopTabsProvider).activeId != origin ||
+                ref.read(desktopWebLocationProvider) != originPath))) {
+      return;
+    }
+  }
+
+  final kind =
+      firstLocation == null ? TabKind.tournamentDetail : TabKind.eventDetail;
+  final tabId =
+      (openInNewTab
+          ? null
+          : tabsNotifier.navigateActive(kind, title: tournament.title)) ??
+      tabsNotifier.open(kind, title: tournament.title, reuseExisting: false);
+  if (firstLocation case final canonical?) {
+    ref
+        .read(eventLocationByTabProvider.notifier)
+        .update((values) => {...values, tabId: canonical});
+    return;
   }
 
   ref.read(tournamentByTabIdProvider.notifier).update((existing) {
@@ -251,4 +297,35 @@ Future<void> setActiveTournament(
     name: tournament.title,
     search: const <String>[],
   );
+
+  if (!hasBroadcast || preferEventRoute) return;
+  try {
+    final originalPath = container.read(desktopWebLocationProvider);
+    final canonical = await _resolveTournamentEvent(container, tournament);
+    final active = container.read(desktopTabsProvider).active;
+    if (canonical == null ||
+        active?.id != tabId ||
+        active?.kind != TabKind.tournamentDetail ||
+        !identical(
+          container.read(tournamentByTabIdProvider)[tabId],
+          tournament,
+        ) ||
+        container.read(desktopWebLocationProvider) != originalPath) {
+      return;
+    }
+    container
+        .read(eventLocationByTabProvider.notifier)
+        .update((values) => {...values, tabId: canonical});
+    container.read(eventCanonicalizationProvider.notifier).state = (
+      tabId: tabId,
+      from: originalPath,
+      to: eventLocationUri(canonical).toString(),
+    );
+    tabsNotifier.restoreBrowserRoute(
+      tabId,
+      DesktopTabRoute(kind: TabKind.eventDetail, title: tournament.title),
+    );
+  } catch (_) {
+    // Keep the broadcast workspace usable when the catalog is unavailable.
+  }
 }

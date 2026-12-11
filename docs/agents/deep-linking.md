@@ -60,8 +60,8 @@ Recognised shapes beyond the obvious paths:
 - Player identity is the first identity-looking segment (a FIDE id with
   an accidental -NN suffix dropped, a -reused id verbatim, or a
   memorial-<16 hex> id); the segment after it is the view (games, events,
-  anything else -> About). Plain memorial slug route ids keep desktop's
-  last-segment fallback.
+  news, overview, or About by default). Plain memorial slug route ids keep
+  desktop's last-segment fallback.
 
 Web-only broadcast pages hand off to the website, as the phone does:
 editor/signin hubs, a lone kebab-case hub slug, and an event's /teams

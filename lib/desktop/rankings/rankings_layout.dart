@@ -1,0 +1,707 @@
+part of '../panes/players_pane.dart';
+
+class _RankingPageFrame extends StatelessWidget {
+  const _RankingPageFrame({required this.child, required this.maxWidth});
+
+  final Widget child;
+  final double maxWidth;
+
+  @override
+  Widget build(BuildContext context) => LayoutBuilder(
+    builder: (context, constraints) {
+      final gutter = constraints.maxWidth < 650 ? 16.0 : 24.0;
+      return Align(
+        alignment: Alignment.topCenter,
+        child: SizedBox(
+          width: math.max(
+            0.0,
+            math.min(maxWidth, constraints.maxWidth - 2 * gutter),
+          ),
+          child: Padding(
+            padding: EdgeInsets.only(
+              top: constraints.maxWidth >= 940 ? 28 : 18,
+            ),
+            child: child,
+          ),
+        ),
+      );
+    },
+  );
+}
+
+class _RankingGrid extends StatelessWidget {
+  const _RankingGrid({
+    required this.columns,
+    required this.breakpoint,
+    required this.children,
+    this.gap = 0,
+    this.narrowColumns = 1,
+  });
+
+  final int columns;
+  final double breakpoint;
+  final double gap;
+  final int narrowColumns;
+  final List<Widget> children;
+
+  @override
+  Widget build(BuildContext context) => LayoutBuilder(
+    builder: (context, constraints) {
+      final count =
+          constraints.maxWidth >= breakpoint
+              ? columns
+              : constraints.maxWidth >= 440
+              ? math.min(narrowColumns, columns)
+              : 1;
+      final width = (constraints.maxWidth - (count - 1) * gap) / count;
+      return Wrap(
+        spacing: gap,
+        runSpacing: gap,
+        children: [
+          for (final child in children) SizedBox(width: width, child: child),
+        ],
+      );
+    },
+  );
+}
+
+class _Breadcrumbs extends StatelessWidget {
+  const _Breadcrumbs({
+    required this.navigate,
+    required this.current,
+    this.parent,
+  });
+
+  final _Navigate navigate;
+  final String current;
+  final (String, RankingsPage)? parent;
+
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.only(bottom: 14),
+    child: Wrap(
+      crossAxisAlignment: WrapCrossAlignment.center,
+      children: [
+        _Action(
+          'Rankings',
+          () => navigate(rankingsHome),
+          link: true,
+          compact: true,
+        ),
+        const Icon(FIcons.chevronRight, size: 13, color: kWhiteColor70),
+        if (parent case (final label, final page)?) ...[
+          _Action(
+            label,
+            () => navigate(rankingsLocation(page)),
+            link: true,
+            compact: true,
+          ),
+          const Icon(FIcons.chevronRight, size: 13, color: kWhiteColor70),
+        ],
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 8),
+          child: Text(
+            current,
+            style: const TextStyle(color: kWhiteColor70, fontSize: 12),
+          ),
+        ),
+      ],
+    ),
+  );
+}
+
+class _RankingHero extends StatelessWidget {
+  const _RankingHero({
+    required this.title,
+    required this.eyebrow,
+    required this.description,
+    required this.icon,
+    required this.players,
+    required this.list,
+    this.note,
+    this.federation,
+    this.federationOverview,
+    this.showCountryFacts = false,
+    this.allCountryPlayers = false,
+    this.officialAverage = false,
+  });
+
+  final String title;
+  final String eyebrow;
+  final String description;
+  final Widget icon;
+  final String? note;
+  final List<RankedPlayer> players;
+  final RankingList list;
+  final RankedFederation? federation;
+  final FederationOverview? federationOverview;
+  final bool showCountryFacts;
+  final bool allCountryPlayers;
+  final bool officialAverage;
+
+  @override
+  Widget build(BuildContext context) {
+    final ratings =
+        players.take(10).map((p) => p.rating(list)).whereType<int>().toList();
+    final top = federationOverview?.topRating ?? ratings.firstOrNull;
+    final leader =
+        federationOverview?.topPlayerName ?? players.firstOrNull?.name;
+    final average =
+        federationOverview?.topTenAverage ??
+        (officialAverage ? federation?.average : null) ??
+        (ratings.isEmpty
+            ? null
+            : (ratings.reduce((a, b) => a + b) / ratings.length).round());
+    final facts = <(String, int?)>[
+      if (showCountryFacts)
+        (
+          allCountryPlayers ? 'Rated players' : 'Active rated players',
+          federationOverview?.ratedPlayers,
+        ),
+      if (top != null) ('Top rating', top),
+      if (average != null)
+        (
+          switch (list) {
+            _ when !showCountryFacts => 'Top 10 average',
+            RankingList.classical when officialAverage => 'FIDE top 10 average',
+            RankingList.classical => 'All-player top 10 average',
+            _ => '${list.label} top 10 average',
+          },
+          average,
+        ),
+      if (showCountryFacts) ...[
+        ('Grandmasters', federationOverview?.grandmasters),
+        ('Women players', federationOverview?.women),
+        ('Under 20', federationOverview?.juniors),
+      ],
+    ];
+    return _Panel(
+      child: Padding(
+        padding: const EdgeInsets.all(18),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                icon,
+                const SizedBox(width: 16),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      _Title(title),
+                      const SizedBox(height: 5),
+                      Text(
+                        eyebrow,
+                        style: const TextStyle(
+                          color: kPrimaryColor,
+                          fontSize: 12,
+                        ),
+                      ),
+                      const SizedBox(height: 8),
+                      _BodyCopy(description),
+                      if (note != null) ...[
+                        const SizedBox(height: 8),
+                        Text(
+                          note!,
+                          style: const TextStyle(
+                            color: kWhiteColor70,
+                            fontSize: 12,
+                          ),
+                        ),
+                      ],
+                    ],
+                  ),
+                ),
+              ],
+            ),
+            if (facts.isNotEmpty) ...[
+              const SizedBox(height: 20),
+              _RankingGrid(
+                columns:
+                    showCountryFacts
+                        ? (facts.length == 6 ? 6 : 3)
+                        : facts.length,
+                narrowColumns: 2,
+                breakpoint: showCountryFacts ? 950 : 450,
+                gap: 8,
+                children: [
+                  for (final (label, value) in facts)
+                    _Panel(
+                      child: Padding(
+                        padding: const EdgeInsets.all(12),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              value == null
+                                  ? '—'
+                                  : NumberFormat.decimalPattern(
+                                    'en',
+                                  ).format(value),
+                              style: const TextStyle(
+                                color: kWhiteColor,
+                                fontSize: 22,
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
+                            const SizedBox(height: 4),
+                            _Eyebrow(label, muted: true),
+                          ],
+                        ),
+                      ),
+                    ),
+                ],
+              ),
+            ],
+            if (top != null && leader != null) ...[
+              const SizedBox(height: 16),
+              _BodyCopy(
+                showCountryFacts
+                    ? [
+                      '${_presentPlayerName(leader)} is the highest-rated player '
+                          'representing ${federation!.name} on this ${list.name} list '
+                          'with a rating of $top.',
+                      if (average != null)
+                        officialAverage
+                            ? 'FIDE’s federation ranking uses the top 10 '
+                                'active-player average of $average.'
+                            : 'The top 10 average for this view is $average.',
+                    ].join(' ')
+                    : '${_presentPlayerName(leader)} leads this '
+                        '${list.name} ranking with a rating of $top.',
+              ),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+String _labelWithCount(String label, int? count) =>
+    count == null
+        ? label
+        : '$label (${NumberFormat.decimalPattern('en').format(count)})';
+
+class _FederationEvents extends StatelessWidget {
+  const _FederationEvents({required this.country, required this.overview});
+
+  final RankedFederation country;
+  final FederationOverview overview;
+
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.only(bottom: 24),
+    child: _Panel(
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            _Title(
+              'Upcoming chess tournaments in ${country.name}',
+              small: true,
+            ),
+            for (final event in overview.events) ...[
+              const _RankingDivider(),
+              _Action(
+                event.title,
+                () => _openRankingAttachment(context, event.path),
+                link: true,
+              ),
+              _BodyCopy(
+                [
+                  if (DateTime.tryParse(event.date) case final date?)
+                    DateFormat.yMMMd().format(date),
+                  if (event.location case final location?
+                      when location.isNotEmpty)
+                    location,
+                ].join(' · '),
+              ),
+            ],
+          ],
+        ),
+      ),
+    ),
+  );
+}
+
+class _CategoryCard extends StatelessWidget {
+  const _CategoryCard({
+    required this.title,
+    required this.description,
+    required this.list,
+    required this.onTap,
+  });
+
+  final String title;
+  final String description;
+  final RankingList list;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) => _Panel(
+    child: DesktopRankingsButton(
+      onPress: onTap,
+      child: Padding(
+        padding: const EdgeInsets.all(12),
+        child: Row(
+          children: [
+            _RatingIcon(list),
+            const SizedBox(width: 10),
+            Expanded(
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(minHeight: 76),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      title,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        color: kWhiteColor,
+                        fontSize: 14,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                    const SizedBox(height: 4),
+                    Text(
+                      description,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        color: kWhiteColor70,
+                        fontSize: 12,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    ),
+  );
+}
+
+class _RatingIcon extends StatelessWidget {
+  const _RatingIcon(this.list);
+
+  final RankingList list;
+
+  @override
+  Widget build(BuildContext context) => Container(
+    width: 40,
+    height: 40,
+    decoration: BoxDecoration(
+      color: kBackgroundColor,
+      border: Border.all(color: kDividerColor),
+      borderRadius: BorderRadius.circular(8),
+    ),
+    child: Icon(
+      switch (list) {
+        RankingList.classical => FIcons.clock,
+        RankingList.rapid => FIcons.timer,
+        RankingList.blitz => FIcons.zap,
+      },
+      color: kPrimaryColor,
+      size: 20,
+    ),
+  );
+}
+
+class _MissingRanking extends StatelessWidget {
+  const _MissingRanking({required this.message, required this.back});
+  final String message;
+  final Widget back;
+
+  @override
+  Widget build(BuildContext context) =>
+      Center(child: _Message(message, action: back));
+}
+
+class _RankingFilters extends StatelessWidget {
+  const _RankingFilters(this.groups);
+  final List<Widget> groups;
+
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.only(bottom: 18),
+    child: Wrap(spacing: 24, runSpacing: 14, children: groups),
+  );
+}
+
+class _FilterGroup<T> extends StatelessWidget {
+  const _FilterGroup({
+    required this.label,
+    required this.options,
+    required this.selected,
+    required this.onChanged,
+    this.wrap = false,
+  });
+
+  final String label;
+  final List<DesktopSegmentedTab<T>> options;
+  final T selected;
+  final ValueChanged<T> onChanged;
+  final bool wrap;
+
+  @override
+  Widget build(BuildContext context) => Column(
+    mainAxisSize: MainAxisSize.min,
+    crossAxisAlignment: CrossAxisAlignment.start,
+    children: [
+      Text(
+        label,
+        style: const TextStyle(
+          color: kWhiteColor70,
+          fontSize: 12,
+          fontWeight: FontWeight.w600,
+        ),
+      ),
+      const SizedBox(height: 6),
+      LayoutBuilder(
+        builder:
+            (context, constraints) => DesktopSegmentedTabs(
+              tabs: options,
+              selected: selected,
+              onChanged: (value) {
+                if (value != selected) onChanged(value);
+              },
+              wrap:
+                  wrap ||
+                  constraints.maxWidth <
+                      MediaQuery.textScalerOf(context).scale(280),
+            ),
+      ),
+    ],
+  );
+}
+
+class _RatingListOptions extends StatelessWidget {
+  const _RatingListOptions(this.list, this.select);
+
+  final RankingList list;
+  final ValueChanged<RankingList> select;
+
+  @override
+  Widget build(BuildContext context) => _FilterGroup(
+    label: 'Rating list',
+    options: [
+      for (final option in RankingList.values)
+        DesktopSegmentedTab(value: option, label: option.label),
+    ],
+    selected: list,
+    onChanged: select,
+  );
+}
+
+class _ScopeOptions extends StatelessWidget {
+  const _ScopeOptions(this.all, this.select);
+  final bool all;
+  final ValueChanged<bool> select;
+
+  @override
+  Widget build(BuildContext context) => _FilterGroup(
+    label: 'Player status',
+    options: const [
+      DesktopSegmentedTab(value: false, label: 'Active'),
+      DesktopSegmentedTab(value: true, label: 'All players'),
+    ],
+    selected: all,
+    onChanged: select,
+  );
+}
+
+class _Title extends StatelessWidget {
+  const _Title(this.label, {this.small = false});
+  final String label;
+  final bool small;
+
+  @override
+  Widget build(BuildContext context) => LayoutBuilder(
+    builder: (context, constraints) {
+      final size =
+          small
+              ? 17.0
+              : constraints.maxWidth >= 580
+              ? 28.0
+              : 22.0;
+      return Semantics(
+        header: true,
+        child: Text(
+          label,
+          style: TextStyle(
+            color: kWhiteColor,
+            fontWeight: FontWeight.w700,
+            fontSize: size,
+            height: 1.12,
+          ),
+        ),
+      );
+    },
+  );
+}
+
+class _Eyebrow extends StatelessWidget {
+  const _Eyebrow(this.label, {this.muted = false});
+  final String label;
+  final bool muted;
+
+  @override
+  Widget build(BuildContext context) => Text(
+    label.toUpperCase(),
+    style: TextStyle(
+      color: muted ? kWhiteColor70 : kPrimaryColor,
+      fontSize: muted ? 10 : 11,
+      letterSpacing: muted ? .8 : 1.6,
+      fontWeight: FontWeight.w700,
+    ),
+  );
+}
+
+class _BodyCopy extends StatelessWidget {
+  const _BodyCopy(this.label);
+  final String label;
+
+  @override
+  Widget build(BuildContext context) => ConstrainedBox(
+    constraints: const BoxConstraints(maxWidth: 720),
+    child: Text(
+      label,
+      style: const TextStyle(color: kWhiteColor70, fontSize: 13, height: 1.45),
+    ),
+  );
+}
+
+class _PaneHeading extends StatelessWidget {
+  const _PaneHeading({
+    required this.title,
+    required this.description,
+    required this.icon,
+  });
+
+  final String title;
+  final String description;
+  final IconData icon;
+
+  @override
+  Widget build(BuildContext context) => Row(
+    crossAxisAlignment: CrossAxisAlignment.start,
+    children: [
+      Padding(
+        padding: const EdgeInsets.only(top: 5),
+        child: Icon(icon, size: 20, color: kPrimaryColor),
+      ),
+      const SizedBox(width: 10),
+      Expanded(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            _Title(title),
+            const SizedBox(height: 4),
+            _BodyCopy(description),
+          ],
+        ),
+      ),
+    ],
+  );
+}
+
+class _SectionHeading extends StatelessWidget {
+  const _SectionHeading({required this.title, required this.action, super.key});
+
+  final String title;
+  final Widget action;
+
+  @override
+  Widget build(BuildContext context) => Wrap(
+    spacing: 12,
+    runSpacing: 4,
+    alignment: WrapAlignment.spaceBetween,
+    crossAxisAlignment: WrapCrossAlignment.center,
+    children: [_Title(title, small: true), action],
+  );
+}
+
+class _Panel extends StatelessWidget {
+  const _Panel({required this.child});
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) => Container(
+    decoration: BoxDecoration(
+      color: kBlack2Color,
+      borderRadius: BorderRadius.circular(8),
+      border: Border.all(color: kDividerColor),
+    ),
+    clipBehavior: Clip.antiAlias,
+    child: child,
+  );
+}
+
+class _RankingDivider extends StatelessWidget {
+  const _RankingDivider();
+
+  @override
+  Widget build(BuildContext context) => const SizedBox(
+    height: 1,
+    width: double.infinity,
+    child: ColoredBox(color: kDividerColor),
+  );
+}
+
+class _Action extends StatelessWidget {
+  const _Action(
+    this.label,
+    this.onPress, {
+    this.selected = false,
+    this.link = false,
+    this.compact = false,
+    this.square = false,
+  });
+  final String label;
+  final VoidCallback onPress;
+  final bool selected;
+  final bool link;
+  final bool compact;
+  final bool square;
+
+  @override
+  Widget build(BuildContext context) => DesktopRankingsButton(
+    onPress: onPress,
+    selected: selected,
+    outlined: !link,
+    borderRadius: square ? BorderRadius.zero : null,
+    child: ConstrainedBox(
+      constraints: BoxConstraints(
+        minHeight: compact ? 28 : desktopToolbarControlHeight,
+      ),
+      child: Padding(
+        padding: EdgeInsets.symmetric(
+          horizontal: square ? 16 : (compact ? 9 : 12),
+          vertical: compact ? 7 : 9,
+        ),
+        child: Text(
+          label,
+          style: TextStyle(
+            color:
+                link
+                    ? kPrimaryColor
+                    : selected
+                    ? kWhiteColor
+                    : kWhiteColor70,
+            fontSize: compact ? 12 : 13,
+            fontWeight: FontWeight.w600,
+          ),
+        ),
+      ),
+    ),
+  );
+}

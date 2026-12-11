@@ -202,7 +202,7 @@ void main() {
         'https://chessever.com/player/x/memorial-0123456789abcdef/news',
       );
       expect(memorial.profileId, 'memorial-0123456789abcdef');
-      expect(memorial.profileSection?.name, 'about');
+      expect(memorial.profileSection?.name, 'news');
 
       final reused = _parse(
         'https://chessever.com/player/1234567-reused/games',

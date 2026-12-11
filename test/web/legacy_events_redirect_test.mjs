@@ -1,0 +1,50 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import worker from '../../web_worker/index.js';
+
+const preview = (path, options) => new Request(`https://app.chessever.com${path}`, options);
+const page = { ASSETS: { fetch: () => new Response('Flutter') } };
+
+test('directory aliases redirect without fetching Flutter or the Events API', async () => {
+  const assets = { ASSETS: { fetch: () => assert.fail('Unexpected asset request') } };
+  for (const [path, target] of [
+    ['/broadcast', '/events?filter=all'],
+    ['/broadcast/?filter=major&tab=past&q=World+Cup&date=2026-12-10&page=2',
+      '/events?filter=all&status=past&q=World+Cup&date=2026-12-10&page=2'],
+    ['/broadcast/hubs', '/events'],
+    ['/broadcasts', '/events?filter=all'],
+    ['/calendar?filter=all&date=2026-02-30', '/events?filter=fide'],
+    ['/event', '/events'],
+  ]) {
+    const response = await worker.fetch(preview(path, { method: 'HEAD' }), assets);
+    assert.equal(response.status, 307);
+    assert.equal(response.headers.get('Location'), target);
+    assert.equal(await response.text(), '');
+  }
+});
+
+test('resolved bookmarks retain the edition, tour and round', async (t) => {
+  t.mock.method(globalThis, 'fetch', async (url, options) => {
+    assert.equal(url.href, 'https://chessever.com/api/events/resolve?slug=league&id=tour');
+    assert.equal(options.headers, undefined);
+    return Response.json({ path: '/events/major-league/games?edition=current&tour=tour' });
+  });
+  const response = await worker.fetch(preview('/broadcast/league/tour/round/round-2?tab=standings&combined=1'), page);
+  assert.equal(response.status, 307);
+  assert.equal(response.headers.get('Location'),
+    '/events/major-league/games?edition=current&tour=tour&round=round-2&tab=standings&combined=1');
+});
+
+test('utilities, game links and unresolved or invalid results retain the existing workspace', async (t) => {
+  const lookup = t.mock.method(globalThis, 'fetch', async () => new Response(null, { status: 404 }));
+  for (const [path, method] of [
+    ['/broadcast/settings', 'GET'], ['/broadcast/league/tour?game=game-id', 'GET'],
+    ['/broadcast/league/tour/player/1', 'GET'], ['/broadcast', 'POST'],
+  ]) {
+    assert.equal((await worker.fetch(preview(path, { method }), page)).status, 200);
+  }
+  assert.equal(lookup.mock.callCount(), 0);
+  assert.equal(await (await worker.fetch(preview('/broadcast/league/tour'), page)).text(), 'Flutter');
+  lookup.mock.mockImplementation(async () => Response.json({ path: '/events/../other' }));
+  assert.equal(await (await worker.fetch(preview('/broadcast/league/tour'), page)).text(), 'Flutter');
+});

@@ -1,16 +1,129 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
 
+import 'package:chessever/desktop/events/desktop_events.dart';
+import 'package:chessever/desktop/services/desktop_web_location.dart';
 import 'package:chessever/desktop/state/active_board_game.dart';
 import 'package:chessever/desktop/state/active_tournament.dart';
 import 'package:chessever/desktop/state/desktop_tabs.dart';
 import 'package:chessever/desktop/panes/tournament_detail_pane.dart';
+import 'package:chessever/repository/supabase/group_broadcast/group_tour_repository.dart';
 import 'package:chessever/screens/group_event/model/tour_event_card_model.dart';
 import 'package:chessever/screens/tour_detail/provider/tour_detail_mode_provider.dart';
 import 'package:chessever/widgets/persistent_tab_state.dart';
 
 void main() {
+  testWidgets(
+    'a Home event opens on its canonical path without a provisional tab',
+    (tester) async {
+      final response = Completer<http.Response>();
+      final container = ProviderContainer(
+        overrides: [
+          groupBroadcastRepositoryProvider.overrideWithValue(_PrimaryTour()),
+          desktopEventsReaderProvider.overrideWithValue(
+            DesktopEventsReader(MockClient((_) => response.future)),
+          ),
+        ],
+      );
+      addTearDown(container.dispose);
+      final locations = <String>[];
+      container.listen(
+        desktopWebLocationProvider,
+        (_, path) => locations.add(path),
+      );
+      await tester.pumpWidget(
+        UncontrolledProviderScope(
+          container: container,
+          child: MaterialApp(
+            home: Consumer(
+              builder: (context, ref, _) {
+                return TextButton(
+                  onPressed:
+                      () => setActiveTournament(
+                        ref,
+                        _event(),
+                        preferEventRoute: true,
+                      ),
+                  child: const Text('Open Home event'),
+                );
+              },
+            ),
+          ),
+        ),
+      );
+      await tester.tap(find.text('Open Home event'));
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 3));
+      expect(container.read(desktopTabsProvider).activeId, desktopHomeTabId);
+      expect(locations, isEmpty);
+
+      response.complete(
+        http.Response('{"path":"/events/serbian-cup/games"}', 200),
+      );
+      await tester.pumpAndSettle();
+      expect(
+        container.read(desktopTabsProvider).active?.kind,
+        TabKind.eventDetail,
+      );
+      expect(
+        container.read(desktopWebLocationProvider),
+        '/events/serbian-cup/games',
+      );
+      expect(locations.where((path) => path.startsWith('/broadcast')), isEmpty);
+    },
+  );
+
+  testWidgets('resolving a broadcast upgrades its existing tab in place', (
+    tester,
+  ) async {
+    final response = Completer<http.Response>();
+    final container = ProviderContainer(
+      overrides: [
+        groupBroadcastRepositoryProvider.overrideWithValue(_PrimaryTour()),
+        desktopEventsReaderProvider.overrideWithValue(
+          DesktopEventsReader(MockClient((_) => response.future)),
+        ),
+      ],
+    );
+    addTearDown(container.dispose);
+    await tester.pumpWidget(
+      UncontrolledProviderScope(
+        container: container,
+        child: MaterialApp(
+          home: Consumer(
+            builder: (context, ref, _) {
+              return TextButton(
+                onPressed: () => setActiveTournament(ref, _event()),
+                child: const Text('Open broadcast'),
+              );
+            },
+          ),
+        ),
+      ),
+    );
+    await tester.tap(find.text('Open broadcast'));
+    await tester.pump();
+    final provisional = container.read(desktopTabsProvider).active!;
+    expect(provisional.kind, TabKind.tournamentDetail);
+    response.complete(
+      http.Response('{"path":"/events/serbian-cup/games"}', 200),
+    );
+    await tester.pumpAndSettle();
+    final active = container.read(desktopTabsProvider).active!;
+    expect(active.id, provisional.id);
+    expect(active.kind, TabKind.eventDetail);
+    expect(
+      container.read(eventLocationByTabProvider)[active.id]!.slug,
+      'serbian-cup',
+    );
+    expect(active.backHistory, provisional.backHistory);
+  });
+
   testWidgets('plain activation from tabless Home opens an event tab', (
     tester,
   ) async {
@@ -233,4 +346,14 @@ GroupEventCardModel _event({String id = 'event-1', String? title}) {
     endDate: DateTime.utc(2026, 5, 24),
     startDate: DateTime.utc(2026, 5, 21),
   );
+}
+
+class _PrimaryTour implements GroupBroadcastRepository {
+  @override
+  Future<({String id, String slug})?> getPrimaryTourSlugAndId(
+    String groupId,
+  ) async => (id: 'tour-1', slug: 'serbian-cup');
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }

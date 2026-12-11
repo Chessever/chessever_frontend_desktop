@@ -57,6 +57,9 @@ class BroadcastVideoPanel extends ConsumerStatefulWidget {
     this.roundId,
     this.active = true,
     this.maxPlayerHeight,
+    this.maxPlayerWidth,
+    this.eventOverview = false,
+    this.clientPlatform = BroadcastVideoClientPlatform.desktop,
     this.surfaceSelected = true,
     this.onClose,
     this.onAvailabilityChanged,
@@ -93,6 +96,11 @@ class BroadcastVideoPanel extends ConsumerStatefulWidget {
 
   /// Optional cap when there are other panels below the player.
   final double? maxPlayerHeight;
+  final double? maxPlayerWidth;
+
+  /// The event overview starts with just the stream options, like the website.
+  final bool eventOverview;
+  final BroadcastVideoClientPlatform clientPlatform;
 
   /// The compact workspace can discover sources before the Watch view opens.
   final bool surfaceSelected;
@@ -120,6 +128,7 @@ class _BroadcastVideoPanelState extends ConsumerState<BroadcastVideoPanel> {
 
   WebViewController? _controller;
   String? _loadedEmbedUrl;
+  bool _overviewVideoVisible = false;
 
   /// A stream / pin menu is painted over the player. The web player is a
   /// real iframe DOM element under that Flutter canvas, so it must ignore
@@ -602,6 +611,7 @@ class _BroadcastVideoPanelState extends ConsumerState<BroadcastVideoPanel> {
   }
 
   bool _visibilityAllowsPlayback() {
+    if (widget.eventOverview) return _overviewVideoVisible;
     if (widget.onClose != null) return true;
     final visibility = ref.read(
       broadcastVideoVisibilityProvider(widget.tournamentStorageId),
@@ -680,6 +690,10 @@ class _BroadcastVideoPanelState extends ConsumerState<BroadcastVideoPanel> {
       _cancelStopGrace();
       _stopPlaybackNow();
     }
+    if (widget.eventOverview) {
+      setState(() => _overviewVideoVisible = visible);
+      return;
+    }
     unawaited(
       ref
           .read(
@@ -708,6 +722,10 @@ class _BroadcastVideoPanelState extends ConsumerState<BroadcastVideoPanel> {
   }
 
   void _toggleVisible() {
+    if (widget.eventOverview) {
+      _setVisible(!_overviewVideoVisible);
+      return;
+    }
     final visibility = ref.read(
       broadcastVideoVisibilityProvider(widget.tournamentStorageId),
     );
@@ -783,16 +801,14 @@ class _BroadcastVideoPanelState extends ConsumerState<BroadcastVideoPanel> {
     }
   }
 
-  List<BroadcastVideoStream> _desktopStreams(
+  List<BroadcastVideoStream> _supportedStreams(
     ResolvedBroadcastVideoStreams? data,
   ) {
     if (data == null) return const <BroadcastVideoStream>[];
     return data.streams
         .where(
-          (stream) => broadcastStreamSupportsPlatform(
-            stream,
-            BroadcastVideoClientPlatform.desktop,
-          ),
+          (stream) =>
+              broadcastStreamSupportsPlatform(stream, widget.clientPlatform),
         )
         .toList(growable: false);
   }
@@ -871,7 +887,7 @@ class _BroadcastVideoPanelState extends ConsumerState<BroadcastVideoPanel> {
                       : [...?broadcast?.streams, ...analysisStreams],
               source: broadcast?.source,
             );
-    final streams = _desktopStreams(data);
+    final streams = _supportedStreams(data);
     if (streams.isNotEmpty ||
         (!streamsState.isLoading && !analyses.isLoading)) {
       _reportAvailability(streams.isNotEmpty);
@@ -898,7 +914,9 @@ class _BroadcastVideoPanelState extends ConsumerState<BroadcastVideoPanel> {
               countryCode: preferences.countryCode,
             );
     final visibility =
-        widget.onClose != null
+        widget.eventOverview
+            ? AsyncData(_overviewVideoVisible)
+            : widget.onClose != null
             ? const AsyncData(true)
             : ref.watch(
               broadcastVideoVisibilityProvider(widget.tournamentStorageId),
@@ -1057,6 +1075,8 @@ class _BroadcastVideoPanelState extends ConsumerState<BroadcastVideoPanel> {
     // Same order as the site's `.ce-video`: flags and overflow sit above
     // the frame. Menus and tooltips open upward off the player (see the
     // toolbar), matching Twitch / YouTube overlay rules.
+    final player =
+        showPlayer ? _playerSlot(stream, source, mayLoad: mayLoad) : null;
     return DecoratedBox(
       decoration: const BoxDecoration(
         border: Border(bottom: BorderSide(color: kDividerColor)),
@@ -1068,7 +1088,16 @@ class _BroadcastVideoPanelState extends ConsumerState<BroadcastVideoPanel> {
             key: const ValueKey<String>('desktop-broadcast-video-toolbar-slot'),
             child: toolbar ?? const SizedBox.shrink(),
           ),
-          if (showPlayer) _playerSlot(stream, source, mayLoad: mayLoad),
+          if (player != null)
+            if (widget.maxPlayerWidth case final width?)
+              Center(
+                child: ConstrainedBox(
+                  constraints: BoxConstraints(maxWidth: width),
+                  child: player,
+                ),
+              )
+            else
+              player,
         ],
       ),
     );

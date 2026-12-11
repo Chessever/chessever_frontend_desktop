@@ -88,6 +88,7 @@ void main() {
       expect(legacySampleLoads, 0);
       expect(find.byKey(const ValueKey('web-sign-in-barrier')), findsOneWidget);
     },
+    semanticsEnabled: true,
   );
 
   testWidgets(
@@ -218,13 +219,17 @@ void main() {
     }
     for (final path in [
       '/',
-      '/broadcast',
-      '/calendar',
+      '/home',
       '/calendar/2026-11/example',
       '/how-to-use',
     ]) {
       final location = WebSignInPreviewLocation.fromUri(Uri.parse(path));
       expect(location.title, 'Home', reason: path);
+      expect(location.kind, 'events', reason: path);
+    }
+    for (final path in ['/broadcast', '/calendar']) {
+      final location = WebSignInPreviewLocation.fromUri(Uri.parse(path));
+      expect(location.title, 'Events', reason: path);
       expect(location.kind, 'events', reason: path);
     }
   });

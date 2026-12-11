@@ -905,7 +905,8 @@ class TournamentStandingsView extends HookConsumerWidget {
           );
           return openGeneration.value == generation &&
               tabs.activeId == tabId &&
-              tabs.active?.kind == TabKind.tournamentDetail &&
+              (tabs.active?.kind == TabKind.tournamentDetail ||
+                  tabs.active?.kind == TabKind.eventDetail) &&
               currentTournament?.id == capturedTournament?.id &&
               segment == TournamentDetailSegment.standings;
         },

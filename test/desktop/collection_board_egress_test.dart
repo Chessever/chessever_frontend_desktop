@@ -108,10 +108,12 @@ void main() {
               child: MaterialApp(
                 home: Scaffold(
                   body: Center(
-                    child: boardGameToolbarActionsForTesting(
-                      onSaveGame: () {},
-                      onPlayFromHere: play ? () {} : null,
-                      canSaveGame: save,
+                    child: Wrap(
+                      children: boardGameToolbarActionsForTesting(
+                        onSaveGame: () {},
+                        onPlayFromHere: play ? () {} : null,
+                        canSaveGame: save,
+                      ),
                     ),
                   ),
                 ),

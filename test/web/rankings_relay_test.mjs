@@ -1,0 +1,104 @@
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import test from 'node:test';
+import worker from '../../web_worker/index.js';
+
+test('binds the app and UAT relays to their corresponding website Workers', () => {
+  for (const [config, service] of [
+    ['wrangler.web.jsonc', 'chessever-web'],
+    ['wrangler.web.uat.jsonc', 'chessever-web-uat'],
+  ]) {
+    const source = readFileSync(new URL(`../../${config}`, import.meta.url), 'utf8');
+    assert.match(source, /"run_worker_first": \[[^\]]*"\/_rankings\/\*"/);
+    assert.ok(source.includes(`"binding": "RANKINGS_SITE", "service": "${service}"`));
+  }
+});
+
+test('serves Rankings JSON at both app mounts without forwarding cookies', async () => {
+  const seen = [];
+  const env = { RANKINGS_SITE: { async fetch(request) {
+    assert.equal(request.headers.get('Cookie'), null);
+    seen.push(request.url);
+    return Response.json({ players: [], nextCursor: null });
+  } } };
+  for (const base of ['https://app.chessever.com', 'https://chessever.com/webapp']) {
+    const response = await worker.fetch(new Request(
+      base + '/_rankings/api/chess-players/country/NOR?list=blitz&scope=all&target=ignored',
+      { headers: { Cookie: 'private=test' } },
+    ), env);
+    assert.equal(response.status, 200);
+    assert.deepEqual(await response.json(), { players: [], nextCursor: null });
+  }
+  assert.deepEqual(seen, Array(2).fill(
+    'https://chessever.com/api/chess-players/country/NOR?list=blitz&scope=all',
+  ));
+});
+
+test('rejects unsupported relay paths and write methods', async () => {
+  const env = { RANKINGS_SITE: { async fetch() { assert.fail('unexpected upstream call'); } } };
+  const url = 'https://app.chessever.com/_rankings/api/chess-players';
+  assert.equal((await worker.fetch(new Request(url + '/other'), env)).status, 404);
+  assert.equal((await worker.fetch(new Request(url + '/federations', {
+    method: 'POST',
+  }), env)).status, 405);
+});
+
+test('relays public country overview and Memorial data with scoped query keys', async () => {
+  const urls = [];
+  const env = { RANKINGS_SITE: { async fetch(request) {
+    urls.push(new URL(request.url));
+    return Response.json({});
+  } } };
+  const base = 'https://app.chessever.com/_rankings/api/chess-players';
+  assert.equal((await worker.fetch(new Request(base + '/country/IND/overview?list=blitz&cursor=ignored'), env)).status, 200);
+  assert.equal((await worker.fetch(new Request(base + '/memorial?q=ignored'), env)).status, 200);
+  assert.deepEqual(urls.map(url => url.pathname + url.search), [
+    '/api/chess-players/country/IND/overview?list=blitz',
+    '/api/chess-players/memorial',
+  ]);
+});
+
+test('relays federation news on both mounts with only the page parameter', async () => {
+  const urls = [];
+  const env = { RANKINGS_SITE: { async fetch(request) {
+    urls.push(request.url);
+    return Response.json({ items: [], totalCount: 0, pageSize: 24 });
+  } } };
+  for (const base of ['https://app.chessever.com', 'https://chessever.com/webapp']) {
+    const response = await worker.fetch(new Request(
+      base + '/_rankings/api/chess-players/country/NOR/news?page=2&scope=all&list=blitz',
+    ), env);
+    assert.equal(response.status, 200);
+  }
+  assert.deepEqual(urls, Array(2).fill(
+    'https://chessever.com/api/chess-players/country/NOR/news?page=2',
+  ));
+});
+
+test('relays player editorial on both mounts without forwarding query parameters', async () => {
+  const urls = [];
+  const env = { RANKINGS_SITE: { async fetch(request) {
+    urls.push(request.url);
+    return Response.json({ about: null, news: { items: [], totalCount: 0 } });
+  } } };
+  for (const base of ['https://app.chessever.com', 'https://chessever.com/webapp']) {
+    const response = await worker.fetch(new Request(
+      base + '/_rankings/api/chess-players/player/1503014/editorial?target=ignored',
+    ), env);
+    assert.equal(response.status, 200);
+  }
+  assert.deepEqual(urls, Array(2).fill(
+    'https://chessever.com/api/chess-players/player/1503014/editorial',
+  ));
+});
+
+test('returns an error when upstream redirects or serves HTML', async () => {
+  const url = 'https://app.chessever.com/_rankings/api/chess-players/federations';
+  for (const upstream of [Response.redirect('https://example.com'), new Response('<html>')]) {
+    const env = { RANKINGS_SITE: { async fetch(request) {
+      assert.equal(request.redirect, 'manual');
+      return upstream;
+    } } };
+    assert.equal((await worker.fetch(new Request(url), env)).status, 502);
+  }
+});

@@ -209,7 +209,7 @@ void main() {
   );
 
   testWidgets(
-    'real Like count fits narrow and wide two-row toolbars with existing utilities',
+    'real Like count fits narrow and wide toolbars with existing utilities',
     (tester) async {
       for (final width in [240.0, 320.0, 400.0, 580.0, 700.0]) {
         for (final count in [99, 100, 1000000]) {

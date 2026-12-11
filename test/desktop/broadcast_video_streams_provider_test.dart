@@ -31,6 +31,77 @@ ProviderContainer _container(void Function() onFetch) {
 }
 
 void main() {
+  testWidgets(
+    'an overview falls back to the latest covered round until current coverage arrives',
+    (tester) async {
+      final requests = <String>[];
+      var currentHasVideo = false;
+      final container = ProviderContainer(
+        overrides: [
+          broadcastVideoStreamsClientProvider.overrideWithValue(
+            BroadcastVideoStreamsClient(
+              httpClient: MockClient((request) async {
+                final round = request.url.pathSegments[3];
+                requests.add(round);
+                final hasVideo = round == 'finished-round' || currentHasVideo;
+                return http.Response(
+                  jsonEncode({
+                    'source': hasVideo ? {'scope': 'round', 'id': round} : null,
+                    'streams': [
+                      if (hasVideo)
+                        {
+                          'id': 'coverage',
+                          'label': 'Commentary',
+                          'provider': 'kick',
+                          'sourceId': 'commentary',
+                          'url': 'https://kick.com/commentary',
+                        },
+                    ],
+                  }),
+                  200,
+                );
+              }),
+            ),
+          ),
+        ],
+      );
+      const current = BroadcastVideoScope(
+        tourId: 'event',
+        roundId: 'next-round',
+      );
+      final scope = eventVideoScopeProvider(
+        EventVideoScopeRequest(
+          preferred: current,
+          platform: BroadcastVideoClientPlatform.web,
+          recentCompletedRounds: ['finished-round', 'older-round'],
+        ),
+      );
+      final subscription = container.listen(scope, (_, _) {});
+      await tester.pumpAndSettle();
+      expect(container.read(scope).roundId, 'finished-round');
+      expect(requests, ['next-round', 'finished-round']);
+
+      final explicit = eventVideoScopeProvider(
+        EventVideoScopeRequest(
+          preferred: current,
+          platform: BroadcastVideoClientPlatform.web,
+          recentCompletedRounds: const [],
+        ),
+      );
+      expect(container.read(explicit), current);
+
+      currentHasVideo = true;
+      container.invalidate(broadcastVideoStreamsProvider(current));
+      await tester.pump(const Duration(milliseconds: 1));
+      await tester.pumpAndSettle();
+      expect(container.read(scope), current);
+      expect(requests, isNot(contains('older-round')));
+      subscription.close();
+      container.dispose();
+      await tester.pump(const Duration(milliseconds: 1));
+    },
+  );
+
   testWidgets('keeps polling after the provider is invalidated', (
     tester,
   ) async {

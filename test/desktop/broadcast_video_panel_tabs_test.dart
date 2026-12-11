@@ -99,6 +99,73 @@ void main() {
     await tester.pump(const Duration(milliseconds: 1));
   }
 
+  testWidgets('event coverage lists round streams before opening a player', (
+    tester,
+  ) async {
+    addTearDown(() => disposeTree(tester));
+    final paths = <String>[];
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          broadcastVideoStreamsClientProvider.overrideWithValue(
+            BroadcastVideoStreamsClient(
+              httpClient: MockClient((request) async {
+                paths.add(request.url.path);
+                return http.Response(
+                  jsonEncode({
+                    'source': {'scope': 'round', 'id': 'event-round'},
+                    'streams': [
+                      for (final (id, language, platform) in [
+                        ('en', 'en', 'web'),
+                        ('es', 'es', 'web'),
+                        ('fr', 'fr', 'mobile'),
+                      ])
+                        {
+                          'id': id,
+                          'label': '$language commentary',
+                          'provider': 'kick',
+                          'sourceId': '$language-chess',
+                          'url': 'https://kick.com/$language-chess',
+                          'language': language,
+                          'platforms': [platform],
+                        },
+                    ],
+                  }),
+                  200,
+                );
+              }),
+            ),
+          ),
+        ],
+        child: const MaterialApp(
+          home: Scaffold(
+            body: BroadcastVideoPanel(
+              tourId: 'coverage-tour',
+              roundId: 'event-round',
+              tournamentStorageId: 'coverage-event',
+              eventOverview: true,
+              clientPlatform: BroadcastVideoClientPlatform.web,
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(paths, ['/api/broadcast/round/event-round/video-streams']);
+    expect(find.byType(CountryFlag), findsNWidgets(2));
+    final showVideo = find.byKey(
+      const ValueKey('desktop-broadcast-video-toggle'),
+    );
+    expect(showVideo, findsOneWidget);
+    expect(_FakeWebViewPlatform.controllers, isEmpty);
+
+    await tester.tap(showVideo);
+    await _pumpUntilLoads(tester, 1);
+    final load = _FakeWebViewPlatform.controllers.single.loads.single;
+    expect(load.path, startsWith('/embed/video/round/event-round/'));
+    expect(load.queryParameters['autoplay'], '1');
+  });
+
   testWidgets('analysis-only panels show flags and play without a link row', (
     tester,
   ) async {

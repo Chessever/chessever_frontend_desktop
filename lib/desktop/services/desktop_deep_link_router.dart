@@ -392,6 +392,8 @@ DesktopIncomingLink? parseDesktopIncomingLink(Uri uri) {
         profileSection = switch (path[i + 1].trim()) {
           'games' => PlayerProfileSection.games,
           'events' => PlayerProfileSection.events,
+          'news' => PlayerProfileSection.news,
+          'overview' => PlayerProfileSection.overview,
           _ => PlayerProfileSection.about,
         };
       }
@@ -414,6 +416,8 @@ DesktopIncomingLink? parseDesktopIncomingLink(Uri uri) {
       profileSection = switch (suffix) {
         'games' => PlayerProfileSection.games,
         'events' => PlayerProfileSection.events,
+        'news' => PlayerProfileSection.news,
+        'overview' => PlayerProfileSection.overview,
         _ => PlayerProfileSection.about,
       };
       return path[path.length - 2];

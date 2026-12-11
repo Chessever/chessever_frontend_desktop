@@ -1,3 +1,4 @@
+import 'package:chessever/desktop/rankings/rankings_location.dart';
 import 'package:chessever/desktop/services/desktop_build_identity.dart';
 import 'package:chessever/desktop/site_pages/site_page_model.dart';
 import 'package:chessever/web/web_mount.dart';
@@ -74,6 +75,10 @@ DesktopAttachment? _attachmentLocation(Uri original) {
     website: true,
   );
 
+  if (parseRankingsLocation(uri.replace(pathSegments: ['', ...path])) != null) {
+    return local(page);
+  }
+
   // Public account and checkout pages stay on the website. The explicit
   // /app/profile attachment opens the signed-in workspace profile.
   if (!prefixed &&
@@ -98,6 +103,7 @@ DesktopAttachment? _attachmentLocation(Uri original) {
   if (page == 'my-space/likes') return local('my-likes');
   if (page == 'favorites/events') return local('favorites/list');
   if (root == 'calendar') {
+    if (!prefixed && (path.length == 1 || path.length == 3)) return local(page);
     return query.containsKey('date') ? handoff() : handoff(path);
   }
   if (page == 'home/discovery' || page == 'discovery') {
@@ -106,12 +112,26 @@ DesktopAttachment? _attachmentLocation(Uri original) {
   if (const {'feed', 'my-space', 'streaks', 'versus'}.contains(root)) {
     return handoff();
   }
-  if (page == 'events/upcoming' || page == 'profile/account') return handoff();
+  if ((prefixed || schemeLink) && page == 'events/upcoming' ||
+      page == 'profile/account') {
+    return handoff();
+  }
   if (path.isEmpty || page == 'home' || page == 'home/today') {
-    return local('broadcast');
+    return local('home', query);
+  }
+  if (root == 'event' && !prefixed) return local(page);
+  if (root == 'events' && sub == 'chesscom') return handoff(path);
+  if (root == 'events' &&
+      !prefixed &&
+      !(schemeLink && (sub == 'current' || sub == 'past'))) {
+    return local(page);
   }
   if (page == 'events' || page == 'events/current' || page == 'events/past') {
-    return local('broadcast', sub == null ? query : {'tab': sub});
+    return local('events', {
+      ...query,
+      if (sub != null) 'filter': 'all',
+      if (sub == 'past') 'status': 'past',
+    });
   }
   if (page == 'board') return local('analysis');
   if (page == 'profile') return local('account');
@@ -132,7 +152,13 @@ DesktopAttachment? _attachmentLocation(Uri original) {
       RegExp(r'^[1-9]\d{0,11}$').hasMatch(sub) &&
       (path.length == 2 ||
           path.length == 3 &&
-              const {'about', 'games', 'events'}.contains(path[2]))) {
+              const {
+                'about',
+                'overview',
+                'games',
+                'events',
+                'news',
+              }.contains(path[2]))) {
     return (
       location: target(['player', sub, ...path.skip(2)], query),
       website: false,

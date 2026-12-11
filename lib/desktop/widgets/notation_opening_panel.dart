@@ -22,7 +22,6 @@ import 'package:chessever/desktop/state/board_explorer_scope.dart';
 import 'package:chessever/desktop/state/board_keyboard_shortcuts.dart';
 import 'package:chessever/desktop/state/local_chess_library.dart';
 import 'package:chessever/desktop/utils/list_keyboard_nav.dart';
-import 'package:chessever/desktop/widgets/desktop_adaptive_toolbar.dart';
 import 'package:chessever/desktop/widgets/desktop_context_menu.dart';
 import 'package:chessever/desktop/widgets/desktop_opening_explorer.dart';
 import 'package:chessever/desktop/widgets/desktop_position_games_table.dart';
@@ -187,8 +186,8 @@ class NotationOpeningPanel extends ConsumerStatefulWidget {
     this.previousGameShortcutLabel,
     this.nextGameShortcutLabel,
     this.leadingActions,
-    this.secondaryActions,
-    this.trailingActions,
+    this.secondaryActions = const [],
+    this.trailingActions = const [],
     this.onFullToolbarWidthChanged,
     this.reportSelected = false,
     this.reportEnabled = true,
@@ -258,12 +257,10 @@ class NotationOpeningPanel extends ConsumerStatefulWidget {
   /// Board actions hosted in the pinned notation footer: leading Like,
   /// roomy-only secondary shortcuts, and trailing Save / Play-from-here / Info.
   final Widget? leadingActions;
-  final Widget? secondaryActions;
-  final Widget? trailingActions;
+  final List<Widget> secondaryActions;
+  final List<Widget> trailingActions;
 
-  /// Reports the panel width at which the bottom strip shows every control.
-  /// The board pane sizes its Analysis rail from it. When the window cannot
-  /// spare that width, the controls wrap onto additional rows.
+  /// Reports the preferred width of the move controls to the board splitter.
   final ValueChanged<double>? onFullToolbarWidthChanged;
 
   /// Report toggle state. The report itself renders in the engine panel and is
@@ -1110,65 +1107,51 @@ class _ExplorerSourceButton extends StatelessWidget {
   final _ExplorerSourceController controller;
 
   @override
-  Widget build(BuildContext context) {
-    return ListenableBuilder(
-      listenable: controller,
-      builder: (context, _) {
-        if (!controller.available) return const SizedBox.shrink();
-        return DesktopTooltip(
-          message: 'Choose opening explorer source',
-          child: GestureDetector(
-            behavior: HitTestBehavior.opaque,
-            onTapDown:
-                (details) =>
-                    unawaited(_showSourceMenu(context, details.globalPosition)),
-            child: Container(
-              key: const ValueKey('opening-explorer-source-button'),
-              height: 40,
-              constraints: const BoxConstraints(minWidth: 68, maxWidth: 220),
-              padding: const EdgeInsets.symmetric(horizontal: 9),
-              decoration: BoxDecoration(
-                color: kPrimaryColor.withValues(alpha: 0.12),
-                border: Border.all(
-                  color: kPrimaryColor.withValues(alpha: 0.42),
+  Widget build(BuildContext context) => DesktopTooltip(
+    message: 'Choose opening explorer source',
+    child: GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onTapDown:
+          (details) =>
+              unawaited(_showSourceMenu(context, details.globalPosition)),
+      child: Container(
+        key: const ValueKey('opening-explorer-source-button'),
+        height: 40,
+        constraints: const BoxConstraints(minWidth: 68, maxWidth: 220),
+        padding: const EdgeInsets.symmetric(horizontal: 9),
+        decoration: BoxDecoration(
+          color: kPrimaryColor.withValues(alpha: 0.12),
+          border: Border.all(color: kPrimaryColor.withValues(alpha: 0.42)),
+          borderRadius: BorderRadius.circular(7),
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const Icon(Icons.storage_rounded, size: 20, color: kPrimaryColor),
+            const SizedBox(width: 6),
+            Flexible(
+              child: Text(
+                controller.label,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(
+                  color: kPrimaryColor,
+                  fontSize: 11,
+                  fontWeight: FontWeight.w700,
                 ),
-                borderRadius: BorderRadius.circular(7),
-              ),
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  const Icon(
-                    Icons.storage_rounded,
-                    size: 20,
-                    color: kPrimaryColor,
-                  ),
-                  const SizedBox(width: 6),
-                  Flexible(
-                    child: Text(
-                      controller.label,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
-                        color: kPrimaryColor,
-                        fontSize: 11,
-                        fontWeight: FontWeight.w700,
-                      ),
-                    ),
-                  ),
-                  const SizedBox(width: 4),
-                  const Icon(
-                    Icons.expand_more_rounded,
-                    size: 20,
-                    color: kPrimaryColor,
-                  ),
-                ],
               ),
             ),
-          ),
-        );
-      },
-    );
-  }
+            const SizedBox(width: 4),
+            const Icon(
+              Icons.expand_more_rounded,
+              size: 20,
+              color: kPrimaryColor,
+            ),
+          ],
+        ),
+      ),
+    ),
+  );
 
   Future<void> _showSourceMenu(BuildContext context, Offset position) async {
     final selected = controller.selectedDatabaseId;
@@ -1235,8 +1218,8 @@ class _SegmentBar extends ConsumerWidget {
     this.previousGameShortcutLabel,
     this.nextGameShortcutLabel,
     this.leadingActions,
-    this.secondaryActions,
-    this.trailingActions,
+    this.secondaryActions = const [],
+    this.trailingActions = const [],
     this.onFullWidthChanged,
     this.onPlayPause,
     this.isPlaying = false,
@@ -1270,8 +1253,8 @@ class _SegmentBar extends ConsumerWidget {
   final String? previousGameShortcutLabel;
   final String? nextGameShortcutLabel;
   final Widget? leadingActions;
-  final Widget? secondaryActions;
-  final Widget? trailingActions;
+  final List<Widget> secondaryActions;
+  final List<Widget> trailingActions;
   final ValueChanged<double>? onFullWidthChanged;
   final VoidCallback? onPlayPause;
   final bool isPlaying;
@@ -1319,81 +1302,99 @@ class _SegmentBar extends ConsumerWidget {
             const SizedBox(height: 6),
           ],
           LayoutBuilder(
-            builder:
-                (context, constraints) => DesktopAdaptiveToolbar(
-                  // Utilities wrap instead of widening the rail for a long replay row.
-                  onFullWidthChanged:
-                      (_) => onFullWidthChanged?.call(5 * 44 + 4 * 6 + 20),
-                  leading: Wrap(
-                    spacing: 6,
-                    runSpacing: 8,
-                    crossAxisAlignment: WrapCrossAlignment.center,
-                    children: [
-                      if (leadingActions != null) leadingActions!,
-                      if (showExplorer)
-                        _RailIconButton(
-                          icon: Icons.menu_book_outlined,
-                          tooltip: _tooltipWithShortcut(
-                            explorerOpen ? 'Hide Explorer' : 'Open Explorer',
-                            openExplorerShortcutLabel,
+            builder: (context, constraints) {
+              final reportWidth = onFullWidthChanged;
+              if (reportWidth != null) {
+                WidgetsBinding.instance.addPostFrameCallback((_) {
+                  if (context.mounted) reportWidth(5 * 44 + 4 * 6 + 20);
+                });
+              }
+              final showGameLabels =
+                  constraints.maxWidth >=
+                  (explorerOpen
+                      ? 1100
+                      : secondaryActions.isNotEmpty
+                      ? 780
+                      : 560);
+              return ListenableBuilder(
+                listenable: sourceController,
+                builder:
+                    (context, _) => Wrap(
+                      spacing: 6,
+                      runSpacing: 8,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      children: [
+                        if (leadingActions != null) leadingActions!,
+                        if (showExplorer)
+                          _RailIconButton(
+                            key: const ValueKey('board-explorer'),
+                            icon: Icons.menu_book_outlined,
+                            tooltip: _tooltipWithShortcut(
+                              explorerOpen ? 'Hide Explorer' : 'Open Explorer',
+                              openExplorerShortcutLabel,
+                            ),
+                            selected: explorerOpen,
+                            onTap: onToggleExplorer,
                           ),
-                          selected: explorerOpen,
-                          onTap: onToggleExplorer,
-                        ),
-                      if (showReport)
-                        _RailIconButton(
-                          icon: Icons.analytics_outlined,
-                          tooltip:
-                              reportSelected
-                                  ? 'Hide game analysis'
-                                  : 'Show game analysis',
-                          selected: reportSelected,
-                          enabled: reportEnabled && onToggleReport != null,
-                          onTap: onToggleReport ?? () {},
-                        ),
-                      if (explorerOpen) ...[
-                        _ExplorerSourceButton(controller: sourceController),
-                        SizedBox(
-                          key: const ValueKey('board-explorer-filters'),
-                          height: 40,
-                          child: ExplorerFiltersPopoverButton(
-                            boardToolbar: true,
-                            scopedPlayer: scopedPlayer,
+                        if (showReport)
+                          _RailIconButton(
+                            key: const ValueKey('board-report'),
+                            icon: Icons.analytics_outlined,
+                            tooltip:
+                                reportSelected
+                                    ? 'Hide game analysis'
+                                    : 'Show game analysis',
+                            selected: reportSelected,
+                            enabled: reportEnabled && onToggleReport != null,
+                            onTap: onToggleReport ?? () {},
                           ),
-                        ),
+                        if (explorerOpen) ...[
+                          if (sourceController.available)
+                            _ExplorerSourceButton(controller: sourceController),
+                          SizedBox(
+                            key: const ValueKey('board-explorer-filters'),
+                            height: 40,
+                            child: ExplorerFiltersPopoverButton(
+                              boardToolbar: true,
+                              scopedPlayer: scopedPlayer,
+                            ),
+                          ),
+                        ],
+                        // Keep these in the existing board menu on narrow rails.
+                        if (constraints.maxWidth >= (explorerOpen ? 760 : 500))
+                          ...secondaryActions,
+                        ...trailingActions,
+                        if (onPreviousGame != null)
+                          _RailIconButton(
+                            key: const ValueKey('board-previous-game'),
+                            icon: Icons.keyboard_double_arrow_left_rounded,
+                            tooltip: _tooltipWithShortcut(
+                              'Previous game',
+                              previousGameShortcutLabel,
+                            ),
+                            onTap: onPreviousGame!,
+                            label: showGameLabels ? 'Previous game' : null,
+                            glyphSize: 16,
+                            width: showGameLabels ? null : 40,
+                          ),
+                        if (onNextGame != null)
+                          _RailIconButton(
+                            key: const ValueKey('board-next-game'),
+                            icon: Icons.keyboard_double_arrow_right_rounded,
+                            tooltip: _tooltipWithShortcut(
+                              'Next game',
+                              nextGameShortcutLabel,
+                            ),
+                            onTap: onNextGame!,
+                            label: showGameLabels ? 'Next game' : null,
+                            glyphSize: 16,
+                            labelBeforeIcon: true,
+                            width: showGameLabels ? null : 40,
+                          ),
                       ],
-                    ],
-                  ),
-                  navigation:
-                      onPreviousGame == null && onNextGame == null
-                          ? null
-                          : _GameNavigationCluster(
-                            onPreviousGame: onPreviousGame,
-                            onNextGame: onNextGame,
-                            previousGameShortcutLabel:
-                                previousGameShortcutLabel,
-                            nextGameShortcutLabel: nextGameShortcutLabel,
-                            showLabels:
-                                constraints.maxWidth >=
-                                (explorerOpen
-                                    ? 1100
-                                    : secondaryActions != null
-                                    ? 780
-                                    : 560),
-                          ),
-                  trailing: Wrap(
-                    spacing: 4,
-                    runSpacing: 8,
-                    crossAxisAlignment: WrapCrossAlignment.center,
-                    children: [
-                      // Keep these in the existing board menu on narrow rails.
-                      if (secondaryActions != null &&
-                          constraints.maxWidth >= (explorerOpen ? 760 : 500))
-                        secondaryActions!,
-                      if (trailingActions != null) trailingActions!,
-                    ],
-                  ),
-                ),
+                    ),
+              );
+            },
           ),
         ],
       ),
@@ -1432,8 +1433,8 @@ Widget boardToolbarForTesting({
   VoidCallback? onPreviousGame,
   VoidCallback? onNextGame,
   Widget? leadingActions,
-  Widget? secondaryActions,
-  Widget? trailingActions,
+  List<Widget> secondaryActions = const [],
+  List<Widget> trailingActions = const [],
 }) => _SegmentBar(
   explorerOpen: false,
   onToggleExplorer: () {},
@@ -1617,49 +1618,6 @@ class _ExplorerNavigationCluster extends StatelessWidget {
   }
 }
 
-class _GameNavigationCluster extends StatelessWidget {
-  const _GameNavigationCluster({
-    this.onPreviousGame,
-    this.onNextGame,
-    this.previousGameShortcutLabel,
-    this.nextGameShortcutLabel,
-    this.showLabels = false,
-  });
-  final VoidCallback? onPreviousGame, onNextGame;
-  final String? previousGameShortcutLabel, nextGameShortcutLabel;
-  final bool showLabels;
-  @override
-  Widget build(BuildContext context) => Wrap(
-    spacing: 4,
-    runSpacing: 6,
-    alignment: WrapAlignment.center,
-    children: [
-      if (onPreviousGame != null)
-        _RailIconButton(
-          icon: Icons.keyboard_double_arrow_left_rounded,
-          tooltip: _tooltipWithShortcut(
-            'Previous game',
-            previousGameShortcutLabel,
-          ),
-          onTap: onPreviousGame!,
-          label: showLabels ? 'Previous game' : null,
-          glyphSize: 16,
-          width: showLabels ? null : 40,
-        ),
-      if (onNextGame != null)
-        _RailIconButton(
-          icon: Icons.keyboard_double_arrow_right_rounded,
-          tooltip: _tooltipWithShortcut('Next game', nextGameShortcutLabel),
-          onTap: onNextGame!,
-          label: showLabels ? 'Next game' : null,
-          glyphSize: 16,
-          labelBeforeIcon: true,
-          width: showLabels ? null : 40,
-        ),
-    ],
-  );
-}
-
 String _tooltipWithShortcut(String label, String? shortcutLabel) {
   final shortcut = shortcutLabel?.trim();
   if (shortcut == null || shortcut.isEmpty) return label;
@@ -1668,6 +1626,7 @@ String _tooltipWithShortcut(String label, String? shortcutLabel) {
 
 class _RailIconButton extends StatefulWidget {
   const _RailIconButton({
+    super.key,
     required this.icon,
     required this.tooltip,
     required this.onTap,

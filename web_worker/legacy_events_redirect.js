@@ -1,0 +1,69 @@
+const DIRECTORY_ALIASES = new Map([
+  ['/broadcast', 'all'], ['/broadcasts', 'all'], ['/broadcast/hubs', 'hubs'],
+  ['/calendar', 'fide'], ['/event', 'hubs'],
+]);
+const BROADCAST = /^\/broadcast\/([a-z\d_~-]+)(?:\/([a-z\d_~-]+)(?:\/round\/([a-z\d_~-]+))?)?$/i;
+const CALENDAR = /^\/calendar\/[a-z\d_~-]+\/[a-z\d_~-]+$/i;
+const EVENT = /^\/events\/[a-z\d_~.-]+(?:\/(?:about|games|players|results|schedule|news))?$/i;
+const COVERAGE = new Set(['standings', 'bracket', 'players', 'board-prizes']);
+
+function redirect(location) {
+  return new Response(null, { status: 307, headers: { Location: location, 'Cache-Control': 'no-store' } });
+}
+
+function directoryLocation(path, query) {
+  const params = new URLSearchParams();
+  const filter = path === '/calendar' ? 'fide' : query.get('filter') ?? DIRECTORY_ALIASES.get(path);
+  if (filter === 'all' || filter === 'major') params.set('filter', 'all');
+  if (filter === 'fide') params.set('filter', 'fide');
+  if (query.get('status') === 'past' || query.get('tab') === 'past') params.set('status', 'past');
+  const search = Array.from((query.get('q') ?? '').trim()).slice(0, 100).join('');
+  if (search) params.set('q', search);
+  const day = query.get('date') ?? '';
+  if (/^[1-9]\d{3}-\d{2}-\d{2}$/.test(day)) {
+    const date = new Date(day);
+    if (!Number.isNaN(date.valueOf()) && date.toISOString().startsWith(day)) params.set('date', day);
+  }
+  const page = query.get('page') ?? '';
+  if (/^\d{1,4}$/.test(page) && Number(page) > 0) params.set('page', String(Number(page)));
+  return params.size ? `/events?${params}` : '/events';
+}
+
+export async function legacyEventsRedirect(request, url) {
+  if (request.method !== 'GET' && request.method !== 'HEAD') return null;
+  const path = url.pathname.replace(/\/$/, '');
+  const query = url.searchParams;
+  if (DIRECTORY_ALIASES.has(path)) return redirect(directoryLocation(path, query));
+
+  const broadcast = BROADCAST.exec(path);
+  if (!broadcast && !CALENDAR.test(path)) return null;
+  const [, slug, id, round] = broadcast ?? [];
+  if (broadcast && (['editor', 'settings', 'signin'].includes(slug) ||
+      (id ? ['game', 'view', 'embed', 'board'].some(key => query.has(key)) : query.size))) return null;
+
+  const endpoint = new URL('https://chessever.com/api/events/resolve');
+  endpoint.search = new URLSearchParams(id ? { slug, id } : { path });
+  try {
+    const response = await fetch(endpoint, { redirect: 'manual', signal: AbortSignal.timeout(5000) });
+    if (!response.ok) return null;
+    const { path: resolved } = await response.json();
+    if (typeof resolved !== 'string' || !resolved.startsWith('/events/')) return null;
+    const destination = new URL(resolved, endpoint.origin);
+    if (destination.origin !== endpoint.origin || !EVENT.test(destination.pathname)) return null;
+    if (id) {
+      const tab = query.get('tab');
+      const section = tab === 'about' ? 'about' : tab === 'standings' && !round ? 'results' : 'games';
+      destination.pathname = `${destination.pathname.split('/').slice(0, 3).join('/')}/${section}`;
+      if (section === 'games') {
+        const selectedRound = round ?? query.get('round');
+        if (selectedRound) destination.searchParams.set('round', selectedRound);
+        if (COVERAGE.has(tab)) destination.searchParams.set('tab', tab);
+        if (query.get('combined') === '1') destination.searchParams.set('combined', '1');
+      }
+    }
+    return redirect(destination.pathname + destination.search);
+  } catch {
+    // The Flutter deep-link router can open the existing workspace if the catalog is unavailable.
+    return null;
+  }
+}

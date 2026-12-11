@@ -7,13 +7,38 @@ import 'package:chessever/widgets/game_filter/game_filter_model.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
-  test('memorial profiles omit Events but keep Overview and Games', () {
+  test('memorial profiles keep About and Games', () {
     expect(
       playerProfileSectionsFor(isMemorial: true),
       const <PlayerProfileSection>[
         PlayerProfileSection.about,
         PlayerProfileSection.games,
       ],
+    );
+  });
+
+  test('current profiles show only the available editorial tabs', () {
+    const core = [
+      PlayerProfileSection.overview,
+      PlayerProfileSection.games,
+      PlayerProfileSection.events,
+    ];
+    expect(playerProfileSectionsFor(isMemorial: false), core);
+    expect(playerProfileSectionsFor(isMemorial: false, hasAbout: true), [
+      PlayerProfileSection.about,
+      ...core,
+    ]);
+    expect(playerProfileSectionsFor(isMemorial: false, showNews: true), [
+      ...core,
+      PlayerProfileSection.news,
+    ]);
+    expect(
+      playerProfileSectionsFor(
+        isMemorial: true,
+        hasAbout: true,
+        showNews: true,
+      ),
+      [PlayerProfileSection.about, PlayerProfileSection.games],
     );
   });
 

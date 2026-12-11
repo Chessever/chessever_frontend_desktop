@@ -1,0 +1,529 @@
+import 'dart:convert';
+
+import 'package:chessever/desktop/panes/players_pane.dart';
+import 'package:chessever/desktop/rankings/rankings_location.dart';
+import 'package:chessever/desktop/rankings/rankings_reader.dart';
+import 'package:chessever/desktop/services/desktop_web_location.dart';
+import 'package:chessever/desktop/services/desktop_web_navigation.dart';
+import 'package:chessever/desktop/shell/desktop_main_routes.dart';
+import 'package:chessever/desktop/shell/desktop_pane.dart';
+import 'package:chessever/desktop/shell/desktop_pane_navigation.dart';
+import 'package:chessever/desktop/shell/desktop_shell.dart';
+import 'package:chessever/desktop/state/active_player.dart';
+import 'package:chessever/desktop/state/desktop_tabs.dart';
+import 'package:chessever/desktop/widgets/desktop_rankings_button.dart';
+import 'package:chessever/desktop/widgets/desktop_search_field.dart';
+import 'package:chessever/desktop/widgets/desktop_segmented_tabs.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:forui/forui.dart';
+import 'package:hooks_riverpod/hooks_riverpod.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
+
+void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+
+  test('Rankings follows Events and preserves existing shortcuts', () {
+    final visible = desktopMainRoutes.where((route) => route.showInSidebar);
+    expect(
+      visible.map((route) => route.pane).toList().sublist(visible.length - 2),
+      [DesktopPane.events, DesktopPane.rankings],
+    );
+    expect(desktopMainRouteShortcutNumber(DesktopPane.events), 7);
+    expect(desktopMainRouteShortcutNumber(DesktopPane.rankings), 8);
+  });
+
+  test(
+    'direct links, browser restoration, and the hub use canonical paths',
+    () async {
+      final container = ProviderContainer();
+      addTearDown(container.dispose);
+      for (final path in [
+        '/rankings#federations',
+        '/rankings#players',
+        '/chess-players',
+        '/chess-players/rapid-girls-prospects?scope=all',
+        '/chess-players/countries',
+        '/memorial',
+        '/chess-players/country/norway/news?page=2',
+        '/chess-players/country/norway?list=blitz&scope=all',
+      ]) {
+        expect(
+          rankingsUri(parseRankingsLocation(Uri.parse(path))!).toString(),
+          path,
+        );
+        expect(
+          await openDesktopWebLocation(Uri.parse(path), container),
+          isTrue,
+        );
+        expect(container.read(desktopWebLocationProvider), path);
+      }
+      final country = captureDesktopWebPage(container);
+      final newsUri = Uri.parse(
+        'https://chessever.com/chess-players/country/norway/news?page=2',
+      );
+      expect(
+        await openDesktopAttachment(
+          newsUri,
+          container,
+          openWebsite: (_) async => throw StateError('External handoff'),
+        ),
+        isTrue,
+      );
+      final countryNews = captureDesktopWebPage(container);
+      expect(
+        rankingsUri(parseRankingsLocation(Uri.parse('/chess-memorial'))!).path,
+        '/memorial',
+      );
+      expect(
+        rankingsUri(
+          parseRankingsLocation(
+            Uri.parse('/chess-players/india-rating-leaders'),
+          )!,
+        ).toString(),
+        '/chess-players/country/india',
+      );
+      final path = Uri.parse(
+        'https://chessever.com/chess-players/classical-rating-leaders',
+      );
+      expect(await openDesktopAttachment(path, container), isTrue);
+      final category = captureDesktopWebPage(container);
+      country();
+      expect(
+        container.read(desktopWebLocationProvider),
+        '/chess-players/country/norway?list=blitz&scope=all',
+      );
+      countryNews();
+      expect(
+        container.read(desktopWebLocationProvider),
+        '/chess-players/country/norway/news?page=2',
+      );
+      category();
+      expect(container.read(desktopWebLocationProvider), path.path);
+      openDesktopPaneFromContainer(container, DesktopPane.rankings);
+      expect(container.read(desktopWebLocationProvider), '/rankings');
+      expect(
+        rankingsUri(
+          parseRankingsLocation(
+            Uri.parse(
+              '/chess-players/country/norway?list=classical&scope=active',
+            ),
+          )!,
+        ).toString(),
+        '/chess-players/country/norway',
+      );
+    },
+  );
+
+  testWidgets(
+    'pagination retains rows on failure, resets on filter change, and opens a profile',
+    (tester) async {
+      await tester.binding.setSurfaceSize(const Size(1200, 900));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+      final calls = <Uri>[];
+      final client = MockClient((request) async {
+        final uri = request.url;
+        calls.add(uri);
+        final cursor = uri.queryParameters['cursor'];
+        if (cursor != null && calls.length == 2) return http.Response('', 503);
+        final id =
+            uri.queryParameters['scope'] == 'all'
+                ? 3
+                : cursor != null
+                ? 2
+                : 1;
+        return http.Response(
+          jsonEncode({
+            'players': [
+              {
+                'fideid': id,
+                'name': 'Player $id',
+                'rating': 2800 - id,
+                'birthday': 1995,
+                'peak_rating': 2855,
+                'peak_rating_period': '2025-10-01',
+              },
+            ],
+            'nextCursor': id == 1 ? 'next' : null,
+          }),
+          200,
+        );
+      });
+      final container = ProviderContainer(
+        overrides: [
+          rankingsReaderProvider.overrideWithValue(
+            RankingsReader(client, rankingsApiBase(inBrowser: false)),
+          ),
+        ],
+      );
+      addTearDown(container.dispose);
+      await openDesktopWebLocation(
+        Uri.parse('/chess-players/classical-rating-leaders'),
+        container,
+      );
+      final tabId = container.read(desktopTabsProvider).active!.id;
+      await tester.pumpWidget(
+        UncontrolledProviderScope(
+          container: container,
+          child: FTheme(
+            data: FThemes.zinc.dark,
+            child: Directionality(
+              textDirection: TextDirection.ltr,
+              child: RankingsPane(tabId: tabId),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('Classical Rating Leaders'), findsWidgets);
+      final scope = find.byType(DesktopSegmentedTabs<bool>);
+      expect(scope, findsOneWidget);
+      final unselected = tester.widget<FButton>(
+        find.descendant(
+          of: scope,
+          matching: find.widgetWithText(FButton, 'All players'),
+        ),
+      );
+      expect(unselected.selected, isFalse);
+      expect(tester.widget<DesktopSegmentedTabs<bool>>(scope).wrap, isFalse);
+
+      expect(find.text('BORN'), findsOneWidget);
+      expect(find.text('PEAK RATING'), findsOneWidget);
+      expect(find.text('PEAK PERIOD'), findsOneWidget);
+      expect(find.text('1995'), findsOneWidget);
+      expect(find.text('2855'), findsOneWidget);
+      expect(find.text('Oct 2025'), findsOneWidget);
+      expect(find.text('Player 1'), findsOneWidget);
+      await tester.binding.setSurfaceSize(const Size(430, 760));
+      await tester.pumpAndSettle();
+      expect(find.text('PEAK RATING'), findsNothing);
+      final compactDetails = find.textContaining('Born 1995');
+      await tester.scrollUntilVisible(compactDetails, 160);
+      expect(compactDetails, findsOneWidget);
+      expect(tester.takeException(), isNull);
+      await tester.binding.setSurfaceSize(const Size(1200, 900));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Load more'));
+      await tester.pumpAndSettle();
+      expect(find.text('Player 1'), findsOneWidget);
+      await tester.tap(find.text('Retry'));
+      await tester.pumpAndSettle();
+      expect(find.text('Player 2'), findsOneWidget);
+      expect(find.text('Load more'), findsNothing);
+      expect(calls[1], calls[2]);
+      expect(
+        calls.first.path,
+        '/api/chess-players/category/classical-rating-leaders',
+      );
+
+      await tester.tap(find.text('All players'));
+      await tester.pumpAndSettle();
+      expect(find.text('Player 1'), findsNothing);
+      expect(find.text('Player 3'), findsOneWidget);
+      expect(calls.last.queryParameters, {'scope': 'all'});
+      await tester.tap(find.text('Player 3'));
+      await tester.pump(const Duration(milliseconds: 250));
+      expect(
+        container.read(desktopTabsProvider).active?.kind,
+        TabKind.playerProfile,
+      );
+      expect(
+        container.read(playerProfileByTabIdProvider).values.single.fideId,
+        3,
+      );
+    },
+  );
+  testWidgets(
+    'the hub searches both directories and federation news stays in the app',
+    (tester) async {
+      Future<void> tapVisible(String label) async {
+        final target = find.text(label);
+        await tester.ensureVisible(target);
+        await tester.pumpAndSettle();
+        await tester.tap(target);
+        await tester.pump(const Duration(milliseconds: 250));
+        await tester.pumpAndSettle();
+      }
+
+      Future<void> showNewsText(String label) => tester.scrollUntilVisible(
+        find.text(label),
+        160,
+        scrollable: find.byWidgetPredicate(
+          (widget) =>
+              widget is Scrollable &&
+              widget.axisDirection == AxisDirection.down,
+        ),
+      );
+
+      final calls = <Uri>[];
+      final client = MockClient((request) async {
+        calls.add(request.url);
+        final newsPage = request.url.queryParameters['page'];
+        if (request.url.pathSegments.last == 'news' &&
+            calls.where((uri) => uri == request.url).length == 1) {
+          return http.Response('', 503);
+        }
+        return http.Response(
+          jsonEncode(switch (request.url.pathSegments.last) {
+            'overview' => {
+              'ratedPlayers': 1200,
+              'grandmasters': 17,
+              'women': 140,
+              'juniors': 310,
+              'dataMonth': 'December 2026',
+              'topRatedPlayerName': 'Carlsen, Magnus',
+              'topRatedPlayerRating': 2830,
+              'topTenAverage': 2630,
+              'newsCount': 3,
+              'events': [],
+            },
+            'news' => {
+              'totalCount': 25,
+              'pageSize': 24,
+              'items': [
+                {
+                  'title':
+                      newsPage == null
+                          ? 'Norwegian chess story'
+                          : 'Older Norwegian chess story',
+                  'path': '/news/42/norwegian-chess-story',
+                  'publishedAt': '2026-12-10T12:00:00Z',
+                  'roles': ['player', 'event-host'],
+                },
+              ],
+            },
+            'memorial' => {
+              'launchCount': 1,
+              'contributionUrl': 'https://example.com/contribute',
+              'players': [
+                {
+                  'rank': 1,
+                  'name': 'Fischer, Robert James',
+                  'title': 'GM',
+                  'lastFederationCode': 'USA',
+                  'federationName': 'United States of America',
+                  'peakRating': 2785,
+                },
+                {
+                  'rank': 2,
+                  'name': 'Tal, Mikhail',
+                  'title': 'GM',
+                  'lastFederationCode': 'LAT',
+                  'federationName': 'Latvia',
+                  'peakRating': 2705,
+                },
+              ],
+            },
+            'federations' => {
+              'federations': [
+                {
+                  'code': 'NOR',
+                  'name': 'Norway',
+                  'slug': 'norway',
+                  'rank': 1,
+                  'topTenAverage': 2650,
+                },
+              ],
+            },
+            'search' => {
+              'results': [
+                {
+                  'fideId': 1503014,
+                  'name': 'Magnus Carlsen',
+                  'country': 'NOR',
+                  'rating': 2840,
+                },
+              ],
+            },
+            _ => {'players': [], 'nextCursor': null},
+          }),
+          200,
+        );
+      });
+      final container = ProviderContainer(
+        overrides: [
+          rankingsReaderProvider.overrideWithValue(
+            RankingsReader(client, rankingsApiBase(inBrowser: false)),
+          ),
+        ],
+      );
+      addTearDown(container.dispose);
+      openDesktopPaneFromContainer(container, DesktopPane.rankings);
+      final tabId = container.read(desktopTabsProvider).active!.id;
+      var searches = 0;
+      await tester.pumpWidget(
+        UncontrolledProviderScope(
+          container: container,
+          child: MaterialApp(
+            home: Material(
+              child: FTheme(
+                data: FThemes.zinc.dark,
+                child: Focus(
+                  onKeyEvent:
+                      (_, event) => handleDesktopShellSearchKeyEvent(
+                        event: event,
+                        onSearch: () => searches++,
+                      ),
+                  child: RankingsPane(tabId: tabId),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(
+        calls.where((uri) => uri.queryParameters['limit'] == '3'),
+        hasLength(3),
+      );
+      final search = find.byType(TextField);
+      await tester.enterText(search, 'Nor');
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 250));
+      await tester.pumpAndSettle();
+      expect(calls.last.queryParameters, {'q': 'Nor'});
+      expect(find.text('Magnus Carlsen'), findsOneWidget);
+      expect(find.text('Norway'), findsWidgets);
+      for (final key in [
+        LogicalKeyboardKey.metaLeft,
+        LogicalKeyboardKey.controlLeft,
+      ]) {
+        await tester.sendKeyDownEvent(key);
+        await tester.sendKeyDownEvent(LogicalKeyboardKey.shiftLeft);
+        await tester.sendKeyEvent(LogicalKeyboardKey.keyF);
+        await tester.sendKeyUpEvent(LogicalKeyboardKey.shiftLeft);
+        await tester.sendKeyUpEvent(key);
+      }
+      expect(searches, 2);
+      await tester.tap(find.text('Norway').first);
+      await tester.pumpAndSettle();
+      expect(
+        calls.any((url) => url.path == '/api/chess-players/country/NOR'),
+        isTrue,
+      );
+      expect(
+        calls.any(
+          (url) => url.path == '/api/chess-players/country/NOR/overview',
+        ),
+        isTrue,
+      );
+      expect(find.text('Norway chess rankings'), findsOneWidget);
+      expect(find.text('1,200'), findsOneWidget);
+      expect(find.text('17'), findsOneWidget);
+      expect(find.text('FIDE TOP 10 AVERAGE'), findsOneWidget);
+      expect(find.text('Follow players representing Norway'), findsOneWidget);
+      final playerStatus = tester.widget<DesktopRankingsButton>(
+        find.widgetWithText(DesktopRankingsButton, 'All players'),
+      );
+      expect(playerStatus.borderRadius, BorderRadius.zero);
+      expect(playerStatus.outlined, isTrue);
+      await tapVisible('Browse players');
+      expect(find.text('PLAYER').hitTestable(), findsOneWidget);
+      expect(
+        find.text('How many active rated chess players represent Norway?'),
+        findsOneWidget,
+      );
+      final blitz = find.text('Blitz').first;
+      await tester.ensureVisible(blitz);
+      await tester.pumpAndSettle();
+      await tester.tap(blitz);
+      await tester.pump(const Duration(milliseconds: 250));
+      await tester.pumpAndSettle();
+      expect(calls.last.queryParameters, {'list': 'blitz'});
+      expect(
+        container.read(desktopWebLocationProvider),
+        '/chess-players/country/norway?list=blitz',
+      );
+
+      await tapVisible('News (3)');
+      expect(
+        container.read(desktopWebLocationProvider),
+        '/chess-players/country/norway/news',
+      );
+      expect(container.read(desktopTabsProvider).active?.id, tabId);
+      await showNewsText('Could not load federation news.');
+      expect(find.text('Could not load federation news.'), findsOneWidget);
+      expect(find.text('RATING LIST'), findsNothing);
+      await tapVisible('Retry');
+      await showNewsText('Norwegian chess story');
+      expect(find.text('Norwegian chess story'), findsOneWidget);
+      expect(find.text('News connected to Norway'), findsOneWidget);
+      expect(find.text('25 stories'), findsOneWidget);
+      expect(
+        tester
+            .widget<DesktopRankingsTab>(
+              find.widgetWithText(DesktopRankingsTab, 'News (25)'),
+            )
+            .selected,
+        isTrue,
+      );
+
+      await tapVisible('Next');
+      expect(
+        container.read(desktopWebLocationProvider),
+        '/chess-players/country/norway/news?page=2',
+      );
+      await showNewsText('Could not load federation news.');
+      await tapVisible('Retry');
+      await showNewsText('Older Norwegian chess story');
+      expect(calls.last.queryParameters, {'page': '2'});
+      expect(find.text('Older Norwegian chess story'), findsOneWidget);
+      expect(find.text('Next'), findsNothing);
+      expect(find.text('Previous'), findsOneWidget);
+
+      await tapVisible('Players (1,200)');
+      expect(
+        container.read(desktopWebLocationProvider),
+        '/chess-players/country/norway?list=blitz',
+      );
+
+      for (final (label, path) in [
+        ('Browse player rankings', '/chess-players'),
+        ('Browse every federation', '/chess-players/countries'),
+      ]) {
+        await openDesktopWebLocation(Uri.parse('/rankings'), container);
+        await tester.pumpAndSettle();
+        final browse = find.text(label);
+        await tester.ensureVisible(browse);
+        await tester.pumpAndSettle();
+        await tester.tap(browse);
+        await tester.pump(const Duration(milliseconds: 250));
+        await tester.pumpAndSettle();
+        expect(container.read(desktopWebLocationProvider), path);
+      }
+      expect(find.text('1 federation'), findsOneWidget);
+      await tester.enterText(find.byType(TextField), 'unknown');
+      await tester.pumpAndSettle();
+      expect(find.text('0 federations'), findsOneWidget);
+      expect(find.text('No matching federations.'), findsOneWidget);
+      await openDesktopWebLocation(Uri.parse('/memorial'), container);
+      await tester.pumpAndSettle();
+      expect(find.text('ChessEver Memorial'), findsOneWidget);
+      final memorialSearch = find.descendant(
+        of: find.byType(DesktopSearchField),
+        matching: find.byType(TextField),
+      );
+      await tester.ensureVisible(memorialSearch);
+      await tester.enterText(memorialSearch, 'Latvia 2705');
+      await tester.pumpAndSettle();
+      expect(find.textContaining('Mikhail Tal'), findsOneWidget);
+      expect(find.textContaining('Robert James Fischer'), findsNothing);
+
+      await openDesktopWebLocation(
+        Uri.parse('/chess-players/country/norway/news?page=2'),
+        container,
+      );
+      await tester.pumpAndSettle();
+      expect(
+        container.read(desktopWebLocationProvider),
+        '/chess-players/country/norway/news?page=2',
+      );
+      await showNewsText('Older Norwegian chess story');
+      await tapVisible('Older Norwegian chess story');
+      expect(container.read(desktopTabsProvider).active?.kind, TabKind.news);
+      expect(container.read(desktopWebLocationProvider), '/app/news/42');
+    },
+  );
+}

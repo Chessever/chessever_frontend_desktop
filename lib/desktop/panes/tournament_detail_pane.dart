@@ -77,18 +77,51 @@ class TournamentDetailContextOwner extends HookConsumerWidget {
 /// `activeTournamentProvider`; the Tournaments list pane writes there when
 /// the user activates a row.
 class TournamentDetailPane extends ConsumerWidget {
-  const TournamentDetailPane({super.key, required this.tabId});
+  const TournamentDetailPane({
+    super.key,
+    required this.tabId,
+    this.embedded = false,
+    this.embeddedHeaderBuilder,
+    this.initialRoundId,
+  });
+
+  final bool embedded;
+  final Widget Function(
+    Widget? gamesControls,
+    Widget? search,
+    Widget? roundActions,
+  )?
+  embeddedHeaderBuilder;
+  final String? initialRoundId;
 
   final String tabId;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    return _TournamentDetailContent(tabId: tabId);
+    return _TournamentDetailContent(
+      tabId: tabId,
+      embedded: embedded,
+      embeddedHeaderBuilder: embeddedHeaderBuilder,
+      initialRoundId: initialRoundId,
+    );
   }
 }
 
 class _TournamentDetailContent extends HookConsumerWidget {
-  const _TournamentDetailContent({required this.tabId});
+  const _TournamentDetailContent({
+    required this.tabId,
+    required this.embedded,
+    required this.embeddedHeaderBuilder,
+    this.initialRoundId,
+  });
+  final bool embedded;
+  final Widget Function(
+    Widget? gamesControls,
+    Widget? search,
+    Widget? roundActions,
+  )?
+  embeddedHeaderBuilder;
+  final String? initialRoundId;
   final String tabId;
 
   @override
@@ -165,6 +198,16 @@ class _TournamentDetailContent extends HookConsumerWidget {
         !compact &&
         effectiveSegment == TournamentDetailSegment.games &&
         gamesHeaderCollapsed.value;
+    final gamesControls =
+        effectiveSegment == TournamentDetailSegment.games
+            ? TournamentGamesHeaderControls(
+              tabId: tabId,
+              compact: compact && embeddedHeaderBuilder == null,
+              showKnockoutPresentation:
+                  layout == TournamentDetailLayout.individualKnockout,
+            )
+            : null;
+    final buildEmbeddedHeader = embedded ? embeddedHeaderBuilder : null;
 
     return Container(
       color: kBackgroundColor,
@@ -180,79 +223,73 @@ class _TournamentDetailContent extends HookConsumerWidget {
             onScreen: ownsSelectedContext,
             child: const SizedBox.shrink(),
           ),
-          ClipRect(
-            child: AnimatedSize(
-              duration: const Duration(milliseconds: 140),
-              curve: Curves.easeOut,
-              alignment: Alignment.topCenter,
-              child:
-                  collapseTopChrome
-                      ? const SizedBox.shrink()
-                      : Column(
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        children: [
-                          _DetailHeader(
-                            title: tournament.title,
-                            dates: tournament.dates,
-                            compact: compact,
-                            writerLabel:
-                                ownsSelectedContext
-                                    ? ref.watch(
-                                      selectedBroadcastWriterAttributionProvider,
-                                    )
-                                    : 'Powered by Lichess',
-                            botvinnikContext: botvinnikTournamentScreenContext(
-                              eventId: tournament.id,
-                              eventName: tournament.title,
-                              tournamentId: selectedTourId,
-                              // An event with no tours carries a placeholder
-                              // tour ("No Tournament") with an empty id; that
-                              // name is not a subject.
-                              tournamentName:
-                                  (selectedTourId?.isNotEmpty ?? false)
-                                      ? detailState
-                                          .valueOrNull
-                                          ?.aboutTourModel
-                                          .name
-                                      : null,
+          if (!embedded)
+            ClipRect(
+              child: AnimatedSize(
+                duration: const Duration(milliseconds: 140),
+                curve: Curves.easeOut,
+                alignment: Alignment.topCenter,
+                child:
+                    collapseTopChrome
+                        ? const SizedBox.shrink()
+                        : Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            _DetailHeader(
+                              title: tournament.title,
+                              dates: tournament.dates,
+                              compact: compact,
+                              writerLabel:
+                                  ownsSelectedContext
+                                      ? ref.watch(
+                                        selectedBroadcastWriterAttributionProvider,
+                                      )
+                                      : 'Powered by Lichess',
+                              botvinnikContext: botvinnikTournamentScreenContext(
+                                eventId: tournament.id,
+                                eventName: tournament.title,
+                                tournamentId: selectedTourId,
+                                // An event with no tours carries a placeholder
+                                // tour ("No Tournament") with an empty id; that
+                                // name is not a subject.
+                                tournamentName:
+                                    (selectedTourId?.isNotEmpty ?? false)
+                                        ? detailState
+                                            .valueOrNull
+                                            ?.aboutTourModel
+                                            .name
+                                        : null,
+                              ),
                             ),
-                          ),
-                          _SegmentBar(
-                            segments: visibleSegments,
-                            selected: effectiveSegment,
-                            compact: compact,
-                            info:
-                                !compact &&
-                                        effectiveSegment ==
-                                            TournamentDetailSegment.games
-                                    ? const TournamentGamesCountLabel()
-                                    : null,
-                            trailing:
-                                effectiveSegment ==
-                                        TournamentDetailSegment.games
-                                    ? TournamentGamesHeaderControls(
-                                      tabId: tabId,
-                                      compact: compact,
-                                      showKnockoutPresentation:
-                                          layout ==
-                                          TournamentDetailLayout
-                                              .individualKnockout,
-                                    )
-                                    : null,
-                            onSelect:
-                                (next) =>
-                                    ref
-                                        .read(
-                                          tournamentDetailSegmentByTabIdProvider(
-                                            tabId,
-                                          ).notifier,
-                                        )
-                                        .state = next,
-                          ),
-                        ],
-                      ),
+                            _SegmentBar(
+                              segments: visibleSegments,
+                              selected: effectiveSegment,
+                              compact: compact,
+                              info:
+                                  !compact &&
+                                          effectiveSegment ==
+                                              TournamentDetailSegment.games
+                                      ? const TournamentGamesCountLabel()
+                                      : null,
+                              trailing: gamesControls,
+                              onSelect:
+                                  (next) =>
+                                      ref
+                                          .read(
+                                            tournamentDetailSegmentByTabIdProvider(
+                                              tabId,
+                                            ).notifier,
+                                          )
+                                          .state = next,
+                            ),
+                          ],
+                        ),
+              ),
             ),
-          ),
+          if (embedded && buildEmbeddedHeader == null && gamesControls != null)
+            gamesControls,
+          if (buildEmbeddedHeader != null && gamesControls == null)
+            buildEmbeddedHeader(null, null, null),
           Expanded(
             child: Focus(
               focusNode: bodyFocusNode,
@@ -330,6 +367,14 @@ class _TournamentDetailContent extends HookConsumerWidget {
                         selectedTourId,
                         gamesHeaderCollapsed,
                         isTeamEvent: layout == TournamentDetailLayout.team,
+                        gamesHeaderBuilder:
+                            buildEmbeddedHeader == null
+                                ? null
+                                : (search, roundActions) => buildEmbeddedHeader(
+                                  gamesControls,
+                                  search,
+                                  roundActions,
+                                ),
                       ),
                     ),
                   ),
@@ -349,6 +394,7 @@ class _TournamentDetailContent extends HookConsumerWidget {
     String? selectedTourId,
     ValueNotifier<bool> gamesHeaderCollapsed, {
     bool isTeamEvent = false,
+    Widget Function(Widget search, Widget? roundActions)? gamesHeaderBuilder,
   }) {
     switch (segment) {
       case TournamentDetailSegment.about:
@@ -357,6 +403,8 @@ class _TournamentDetailContent extends HookConsumerWidget {
         return TournamentGamesView(
           tabId: tabId,
           tournamentId: tournamentId,
+          selectedRoundId: initialRoundId,
+          headerBuilder: gamesHeaderBuilder,
           onHeaderCollapsedChanged:
               (collapsed) => gamesHeaderCollapsed.value = collapsed,
         );

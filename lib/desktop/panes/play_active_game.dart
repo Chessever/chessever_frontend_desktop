@@ -68,6 +68,7 @@ import 'package:chessever/desktop/state/play_user_country.dart';
 import 'package:chessever/desktop/widgets/board_annotation_layer.dart';
 import 'package:chessever/desktop/widgets/board_resize_handle.dart';
 import 'package:chessever/desktop/widgets/chessconnect_slot.dart';
+import 'package:chessever/desktop/widgets/board_3d/desktop_board_3d.dart';
 import 'package:chessever/desktop/widgets/desktop_chess_board.dart';
 import 'package:chessever/desktop/widgets/desktop_user_profile_button.dart';
 import 'package:chessever/desktop/widgets/move_navigation_bar.dart';
@@ -1279,6 +1280,7 @@ class _PlayBoardColumn extends ConsumerWidget {
                                 tobyPanel: tobyPanel,
                                 reviewPly: reviewPly,
                                 onReviewPlyChanged: onReviewPlyChanged,
+                                onFlip: onFlipBoard,
                                 analysis: analysis,
                                 onAnalysisChanged: onAnalysisChanged,
                               ),
@@ -1894,6 +1896,7 @@ class _BoardInteractive extends ConsumerStatefulWidget {
     required this.tobyPanel,
     required this.reviewPly,
     required this.onReviewPlyChanged,
+    required this.onFlip,
     required this.analysis,
     required this.onAnalysisChanged,
   });
@@ -1904,6 +1907,7 @@ class _BoardInteractive extends ConsumerStatefulWidget {
   final TobyPanelController tobyPanel;
   final int? reviewPly;
   final ValueChanged<int> onReviewPlyChanged;
+  final VoidCallback onFlip;
   final PlayAnalysisCursor? analysis;
   final void Function(PlayAnalysisCursor? next, {bool sound}) onAnalysisChanged;
 
@@ -1917,6 +1921,10 @@ class _BoardInteractiveState extends ConsumerState<_BoardInteractive> {
   @override
   Widget build(BuildContext context) {
     final state = widget.state;
+    final workspace = 'play:${widget.tabId}';
+    final threeD =
+        ref.watch(boardPresentationProvider(workspace)) ==
+        BoardPresentation.threeD;
     final notifier = ref.read(playSessionProviderFor(widget.tabId).notifier);
     final orientation = widget.orientation;
     final analysis = widget.analysis;
@@ -2043,7 +2051,10 @@ class _BoardInteractiveState extends ConsumerState<_BoardInteractive> {
         return Listener(
           behavior: HitTestBehavior.opaque,
           onPointerDown: (event) {
-            if (event.buttons & kPrimaryMouseButton == 0) return;
+            if (boardViewControlHandled(event) ||
+                event.buttons & kPrimaryMouseButton == 0) {
+              return;
+            }
             ref
                 .read(boardAnnotationsProvider(widget.tabId).notifier)
                 .clear(positionKey: positionKey);
@@ -2071,6 +2082,81 @@ class _BoardInteractiveState extends ConsumerState<_BoardInteractive> {
                       clipBehavior: Clip.none,
                       children: [
                         DesktopChessBoard(
+                          presentationWorkspace: workspace,
+                          presentationPlayers: (
+                            white: (
+                              name:
+                                  state.humanSide == Side.white
+                                      ? 'You'
+                                      : state.botIdentity.displayName,
+                              detail:
+                                  state.humanSide == Side.white
+                                      ? ''
+                                      : '${state.botIdentity.elo}',
+                              clock:
+                                  isLiveTip
+                                      ? formatClock(state.whiteMillis)
+                                      : '',
+                            ),
+                            black: (
+                              name:
+                                  state.humanSide == Side.black
+                                      ? 'You'
+                                      : state.botIdentity.displayName,
+                              detail:
+                                  state.humanSide == Side.black
+                                      ? ''
+                                      : '${state.botIdentity.elo}',
+                              clock:
+                                  isLiveTip
+                                      ? formatClock(state.blackMillis)
+                                      : '',
+                            ),
+                          ),
+                          onPresentationPrimaryInput:
+                              () => ref
+                                  .read(
+                                    boardAnnotationsProvider(
+                                      widget.tabId,
+                                    ).notifier,
+                                  )
+                                  .clear(positionKey: positionKey),
+                          onProjectedAnnotation: (from, to, color) {
+                            final annotations = ref.read(
+                              boardAnnotationsProvider(widget.tabId).notifier,
+                            );
+                            if (from == to) {
+                              annotations.toggleCircle(
+                                from,
+                                color,
+                                positionKey: positionKey,
+                              );
+                              if (isLiveTip && state.premoves.isNotEmpty) {
+                                notifier.clearPremoves();
+                              }
+                            } else {
+                              annotations.toggleArrow(
+                                from,
+                                to,
+                                color,
+                                positionKey: positionKey,
+                              );
+                            }
+                          },
+                          onPresentationStep:
+                              (delta) => widget.onReviewPlyChanged(
+                                (review.gamePly ?? state.history.length) +
+                                    delta,
+                              ),
+                          onPresentationJump:
+                              (delta) => widget.onReviewPlyChanged(
+                                delta < 0 ? 0 : state.history.length,
+                              ),
+                          onPresentationFlip: widget.onFlip,
+                          presentationBadge: board3DMoveGlyph(
+                            classification?.name,
+                          ),
+                          presentationBadgeSquare: badgeSquare,
                           size: size,
                           fen: boardFen,
                           orientation: orientation,
@@ -2172,7 +2258,7 @@ class _BoardInteractiveState extends ConsumerState<_BoardInteractive> {
                             }
                           },
                         ),
-                        if (ownArrows.isNotEmpty)
+                        if (!threeD && ownArrows.isNotEmpty)
                           Positioned.fill(
                             child: ArrowMoveEvalLabels(
                               fen: shownFen,
@@ -2182,7 +2268,9 @@ class _BoardInteractiveState extends ConsumerState<_BoardInteractive> {
                               liveLinesFen: shownFen,
                             ),
                           ),
-                        if (badgeSquare != null && classification != null)
+                        if (!threeD &&
+                            badgeSquare != null &&
+                            classification != null)
                           BoardMoveBadge.annotation(
                             boardSize: size,
                             square: badgeSquare,
@@ -2515,30 +2603,26 @@ class _PlayAnalysisRail extends ConsumerWidget {
           // Moves are marked as they are played, so the whole-game report
           // waits for the finished game on its Board tab.
           showReport: false,
-          secondaryActions: _PlayRailSecondaryActions(
-            onFlipBoard: onFlipBoard,
-            onShare:
-                () => unawaited(
-                  _sharePlayPosition(
-                    context,
-                    headers: headers,
-                    review: review,
-                    flipped: orientation == Side.black,
+          secondaryActions: [
+            _PlayRailSecondaryActions(
+              onFlipBoard: onFlipBoard,
+              onShare:
+                  () => unawaited(
+                    _sharePlayPosition(
+                      context,
+                      headers: headers,
+                      review: review,
+                      flipped: orientation == Side.black,
+                    ),
                   ),
-                ),
-          ),
-          trailingActions: FTheme(
-            data: FThemes.zinc.dark,
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                SizedBox.square(
-                  dimension: 40,
-                  child: EventInfoPopover(headers: headers),
-                ),
-              ],
             ),
-          ),
+          ],
+          trailingActions: [
+            SizedBox.square(
+              dimension: 40,
+              child: EventInfoPopover(headers: headers),
+            ),
+          ],
           showExplorer: modules.explorer,
           // Stockfish and Toby share one pane, as on the watching board;
           // it also carries Toby's reading when only his arrows are on.

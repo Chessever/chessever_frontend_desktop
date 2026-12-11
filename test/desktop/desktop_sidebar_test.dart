@@ -47,12 +47,16 @@ void main() {
   });
 
   test('discovery destinations are hidden only from the sidebar', () {
-    for (final name in ['Countrymen', 'Favorites', 'Collections', 'Rankings']) {
+    for (final name in ['Countrymen', 'Favorites', 'Collections']) {
       expect(debugDesktopSidebarLabelsInOrder(), isNot(contains(name)));
       expect(debugDesktopSidebarPaneForLabel(name), isNull);
       expect(desktopMainRoutes.map((route) => route.label), contains(name));
       expect(debugDesktopSidebarShortcutForLabel(name, isMacOS: false), isNull);
     }
+  });
+
+  test('Rankings tabs select the Rankings sidebar pane', () {
+    expect(sidebarPaneForActiveTabKind(TabKind.rankings), DesktopPane.rankings);
   });
 
   test('player detail tabs leave Prepare available in the sidebar', () {
@@ -69,6 +73,8 @@ void main() {
       'Board',
       'Play',
       'Repertoire',
+      'Events',
+      'Rankings',
     ];
     expect(
       debugDesktopSidebarLabelsInOrder().skip(1).take(labels.length),
@@ -99,6 +105,8 @@ void main() {
       DesktopPane.board,
       DesktopPane.play,
       DesktopPane.repertoire,
+      DesktopPane.events,
+      DesktopPane.rankings,
     ]);
     expect(bindings.map((binding) => binding.key), [
       LogicalKeyboardKey.digit1,
@@ -107,6 +115,8 @@ void main() {
       LogicalKeyboardKey.digit4,
       LogicalKeyboardKey.digit5,
       LogicalKeyboardKey.digit6,
+      LogicalKeyboardKey.digit7,
+      LogicalKeyboardKey.digit8,
     ]);
     for (var index = 0; index < bindings.length; index++) {
       final label = debugDesktopSidebarLabelsInOrder()[index + 1];

@@ -1,0 +1,13 @@
+html, body, #board { width: 100%; height: 100%; margin: 0; overflow: hidden; }
+body { background: #141619; color: white; }
+canvas { display: block; touch-action: none; }
+#badge {
+  position: absolute; transform: translate(-50%, -50%); pointer-events: none;
+  border-radius: 50%; background: #243b4b; color: white; padding: 0 .3em;
+  font: 600 1.2rem system-ui;
+}
+#badge:empty { display: none; }
+#preview {
+  position: absolute; bottom: 12px; left: 12px; width: min(22%, 160px);
+  border-radius: 8px; transform: scaleX(-1); pointer-events: none;
+}
