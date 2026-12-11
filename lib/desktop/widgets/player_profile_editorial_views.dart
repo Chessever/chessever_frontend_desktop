@@ -134,25 +134,52 @@ class PlayerRelatedNewsView extends StatelessWidget {
       primary: false,
       padding: const EdgeInsets.all(20),
       children: [
-        Text('News about $playerName', style: _heading),
-        const SizedBox(height: 4),
-        const Text(
-          'Published stories linked to this player’s verified FIDE profile.',
-          style: _body,
-        ),
-        const SizedBox(height: 16),
-        if (groups.isEmpty) const Text('No related news yet.', style: _body),
-        for (final group in groups)
-          Padding(
-            padding: const EdgeInsets.only(bottom: 10),
-            child: _PlayerNewsCard(group: group, site: site),
-          ),
-        const SizedBox(height: 8),
-        Align(
-          alignment: Alignment.centerLeft,
-          child: _EditorialAction(
-            'More ChessEver News',
-            () => _openNews(context, site.resolve('/news')),
+        Center(
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 1024),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Text('News about $playerName', style: _heading),
+                const SizedBox(height: 4),
+                const Text(
+                  'Published stories linked to this player’s verified FIDE profile.',
+                  style: _body,
+                ),
+                const SizedBox(height: 16),
+                if (groups.isEmpty)
+                  const Text('No related news yet.', style: _body)
+                else
+                  LayoutBuilder(
+                    builder: (_, constraints) {
+                      const gap = 16.0;
+                      final width = constraints.maxWidth;
+                      final cardWidth =
+                          width >= 680 ? (width - gap) / 2 : width;
+                      return Wrap(
+                        spacing: gap,
+                        runSpacing: gap,
+                        children: [
+                          for (final group in groups)
+                            SizedBox(
+                              key: ValueKey(group.latest.path),
+                              width: cardWidth,
+                              child: _PlayerNewsCard(group: group, site: site),
+                            ),
+                        ],
+                      );
+                    },
+                  ),
+                const SizedBox(height: 18),
+                Align(
+                  alignment: Alignment.centerLeft,
+                  child: _EditorialAction(
+                    'More ChessEver News',
+                    () => _openNews(context, site.resolve('/news')),
+                  ),
+                ),
+              ],
+            ),
           ),
         ),
       ],
@@ -167,7 +194,8 @@ class _PlayerNewsCard extends StatelessWidget {
   final Uri site;
 
   @override
-  Widget build(BuildContext context) => DecoratedBox(
+  Widget build(BuildContext context) => Container(
+    clipBehavior: Clip.antiAlias,
     decoration: BoxDecoration(
       color: kBlack2Color,
       border: Border.all(color: kDividerColor),
@@ -176,12 +204,7 @@ class _PlayerNewsCard extends StatelessWidget {
     child: Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        _ArticleLink(
-          article: group.latest,
-          site: site,
-          imageUrl: group.imageUrl,
-          description: group.description,
-        ),
+        _ArticleLink(article: group.latest, site: site, feature: group),
         if (group.articles.length > 1)
           FTheme(
             data: FThemes.zinc.dark,
@@ -206,65 +229,77 @@ class _PlayerNewsCard extends StatelessWidget {
 }
 
 class _ArticleLink extends StatelessWidget {
-  const _ArticleLink({
-    required this.article,
-    required this.site,
-    this.imageUrl,
-    this.description,
-  });
+  const _ArticleLink({required this.article, required this.site, this.feature});
 
   final PlayerNewsArticle article;
   final Uri site;
-  final String? imageUrl;
-  final String? description;
+  final PlayerNewsGroup? feature;
 
   @override
   Widget build(BuildContext context) {
     final uri = site.resolve(article.path);
-    final image = imageUrl;
+    final story = feature;
+    final date = article.publishedAt;
+    final dateLabel =
+        date == null ? null : DateFormat.yMMMd('en_US').format(date.toUtc());
+
     return DesktopRankingsButton(
       onPress: () {
         if (NewsLink.parse(uri)?.id != null) _openNews(context, uri);
       },
-      child: Padding(
-        padding: const EdgeInsets.all(12),
-        child: Row(
-          children: [
-            if (image != null) ...[
-              ClipRRect(
-                borderRadius: BorderRadius.circular(6),
-                child: NewsCoverImage(
-                  url: site.resolve(image).toString(),
-                  width: 88,
-                  height: 56,
-                ),
-              ),
-              const SizedBox(width: 12),
-            ],
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(article.title, style: _label),
-                  if (article.publishedAt case final timestamp?)
-                    Text(
-                      DateFormat.yMMMd('en_US').format(timestamp.toUtc()),
-                      style: _body,
-                    ),
-                  if (description case final summary? when summary.isNotEmpty)
-                    Text(
-                      summary,
-                      style: _body,
-                      maxLines: 3,
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                ],
-              ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          if (story != null)
+            LayoutBuilder(
+              builder: (_, constraints) {
+                final width = constraints.maxWidth;
+                final image = story.imageUrl;
+                return NewsCoverImage(
+                  url: image == null ? null : site.resolve(image).toString(),
+                  width: width,
+                  height: width * 9 / 16,
+                );
+              },
             ),
-            const SizedBox(width: 8),
-            const Icon(FIcons.chevronRight, size: 16, color: kWhiteColor70),
-          ],
-        ),
+          Padding(
+            padding: const EdgeInsets.all(12),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                if (story != null) ...[
+                  if (story.articles.length > 1)
+                    Text(
+                      '${story.articles.length} articles · Latest',
+                      style: _body,
+                    ),
+                  if (dateLabel != null)
+                    Text(
+                      dateLabel,
+                      style: const TextStyle(
+                        color: kPrimaryColor,
+                        fontSize: 11,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  const SizedBox(height: 4),
+                ],
+                Text(article.title, style: _label),
+                if (story == null && dateLabel != null)
+                  Text(dateLabel, style: _body),
+                if (story != null && story.description.isNotEmpty) ...[
+                  const SizedBox(height: 6),
+                  Text(
+                    story.description,
+                    style: _body,
+                    maxLines: 3,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ],
+              ],
+            ),
+          ),
+        ],
       ),
     );
   }

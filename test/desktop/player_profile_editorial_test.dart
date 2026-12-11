@@ -1,5 +1,6 @@
 import 'dart:convert';
 
+import 'package:chessever/desktop/news/news_cover.dart';
 import 'package:chessever/desktop/rankings/rankings_reader.dart';
 import 'package:chessever/desktop/services/desktop_web_location.dart';
 import 'package:chessever/desktop/widgets/player_profile_editorial_views.dart';
@@ -31,7 +32,7 @@ void main() {
             ],
           },
           'news': {
-            'totalCount': 1,
+            'totalCount': 2,
             'items': [
               {
                 'title': 'Latest profile story',
@@ -47,6 +48,12 @@ void main() {
                     'path': '/news/41/earlier-profile-story',
                   },
                 ],
+              },
+              {
+                'title': 'Another profile story',
+                'path': '/news/40/another-profile-story',
+                'description': 'A separate news group.',
+                'articles': [],
               },
             ],
           },
@@ -92,6 +99,24 @@ void main() {
       ),
     );
     expect(find.text('News about Tallulah Roberts'), findsOneWidget);
+    final covers = find.byType(NewsCoverImage);
+    expect(covers, findsNWidgets(2));
+    Rect firstCover() => tester.getRect(covers.first);
+    Rect secondCover() => tester.getRect(covers.last);
+
+    expect(firstCover().top, secondCover().top);
+    expect(secondCover().left, greaterThanOrEqualTo(firstCover().right));
+    expect(firstCover().width / firstCover().height, closeTo(16 / 9, .01));
+
+    await tester.binding.setSurfaceSize(const Size(560, 900));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    await tester.pumpAndSettle();
+    expect(firstCover().left, secondCover().left);
+    expect(secondCover().top, greaterThan(firstCover().bottom));
+    expect(tester.takeException(), isNull);
+
+    await tester.binding.setSurfaceSize(const Size(800, 600));
+    await tester.pumpAndSettle();
     expect(find.text('Earlier profile story').hitTestable(), findsNothing);
     await tester.tap(find.text('Show all 2 articles'));
     await tester.pump(const Duration(milliseconds: 250));
