@@ -8,6 +8,7 @@ import 'package:chessever/desktop/widgets/desktop_context_menu.dart';
 import 'package:chessever/desktop/widgets/desktop_rankings_button.dart';
 import 'package:chessever/desktop/widgets/desktop_search_field.dart';
 import 'package:chessever/desktop/widgets/desktop_spinner.dart';
+import 'package:chessever/desktop/widgets/desktop_toolbar_metrics.dart';
 import 'package:chessever/desktop/widgets/new_tab_modifier.dart';
 import 'package:chessever/providers/favorite_players_provider.dart';
 import 'package:chessever/theme/app_theme.dart';
@@ -16,10 +17,13 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_hooks/flutter_hooks.dart';
 import 'package:forui/forui.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
+import 'package:intl/intl.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import 'package:chessever/desktop/rankings/rankings_location.dart';
 import 'package:chessever/desktop/rankings/rankings_reader.dart';
+
+part '../rankings/rankings_layout.dart';
 
 typedef _Navigate = void Function(RankingsLocation);
 
@@ -91,94 +95,104 @@ class _RankingsHub extends HookWidget {
       return null;
     }, [anchor]);
 
-    return SingleChildScrollView(
-      controller: scroll,
-      padding: const EdgeInsets.all(24),
-      child: Align(
-        alignment: Alignment.topCenter,
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 1200),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              const _Title('World Chess Rankings'),
-              const SizedBox(height: 6),
-              const Text(
-                'Compare leading FIDE players and federations.',
-                style: TextStyle(color: kWhiteColor70),
-              ),
-              const SizedBox(height: 16),
-              _RankingsSearch(navigate: navigate),
-              const SizedBox(height: 12),
-              Wrap(
-                spacing: 8,
-                runSpacing: 8,
-                children: [
-                  for (final (section, label) in [
-                    ('players', 'Player rankings'),
-                    ('federations', 'Federation rankings'),
-                  ])
-                    _Action(label, () {
+    return _RankingPageFrame(
+      maxWidth: 1280,
+      child: SingleChildScrollView(
+        controller: scroll,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            LayoutBuilder(
+              builder: (context, constraints) {
+                const heading = _PaneHeading(
+                  title: 'Rankings',
+                  description: 'FIDE player ratings and federation standings.',
+                  icon: FIcons.award,
+                );
+                final search = _RankingsSearch(navigate: navigate);
+                if (constraints.maxWidth >= 760) {
+                  return Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      const Expanded(child: heading),
+                      const SizedBox(width: 20),
+                      SizedBox(width: 340, child: search),
+                    ],
+                  );
+                }
+                return Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [heading, const SizedBox(height: 14), search],
+                );
+              },
+            ),
+            const SizedBox(height: 20),
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: [
+                for (final (section, label) in [
+                  ('players', 'Player rankings'),
+                  ('federations', 'Federation rankings'),
+                ])
+                  _Action(
+                    label,
+                    () {
                       navigate(
                         rankingsLocation(RankingsPage.hub, anchor: section),
                       );
                       goTo(section);
-                    }),
-                  _Action('Memorial', () => _openSite('/memorial')),
-                ],
-              ),
-              const SizedBox(height: 24),
-              _SectionHeading(
-                key: players,
-                title: 'Player rankings',
-                action: _Action(
-                  'View all player lists',
-                  () => navigate(rankingsLocation(RankingsPage.players)),
+                    },
+                    selected: section == 'players',
+                    outlined: true,
+                  ),
+                _Action(
+                  'Memorial',
+                  () => _openSite('/memorial'),
+                  outlined: true,
                 ),
+              ],
+            ),
+            const SizedBox(height: 26),
+            _SectionHeading(
+              key: players,
+              title: 'Player rankings',
+              action: _Action(
+                'All player lists',
+                () => navigate(rankingsLocation(RankingsPage.players)),
+                link: true,
               ),
-              const SizedBox(height: 8),
-              LayoutBuilder(
-                builder: (context, constraints) {
-                  const gap = 12.0;
-                  final width = constraints.maxWidth;
-                  final columns = math.min(
-                    3,
-                    math.max(1, ((width + gap) / 275).floor()),
-                  );
-                  final cardWidth = (width - gap * (columns - 1)) / columns;
-                  return Wrap(
-                    spacing: gap,
-                    runSpacing: gap,
-                    children: [
-                      for (final list in RankingList.values)
-                        SizedBox(
-                          width: cardWidth,
-                          child: _RankingPreview(
-                            list: list,
-                            navigate: navigate,
-                          ),
-                        ),
-                    ],
-                  );
-                },
+            ),
+            const SizedBox(height: 16),
+            _RankingGrid(
+              columns: 3,
+              breakpoint: 930,
+              narrowColumns: 2,
+              gap: 12,
+              children: [
+                for (final list in RankingList.values)
+                  _RankingPreview(list: list, navigate: navigate),
+              ],
+            ),
+            const SizedBox(height: 28),
+            _SectionHeading(
+              key: federations,
+              title: 'Federation rankings',
+              action: _Action(
+                'All countries',
+                () => navigate(rankingsLocation(RankingsPage.federations)),
+                link: true,
               ),
-              const SizedBox(height: 24),
-              _SectionHeading(
-                key: federations,
-                title: 'Federation rankings',
-                action: _Action(
-                  'View all countries',
-                  () => navigate(rankingsLocation(RankingsPage.federations)),
-                ),
-              ),
-              const Text(
-                'Official FIDE ranking by the average classical rating of each federation’s top 10 active players.',
-                style: TextStyle(color: kWhiteColor70),
-              ),
-              const SizedBox(height: 8),
-              _FederationList(navigate: navigate, preview: true),
-            ],
-          ),
+            ),
+            const SizedBox(height: 8),
+            const _BodyCopy(
+              'Official FIDE ranking by the average classical rating of each '
+              'federation’s top 10 active players.',
+            ),
+            const SizedBox(height: 16),
+            _FederationPreview(navigate: navigate),
+            const SizedBox(height: 24),
+          ],
         ),
       ),
     );
@@ -186,7 +200,12 @@ class _RankingsHub extends HookWidget {
 }
 
 class _RankingsSearch extends HookConsumerWidget {
-  const _RankingsSearch({required this.navigate});
+  const _RankingsSearch({
+    required this.navigate,
+    this.includeFederations = true,
+  });
+
+  final bool includeFederations;
 
   final _Navigate navigate;
 
@@ -207,7 +226,7 @@ class _RankingsSearch extends HookConsumerWidget {
             ? ref.watch(rankingSearchProvider(query))
             : const AsyncData(<RankedPlayer>[]);
     final federations =
-        input.length >= 2
+        includeFederations && input.length >= 2
             ? ref.watch(rankedFederationsProvider).valueOrNull
             : null;
     final needle = input.toLowerCase();
@@ -227,12 +246,15 @@ class _RankingsSearch extends HookConsumerWidget {
         DesktopSearchField(
           controller: controller,
           onChanged: (_) {},
-          hintText: 'Player name, FIDE ID, or country',
-          maxWidth: 460,
+          hintText:
+              includeFederations
+                  ? 'Player name, FIDE ID, country, or federation'
+                  : 'Search by player name or FIDE ID',
+          maxWidth: 420,
         ),
         if (matchingFederations.isNotEmpty || query.length >= 3)
           SizedBox(
-            width: 460,
+            width: 420,
             child: _Panel(
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -283,64 +305,79 @@ class _RankingPreview extends HookConsumerWidget {
     final category = rankingCategory(list, group.value);
     final results = ref.watch(rankingPreviewProvider(category));
     return _Panel(
-      child: Padding(
-        padding: const EdgeInsets.all(10),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Padding(
-              padding: const EdgeInsets.only(left: 8),
-              child: _Title(list.label, small: true),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 14, 12, 14),
+            child: Row(
+              children: [
+                _RatingIcon(list),
+                const SizedBox(width: 12),
+                Expanded(child: _Title(list.label, small: true)),
+                _Action(
+                  'Full list',
+                  () => navigate(
+                    rankingsLocation(
+                      RankingsPage.category,
+                      slug: category.slug,
+                    ),
+                  ),
+                  link: true,
+                ),
+              ],
             ),
-            const SizedBox(height: 6),
-            Wrap(
+          ),
+          const _RankingDivider(),
+          SizedBox(
+            height: 144,
+            child: results.when(
+              data:
+                  (page) =>
+                      page.players.isEmpty
+                          ? const _Message('No rated players available.')
+                          : Column(
+                            children: [
+                              for (final (index, player)
+                                  in page.players.take(3).indexed)
+                                _PlayerRow(
+                                  player,
+                                  list,
+                                  rank: index + 1,
+                                  compact: true,
+                                ),
+                            ],
+                          ),
+              loading: () => const _Loading(),
+              error:
+                  (_, _) => _Message(
+                    'Could not load rankings.',
+                    action: _Action(
+                      'Retry',
+                      () => ref.invalidate(rankingPreviewProvider(category)),
+                    ),
+                  ),
+            ),
+          ),
+          const _RankingDivider(),
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+            child: Wrap(
+              spacing: 7,
+              runSpacing: 7,
               children: [
                 for (final option in RankingGroup.values)
                   _Action(
                     option.label,
                     () => group.value = option,
                     selected: group.value == option,
+                    outlined: true,
+                    compact: true,
                   ),
               ],
             ),
-            SizedBox(
-              height: 120,
-              child: results.when(
-                data:
-                    (page) =>
-                        page.players.isEmpty
-                            ? const _Message('No rated players.')
-                            : Column(
-                              children: [
-                                for (final (index, player)
-                                    in page.players.take(3).indexed)
-                                  _PlayerRow(
-                                    player,
-                                    list,
-                                    rank: index + 1,
-                                    compact: true,
-                                  ),
-                              ],
-                            ),
-                loading: () => const _Loading(),
-                error:
-                    (_, _) => _Message(
-                      'Could not load rankings.',
-                      action: _Action(
-                        'Retry',
-                        () => ref.invalidate(rankingPreviewProvider(category)),
-                      ),
-                    ),
-              ),
-            ),
-            _Action(
-              'Full list',
-              () => navigate(
-                rankingsLocation(RankingsPage.category, slug: category.slug),
-              ),
-            ),
-          ],
-        ),
+          ),
+        ],
       ),
     );
   }
@@ -352,39 +389,58 @@ class _CategoryDirectory extends StatelessWidget {
   final _Navigate navigate;
 
   @override
-  Widget build(BuildContext context) => _Directory(
-    title: 'Player rankings',
-    actions: [_Action('Rankings', () => navigate(rankingsHome))],
-    children: [
-      for (final (label, categories) in [
-        for (final list in RankingList.values)
-          (
-            list.label,
-            [
-              for (final group in RankingGroup.values)
-                rankingCategory(list, group),
+  Widget build(BuildContext context) => _RankingPageFrame(
+    maxWidth: 1280,
+    child: ListView(
+      children: [
+        _Breadcrumbs(navigate: navigate, current: 'Chess Player Rankings'),
+        const _PaneHeading(
+          title: 'Player rankings',
+          description:
+              'Browse FIDE rating lists by time control and player group.',
+          icon: FIcons.users,
+        ),
+        const SizedBox(height: 16),
+        _RankingsSearch(navigate: navigate, includeFederations: false),
+        const SizedBox(height: 24),
+        for (final (label, categories) in [
+          for (final list in RankingList.values)
+            (
+              list.label,
+              [
+                for (final group in RankingGroup.values)
+                  rankingCategory(list, group),
+              ],
+            ),
+          ('Featured', featuredRankingCategories),
+        ]) ...[
+          _Eyebrow(label, muted: true),
+          const SizedBox(height: 12),
+          _RankingGrid(
+            columns: 4,
+            breakpoint: 920,
+            narrowColumns: 2,
+            gap: 10,
+            children: [
+              for (final category in categories)
+                _CategoryCard(
+                  title: category.label,
+                  description: category.description,
+                  list: category.list,
+                  onTap:
+                      () => navigate(
+                        rankingsLocation(
+                          RankingsPage.category,
+                          slug: category.slug,
+                        ),
+                      ),
+                ),
             ],
           ),
-        ('Featured', featuredRankingCategories),
-      ]) ...[
-        _Title(label, small: true),
-        const SizedBox(height: 6),
-        Wrap(
-          spacing: 8,
-          runSpacing: 6,
-          children: [
-            for (final category in categories)
-              _Action(
-                category.label,
-                () => navigate(
-                  rankingsLocation(RankingsPage.category, slug: category.slug),
-                ),
-              ),
-          ],
-        ),
-        const SizedBox(height: 18),
+          const SizedBox(height: 24),
+        ],
       ],
-    ],
+    ),
   );
 }
 
@@ -397,125 +453,247 @@ class _CategoryPage extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final category = rankingCategories[location.slug];
-    final actions = [
-      _Action(
-        'All player lists',
-        () => navigate(rankingsLocation(RankingsPage.players)),
-      ),
-    ];
     if (category == null) {
-      return _Directory(
-        title: 'Ranking list unavailable',
-        actions: actions,
-        children: const [_Message('This ranking list could not be found.')],
+      return _MissingRanking(
+        message: 'This ranking list could not be found.',
+        back: _Action(
+          'All player lists',
+          () => navigate(rankingsLocation(RankingsPage.players)),
+          link: true,
+        ),
       );
     }
 
-    return _Directory(
-      title: category.label,
-      actions: actions,
-      body: _rankingTable((
+    void select(RankingCategory next, bool all) => navigate(
+      rankingsLocation(RankingsPage.category, slug: next.slug, all: all),
+    );
+    final options = [
+      if (category.group case final group?) ...[
+        _FilterGroup('Rating list', [
+          for (final list in RankingList.values)
+            _Action(
+              list.label,
+              () => select(rankingCategory(list, group), location.all),
+              compact: true,
+              selected: list == category.list,
+            ),
+        ]),
+        _FilterGroup('Player group', [
+          for (final option in RankingGroup.values)
+            _Action(
+              option.label,
+              () =>
+                  select(rankingCategory(category.list, option), location.all),
+              compact: true,
+              selected: option == group,
+            ),
+        ]),
+      ] else
+        _FilterGroup('Featured ranking', [
+          for (final option in featuredRankingCategories)
+            _Action(
+              option.label,
+              () => select(option, location.all),
+              compact: true,
+              selected: option.slug == category.slug,
+            ),
+        ]),
+      _ScopeOptions(location.all, (all) => select(category, all)),
+    ];
+
+    return _RankingTable(
+      key: ValueKey(location),
+      query: (
         category: category.slug,
         country: null,
         list: category.list,
         all: location.all,
-      )),
-      children: [
-        _ScopeOptions(
-          location.all,
-          (all) => navigate(
-            rankingsLocation(
-              RankingsPage.category,
-              slug: category.slug,
-              all: all,
+      ),
+      heading:
+          (players) => [
+            _Breadcrumbs(
+              navigate: navigate,
+              current: category.label,
+              parent: ('Chess Player Rankings', RankingsPage.players),
             ),
-          ),
-        ),
-      ],
+            _RankingHero(
+              title: category.label,
+              eyebrow: _ratingLabel(category.list, location.all),
+              description: category.description,
+              icon: _RatingIcon(category.list),
+              players: players,
+              list: category.list,
+            ),
+            const SizedBox(height: 24),
+            _RankingFilters(options),
+          ],
+      about:
+          'Players are ordered by FIDE ${category.list.name} rating, highest '
+          'first. Equal ratings are ordered by FIDE ID. Ratings come from '
+          'FIDE’s monthly rating list.',
     );
   }
 }
 
-class _FederationDirectory extends StatelessWidget {
+class _FederationDirectory extends HookConsumerWidget {
   const _FederationDirectory({required this.navigate});
 
   final _Navigate navigate;
 
   @override
-  Widget build(BuildContext context) => _Directory(
-    title: 'FIDE country rankings',
-    actions: [_Action('Rankings', () => navigate(rankingsHome))],
-    body: _FederationList(navigate: navigate),
-  );
-}
-
-class _FederationList extends ConsumerWidget {
-  const _FederationList({required this.navigate, this.preview = false});
-
-  final _Navigate navigate;
-  final bool preview;
-
-  @override
   Widget build(BuildContext context, WidgetRef ref) {
-    return ref
-        .watch(rankedFederationsProvider)
-        .when(
-          loading: () => const _Loading(),
-          error:
-              (_, _) => _Message(
-                'Could not load federation rankings.',
-                action: _Action(
-                  'Retry',
-                  () => ref.invalidate(rankedFederationsProvider),
+    final search = useTextEditingController();
+    final query = useListenable(search).text.trim().toLowerCase();
+    final state = ref.watch(rankedFederationsProvider);
+
+    return _RankingPageFrame(
+      maxWidth: 1280,
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          const gap = 8.0;
+          final columns = constraints.maxWidth >= 900 ? 2 : 1;
+          final rows =
+              state.valueOrNull
+                  ?.where(
+                    (entry) =>
+                        entry.name.toLowerCase().contains(query) ||
+                        entry.code.toLowerCase().contains(query),
+                  )
+                  .toList();
+          return CustomScrollView(
+            slivers: [
+              SliverToBoxAdapter(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    _Breadcrumbs(
+                      navigate: navigate,
+                      current: 'Country rankings',
+                      parent: ('Chess Player Rankings', RankingsPage.players),
+                    ),
+                    const _PaneHeading(
+                      title: 'Federations',
+                      description:
+                          'Ranked by the average classical rating of each federation’s top 10 players.',
+                      icon: FIcons.globe,
+                    ),
+                    const SizedBox(height: 16),
+                    Wrap(
+                      spacing: 8,
+                      runSpacing: 8,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      children: [
+                        DesktopSearchField(
+                          controller: search,
+                          onChanged: (_) {},
+                          hintText: 'Search country or code',
+                          maxWidth: 350,
+                        ),
+                        if (rows != null)
+                          DesktopToolbarCountPill(
+                            label:
+                                '${rows.length} ${rows.length == 1 ? 'federation' : 'federations'}',
+                          ),
+                      ],
+                    ),
+                    const SizedBox(height: 20),
+                  ],
                 ),
               ),
-          data: (federations) {
-            final rows =
-                preview
-                    ? federations
-                        .where(
-                          (entry) =>
-                              entry.rank != null && entry.average != null,
-                        )
-                        .take(10)
-                        .toList()
-                    : federations;
-            if (rows.isEmpty) {
-              return const _Message('No federation rankings available.');
-            }
-            final header = const _Row(
-              rank: 'Rank',
-              label: 'Federation',
-              value: 'Top 10 avg.',
-              header: true,
-            );
-            if (preview) {
-              return _Panel(
-                child: Column(
+              if (rows == null)
+                SliverToBoxAdapter(
+                  child: state.when(
+                    data: (_) => const SizedBox.shrink(),
+                    loading: () => const _Loading(),
+                    error:
+                        (_, _) => _Message(
+                          'Could not load federation rankings.',
+                          action: _Action(
+                            'Retry',
+                            () => ref.invalidate(rankedFederationsProvider),
+                          ),
+                        ),
+                  ),
+                )
+              else if (rows.isEmpty)
+                const SliverToBoxAdapter(
+                  child: _Message('No matching federations.'),
+                )
+              else
+                SliverGrid(
+                  gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+                    crossAxisCount: columns,
+                    mainAxisExtent: 70,
+                    mainAxisSpacing: gap,
+                    crossAxisSpacing: gap,
+                  ),
+                  delegate: SliverChildBuilderDelegate(
+                    (_, index) => _Panel(
+                      child: _FederationRow(
+                        rows[index],
+                        navigate,
+                        directory: true,
+                      ),
+                    ),
+                    childCount: rows.length,
+                  ),
+                ),
+            ],
+          );
+        },
+      ),
+    );
+  }
+}
+
+class _FederationPreview extends ConsumerWidget {
+  const _FederationPreview({required this.navigate});
+
+  final _Navigate navigate;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) => ref
+      .watch(rankedFederationsProvider)
+      .when(
+        loading: () => const _Loading(),
+        error:
+            (_, _) => _Message(
+              'Could not load federation rankings.',
+              action: _Action(
+                'Retry',
+                () => ref.invalidate(rankedFederationsProvider),
+              ),
+            ),
+        data: (federations) {
+          final rows =
+              federations
+                  .where((entry) => entry.rank != null && entry.average != null)
+                  .take(10)
+                  .toList();
+          if (rows.isEmpty) {
+            return const _Message('No federation rankings available.');
+          }
+          return _Panel(
+            child: Column(
+              children: [
+                const _Row(
+                  rank: 'Rank',
+                  label: 'Federation',
+                  value: 'Top 10 avg.',
+                  header: true,
+                ),
+                _RankingGrid(
+                  columns: 2,
+                  breakpoint: 690,
                   children: [
-                    header,
                     for (final entry in rows) _FederationRow(entry, navigate),
                   ],
                 ),
-              );
-            }
-            return _Panel(
-              child: Column(
-                children: [
-                  header,
-                  Expanded(
-                    child: ListView.builder(
-                      itemCount: rows.length,
-                      itemBuilder:
-                          (_, index) => _FederationRow(rows[index], navigate),
-                    ),
-                  ),
-                ],
-              ),
-            );
-          },
-        );
-  }
+              ],
+            ),
+          );
+        },
+      );
 }
 
 class _CountryPage extends ConsumerWidget {
@@ -525,100 +703,135 @@ class _CountryPage extends ConsumerWidget {
   final _Navigate navigate;
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final back = _Action(
-      'All countries',
-      () => navigate(rankingsLocation(RankingsPage.federations)),
-    );
-    return ref
-        .watch(rankedFederationsProvider)
-        .when(
-          loading:
-              () => _Directory(
-                title: 'Country rankings',
-                actions: [back],
-                body: const _Loading(),
+  Widget build(BuildContext context, WidgetRef ref) => ref
+      .watch(rankedFederationsProvider)
+      .when(
+        loading: () => const _Loading(),
+        error:
+            (_, _) => _MissingRanking(
+              message: 'Could not load the federation.',
+              back: _Action(
+                'Retry',
+                () => ref.invalidate(rankedFederationsProvider),
               ),
-          error:
-              (_, _) => _Directory(
-                title: 'Country rankings',
-                actions: [back],
-                body: _Message(
-                  'Could not load the federation.',
-                  action: _Action(
-                    'Retry',
-                    () => ref.invalidate(rankedFederationsProvider),
-                  ),
-                ),
-              ),
-          data: (federations) {
-            final country =
-                federations
-                    .where((entry) => entry.slug == location.slug)
-                    .firstOrNull;
-            if (country == null) {
-              return _Directory(
-                title: 'Country rankings',
-                actions: [back],
-                body: const _Message('This federation could not be found.'),
-              );
-            }
-            void select(RankingList list, bool all) => navigate(
-              rankingsLocation(
-                RankingsPage.country,
-                slug: country.slug,
-                list: list,
-                all: all,
+            ),
+        data: (federations) {
+          final country =
+              federations
+                  .where((entry) => entry.slug == location.slug)
+                  .firstOrNull;
+          if (country == null) {
+            return _MissingRanking(
+              message: 'This federation could not be found.',
+              back: _Action(
+                'All countries',
+                () => navigate(rankingsLocation(RankingsPage.federations)),
+                link: true,
               ),
             );
-            return _Directory(
-              title: '${country.name} player rankings',
-              actions: [
-                back,
-                _Action(
-                  'Country news',
-                  () =>
-                      _openSite('/chess-players/country/${country.slug}/news'),
-                ),
-              ],
-              body: _rankingTable((
-                category: null,
-                country: country.code,
-                list: location.list,
-                all: location.all,
-              )),
-              children: [
-                Wrap(
-                  spacing: 8,
-                  runSpacing: 8,
-                  children: [
-                    for (final list in RankingList.values)
+          }
+
+          void select(RankingList list, bool all) => navigate(
+            rankingsLocation(
+              RankingsPage.country,
+              slug: country.slug,
+              list: list,
+              all: all,
+            ),
+          );
+
+          return _RankingTable(
+            key: ValueKey(location),
+            query: (
+              category: null,
+              country: country.code,
+              list: location.list,
+              all: location.all,
+            ),
+            heading:
+                (players) => [
+                  _Breadcrumbs(
+                    navigate: navigate,
+                    current: country.name,
+                    parent: ('Country rankings', RankingsPage.federations),
+                  ),
+                  _RankingHero(
+                    title: '${country.name} player rankings',
+                    eyebrow: _ratingLabel(location.list, location.all),
+                    description:
+                        'Compare the highest-rated players representing ${country.name} '
+                        'on FIDE’s ${location.list.name} rating list.',
+                    note:
+                        'Federation does not necessarily indicate citizenship.',
+                    icon: FederationFlag(
+                      federation: country.code,
+                      width: 60,
+                      height: 42,
+                    ),
+                    players: players,
+                    list: location.list,
+                    federation: country,
+                    officialAverage:
+                        location.list == RankingList.classical && !location.all,
+                  ),
+                  const SizedBox(height: 16),
+                  Row(
+                    children: [
                       _Action(
-                        list.label,
-                        () => select(list, location.all),
-                        selected: list == location.list,
+                        'Players',
+                        () => select(RankingList.classical, false),
+                        link: true,
+                        selected: true,
                       ),
-                    const SizedBox(width: 12),
+                      _Action(
+                        'News',
+                        () => _openSite(
+                          '/chess-players/country/${country.slug}/news',
+                        ),
+                        link: true,
+                      ),
+                    ],
+                  ),
+                  const _RankingDivider(),
+                  const SizedBox(height: 20),
+                  _RankingFilters([
+                    _FilterGroup('Rating list', [
+                      for (final list in RankingList.values)
+                        _Action(
+                          list.label,
+                          () => select(list, location.all),
+                          compact: true,
+                          selected: list == location.list,
+                        ),
+                    ]),
                     _ScopeOptions(
                       location.all,
                       (all) => select(location.list, all),
                     ),
-                  ],
-                ),
-              ],
-            );
-          },
-        );
-  }
+                  ]),
+                ],
+            about:
+                'Players are ranked by ${location.list.name} rating for the '
+                'FIDE federation they represent.',
+          );
+        },
+      );
 }
 
-Widget _rankingTable(RankingQuery query) =>
-    _RankingTable(key: ValueKey(query), query: query);
+String _ratingLabel(RankingList list, bool all) =>
+    '${list.label} FIDE ratings · ${all ? 'All players' : 'Active players'}';
 
 class _RankingTable extends ConsumerStatefulWidget {
-  const _RankingTable({required this.query, super.key});
+  const _RankingTable({
+    required this.query,
+    required this.heading,
+    required this.about,
+    super.key,
+  });
 
   final RankingQuery query;
+  final List<Widget> Function(List<RankedPlayer>) heading;
+  final String about;
 
   @override
   ConsumerState<_RankingTable> createState() => _RankingTableState();
@@ -683,42 +896,91 @@ class _RankingTableState extends ConsumerState<_RankingTable> {
             : _nextCursor != null
             ? _Message(null, action: _Action('Load more', _load))
             : null;
-    return _Panel(
-      child: Column(
-        children: [
-          _Row(
-            rank: 'Rank',
-            label: 'Player',
-            value: widget.query.list.label,
-            header: true,
-          ),
-          Expanded(
-            child: ListView.builder(
-              itemCount: _players.length + (status == null ? 0 : 1),
-              itemBuilder:
-                  (_, index) =>
-                      index == _players.length
-                          ? status!
-                          : _PlayerRow(
+    return _RankingPageFrame(
+      maxWidth: 1152,
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          final wide = constraints.maxWidth >= _wideRankingTable;
+          return CustomScrollView(
+            slivers: [
+              SliverToBoxAdapter(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: widget.heading(_players),
+                ),
+              ),
+              DecoratedSliver(
+                decoration: BoxDecoration(
+                  color: kBlack2Color,
+                  borderRadius: BorderRadius.circular(8),
+                  border: Border.all(color: kDividerColor),
+                ),
+                sliver: SliverMainAxisGroup(
+                  slivers: [
+                    SliverToBoxAdapter(
+                      child: _Row(
+                        rank: '#',
+                        label: 'Player',
+                        value: 'Rating',
+                        extra:
+                            wide
+                                ? const ['Born', 'Peak rating', 'Peak period']
+                                : null,
+                        header: true,
+                      ),
+                    ),
+                    SliverList.builder(
+                      itemCount: _players.length,
+                      itemBuilder:
+                          (_, index) => _PlayerRow(
                             _players[index],
                             widget.query.list,
                             rank: index + 1,
+                            showDetails: true,
+                            wide: wide,
                           ),
-            ),
-          ),
-        ],
+                    ),
+                    if (status != null) SliverToBoxAdapter(child: status),
+                  ],
+                ),
+              ),
+              SliverToBoxAdapter(
+                child: Padding(
+                  padding: const EdgeInsets.only(top: 32, bottom: 14),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      const _Title('About this ranking', small: true),
+                      const SizedBox(height: 10),
+                      _BodyCopy(widget.about),
+                    ],
+                  ),
+                ),
+              ),
+            ],
+          );
+        },
       ),
     );
   }
 }
 
 class _PlayerRow extends ConsumerWidget {
-  const _PlayerRow(this.player, this.list, {this.rank, this.compact = false});
+  const _PlayerRow(
+    this.player,
+    this.list, {
+    this.rank,
+    this.compact = false,
+    this.showDetails = false,
+    this.wide = false,
+  });
 
   final RankedPlayer player;
   final RankingList list;
   final int? rank;
   final bool compact;
+  final bool showDetails;
+  final bool wide;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -753,16 +1015,28 @@ class _PlayerRow extends ConsumerWidget {
       );
     }
 
+    final displayName = _presentPlayerName(name);
+    final peak = player.peak(list);
+    final born = player.birthYear?.toString() ?? '–';
+    final peakRating = peak.rating?.toString() ?? '–';
+    final peakPeriod =
+        peak.period == null
+            ? '–'
+            : DateFormat('MMM yyyy', 'en_US').format(peak.period!);
     final row = DesktopRankingsButton(
       onPress: open,
       child: _Row(
         rank: rank == null ? null : desktopPlayerRankLabel(rank!),
-        label: [
-          if (player.title case final title? when title.isNotEmpty) title,
-          name,
-        ].join(' '),
+        label: displayName,
+        title: player.title,
         flag: player.federation,
-        value: player.rating(list)?.toString(),
+        value: player.rating(list)?.toString() ?? '–',
+        inactive: showDetails && player.inactive,
+        subtitle:
+            showDetails && !wide
+                ? 'Born $born  ·  Peak $peakRating  ·  $peakPeriod'
+                : null,
+        extra: showDetails && wide ? [born, peakRating, peakPeriod] : null,
         compact: compact,
       ),
     );
@@ -815,11 +1089,17 @@ class _PlayerRow extends ConsumerWidget {
 }
 
 class _FederationRow extends StatelessWidget {
-  const _FederationRow(this.entry, this.navigate, {this.showRank = true});
+  const _FederationRow(
+    this.entry,
+    this.navigate, {
+    this.showRank = true,
+    this.directory = false,
+  });
 
   final RankedFederation entry;
   final _Navigate navigate;
   final bool showRank;
+  final bool directory;
 
   @override
   Widget build(BuildContext context) => DesktopRankingsButton(
@@ -831,9 +1111,19 @@ class _FederationRow extends StatelessWidget {
       flag: entry.code,
       label: entry.name,
       value: showRank ? entry.average?.toString() ?? '–' : entry.code,
+      directory: directory,
+      subtitle: directory ? '${entry.code} · Player rankings' : null,
     ),
   );
 }
+
+const _wideRankingTable = 850.0;
+const _tableWidths = [76.0, 112.0, 102.0];
+const _ratingText = TextStyle(
+  color: kPrimaryColor,
+  fontWeight: FontWeight.w700,
+  fontFeatures: [FontFeature.tabularFigures()],
+);
 
 class _Row extends StatelessWidget {
   const _Row({
@@ -841,184 +1131,170 @@ class _Row extends StatelessWidget {
     required this.label,
     this.flag,
     this.value,
+    this.title,
+    this.subtitle,
+    this.extra,
     this.header = false,
     this.compact = false,
+    this.inactive = false,
+    this.directory = false,
   });
 
   final String? rank;
   final String label;
   final String? flag;
   final String? value;
+  final String? title;
+  final String? subtitle;
+  final List<String>? extra;
   final bool header;
   final bool compact;
+  final bool inactive;
+  final bool directory;
 
   @override
-  Widget build(BuildContext context) => Container(
-    height: compact ? 40 : 44,
-    padding: const EdgeInsets.symmetric(horizontal: 10),
+  Widget build(BuildContext context) => DecoratedBox(
     decoration: BoxDecoration(
-      border: Border(bottom: BorderSide(color: kDividerColor)),
+      border:
+          directory
+              ? null
+              : const Border(bottom: BorderSide(color: kDividerColor)),
     ),
-    child: Row(
-      children: [
-        if (rank != null)
-          SizedBox(
-            width: compact ? 24 : 48,
-            child: Text(rank!, style: const TextStyle(color: kWhiteColor70)),
-          ),
-        if (flag != null) ...[
-          FederationFlag(federation: flag, width: 18, height: 12),
-          const SizedBox(width: 8),
-        ],
-        Expanded(
-          child: Text(
-            label,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: TextStyle(
-              fontSize: 13,
-              color: header ? kWhiteColor70 : kWhiteColor,
-              fontWeight: header ? FontWeight.w600 : FontWeight.w500,
-            ),
-          ),
-        ),
-        if (value != null) ...[
-          const SizedBox(width: 8),
-          Text(
-            value!,
-            style: TextStyle(
-              color: header ? kWhiteColor70 : kWhiteColor,
-              fontWeight: FontWeight.w600,
-              fontFeatures: const [FontFeature.tabularFigures()],
-            ),
-          ),
-        ],
-      ],
-    ),
-  );
-}
-
-class _Directory extends StatelessWidget {
-  const _Directory({
-    required this.title,
-    required this.actions,
-    this.children = const [],
-    this.body,
-  });
-
-  final String title;
-  final List<Widget> actions;
-  final List<Widget> children;
-  final Widget? body;
-
-  @override
-  Widget build(BuildContext context) => Padding(
-    padding: const EdgeInsets.all(24),
-    child: Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        Wrap(spacing: 8, runSpacing: 8, children: actions),
-        const SizedBox(height: 12),
-        _Title(title),
-        const SizedBox(height: 12),
-        if (body == null)
-          Expanded(child: ListView(children: children))
-        else ...[
-          ...children,
-          if (children.isNotEmpty) const SizedBox(height: 12),
-          Expanded(child: body!),
-        ],
-      ],
-    ),
-  );
-}
-
-class _ScopeOptions extends StatelessWidget {
-  const _ScopeOptions(this.all, this.select);
-  final bool all;
-  final ValueChanged<bool> select;
-
-  @override
-  Widget build(BuildContext context) => Wrap(
-    spacing: 4,
-    children: [
-      _Action('Active', () => select(false), selected: !all),
-      _Action('All players', () => select(true), selected: all),
-    ],
-  );
-}
-
-class _Title extends StatelessWidget {
-  const _Title(this.label, {this.small = false});
-  final String label;
-  final bool small;
-
-  @override
-  Widget build(BuildContext context) => Semantics(
-    header: true,
-    child: Text(
-      label,
-      style: TextStyle(
-        color: kWhiteColor,
-        fontWeight: FontWeight.w700,
-        fontSize: small ? 17 : 25,
-      ),
-    ),
-  );
-}
-
-class _SectionHeading extends StatelessWidget {
-  const _SectionHeading({required this.title, required this.action, super.key});
-  final String title;
-  final Widget action;
-
-  @override
-  Widget build(BuildContext context) => Wrap(
-    spacing: 12,
-    runSpacing: 4,
-    crossAxisAlignment: WrapCrossAlignment.center,
-    children: [_Title(title, small: true), action],
-  );
-}
-
-class _Panel extends StatelessWidget {
-  const _Panel({required this.child});
-  final Widget child;
-
-  @override
-  Widget build(BuildContext context) => Container(
-    decoration: BoxDecoration(
-      color: kBlack2Color,
-      borderRadius: BorderRadius.circular(8),
-      border: Border.all(color: kDividerColor),
-    ),
-    clipBehavior: Clip.antiAlias,
-    child: child,
-  );
-}
-
-class _Action extends StatelessWidget {
-  const _Action(this.label, this.onPress, {this.selected = false});
-  final String label;
-  final VoidCallback onPress;
-  final bool selected;
-
-  @override
-  Widget build(BuildContext context) => DesktopRankingsButton(
-    onPress: onPress,
-    selected: selected,
     child: Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 8),
-      child: Text(
-        label,
-        style: TextStyle(
-          color: selected ? kPrimaryColor : kWhiteColor70,
-          fontSize: 13,
-          fontWeight: FontWeight.w600,
+      padding: EdgeInsets.symmetric(
+        horizontal: compact ? 14 : 16,
+        vertical: header || compact ? 10 : 12,
+      ),
+      child: ConstrainedBox(
+        constraints: BoxConstraints(minHeight: compact ? 28 : 26),
+        child: Row(
+          children: [
+            if (rank != null)
+              SizedBox(
+                width: compact ? 26 : 48,
+                child: Text(
+                  rank!,
+                  style: TextStyle(
+                    color: kWhiteColor70,
+                    fontSize: header ? 11 : 13,
+                    fontWeight: FontWeight.w700,
+                    fontFeatures: const [FontFeature.tabularFigures()],
+                  ),
+                ),
+              ),
+            if (flag != null) ...[
+              FederationFlag(
+                federation: flag,
+                width: directory ? 36 : 20,
+                height: directory ? 24 : 14,
+              ),
+              const SizedBox(width: 8),
+            ],
+            Expanded(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      Flexible(
+                        child: Text.rich(
+                          TextSpan(
+                            style: TextStyle(
+                              color: header ? kWhiteColor70 : kWhiteColor,
+                              fontSize: header ? 11 : 14,
+                              fontWeight: FontWeight.w600,
+                            ),
+                            children: [
+                              if (title case final title? when title.isNotEmpty)
+                                TextSpan(
+                                  text: '$title ',
+                                  style: const TextStyle(color: kPrimaryColor),
+                                ),
+                              TextSpan(
+                                text: header ? label.toUpperCase() : label,
+                              ),
+                            ],
+                          ),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ),
+                      if (inactive) ...[
+                        const SizedBox(width: 6),
+                        const _Eyebrow('Inactive', muted: true),
+                      ],
+                    ],
+                  ),
+                  if (subtitle != null) ...[
+                    const SizedBox(height: 4),
+                    Text(
+                      subtitle!,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        color: kWhiteColor70,
+                        fontSize: 11,
+                      ),
+                    ),
+                  ],
+                ],
+              ),
+            ),
+            if (value != null) ...[
+              const SizedBox(width: 8),
+              SizedBox(
+                width: extra != null ? 72 : null,
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.end,
+                  children: [
+                    Text(
+                      header ? value!.toUpperCase() : value!,
+                      textAlign: TextAlign.right,
+                      style:
+                          header
+                              ? const TextStyle(
+                                color: kWhiteColor70,
+                                fontSize: 11,
+                                fontWeight: FontWeight.w700,
+                              )
+                              : _ratingText.copyWith(
+                                fontSize: compact ? 14 : 16,
+                              ),
+                    ),
+                    if (directory) const _Eyebrow('Top 10 avg.', muted: true),
+                  ],
+                ),
+              ),
+            ],
+            if (extra case final values?)
+              for (final (index, text) in values.indexed)
+                SizedBox(
+                  width: _tableWidths[index],
+                  child: Text(
+                    header ? text.toUpperCase() : text,
+                    textAlign: TextAlign.right,
+                    style: TextStyle(
+                      color: kWhiteColor70,
+                      fontSize: header ? 11 : 13,
+                      fontWeight: header ? FontWeight.w700 : FontWeight.w500,
+                      fontFeatures: const [FontFeature.tabularFigures()],
+                    ),
+                  ),
+                ),
+          ],
         ),
       ),
     ),
   );
+}
+
+String _presentPlayerName(String name) {
+  final comma = name.indexOf(',');
+  if (comma < 0) return name;
+  return '${name.substring(comma + 1).trim()} ${name.substring(0, comma).trim()}'
+      .trim();
 }
 
 class _Message extends StatelessWidget {

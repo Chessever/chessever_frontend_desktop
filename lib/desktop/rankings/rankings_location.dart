@@ -23,29 +23,58 @@ enum RankingGroup {
   final String suffix;
 }
 
-typedef RankingCategory = ({String slug, String label, RankingList list});
+typedef RankingCategory =
+    ({
+      String slug,
+      String label,
+      String description,
+      RankingList list,
+      RankingGroup? group,
+    });
 
-RankingCategory rankingCategory(RankingList list, RankingGroup group) => (
-  slug: '${list.name}-${group.suffix}',
-  label: '${list.label} · ${group.label}',
-  list: list,
-);
+RankingCategory rankingCategory(RankingList list, RankingGroup group) {
+  final (title, audience) = switch (group) {
+    RankingGroup.open => ('Rating Leaders', 'the strongest chess players'),
+    RankingGroup.women => ("Women's Leaders", 'leading women chess players'),
+    RankingGroup.juniors => (
+      'Junior Rating Leaders',
+      'under-20 junior chess players',
+    ),
+    RankingGroup.girls => (
+      'Girls Rating Leaders',
+      'under-20 girls chess players',
+    ),
+  };
+  return (
+    slug: '${list.name}-${group.suffix}',
+    label: '${list.label} $title',
+    description: 'FIDE ${list.name} ratings for $audience.',
+    list: list,
+    group: group,
+  );
+}
 
 const featuredRankingCategories = <RankingCategory>[
   (
     slug: 'grandmaster-leaders',
-    label: 'Grandmasters',
+    label: 'Grandmaster Leaders',
+    description: 'Top FIDE-rated grandmasters by classical rating.',
     list: RankingList.classical,
+    group: null,
   ),
   (
     slug: 'women-grandmaster-leaders',
-    label: 'Women Grandmasters',
+    label: 'Women Grandmaster Leaders',
+    description: 'Top FIDE-rated women grandmasters and WGM title holders.',
     list: RankingList.classical,
+    group: null,
   ),
   (
     slug: 'federation-leaders',
     label: 'Federation Leaders',
+    description: 'Compare the top FIDE federation leaders by classical rating.',
     list: RankingList.classical,
+    group: null,
   ),
 ];
 

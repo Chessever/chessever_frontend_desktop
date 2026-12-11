@@ -94,6 +94,8 @@ void main() {
   testWidgets(
     'pagination retains rows on failure, resets on filter change, and opens a profile',
     (tester) async {
+      await tester.binding.setSurfaceSize(const Size(1200, 900));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
       final calls = <Uri>[];
       final client = MockClient((request) async {
         final uri = request.url;
@@ -109,7 +111,14 @@ void main() {
         return http.Response(
           jsonEncode({
             'players': [
-              {'fideid': id, 'name': 'Player $id', 'rating': 2800 - id},
+              {
+                'fideid': id,
+                'name': 'Player $id',
+                'rating': 2800 - id,
+                'birthday': 1995,
+                'peak_rating': 2855,
+                'peak_rating_period': '2025-10-01',
+              },
             ],
             'nextCursor': id == 1 ? 'next' : null,
           }),
@@ -142,7 +151,23 @@ void main() {
         ),
       );
       await tester.pumpAndSettle();
+      expect(find.text('Classical Rating Leaders'), findsWidgets);
+      expect(find.text('BORN'), findsOneWidget);
+      expect(find.text('PEAK RATING'), findsOneWidget);
+      expect(find.text('PEAK PERIOD'), findsOneWidget);
+      expect(find.text('1995'), findsOneWidget);
+      expect(find.text('2855'), findsOneWidget);
+      expect(find.text('Oct 2025'), findsOneWidget);
       expect(find.text('Player 1'), findsOneWidget);
+      await tester.binding.setSurfaceSize(const Size(430, 760));
+      await tester.pumpAndSettle();
+      expect(find.text('PEAK RATING'), findsNothing);
+      final compactDetails = find.textContaining('Born 1995');
+      await tester.scrollUntilVisible(compactDetails, 160);
+      expect(compactDetails, findsOneWidget);
+      expect(tester.takeException(), isNull);
+      await tester.binding.setSurfaceSize(const Size(1200, 900));
+      await tester.pumpAndSettle();
       await tester.tap(find.text('Load more'));
       await tester.pumpAndSettle();
       expect(find.text('Player 1'), findsOneWidget);
@@ -265,7 +290,11 @@ void main() {
       await tester.tap(find.text('Norway').first);
       await tester.pumpAndSettle();
       expect(calls.last.path, '/api/chess-players/country/NOR');
-      await tester.tap(find.text('Blitz').first);
+      expect(find.text('Norway player rankings'), findsOneWidget);
+      final blitz = find.text('Blitz').first;
+      await tester.ensureVisible(blitz);
+      await tester.pumpAndSettle();
+      await tester.tap(blitz);
       await tester.pump(const Duration(milliseconds: 250));
       await tester.pumpAndSettle();
       expect(calls.last.queryParameters, {'list': 'blitz'});
@@ -273,6 +302,17 @@ void main() {
         container.read(desktopWebLocationProvider),
         '/chess-players/country/norway?list=blitz',
       );
+
+      await openDesktopWebLocation(
+        Uri.parse('/chess-players/countries'),
+        container,
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('1 federation'), findsOneWidget);
+      await tester.enterText(find.byType(TextField), 'unknown');
+      await tester.pumpAndSettle();
+      expect(find.text('0 federations'), findsOneWidget);
+      expect(find.text('No matching federations.'), findsOneWidget);
     },
   );
 }

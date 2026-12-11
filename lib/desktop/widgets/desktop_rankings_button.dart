@@ -1,3 +1,4 @@
+import 'package:chessever/desktop/widgets/desktop_toolbar_metrics.dart';
 import 'package:chessever/theme/app_theme.dart';
 import 'package:flutter/widgets.dart';
 import 'package:forui/forui.dart';
@@ -8,10 +9,12 @@ class DesktopRankingsButton extends StatelessWidget {
     required this.child,
     required this.onPress,
     this.selected = false,
+    this.outlined = false,
   });
   final Widget child;
   final VoidCallback onPress;
   final bool selected;
+  final bool outlined;
 
   @override
   Widget build(BuildContext context) => FButton.raw(
@@ -24,14 +27,25 @@ class DesktopRankingsButton extends StatelessWidget {
             color:
                 selected ? kPrimaryColor.withValues(alpha: .16) : kBlack3Color,
             border: Border.all(color: kPrimaryColor.withValues(alpha: .35)),
-            borderRadius: BorderRadius.circular(8),
+            borderRadius: BorderRadius.circular(desktopToolbarControlRadius),
           ),
           WidgetState.any: BoxDecoration(
             color:
                 selected
                     ? kPrimaryColor.withValues(alpha: .10)
+                    : outlined
+                    ? kBlack2Color
                     : const Color(0x00000000),
-            borderRadius: BorderRadius.circular(8),
+            border:
+                outlined
+                    ? Border.all(
+                      color:
+                          selected
+                              ? kPrimaryColor.withValues(alpha: .50)
+                              : kDividerColor,
+                    )
+                    : null,
+            borderRadius: BorderRadius.circular(desktopToolbarControlRadius),
           ),
         }),
       ),

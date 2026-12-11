@@ -20,6 +20,15 @@ typedef RankingPlayers = ({List<RankedPlayer> players, String? nextCursor});
 typedef RankingQuery =
     ({String? category, String? country, RankingList list, bool all});
 
+typedef RankingPeak = ({int? rating, DateTime? period});
+
+RankingPeak _readPeak(Map<String, dynamic> json, String prefix) => (
+  rating: json['${prefix}peak_rating'] as int?,
+  period: DateTime.tryParse(
+    json['${prefix}peak_rating_period'] as String? ?? '',
+  ),
+);
+
 class RankedPlayer {
   RankedPlayer.fromJson(Map<String, dynamic> json)
     : id = (json['fideid'] ?? json['fideId']) as int,
@@ -29,7 +38,13 @@ class RankedPlayer {
       classical = json['rating'] as int?,
       rapid = json['rapid_rating'] as int?,
       blitz = json['blitz_rating'] as int?,
-      profilePath = json['profilePath'] as String?;
+      profilePath = json['profilePath'] as String?,
+      birthYear = json['birthday'] as int?,
+      inactive =
+          (json['flag'] as String?)?.toLowerCase().contains('i') ?? false,
+      classicalPeak = _readPeak(json, ''),
+      rapidPeak = _readPeak(json, 'rapid_'),
+      blitzPeak = _readPeak(json, 'blitz_');
 
   final int id;
   final String name;
@@ -39,6 +54,17 @@ class RankedPlayer {
   final int? rapid;
   final int? blitz;
   final String? profilePath;
+  final int? birthYear;
+  final bool inactive;
+  final RankingPeak classicalPeak;
+  final RankingPeak rapidPeak;
+  final RankingPeak blitzPeak;
+
+  RankingPeak peak(RankingList list) => switch (list) {
+    RankingList.classical => classicalPeak,
+    RankingList.rapid => rapidPeak,
+    RankingList.blitz => blitzPeak,
+  };
 
   int? rating(RankingList list) => switch (list) {
     RankingList.classical => classical,
