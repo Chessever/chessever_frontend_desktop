@@ -14,6 +14,7 @@ import 'package:chessever/repository/supabase/game/game_stream_repository.dart';
 import 'package:chessever/screens/chessboard/provider/current_eval_provider.dart';
 import 'package:chessever/screens/chessboard/widgets/evaluation_bar_widget.dart';
 import 'package:chessever/screens/tour_detail/games_tour/models/games_tour_model.dart';
+import 'package:chessever/screens/tour_detail/games_tour/widgets/game_card_wrapper/live_game_card_provider.dart';
 import 'package:chessever/utils/responsive_helper.dart';
 
 const _kFen = 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1';
@@ -62,6 +63,113 @@ class _FakeGameStreamRepository extends GameStreamRepository {
 }
 
 void main() {
+  testWidgets('grouped cards keep live updates and open the current game', (
+    tester,
+  ) async {
+    final scroll = ScrollController();
+    addTearDown(scroll.dispose);
+    final repository = _FakeGameStreamRepository();
+    final opened = <String>[];
+    final games = {
+      for (final id in ['a', 'b', 'c', 'd'])
+        id: _game(id: id, status: GameStatus.ongoing).copyWith(fen: _kFen),
+    };
+
+    Future<void> show(
+      DesktopCardLayout layout,
+      List<List<String>> groups,
+    ) async {
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            boardSettingsProviderNew.overrideWith(
+              _EvaluationBarOffNotifier.new,
+            ),
+            engineSettingsProviderNew.overrideWith(
+              _EngineSettingsOnNotifier.new,
+            ),
+            gameStreamRepositoryProvider.overrideWithValue(repository),
+          ],
+          child: MaterialApp(
+            home: Scaffold(
+              body: CustomScrollView(
+                controller: scroll,
+                slivers: [
+                  for (final ids in groups)
+                    DesktopGameCardsSliverFlow(
+                      layout: layout,
+                      itemCount: ids.length,
+                      itemBuilder: (_, index) {
+                        final id = ids[index];
+                        return LiveDesktopGameCard(
+                          game: games[id]!,
+                          layout: layout,
+                          tournamentTitle: 'Test Event',
+                          onTap: () => opened.add(id),
+                        );
+                      },
+                    ),
+                  const SliverToBoxAdapter(child: SizedBox(height: 800)),
+                ],
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pump();
+      await tester.pump();
+    }
+
+    final cards = find.byType(DesktopGameCard);
+    List<DesktopGameCard> visible() =>
+        tester.widgetList<DesktopGameCard>(cards).toList();
+    await show(DesktopCardLayout.compact, [
+      ['a', 'b'],
+      ['c'],
+    ]);
+    final sibling = visible()[1];
+    final container = ProviderScope.containerOf(tester.element(cards.first));
+    final live = container.read(baseGameProvider('a').notifier);
+
+    // Feed the card's actual Riverpod subscription without replacing its sliver.
+    scroll.jumpTo(8);
+    await tester.pump();
+    const afterNf3 =
+        'rnbqkbnr/pppppppp/8/8/8/5N2/PPPPPPPP/RNBQKB1R b KQkq - 1 1';
+    live.state = games['a']!.copyWith(fen: afterNf3, lastMove: 'g1f3');
+    await tester.pump();
+    expect(visible().first.data.fen, afterNf3);
+    expect(visible().first.data.lastMove, 'g1f3');
+    live.state = live.state!.copyWith(whiteClockSeconds: 59);
+    await tester.pump();
+    expect(visible().first.data.whiteClockSeconds, 59);
+    live.state = live.state!.copyWith(gameStatus: GameStatus.whiteWins);
+    await tester.pump();
+    expect(visible().first.data.status, GameStatus.whiteWins);
+    expect(visible()[1], same(sibling));
+
+    // The same group sizes can represent a different filter and order.
+    await show(DesktopCardLayout.compact, [
+      ['c', 'd'],
+      ['a'],
+    ]);
+    expect(visible().map((card) => card.data.id), ['c', 'd', 'a']);
+    await tester.tap(cards.first);
+    expect(opened, ['c']);
+    await show(DesktopCardLayout.list, [
+      ['d', 'a'],
+    ]);
+    expect(visible().map((card) => card.data.id), ['d', 'a']);
+    expect(
+      visible().every((card) => card.layout == DesktopCardLayout.list),
+      isTrue,
+    );
+    await tester.tap(cards.first);
+    expect(opened, ['c', 'd']);
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pump(const Duration(seconds: 1));
+  });
+
   testWidgets(
     'game opens with one tap and shows actions on long press on phone web',
     (tester) async {
