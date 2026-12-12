@@ -19,8 +19,8 @@ import 'package:chessever/desktop/state/desktop_tabs.dart';
 import 'package:chessever/desktop/state/combined_tournament.dart';
 import 'package:chessever/desktop/widgets/desktop_dialog_button.dart';
 import 'package:chessever/desktop/widgets/broadcast_video_panel.dart';
-import 'package:chessever/desktop/widgets/desktop_scroll_controller.dart';
 import 'package:chessever/desktop/widgets/desktop_segmented_tabs.dart';
+import 'package:chessever/desktop/widgets/scroll_edge_arrows.dart';
 import 'package:chessever/desktop/widgets/desktop_toast.dart';
 import 'package:chessever/desktop/widgets/desktop_team_standings_view.dart';
 import 'package:chessever/repository/supabase/group_broadcast/group_broadcast.dart';
@@ -1102,73 +1102,73 @@ class _EventPage extends HookConsumerWidget {
                                   )),
                             ),
                     ],
-                    if (details.editions.isNotEmpty &&
-                        const {
-                          EventSection.games,
-                          EventSection.results,
-                          EventSection.schedule,
-                        }.contains(section))
-                      _EventOption(
-                        label: 'Edition',
-                        items: details.editions,
-                        selection: edition,
-                        onChange:
-                            (id) => navigate((
-                              slug: card.slug,
-                              section: section,
-                              edition: id,
-                              tour: null,
-                              round: null,
-                              coverage: null,
-                              combined: false,
-                            )),
-                      ),
-                    if (isGames && details.canCombine)
-                      DesktopSegmentedTabs(
-                        tabs: const [
-                          DesktopSegmentedTab(
-                            value: false,
-                            label: 'Selected section',
-                          ),
-                          DesktopSegmentedTab(value: true, label: 'Combined'),
-                        ],
-                        selected: normalized.combined,
-                        wrap: true,
-                        onChanged:
-                            (combined) => navigate((
-                              slug: card.slug,
-                              section: section,
-                              edition: normalized.edition,
-                              tour: normalized.tour,
-                              round: null,
-                              coverage: null,
-                              combined: combined,
-                            )),
-                      ),
-                    if (details.tours.length > 1 &&
-                        const {
-                          EventSection.games,
-                          EventSection.results,
-                          EventSection.schedule,
-                        }.contains(section))
-                      _EventOption(
-                        label: 'Section',
-                        items: details.tours,
-                        selection: tour,
-                        onChange:
-                            (id) => navigate((
-                              slug: card.slug,
-                              section: section,
-                              edition: edition,
-                              tour: id,
-                              round: null,
-                              coverage: normalized.coverage,
-                              combined: false,
-                            )),
-                      ),
                   ],
                 ),
                 actions: [
+                  if (details.editions.isNotEmpty &&
+                      const {
+                        EventSection.games,
+                        EventSection.results,
+                        EventSection.schedule,
+                      }.contains(section))
+                    _EventOption(
+                      label: 'Edition',
+                      items: details.editions,
+                      selection: edition,
+                      onChange:
+                          (id) => navigate((
+                            slug: card.slug,
+                            section: section,
+                            edition: id,
+                            tour: null,
+                            round: null,
+                            coverage: null,
+                            combined: false,
+                          )),
+                    ),
+                  if (isGames && details.canCombine)
+                    DesktopSegmentedTabs(
+                      tabs: const [
+                        DesktopSegmentedTab(
+                          value: false,
+                          label: 'Selected section',
+                        ),
+                        DesktopSegmentedTab(value: true, label: 'Combined'),
+                      ],
+                      selected: normalized.combined,
+                      wrap: true,
+                      onChanged:
+                          (combined) => navigate((
+                            slug: card.slug,
+                            section: section,
+                            edition: normalized.edition,
+                            tour: normalized.tour,
+                            round: null,
+                            coverage: null,
+                            combined: combined,
+                          )),
+                    ),
+                  if (details.tours.length > 1 &&
+                      const {
+                        EventSection.games,
+                        EventSection.results,
+                        EventSection.schedule,
+                      }.contains(section))
+                    _EventOption(
+                      label: 'Section',
+                      items: details.tours,
+                      selection: tour,
+                      onChange:
+                          (id) => navigate((
+                            slug: card.slug,
+                            section: section,
+                            edition: edition,
+                            tour: id,
+                            round: null,
+                            coverage: normalized.coverage,
+                            combined: false,
+                          )),
+                    ),
                   if (isGames &&
                       details.rounds.isNotEmpty &&
                       !normalized.combined)
@@ -1379,45 +1379,31 @@ class _EventToolbar extends StatelessWidget {
   final Widget navigation;
   final List<Widget> actions;
 
-  Widget _scroll(Widget child) => DesktopScrollHost(
-    child: SingleChildScrollView(
-      scrollDirection: Axis.horizontal,
-      child: child,
-    ),
-  );
-
   @override
   Widget build(BuildContext context) => ColoredBox(
     color: kBackgroundColor,
     child: Padding(
       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-      child: LayoutBuilder(
-        builder: (context, bounds) {
-          final trailing = Row(
-            mainAxisSize: MainAxisSize.min,
-            spacing: 12,
-            children: actions,
-          );
-          if (bounds.maxWidth >= 1000) {
-            return Row(
-              spacing: 16,
-              children: [
-                Expanded(child: _scroll(navigation)),
-                if (actions.isNotEmpty) trailing,
-              ],
-            );
-          }
-          return _scroll(
-            ConstrainedBox(
-              constraints: BoxConstraints(minWidth: bounds.maxWidth),
-              child: Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                spacing: 16,
-                children: [navigation, if (actions.isNotEmpty) trailing],
-              ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        spacing: 8,
+        children: [
+          ScrollEdgeArrows(
+            axis: Axis.horizontal,
+            shrinkWrap: true,
+            child: SingleChildScrollView(
+              scrollDirection: Axis.horizontal,
+              child: navigation,
             ),
-          );
-        },
+          ),
+          if (actions.isNotEmpty)
+            Wrap(
+              spacing: 12,
+              runSpacing: 8,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              children: actions,
+            ),
+        ],
       ),
     ),
   );
@@ -1471,7 +1457,7 @@ class _EventOption extends StatelessWidget {
           label,
           style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600),
         ),
-        Semantics(label: label, child: select),
+        Flexible(child: Semantics(label: label, child: select)),
       ],
     );
   }

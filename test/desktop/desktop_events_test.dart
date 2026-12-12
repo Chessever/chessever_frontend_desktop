@@ -3,7 +3,6 @@ import 'dart:convert';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:forui/forui.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
@@ -273,7 +272,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Player One'), findsOneWidget);
   });
-  testWidgets('coverage, roster and round controls share one toolbar row', (
+  testWidgets('event tabs stay on one line above responsive controls', (
     tester,
   ) async {
     await tester.binding.setSurfaceSize(const Size(1280, 800));
@@ -282,11 +281,26 @@ void main() {
       (_) async => http.Response(
         jsonEncode({
           'card': {'slug': 'league', 'title': 'League', 'state': 'live'},
-          'sections': ['about', 'games', 'players', 'results'],
+          'sections': [
+            'about',
+            'games',
+            'players',
+            'results',
+            'schedule',
+            'news',
+          ],
           'initialSection': 'games',
-          'coverage': ['standings', 'players'],
+          'coverage': ['standings', 'players', 'board-prizes'],
+          'editions': [
+            {'id': '2026', 'title': '2026'},
+          ],
+          'tours': [
+            {'id': 'open', 'title': 'Open'},
+            {'id': 'women', 'title': 'Women'},
+          ],
+          'canCombine': true,
           'rounds': [
-            {'id': 'round-1', 'title': 'Round 1'},
+            {'id': 'round-1', 'slug': 'round-1', 'title': 'Round 1'},
           ],
         }),
         200,
@@ -317,19 +331,30 @@ void main() {
     expect(find.text('Standings'), findsOneWidget);
     final games = tester.getCenter(find.text('Games'));
     final round = tester.getCenter(find.text('Round'));
-    final roundPicker = find.byWidgetPredicate(
-      (widget) => widget is FSelect<String>,
+    final roundPicker = find.byKey(
+      const ValueKey<(String, String?)>(('Round', '')),
     );
     final rounds = tester.getCenter(roundPicker);
-    expect(round.dy, closeTo(games.dy, 2));
+    expect(round.dy, greaterThan(games.dy));
     expect(rounds.dy, closeTo(round.dy, 2));
-    expect(round.dx, greaterThan(games.dx));
     expect(rounds.dx, greaterThan(round.dx));
+    for (final label in ['Edition', 'Section', 'Combined']) {
+      expect(tester.getCenter(find.text(label)).dy, greaterThan(games.dy));
+    }
     await tester.binding.setSurfaceSize(const Size(390, 720));
     await tester.pumpAndSettle();
     expect(tester.takeException(), isNull);
-    await tester.ensureVisible(roundPicker);
+    final narrowGames = tester.getCenter(find.text('Games'));
+    final narrowRound = tester.getCenter(roundPicker);
+    expect(narrowRound.dy, greaterThan(narrowGames.dy));
+    final news = find.text('News');
+    expect(tester.getCenter(news).dy, closeTo(narrowGames.dy, 2));
+    expect(news.hitTestable(), findsNothing);
+    await tester.ensureVisible(news);
     await tester.pumpAndSettle();
+    expect(news.hitTestable(), findsOneWidget);
+    expect(tester.getCenter(roundPicker), narrowRound);
+    expect(roundPicker.hitTestable(), findsOneWidget);
     await tester.tap(roundPicker);
     await tester.pumpAndSettle();
     final roundOption = find.byWidgetPredicate(
