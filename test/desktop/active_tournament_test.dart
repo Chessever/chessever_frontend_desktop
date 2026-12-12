@@ -14,11 +14,16 @@ import 'package:chessever/desktop/state/active_board_game.dart';
 import 'package:chessever/desktop/state/active_tournament.dart';
 import 'package:chessever/desktop/state/desktop_tabs.dart';
 import 'package:chessever/desktop/panes/tournament_detail_pane.dart';
+import 'package:chessever/providers/for_you_games_logic.dart';
+import 'package:chessever/providers/for_you_games_provider.dart';
+import 'package:chessever/repository/supabase/game/games.dart';
 import 'package:chessever/repository/supabase/group_broadcast/group_broadcast.dart';
 import 'package:chessever/repository/supabase/group_broadcast/group_tour_repository.dart';
 import 'package:chessever/repository/supabase/tour/tour.dart';
 import 'package:chessever/repository/supabase/tour/tour_repository.dart';
 import 'package:chessever/screens/group_event/model/tour_event_card_model.dart';
+import 'package:chessever/screens/tour_detail/games_tour/models/games_tour_model.dart';
+import 'package:chessever/screens/tour_detail/games_tour/providers/games_tour_provider.dart';
 import 'package:chessever/screens/tour_detail/games_tour/providers/live_tour_id_provider.dart';
 import 'package:chessever/screens/tour_detail/provider/tour_detail_mode_provider.dart';
 import 'package:chessever/widgets/persistent_tab_state.dart';
@@ -84,19 +89,110 @@ void main() {
     },
   );
 
-  for (final (tour, stale) in [
-    ('tour-1', false),
-    ('redirected', false),
-    ('tour-1', true),
+  for (final (id, slug, previewFails) in [
+    ('tour-1', 'serbian-cup', false),
+    ('tour-2', 'serbian-cup', false),
+    ('tour-1', 'renamed', false),
+    ('tour-2', 'serbian-cup', true),
+    ('tour-1', 'serbian-cup', true),
+  ]) {
+    final preview = previewFails ? 'failed preview' : 'preview';
+    testWidgets('Home verifies $preview against primary $id / $slug', (
+      tester,
+    ) async {
+      final repo = _DelayedPrimary();
+      final calls = <(String?, String?)>[];
+      final reader = DesktopEventsReader(
+        MockClient((request) async {
+          final q = request.url.queryParameters;
+          calls.add((q['id'], q['slug']));
+          if (previewFails && calls.length == 1) {
+            throw http.ClientException('Preview no longer resolves');
+          }
+          final target =
+              q['id'] == id && q['slug'] == slug ? 'correct' : 'wrong';
+          return http.Response('{"path":"/events/$target/games"}', 200);
+        }),
+      );
+      final container = ProviderContainer(
+        overrides: [
+          groupBroadcastRepositoryProvider.overrideWithValue(repo),
+          desktopEventsReaderProvider.overrideWithValue(reader),
+        ],
+      );
+      addTearDown(container.dispose);
+      container.read(forYouTopGamesSnapshotCacheProvider.notifier).state = {
+        'event-1': ForYouEventGamesSnapshot(
+          eventId: 'event-1',
+          tourId: 'tour-1',
+          visibleGames: [_PreviewGame()],
+          pinnedIds: const [],
+        ),
+      };
+      late WidgetRef ref;
+      await tester.pumpWidget(
+        UncontrolledProviderScope(
+          container: container,
+          child: Consumer(
+            builder: (_, value, _) {
+              ref = value;
+              return const SizedBox();
+            },
+          ),
+        ),
+      );
+      final opening = setActiveTournament(
+        ref,
+        _event(),
+        preferEventRoute: true,
+      );
+      await tester.pump();
+      expect(container.read(desktopTabsProvider).activeId, desktopHomeTabId);
+      final early = calls.toList();
+      repo.primary.complete((id: id, slug: slug));
+      await opening;
+      await tester.pump();
+      expect(early, [('tour-1', 'serbian-cup')]);
+      expect(calls, [
+        ('tour-1', 'serbian-cup'),
+        if (id != 'tour-1' || slug != 'serbian-cup') (id, slug),
+      ]);
+      if (previewFails && calls.length == 1) {
+        final active = container.read(desktopTabsProvider).active;
+        expect(active?.kind, TabKind.tournamentDetail);
+        expect(
+          container.read(tournamentByTabIdProvider)[active!.id]?.id,
+          'event-1',
+        );
+      } else {
+        expect(
+          container.read(desktopWebLocationProvider),
+          '/events/correct/games',
+        );
+      }
+    });
+  }
+
+  for (final (tour, stale, multiple) in [
+    ('tour-1', false, false),
+    ('redirected', false, false),
+    ('tour-1', true, false),
+    ('tour-1', false, true),
   ]) {
     final scenario =
-        stale ? 'a group that lost its tour' : 'catalog tour $tour';
+        stale
+            ? 'a group that lost its tour'
+            : multiple
+            ? 'a multi-tour event'
+            : 'catalog tour $tour';
     testWidgets('Home resolves the correct group for $scenario', (
       tester,
     ) async {
       await tester.binding.setSurfaceSize(const Size(1280, 800));
       addTearDown(() => tester.binding.setSurfaceSize(null));
       final repo = _UnavailableCoverage(stale);
+      final startedGames = <String>[];
+      final disposedGames = <String>[];
       final client = MockClient((request) async {
         if (request.url.path.endsWith('/resolve')) {
           return http.Response('{"path":"/events/serbian-cup/games"}', 200);
@@ -107,6 +203,10 @@ void main() {
             'sections': ['games'],
             'initialSection': 'games',
             'tour': tour,
+            'tours': [
+              {'id': tour, 'title': 'Cup'},
+              if (multiple) {'id': 'other-tour', 'title': 'Open'},
+            ],
           }),
           200,
         );
@@ -116,6 +216,11 @@ void main() {
           overrides: [
             groupBroadcastRepositoryProvider.overrideWithValue(repo),
             tourRepositoryProvider.overrideWithValue(repo),
+            gamesTourProvider.overrideWith((ref, id) {
+              startedGames.add(id);
+              ref.onDispose(() => disposedGames.add(id));
+              return _PendingGames();
+            }),
             liveTourIdProvider.overrideWith((ref) => Stream.value(const [])),
             desktopEventsReaderProvider.overrideWithValue(
               DesktopEventsReader(client),
@@ -150,6 +255,8 @@ void main() {
       // stale groups must fall back once to the original tour lookup.
       expect(repo.lookups, [if (tour == 'tour-1') 'event-1', tour]);
       expect(repo.loadedGroups, stale ? ['event-1'] : isEmpty);
+      expect(startedGames, [if (tour == 'tour-1' && !multiple) tour]);
+      expect(disposedGames, startedGames);
       expect(find.text('Game coverage could not be loaded.'), findsOneWidget);
     });
   }
@@ -422,6 +529,28 @@ GroupEventCardModel _event({String id = 'event-1', String? title}) {
     endDate: DateTime.utc(2026, 5, 24),
     startDate: DateTime.utc(2026, 5, 21),
   );
+}
+
+class _DelayedPrimary extends _PrimaryTour {
+  final primary = Completer<({String id, String slug})?>();
+  @override
+  Future<({String id, String slug})?> getPrimaryTourSlugAndId(String groupId) =>
+      primary.future;
+}
+
+class _PreviewGame extends Fake implements GamesTourModel {
+  @override
+  String get tourId => 'tour-1';
+  @override
+  String get tourSlug => 'serbian-cup';
+}
+
+class _PendingGames extends StateNotifier<AsyncValue<List<Games>>>
+    implements GamesTourNotifier {
+  _PendingGames() : super(const AsyncLoading());
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
 
 class _UnavailableCoverage extends _PrimaryTour implements TourRepository {

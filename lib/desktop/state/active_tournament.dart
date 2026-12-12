@@ -4,6 +4,7 @@ import 'package:chessever/desktop/events/desktop_events.dart';
 import 'package:chessever/desktop/services/desktop_web_location.dart';
 
 import 'package:chessever/desktop/state/desktop_tabs.dart';
+import 'package:chessever/providers/for_you_games_provider.dart';
 import 'package:chessever/repository/supabase/group_broadcast/group_broadcast.dart';
 import 'package:chessever/repository/supabase/group_broadcast/group_tour_repository.dart';
 import 'package:chessever/screens/group_event/model/tour_event_card_model.dart';
@@ -211,17 +212,34 @@ Future<({EventLocation location, String tourId})?> _resolveTournamentEvent(
   ProviderContainer container,
   GroupEventCardModel tournament, {
   Duration catalogTimeout = const Duration(milliseconds: 2500),
+  ({String id, String slug})? preview,
 }) async {
+  Future<EventLocation?> resolve(({String id, String slug}) tour) async {
+    try {
+      return await container
+          .read(desktopEventsReaderProvider)
+          .resolveBroadcast(tour.slug, tour.id)
+          .timeout(catalogTimeout);
+    } catch (_) {
+      // An unused preview request may fail before the primary is known.
+      return null;
+    }
+  }
+
   try {
-    final primary = await container
+    final checkingPrimary = container
         .read(groupBroadcastRepositoryProvider)
         .getPrimaryTourSlugAndId(tournament.id)
         .timeout(const Duration(milliseconds: 2500));
+    // Home may feature a different section from the catalog's primary.
+    // Only reuse an in-flight resolution when both the ID and slug match.
+    final resolving = preview == null ? null : resolve(preview);
+    final primary = await checkingPrimary;
     if (primary == null) return null;
-    final location = await container
-        .read(desktopEventsReaderProvider)
-        .resolveBroadcast(primary.slug, primary.id)
-        .timeout(catalogTimeout);
+    final location =
+        await (primary == preview && resolving != null
+            ? resolving
+            : resolve(primary));
     return location == null ? null : (location: location, tourId: primary.id);
   } catch (_) {
     return null;
@@ -263,9 +281,22 @@ Future<void> setActiveTournament(
     if (!openInNewTab) {
       ref.read(_eventOpenIntentProvider.notifier).state = intent;
     }
+    final game =
+        ref
+            .read(forYouTopGamesSnapshotCacheProvider)[tournament.id]
+            ?.visibleGames
+            .firstOrNull;
+    final slug = game?.tourSlug;
     firstLocation = await _resolveTournamentEvent(
       container,
       tournament,
+      preview:
+          game != null &&
+                  game.tourId.isNotEmpty &&
+                  slug != null &&
+                  slug.isNotEmpty
+              ? (id: game.tourId, slug: slug)
+              : null,
       catalogTimeout: const Duration(seconds: 5),
     );
     if (!context.mounted ||
