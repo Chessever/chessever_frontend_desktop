@@ -1,3 +1,5 @@
+import 'package:chessever/desktop/repertoire/repertoire_sync.dart'
+    show repertoireSyncProvider;
 import 'package:chessever/desktop/services/desktop_web_navigation.dart'
     show desktopAttachmentDeliveryProvider;
 import 'package:chessever/desktop/state/prep_profiles_cloud.dart';
@@ -135,6 +137,9 @@ class DesktopShell extends HookConsumerWidget {
     }, const []);
     // Prep profiles in step with the reader's phone (main window only).
     ref.watch(prepCloudSyncProvider);
+    // Repertoire in step with the reader's other ChessEver apps (main window
+    // only): saved openings, positions, star and view, per account.
+    ref.watch(repertoireSyncProvider);
     // Played Play-mode events uploaded and merged per account.
     ref.watch(playTournamentCloudSyncProvider);
     // Play games, ratings, profile and rewards uploaded and merged per account.

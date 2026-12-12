@@ -1,3 +1,5 @@
+import 'package:chessever/desktop/repertoire/repertoire_entry.dart'
+    show repertoireReplayFenForPgn;
 import 'package:chessever/desktop/combined/combined_group_expansion.dart';
 import 'package:chessever/desktop/combined/combined_group_header.dart';
 import 'package:chessever/desktop/combined/combined_hall_provider.dart';
@@ -3065,6 +3067,10 @@ Future<void> openTournamentGameTab(
   // Position the board seeks to once the PGN loads (a report's story
   // moment); null keeps the board's usual starting cursor.
   String? initialFen,
+  // Repertoire's ordered replay: positions the board may land on, best
+  // first. The game opens on the best one its mainline reaches (the phone's
+  // `initialFenCandidates`); [initialFen], when set, wins.
+  List<String> initialFenCandidates = const <String>[],
   // Show the game's report as soon as it loads (Discovery › Reports).
   bool revealReportOnOpen = false,
 }) async {
@@ -3140,7 +3146,15 @@ Future<void> openTournamentGameTab(
     eventBroadcastId: eventBroadcastId,
     accessContext: admission,
   );
-  if (initialFen != null) args = args.copyWith(initialFen: initialFen);
+  final landing =
+      initialFen ??
+      (initialFenCandidates.isEmpty
+          ? null
+          : repertoireReplayFenForPgn(
+            hydratedGame.pgn,
+            candidates: initialFenCandidates,
+          ));
+  if (landing != null) args = args.copyWith(initialFen: landing);
   if (revealReportOnOpen) args = args.copyWith(revealReportOnOpen: true);
   args = await completeCombinedBoardNavigation(container, args);
   if (canCommitOpen != null && !canCommitOpen(container)) return;

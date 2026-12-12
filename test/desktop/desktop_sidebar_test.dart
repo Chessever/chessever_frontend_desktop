@@ -72,7 +72,6 @@ void main() {
       'Prepare',
       'Board',
       'Play',
-      'Repertoire',
       'Events',
       'Rankings',
     ];
@@ -93,6 +92,19 @@ void main() {
     }
   });
 
+  test('Repertoire lives on Home, not in the sidebar', () {
+    expect(debugDesktopSidebarLabelsInOrder(), isNot(contains('Repertoire')));
+    expect(
+      desktopMainRouteShortcutBindings().map((binding) => binding.pane),
+      isNot(contains(DesktopPane.repertoire)),
+    );
+    // Still a main route: the command palette and /app/repertoire open it.
+    expect(
+      desktopMainRoutes.where((route) => route.pane == DesktopPane.repertoire),
+      hasLength(1),
+    );
+  });
+
   test('numbered route bindings match the visible sidebar labels', () {
     final bindings = desktopMainRouteShortcutBindings().toList();
 
@@ -104,7 +116,6 @@ void main() {
 
       DesktopPane.board,
       DesktopPane.play,
-      DesktopPane.repertoire,
       DesktopPane.events,
       DesktopPane.rankings,
     ]);
@@ -116,7 +127,6 @@ void main() {
       LogicalKeyboardKey.digit5,
       LogicalKeyboardKey.digit6,
       LogicalKeyboardKey.digit7,
-      LogicalKeyboardKey.digit8,
     ]);
     for (var index = 0; index < bindings.length; index++) {
       final label = debugDesktopSidebarLabelsInOrder()[index + 1];

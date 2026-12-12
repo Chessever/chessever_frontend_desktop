@@ -1,3 +1,6 @@
+import 'package:chessever/desktop/state/desktop_window_role.dart';
+import 'package:chessever/desktop/repertoire/repertoire_actions.dart'
+    show addRepertoirePosition;
 import 'package:chessever/desktop/widgets/arrow_move_eval_labels.dart';
 import 'package:chessever/desktop/widgets/on_screen_tours.dart';
 import 'package:chessever/desktop/widgets/desktop_scroll_controller.dart';
@@ -6641,6 +6644,25 @@ class _BoardPaneContent extends HookConsumerWidget {
         ref,
         context,
         position: position,
+        // Repertoire syncs from the main window only, so a detached board
+        // window offers no Repertoire edit.
+        onSaveToRepertoire:
+            ref.read(desktopWindowRoleProvider) != DesktopWindowRole.main
+                ? null
+                : () => unawaited(
+                  addRepertoirePosition(
+                    context,
+                    ref,
+                    fen: currentPly.position.fen,
+                    // The moves to it count only from the standard start; a
+                    // set-up position is saved as the position alone.
+                    moves:
+                        _fenPositionKey(chessGame.value.startingFen) ==
+                                _fenPositionKey(Chess.initial.fen)
+                            ? [for (final move in path) move.san]
+                            : const <String>[],
+                  ),
+                ),
         onShareGame: shareGameAction,
         onFlipBoard: () => flipped.value = !flipped.value,
         onToggleBoardFocus:

@@ -235,6 +235,9 @@ void main() {
         'Open Countrymen',
         'Open Favorites',
         'Open Collections',
+        // Home's Discovery grid is Repertoire's door; the palette still
+        // opens it.
+        'Open Repertoire',
       ]) {
         expect(debugCommandPaletteEntryTitles(), contains(title));
         expect(
@@ -253,8 +256,8 @@ void main() {
 
         'Open Board': 4,
         'Open Play': 5,
-        'Open Events': 7,
-        'Open Rankings': 8,
+        'Open Events': 6,
+        'Open Rankings': 7,
       };
       for (final entry in expected.entries) {
         expect(

@@ -26,6 +26,8 @@ class DesktopDiscoveryActions {
     required this.onLikesTap,
     required this.onNewsTap,
     required this.onReportsTap,
+    required this.onRepertoireTap,
+    required this.onMyGamesTap,
     required this.onSmartCollectionTap,
     // Head to Head is hidden for now; restore with its tile below.
     // required this.onHeadToHeadTap,
@@ -43,6 +45,15 @@ class DesktopDiscoveryActions {
 
   /// Games with engine reports (the phone's Discovery › Reports).
   final VoidCallback onReportsTap;
+
+  /// The reader's saved openings and positions and the games that reach
+  /// them (the phone's My Space › Repertoire). Home is its only door in the
+  /// shell; the sidebar no longer lists it.
+  final VoidCallback onRepertoireTap;
+
+  /// The reader's own games: the phone's My Games, which on desktop is the
+  /// own prep profile under the profile tab's Prep section.
+  final VoidCallback onMyGamesTap;
   final ValueChanged<PremiumGamesType> onSmartCollectionTap;
 
   // Head to Head is hidden for now, as on the phone. The pane, its tab and
@@ -87,38 +98,56 @@ const double _kTwoColumnBelow = 640;
 /// it into the toolbar dock only when the list below can still scroll after
 /// gaining this much room.
 double desktopDiscoveryGridHeight(double width) {
-  final rows = _discoveryRowCount(width >= _kTwoColumnBelow ? 4 : 2);
+  final columns = width >= _kTwoColumnBelow ? 4 : 2;
+  final rows = (_kGridEntries.length / columns).ceil();
   return rows * kDiscoveryTileHeight +
       (rows - 1) * kDiscoveryTileGap +
       kDiscoveryGridBottomGap;
 }
 
-/// Rows the grid takes at [columns]: Favorites spans the first two rows of
-/// the first column, the others fill the cells beside it, then whole rows.
-int _discoveryRowCount(int columns) {
-  final beside = 2 * (columns - 1);
-  final rest = math.max(0, _visibleDiscoveryEntries.length - 1 - beside);
-  return 2 + (rest / columns).ceil();
-}
+/// Whether this build shows Miniatures. It is a native desktop surface only:
+/// the web app has no Miniatures tile, dock chip or route.
+const bool discoveryIncludesMiniatures = !kIsWeb;
 
-/// The Discovery entries this build shows. Miniatures is a native desktop
-/// surface only: the web app has no Miniatures tile, dock chip or route.
-List<_DiscoveryEntry> get _visibleDiscoveryEntries => [
-  for (final entry in _DiscoveryEntry.values)
-    if (!kIsWeb || entry != _DiscoveryEntry.miniatures) entry,
+/// The grid's tiles in reading order: four by two on a wide Home, two by
+/// four on a narrow one, always this order. The top row is what the reader
+/// follows and keeps (Favorites, Countrymen, Likes, Collections); the bottom
+/// row is their own play (My Games under Favorites, Repertoire, Reports)
+/// and then News, last.
+const List<_DiscoveryEntry> _kGridEntries = [
+  _DiscoveryEntry.favorites,
+  _DiscoveryEntry.countrymen,
+  _DiscoveryEntry.likes,
+  _DiscoveryEntry.collections,
+  _DiscoveryEntry.myGames,
+  _DiscoveryEntry.repertoire,
+  _DiscoveryEntry.reports,
+  _DiscoveryEntry.news,
 ];
 
-/// The phone Discovery tab's entries, in its order (Feed is phone-only;
-/// Favorites and Countrymen lead, as on desktop. Events is Home itself, so it
-/// has no tile. Head to Head is hidden for now, as on the phone; its tile is
-/// commented out below).
+/// The folded dock's chips: the grid's, then Miniatures where the build has
+/// it. The grid holds eight equal tiles; Miniatures, a native-only smart
+/// collection, keeps its door in the dock, the compact Explore list and the
+/// command palette.
+List<_DiscoveryEntry> _dockEntries(bool includeMiniatures) => [
+  ..._kGridEntries,
+  if (includeMiniatures) _DiscoveryEntry.miniatures,
+];
+
+/// Home's Discovery entries. Feed is phone-only; Events is Home itself, so
+/// it has no tile. Head to Head is hidden for now, as on the phone; its
+/// tile is commented out below.
 enum _DiscoveryEntry {
   favorites('Favorites'),
   countrymen('Countrymen'),
-  collections('Collections', art: 'assets/pngs/hub_collections_simple.webp'),
   likes('Likes', art: 'assets/pngs/hub_most_liked_icon.webp'),
-  news('News', art: 'assets/pngs/hub_news_simple.webp'),
+  collections('Collections', art: 'assets/pngs/hub_collections_simple.webp'),
+  // The phone's own hub art for both, from the same generated set as the
+  // tiles beside them.
+  myGames('My Games', art: 'assets/pngs/hub_my_games_simple.webp'),
+  repertoire('Repertoire', art: 'assets/pngs/hub_repertoire_simple.webp'),
   reports('Reports', art: 'assets/pngs/hub_reports_simple.webp'),
+  news('News', art: 'assets/pngs/hub_news_simple.webp'),
   miniatures('Miniatures', art: 'assets/pngs/hub_miniatures_icon.webp');
 
   // headToHead('Head to Head', art: 'assets/pngs/hub_versus_simple.webp');
@@ -133,18 +162,20 @@ enum _DiscoveryEntry {
   VoidCallback action(DesktopDiscoveryActions actions) => switch (this) {
     favorites => actions.onFavoritesTap,
     countrymen => actions.onCountrymenTap,
-    collections => actions.onCollectionsTap,
     likes => actions.onLikesTap,
-    news => actions.onNewsTap,
+    collections => actions.onCollectionsTap,
+    myGames => actions.onMyGamesTap,
+    repertoire => actions.onRepertoireTap,
     reports => actions.onReportsTap,
+    news => actions.onNewsTap,
     miniatures =>
       () => actions.onSmartCollectionTap(PremiumGamesType.miniatures),
     // headToHead => actions.onHeadToHeadTap,
   };
 }
 
-/// Home's Discovery: the phone tab's tiles as a four-by-two grid (Home v3),
-/// with Favorites standing two rows tall in the first column.
+/// Home's Discovery: eight equal tiles, four by two (two by four on a
+/// narrow Home), in [_kGridEntries]' order.
 ///
 /// Each tile carries the phone's art on its right, faded into the tile from
 /// the left, with the name bottom-left. Favorites shows the reader's starred
@@ -165,61 +196,36 @@ class DesktopCollectionCards extends StatelessWidget {
           final columns = width >= _kTwoColumnBelow ? 4 : 2;
           final tileWidth =
               (width - kDiscoveryTileGap * (columns - 1)) / columns;
-          final entries = _visibleDiscoveryEntries;
-          Widget tile(int i, {double? width}) =>
-              i < entries.length
-                  ? _DiscoveryTile(
-                    entry: entries[i],
-                    width: width ?? tileWidth,
-                    onTap: entries[i].action(actions),
-                  )
-                  : const SizedBox.shrink();
-          Widget row(int start, int count) => SizedBox(
-            height: kDiscoveryTileHeight,
-            child: Row(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                for (var i = start; i < start + count; i++) ...[
-                  if (i > start) const SizedBox(width: kDiscoveryTileGap),
-                  Expanded(child: tile(i)),
-                ],
-              ],
-            ),
-          );
-          // Favorites stands two rows tall; the next tiles fill the two
-          // rows beside it, on the same column lines as the rows below.
-          final beside = columns - 1;
-          final rows = <Widget>[
-            SizedBox(
-              height: kDiscoveryTileHeight * 2 + kDiscoveryTileGap,
-              child: Row(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  SizedBox(width: tileWidth, child: tile(0)),
-                  const SizedBox(width: kDiscoveryTileGap),
-                  Expanded(
-                    child: Column(
-                      children: [
-                        row(1, beside),
-                        const SizedBox(height: kDiscoveryTileGap),
-                        row(1 + beside, beside),
+          const entries = _kGridEntries;
+          return Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              for (var start = 0; start < entries.length; start += columns) ...[
+                if (start > 0) const SizedBox(height: kDiscoveryTileGap),
+                SizedBox(
+                  height: kDiscoveryTileHeight,
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      for (var i = start; i < start + columns; i++) ...[
+                        if (i > start) const SizedBox(width: kDiscoveryTileGap),
+                        Expanded(
+                          child:
+                              i < entries.length
+                                  ? _DiscoveryTile(
+                                    entry: entries[i],
+                                    width: tileWidth,
+                                    onTap: entries[i].action(actions),
+                                  )
+                                  : const SizedBox.shrink(),
+                        ),
                       ],
-                    ),
+                    ],
                   ),
-                ],
-              ),
-            ),
-          ];
-          for (
-            var start = 1 + 2 * beside;
-            start < entries.length;
-            start += columns
-          ) {
-            rows
-              ..add(const SizedBox(height: kDiscoveryTileGap))
-              ..add(row(start, columns));
-          }
-          return Column(mainAxisSize: MainAxisSize.min, children: rows);
+                ),
+              ],
+            ],
+          );
         },
       ),
     );
@@ -470,18 +476,23 @@ class DesktopDiscoveryDock extends StatelessWidget {
     super.key,
     required this.visible,
     required this.actions,
+    this.includeMiniatures = discoveryIncludesMiniatures,
   });
 
   final bool visible;
   final DesktopDiscoveryActions actions;
 
+  /// Whether the dock offers Miniatures ([discoveryIncludesMiniatures]).
+  final bool includeMiniatures;
+
   static const double chipSize = 34;
   static const double chipGap = 6;
 
   /// Width of the full row of chips.
-  static double get width =>
-      _visibleDiscoveryEntries.length * chipSize +
-      (_visibleDiscoveryEntries.length - 1) * chipGap;
+  static double get width {
+    final count = _dockEntries(discoveryIncludesMiniatures).length;
+    return count * chipSize + (count - 1) * chipGap;
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -508,8 +519,8 @@ class DesktopDiscoveryDock extends StatelessWidget {
                 child: Row(
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    for (final entry in _visibleDiscoveryEntries) ...[
-                      if (entry != _visibleDiscoveryEntries.first)
+                    for (final entry in _dockEntries(includeMiniatures)) ...[
+                      if (entry != _DiscoveryEntry.values.first)
                         const SizedBox(width: chipGap),
                       _DockChip(entry: entry, onTap: entry.action(actions)),
                     ],

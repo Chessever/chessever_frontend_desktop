@@ -1,0 +1,347 @@
+import 'dart:async';
+import 'dart:convert';
+
+import 'package:chessever/desktop/repertoire/my_repertoire_provider.dart';
+import 'package:chessever/desktop/repertoire/repertoire_positions_provider.dart';
+import 'package:chessever/desktop/repertoire/repertoire_sync.dart';
+import 'package:chessever/desktop/repertoire/repertoire_sync_ledger.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+const _account = 'user-1';
+
+RepertoireOpening _opening(String eco, String label, List<String> moves) =>
+    RepertoireOpening.fromJson({
+      'eco': eco,
+      'label': label,
+      'moves': moves,
+      'aggregate': false,
+    })!;
+
+RepertoirePosition _position(String title, List<String> moves) {
+  // The position after [moves], by replaying them.
+  final opening = _opening('C00', title, moves);
+  return RepertoirePosition.fromJson({
+    'fen': opening.positionFen,
+    'title': title,
+    'moves': moves,
+  })!;
+}
+
+final _najdorf = _opening('B90', 'Sicilian Najdorf', [
+  'e4',
+  'c5',
+  'Nf3',
+  'd6',
+  'd4',
+  'cxd4',
+  'Nxd4',
+  'Nf6',
+  'Nc3',
+  'a6',
+]);
+final _french = _opening('C00', 'French Defense', ['e4', 'e6']);
+final _caro = _opening('B10', 'Caro-Kann Defense', ['e4', 'c6']);
+final _london = _opening('D02', 'London System', [
+  'd4',
+  'd5',
+  'Nf3',
+  'Nf6',
+  'Bf4',
+]);
+final _iqp = _position('My IQP', ['d4', 'd5', 'c4', 'e6', 'Nc3', 'c5']);
+
+/// A server that applies the contract's §3.1 rules: an older or equal
+/// `updated_at` never overwrites a stored row; settings groups each on their
+/// own clock.
+class _FakeServer implements RepertoireSyncRemote {
+  final rows = <String, RepertoireSyncEntry>{};
+  RepertoireSyncSettings? settings;
+  bool unsupported = false;
+  bool offline = false;
+  int pulls = 0;
+  int pushes = 0;
+  final _changes = StreamController<void>.broadcast();
+
+  String _key(RepertoireSyncEntry row) => '${row.kind.wire}|${row.entryKey}';
+
+  void store(RepertoireSyncEntry row) {
+    final current = rows[_key(row)];
+    if (current != null && !row.updatedAt.isAfter(current.updatedAt)) return;
+    rows[_key(row)] = row.copyWith(
+      dirty: false,
+      createdAt: current?.createdAt ?? row.createdAt,
+    );
+  }
+
+  void _check() {
+    if (unsupported) throw const RepertoireSyncUnsupported();
+    if (offline) throw Exception('offline');
+  }
+
+  @override
+  Future<RepertoireRemoteSnapshot> pull() async {
+    _check();
+    pulls++;
+    return (entries: rows.values.toList(), settings: settings);
+  }
+
+  @override
+  Future<void> pushEntries(List<RepertoireSyncEntry> rows) async {
+    _check();
+    pushes++;
+    rows.forEach(store);
+  }
+
+  @override
+  Future<void> pushSettings(RepertoireSyncSettings incoming) async {
+    _check();
+    final current = settings;
+    if (current == null) {
+      settings = incoming.copyWith(starDirty: false, filtersDirty: false);
+      return;
+    }
+    var next = current;
+    if (incoming.starUpdatedAt.isAfter(current.starUpdatedAt)) {
+      next = next.copyWith(
+        star: incoming.star,
+        starUpdatedAt: incoming.starUpdatedAt,
+      );
+    }
+    if (incoming.filtersUpdatedAt.isAfter(current.filtersUpdatedAt)) {
+      next = next.copyWith(
+        pace: incoming.pace,
+        minRating: incoming.minRating,
+        maxRating: incoming.maxRating,
+        sorts: incoming.sorts,
+        filtersUpdatedAt: incoming.filtersUpdatedAt,
+      );
+    }
+    settings = next.copyWith(starDirty: false, filtersDirty: false);
+  }
+
+  @override
+  Stream<void> changes() => _changes.stream;
+
+  List<String> liveKeys(RepertoireEntryKind kind) => [
+    for (final row
+        in rows.values.where((row) => row.kind == kind && row.isLive).toList()
+          ..sort(RepertoireSyncLedger.compareOrder))
+      row.entryKey,
+  ];
+}
+
+/// The device: each scope's lists as the notifiers hold them.
+class _Device {
+  _Device(this.prefs);
+
+  final SharedPreferences prefs;
+  final openings = <String?, RepertoireState>{};
+  final positions = <String?, List<RepertoirePosition>>{};
+  final statuses = <String?>[];
+  int legacyAlerts = 0;
+
+  RepertoireState readOpenings(String? scope) =>
+      openings[scope] ??
+      RepertoireState.decode(
+        prefs.getString(repertoireOpeningsStorageKey(scope)),
+      );
+
+  List<RepertoirePosition> readPositions(String? scope) =>
+      positions[scope] ??
+      decodeRepertoirePositions(
+        prefs.getString(repertoirePositionsStorageKey(scope)),
+      );
+
+  void save(
+    String? scope,
+    RepertoireState state, [
+    List<RepertoirePosition>? p,
+  ]) {
+    openings[scope] = state;
+    prefs.setString(repertoireOpeningsStorageKey(scope), state.encode());
+    if (p != null) {
+      positions[scope] = p;
+      prefs.setString(
+        repertoirePositionsStorageKey(scope),
+        encodeRepertoirePositions(p),
+      );
+    }
+  }
+}
+
+void main() {
+  late SharedPreferences prefs;
+  late _FakeServer server;
+  late _Device device;
+  late DateTime clock;
+
+  RepertoireSyncController controller() => RepertoireSyncController(
+    account: _account,
+    remote: server,
+    prefs: prefs,
+    clock: () => clock = clock.add(const Duration(seconds: 1)),
+    readOpenings: device.readOpenings,
+    readPositions: device.readPositions,
+    applyOpenings: (state) async => device.save(_account, state),
+    applyPositions: (positions) async {
+      device.positions[_account] = positions;
+    },
+    writeLegacyAlerts: () async => device.legacyAlerts++,
+    setStatus: device.statuses.add,
+  );
+
+  setUp(() async {
+    SharedPreferences.setMockInitialValues({});
+    prefs = await SharedPreferences.getInstance();
+    await prefs.clear();
+    server = _FakeServer();
+    device = _Device(prefs);
+    clock = DateTime.utc(2026, 12, 11, 12);
+  });
+
+  test('first sign-in adopts the account list and a guest list, dropping '
+      'nothing, and remote order wins', () async {
+    // The server already holds the Caro-Kann (from the phone) and an old
+    // tombstone of the French.
+    final remoteCaro = RepertoireSyncEntry.fromOpening(
+      _caro,
+      now: DateTime.utc(2026, 12, 1),
+      sortOrder: 1,
+    );
+    server.rows['opening|${_caro.id}'] = remoteCaro.copyWith(dirty: false);
+    server.rows['opening|${_french.id}'] = RepertoireSyncEntry.fromOpening(
+      _french,
+      now: DateTime.utc(2026, 11, 1),
+      sortOrder: 2,
+    ).copyWith(deletedAt: DateTime.utc(2026, 11, 2), dirty: false);
+    // This device: the account saved the Najdorf and a position; signed out
+    // it saved the French.
+    device.save(
+      _account,
+      RepertoireState(openings: [_najdorf], star: RepertoireStarChoice.notify),
+      [_iqp],
+    );
+    device.save(null, RepertoireState(openings: [_french]));
+    await prefs.setString(kRepertoireGuestScopesKey, jsonEncode(['']));
+
+    final sync = controller();
+    await sync.sync();
+
+    expect(sync.ledger.adopted, isTrue);
+    expect(server.liveKeys(RepertoireEntryKind.opening), [
+      _caro.id,
+      _najdorf.id,
+      _french.id,
+    ]);
+    expect(server.liveKeys(RepertoireEntryKind.position), [_iqp.id]);
+    // The stronger star survives adoption.
+    expect(server.settings?.star, RepertoireStarChoice.notify);
+    expect(
+      device.readOpenings(_account).openings.map((opening) => opening.id),
+      [_caro.id, _najdorf.id, _french.id],
+    );
+    expect(device.readPositions(_account).map((p) => p.id), [_iqp.id]);
+    // The adopted guest scope leaves the device.
+    expect(prefs.getString(repertoireOpeningsStorageKey(null)), isNull);
+    expect(jsonDecode(prefs.getString(kRepertoireGuestScopesKey)!), isEmpty);
+    expect(device.statuses.last, 'Synced with your account');
+    // The ledger is kept on the device under the contract's key.
+    expect(prefs.getString(repertoireLedgerStorageKey(_account)), isNotNull);
+  });
+
+  test('a local edit is pushed and another device\'s edit is pulled', () async {
+    device.save(_account, RepertoireState(openings: [_najdorf]));
+    final sync = controller();
+    await sync.sync();
+
+    // Removed here: the server keeps a tombstone, never a delete.
+    device.save(_account, RepertoireState());
+    sync.openingRemoved(_najdorf);
+    await sync.sync();
+    final row = server.rows['opening|${_najdorf.id}']!;
+    expect(row.isLive, isFalse);
+    expect(row.data['label'], 'Sicilian Najdorf');
+
+    // Saved on the phone a moment later.
+    server.store(
+      RepertoireSyncEntry.fromOpening(
+        _london,
+        now: clock.add(const Duration(minutes: 1)),
+        sortOrder: 5,
+      ),
+    );
+    await sync.sync();
+    expect(
+      device.readOpenings(_account).openings.map((opening) => opening.id),
+      [_london.id],
+    );
+  });
+
+  test(
+    'an offline remove and a later re-add elsewhere: the later wins',
+    () async {
+      device.save(_account, RepertoireState(openings: [_najdorf]));
+      final sync = controller();
+      await sync.sync();
+
+      server.offline = true;
+      device.save(_account, RepertoireState());
+      sync.openingRemoved(_najdorf); // offline, at T
+      await sync.sync();
+      expect(device.statuses.last, 'Saved on this device, syncs when online');
+
+      // Another device re-adds it later than T.
+      server.rows['opening|${_najdorf.id}'] = RepertoireSyncEntry.fromOpening(
+        _najdorf,
+        now: clock.add(const Duration(hours: 1)),
+        sortOrder: 9,
+      ).copyWith(dirty: false);
+      server.offline = false;
+      await sync.sync();
+
+      expect(server.rows['opening|${_najdorf.id}']!.isLive, isTrue);
+      expect(
+        device.readOpenings(_account).openings.map((opening) => opening.id),
+        [_najdorf.id],
+      );
+    },
+  );
+
+  test(
+    'a server without sync tables keeps the old subscription path',
+    () async {
+      server.unsupported = true;
+      device.save(
+        _account,
+        RepertoireState(
+          openings: [_najdorf],
+          star: RepertoireStarChoice.notify,
+        ),
+      );
+      final sync = controller();
+      expect(sync.alertsFollowSync, isTrue);
+      await sync.sync();
+      expect(sync.alertsFollowSync, isFalse);
+      // What was starred while sync was assumed is written the old way, once.
+      expect(device.legacyAlerts, 1);
+      await sync.sync();
+      expect(device.legacyAlerts, 1);
+      expect(server.pushes, 0);
+    },
+  );
+
+  test(
+    'syncs never overlap: a request during one runs once after it',
+    () async {
+      device.save(_account, RepertoireState(openings: [_najdorf]));
+      final sync = controller();
+      final first = sync.sync();
+      unawaited(sync.sync());
+      unawaited(sync.sync());
+      await first;
+      // Adoption pull + pull, then exactly one more push-and-pull round.
+      expect(server.pulls, 3);
+    },
+  );
+}

@@ -189,10 +189,10 @@ void main() {
       collections.actions.onReportsTap();
       expect(find.byType(DesktopEventCountdownLine), findsOneWidget);
       expect(find.text('Event A'), findsOneWidget);
-      // Home v3: Discovery is a four-by-two grid in the phone's order, with
-      // Favorites two rows tall in the first column.
-      final firstRow = ['Countrymen', 'Collections', 'Likes'];
-      final secondRow = ['News', 'Reports', 'Miniatures'];
+      // Discovery is four by two, equal tiles: what the reader follows on
+      // top, their own play below, News last.
+      final firstRow = ['Favorites', 'Countrymen', 'Likes', 'Collections'];
+      final secondRow = ['My Games', 'Repertoire', 'Reports', 'News'];
       for (final row in [firstRow, secondRow]) {
         final xs =
             row.map((title) => tester.getTopLeft(find.text(title)).dx).toList();
@@ -201,12 +201,12 @@ void main() {
         expect(ys.toSet(), hasLength(1));
       }
       expect(
-        tester.getTopLeft(find.text('News')).dy,
-        greaterThan(tester.getTopLeft(find.text('Countrymen')).dy),
+        tester.getTopLeft(find.text('My Games')).dy,
+        greaterThan(tester.getTopLeft(find.text('Favorites')).dy),
       );
       expect(
+        tester.getTopLeft(find.text('My Games')).dx,
         tester.getTopLeft(find.text('Favorites')).dx,
-        lessThan(tester.getTopLeft(find.text('Countrymen')).dx),
       );
       final label = desktopRoundStartLabel(
         roundName: 'Round 2',

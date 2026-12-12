@@ -389,6 +389,36 @@ downloads them. Manual PGN and Combined sources stay local.
   change a player's id, never delete rows (a deleted profile keeps its row
   with `deleted_at`), and never sync before `isRosterLoaded`.
 
+## Repertoire syncs with the mobile app
+
+Repertoire (saved openings and positions, the star and the feed's pace,
+band and sort) is one list per account across the phone, this app and
+app.chessever.com. The contract is the mobile repo's Repertoire sync
+contract and its migration
+(`chessever-frontend` `supabase/migrations/20261211120000_repertoire_sync.sql`):
+tables `repertoire_entries` and `repertoire_settings`, last write wins on a
+client `updated_at`, tombstones (never deletes), and the push subscription
+derived by the server from the synced rows.
+
+- The merge rules are `lib/desktop/repertoire/repertoire_sync_ledger.dart`
+  (pure, tested in `test/desktop/repertoire_sync_ledger_test.dart`). The
+  I/O, adoption, realtime channel and timers are `repertoire_sync.dart`,
+  started from `DesktopShell` (main window only).
+- The device lists keep the phone's keys and JSON (`my_repertoire_v1:`,
+  `my_repertoire_positions_v1:`); the notifiers report each saved edit
+  through `repertoireLocalChangesProvider` and land pulls through
+  `applySynced`, which never reports back.
+- A synced account never calls `set_repertoire_alerts`. Only a server
+  without the sync tables falls back to it.
+- The first sign-in on a device adopts the account's and every guest
+  scope's entries and drops nothing.
+- The Premium rule is the phone's (`repertoireUnionGamesOpen`,
+  `repertoireEntryGamesOpen`): opening games are Premium, a saved
+  position's are free, and a repertoire of positions alone has its feed.
+- Repertoire's door is Home's Discovery grid; it has no sidebar row and no
+  number shortcut. `/app/repertoire?position=<key>&eco=<code>` opens one
+  entry, as a Repertoire push does on the phone.
+
 Play data on Supabase: docs/play_supabase_schema.md is the contract; change it with the code.
 
 ## Rating changes: the game's own section decides the FIDE list

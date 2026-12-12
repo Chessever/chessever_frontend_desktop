@@ -1,5 +1,7 @@
 import 'dart:async';
 import 'dart:math' as math;
+import 'package:chessever/desktop/state/current_user_profile.dart'
+    show openMyGamesTab;
 import 'package:chessever/desktop/state/signed_out_events_presentation.dart';
 import 'package:chessever/widgets/event_card/event_image_provider.dart';
 import 'package:chessever/utils/date_time_provider.dart';
@@ -342,6 +344,14 @@ class TournamentsPane extends HookConsumerWidget {
           if (readOnlyPresentation) return;
           ref.read(desktopTabsProvider.notifier).open(TabKind.reports);
         },
+        onRepertoireTap: () {
+          if (readOnlyPresentation) return;
+          ref.read(desktopTabsProvider.notifier).open(TabKind.repertoire);
+        },
+        onMyGamesTap: () {
+          if (readOnlyPresentation) return;
+          openMyGamesTab(ref);
+        },
         // Head to Head is hidden for now (see DesktopDiscoveryActions).
         // onHeadToHeadTap: () {
         //   if (readOnlyPresentation) return;
@@ -390,11 +400,6 @@ class TournamentsPane extends HookConsumerWidget {
               animation: animation,
               actions: [
                 (
-                  'Collections',
-                  Icons.auto_stories_outlined,
-                  discoveryActions.onCollectionsTap,
-                ),
-                (
                   'Favorites',
                   Icons.star_border_rounded,
                   discoveryActions.onFavoritesTap,
@@ -409,12 +414,27 @@ class TournamentsPane extends HookConsumerWidget {
                   Icons.favorite_border_rounded,
                   discoveryActions.onLikesTap,
                 ),
-                ('News', Icons.newspaper_outlined, discoveryActions.onNewsTap),
+                (
+                  'Collections',
+                  Icons.auto_stories_outlined,
+                  discoveryActions.onCollectionsTap,
+                ),
+                (
+                  'My Games',
+                  Icons.person_outline_rounded,
+                  discoveryActions.onMyGamesTap,
+                ),
+                (
+                  'Repertoire',
+                  Icons.account_tree_outlined,
+                  discoveryActions.onRepertoireTap,
+                ),
                 (
                   'Reports',
                   Icons.insights_outlined,
                   discoveryActions.onReportsTap,
                 ),
+                ('News', Icons.newspaper_outlined, discoveryActions.onNewsTap),
                 // Miniatures is native-only; the web app never offers it.
                 if (!kIsWeb)
                   (
