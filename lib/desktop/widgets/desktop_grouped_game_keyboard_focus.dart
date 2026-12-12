@@ -2,6 +2,7 @@ import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart' show RenderAbstractViewport;
 import 'package:flutter/services.dart';
 
 import 'package:chessever/screens/tour_detail/games_tour/models/games_tour_model.dart';
@@ -55,6 +56,7 @@ class DesktopGroupedGameKeyboardFocus extends StatefulWidget {
     this.onActivateGroup,
     this.resolveColumnCount,
     this.resolveVerticalGameIndex,
+    this.gameRectFromHeader,
     this.scrollController,
     this.pageGroupStride = 4,
     this.ensureInitialSelectionVisible = false,
@@ -68,6 +70,10 @@ class DesktopGroupedGameKeyboardFocus extends StatefulWidget {
   final int Function(String groupId)? resolveColumnCount;
   final int? Function(String groupId, int gameIndex, int columns, bool forward)?
   resolveVerticalGameIndex;
+
+  /// For a lazy table with a mounted group header, computes the row's bounds
+  /// in that header's coordinate system, even if the row is outside cache.
+  final Rect Function(Size header, int index)? gameRectFromHeader;
   final ScrollController? scrollController;
   final int pageGroupStride;
   final bool ensureInitialSelectionVisible;
@@ -477,12 +483,13 @@ class _DesktopGroupedGameKeyboardFocusState
       return;
     }
     final selection = expected ?? _selection;
+    if (selection == null) return;
     final selectedContext =
-        selection == null
-            ? null
-            : selection.isGroup
+        selection.isGroup
             ? _keyForGroup(selection.groupId).currentContext
-            : _keyForGame(selection.groupId, selection.gameId!).currentContext;
+            : widget.gameRectFromHeader == null
+            ? _keyForGame(selection.groupId, selection.gameId!).currentContext
+            : null;
     if (selectedContext != null) {
       Scrollable.ensureVisible(
         selectedContext,
@@ -502,6 +509,37 @@ class _DesktopGroupedGameKeyboardFocusState
       return;
     }
     final position = controller.position;
+    final rectFor = widget.gameRectFromHeader;
+    if (rectFor != null && selection.isGame) {
+      // Match keepVisibleAtStart/End even after the mouse has scrolled
+      // away from the keyboard selection. Paging by key direction alone can
+      // move farther away or expose trailing padding on End.
+      final header =
+          _keyForGroup(selection.groupId).currentContext?.findRenderObject();
+      final index = _groupById(
+        selection.groupId,
+      )?.games.indexWhere((game) => game.gameId == selection.gameId);
+      if (header is RenderBox &&
+          header.hasSize &&
+          index != null &&
+          index >= 0) {
+        final back = _isBackward(navigationKey);
+        final offset =
+            RenderAbstractViewport.of(header)
+                .getOffsetToReveal(
+                  header,
+                  back ? 0 : 1,
+                  rect: rectFor(header.size, index),
+                )
+                .offset
+                .clamp(position.minScrollExtent, position.maxScrollExtent)
+                .toDouble();
+        if (back ? offset < position.pixels : offset > position.pixels) {
+          controller.jumpTo(offset);
+        }
+        return;
+      }
+    }
     final target =
         navigationKey == LogicalKeyboardKey.home
             ? position.minScrollExtent
@@ -544,7 +582,10 @@ class _DesktopGroupedGameKeyboardFocusState
         _selectGroup,
         _selectGame,
         _keyForGroup,
-        _keyForGame,
+        // A table with known geometry needs no offscreen GlobalKeys.
+        widget.gameRectFromHeader == null
+            ? _keyForGame
+            : (group, game) => ValueKey((group, game)),
       ),
     );
   }
