@@ -2,7 +2,7 @@ import 'package:chessever/desktop/widgets/desktop_team_match_grouping.dart';
 import 'package:chessever/screens/tour_detail/games_tour/models/games_tour_model.dart';
 import 'package:flutter_test/flutter_test.dart';
 
-PlayerCard _player(String name, String team, {String country = 'USA'}) {
+PlayerCard _player(String name, String? team, {String country = 'USA'}) {
   return PlayerCard(
     name: name,
     federation: country,
@@ -15,8 +15,8 @@ PlayerCard _player(String name, String team, {String country = 'USA'}) {
 
 GamesTourModel _game({
   required String id,
-  required String whiteTeam,
-  required String blackTeam,
+  required String? whiteTeam,
+  required String? blackTeam,
   required GameStatus status,
   int board = 1,
   String whiteCountry = 'USA',
@@ -177,10 +177,7 @@ void main() {
       ),
       101,
     );
-    expect(
-      desktopCenteredSparseRowColumns(itemCount: 4, columns: 5),
-      4,
-    );
+    expect(desktopCenteredSparseRowColumns(itemCount: 4, columns: 5), 4);
     expect(
       desktopCenteredSparseRowPadding(
         availableWidth: 1000,
@@ -190,5 +187,90 @@ void main() {
       ),
       0,
     );
+  });
+
+  group('desktopRoundHasTeamPairings', () {
+    test('accepts a round where every board names two teams', () {
+      expect(
+        desktopRoundHasTeamPairings([
+          _game(
+            id: 'b1',
+            whiteTeam: 'Team A',
+            blackTeam: 'Team B',
+            status: GameStatus.ongoing,
+          ),
+          _game(
+            id: 'b2',
+            whiteTeam: 'Team B',
+            blackTeam: 'Team A',
+            status: GameStatus.ongoing,
+            board: 2,
+          ),
+        ]),
+        isTrue,
+      );
+    });
+
+    // German 2nd Bundesliga North (tour CHQY9tmm), Round 4: a
+    // "12-team round-robin" whose games carry no team labels. Grouping by the
+    // old federation fallback produced matches like "GRE vs ESP".
+    test('rejects a team event whose boards carry no team labels', () {
+      final round = [
+        _game(
+          id: 'vlachos-yuffa',
+          whiteTeam: null,
+          blackTeam: null,
+          whiteCountry: 'GRE',
+          blackCountry: 'ESP',
+          status: GameStatus.ongoing,
+        ),
+        _game(
+          id: 'malek-friedmann',
+          whiteTeam: '',
+          blackTeam: '',
+          whiteCountry: 'POL',
+          blackCountry: 'GER',
+          status: GameStatus.ongoing,
+          board: 2,
+        ),
+      ];
+      expect(desktopRoundHasTeamPairings(round), isFalse);
+    });
+
+    test('rejects a round where any board lacks a team', () {
+      expect(
+        desktopRoundHasTeamPairings([
+          _game(
+            id: 'b1',
+            whiteTeam: 'Team A',
+            blackTeam: 'Team B',
+            status: GameStatus.ongoing,
+          ),
+          _game(
+            id: 'b2',
+            whiteTeam: 'Team A',
+            blackTeam: null,
+            status: GameStatus.ongoing,
+            board: 2,
+          ),
+        ]),
+        isFalse,
+      );
+    });
+
+    test('rejects teammate boards and an empty round', () {
+      expect(
+        desktopRoundHasTeamPairings([
+          _game(
+            id: 'b1',
+            whiteTeam: 'Group A',
+            blackTeam: 'group a',
+            status: GameStatus.ongoing,
+          ),
+        ]),
+        isFalse,
+      );
+      expect(desktopRoundHasTeamPairings(const []), isFalse);
+    });
   });
 }

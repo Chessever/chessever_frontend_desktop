@@ -1598,7 +1598,7 @@ class _RoundSliverSection extends ConsumerWidget {
     // whole playoff stage without legacy `game-N` round slugs.
     final showMatches =
         isKnockout && KnockoutMatchDetector.canGroupConfirmedKnockout(games);
-    final showTeamMatches = isTeamEvent && games.isNotEmpty;
+    final showTeamMatches = isTeamEvent && desktopRoundHasTeamPairings(games);
 
     final contentSlivers = <Widget>[];
     if (expanded) {

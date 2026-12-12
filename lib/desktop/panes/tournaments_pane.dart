@@ -4666,7 +4666,8 @@ class _GamesStrip extends ConsumerWidget {
         }
         final gameContext = _forYouGameContext(snapshot);
         if (layout != DesktopCardLayout.grid) {
-          if (snapshot.isGroupEvent) {
+          if (snapshot.isGroupEvent &&
+              desktopRoundHasTeamPairings(snapshot.visibleGames)) {
             return _TeamGamesStrip(
               eventId: eventId,
               tournamentTitle: tournamentTitle,
