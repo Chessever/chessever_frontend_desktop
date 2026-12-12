@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -7,13 +8,18 @@ import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 
 import 'package:chessever/desktop/events/desktop_events.dart';
+import 'package:chessever/desktop/events/desktop_events_panes.dart';
 import 'package:chessever/desktop/services/desktop_web_location.dart';
 import 'package:chessever/desktop/state/active_board_game.dart';
 import 'package:chessever/desktop/state/active_tournament.dart';
 import 'package:chessever/desktop/state/desktop_tabs.dart';
 import 'package:chessever/desktop/panes/tournament_detail_pane.dart';
+import 'package:chessever/repository/supabase/group_broadcast/group_broadcast.dart';
 import 'package:chessever/repository/supabase/group_broadcast/group_tour_repository.dart';
+import 'package:chessever/repository/supabase/tour/tour.dart';
+import 'package:chessever/repository/supabase/tour/tour_repository.dart';
 import 'package:chessever/screens/group_event/model/tour_event_card_model.dart';
+import 'package:chessever/screens/tour_detail/games_tour/providers/live_tour_id_provider.dart';
 import 'package:chessever/screens/tour_detail/provider/tour_detail_mode_provider.dart';
 import 'package:chessever/widgets/persistent_tab_state.dart';
 
@@ -77,6 +83,76 @@ void main() {
       expect(locations.where((path) => path.startsWith('/broadcast')), isEmpty);
     },
   );
+
+  for (final (tour, stale) in [
+    ('tour-1', false),
+    ('redirected', false),
+    ('tour-1', true),
+  ]) {
+    final scenario =
+        stale ? 'a group that lost its tour' : 'catalog tour $tour';
+    testWidgets('Home resolves the correct group for $scenario', (
+      tester,
+    ) async {
+      await tester.binding.setSurfaceSize(const Size(1280, 800));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+      final repo = _UnavailableCoverage(stale);
+      final client = MockClient((request) async {
+        if (request.url.path.endsWith('/resolve')) {
+          return http.Response('{"path":"/events/serbian-cup/games"}', 200);
+        }
+        return http.Response(
+          jsonEncode({
+            'card': {'slug': 'serbian-cup', 'title': 'Cup', 'state': 'live'},
+            'sections': ['games'],
+            'initialSection': 'games',
+            'tour': tour,
+          }),
+          200,
+        );
+      });
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            groupBroadcastRepositoryProvider.overrideWithValue(repo),
+            tourRepositoryProvider.overrideWithValue(repo),
+            liveTourIdProvider.overrideWith((ref) => Stream.value(const [])),
+            desktopEventsReaderProvider.overrideWithValue(
+              DesktopEventsReader(client),
+            ),
+          ],
+          child: MaterialApp(
+            home: Scaffold(
+              body: Consumer(
+                builder: (_, ref, _) {
+                  final active = ref.watch(desktopTabsProvider).active;
+                  if (active?.kind == TabKind.eventDetail) {
+                    return DesktopEventDetailPane(tabId: active!.id);
+                  }
+                  return TextButton(
+                    onPressed:
+                        () => setActiveTournament(
+                          ref,
+                          _event(),
+                          preferEventRoute: true,
+                        ),
+                    child: const Text('Open'),
+                  );
+                },
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.tap(find.text('Open'));
+      await tester.pumpAndSettle();
+      // Only an exact match can start with the known group. Missing and
+      // stale groups must fall back once to the original tour lookup.
+      expect(repo.lookups, [if (tour == 'tour-1') 'event-1', tour]);
+      expect(repo.loadedGroups, stale ? ['event-1'] : isEmpty);
+      expect(find.text('Game coverage could not be loaded.'), findsOneWidget);
+    });
+  }
 
   testWidgets('resolving a broadcast upgrades its existing tab in place', (
     tester,
@@ -346,6 +422,34 @@ GroupEventCardModel _event({String id = 'event-1', String? title}) {
     endDate: DateTime.utc(2026, 5, 24),
     startDate: DateTime.utc(2026, 5, 21),
   );
+}
+
+class _UnavailableCoverage extends _PrimaryTour implements TourRepository {
+  _UnavailableCoverage(this.stale);
+
+  final bool stale;
+  final lookups = <String>[];
+  final loadedGroups = <String>[];
+
+  @override
+  Future<GroupBroadcast> getGroupBroadcastById(String id) async {
+    lookups.add(id);
+    if (stale && id == 'event-1') {
+      return GroupBroadcast(
+        id: id,
+        createdAt: DateTime.utc(2026),
+        name: 'Cup',
+        search: const [],
+      );
+    }
+    throw StateError('Group unavailable');
+  }
+
+  @override
+  Future<List<Tour>> getTourByGroupId(String groupId) async {
+    loadedGroups.add(groupId);
+    return const [];
+  }
 }
 
 class _PrimaryTour implements GroupBroadcastRepository {

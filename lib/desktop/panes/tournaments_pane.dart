@@ -155,6 +155,7 @@ class TournamentsPane extends HookConsumerWidget {
     final compact = isCompactWebLayout(context);
     final selectedTournamentId = useState<String?>(null);
     final loadingId = useState<String?>(null);
+    final openingEvent = useValueNotifier<Object?>(null);
     final selectedCategory =
         readOnlyPresentation
             ? presentationData?.selectedCategory ?? ge.GroupEventCategory.forYou
@@ -242,13 +243,21 @@ class TournamentsPane extends HookConsumerWidget {
       if (readOnlyPresentation) return;
       // Resolve the event URL before leaving Home. Cmd/Ctrl-click opens it
       // in a separate tab.
-      await setActiveTournament(
-        ref,
-        tournament,
-        openInNewTab: isNewTabModifierPressed(),
-        fromPastList: selectedCategory == ge.GroupEventCategory.past,
-        preferEventRoute: true,
-      );
+      final request = Object();
+      openingEvent.value = request;
+      try {
+        await setActiveTournament(
+          ref,
+          tournament,
+          openInNewTab: isNewTabModifierPressed(),
+          fromPastList: selectedCategory == ge.GroupEventCategory.past,
+          preferEventRoute: true,
+        );
+      } finally {
+        if (context.mounted && openingEvent.value == request) {
+          openingEvent.value = null;
+        }
+      }
     }
 
     final searchQuery = globalSearchQuery?.trim() ?? '';
@@ -665,7 +674,37 @@ class TournamentsPane extends HookConsumerWidget {
         ),
       );
     }
-    if (!readOnlyPresentation) return content;
+    if (!readOnlyPresentation) {
+      // Keep the Home feed mounted while the canonical route is resolving.
+      return Stack(
+        fit: StackFit.expand,
+        children: [
+          content,
+          Positioned(
+            top: 0,
+            left: 0,
+            right: 0,
+            child: IgnorePointer(
+              child: ValueListenableBuilder<Object?>(
+                valueListenable: openingEvent,
+                builder:
+                    (_, request, _) =>
+                        request == null
+                            ? const SizedBox.shrink()
+                            : Semantics(
+                              label: 'Opening event',
+                              liveRegion: true,
+                              child: const SizedBox(
+                                height: 4,
+                                child: ColoredBox(color: kPrimaryColor),
+                              ),
+                            ),
+              ),
+            ),
+          ),
+        ],
+      );
+    }
     return SignedOutEventsPresentationScope(
       data: presentationData,
       child: ProviderScope(

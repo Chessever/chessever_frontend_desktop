@@ -275,6 +275,14 @@ class DesktopShell extends HookConsumerWidget {
           ref
               .read(boardTabAttachedLibrarySaveOriginByTabIdProvider.notifier)
               .clear(t.id);
+          ref
+              .read(homeEventSourceByTabProvider.notifier)
+              .update(
+                (values) =>
+                    values.containsKey(t.id)
+                        ? ({...values}..remove(t.id))
+                        : values,
+              );
           ref.read(tournamentByTabIdProvider.notifier).update((m) {
             if (!m.containsKey(t.id)) return m;
             final next = <String, dynamic>{...m}..remove(t.id);
