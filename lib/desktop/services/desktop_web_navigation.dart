@@ -367,12 +367,10 @@ Future<bool> _openWorkspaceLocation(
     return true;
   }
   if (path == '/my-likes' || desktopWebListKind(current) == TabKind.library) {
-    final request = container.read(libraryDestinationRequestProvider.notifier);
-    request.state = (
-      (request.state?.$1 ?? 0) + 1,
+    openLibraryDestination(
+      container.read,
       path == '/my-likes' ? kMyLikesDestinationId : null,
     );
-    container.read(desktopTabsProvider.notifier).open(TabKind.library);
     return true;
   }
   if (path == '/app/inbox' ||

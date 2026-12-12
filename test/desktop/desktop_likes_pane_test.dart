@@ -9,6 +9,9 @@ import 'package:chessever/desktop/services/likes/community_likes_models.dart';
 import 'package:chessever/desktop/services/likes/community_likes_repository.dart';
 import 'package:chessever/desktop/shell/compact_web_layout.dart';
 import 'package:chessever/desktop/state/community_likes_providers.dart';
+import 'package:chessever/desktop/state/desktop_tabs.dart';
+import 'package:chessever/desktop/state/library_destination.dart';
+import 'package:chessever/desktop/widgets/library/my_likes/my_likes_view.dart';
 import 'package:chessever/desktop/widgets/tournament_games_view.dart';
 import 'package:chessever/desktop/widgets/desktop_game_card.dart';
 import 'package:chessever/desktop/widgets/desktop_like_count_heart.dart';
@@ -741,6 +744,55 @@ void main() {
   testWidgets('a backend without the ranking says so', (tester) async {
     await _pump(tester, result: const CommunityLikesResult.notLive());
     expect(find.text('Rankings are not live yet'), findsOneWidget);
+  });
+
+  // My Likes opens the Library's own destination, the one its rail selects,
+  // from every section and at every width.
+  void expectMyLikesOpened(WidgetTester tester) {
+    final container = ProviderScope.containerOf(
+      tester.element(find.byType(DesktopLikesPane)),
+    );
+    expect(container.read(desktopTabsProvider).active?.kind, TabKind.library);
+    expect(
+      container.read(libraryDestinationRequestProvider)?.$2,
+      kMyLikesDestinationId,
+    );
+  }
+
+  for (final section in ['Games', 'About']) {
+    testWidgets('the header My Likes button opens My Likes from $section', (
+      tester,
+    ) async {
+      await _pump(tester);
+      if (section != 'Games') {
+        await tester.tap(find.text(section));
+        await tester.pump();
+      }
+      final button = find.text('My Likes');
+      expect(button, findsOneWidget);
+      await tester.tap(button);
+      await tester.pump();
+      expectMyLikesOpened(tester);
+      expect(tester.takeException(), isNull);
+      await tester.pump(const Duration(seconds: 2));
+    });
+  }
+
+  testWidgets('phone Likes keeps My Likes as a labelled heart', (tester) async {
+    await _pump(
+      tester,
+      width: 320,
+      result: const CommunityLikesResult.notLive(),
+    );
+    final heart = find.byWidgetPredicate(
+      (widget) => widget is Icon && widget.semanticLabel == 'My Likes',
+    );
+    expect(heart, findsOneWidget);
+    await tester.tap(heart);
+    await tester.pump();
+    expectMyLikesOpened(tester);
+    expect(tester.takeException(), isNull);
+    await tester.pump(const Duration(seconds: 2));
   });
 
   test('section provider defaults to Games', () {
