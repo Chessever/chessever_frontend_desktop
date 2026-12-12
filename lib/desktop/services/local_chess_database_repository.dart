@@ -375,8 +375,6 @@ const int _kCachedFileNodeGamePreviewLimit = 1000;
 const int _kTreeWorkerProgressGameInterval = 512;
 const int _kCachedTreeRebuildPageSize = 2048;
 const int _kCachedTreeBuildInputBatchSize = 96;
-// ignore: unused_element
-const int _kPersistedPositionGameRefLimit = 10000;
 const int _kSingleWorkerTreeBuildBytes = 128 * 1024 * 1024;
 const String _localTreePositionRefStageTable =
     'temp_local_chess_tree_position_refs';
@@ -8425,87 +8423,6 @@ class _CompactMoveAccumulator {
       lastPlayed = date;
     }
   }
-}
-
-class _LocalTreePositionRefStage {
-  const _LocalTreePositionRefStage({
-    required this.database,
-    required this.path,
-  });
-
-  final localsql.Database database;
-  final String path;
-
-  Future<void> close() async {
-    await database.close();
-    await deleteLocalChessCacheFilesAt(path);
-  }
-}
-
-// ignore: unused_element
-Future<_LocalTreePositionRefStage> _openLocalTreePositionRefStage(
-  String databaseId,
-) async {
-  // Keep the per-position game fan-out out of the Dart heap. The stage is
-  // stored in a disposable sidecar database so even a dense 10k-game tree
-  // stays bounded while the aggregate nodes are built. It is deliberately not
-  // a TEMP table: the driver serves reads and writes from different
-  // connections, while a normal table is visible to all of them.
-  final path = p.join(
-    Directory.systemTemp.path,
-    'chessever-tree-stage-${_stableId(databaseId)}-'
-    '${DateTime.now().microsecondsSinceEpoch}.db',
-  );
-  final db = await openLocalChessDatabaseHandle(
-    path: path,
-    operation: LocalChessDatabaseOperation.write,
-    purpose: 'disposable tree position ref stage',
-    absentPolicy: LocalChessDatabaseAbsentPolicy.fail,
-  );
-  if (db == null) {
-    throw LocalChessDatabaseUnavailableException(
-      path: path,
-      operation: LocalChessDatabaseOperation.write,
-      attempts: 1,
-      purpose: 'disposable tree position ref stage',
-    );
-  }
-  await db.execute('''
-    CREATE TABLE $_localTreePositionRefStageTable (
-      sequence INTEGER PRIMARY KEY AUTOINCREMENT,
-      fen_key TEXT NOT NULL,
-      game_id TEXT NOT NULL,
-      ply INTEGER NOT NULL,
-      next_uci TEXT,
-      UNIQUE(fen_key, game_id)
-    )
-  ''');
-  return _LocalTreePositionRefStage(database: db, path: path);
-}
-
-// ignore: unused_element
-Future<void> _stageLocalTreePositionRefs(
-  localsql.Database db,
-  List<LocalOpeningTreePositionGameRef> refs,
-) async {
-  if (refs.isEmpty) return;
-  await db.executeBatch(
-    '''
-    INSERT INTO $_localTreePositionRefStageTable(
-      fen_key,
-      game_id,
-      ply,
-      next_uci
-    ) VALUES (?, ?, ?, ?)
-    ON CONFLICT(fen_key, game_id) DO UPDATE SET
-      ply = excluded.ply,
-      next_uci = excluded.next_uci
-    ''',
-    <List<Object?>>[
-      for (final ref in refs)
-        <Object?>[ref.fenKey, ref.gameId, ref.ply, ref.nextUci],
-    ],
-  );
 }
 
 // ignore: unused_element
