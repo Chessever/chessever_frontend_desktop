@@ -43,12 +43,6 @@ class FailingConverter extends RecordingConverter {
   }
 }
 
-class PreservationConverter extends RecordingConverter {
-  @override
-  String? get preservationSummary =>
-      '197 records contain ChessBase fields retained as raw metadata, not displayed.';
-}
-
 void main() {
   testWidgets('conversion errors stay visible outside Details', (tester) async {
     await tester.pumpWidget(
