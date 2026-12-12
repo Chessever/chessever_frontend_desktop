@@ -25,7 +25,7 @@
 | `in_app_review` | ❌ no Windows | Drop. Desktop link to a feedback form. |
 | `flutter_soloud` | ✅ desktop ok | Keep. |
 | `firebase_core` + plugins | ⚠️ verify per plugin | Audit each `firebase_*` we depend on; remove unused. |
-| `upgrader` | ⚠️ mobile-leaning | Replace with a Sparkle-style updater later; for now drop on desktop. |
+| `upgrader` | ✅ removed | Was the mobile store-update prompt. Website downloads update through `desktop_updater`, the Mac App Store edition through the store. |
 | `marionette_flutter` (debug) | ⚠️ verify | Keep if it builds desktop, else gate to mobile. |
 | `country_flags`, `flutter_country_flags`, `country_picker`, `country_code` | ✅ pure dart | Keep. |
 | All other pure-dart packages | ✅ | Keep. |
