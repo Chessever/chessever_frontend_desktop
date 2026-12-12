@@ -19,6 +19,7 @@ import 'package:chessever/desktop/widgets/repertoire/repertoire_ui.dart';
 import 'package:chessever/providers/auth_state_provider.dart';
 import 'package:chessever/revenue_cat_service/subscribe_state.dart';
 import 'package:chessever/theme/app_theme.dart';
+import 'package:chessever/widgets/search/eco_browse_tree.dart';
 
 /// Below this width Repertoire is one column with Games and Saved as
 /// segments, as on the phone; above it the saved list stands beside the
@@ -85,6 +86,9 @@ class _RepertoireViewState extends ConsumerState<_RepertoireView> {
   void initState() {
     super.initState();
     WidgetsBinding.instance.addPostFrameCallback((_) => _takeFocusRequest());
+    // The Add openings dialog browses this tree; build it off the UI
+    // thread now so the dialog opens at once.
+    unawaited(warmEcoFilterBrowseTree());
   }
 
   @override

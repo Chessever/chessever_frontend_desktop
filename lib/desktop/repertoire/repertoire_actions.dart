@@ -9,6 +9,7 @@ import 'package:chessever/desktop/repertoire/my_repertoire_provider.dart';
 import 'package:chessever/desktop/repertoire/repertoire_positions_provider.dart';
 import 'package:chessever/desktop/widgets/desktop_toast.dart';
 import 'package:chessever/desktop/widgets/repertoire/repertoire_add_dialogs.dart';
+import 'package:chessever/desktop/widgets/repertoire/repertoire_opening_picker.dart';
 import 'package:chessever/providers/auth_state_provider.dart';
 import 'package:chessever/revenue_cat_service/subscribe_state.dart';
 import 'package:chessever/widgets/paywall/premium_paywall_sheet.dart';
@@ -72,7 +73,9 @@ bool repertoireIsFull(WidgetRef ref, String? scope) =>
       positions: ref.read(repertoirePositionsProvider(scope)).length,
     );
 
-/// Picks and saves an opening. Resolves to the saved opening's id, or null.
+/// Picks openings and saves each one through the path a single save takes,
+/// so account sync reports every one. Resolves to the last saved opening's
+/// id, or null.
 Future<String?> addRepertoireOpening(
   BuildContext context,
   WidgetRef ref,
@@ -85,32 +88,64 @@ Future<String?> addRepertoireOpening(
     );
     return null;
   }
-  final selection = await showRepertoireOpeningPicker(context);
-  if (selection == null || !context.mounted) return null;
+  final subscribed = _subscribed(ref);
+  final selections = await showRepertoireOpeningPicker(
+    context,
+    savedIds: {
+      for (final opening in ref.read(myRepertoireProvider(scope)).openings)
+        opening.id,
+    },
+    room:
+        subscribed
+            ? null
+            : freeRepertoireEntries -
+                ref.read(myRepertoireProvider(scope)).openings.length -
+                ref.read(repertoirePositionsProvider(scope)).length,
+  );
+  if (selections.isEmpty || !context.mounted) return null;
   if (repertoireScope(ref) != scope) return null;
-  final result = await ref
-      .read(myRepertoireProvider(scope).notifier)
-      .save(selection, premium: _subscribed(ref));
-  if (!context.mounted) return null;
-  switch (result) {
-    case RepertoireSave.saved:
-      showDesktopToast(context, 'Opening added');
-      return RepertoireOpening(selection).id;
-    case RepertoireSave.duplicate:
-      showDesktopToast(context, 'That opening is already in your repertoire.');
-    case RepertoireSave.limit:
-      await ref.read(repertoirePremiumPromptProvider)(
-        context,
-        RepertoirePremiumAsk.entries,
-      );
-    case RepertoireSave.unavailable:
-      showDesktopToast(
-        context,
-        'Couldn’t save this opening. Try again.',
-        error: true,
-      );
+  final notifier = ref.read(myRepertoireProvider(scope).notifier);
+  String? lastId;
+  var saved = 0;
+  var failed = 0;
+  var limited = false;
+  for (final selection in selections) {
+    final result = await notifier.save(selection, premium: _subscribed(ref));
+    if (result == RepertoireSave.saved) {
+      saved++;
+      lastId = RepertoireOpening(selection).id;
+    } else if (result == RepertoireSave.unavailable) {
+      failed++;
+    } else if (result == RepertoireSave.limit) {
+      limited = true;
+      break;
+    }
   }
-  return null;
+  if (!context.mounted) return lastId;
+  if (saved > 0) {
+    showDesktopToast(
+      context,
+      saved == 1 ? 'Opening added' : '$saved openings added',
+    );
+  } else if (failed == 0 && !limited) {
+    showDesktopToast(context, 'That opening is already in your repertoire.');
+  }
+  if (failed > 0) {
+    showDesktopToast(
+      context,
+      failed == 1
+          ? 'Couldn’t save one opening. Try again.'
+          : 'Couldn’t save $failed openings. Try again.',
+      error: true,
+    );
+  }
+  if (limited) {
+    await ref.read(repertoirePremiumPromptProvider)(
+      context,
+      RepertoirePremiumAsk.entries,
+    );
+  }
+  return lastId;
 }
 
 /// Names and saves a position: [fen] and [moves] from a board, or typed in
