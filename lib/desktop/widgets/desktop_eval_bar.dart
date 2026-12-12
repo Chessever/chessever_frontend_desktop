@@ -149,6 +149,9 @@ class _DesktopEvalBarState extends State<DesktopEvalBar> {
 
   @override
   Widget build(BuildContext context) {
+    // Fixed-px badge — 18 px tall, large enough to read on a desktop
+    // screen but small enough to not dominate a 22 px-wide bar.
+    const badgeHeight = 18.0;
     return RepaintBoundary(
       // The fill spring animates continuously while the engine streams evals;
       // isolate its layer so each frame repaints only the bar, not the board
@@ -156,7 +159,7 @@ class _DesktopEvalBarState extends State<DesktopEvalBar> {
       child: SingleMotionBuilder(
         value: _whiteRatioTarget,
         motion: const CupertinoMotion.smooth(),
-        builder: (context, animatedRatio, _) {
+        builder: (context, animatedRatio, badge) {
           final whiteRatio = animatedRatio.clamp(0.0, 1.0).toDouble();
           final blackRatio = 1.0 - whiteRatio;
           final whiteHeight = whiteRatio * widget.height;
@@ -166,9 +169,6 @@ class _DesktopEvalBarState extends State<DesktopEvalBar> {
           final topColor = widget.isFlipped ? kWhiteColor : kPopUpColor;
           final bottomColor = widget.isFlipped ? kPopUpColor : kWhiteColor;
 
-          // Fixed-px badge — 18 px tall, large enough to read on a desktop
-          // screen but small enough to not dominate a 22 px-wide bar.
-          const badgeHeight = 18.0;
           final badgeTop = (topHeight - badgeHeight / 2).clamp(
             0.0,
             widget.height - badgeHeight,
@@ -201,43 +201,40 @@ class _DesktopEvalBarState extends State<DesktopEvalBar> {
                     Rect.fromLTWH(0, badgeTop, widget.width, badgeHeight),
                   ),
                 ),
-                Positioned(
-                  left: 0,
-                  right: 0,
-                  top: badgeTop,
-                  child: Container(
-                    width: widget.width,
-                    height: badgeHeight,
-                    alignment: Alignment.center,
-                    color: kPrimaryColor,
-                    child: FittedBox(
-                      fit: BoxFit.scaleDown,
-                      child: Padding(
-                        padding: const EdgeInsets.symmetric(horizontal: 4),
-                        child: Text(
-                          _displayText(),
-                          maxLines: 1,
-                          textAlign: TextAlign.center,
-                          // Use the bundled face directly so browser font
-                          // fallbacks and inherited spacing cannot distort
-                          // the compact label.
-                          style: const TextStyle(
-                            inherit: false,
-                            color: kBackgroundColor,
-                            fontFamily: 'Geist',
-                            fontSize: 11,
-                            fontWeight: FontWeight.w700,
-                            height: 1.0,
-                          ),
-                        ),
-                      ),
-                    ),
-                  ),
-                ),
+                Positioned(left: 0, right: 0, top: badgeTop, child: badge!),
               ],
             ),
           );
         },
+        // Only the badge position changes between engine updates.
+        child: Container(
+          width: widget.width,
+          height: badgeHeight,
+          alignment: Alignment.center,
+          color: kPrimaryColor,
+          child: FittedBox(
+            fit: BoxFit.scaleDown,
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 4),
+              child: Text(
+                _displayText(),
+                maxLines: 1,
+                textAlign: TextAlign.center,
+                // Use the bundled face directly so browser font
+                // fallbacks and inherited spacing cannot distort
+                // the compact label.
+                style: const TextStyle(
+                  inherit: false,
+                  color: kBackgroundColor,
+                  fontFamily: 'Geist',
+                  fontSize: 11,
+                  fontWeight: FontWeight.w700,
+                  height: 1.0,
+                ),
+              ),
+            ),
+          ),
+        ),
       ),
     );
   }
