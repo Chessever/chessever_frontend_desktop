@@ -216,6 +216,12 @@ final desktopWebLocationProvider = Provider<String>((ref) {
       );
       return eventDirectoryUri(selection ?? defaultEventDirectory).toString();
     case TabKind.eventDetail:
+      final waitingFrom = ref.watch(
+        eventPreviewByTabProvider.select(
+          (values) => values[tab.id]?.waitingFrom,
+        ),
+      );
+      if (waitingFrom != null) return waitingFrom;
       final location = ref.watch(
         eventLocationByTabProvider.select((values) => values[tab.id]),
       );
@@ -394,6 +400,7 @@ void Function() captureDesktopWebPage(ProviderContainer container) {
   final directorySelections = container.read(eventDirectoryByTabProvider);
   final rankings = container.read(rankingsLocationByTabProvider);
   final eventLocations = container.read(eventLocationByTabProvider);
+  final eventPreviews = container.read(eventPreviewByTabProvider);
   final event = tab == null ? null : events[tab.id];
   final combined =
       event != null &&
@@ -480,6 +487,7 @@ void Function() captureDesktopWebPage(ProviderContainer container) {
     restore(tournamentByTabIdProvider, events);
     restore(eventDirectoryByTabProvider, directorySelections);
     restore(eventLocationByTabProvider, eventLocations);
+    restore(eventPreviewByTabProvider, eventPreviews);
     restore(rankingsLocationByTabProvider, rankings);
     restore(desktopWebRoundByTabIdProvider, scopedRounds);
     restore(playerProfileByTabIdProvider, players);

@@ -199,8 +199,6 @@ final tournamentDetailSegmentByTabIdProvider =
 final desktopWebRoundByTabIdProvider =
     StateProvider<Map<String, ({String eventId, String roundId})>>((_) => {});
 
-final _eventOpenIntentProvider = StateProvider<Object?>((_) => null);
-
 Future<EventLocation?> _resolveTournamentEvent(
   ProviderContainer container,
   GroupEventCardModel tournament, {
@@ -248,57 +246,89 @@ Future<void> setActiveTournament(
   final container = ProviderScope.containerOf(context, listen: false);
   final tabsNotifier = ref.read(desktopTabsProvider.notifier);
   final hasBroadcast = tournament.eventSource == EventSource.lichessBroadcast;
-  EventLocation? firstLocation;
-  if (preferEventRoute && hasBroadcast) {
-    final origin = ref.read(desktopTabsProvider).activeId;
-    final originPath = ref.read(desktopWebLocationProvider);
-    final intent = Object();
-    if (!openInNewTab) {
-      ref.read(_eventOpenIntentProvider.notifier).state = intent;
-    }
-    firstLocation = await _resolveTournamentEvent(
-      container,
-      tournament,
-      catalogTimeout: const Duration(seconds: 5),
-    );
-    if (!context.mounted ||
-        (!openInNewTab &&
-            (ref.read(_eventOpenIntentProvider) != intent ||
-                ref.read(desktopTabsProvider).activeId != origin ||
-                ref.read(desktopWebLocationProvider) != originPath))) {
-      return;
-    }
-  }
-
+  final opensWithPreview = preferEventRoute && hasBroadcast;
+  final originPath =
+      opensWithPreview ? ref.read(desktopWebLocationProvider) : null;
   final kind =
-      firstLocation == null ? TabKind.tournamentDetail : TabKind.eventDetail;
+      opensWithPreview ? TabKind.eventDetail : TabKind.tournamentDetail;
   final tabId =
       (openInNewTab
           ? null
           : tabsNotifier.navigateActive(kind, title: tournament.title)) ??
       tabsNotifier.open(kind, title: tournament.title, reuseExisting: false);
-  if (firstLocation case final canonical?) {
-    ref
-        .read(eventLocationByTabProvider.notifier)
-        .update((values) => {...values, tabId: canonical});
-    return;
+  if (opensWithPreview) {
+    EventCardData card(String slug) => EventCardData.preview(
+      slug: slug,
+      title: tournament.title,
+      state: switch (tournament.tourEventCategory) {
+        TourEventCategory.live => 'live',
+        TourEventCategory.completed => 'past',
+        _ => 'upcoming',
+      },
+      start: tournament.startDate?.toIso8601String(),
+      end: tournament.endDate?.toIso8601String(),
+      location: tournament.location,
+    );
+    final preview = (card: card(''), waitingFrom: originPath);
+    final previews = container.read(eventPreviewByTabProvider.notifier);
+    previews.update((values) => {...values, tabId: preview});
+    final canonical = await _resolveTournamentEvent(
+      container,
+      tournament,
+      catalogTimeout: const Duration(seconds: 5),
+    );
+    if (!previews.mounted ||
+        container.read(eventPreviewByTabProvider)[tabId] != preview ||
+        !container
+            .read(desktopTabsProvider)
+            .tabs
+            .any((tab) => tab.id == tabId && tab.kind == TabKind.eventDetail)) {
+      return;
+    }
+    if (canonical != null) {
+      container
+          .read(eventLocationByTabProvider.notifier)
+          .update((values) => {...values, tabId: canonical});
+      previews.update(
+        (values) => {
+          ...values,
+          tabId: (card: card(canonical.slug), waitingFrom: null),
+        },
+      );
+      return;
+    }
   }
 
-  ref.read(tournamentByTabIdProvider.notifier).update((existing) {
+  container.read(tournamentByTabIdProvider.notifier).update((existing) {
     return <String, GroupEventCardModel>{...existing, tabId: tournament};
   });
-  ref.read(tournamentDetailSegmentByTabIdProvider(tabId).notifier).state =
+  container.read(tournamentDetailSegmentByTabIdProvider(tabId).notifier).state =
       TournamentDetailSegment.games;
   // The mobile chain expects a `GroupBroadcast`. Synthesize a minimal one;
   // the downstream notifiers only depend on `id` to fetch tours.
-  ref.read(selectedBroadcastModelProvider.notifier).state = GroupBroadcast(
-    id: tournament.id,
-    createdAt: DateTime.now(),
-    name: tournament.title,
-    search: const <String>[],
-  );
+  if (container.read(desktopTabsProvider).activeId == tabId) {
+    container
+        .read(selectedBroadcastModelProvider.notifier)
+        .state = GroupBroadcast(
+      id: tournament.id,
+      createdAt: DateTime.now(),
+      name: tournament.title,
+      search: const <String>[],
+    );
+  }
+  if (opensWithPreview) {
+    tabsNotifier.restoreBrowserRoute(
+      tabId,
+      DesktopTabRoute(kind: TabKind.tournamentDetail, title: tournament.title),
+      activate: false,
+    );
+    container
+        .read(eventPreviewByTabProvider.notifier)
+        .update((values) => {...values}..remove(tabId));
+    return;
+  }
 
-  if (!hasBroadcast || preferEventRoute) return;
+  if (!hasBroadcast) return;
   try {
     final originalPath = container.read(desktopWebLocationProvider);
     final canonical = await _resolveTournamentEvent(container, tournament);

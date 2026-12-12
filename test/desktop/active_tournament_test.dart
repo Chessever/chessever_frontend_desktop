@@ -7,6 +7,7 @@ import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 
 import 'package:chessever/desktop/events/desktop_events.dart';
+import 'package:chessever/desktop/events/desktop_events_panes.dart';
 import 'package:chessever/desktop/services/desktop_web_location.dart';
 import 'package:chessever/desktop/state/active_board_game.dart';
 import 'package:chessever/desktop/state/active_tournament.dart';
@@ -19,18 +20,27 @@ import 'package:chessever/widgets/persistent_tab_state.dart';
 
 void main() {
   testWidgets(
-    'a Home event opens on its canonical path without a provisional tab',
+    'Home shows an event preview immediately and publishes only its canonical path',
     (tester) async {
       final response = Completer<http.Response>();
+      final detail = Completer<http.Response>();
       final container = ProviderContainer(
         overrides: [
           groupBroadcastRepositoryProvider.overrideWithValue(_PrimaryTour()),
           desktopEventsReaderProvider.overrideWithValue(
-            DesktopEventsReader(MockClient((_) => response.future)),
+            DesktopEventsReader(
+              MockClient(
+                (request) =>
+                    request.url.path.endsWith('/resolve')
+                        ? response.future
+                        : detail.future,
+              ),
+            ),
           ),
         ],
       );
       addTearDown(container.dispose);
+      final home = container.read(desktopWebLocationProvider);
       final locations = <String>[];
       container.listen(
         desktopWebLocationProvider,
@@ -42,6 +52,12 @@ void main() {
           child: MaterialApp(
             home: Consumer(
               builder: (context, ref, _) {
+                final active = ref.watch(desktopTabsProvider).active;
+                if (active?.kind == TabKind.eventDetail) {
+                  return Scaffold(
+                    body: DesktopEventDetailPane(tabId: active!.id),
+                  );
+                }
                 return TextButton(
                   onPressed:
                       () => setActiveTournament(
@@ -59,13 +75,17 @@ void main() {
       await tester.tap(find.text('Open Home event'));
       await tester.pump();
       await tester.pump(const Duration(seconds: 3));
-      expect(container.read(desktopTabsProvider).activeId, desktopHomeTabId);
-      expect(locations, isEmpty);
+      final preview = container.read(desktopTabsProvider).active!;
+      expect(preview.kind, TabKind.eventDetail);
+      expect(find.text('12th Serbian Cup'), findsOneWidget);
+      expect(container.read(desktopWebLocationProvider), home);
 
       response.complete(
         http.Response('{"path":"/events/serbian-cup/games"}', 200),
       );
-      await tester.pumpAndSettle();
+      await tester.pump();
+      expect(container.read(desktopTabsProvider).activeId, preview.id);
+      expect(find.text('12th Serbian Cup'), findsOneWidget);
       expect(
         container.read(desktopTabsProvider).active?.kind,
         TabKind.eventDetail,
@@ -75,6 +95,14 @@ void main() {
         '/events/serbian-cup/games',
       );
       expect(locations.where((path) => path.startsWith('/broadcast')), isEmpty);
+      detail.complete(
+        http.Response(
+          '{"card":{"slug":"serbian-cup","title":"Official Serbian Cup","state":"live"},"sections":["games"],"initialSection":"games"}',
+          200,
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('Official Serbian Cup'), findsOneWidget);
     },
   );
 

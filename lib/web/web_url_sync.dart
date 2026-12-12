@@ -168,6 +168,14 @@ class WebUrlSync {
       scheduleMicrotask(() {
         _scheduled = false;
         if (generation != _generation || _restoring) return;
+        final active = container.read(desktopTabsProvider).active;
+        if (active?.kind == TabKind.eventDetail &&
+            container
+                    .read(eventPreviewByTabProvider)[active!.id]
+                    ?.waitingFrom !=
+                null) {
+          return;
+        }
         final path = _target(container);
         if (_browserPath() == path) return;
         final previous = _pages[_index];

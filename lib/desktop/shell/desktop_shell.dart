@@ -5,6 +5,7 @@ import 'package:chessever/desktop/state/desktop_web_board_position.dart';
 import 'package:chessever/desktop/panes/inbox_pane.dart';
 import 'dart:async';
 
+import 'package:chessever/desktop/events/desktop_events.dart';
 import 'package:chessever/desktop/events/desktop_events_panes.dart';
 import 'package:chessever/desktop/auth/web_pgn_access.dart';
 
@@ -275,6 +276,14 @@ class DesktopShell extends HookConsumerWidget {
             final next = <String, dynamic>{...m}..remove(t.id);
             return Map<String, GroupEventCardModel>.from(next);
           });
+          ref
+              .read(eventPreviewByTabProvider.notifier)
+              .update(
+                (values) =>
+                    values.containsKey(t.id)
+                        ? ({...values}..remove(t.id))
+                        : values,
+              );
           ref.read(playerScoreCardByTabIdProvider.notifier).update((m) {
             if (!m.containsKey(t.id)) return m;
             final next = <String, dynamic>{...m}..remove(t.id);

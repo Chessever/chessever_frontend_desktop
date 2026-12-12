@@ -94,7 +94,7 @@ class DesktopEventsPane extends HookConsumerWidget {
         round: null,
         coverage: null,
         combined: false,
-      ));
+      ), card: card);
     }
 
     final calendar = Column(
@@ -828,16 +828,36 @@ class _EventStatus extends HookWidget {
   }
 }
 
-class DesktopEventDetailPane extends ConsumerWidget {
+class DesktopEventDetailPane extends HookConsumerWidget {
   const DesktopEventDetailPane({super.key, required this.tabId});
   final String tabId;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    final retained =
+        useRef<({EventDetailsRequest request, EventDetails details})?>(null);
+    final preview = ref.watch(
+      eventPreviewByTabProvider.select((values) => values[tabId]),
+    );
     final location = ref.watch(
       eventLocationByTabProvider.select((values) => values[tabId]),
     );
+    if (preview?.waitingFrom != null) {
+      return _EventPreviewPane(
+        card: preview!.card,
+        content: const _EventsLoading(),
+      );
+    }
     if (location == null) return const _EventsMessage('Event not found.');
+    if (location.section == EventSection.games &&
+        location.coverage != 'board-prizes') {
+      if (location.tour case final tour?) {
+        final active = ref.watch(
+          desktopTabsProvider.select((tabs) => tabs.activeId == tabId),
+        );
+        if (active) ref.watch(_eventBroadcastProvider(tour));
+      }
+    }
     final request = (
       slug: location.slug,
       section: location.section,
@@ -846,26 +866,75 @@ class DesktopEventDetailPane extends ConsumerWidget {
       round: location.round,
       coverage: location.coverage == 'board-prizes' ? 'board-prizes' : null,
     );
+    Widget pending(Widget content) {
+      final previous = retained.value;
+      if (previous != null &&
+          previous.details.card.slug == location.slug &&
+          previous.request.edition == request.edition &&
+          previous.request.tour == request.tour) {
+        return _EventPage(
+          tabId: tabId,
+          location: location,
+          details: previous.details,
+          pendingContent: content,
+        );
+      }
+      final card = preview?.card;
+      return card == null || card.slug != location.slug
+          ? content
+          : _EventPreviewPane(card: card, content: content);
+    }
+
     return ref
         .watch(eventDetailsProvider(request))
         .when(
-          loading: () => const _EventsLoading(),
+          loading: () => pending(const _EventsLoading()),
           error:
-              (_, _) => _EventsMessage(
-                'This event could not be loaded.',
-                onRetry: () => ref.invalidate(eventDetailsProvider(request)),
+              (_, _) => pending(
+                _EventsMessage(
+                  'This event could not be loaded.',
+                  onRetry: () => ref.invalidate(eventDetailsProvider(request)),
+                ),
               ),
-          data:
-              (details) =>
-                  details == null
-                      ? const _EventsMessage('Event not found.')
-                      : _EventPage(
-                        tabId: tabId,
-                        location: location,
-                        details: details,
-                      ),
+          data: (details) {
+            if (details == null) {
+              return pending(const _EventsMessage('Event not found.'));
+            }
+            retained.value = (request: request, details: details);
+            return _EventPage(
+              tabId: tabId,
+              location: location,
+              details: details,
+            );
+          },
         );
   }
+}
+
+class _EventPreviewPane extends StatelessWidget {
+  const _EventPreviewPane({required this.card, required this.content});
+
+  final EventCardData card;
+  final Widget content;
+
+  @override
+  Widget build(BuildContext context) => ColoredBox(
+    color: kBackgroundColor,
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Container(
+          margin: const EdgeInsets.fromLTRB(24, 18, 24, 12),
+          decoration: BoxDecoration(
+            color: kBlack2Color,
+            border: Border.all(color: kDividerColor),
+          ),
+          child: _EventHero(card: card),
+        ),
+        Expanded(child: content),
+      ],
+    ),
+  );
 }
 
 class _EventPage extends HookConsumerWidget {
@@ -873,11 +942,13 @@ class _EventPage extends HookConsumerWidget {
     required this.tabId,
     required this.location,
     required this.details,
+    this.pendingContent,
   });
 
   final String tabId;
   final EventLocation location;
   final EventDetails details;
+  final Widget? pendingContent;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -889,28 +960,31 @@ class _EventPage extends HookConsumerWidget {
     final tour = details.tour;
     final card = details.card;
     final isGames = section == EventSection.games;
-    final normalized = (
-      slug: card.slug,
-      section: isGames || location.section != null ? section : null,
-      edition: location.edition == null ? null : edition,
-      tour: location.tour == null ? null : tour,
-      round:
-          isGames
-              ? (details.rounds
-                      .where(
-                        (round) =>
-                            round['id'] == location.round ||
-                            round['slug'] == location.round,
-                      )
-                      .firstOrNull?['id']
-                  as String?)
-              : null,
-      coverage:
-          isGames && details.coverage.contains(location.coverage)
-              ? location.coverage
-              : null,
-      combined: isGames && location.combined && details.canCombine,
-    );
+    final normalized =
+        pendingContent != null
+            ? location
+            : (
+              slug: card.slug,
+              section: isGames || location.section != null ? section : null,
+              edition: location.edition == null ? null : edition,
+              tour: location.tour == null ? null : tour,
+              round:
+                  isGames
+                      ? (details.rounds
+                              .where(
+                                (round) =>
+                                    round['id'] == location.round ||
+                                    round['slug'] == location.round,
+                              )
+                              .firstOrNull?['id']
+                          as String?)
+                      : null,
+              coverage:
+                  isGames && details.coverage.contains(location.coverage)
+                      ? location.coverage
+                      : null,
+              combined: isGames && location.combined && details.canCombine,
+            );
 
     void navigate(EventLocation next) {
       ref
@@ -919,6 +993,7 @@ class _EventPage extends HookConsumerWidget {
     }
 
     useEffect(() {
+      if (pendingContent != null) return null;
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (!context.mounted ||
             ref.read(eventLocationByTabProvider)[tabId] != location) {
@@ -935,20 +1010,8 @@ class _EventPage extends HookConsumerWidget {
         }
       });
       return null;
-    }, [location, normalized, card.title]);
+    }, [location, normalized, card.title, pendingContent != null]);
 
-    final image = Uri.tryParse(card.image ?? '');
-    final artwork =
-        image == null || card.image == null
-            ? null
-            : Uri.https('chessever.com').resolveUri(image);
-    final heroDates = [
-      _eventDate(card.start ?? card.end),
-      if (card.start != null &&
-          card.end != null &&
-          card.start!.split('T').first != card.end!.split('T').first)
-        _eventDate(card.end),
-    ].join(' – ');
     Widget buildHeader(
       Widget? gamesControls,
       Widget? search,
@@ -976,8 +1039,9 @@ class _EventPage extends HookConsumerWidget {
                     'chessever.com',
                   ).resolveUri(eventLocationUri(normalized));
                   await Clipboard.setData(ClipboardData(text: link.toString()));
-                  if (context.mounted)
+                  if (context.mounted) {
                     showDesktopToast(context, 'Event link copied.');
+                  }
                 },
               ),
             ],
@@ -992,87 +1056,10 @@ class _EventPage extends HookConsumerWidget {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              LayoutBuilder(
-                builder: (context, bounds) {
-                  final compact = bounds.maxWidth < 620;
-                  final imageWidth = compact ? 96.0 : 176.0;
-                  final fallback = Center(
-                    child: Image.asset(
-                      'assets/pngs/chessever-logo-mark.png',
-                      width: imageWidth * .28,
-                      cacheWidth: 128,
-                      cacheHeight: 128,
-                    ),
-                  );
-                  return Padding(
-                    padding: EdgeInsets.all(compact ? 12 : 20),
-                    child: Row(
-                      children: [
-                        SizedBox(
-                          width: imageWidth,
-                          height: imageWidth * 9 / 16,
-                          child:
-                              artwork?.scheme == 'https'
-                                  ? Image.network(
-                                    artwork.toString(),
-                                    fit: BoxFit.cover,
-                                    cacheWidth: 352,
-                                    cacheHeight: 198,
-                                    errorBuilder: (_, _, _) => fallback,
-                                  )
-                                  : fallback,
-                        ),
-                        SizedBox(width: compact ? 12 : 20),
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(
-                                card.title,
-                                style: TextStyle(
-                                  color: kWhiteColor,
-                                  fontSize: compact ? 20 : 30,
-                                  fontWeight: FontWeight.w700,
-                                  height: 1.15,
-                                ),
-                              ),
-                              if (!details.isSeries && heroDates.isNotEmpty)
-                                Padding(
-                                  padding: const EdgeInsets.only(top: 6),
-                                  child: Text(
-                                    heroDates,
-                                    style: const TextStyle(
-                                      fontSize: 14,
-                                      color: kWhiteColor70,
-                                    ),
-                                  ),
-                                ),
-                              if (card.location case final venue?
-                                  when venue.isNotEmpty)
-                                Text(
-                                  venue,
-                                  style: const TextStyle(
-                                    fontSize: 14,
-                                    color: kWhiteColor70,
-                                  ),
-                                ),
-                              if (details.ticketUrl case final href?)
-                                _EventTextButton(
-                                  label: 'Official tickets',
-                                  onPress: () => launchUrl(Uri.parse(href)),
-                                ),
-                              if (card.state == 'live')
-                                const Padding(
-                                  padding: EdgeInsets.only(top: 8),
-                                  child: _EventStatus(state: 'live'),
-                                ),
-                            ],
-                          ),
-                        ),
-                      ],
-                    ),
-                  );
-                },
+              _EventHero(
+                card: card,
+                isSeries: details.isSeries,
+                ticketUrl: details.ticketUrl,
               ),
               const Divider(height: 1, color: kDividerColor),
               _EventToolbar(
@@ -1216,7 +1203,14 @@ class _EventPage extends HookConsumerWidget {
     );
 
     final Widget body;
-    if (normalized.coverage != 'board-prizes' && isGames && tour != null) {
+    if (pendingContent case final pending?) {
+      body = Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [buildHeader(null, null, null), Expanded(child: pending)],
+      );
+    } else if (normalized.coverage != 'board-prizes' &&
+        isGames &&
+        tour != null) {
       body = _EventGames(
         tabId: tabId,
         tour: tour,
@@ -1267,6 +1261,111 @@ class _EventPage extends HookConsumerWidget {
     return ColoredBox(
       color: kBackgroundColor,
       child: FTheme(data: FThemes.zinc.dark, child: body),
+    );
+  }
+}
+
+class _EventHero extends StatelessWidget {
+  const _EventHero({required this.card, this.isSeries = false, this.ticketUrl});
+
+  final EventCardData card;
+  final bool isSeries;
+  final String? ticketUrl;
+
+  @override
+  Widget build(BuildContext context) {
+    final image = Uri.tryParse(card.image ?? '');
+    final artwork =
+        image == null || card.image == null
+            ? null
+            : Uri.https('chessever.com').resolveUri(image);
+    final heroDates = [
+      _eventDate(card.start ?? card.end),
+      if (card.start != null &&
+          card.end != null &&
+          card.start!.split('T').first != card.end!.split('T').first)
+        _eventDate(card.end),
+    ].join(' – ');
+    return LayoutBuilder(
+      builder: (context, bounds) {
+        final compact = bounds.maxWidth < 620;
+        final imageWidth = compact ? 96.0 : 176.0;
+        final fallback = Center(
+          child: Image.asset(
+            'assets/pngs/chessever-logo-mark.png',
+            width: imageWidth * .28,
+            cacheWidth: 128,
+            cacheHeight: 128,
+          ),
+        );
+        return Padding(
+          padding: EdgeInsets.all(compact ? 12 : 20),
+          child: Row(
+            children: [
+              SizedBox(
+                width: imageWidth,
+                height: imageWidth * 9 / 16,
+                child:
+                    artwork?.scheme == 'https'
+                        ? Image.network(
+                          artwork.toString(),
+                          fit: BoxFit.cover,
+                          cacheWidth: 352,
+                          cacheHeight: 198,
+                          errorBuilder: (_, _, _) => fallback,
+                        )
+                        : fallback,
+              ),
+              SizedBox(width: compact ? 12 : 20),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      card.title,
+                      style: TextStyle(
+                        color: kWhiteColor,
+                        fontSize: compact ? 20 : 30,
+                        fontWeight: FontWeight.w700,
+                        height: 1.15,
+                      ),
+                    ),
+                    if (!isSeries && heroDates.isNotEmpty)
+                      Padding(
+                        padding: const EdgeInsets.only(top: 6),
+                        child: Text(
+                          heroDates,
+                          style: const TextStyle(
+                            fontSize: 14,
+                            color: kWhiteColor70,
+                          ),
+                        ),
+                      ),
+                    if (card.location case final venue? when venue.isNotEmpty)
+                      Text(
+                        venue,
+                        style: const TextStyle(
+                          fontSize: 14,
+                          color: kWhiteColor70,
+                        ),
+                      ),
+                    if (ticketUrl case final href?)
+                      _EventTextButton(
+                        label: 'Official tickets',
+                        onPress: () => launchUrl(Uri.parse(href)),
+                      ),
+                    if (card.state == 'live')
+                      const Padding(
+                        padding: EdgeInsets.only(top: 8),
+                        child: _EventStatus(state: 'live'),
+                      ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        );
+      },
     );
   }
 }

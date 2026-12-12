@@ -194,9 +194,14 @@ void main() {
   testWidgets('a FIDE event renders the sections its data supports', (
     tester,
   ) async {
+    final roster = Completer<http.Response>();
+    final sections = <String?>[];
     final client = MockClient((request) async {
       expect(request.url.path, '/api/events/detail');
       expect(request.url.queryParameters['slug'], 'calendar~fide-123');
+      final section = request.url.queryParameters['section'];
+      sections.add(section);
+      if (section == 'players') return roster.future;
       return http.Response(
         jsonEncode({
           'card': {
@@ -238,10 +243,35 @@ void main() {
     expect(find.text('An open tournament.'), findsOneWidget);
     expect(find.text('Players'), findsOneWidget);
     expect(find.text('Games'), findsNothing);
+    expect(sections, [null]);
     expect(
       container.read(desktopWebLocationProvider),
       '/events/calendar~fide-123',
     );
+    await tester.tap(find.text('Players'));
+    await tester.pump();
+    expect(sections, [null, 'players']);
+    expect(find.text('Autumn Open'), findsOneWidget);
+    expect(find.text('An open tournament.'), findsNothing);
+    roster.complete(
+      http.Response(
+        jsonEncode({
+          'card': {
+            'slug': 'calendar~fide-123',
+            'title': 'Autumn Open',
+            'state': 'upcoming',
+          },
+          'sections': ['about', 'players'],
+          'initialSection': 'about',
+          'entries': [
+            {'title': 'Player One'},
+          ],
+        }),
+        200,
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('Player One'), findsOneWidget);
   });
   testWidgets('coverage, roster and round controls share one toolbar row', (
     tester,

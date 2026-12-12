@@ -238,8 +238,7 @@ class TournamentsPane extends HookConsumerWidget {
 
     Future<void> openTournament(GroupEventCardModel tournament) async {
       if (readOnlyPresentation) return;
-      // Resolve the event URL before leaving Home. Cmd/Ctrl-click opens it
-      // in a separate tab.
+      // Show the card immediately while its canonical Events URL resolves.
       await setActiveTournament(
         ref,
         tournament,
