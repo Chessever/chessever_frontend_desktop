@@ -1380,9 +1380,9 @@ class _EventOption extends StatelessWidget {
 
 final _eventBroadcastProvider = FutureProvider.autoDispose
     .family<GroupBroadcast, String>(
-      (ref, tour) => ref
+      (ref, id) => ref
           .watch(groupBroadcastRepositoryProvider)
-          .getGroupBroadcastById(tour)
+          .getGroupBroadcastById(id)
           .timeout(const Duration(seconds: 10)),
     );
 
@@ -1407,7 +1407,23 @@ class _EventGames extends HookConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final broadcast = ref.watch(_eventBroadcastProvider(tour));
+    final home = ref.watch(
+      homeEventSourceByTabProvider.select((sources) => sources[tabId]),
+    );
+    // A different edition or a catalog redirect can select another tour.
+    final groupId =
+        home?.slug == location.slug && home?.tourId == tour
+            ? home?.groupId
+            : null;
+    final lookup = _eventBroadcastProvider(groupId ?? tour);
+    final direct = ref.watch(lookup);
+    // Missing groups still go through the normal tour lookup.
+    final fallback =
+        groupId != null &&
+        (direct.hasError ||
+            direct.hasValue && direct.valueOrNull?.id != groupId);
+    final broadcast =
+        fallback ? ref.watch(_eventBroadcastProvider(tour)) : direct;
     final group = broadcast.valueOrNull;
     final ownEvent = ref.watch(tournamentForTabProvider(tabId));
     final active = ref.watch(
@@ -1456,6 +1472,20 @@ class _EventGames extends HookConsumerWidget {
             ref.read(selectedBroadcastModelProvider.notifier).state = group;
             return;
           }
+          if (groupId != null &&
+              !fallback &&
+              !matchingTour &&
+              detail != null &&
+              detail.tours.every((item) => item.tour.id != tour) &&
+              ref.read(selectedBroadcastModelProvider)?.id == groupId &&
+              ref.read(tourDetailScreenProvider).asData?.value == detail &&
+              ref.read(homeEventSourceByTabProvider)[tabId] == home) {
+            // The tour moved after the Home lookup. Resolve it once without the hint.
+            ref
+                .read(homeEventSourceByTabProvider.notifier)
+                .update((sources) => {...sources}..remove(tabId));
+            return;
+          }
           if (!matchingTour &&
               detail?.tours.any((item) => item.tour.id == tour) == true) {
             unawaited(
@@ -1497,6 +1527,8 @@ class _EventGames extends HookConsumerWidget {
         active,
         group?.id,
         ownEvent?.id,
+        home,
+        fallback,
         selectedGroup,
         detail,
         matchingTour,
@@ -1591,7 +1623,10 @@ class _EventGames extends HookConsumerWidget {
       error:
           (_, _) => _EventsMessage(
             'Game coverage could not be loaded.',
-            onRetry: () => ref.invalidate(_eventBroadcastProvider(tour)),
+            onRetry:
+                () => ref.invalidate(
+                  fallback ? _eventBroadcastProvider(tour) : lookup,
+                ),
           ),
       data: (_) => _EventCoveragePending(tour: tour),
     );

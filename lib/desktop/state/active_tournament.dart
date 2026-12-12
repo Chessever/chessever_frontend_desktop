@@ -201,7 +201,13 @@ final desktopWebRoundByTabIdProvider =
 
 final _eventOpenIntentProvider = StateProvider<Object?>((_) => null);
 
-Future<EventLocation?> _resolveTournamentEvent(
+/// The group confirmed by Home's primary-tour lookup, valid only for this
+/// tab, event and tour. It is not part of the URL or browser history.
+typedef HomeEventSource = ({String slug, String tourId, String groupId});
+final homeEventSourceByTabProvider =
+    StateProvider<Map<String, HomeEventSource>>((ref) => const {});
+
+Future<({EventLocation location, String tourId})?> _resolveTournamentEvent(
   ProviderContainer container,
   GroupEventCardModel tournament, {
   Duration catalogTimeout = const Duration(milliseconds: 2500),
@@ -212,10 +218,11 @@ Future<EventLocation?> _resolveTournamentEvent(
         .getPrimaryTourSlugAndId(tournament.id)
         .timeout(const Duration(milliseconds: 2500));
     if (primary == null) return null;
-    return await container
+    final location = await container
         .read(desktopEventsReaderProvider)
         .resolveBroadcast(primary.slug, primary.id)
         .timeout(catalogTimeout);
+    return location == null ? null : (location: location, tourId: primary.id);
   } catch (_) {
     return null;
   }
@@ -248,7 +255,7 @@ Future<void> setActiveTournament(
   final container = ProviderScope.containerOf(context, listen: false);
   final tabsNotifier = ref.read(desktopTabsProvider.notifier);
   final hasBroadcast = tournament.eventSource == EventSource.lichessBroadcast;
-  EventLocation? firstLocation;
+  ({EventLocation location, String tourId})? firstLocation;
   if (preferEventRoute && hasBroadcast) {
     final origin = ref.read(desktopTabsProvider).activeId;
     final originPath = ref.read(desktopWebLocationProvider);
@@ -277,7 +284,19 @@ Future<void> setActiveTournament(
           ? null
           : tabsNotifier.navigateActive(kind, title: tournament.title)) ??
       tabsNotifier.open(kind, title: tournament.title, reuseExisting: false);
-  if (firstLocation case final canonical?) {
+  if (firstLocation case (location: final canonical, tourId: final tourId)) {
+    ref
+        .read(homeEventSourceByTabProvider.notifier)
+        .update(
+          (sources) => {
+            ...sources,
+            tabId: (
+              slug: canonical.slug,
+              tourId: tourId,
+              groupId: tournament.id,
+            ),
+          },
+        );
     ref
         .read(eventLocationByTabProvider.notifier)
         .update((values) => {...values, tabId: canonical});
@@ -301,7 +320,8 @@ Future<void> setActiveTournament(
   if (!hasBroadcast || preferEventRoute) return;
   try {
     final originalPath = container.read(desktopWebLocationProvider);
-    final canonical = await _resolveTournamentEvent(container, tournament);
+    final canonical =
+        (await _resolveTournamentEvent(container, tournament))?.location;
     final active = container.read(desktopTabsProvider).active;
     if (canonical == null ||
         active?.id != tabId ||
