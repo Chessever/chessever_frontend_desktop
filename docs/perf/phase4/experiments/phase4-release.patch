@@ -1,0 +1,153 @@
+diff --git a/lib/desktop/widgets/notation_opening_panel.dart b/lib/desktop/widgets/notation_opening_panel.dart
+index 6971e7c6..676350c0 100644
+--- a/lib/desktop/widgets/notation_opening_panel.dart
++++ b/lib/desktop/widgets/notation_opening_panel.dart
+@@ -1656,11 +1656,35 @@ class _RailIconButtonState extends State<_RailIconButton>
+     with DeferredPointerStateMixin<_RailIconButton> {
+   bool _hovered = false;
+   bool _focused = false;
++  Record? _presentation;
++  late Widget _control;
++
++  void _activate() {
++    if (widget.enabled) widget.onTap();
++  }
+
+   @override
+   Widget build(BuildContext context) {
++    // A move often replaces only the callback. Keep the tooltip and focus
++    // subtree intact, and dispatch both pointer and keyboard actions via State.
++    final presentation = (
++      widget.icon,
++      widget.tooltip,
++      widget.selected,
++      widget.enabled,
++      widget.quiet,
++      widget.showLiveDot,
++      widget.width,
++      widget.height,
++      widget.glyphSize,
++      widget.label,
++      widget.labelBeforeIcon,
++      _hovered,
++      _focused,
++    );
++    if (presentation == _presentation) return _control;
+     final active = widget.enabled && (widget.selected || _hovered || _focused);
+-    return DesktopTooltip(
++    _control = DesktopTooltip(
+       message: widget.tooltip,
+       child: Semantics(
+         button: true,
+@@ -1678,7 +1702,7 @@ class _RailIconButtonState extends State<_RailIconButton>
+           actions: <Type, Action<Intent>>{
+             ActivateIntent: CallbackAction<ActivateIntent>(
+               onInvoke: (_) {
+-                if (widget.enabled) widget.onTap();
++                _activate();
+                 return null;
+               },
+             ),
+@@ -1695,7 +1719,7 @@ class _RailIconButtonState extends State<_RailIconButton>
+             onExit: (_) => setStateAfterPointerEvent(() => _hovered = false),
+             child: GestureDetector(
+               behavior: HitTestBehavior.opaque,
+-              onTap: widget.enabled ? widget.onTap : null,
++              onTap: widget.enabled ? _activate : null,
+               // Fill and foreground fade on the shared hover spring
+               // rather than swapping instantly on enter/exit.
+               child: SingleMotionBuilder(
+@@ -1708,6 +1732,8 @@ class _RailIconButtonState extends State<_RailIconButton>
+         ),
+       ),
+     );
++    _presentation = presentation;
++    return _control;
+   }
+
+   Widget _buildBody(double a) {
+diff --git a/test/desktop/notation_game_toolbar_test.dart b/test/desktop/notation_game_toolbar_test.dart
+index 9dc86979..79f69718 100644
+--- a/test/desktop/notation_game_toolbar_test.dart
++++ b/test/desktop/notation_game_toolbar_test.dart
+@@ -1,3 +1,4 @@
++import 'package:chessever/desktop/widgets/desktop_tooltip.dart';
+ import 'package:chessever/desktop/widgets/notation_opening_panel.dart';
+ import 'package:flutter/material.dart';
+ import 'package:flutter/services.dart';
+@@ -15,6 +16,7 @@ void main() {
+     bool canBack = true,
+     bool canForward = true,
+     bool? canStep,
++    bool unseen = false,
+     ValueChanged<String>? onAction,
+   }) => ProviderScope(
+     child: MaterialApp(
+@@ -32,6 +34,7 @@ void main() {
+             onLast: () => onAction?.call('last'),
+             onPlayPause: () => onAction?.call('replay'),
+             isPlaying: playing,
++            hasUnseenLiveMove: unseen,
+             onPreviousGame: () => onAction?.call('previous-game'),
+             onNextGame: () => onAction?.call('next-game'),
+             trailingActions: const [
+@@ -43,6 +46,59 @@ void main() {
+     ),
+   );
+
++  testWidgets(
++    'unchanged move controls reuse their tooltips and dispatch current actions',
++    (tester) async {
++      final stale = <String>[];
++      final current = <String>[];
++      await tester.pumpWidget(harness(700, onAction: stale.add));
++      final play = Focus.of(
++        tester.element(find.byIcon(Icons.play_arrow_rounded)),
++      );
++      play.requestFocus();
++      await tester.pumpAndSettle();
++      final tips = find.byType(DesktopTooltip);
++      expect(tips, findsNWidgets(9));
++      final previous = debugOnRebuildDirtyWidget;
++      var builds = 0;
++      debugOnRebuildDirtyWidget = (element, _) {
++        if (element.widget is DesktopTooltip) builds++;
++      };
++      try {
++        await tester.pumpWidget(harness(700, onAction: current.add));
++      } finally {
++        debugOnRebuildDirtyWidget = previous;
++      }
++      expect(builds, 0);
++
++      expect(play.hasFocus, isTrue);
++      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
++      await tester.tap(find.byIcon(Icons.chevron_right_rounded));
++      expect(stale, isEmpty);
++      expect(current, ['replay', 'next']);
++
++      await tester.pumpWidget(
++        harness(
++          400,
++          playing: true,
++          canStep: false,
++          unseen: true,
++          onAction: current.add,
++        ),
++      );
++      expect(find.text('Next game'), findsNothing);
++      expect(
++        tester.widgetList<DesktopTooltip>(tips).map((tip) => tip.message),
++        contains('New move — jump to live'),
++      );
++      await tester.tap(find.byIcon(Icons.chevron_right_rounded));
++      await tester.tap(find.byIcon(Icons.pause_rounded));
++      expect(current, ['replay', 'next', 'replay']);
++      await tester.pumpWidget(const SizedBox.shrink());
++      await tester.pump(const Duration(seconds: 1));
++    },
++  );
++
+   testWidgets(
+     'five move controls stay equal and above separate game navigation',
+     (tester) async {
