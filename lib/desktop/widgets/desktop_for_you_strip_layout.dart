@@ -156,9 +156,18 @@ class _DesktopForYouGamesPreviewState extends State<DesktopForYouGamesPreview> {
       final built = _builtCount;
       if (!mounted || built == null) return;
       final next = built + DesktopForYouGamesPreview.cardsPerFrame;
-      setState(() {
-        _builtCount = next >= widget.itemCount ? null : next;
-      });
+      final nextBuiltCount = next >= widget.itemCount ? null : next;
+      if (_reportedVisibleCount >= 0 && built >= _reportedVisibleCount) {
+        // All visible slots already have cards. Advance for a possible resize
+        // without rebuilding the same strip on the next scroll frame.
+        _builtCount = nextBuiltCount;
+        // A post-frame callback alone won't request the next batch's frame.
+        if (nextBuiltCount != null) {
+          SchedulerBinding.instance.ensureVisualUpdate();
+        }
+      } else {
+        setState(() => _builtCount = nextBuiltCount);
+      }
       if (_builtCount != null) _scheduleNextBatch();
     });
   }
