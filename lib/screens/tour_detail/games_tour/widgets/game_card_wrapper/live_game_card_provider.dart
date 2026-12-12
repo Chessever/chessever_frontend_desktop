@@ -1058,7 +1058,18 @@ GamesTourModel watchLiveGame(
   // the raw value rebuilt each mounted card for EVERY other board's tick.
   // Subscribe to the card's own visible content instead; `read` still returns
   // the newest value whenever that content really changed.
-  ref.watch(provider.select(liveGameCardContentKey));
+  // While the deferred seed is pending we already display this exact row.
+  // A second card for the same ID can have a different fallback.
+  ref.watch(
+    provider.select(
+      (live) => identical(live, game) ? null : liveGameCardContentKey(live),
+    ),
+  );
+  // Clearing that seed also leaves the displayed row unchanged, but must
+  // still restore the base so the subscription can receive future moves.
+  ref.listen(provider, (previous, next) {
+    if (next == null && identical(previous, game)) _ensureBaseGame(ref, game);
+  });
   final liveGame = ref.read(provider);
   // Seed publication is deferred out of build. Paint the coherent finished
   // parent row immediately instead of flashing the retained starting board,

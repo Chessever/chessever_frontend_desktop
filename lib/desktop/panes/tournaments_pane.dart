@@ -1600,7 +1600,7 @@ class _EventFallbackVisual extends StatelessWidget {
             opacity: 0.16,
             child: ColoredBox(
               color: accent,
-              child: const LogoPatternFallback(),
+              child: const LogoPatternFallback(batchTiles: true),
             ),
           ),
           Positioned(

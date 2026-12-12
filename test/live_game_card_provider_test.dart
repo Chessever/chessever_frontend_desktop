@@ -1167,6 +1167,116 @@ void main() {
     );
 
     testWidgets(
+      'publishing the displayed row skips a build but updates still render',
+      (tester) async {
+        final rows = StreamController<Map<String, dynamic>?>.broadcast();
+        addTearDown(rows.close);
+        final repository = _FakeGameStreamRepository(rows.stream);
+        final container = ProviderContainer(
+          overrides: [
+            gameStreamRepositoryProvider.overrideWithValue(repository),
+          ],
+        );
+        addTearDown(container.dispose);
+
+        final seed = _game(
+          id: 'game-1',
+          status: GameStatus.ongoing,
+          fen: afterE4,
+          lastMove: 'e2e4',
+          whiteClockSeconds: 150,
+          blackClockSeconds: 150,
+        );
+        final rendered = <GamesTourModel>[];
+        await tester.pumpWidget(
+          UncontrolledProviderScope(
+            container: container,
+            child: _LiveGameProbe(game: seed, onBuild: rendered.add),
+          ),
+        );
+        await tester.pump();
+        await tester.pump();
+        expect(container.read(baseGameProvider('game-1')), same(seed));
+        expect(rendered.single, same(seed));
+        expect(repository.subscribeToBatchUpdatesCount, 1);
+
+        container.read(baseGameProvider('game-1').notifier).state = null;
+        await tester.pump();
+        await tester.pump();
+        expect(container.read(baseGameProvider('game-1')), same(seed));
+
+        Future<void> update(
+          String status,
+          String fen,
+          String lastMove,
+          int clock,
+        ) async {
+          rows.add({
+            'fen': fen,
+            'last_move': lastMove,
+            'last_clock_white': clock,
+            'last_clock_black': 145,
+            'status': status,
+          });
+          await tester.pump();
+          await tester.pump();
+        }
+
+        await update('*', afterE4E5, 'e7e5', 150);
+        expect(rendered.last.fen, afterE4E5);
+        expect(rendered.last.lastMove, 'e7e5');
+        await update('*', afterE4E5, 'e7e5', 140);
+        expect(rendered.last.whiteClockSeconds, 140);
+        await update('W', afterE4E5, 'e7e5', 140);
+        expect(rendered.last.gameStatus, GameStatus.whiteWins);
+      },
+    );
+
+    testWidgets('each watcher compares the seed with its own fallback', (
+      tester,
+    ) async {
+      final rows = StreamController<Map<String, dynamic>?>.broadcast();
+      addTearDown(rows.close);
+      final container = ProviderContainer(
+        overrides: [
+          gameStreamRepositoryProvider.overrideWithValue(
+            _FakeGameStreamRepository(rows.stream),
+          ),
+        ],
+      );
+      addTearDown(container.dispose);
+      final first = _game(
+        id: 'game-1',
+        status: GameStatus.ongoing,
+        fen: afterE4E5,
+        lastMove: 'e7e5',
+      );
+      final second = _game(
+        id: 'game-1',
+        status: GameStatus.ongoing,
+        fen: afterE4,
+        lastMove: 'e2e4',
+      );
+      final a = <GamesTourModel>[];
+      final b = <GamesTourModel>[];
+      await tester.pumpWidget(
+        UncontrolledProviderScope(
+          container: container,
+          child: Column(
+            children: [
+              _LiveGameProbe(game: first, onBuild: a.add),
+              _LiveGameProbe(game: second, onBuild: b.add),
+            ],
+          ),
+        ),
+      );
+      await tester.pump();
+      await tester.pump();
+      expect(a, [first]);
+      expect(b, [second, first]);
+    });
+
+    testWidgets(
       'parent rebuilds cannot overwrite newer streamed clocks at the same ply',
       (tester) async {
         final controller = StreamController<Map<String, dynamic>?>();

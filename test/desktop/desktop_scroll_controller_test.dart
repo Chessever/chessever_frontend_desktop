@@ -133,6 +133,31 @@ void main() {
     expect(controller.offset, closeTo(midStep - 40, 0.1));
   });
 
+  testWidgets(
+    'an inertia cancel stops an easing wheel step at its current offset',
+    (tester) async {
+      final controller = DesktopScrollController();
+      addTearDown(controller.dispose);
+      await tester.pumpWidget(MaterialApp(home: _list(controller: controller)));
+      const at = Offset(300, 200);
+      await _wheel(tester, at, 120);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 50));
+      final stopped = controller.offset;
+      expect(stopped, inExclusiveRange(0, 120));
+      await tester.sendEventToBinding(
+        const PointerScrollInertiaCancelEvent(position: at),
+      );
+      await tester.pumpAndSettle();
+      expect(controller.offset, stopped);
+      expect(controller.position.isScrollingNotifier.value, isFalse);
+
+      await _wheel(tester, at, 60);
+      await tester.pumpAndSettle();
+      expect(controller.offset, closeTo(stopped + 60, 0.01));
+    },
+  );
+
   testWidgets('a jump cancels pending wheel motion and never resumes it', (
     tester,
   ) async {

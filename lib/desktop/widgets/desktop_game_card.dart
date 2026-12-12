@@ -2374,6 +2374,17 @@ class DesktopGameCardsSliverFlow extends StatelessWidget {
   Widget build(BuildContext context) {
     final resolvedPadding =
         padding?.resolve(Directionality.of(context)) ?? EdgeInsets.zero;
+    // Scrolling reruns the layout builder. Keep its delegate stable until
+    // the parent rebuilds with a new item builder, count, or layout.
+    final children = SliverChildBuilderDelegate(
+      layout == DesktopCardLayout.list
+          ? (context, i) =>
+              desktopGameListRowDivider(i, itemBuilder(context, i))
+          : itemBuilder,
+      childCount: itemCount,
+      // Only cards in the cache window should keep live subscriptions.
+      addAutomaticKeepAlives: false,
+    );
     return SliverPadding(
       padding: resolvedPadding,
       sliver: SliverLayoutBuilder(
@@ -2409,27 +2420,13 @@ class DesktopGameCardsSliverFlow extends StatelessWidget {
                   ),
                   sliver: SliverFixedExtentList(
                     itemExtent: metrics.tileHeight,
-                    delegate: SliverChildBuilderDelegate(
-                      (context, i) =>
-                          desktopGameListRowDivider(i, itemBuilder(context, i)),
-                      childCount: itemCount,
-                      addAutomaticKeepAlives: false,
-                    ),
+                    delegate: children,
                   ),
                 ),
               ),
             );
           }
-          return SliverGrid(
-            gridDelegate: gridDelegate,
-            delegate: SliverChildBuilderDelegate(
-              itemBuilder,
-              childCount: itemCount,
-              // Cards hold live subscriptions; the cache window, not
-              // keep-alive, decides which off-screen cards stay mounted.
-              addAutomaticKeepAlives: false,
-            ),
-          );
+          return SliverGrid(gridDelegate: gridDelegate, delegate: children);
         },
       ),
     );
