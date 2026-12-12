@@ -27,6 +27,7 @@ import 'package:chessever/repository/supabase/group_broadcast/group_broadcast.da
 import 'package:chessever/repository/supabase/group_broadcast/group_tour_repository.dart';
 import 'package:chessever/screens/group_event/model/tour_event_card_model.dart';
 import 'package:chessever/screens/tour_detail/games_tour/providers/games_app_bar_provider.dart';
+import 'package:chessever/screens/tour_detail/games_tour/providers/games_tour_provider.dart';
 import 'package:chessever/screens/tour_detail/games_tour/models/games_app_bar_view_model.dart';
 import 'package:chessever/screens/tour_detail/provider/tour_detail_mode_provider.dart';
 import 'package:chessever/screens/tour_detail/provider/tour_detail_screen_provider.dart';
@@ -1219,6 +1220,7 @@ class _EventPage extends HookConsumerWidget {
     if (normalized.coverage != 'board-prizes' && isGames && tour != null) {
       body = _EventGames(
         tabId: tabId,
+        singleTour: details.tours.singleOrNull?['id'] == tour,
         tour: tour,
         location: normalized,
         buildHeader: buildHeader,
@@ -1389,12 +1391,14 @@ final _eventBroadcastProvider = FutureProvider.autoDispose
 class _EventGames extends HookConsumerWidget {
   const _EventGames({
     required this.tabId,
+    required this.singleTour,
     required this.tour,
     required this.location,
     required this.onRound,
     required this.buildHeader,
   });
   final String tabId;
+  final bool singleTour;
   final String tour;
   final EventLocation location;
   final ValueChanged<String> onRound;
@@ -1444,6 +1448,18 @@ class _EventGames extends HookConsumerWidget {
       _ => TournamentDetailSegment.games,
     };
     final ready = useState<EventLocation?>(null);
+    // The catalog has confirmed the only tour. Start the same auto-disposed
+    // loader the Games pane will use while group metadata is in flight.
+    // Watching the notifier keeps it alive without rebuilding on game updates.
+    if (active &&
+        singleTour &&
+        groupId != null &&
+        !fallback &&
+        segment == TournamentDetailSegment.games &&
+        !location.combined &&
+        ready.value != location) {
+      ref.watch(gamesTourProvider(tour).notifier);
+    }
     useEffect(
       () {
         if (!active || group == null) return null;
