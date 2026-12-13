@@ -13,6 +13,10 @@ import 'package:http/testing.dart';
 import 'package:chessever/desktop/events/desktop_events.dart';
 import 'package:chessever/desktop/events/desktop_events_panes.dart';
 import 'package:chessever/desktop/services/desktop_attachment_location.dart';
+import 'package:chessever/desktop/state/active_tournament.dart';
+import 'package:chessever/desktop/panes/tournament_detail_pane.dart';
+import 'package:chessever/desktop/widgets/tournament_games_view.dart';
+import 'package:chessever/screens/tour_detail/games_tour/providers/live_tour_id_provider.dart';
 import 'package:chessever/desktop/services/desktop_web_location.dart';
 import 'package:chessever/desktop/services/desktop_web_navigation.dart';
 import 'package:chessever/desktop/state/desktop_tabs.dart';
@@ -391,6 +395,143 @@ void main() {
     },
   );
 
+  testWidgets('verified Home Games is visible during the catalog request', (
+    tester,
+  ) async {
+    await tester.binding.setSurfaceSize(const Size(1440, 1000));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    final catalog = Completer<http.Response>();
+    final group = GroupBroadcast(
+      id: 'league-group',
+      createdAt: DateTime.utc(2025),
+      name: 'League',
+      search: const [],
+    );
+    final tour = Tour(
+      id: 'league-open',
+      name: 'League Open',
+      slug: 'league-open',
+      info: const TourInfo(),
+      createdAt: DateTime.utc(2025),
+      url: '',
+      tier: 1,
+      dates: [DateTime.utc(2025)],
+      players: const [],
+      groupBroadcastId: group.id,
+    );
+    final boards = [
+      Games(
+        id: 'early-board',
+        roundId: 'first',
+        roundSlug: 'first',
+        tourId: tour.id,
+        tourSlug: tour.slug,
+        status: '*',
+        boardNr: 1,
+        lastMove: 'e2e4',
+        players: [
+          Player.fromJson({'name': 'Early White'}),
+          Player.fromJson({'name': 'Early Black'}),
+        ],
+      ),
+    ];
+    final container = ProviderContainer(
+      overrides: [
+        desktopEventsReaderProvider.overrideWithValue(
+          DesktopEventsReader(MockClient((_) => catalog.future)),
+        ),
+        groupBroadcastRepositoryProvider.overrideWithValue(
+          _WaitingEventGroup(Future.value(group)),
+        ),
+        initialGroupToursProvider.overrideWith((_, _) async => [tour]),
+        roundRepositoryProvider.overrideWithValue(_EventRounds()),
+        gamesLocalStorage.overrideWith(
+          (ref) => _RecordedEventBoards(ref, [], boards: boards),
+        ),
+        liveRoundsIdProvider.overrideWith((_) => Stream.value(const ['first'])),
+        liveTourIdProvider.overrideWith((_) => Stream.value([tour.id])),
+        shouldStreamProvider.overrideWith((_) => false),
+      ],
+    );
+    addTearDown(container.dispose);
+    final location =
+        parseEventLocation(Uri.parse('/events/league/games?tour=league-open'))!;
+    final tabId = openEventLocation(
+      container,
+      location,
+      card: const EventCardData.preview(
+        slug: 'league',
+        title: 'League',
+        state: 'live',
+      ),
+    );
+    container.read(homeEventSourceByTabProvider.notifier).state = {
+      tabId: (
+        slug: 'league',
+        edition: null,
+        tourId: tour.id,
+        groupId: group.id,
+      ),
+    };
+    await tester.pumpWidget(
+      UncontrolledProviderScope(
+        container: container,
+        child: MaterialApp(
+          home: Scaffold(body: DesktopEventDetailPane(tabId: tabId)),
+        ),
+      ),
+    );
+    final shimmer = find.byKey(const ValueKey('event-tabs-shimmer'));
+    final board = find.byWidgetPredicate(
+      (widget) =>
+          widget is LiveDesktopGameCard && widget.game.gameId == 'early-board',
+    );
+    for (var frame = 0; frame < 30 && board.evaluate().isEmpty; frame++) {
+      await tester.pump(const Duration(milliseconds: 16));
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 10)),
+      );
+    }
+    expect(catalog.isCompleted, isFalse);
+    final gamesPane = find.byType(TournamentDetailPane);
+    final mountedGames = tester.element(gamesPane);
+    expect(board.hitTestable(), findsOneWidget);
+    expect(shimmer, findsOneWidget);
+    expect(find.text('About'), findsNothing);
+    expect(find.text('News'), findsNothing);
+
+    catalog.complete(
+      http.Response(
+        jsonEncode({
+          'card': {'slug': 'league', 'title': 'League', 'state': 'live'},
+          'sections': ['about', 'games'],
+          'initialSection': 'games',
+          'tour': tour.id,
+          'tours': [
+            {'id': tour.id, 'title': tour.name},
+          ],
+          'rounds': [
+            {'id': 'first', 'slug': 'first', 'title': 'Round 1'},
+          ],
+        }),
+        200,
+      ),
+    );
+    for (var frame = 0; frame < 12; frame++) {
+      await tester.pump(const Duration(milliseconds: 16));
+    }
+    expect(shimmer, findsNothing);
+    expect(find.text('About'), findsOneWidget);
+    expect(find.text('News'), findsNothing);
+    expect(tester.element(gamesPane), same(mountedGames));
+    expect(board.hitTestable(), findsOneWidget);
+    await tester.pumpWidget(const SizedBox.shrink());
+    // Let the round picker finish its existing scroll-attachment retries.
+    for (var retry = 0; retry < 10; retry++) {
+      await tester.pump(const Duration(seconds: 1));
+    }
+  });
+
   testWidgets('event tabs stay on one line above responsive controls', (
     tester,
   ) async {
@@ -731,7 +872,8 @@ class _EventRounds implements RoundRepository {
 }
 
 class _RecordedEventBoards extends GamesLocalStorage {
-  _RecordedEventBoards(super.ref, this.requests);
+  _RecordedEventBoards(super.ref, this.requests, {this.boards = const []});
+  final List<Games> boards;
   final List<(String, String?)> requests;
 
   @override
@@ -746,6 +888,6 @@ class _RecordedEventBoards extends GamesLocalStorage {
     Future<void> Function()? afterPriorityRound,
   }) async {
     requests.add((tourId, priorityRoundId));
-    return const [];
+    return boards;
   }
 }

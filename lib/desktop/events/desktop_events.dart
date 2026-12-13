@@ -342,6 +342,26 @@ class EventDetails {
       coverage =
           (json['coverage'] as List? ?? const []).whereType<String>().toList();
 
+  const EventDetails.gamesPreview({
+    required this.card,
+    required this.edition,
+    required String this.tour,
+  }) : sections = const [EventSection.games],
+       initialSection = EventSection.games,
+       editions = const [],
+       tours = const [],
+       rounds = const [],
+       entries = const [],
+       coverage = const [],
+       canCombine = false,
+       isSeries = false,
+       nextEditionLabel = null,
+       nextEditionHref = null,
+       latestSeriesWinner = null,
+       selectedEditionLabel = null,
+       ticketUrl = null,
+       boardPrizes = null;
+
   final EventCardData card;
   final List<EventSection> sections;
   final EventSection initialSection;
