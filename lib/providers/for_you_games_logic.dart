@@ -1,6 +1,7 @@
 import 'package:chessever/repository/supabase/game/games.dart';
 import 'package:chessever/repository/supabase/round/round.dart';
 import 'package:chessever/repository/supabase/tour/tour.dart';
+import 'package:chessever/screens/tour_detail/bracket/utils/knockout_stage_parser.dart';
 import 'package:chessever/screens/tour_detail/games_tour/models/games_app_bar_view_model.dart';
 import 'package:chessever/screens/tour_detail/games_tour/models/games_tour_model.dart';
 import 'package:chessever/screens/tour_detail/games_tour/providers/games_tour_grouped_provider.dart';
@@ -498,10 +499,19 @@ List<GamesAppBarModel> _buildProcessedRounds({
         continue;
       }
 
-      final stageStartsAt = _resolveStageStartDate(
-        tour: tour,
-        stageRoundModels: stageRoundModels,
-      );
+      // Same rule as the Games tab's sibling-tour stages
+      // (knockoutStageSortTime): the latest round with games, never the
+      // tour's last day or its creation.
+      final tourGameRoundIds = {for (final game in tourGames) game.roundId};
+      final stageStartsAt =
+          knockoutStageSortTime([
+            for (final round in stageRoundModels)
+              (
+                startsAt: round.startsAt,
+                hasGames: tourGameRoundIds.contains(round.id),
+              ),
+          ]) ??
+          (tour.dates.isEmpty ? null : tour.dates.first);
       final stageName =
           tour.name.contains('|')
               ? tour.name.split('|').last.trim()
@@ -538,13 +548,18 @@ List<GamesAppBarModel> _buildProcessedRounds({
       continue;
     }
 
-    final stagePart = slug.contains('--') ? slug.split('--').first : slug;
-    final stageName = _formatStageName(stagePart);
     final matchingRound =
         baseRounds.where((round) => round.id == game.roundId).firstOrNull;
     if (matchingRound == null) {
       continue;
     }
+    // The round name decides, through the bracket's resolver: "Round 1 |
+    // Eşitlik Bozma Maçları" is Round 1, never "Round 1-esitlik-bozma-maclar"
+    // read off its slug. The slug only names a round the resolver cannot.
+    final stagePart = slug.contains('--') ? slug.split('--').first : slug;
+    final stageName =
+        resolveLogicalKnockoutStage(matchingRound.name, slug)?.label ??
+        _formatStageName(stagePart);
     stageGamesMap.putIfAbsent(stageName, () => []).add(matchingRound);
   }
 
@@ -590,6 +605,7 @@ List<GamesAppBarModel> _buildProcessedRounds({
           name: entry.key,
           startsAt: stageStartsAt,
           roundStatus: _aggregateStageStatus(stageRounds),
+          sourceRoundIds: [for (final round in stageRounds) round.id],
         ),
       );
     }
@@ -669,7 +685,19 @@ Map<String, List<GamesTourModel>> _buildGamesByRound({
   }
 
   if (isRoundSlugDerivedStages) {
+    // A stage row lists the source rounds it holds; a game joins the row
+    // that holds its round. Rows from before sourceRoundIds keep the slug
+    // match below.
+    final stageIdByRoundId = <String, String>{
+      for (final round in processedRounds)
+        for (final roundId in round.sourceRoundIds) roundId: round.id,
+    };
     for (final game in selectedTourSortedGames) {
+      final stageId = stageIdByRoundId[game.roundId];
+      if (stageId != null) {
+        result[stageId]!.add(game);
+        continue;
+      }
       final gameSlug = (game.roundSlug ?? '').trim().toLowerCase();
       if (gameSlug.isEmpty) {
         continue;
@@ -980,8 +1008,11 @@ DateTime? _roundEventDateTime(
 String _formatStageName(String stagePart) {
   final lower = stagePart.toLowerCase().trim();
 
-  if (lower.startsWith('round-')) {
-    return 'Round ${lower.replaceAll('round-', '')}';
+  // Only a whole "round-N" is a round number; anything after it is a leg
+  // name, title-cased below instead of glued to the number.
+  final roundNumber = RegExp(r'^round-(\d+)$').firstMatch(lower);
+  if (roundNumber != null) {
+    return 'Round ${roundNumber.group(1)}';
   }
   if (lower == 'quarterfinals' || lower == 'quarterfinal') {
     return 'Quarterfinals';

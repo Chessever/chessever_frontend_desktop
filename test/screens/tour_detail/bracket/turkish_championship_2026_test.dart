@@ -5,10 +5,11 @@
 // abandoned rounds ("Armageddon", "Tiebreak 1 | Game 2", "Tiebreak 2 | Game 1",
 // "Tiebreak 2 | Game 2"): no games, no start time, created at the epoch.
 //
-// Before the fix the bracket showed "Tiebreak 1" / "Tiebreak 2" columns and an
-// "Other pairings" column holding every stage's tiebreaks, and the Games tab
-// with Match series on showed each leg as its own stage, so a final match
-// read "1 game".
+// Ported from desktop 23.6.14 (`chessever_frontend_desktop` 0bf8ce8c), whose
+// test of the same name holds the same cases; the knockout rule is one rule
+// on both. Before 40.5.9 the phone's bracket showed "Tiebreak 1" /
+// "Tiebreak 2" columns, read the Tarhan–Kuru semifinal as 2 games (1–1)
+// instead of 7, and drew the Finals and the third-place match as one column.
 import 'package:chessever/desktop/widgets/tournament_bracket_view.dart';
 import 'package:chessever/desktop/widgets/tournament_games_view.dart';
 import 'package:chessever/repository/supabase/game/games.dart';
@@ -21,6 +22,7 @@ import 'package:chessever/screens/tour_detail/bracket/widgets/bracket_graph_layo
 import 'package:chessever/screens/tour_detail/games_tour/models/games_app_bar_view_model.dart';
 import 'package:chessever/screens/tour_detail/games_tour/models/games_tour_model.dart';
 import 'package:chessever/screens/tour_detail/games_tour/providers/round_ordering.dart';
+import 'package:chessever/screens/tour_detail/games_tour/utils/knockout_match_detector.dart';
 import 'package:flutter/painting.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -246,17 +248,30 @@ void main() {
           now: now,
         );
 
-    test('every leg (Match series off): the final legs open the list', () {
+    test('every leg: the final legs open the list, abandoned rounds last', () {
+      // Statuses as of [now], not the test machine's clock
+      // (`GamesAppBarModel.fromRound` reads DateTime.now()).
       final order = [
         for (final model in sorted([
           for (final round in _rounds())
-            GamesAppBarModel.fromRound(round, const []),
+            GamesAppBarModel(
+              id: round.id,
+              name: round.name,
+              startsAt: round.startsAt,
+              roundStatus:
+                  round.startsAt == null || round.startsAt!.isAfter(now)
+                      ? RoundStatus.upcoming
+                      : RoundStatus.completed,
+              sourceRoundIds: [round.id],
+            ),
         ]))
           model.id,
       ];
-      // The finals tiebreak (16:00, every started board finished) is the
-      // next round, so it is promoted above the two played final legs.
-      expect(order.take(4), ['i6JHt6rW', 'oBTBMK8V', 'ijtkAvJF', 'Y160LFZj']);
+      // The phone pins a next round on top only once its boards are out
+      // (`pickUpcomingRoundForPromotion`); the finals tiebreak (16:00) has
+      // none, so it waits below the played rounds.
+      expect(order.take(3), ['oBTBMK8V', 'ijtkAvJF', 'Y160LFZj']);
+      expect(order.indexOf('i6JHt6rW'), order.length - 5);
       // The abandoned rounds sit after every real round.
       expect(order.skip(order.length - 4).toSet(), {
         '3n3ANiqG',
@@ -295,6 +310,168 @@ void main() {
     });
   });
 
+  group('Games tab knockout matches', () {
+    test('each final match holds both games and the match score', () {
+      final matches = KnockoutMatchDetector.groupByMatchesAcrossAllRounds([
+        for (final game in _finalsGames()) _tourModel(game),
+      ]);
+      expect(matches, hasLength(2));
+      for (final games in matches.values) {
+        expect(games, hasLength(2));
+      }
+      final tarhanSanal = matches.values.singleWhere(
+        (games) => games.any((game) => game.whitePlayer.name == 'Tarhan, Adar'),
+      );
+      // Game order: Game 1 (Dec 12) before Game 2 (Dec 13).
+      expect(tarhanSanal.map((game) => game.roundId), ['ijtkAvJF', 'oBTBMK8V']);
+      final header = KnockoutMatchDetector.createMatchHeader(
+        'final',
+        tarhanSanal,
+      );
+      final tarhanFirst = header.player1 == 'Tarhan, Adar';
+      expect(
+        (
+          tarhanFirst ? header.player1Score : header.player2Score,
+          tarhanFirst ? header.player2Score : header.player1Score,
+        ),
+        (1.5, 0.5),
+      );
+    });
+
+    test('a semifinal decided in tiebreaks holds all seven games in order', () {
+      final matches = KnockoutMatchDetector.groupByMatchesAcrossAllRounds([
+        for (final game in _semifinalGames()) _tourModel(game),
+      ]);
+      final tarhanKuru = matches.values.singleWhere(
+        (games) => games.length == 7,
+      );
+      // Game 1 and Game 2 come before the Eşitlik Bozma round.
+      expect(tarhanKuru.take(2).map((game) => game.roundId), [
+        'ghdYsx4p',
+        'Bu283Lwp',
+      ]);
+      // Finished games newest first: the last tiebreak on top, Game 1 last.
+      expect(
+        // Desktop's display order is the Games tab's own
+        // (`knockoutMatchGamesForDisplay`); the phone's is
+        // `KnockoutMatchDetector.orderMatchGamesLatestFirst`.
+        knockoutMatchGamesForDisplay(tarhanKuru).map((game) => game.gameId),
+        [
+          'sf-tb5',
+          'sf-tb4',
+          'sf-tb3',
+          'sf-tb2',
+          'sf-tb1',
+          'sf-g2-b2',
+          'sf-g1-b2',
+        ],
+      );
+      final header = KnockoutMatchDetector.createMatchHeader(
+        'semifinal',
+        tarhanKuru,
+      );
+      expect(header.player1Score, 3.5);
+      expect(header.player2Score, 3.5);
+    });
+  });
+
+  group('Round 1, Yildiz–Haznedaroglu', () {
+    // The official result has a 7th game, an armageddon Haznedaroglu won;
+    // Lichess and our database stop at 6 games, 3–3. The bracket must still
+    // advance Haznedaroglu: he plays Tarhan in the round of 16.
+    test('the player who plays the next stage wins a tied match', () {
+      final bracket = _bracket(games: _yildizHaznedarogluGames());
+      final round1 = _stage(bracket, 'Round 1').matches.single;
+      expect(round1.games, hasLength(6));
+      final haznedarogluFirst = round1.participant1.name.startsWith('Hazne');
+      expect(
+        (
+          haznedarogluFirst
+              ? round1.participant1Score
+              : round1.participant2Score,
+          haznedarogluFirst
+              ? round1.participant2Score
+              : round1.participant1Score,
+        ),
+        (3.0, 3.0),
+      );
+      expect(round1.winner?.name, 'Haznedaroglu, Kivanc');
+
+      final roundOf16 = _stage(bracket, 'Round of 16').matches.single;
+      expect(
+        bracket.edges.any(
+          (edge) =>
+              edge.sourceMatchKey == round1.key &&
+              edge.destinationMatchKey == roundOf16.key,
+        ),
+        isTrue,
+      );
+    });
+  });
+
+  // Desktop only, until the phone takes the same rule: this feed's `[Round]`
+  // tag numbers each game of a match in its first part (`3.1`, `4.1`, ...,
+  // the part after the dot being the board), and every tiebreak game carries
+  // the minute the feed read it as its last move time. The tag decides.
+  group('Round 1, Zerey–Isilak tiebreak order', () {
+    List<Games> zereyIsilak() => [
+      _g('zi-g1', '4QOOC8mL', 7, _zerey, _isilak, '1/2-1/2', '1.7', 4, 14),
+      _g('zi-g2', '6OjeXxtw', 7, _isilak, _zerey, '1/2-1/2', '2.7', 5, 14),
+      _g('zi-g3', 'XMFH3MHF', 1, _zerey, _isilak, '0-1', '3.1', 5, 18, 45),
+      _g('zi-g4', 'XMFH3MHF', 4, _isilak, _zerey, '0-1', '4.1', 5, 18, 45),
+      _g('zi-g5', 'XMFH3MHF', 7, _zerey, _isilak, '1-0', '5.1', 5, 18, 45),
+      _g('zi-g6', 'XMFH3MHF', 9, _isilak, _zerey, '0-1', '6.1', 5, 18, 45),
+    ];
+
+    test('the bracket lists games 1 to 6 in the official order', () {
+      final match =
+          _stage(_bracket(games: zereyIsilak()), 'Round 1').matches.single;
+      expect(match.games.map((game) => game.id), [
+        'zi-g1',
+        'zi-g2',
+        'zi-g3',
+        'zi-g4',
+        'zi-g5',
+        'zi-g6',
+      ]);
+    });
+
+    test('match series lists them newest first', () {
+      final section =
+          desktopKnockoutMatchSections([
+            for (final game in zereyIsilak()) _tourModel(game),
+          ]).single;
+      expect(section.header.games.map((game) => game.gameId), [
+        'zi-g6',
+        'zi-g5',
+        'zi-g4',
+        'zi-g3',
+        'zi-g2',
+        'zi-g1',
+      ]);
+      final zereyFirst = section.header.player1Card.name.startsWith('Zerey');
+      expect(
+        zereyFirst
+            ? (section.header.player1Score, section.header.player2Score)
+            : (section.header.player2Score, section.header.player1Score),
+        (4.0, 2.0),
+      );
+    });
+  });
+
+  // Desktop only: the bracket inspector's leg labels.
+  test('the match inspector names each leg, not the stage again', () {
+    expect(bracketLegLabel('Finals | Game 2'), 'Game 2');
+    expect(bracketLegLabel('Round of 16 | Game 1'), 'Game 1');
+    expect(bracketLegLabel('Semifinals | Eşitlik Bozma Maçları'), 'Tiebreaks');
+    expect(bracketLegLabel('Round 3 | Tiebreaks'), 'Tiebreaks');
+    expect(bracketLegLabel('Quarterfinals | Armageddon'), 'Armageddon');
+    expect(bracketLegLabel('Tiebreak 1 | Game 2'), 'Tiebreak 1 | Game 2');
+    expect(bracketLegLabel('Round 5'), 'Round 5');
+    expect(bracketLegLabel(''), isNull);
+  });
+
+  // Desktop only: the Games tab's match sections (`desktopKnockoutMatchSections`).
   group('Games tab with Match series on', () {
     test('each final match shows both games and the match score', () {
       final sections = desktopKnockoutMatchSections([
@@ -351,7 +528,7 @@ void main() {
   });
 }
 
-KnockoutBracket _bracket() {
+KnockoutBracket _bracket({List<Games>? games}) {
   final tour = Tour(
     id: _tourId,
     name: '2026 Türkiye Satranç Şampiyonası (Turkish Championship)',
@@ -369,12 +546,14 @@ KnockoutBracket _bracket() {
     siblingTours: const [],
     roundsByTourId: {_tourId: _rounds()},
     gamesByTourId: {
-      _tourId: [
-        ..._quarterfinalGames(),
-        ..._semifinalGames(),
-        ..._finalsGames(),
-        ..._earlyStageGames(),
-      ],
+      _tourId:
+          games ??
+          [
+            ..._quarterfinalGames(),
+            ..._semifinalGames(),
+            ..._finalsGames(),
+            ..._earlyStageGames(),
+          ],
     },
     now: DateTime.utc(2026, 12, 13, 15),
   );
@@ -453,6 +632,68 @@ List<Games> _semifinalGames() => [
   _g('sf-tb3', 'Y160LFZj', 3, _tarhan, _kuru, '1-0', '26.1', 11, 17, 9),
   _g('sf-tb4', 'Y160LFZj', 4, _kuru, _tarhan, '1-0', '27.1', 11, 17, 31),
   _g('sf-tb5', 'Y160LFZj', 5, _kuru, _tarhan, '1/2-1/2', '28.1', 11, 17, 47),
+];
+
+const _yildiz = ('Yildiz, Talat', 34507400);
+const _haznedaroglu = ('Haznedaroglu, Kivanc', 6300634);
+const _zerey = ('Zerey, Demhat', 34512170);
+const _isilak = ('Isilak, Enes', 34586490);
+
+/// Production rows of Round 1 board 8 (6 games, 3–3) and the round-of-16
+/// match it fed (Tarhan won the sixth game).
+List<Games> _yildizHaznedarogluGames() => [
+  _g('TFMsKrDV', '4QOOC8mL', 8, _yildiz, _haznedaroglu, '1-0', '1.8', 4, 15),
+  _g('DJoYdKZg', '6OjeXxtw', 8, _haznedaroglu, _yildiz, '1-0', '2.8', 5, 14),
+  _g('NDhNjep0', 'XMFH3MHF', 2, _yildiz, _haznedaroglu, '1-0', '3.2', 5, 18),
+  _g('Cz8tLcdg', 'XMFH3MHF', 5, _haznedaroglu, _yildiz, '1-0', '4.2', 5, 18),
+  _g('Ts89yMUC', 'XMFH3MHF', 8, _yildiz, _haznedaroglu, '0-1', '5.2', 5, 18),
+  _g('afuZvXEF', 'XMFH3MHF', 10, _yildiz, _haznedaroglu, '1-0', '7.1', 5, 18),
+  _g(
+    'v2gghbwP',
+    'RWUTa6AA',
+    3,
+    _tarhan,
+    _haznedaroglu,
+    '1/2-1/2',
+    '8.3',
+    6,
+    14,
+  ),
+  _g(
+    'jIGwSX7L',
+    '1j5vkGZF',
+    3,
+    _haznedaroglu,
+    _tarhan,
+    '1/2-1/2',
+    '9.3',
+    7,
+    13,
+  ),
+  _g(
+    'WiEgNtlT',
+    'Btoj7Up4',
+    1,
+    _tarhan,
+    _haznedaroglu,
+    '1/2-1/2',
+    '10.1',
+    7,
+    16,
+  ),
+  _g(
+    '5BYlELsf',
+    'Btoj7Up4',
+    5,
+    _haznedaroglu,
+    _tarhan,
+    '1/2-1/2',
+    '11.1',
+    7,
+    17,
+  ),
+  _g('GeeG2i9A', 'Btoj7Up4', 9, _tarhan, _haznedaroglu, '1-0', '12.1', 7, 18),
+  _g('Qu5Pnaxl', 'Btoj7Up4', 10, _haznedaroglu, _tarhan, '0-1', '13.1', 7, 18),
 ];
 
 const _sevenA = ('Seven, A', 900001);

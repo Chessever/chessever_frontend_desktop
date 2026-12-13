@@ -11,6 +11,7 @@ import 'package:chessever/desktop/widgets/tournament_bracket_canvas.dart';
 import 'package:chessever/repository/supabase/game/games.dart';
 import 'package:chessever/screens/tour_detail/bracket/models/knockout_bracket.dart';
 import 'package:chessever/screens/tour_detail/bracket/utils/bracket_game_result.dart';
+import 'package:chessever/screens/tour_detail/bracket/utils/knockout_stage_parser.dart';
 import 'package:chessever/screens/tour_detail/bracket/widgets/bracket_graph_layout.dart';
 import 'package:chessever/theme/app_theme.dart';
 import 'package:chessever/desktop/widgets/desktop_spinner.dart';
@@ -691,9 +692,7 @@ class _DesktopBracketLegRow extends StatelessWidget {
                   ),
                   const SizedBox(height: 3),
                   Text(
-                    game.roundName?.trim().isNotEmpty == true
-                        ? game.roundName!.trim()
-                        : board,
+                    bracketLegLabel(game.roundName) ?? board,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: const TextStyle(
@@ -725,6 +724,30 @@ class _DesktopBracketLegRow extends StatelessWidget {
       ),
     );
   }
+}
+
+/// A game's leg inside its match, as the match inspector lists it.
+///
+/// The inspector already names the stage, so "Finals | Game 2" reads "Game
+/// 2". Game and leg numbers and English deciders (Rapid, Blitz, Armageddon,
+/// Tiebreak) keep their own words; any other decider reads "Tiebreaks"
+/// ("Semifinals | Eşitlik Bozma Maçları", Turkish for tiebreak games). A name
+/// with no stage before a pipe is shown as published. Null when the game
+/// carries no round name.
+@visibleForTesting
+String? bracketLegLabel(String? roundName) {
+  final name = roundName?.trim() ?? '';
+  if (name.isEmpty) return null;
+  final pipe = name.indexOf('|');
+  if (pipe <= 0) return name;
+  final stage = resolveLogicalKnockoutStage(name.substring(0, pipe), '');
+  final leg = name.substring(pipe + 1).trim();
+  if (stage == null || leg.isEmpty) return name;
+  final known = RegExp(
+    r'^(?:game|leg|tie[ -]?breaks?|rapid|blitz|bullet|armageddon|sudden[ -]?death|play[ -]?offs?)\b',
+    caseSensitive: false,
+  );
+  return known.hasMatch(leg) ? leg : 'Tiebreaks';
 }
 
 KnockoutMatch? _findMatch(KnockoutBracket bracket, String? key) {

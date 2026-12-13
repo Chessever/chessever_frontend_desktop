@@ -755,6 +755,14 @@ bool _hasPlayedMove(Games game) =>
 /// settles the rest. Dates are never used: shells carry a placeholder day.
 @visibleForTesting
 int compareMatchPlayGames(Games a, Games b) {
+  // Tags from different stage parts ("24.1", "25.1": a feed that numbers
+  // every game of a match in turn) are ordered by that part first; inside
+  // one part the game index decides, as in one match-play round.
+  final aStage = _gameStagePart(a.pgn);
+  final bStage = _gameStagePart(b.pgn);
+  if (aStage != null && bStage != null && aStage != bStage) {
+    return aStage.compareTo(bStage);
+  }
   final aIndex = _gameIndexParts(a.pgn);
   final bIndex = _gameIndexParts(b.pgn);
   if (aIndex != null && bIndex != null) {
@@ -795,6 +803,12 @@ int _compareIndexParts(List<int> left, List<int> right) {
     if (a != b) return a.compareTo(b);
   }
   return 0;
+}
+
+int? _gameStagePart(String? pgn) {
+  if (_gameIndexParts(pgn) == null) return null;
+  final tag = _pgnRoundTag.firstMatch(pgn!)?.group(1)?.trim() ?? '';
+  return int.tryParse(tag.split('.').first.trim());
 }
 
 List<int>? _gameIndexParts(String? pgn) {

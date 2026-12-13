@@ -396,21 +396,35 @@ MatchPlayMatch<T> _buildMatch<T>(
   List<_Entry<T>> games,
   _Identities identities,
 ) {
-  // A `[Round]` game index is only an index when the match's games share its
-  // stage part, as one match-play round does (SCC: `05.01`, `05.02`, ...).
-  // Feeds that number every source round in turn (2026 Turkish
-  // Championship: game 1 `22.1`, game 2 `23.2`, tiebreaks `24.1`...`28.1`,
-  // the part after the dot being the board) give a match several stage
-  // parts; there the results and move times order the games instead.
+  // A `[Round]` tag is `S.NN`. In one match-play round the games share `S`
+  // (SCC: `05.01`, `05.02`, ...) and `NN` is the game. Feeds that number
+  // every game of a match in turn put the game in `S` instead (2026 Turkish
+  // Championship: `22.2`, `23.2`, then tiebreaks `24.1`...`28.1`, the part
+  // after the dot being the board). When a match's games carry different `S`
+  // parts, `S` decides, then the rest of the tag. Their move times cannot:
+  // the feed stamps every finished game with the minute it was read.
   final stageParts = {
     for (final entry in games)
       if (entry.stagePart != null) entry.stagePart,
   };
-  final chronological = _chronological(
-    stageParts.length > 1
-        ? [for (final entry in games) entry.withoutIndex()]
-        : games,
-  );
+  final List<_Entry<T>> chronological;
+  if (stageParts.length > 1 && games.every((e) => e.stagePart != null)) {
+    chronological =
+        games.toList()..sort((a, b) {
+          final byStage = a.stagePart!.compareTo(b.stagePart!);
+          if (byStage != 0) return byStage;
+          final bySet = a.index!.set.compareTo(b.index!.set);
+          if (bySet != 0) return bySet;
+          final byGame = a.index!.game.compareTo(b.index!.game);
+          return byGame != 0 ? byGame : _compareBoardThenId(a.facts, b.facts);
+        });
+  } else {
+    chronological = _chronological(
+      stageParts.length > 1
+          ? [for (final entry in games) entry.withoutIndex()]
+          : games,
+    );
+  }
   final first = chronological.first.facts;
   final anchorId = identities.idFor(first.whiteName, first.whiteFideId);
   final anchorIsWhiteById = <String, bool>{};

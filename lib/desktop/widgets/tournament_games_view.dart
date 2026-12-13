@@ -131,6 +131,37 @@ bool shouldShowKnockoutMatchSections({
     canGroup &&
     presentation == DesktopKnockoutGamesPresentation.matchSeries;
 
+/// The Games tab's round (or knockout stage row) order: the contract of
+/// [sortRoundsForDisplay], fed by what the tab has loaded. A row's time is
+/// its own start (a knockout stage row's is `knockoutStageSortTime`), a row
+/// holding only published pairings has not started, and a row with no games
+/// and no time goes last.
+@visibleForTesting
+List<GamesAppBarModel> orderTournamentGamesTabRounds(
+  List<GamesAppBarModel> rounds, {
+  required Map<String, List<GamesTourModel>> gamesByRound,
+  Set<String> upcomingPairingRoundIds = const <String>{},
+  DateTime? now,
+}) {
+  bool hasRoundGames(GamesAppBarModel model) =>
+      (gamesByRound[model.id] ?? const <GamesTourModel>[]).isNotEmpty;
+  return sortRoundsForDisplay(
+    rounds,
+    resolveDate: (model) => model.startsAt,
+    hasGames: hasRoundGames,
+    isRoundFullyPlayed: (model) {
+      final games = gamesByRound[model.id] ?? const <GamesTourModel>[];
+      return games.isNotEmpty &&
+          games.every((game) => game.gameStatus.isFinished);
+    },
+    // A round holding only published pairings has not started.
+    hasStartedActivity:
+        (model) =>
+            !upcomingPairingRoundIds.contains(model.id) && hasRoundGames(model),
+    now: now,
+  );
+}
+
 @visibleForTesting
 bool shouldInitiallyExpandTournamentRound({
   required String roundId,
@@ -891,21 +922,10 @@ class _TournamentGamesViewState extends ConsumerState<TournamentGamesView> {
     final displayRounds =
         combinedSelected
             ? filteredRounds
-            : sortRoundsForDisplay(
+            : orderTournamentGamesTabRounds(
               filteredRounds,
-              resolveDate: (model) => model.startsAt,
-              hasGames: hasRoundGames,
-              isRoundFullyPlayed: (model) {
-                final games =
-                    grouped.gamesByRound[model.id] ?? const <GamesTourModel>[];
-                return games.isNotEmpty &&
-                    games.every((game) => game.gameStatus.isFinished);
-              },
-              // A round holding only published pairings has not started.
-              hasStartedActivity:
-                  (model) =>
-                      !grouped.upcomingPairingRoundIds.contains(model.id) &&
-                      hasRoundGames(model),
+              gamesByRound: grouped.gamesByRound,
+              upcomingPairingRoundIds: grouped.upcomingPairingRoundIds,
             );
     final topRoundId =
         displayRounds.where(hasRoundGames).firstOrNull?.id ??

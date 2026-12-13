@@ -37,18 +37,19 @@ final userSelectedRoundProvider =
     StateProvider<({String id, bool userSelected})?>((ref) => null);
 
 /// Auto-disposed optimized provider
-final gamesAppBarProvider = StateNotifierProvider<
-  _GamesAppBarNotifier,
-  AsyncValue<GamesAppBarViewModel>
->((ref) {
-  final tourId = ref.watch(
-    tourDetailScreenProvider.select(
-      (tourAsync) => tourAsync.valueOrNull?.aboutTourModel.id,
-    ),
-  );
+final gamesAppBarProvider =
+    StateNotifierProvider<
+      _GamesAppBarNotifier,
+      AsyncValue<GamesAppBarViewModel>
+    >((ref) {
+      final tourId = ref.watch(
+        tourDetailScreenProvider.select(
+          (tourAsync) => tourAsync.valueOrNull?.aboutTourModel.id,
+        ),
+      );
 
-  return _GamesAppBarNotifier(ref: ref, tourId: tourId);
-});
+      return _GamesAppBarNotifier(ref: ref, tourId: tourId);
+    });
 
 final gamesAppBarRetryProvider = Provider<Future<void> Function()>((ref) {
   // Resolve the notifier when Retry is clicked. Capturing the tear-off here
@@ -294,47 +295,45 @@ class _GamesAppBarNotifier
           (gamesByRound[r.id] ?? 0) == 0,
     );
 
-    final visibleRounds =
-        allRounds.where((round) {
-          final gamesInRound = gamesByRound[round.id] ?? 0;
-          if (gamesInRound == 0) return false;
+    final visibleRounds = allRounds.where((round) {
+      final gamesInRound = gamesByRound[round.id] ?? 0;
+      if (gamesInRound == 0) return false;
 
-          // For multi-stage knockouts, show ALL stages with games (no status filtering)
-          if (isMultiStageKnockout) {
-            return true;
-          }
+      // For multi-stage knockouts, show ALL stages with games (no status filtering)
+      if (isMultiStageKnockout) {
+        return true;
+      }
 
-          if (isPreConfigured) return true;
+      if (isPreConfigured) return true;
 
-          // Always include explicitly user-selected round
-          if (userSelected && selectedId == round.id) return true;
+      // Always include explicitly user-selected round
+      if (userSelected && selectedId == round.id) return true;
 
-          // If all rounds are upcoming, show them all
-          if (allAreUpcoming) return true;
+      // If all rounds are upcoming, show them all
+      if (allAreUpcoming) return true;
 
-          // If there are live/ongoing rounds, hide upcoming
-          if (hasLiveOrOngoing) {
-            return round.roundStatus != RoundStatus.upcoming;
-          }
+      // If there are live/ongoing rounds, hide upcoming
+      if (hasLiveOrOngoing) {
+        return round.roundStatus != RoundStatus.upcoming;
+      }
 
-          // If only completed rounds exist, show completed + first upcoming
-          if (hasCompleted && round.roundStatus == RoundStatus.upcoming) {
-            final upcomingRounds =
-                allRounds
-                    .where(
-                      (r) =>
-                          r.roundStatus == RoundStatus.upcoming &&
-                          (gamesByRound[r.id] ?? 0) > 0,
-                    )
-                    .toList()
-                  ..sort((a, b) => _compareByStart(a, b, true));
-            return upcomingRounds.isNotEmpty &&
-                upcomingRounds.first.id == round.id;
-          }
+      // If only completed rounds exist, show completed + first upcoming
+      if (hasCompleted && round.roundStatus == RoundStatus.upcoming) {
+        final upcomingRounds =
+            allRounds
+                .where(
+                  (r) =>
+                      r.roundStatus == RoundStatus.upcoming &&
+                      (gamesByRound[r.id] ?? 0) > 0,
+                )
+                .toList()
+              ..sort((a, b) => _compareByStart(a, b, true));
+        return upcomingRounds.isNotEmpty && upcomingRounds.first.id == round.id;
+      }
 
-          // Show completed/ongoing/live rounds
-          return round.roundStatus != RoundStatus.upcoming;
-        }).toList();
+      // Show completed/ongoing/live rounds
+      return round.roundStatus != RoundStatus.upcoming;
+    }).toList();
 
     return visibleRounds.map((r) => r.id).toList();
   }
@@ -342,10 +341,9 @@ class _GamesAppBarNotifier
   /// Get match keys for knockout sections that are currently visible in the list.
   /// Collapse/expand actions should follow the sections the user can currently see.
   List<String> getVisibleMatchKeys([Iterable<String>? visibleRoundIds]) {
-    final knockoutState =
-        tourId != null
-            ? ref.read(knockoutTournamentStateProvider(tourId!))
-            : const KnockoutTournamentState.empty();
+    final knockoutState = tourId != null
+        ? ref.read(knockoutTournamentStateProvider(tourId!))
+        : const KnockoutTournamentState.empty();
 
     // We only care about match keys if it's a knockout tournament
     if (!knockoutState.isKnockout) {
@@ -374,8 +372,9 @@ class _GamesAppBarNotifier
 
       List<GamesTourModel> roundGames;
       if (roundId.startsWith('$kKnockoutStagePrefix-')) {
-        final round =
-            roundModels.where((model) => model.id == roundId).firstOrNull;
+        final round = roundModels
+            .where((model) => model.id == roundId)
+            .firstOrNull;
         if (round == null || tourId == null) continue;
         roundGames = itemsForTournamentDisplayRound<GamesTourModel>(
           round: round,
@@ -536,43 +535,41 @@ class _GamesAppBarNotifier
           (gamesByRound[r.id] ?? 0) == 0,
     );
 
-    final rounds =
-        allRounds.where((round) {
-          final gamesInRound = gamesByRound[round.id] ?? 0;
-          if (gamesInRound == 0) return false;
+    final rounds = allRounds.where((round) {
+      final gamesInRound = gamesByRound[round.id] ?? 0;
+      if (gamesInRound == 0) return false;
 
-          // For multi-stage knockouts, show ALL stages with games (no status filtering)
-          // This matches the logic in games_tour_content_body.dart line 115-117
-          if (isMultiStageKnockout) {
-            return true;
-          }
+      // For multi-stage knockouts, show ALL stages with games (no status filtering)
+      // This matches the logic in games_tour_content_body.dart line 115-117
+      if (isMultiStageKnockout) {
+        return true;
+      }
 
-          if (isPreConfigured) return true;
+      if (isPreConfigured) return true;
 
-          if (userSelected && selectedId == round.id) return true;
+      if (userSelected && selectedId == round.id) return true;
 
-          if (allAreUpcoming) return true;
+      if (allAreUpcoming) return true;
 
-          if (hasLiveOrOngoing) {
-            return round.roundStatus != RoundStatus.upcoming;
-          }
+      if (hasLiveOrOngoing) {
+        return round.roundStatus != RoundStatus.upcoming;
+      }
 
-          if (hasCompleted && round.roundStatus == RoundStatus.upcoming) {
-            final upcomingRounds =
-                allRounds
-                    .where(
-                      (r) =>
-                          r.roundStatus == RoundStatus.upcoming &&
-                          (gamesByRound[r.id] ?? 0) > 0,
-                    )
-                    .toList()
-                  ..sort((a, b) => _compareByStart(a, b, true));
-            return upcomingRounds.isNotEmpty &&
-                upcomingRounds.first.id == round.id;
-          }
+      if (hasCompleted && round.roundStatus == RoundStatus.upcoming) {
+        final upcomingRounds =
+            allRounds
+                .where(
+                  (r) =>
+                      r.roundStatus == RoundStatus.upcoming &&
+                      (gamesByRound[r.id] ?? 0) > 0,
+                )
+                .toList()
+              ..sort((a, b) => _compareByStart(a, b, true));
+        return upcomingRounds.isNotEmpty && upcomingRounds.first.id == round.id;
+      }
 
-          return round.roundStatus != RoundStatus.upcoming;
-        }).toList();
+      return round.roundStatus != RoundStatus.upcoming;
+    }).toList();
 
     // Check if we're in group event mode
     final screenMode = ref.read(gamesTourScreenModeProvider).valueOrNull;
@@ -584,17 +581,18 @@ class _GamesAppBarNotifier
     final roundExpansionState = ref.read(roundExpansionProvider);
 
     // Check for 1v1 match format score card (adds 1 item at top)
-    final knockoutState =
-        tourId != null
-            ? ref.read(knockoutTournamentStateProvider(tourId!))
-            : const KnockoutTournamentState.empty();
+    final knockoutState = tourId != null
+        ? ref.read(knockoutTournamentStateProvider(tourId!))
+        : const KnockoutTournamentState.empty();
     final isKnockoutTournament = knockoutState.isKnockout;
     int matchFormatOffset = 0;
     if (!isKnockoutTournament && tourId != null) {
       final tourDetail = ref.read(tourDetailScreenProvider).valueOrNull;
       final allTours = tourDetail?.tours ?? [];
-      final currentTour =
-          allTours.where((t) => t.tour.id == tourId).firstOrNull?.tour;
+      final currentTour = allTours
+          .where((t) => t.tour.id == tourId)
+          .firstOrNull
+          ?.tour;
       final formatString = currentTour?.info.format;
       final allGameModels =
           ref.read(gamesTourScreenProvider).valueOrNull?.gamesTourModels ??
@@ -794,12 +792,11 @@ class _GamesAppBarNotifier
       final repo = ref.read(roundRepositoryProvider);
       final initial = _initialLoad;
       _initialLoad = false;
-      final rounds =
-          await (initial
-              ? ref.read(gamesTourProvider(tourId!).notifier).initialRounds
-              : repo
-                  .getRoundsByTourId(tourId!)
-                  .timeout(kTournamentRoundsRequestTimeout));
+      final rounds = await (initial
+          ? ref.read(gamesTourProvider(tourId!).notifier).initialRounds
+          : repo
+                .getRoundsByTourId(tourId!)
+                .timeout(kTournamentRoundsRequestTimeout));
       if (!mounted) return;
 
       _roundSortMeta.addEntries(
@@ -808,13 +805,15 @@ class _GamesAppBarNotifier
         ),
       );
 
-      final models =
-          rounds
-              .map((r) => GamesAppBarModel.fromRound(r, _liveRounds))
-              .toList();
+      final models = rounds
+          .map((r) => GamesAppBarModel.fromRound(r, _liveRounds))
+          .toList();
 
       // Check if this is a knockout tournament and group sub-rounds
-      final incomingModels = await _processKnockoutRoundsIfNeeded(models);
+      final incomingModels = await _processKnockoutRoundsIfNeeded(
+        models,
+        sourceRounds: rounds,
+      );
       if (!mounted) return;
       final processedModels = mergePublishedRoundModels(
         previous: _knownRoundModels,
@@ -859,14 +858,14 @@ class _GamesAppBarNotifier
   /// If so, create separate dropdown items for each stage (Round 1, Round 2, etc.).
   /// Otherwise, aggregate all sub-rounds (game-1, game-2, tiebreak-*) into a single item.
   Future<List<GamesAppBarModel>> _processKnockoutRoundsIfNeeded(
-    List<GamesAppBarModel> models,
-  ) async {
+    List<GamesAppBarModel> models, {
+    List<Round> sourceRounds = const <Round>[],
+  }) async {
     if (models.isEmpty) return models;
 
-    final knockoutState =
-        tourId != null
-            ? ref.read(knockoutTournamentStateProvider(tourId!))
-            : const KnockoutTournamentState.empty();
+    final knockoutState = tourId != null
+        ? ref.read(knockoutTournamentStateProvider(tourId!))
+        : const KnockoutTournamentState.empty();
 
     if (!knockoutState.isKnockout) return models;
 
@@ -882,18 +881,19 @@ class _GamesAppBarNotifier
     }
 
     // If there are multiple tours with the same group_broadcast_id, treat each as a stage
-    final currentTour =
-        allTours.where((t) => t.tour.id == tourId).firstOrNull?.tour;
+    final currentTour = allTours
+        .where((t) => t.tour.id == tourId)
+        .firstOrNull
+        ?.tour;
     final groupBroadcastId = currentTour?.groupBroadcastId;
 
     print('🔑 Current tour ID: $tourId, groupBroadcastId: $groupBroadcastId');
 
     if (groupBroadcastId != null && groupBroadcastId.isNotEmpty) {
       // Get all tours in this group that are knockout tournaments
-      final groupTours =
-          allTours
-              .where((t) => t.tour.groupBroadcastId == groupBroadcastId)
-              .toList();
+      final groupTours = allTours
+          .where((t) => t.tour.groupBroadcastId == groupBroadcastId)
+          .toList();
 
       print(
         '📊 Found ${groupTours.length} tours with groupBroadcastId: $groupBroadcastId',
@@ -905,10 +905,12 @@ class _GamesAppBarNotifier
 
         // Sort group tours by start date (descending - most recent first) for proper dropdown order
         groupTours.sort((a, b) {
-          final aDate =
-              a.tour.dates.isNotEmpty ? a.tour.dates.first : DateTime(1970);
-          final bDate =
-              b.tour.dates.isNotEmpty ? b.tour.dates.first : DateTime(1970);
+          final aDate = a.tour.dates.isNotEmpty
+              ? a.tour.dates.first
+              : DateTime(1970);
+          final bDate = b.tour.dates.isNotEmpty
+              ? b.tour.dates.first
+              : DateTime(1970);
           return bDate.compareTo(aDate); // Descending order
         });
 
@@ -928,10 +930,9 @@ class _GamesAppBarNotifier
           print('  📋 Tour: ${tour.name} (ID: ${tour.id})');
 
           final stageRounds = roundsByTourId[tour.id] ?? const <Round>[];
-          final stageRoundModels =
-              stageRounds
-                  .map((r) => GamesAppBarModel.fromRound(r, _liveRounds))
-                  .toList();
+          final stageRoundModels = stageRounds
+              .map((r) => GamesAppBarModel.fromRound(r, _liveRounds))
+              .toList();
 
           if (stageRoundModels.isEmpty) {
             print('    ❌ No rounds found, skipping');
@@ -984,13 +985,17 @@ class _GamesAppBarNotifier
           final stageStartsAt = _resolveStageStartDate(
             tour: tour,
             stageRoundModels: stageRoundModels,
+            gameRoundIds: ref
+                .read(knockoutTournamentStateProvider(tour.id))
+                .allGames
+                .map((game) => game.roundId)
+                .toSet(),
           );
 
           // Extract stage name directly from tour name (e.g., "FIDE World Cup 2025 | Round 1" -> "Round 1")
-          final stageName =
-              tour.name.contains('|')
-                  ? tour.name.split('|').last.trim()
-                  : tour.name;
+          final stageName = tour.name.contains('|')
+              ? tour.name.split('|').last.trim()
+              : tour.name;
 
           print('    ✅ Created stage: "$stageName" (status: $stageStatus)');
 
@@ -1032,127 +1037,34 @@ class _GamesAppBarNotifier
       }
     }
 
-    // Fallback: Single-stage knockout - try to extract stages from round_slug
-    // Round slugs follow pattern: "{stage}--{subround}" e.g., "quarterfinals--game-1", "round-1--game-2"
-    final allGames = knockoutState.allGames;
+    // Single-tour knockout (phone 40.5.8): every published source round
+    // joins its logical stage by name, through the same resolver as the
+    // bracket, so "Finals | Game 1", "Finals | Game 2" and "Finals | Eşitlik
+    // Bozma Maçları" are one row and each match holds all its games. Games
+    // only report which rounds have content; they never decide whether a
+    // stage exists, so a scheduled stage keeps its row before its boards.
+    final logicalStageGroups = groupSingleTourKnockoutSourceRounds(
+      sourceRounds: sourceRounds,
+      roundModels: models,
+      gameRoundIds: knockoutState.allGames.map((game) => game.roundId),
+      tourName: currentTour?.name,
+    );
 
-    if (allGames.isNotEmpty) {
-      // Extract unique stages from round_slug values
-      final stageGamesMap = <String, List<GamesAppBarModel>>{};
-
-      for (final game in allGames) {
-        final slug = game.roundSlug ?? '';
-        final matchingModel =
-            models.where((m) => m.id == game.roundId).firstOrNull;
-        // The round name decides first, through the same resolver as the
-        // bracket: "Finals | Game 1", "Finals | Game 2" and "Finals | Eşitlik
-        // Bozma Maçları" are one stage, so each match holds all its games.
-        // The slug split below stays for names the resolver cannot place.
-        final logicalStage = resolveLogicalKnockoutStage(
-          matchingModel?.name ?? '',
-          slug,
-        );
-        String stageName;
-
-        if (logicalStage != null) {
-          stageName = logicalStage.label;
-        } else if (slug.contains('--')) {
-          // Extract stage name from before '--'
-          final stagePart = slug.split('--').first;
-          stageName = _formatStageName(stagePart);
-        } else if (slug.isNotEmpty) {
-          // Use the slug itself if no '--' separator
-          stageName = _formatStageName(slug);
-        } else {
-          stageName = 'Round';
-        }
-
-        if (matchingModel != null) {
-          stageGamesMap.putIfAbsent(stageName, () => []).add(matchingModel);
-        }
-      }
-
-      print(
-        '📋 Extracted ${stageGamesMap.length} stages from round_slug: ${stageGamesMap.keys.toList()}',
+    if (logicalStageGroups.isNotEmpty) {
+      final stageRows = buildSingleTourKnockoutStageRows(
+        logicalStageGroups,
+        tourId: tourId ?? 'stage',
       );
-
-      if (stageGamesMap.length > 1) {
-        // Multiple stages found - create separate dropdown items for each
-        final stageModels = <GamesAppBarModel>[];
-
-        for (final entry in stageGamesMap.entries) {
-          final stageName = entry.key;
-          final stageRounds = entry.value.toSet().toList(); // Remove duplicates
-
-          // Determine aggregated status for this stage
-          RoundStatus stageStatus = RoundStatus.ongoing;
-          if (stageRounds.any((m) => m.roundStatus == RoundStatus.live)) {
-            stageStatus = RoundStatus.live;
-          } else if (stageRounds.any(
-            (m) => m.roundStatus == RoundStatus.ongoing,
-          )) {
-            stageStatus = RoundStatus.ongoing;
-          } else if (stageRounds.every(
-            (m) => m.roundStatus == RoundStatus.completed,
-          )) {
-            stageStatus = RoundStatus.completed;
-          } else if (stageRounds.every(
-            (m) => m.roundStatus == RoundStatus.upcoming,
-          )) {
-            stageStatus = RoundStatus.upcoming;
-          }
-
-          // Use the latest event datetime from this stage's rounds
-          final stageStartsAt = stageRounds
-              .map((m) => m.startsAt)
-              .whereType<DateTime>()
-              .fold<DateTime?>(null, (latest, date) {
-                if (latest == null) return date;
-                return date.isAfter(latest) ? date : latest;
-              });
-
-          final stageCreatedAt =
-              stageRounds
-                  .map((m) => _roundSortMeta[m.id]?.createdAt)
-                  .whereType<DateTime>()
-                  .fold<DateTime?>(null, (latest, date) {
-                    if (latest == null) return date;
-                    return date.isAfter(latest) ? date : latest;
-                  }) ??
-              DateTime.now();
-
-          final stageId =
-              '$kKnockoutStagePrefix-${tourId ?? 'stage'}-${stageName.toLowerCase().replaceAll(' ', '-')}';
-
-          // Add metadata for this stage
-          _roundSortMeta[stageId] = _RoundSortMeta(
-            slug: stageName.toLowerCase().replaceAll(' ', '-'),
-            createdAt: stageCreatedAt,
-            startsAt: stageStartsAt,
-            roundNumber: _parseRoundNumber(stageName),
-            gameNumber: null,
-          );
-
-          print(
-            '    ✅ Stage "$stageName": ${stageRounds.length} rounds, status: $stageStatus, roundNumber: ${_parseRoundNumber(stageName)}',
-          );
-
-          stageModels.add(
-            GamesAppBarModel(
-              id: stageId,
-              name: stageName,
-              startsAt: stageStartsAt,
-              roundStatus: stageStatus,
-              sourceRoundIds: stageRounds
-                  .expand(_representedRoundIds)
-                  .toSet()
-                  .toList(growable: false),
-            ),
-          );
-        }
-
-        return stageModels;
+      for (final row in stageRows) {
+        _roundSortMeta[row.model.id] = _RoundSortMeta(
+          slug: row.stageKey,
+          createdAt: row.createdAt,
+          startsAt: row.model.startsAt,
+          roundNumber: _parseRoundNumber(row.model.name),
+          gameNumber: null,
+        );
       }
+      return [for (final row in stageRows) row.model];
     }
 
     // Ultimate fallback: aggregate all rounds into one
@@ -1197,10 +1109,9 @@ class _GamesAppBarNotifier
 
     // Add metadata for this synthetic single-stage ID to enable proper sorting
     _roundSortMeta[logicalRoundId] = _RoundSortMeta(
-      slug:
-          models.firstOrNull != null
-              ? _roundSortMeta[models.first.id]?.slug ?? ''
-              : '',
+      slug: models.firstOrNull != null
+          ? _roundSortMeta[models.first.id]?.slug ?? ''
+          : '',
       createdAt: createdAt,
       startsAt: startsAt,
       roundNumber: _parseRoundNumber(roundName),
@@ -1222,38 +1133,10 @@ class _GamesAppBarNotifier
     return [logicalRound];
   }
 
-  /// Format stage name from slug part (e.g., "round-1" -> "Round 1", "quarterfinals" -> "Quarterfinals")
-  String _formatStageName(String stagePart) {
-    final lower = stagePart.toLowerCase().trim();
-
-    // Handle common stage patterns
-    if (lower.startsWith('round-')) {
-      final num = lower.replaceAll('round-', '');
-      return 'Round $num';
-    }
-    if (lower == 'quarterfinals' || lower == 'quarterfinal') {
-      return 'Quarterfinals';
-    }
-    if (lower == 'semifinals' || lower == 'semifinal') {
-      return 'Semifinals';
-    }
-    if (lower == 'finals' || lower == 'final') {
-      return 'Finals';
-    }
-
-    // Default: capitalize each word
-    return stagePart
-        .split(RegExp(r'[-_\s]'))
-        .where((s) => s.isNotEmpty)
-        .map((s) => s[0].toUpperCase() + s.substring(1))
-        .join(' ');
-  }
-
   Map<String, int> _buildRoundGameCounts() {
-    final isKnockout =
-        tourId != null
-            ? ref.read(knockoutTournamentStateProvider(tourId!)).isKnockout
-            : false;
+    final isKnockout = tourId != null
+        ? ref.read(knockoutTournamentStateProvider(tourId!)).isKnockout
+        : false;
 
     if (isKnockout) {
       final models =
@@ -1270,20 +1153,20 @@ class _GamesAppBarNotifier
           const <String>[];
       return <String, int>{
         for (final model in models)
-          model.id:
-              itemsForTournamentDisplayRound<GamesTourModel>(
-                round: model,
-                selectedTourId: tourId!,
-                knownTourIds: knownTourIds,
-                selectedTourItems: games,
-                sourceRoundIdOf: (game) => game.roundId,
-                siblingTourItems: _readTourGameModels,
-              ).length,
+          model.id: itemsForTournamentDisplayRound<GamesTourModel>(
+            round: model,
+            selectedTourId: tourId!,
+            knownTourIds: knownTourIds,
+            selectedTourItems: games,
+            sourceRoundIdOf: (game) => game.roundId,
+            siblingTourItems: _readTourGameModels,
+          ).length,
       };
     } else {
       // Regular tournaments - count by actual round ID
-      final rawGames =
-          tourId == null ? null : ref.read(gamesTourProvider(tourId!)).value;
+      final rawGames = tourId == null
+          ? null
+          : ref.read(gamesTourProvider(tourId!)).value;
       if (rawGames != null) {
         final counts = <String, int>{};
         for (final game in rawGames) {
@@ -1309,10 +1192,9 @@ class _GamesAppBarNotifier
   /// that holds only pairings stays the next round (see
   /// [pickUpcomingRoundForPromotion]) whatever its date says.
   _RoundProgress _buildRoundProgress(List<GamesAppBarModel> models) {
-    final isKnockout =
-        tourId != null
-            ? ref.read(knockoutTournamentStateProvider(tourId!)).isKnockout
-            : false;
+    final isKnockout = tourId != null
+        ? ref.read(knockoutTournamentStateProvider(tourId!)).isKnockout
+        : false;
     final boardStates = _buildRoundBoardStates(models, isKnockout: isKnockout);
     bool isComplete(GamesAppBarModel model) {
       final boards = boardStates[model.id] ?? const <_RoundBoardState>[];
@@ -1366,10 +1248,9 @@ class _GamesAppBarNotifier
       };
     }
 
-    final rawGames =
-        tourId == null
-            ? null
-            : ref.read(gamesTourProvider(tourId!)).valueOrNull;
+    final rawGames = tourId == null
+        ? null
+        : ref.read(gamesTourProvider(tourId!)).valueOrNull;
     if (rawGames != null) {
       return <String, List<_RoundBoardState>>{
         for (final model in models)
@@ -1420,10 +1301,9 @@ class _GamesAppBarNotifier
     Map<String, int> counts,
     RoundStatus status,
   ) {
-    final candidates =
-        models
-            .where((m) => m.roundStatus == status && _hasGames(m.id, counts))
-            .toList();
+    final candidates = models
+        .where((m) => m.roundStatus == status && _hasGames(m.id, counts))
+        .toList();
     if (candidates.isEmpty) return null;
 
     final bool ascending = status == RoundStatus.upcoming;
@@ -1435,13 +1315,13 @@ class _GamesAppBarNotifier
     final aStart = _roundEventDateTime(a);
     final bStart = _roundEventDateTime(b);
 
+    // An undated round goes after every dated one in either direction.
+    if (aStart == null && bStart != null) return 1;
+    if (bStart == null && aStart != null) return -1;
+
     int compare;
-    if (aStart == null && bStart == null) {
+    if (aStart == null || bStart == null) {
       compare = a.name.compareTo(b.name);
-    } else if (aStart == null) {
-      compare = 1;
-    } else if (bStart == null) {
-      compare = -1;
     } else {
       compare = aStart.compareTo(bStart);
       if (compare == 0) {
@@ -1457,6 +1337,22 @@ class _GamesAppBarNotifier
     return meta?.startsAt ?? model.startsAt ?? meta?.createdAt;
   }
 
+  /// [roundEventDate] for this event's rows: a stray round the feed added
+  /// with no start and no boards must not read as started when it was
+  /// created and sit above the round being played (Turkish Championship 2026,
+  /// "Tiebreak 1 | Game 2").
+  RoundDateResolver _eventDateResolver(Map<String, int> counts) {
+    return (model) {
+      final meta = _roundSortMeta[model.id];
+      return roundEventDate(
+        model,
+        metaStartsAt: meta?.startsAt,
+        createdAt: meta?.createdAt,
+        hasGames: _hasGames(model.id, counts),
+      );
+    };
+  }
+
   bool _hasConfiguredStartTime(GamesAppBarModel model) {
     final meta = _roundSortMeta[model.id];
     return meta?.startsAt != null || model.startsAt != null;
@@ -1469,7 +1365,7 @@ class _GamesAppBarNotifier
     final progress = _buildRoundProgress(models);
     return pickPreferredRoundForSelection(
       models,
-      resolveDate: _roundEventDateTime,
+      resolveDate: _eventDateResolver(counts),
       hasGames: (model) => _hasGames(model.id, counts),
       isRoundFullyPlayed: (model) => progress.completion[model.id] ?? false,
       hasStartedActivity: (model) => progress.activity[model.id] ?? false,
@@ -1481,7 +1377,7 @@ class _GamesAppBarNotifier
     final progress = _buildRoundProgress(models);
     final sorted = sortRoundsForDisplay(
       models,
-      resolveDate: _roundEventDateTime,
+      resolveDate: _eventDateResolver(counts),
       hasGames: (model) => _hasGames(model.id, counts),
       isRoundFullyPlayed: (model) => progress.completion[model.id] ?? false,
       hasStartedActivity: (model) => progress.activity[model.id] ?? false,
@@ -1502,8 +1398,9 @@ class _GamesAppBarNotifier
       final current = state.valueOrNull;
       if (current == null || current.gamesAppBarModels.isEmpty) return;
 
-      final knownRoundIds =
-          current.gamesAppBarModels.map((model) => model.id).toSet();
+      final knownRoundIds = current.gamesAppBarModels
+          .map((model) => model.id)
+          .toSet();
       final hasNewGameBackedRound = games.any(
         (game) => !knownRoundIds.contains(game.roundId),
       );
@@ -1544,13 +1441,11 @@ class _GamesAppBarNotifier
         for (final model in current.gamesAppBarModels)
           ..._representedRoundIds(model),
     };
-    final unknownLiveIds =
-        <String>{
-            for (final id in newLive)
-              if (id.trim().isNotEmpty && !knownRoundIds.contains(id.trim()))
-                id.trim(),
-          }.toList()
-          ..sort();
+    final unknownLiveIds = <String>{
+      for (final id in newLive)
+        if (id.trim().isNotEmpty && !knownRoundIds.contains(id.trim()))
+          id.trim(),
+    }.toList()..sort();
     final unknownSignature = unknownLiveIds.join(',');
     if (unknownLiveIds.isNotEmpty &&
         unknownSignature != _lastUnknownLiveRoundSignature) {
@@ -1562,21 +1457,20 @@ class _GamesAppBarNotifier
 
     if (current == null) return;
 
-    final updated =
-        current.gamesAppBarModels
-            .map(
-              (m) => GamesAppBarModel(
-                id: m.id,
-                name: m.name,
-                startsAt: m.startsAt,
-                roundStatus: roundStatusForLiveSourceRounds(
-                  model: m,
-                  liveRoundIds: _liveRounds,
-                ),
-                sourceRoundIds: m.sourceRoundIds,
-              ),
-            )
-            .toList();
+    final updated = current.gamesAppBarModels
+        .map(
+          (m) => GamesAppBarModel(
+            id: m.id,
+            name: m.name,
+            startsAt: m.startsAt,
+            roundStatus: roundStatusForLiveSourceRounds(
+              model: m,
+              liveRoundIds: _liveRounds,
+            ),
+            sourceRoundIds: m.sourceRoundIds,
+          ),
+        )
+        .toList();
 
     _sortRounds(updated);
     final liveIds = _liveRounds.toSet();
@@ -1596,7 +1490,7 @@ class _GamesAppBarNotifier
       currentSelectedId: current.selectedId,
       stickySelection: sticky,
       hasGames: (roundId) => _hasGames(roundId, counts),
-      resolveDate: _roundEventDateTime,
+      resolveDate: _eventDateResolver(counts),
     );
     final selectedIsSticky =
         sticky?.userSelected == true &&
@@ -1658,31 +1552,31 @@ class _GamesAppBarNotifier
     // The next round, once every started round is played out and its boards
     // are published, sits on top of the list; land on it whether or not the
     // rounds carry start times ("start after previous" rounds have none).
-    final allHaveStartTimes = models.every(
-      (m) => _roundEventDateTime(m) != null,
-    );
+    final resolveDate = _eventDateResolver(counts);
+    final allHaveStartTimes = models
+        .where((m) => _hasGames(m.id, counts))
+        .every((m) => resolveDate(m) != null);
     final progress = _buildRoundProgress(models);
     bool hasGames(GamesAppBarModel model) => _hasGames(model.id, counts);
     bool isRoundFullyPlayed(GamesAppBarModel model) =>
         progress.completion[model.id] ?? false;
     bool hasStartedActivity(GamesAppBarModel model) =>
         progress.activity[model.id] ?? false;
-    final preconfiguredFocus =
-        allHaveStartTimes
-            ? pickPreferredRoundForSelection(
-              models,
-              resolveDate: _roundEventDateTime,
-              hasGames: hasGames,
-              isRoundFullyPlayed: isRoundFullyPlayed,
-              hasStartedActivity: hasStartedActivity,
-            )
-            : pickUpcomingRoundForPromotion(
-              models,
-              resolveDate: _roundEventDateTime,
-              hasGames: hasGames,
-              isRoundFullyPlayed: isRoundFullyPlayed,
-              hasStartedActivity: hasStartedActivity,
-            );
+    final preconfiguredFocus = allHaveStartTimes
+        ? pickPreferredRoundForSelection(
+            models,
+            resolveDate: resolveDate,
+            hasGames: hasGames,
+            isRoundFullyPlayed: isRoundFullyPlayed,
+            hasStartedActivity: hasStartedActivity,
+          )
+        : pickUpcomingRoundForPromotion(
+            models,
+            resolveDate: resolveDate,
+            hasGames: hasGames,
+            isRoundFullyPlayed: isRoundFullyPlayed,
+            hasStartedActivity: hasStartedActivity,
+          );
     if (preconfiguredFocus != null) {
       state = AsyncValue.data(
         GamesAppBarViewModel(
@@ -1978,27 +1872,225 @@ int _compareResolvedDate(
   return ascending ? compare : -compare;
 }
 
+/// The time the round picker and selection order a round by: its start, else
+/// (only when it has games) the time its row was created. A round with no
+/// start and no games has no time, so it can never sit above a real round.
+@visibleForTesting
+DateTime? roundEventDate(
+  GamesAppBarModel model, {
+  required DateTime? metaStartsAt,
+  required DateTime? createdAt,
+  required bool hasGames,
+}) {
+  return metaStartsAt ?? model.startsAt ?? (hasGames ? createdAt : null);
+}
+
+/// The time a sibling-tour stage row sorts by ([knockoutStageSortTime]),
+/// falling back to the tour's first day. Neither the tour's last day nor the
+/// day its row was created says when its games were played.
 DateTime? _resolveStageStartDate({
   required Tour tour,
   required List<GamesAppBarModel> stageRoundModels,
+  required Set<String> gameRoundIds,
 }) {
-  final candidates = <DateTime>[];
-  candidates.addAll(tour.dates);
-  for (final model in stageRoundModels) {
-    final start = model.startsAt;
-    if (start != null) {
-      candidates.add(start);
+  return knockoutStageSortTime([
+        for (final model in stageRoundModels)
+          (startsAt: model.startsAt, hasGames: gameRoundIds.contains(model.id)),
+      ]) ??
+      (tour.dates.isEmpty ? null : tour.dates.first);
+}
+
+/// One logical stage row of a single-tour knockout, with what its sort
+/// metadata needs.
+typedef SingleTourKnockoutStageRow = ({
+  GamesAppBarModel model,
+  String stageKey,
+  DateTime createdAt,
+});
+
+/// Builds the Games-tab rows of a single-tour knockout from its stage groups.
+///
+/// A row's time is [knockoutStageSortTime]: the latest round in it that has
+/// games, never a scheduled slot with no boards. Turkish Championship 2026
+/// (tour `iSldnVU7`): the Finals tiebreak slot set for 16:00 lifted a row of
+/// old tiebreaks above the final being played at 11:15.
+@visibleForTesting
+List<SingleTourKnockoutStageRow> buildSingleTourKnockoutStageRows(
+  List<SingleTourKnockoutStageGroup> groups, {
+  required String tourId,
+}) {
+  return [
+    for (final group in groups)
+      (
+        model: GamesAppBarModel(
+          id: '$kKnockoutStagePrefix-$tourId-${group.stage.key}',
+          name: group.stage.label,
+          startsAt: knockoutStageSortTime([
+            for (final round in group.roundModels)
+              (
+                startsAt: round.startsAt,
+                hasGames: group.gameRoundIds.contains(round.id),
+              ),
+          ]),
+          roundStatus: _aggregateRoundStatus(group.roundModels),
+          sourceRoundIds: group.sourceRounds
+              .map((round) => round.id)
+              .toList(growable: false),
+        ),
+        stageKey: group.stage.key,
+        createdAt:
+            _latestDate(
+              group.sourceRounds
+                  .where((round) => group.gameRoundIds.contains(round.id))
+                  .map((round) => round.createdAt),
+            ) ??
+            _latestDate(group.sourceRounds.map((round) => round.createdAt)) ??
+            DateTime.now(),
+      ),
+  ];
+}
+
+@visibleForTesting
+class SingleTourKnockoutStageGroup {
+  const SingleTourKnockoutStageGroup({
+    required this.stage,
+    required this.sourceRounds,
+    required this.roundModels,
+    required this.gameRoundIds,
+  });
+
+  final LogicalKnockoutStage stage;
+  final List<Round> sourceRounds;
+  final List<GamesAppBarModel> roundModels;
+
+  /// Source round IDs that currently contain at least one published game.
+  final Set<String> gameRoundIds;
+
+  bool get hasGames => gameRoundIds.isNotEmpty;
+}
+
+/// Groups every published source round into a logical knockout stage.
+///
+/// Games are deliberately metadata only: they report which stages have
+/// content but never decide whether a published stage exists. This prevents a
+/// scheduled empty stage from disappearing and preserves a sole trustworthy
+/// stage descriptor instead of falling back to the detector's coarse label.
+@visibleForTesting
+List<SingleTourKnockoutStageGroup> groupSingleTourKnockoutSourceRounds({
+  required List<Round> sourceRounds,
+  required List<GamesAppBarModel> roundModels,
+  required Iterable<String> gameRoundIds,
+  String? tourName,
+}) {
+  final modelByRoundId = <String, GamesAppBarModel>{
+    for (final model in roundModels) model.id: model,
+  };
+  final publishedGameRoundIds = gameRoundIds.toSet();
+  final stages = <String, LogicalKnockoutStage>{};
+  final roundsByStage = <String, List<Round>>{};
+  final modelsByStage = <String, List<GamesAppBarModel>>{};
+  final unresolvedRounds = <Round>[];
+  final unresolvedModels = <GamesAppBarModel>[];
+
+  for (final round in sourceRounds) {
+    final model = modelByRoundId[round.id];
+    if (model == null) continue;
+    final stage = resolveLogicalKnockoutStage(
+      round.name,
+      round.slug,
+      tourName: tourName,
+    );
+    // Same rule as the bracket (`_singleTourStageSeeds`): a round no stage
+    // owns, with no game and no start, is a leftover the feed abandoned
+    // (Turkish Championship 2026, "Tiebreak 1 | Game 2"). It opens no row.
+    if (stage == null &&
+        round.startsAt == null &&
+        !publishedGameRoundIds.contains(round.id)) {
+      continue;
+    }
+    if (stage == null) {
+      unresolvedRounds.add(round);
+      unresolvedModels.add(model);
+      continue;
+    }
+
+    stages[stage.key] = stage;
+    final stageRounds = roundsByStage.putIfAbsent(stage.key, () => <Round>[]);
+    if (!stageRounds.any((existing) => existing.id == round.id)) {
+      stageRounds.add(round);
+      modelsByStage
+          .putIfAbsent(stage.key, () => <GamesAppBarModel>[])
+          .add(model);
     }
   }
-  candidates.add(tour.createdAt);
 
-  if (candidates.isEmpty) {
-    return null;
+  if (stages.length == 1 && unresolvedRounds.isNotEmpty) {
+    final soleKey = stages.keys.single;
+    roundsByStage[soleKey]!.addAll(unresolvedRounds);
+    modelsByStage[soleKey]!.addAll(unresolvedModels);
+  } else if (stages.length > 1 && unresolvedRounds.isNotEmpty) {
+    const fallback = LogicalKnockoutStage(
+      key: 'other-pairings',
+      label: 'Other pairings',
+      sortOrder: 6500,
+    );
+    stages[fallback.key] = fallback;
+    roundsByStage[fallback.key] = unresolvedRounds;
+    modelsByStage[fallback.key] = unresolvedModels;
   }
 
-  return candidates.reduce(
-    (latest, date) => date.isAfter(latest) ? date : latest,
+  final keys = stages.keys.toList()
+    ..sort((left, right) {
+      final semantic = stages[left]!.sortOrder.compareTo(
+        stages[right]!.sortOrder,
+      );
+      if (semantic != 0) return semantic;
+      final leftDate = roundsByStage[left]!.first.createdAt;
+      final rightDate = roundsByStage[right]!.first.createdAt;
+      return leftDate.compareTo(rightDate);
+    });
+
+  return List<SingleTourKnockoutStageGroup>.unmodifiable(
+    keys.map((key) {
+      final stageRounds = List<Round>.unmodifiable(roundsByStage[key]!);
+      return SingleTourKnockoutStageGroup(
+        stage: stages[key]!,
+        sourceRounds: stageRounds,
+        roundModels: List<GamesAppBarModel>.unmodifiable(modelsByStage[key]!),
+        gameRoundIds: Set<String>.unmodifiable(
+          stageRounds
+              .map((round) => round.id)
+              .where(publishedGameRoundIds.contains),
+        ),
+      );
+    }),
   );
+}
+
+RoundStatus _aggregateRoundStatus(List<GamesAppBarModel> rounds) {
+  if (rounds.any((round) => round.roundStatus == RoundStatus.live)) {
+    return RoundStatus.live;
+  }
+  if (rounds.any((round) => round.roundStatus == RoundStatus.ongoing)) {
+    return RoundStatus.ongoing;
+  }
+  if (rounds.every((round) => round.roundStatus == RoundStatus.completed)) {
+    return RoundStatus.completed;
+  }
+  if (rounds.every((round) => round.roundStatus == RoundStatus.upcoming)) {
+    return RoundStatus.upcoming;
+  }
+  return RoundStatus.ongoing;
+}
+
+DateTime? _latestDate(Iterable<DateTime?> dates) {
+  DateTime? latest;
+  for (final date in dates) {
+    if (date != null && (latest == null || date.isAfter(latest))) {
+      latest = date;
+    }
+  }
+  return latest;
 }
 
 int? _stageHierarchyRank(String name) {
@@ -2023,8 +2115,10 @@ int _compareStageRanks(int? a, int? b) {
   return a.compareTo(b);
 }
 
-typedef _RoundProgress =
-    ({Map<String, bool> completion, Map<String, bool> activity});
+typedef _RoundProgress = ({
+  Map<String, bool> completion,
+  Map<String, bool> activity,
+});
 
 class _RoundBoardState {
   const _RoundBoardState({required this.finished, required this.moved});
@@ -2109,7 +2203,7 @@ String _roundCountSignature(List<Games> games) {
     counts.update(game.roundId, (value) => value + 1, ifAbsent: () => 1);
   }
 
-  final entries =
-      counts.entries.toList()..sort((a, b) => a.key.compareTo(b.key));
+  final entries = counts.entries.toList()
+    ..sort((a, b) => a.key.compareTo(b.key));
   return entries.map((entry) => '${entry.key}:${entry.value}').join('|');
 }

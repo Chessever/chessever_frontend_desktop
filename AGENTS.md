@@ -515,6 +515,37 @@ Phone: `chessever-frontend` `knockout_match_detector.dart` and
 `games_tour_flattened_layout.dart`. Change one, change all three, each with
 its tests. Check against SCC XI (tour `fqCjSUpE`, round `60IswAYI`).
 
+## Knockout stages and round order: one rule with the phone
+
+Turkish Championship 2026 (tour `iSldnVU7`): rounds "<Stage> | Game 1",
+"<Stage> | Game 2", "<Stage> | Eşitlik Bozma Maçları" (Turkish for tiebreak
+games), four stray rounds with no games and no start, and the third-place
+match inside the Finals rounds. The phone's 40.5.8/40.5.9 and this repo's
+23.6.14/23.6.15 hold the same rule; change one, change both.
+
+- **Stage parser** (`knockout_stage_parser.dart`) is byte for byte the
+  phone's, package name aside. A known stage before a pipe is the stage,
+  whatever the leg is called, in any language; never add a word list. A bare
+  leg before the pipe ("Tiebreak 1 | Game 2") is no stage. "Round of 16: A vs
+  B" reads its stage from the front.
+- **Stage rows** (`groupSingleTourKnockoutSourceRounds`,
+  `buildSingleTourKnockoutStageRows`): every source round joins its stage by
+  name; games never decide whether a stage exists. A round with no stage, no
+  games and no start opens no row and no bracket column.
+- **Round order** (`round_ordering.dart`): live or newest real round on top.
+  A stage row's time is `knockoutStageSortTime` (latest round with games,
+  else its first scheduled round; never an empty slot, the tour's last day or
+  a creation time). A round with no games and no time sorts last; an undated
+  round never opens a newest-first list; a live round leads before its boards
+  load. The picker's date is `roundEventDate` (creation time only for a round
+  with games).
+- **Bracket**: a Finals stage holding the semifinal losers' match splits into
+  Final and Third place; columns are ordered by where winners play next; the
+  camera opens fit to width, never below 0.72x.
+- Tests, the same cases as the phone:
+  `test/tour_detail_knockout_stage_order_test.dart` and
+  `test/screens/tour_detail/bracket/turkish_championship_2026_test.dart`.
+
 ## Paid collections (Trello #1457)
 
 A collection is free, Premium, or sold (`premium_or_paid`, `paid`,

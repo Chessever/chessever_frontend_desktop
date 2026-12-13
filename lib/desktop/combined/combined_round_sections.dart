@@ -218,7 +218,11 @@ List<CombinedRoundSection> _inRegularOrder(
       byRoundId[round.id]!.games.isNotEmpty;
   final ordered = sortRoundsForDisplay(
     [for (final section in sections) section.round],
-    resolveDate: (round) => round.startsAt,
+    // The section's own time: its schedule, else its row's creation, else
+    // its boards' latest activity. A round the schedule has not returned yet
+    // is then placed by its boards rather than treated as undated (which the
+    // sort puts after every dated round).
+    resolveDate: (round) => byRoundId[round.id]!.startsAt ?? round.startsAt,
     hasGames: hasGames,
     isRoundFullyPlayed: (round) {
       final games = byRoundId[round.id]!.games;
