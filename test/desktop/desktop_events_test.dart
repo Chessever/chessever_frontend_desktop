@@ -456,30 +456,39 @@ void main() {
     expect(find.text('Players'), findsOneWidget);
     expect(find.text('Standings'), findsOneWidget);
     final games = tester.getCenter(find.text('Games'));
-    final round = tester.getCenter(find.text('Round'));
     final roundPicker = find.byKey(
       const ValueKey<(String, String?)>(('Round', '')),
     );
-    final rounds = tester.getCenter(roundPicker);
-    expect(round.dy, greaterThan(games.dy));
-    expect(rounds.dy, closeTo(round.dy, 2));
-    expect(rounds.dx, greaterThan(round.dx));
-    for (final label in ['Edition', 'Section']) {
+    final sectionPicker = find.byKey(
+      const ValueKey<(String, String?)>(('Section', null)),
+    );
+    final editionPicker = find.byKey(
+      const ValueKey<(String, String?)>(('Edition', null)),
+    );
+    void expectBorderLabels() {
+      for (final (label, picker) in [
+        ('Edition', editionPicker),
+        ('Section', sectionPicker),
+        ('Round', roundPicker),
+      ]) {
+        final labelBounds = tester.getRect(find.text(label));
+        final pickerBounds = tester.getRect(picker);
+        expect(labelBounds.center.dy, closeTo(pickerBounds.top, 2));
+        expect(labelBounds.left, greaterThan(pickerBounds.left));
+        expect(labelBounds.center.dx, lessThan(pickerBounds.center.dx));
+      }
+    }
+
+    for (final label in ['Edition', 'Section', 'Round']) {
       expect(tester.getCenter(find.text(label)).dy, greaterThan(games.dy));
     }
     expect(find.text('Selected section'), findsNothing);
     expect(find.text('Combined'), findsNothing);
-    final sectionPicker = find.byKey(
-      const ValueKey<(String, String?)>(('Section', null)),
-    );
-    final labelBounds = tester.getRect(find.text('Section'));
-    final sectionBounds = tester.getRect(sectionPicker);
-    expect(labelBounds.center.dy, closeTo(sectionBounds.top, 2));
-    expect(labelBounds.left, greaterThan(sectionBounds.left));
-    expect(labelBounds.center.dx, lessThan(sectionBounds.center.dx));
+    expectBorderLabels();
     await tester.binding.setSurfaceSize(const Size(390, 720));
     await tester.pumpAndSettle();
     expect(tester.takeException(), isNull);
+    expectBorderLabels();
     final narrowGames = tester.getCenter(find.text('Games'));
     final narrowRound = tester.getCenter(roundPicker);
     expect(narrowRound.dy, greaterThan(narrowGames.dy));

@@ -1161,7 +1161,6 @@ class _EventPage extends HookConsumerWidget {
                           }.contains(section)))
                     _EventOption(
                       label: 'Section',
-                      floatingLabel: true,
                       items: [
                         ...details.tours,
                         if (canSelectCombined)
@@ -1186,7 +1185,6 @@ class _EventPage extends HookConsumerWidget {
                       !normalized.combined)
                     _EventOption(
                       label: 'Round',
-                      inlineLabel: true,
                       items: [
                         {'id': '', 'title': 'All rounds'},
                         ...details.rounds,
@@ -1427,15 +1425,11 @@ class _EventOption extends StatelessWidget {
     required this.items,
     required this.selection,
     required this.onChange,
-    this.inlineLabel = false,
-    this.floatingLabel = false,
   });
   final String label;
   final List<Map<String, dynamic>> items;
   final String? selection;
   final ValueChanged<String> onChange;
-  final bool inlineLabel;
-  final bool floatingLabel;
 
   @override
   Widget build(BuildContext context) {
@@ -1454,7 +1448,6 @@ class _EventOption extends StatelessWidget {
       width: 195,
       child: FSelect<String>(
         key: ValueKey((label, selection)),
-        label: inlineLabel || floatingLabel ? null : Text(label),
         initialValue: selection,
         items: options,
         onChange: (value) {
@@ -1462,49 +1455,35 @@ class _EventOption extends StatelessWidget {
         },
       ),
     );
-    if (floatingLabel) {
-      return Semantics(
-        label: label,
-        child: Stack(
-          children: [
-            Padding(padding: const EdgeInsets.only(top: 7), child: select),
-            PositionedDirectional(
-              top: 0,
-              start: 12,
-              child: IgnorePointer(
-                child: ExcludeSemantics(
-                  child: ColoredBox(
-                    color: kBlack2Color,
-                    child: Padding(
-                      padding: const EdgeInsets.symmetric(horizontal: 4),
-                      child: Text(
-                        label,
-                        style: const TextStyle(
-                          color: kWhiteColor70,
-                          fontSize: 11,
-                          fontWeight: FontWeight.w600,
-                        ),
+    return Semantics(
+      label: label,
+      child: Stack(
+        children: [
+          Padding(padding: const EdgeInsets.only(top: 7), child: select),
+          PositionedDirectional(
+            top: 0,
+            start: 12,
+            child: IgnorePointer(
+              child: ExcludeSemantics(
+                child: ColoredBox(
+                  color: kBlack2Color,
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 4),
+                    child: Text(
+                      label,
+                      style: const TextStyle(
+                        color: kWhiteColor70,
+                        fontSize: 11,
+                        fontWeight: FontWeight.w600,
                       ),
                     ),
                   ),
                 ),
               ),
             ),
-          ],
-        ),
-      );
-    }
-    if (!inlineLabel) return select;
-    return Row(
-      mainAxisSize: MainAxisSize.min,
-      spacing: 8,
-      children: [
-        Text(
-          label,
-          style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600),
-        ),
-        Flexible(child: Semantics(label: label, child: select)),
-      ],
+          ),
+        ],
+      ),
     );
   }
 }
