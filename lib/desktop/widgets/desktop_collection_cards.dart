@@ -110,18 +110,15 @@ double desktopDiscoveryGridHeight(double width) {
 const bool discoveryIncludesMiniatures = !kIsWeb;
 
 /// The grid's tiles in reading order: four by two on a wide Home, two by
-/// four on a narrow one, always this order. The top row is what the reader
-/// follows and keeps (Favorites, Countrymen, Likes, Collections); the bottom
-/// row is their own play (My Games under Favorites, Repertoire, Reports)
-/// and then News, last.
+/// four on a narrow one, always this order.
 const List<_DiscoveryEntry> _kGridEntries = [
   _DiscoveryEntry.favorites,
   _DiscoveryEntry.countrymen,
   _DiscoveryEntry.likes,
-  _DiscoveryEntry.collections,
+  _DiscoveryEntry.reports,
   _DiscoveryEntry.myGames,
   _DiscoveryEntry.repertoire,
-  _DiscoveryEntry.reports,
+  _DiscoveryEntry.collections,
   _DiscoveryEntry.news,
 ];
 

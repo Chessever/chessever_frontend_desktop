@@ -9,16 +9,15 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
-/// Home's Discovery tiles, in reading order: what the reader follows on top,
-/// their own play below, News last.
+/// Home's Discovery tiles, in reading order.
 const _titles = [
   'Favorites',
   'Countrymen',
   'Likes',
-  'Collections',
+  'Reports',
   'My Games',
   'Repertoire',
-  'Reports',
+  'Collections',
   'News',
 ];
 
