@@ -234,6 +234,7 @@ void main() {
     GroupEventCategory.forYou,
     GroupEventCategory.current,
     GroupEventCategory.past,
+    GroupEventCategory.upcoming,
   ]) {
     testWidgets(
       'inert $category does not construct production feed controllers',
@@ -294,6 +295,7 @@ void main() {
   for (final category in [
     GroupEventCategory.current,
     GroupEventCategory.past,
+    GroupEventCategory.upcoming,
   ]) {
     testWidgets(
       'resolved $category retains actual compact tiles without keyboard ownership',
@@ -309,6 +311,7 @@ void main() {
           forYouEvents: const AsyncValue.loading(),
           currentEvents: const AsyncData([_event]),
           pastEvents: const AsyncData([_event]),
+          upcomingEvents: const AsyncData([_event]),
         );
         await tester.pumpWidget(
           ProviderScope(
@@ -344,7 +347,10 @@ void main() {
           findsNothing,
         ); // Past hides redundant status badges.
         expect(
-          find.text('Upcoming'),
+          find.descendant(
+            of: find.byType(GridView),
+            matching: find.text('Upcoming'),
+          ),
           category == GroupEventCategory.past ? findsNothing : findsOneWidget,
         );
         await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);

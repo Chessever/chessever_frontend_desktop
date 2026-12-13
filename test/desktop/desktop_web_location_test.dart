@@ -123,6 +123,11 @@ void main() {
       TabKind.tournaments,
     );
     expect(container.read(desktopWebLocationProvider), '/home?tab=current');
+    expect(
+      await openDesktopWebLocation(Uri.parse('/home?tab=upcoming'), container),
+      isTrue,
+    );
+    expect(container.read(desktopWebLocationProvider), '/home?tab=upcoming');
   });
 
   test('direct list URLs select their actual pane', () async {

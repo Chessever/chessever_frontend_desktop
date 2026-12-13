@@ -19,6 +19,7 @@ class SignedOutEventsPresentationData {
     required this.capturedAt,
     required this.forYouEvents,
     this.currentEvents = const AsyncValue.loading(),
+    this.upcomingEvents = const AsyncValue.loading(),
     this.pastEvents = const AsyncValue.loading(),
     this.selectedCategory = GroupEventCategory.forYou,
     this.viewMode = GamesListViewMode.chessBoardGrid,
@@ -34,6 +35,7 @@ class SignedOutEventsPresentationData {
   final GamesListViewMode viewMode;
   final AsyncValue<List<GroupEventCardModel>> forYouEvents;
   final AsyncValue<List<GroupEventCardModel>> currentEvents;
+  final AsyncValue<List<GroupEventCardModel>> upcomingEvents;
   final AsyncValue<List<GroupEventCardModel>> pastEvents;
   final Map<String, ForYouEventGamesSnapshot> snapshots;
   final Map<String, EventImageData> artwork;
@@ -44,6 +46,7 @@ class SignedOutEventsPresentationData {
         GroupEventCategory.forYou => forYouEvents,
         GroupEventCategory.current => currentEvents,
         GroupEventCategory.past => pastEvents,
+        GroupEventCategory.upcoming => upcomingEvents,
         GroupEventCategory.search => AsyncValue.error(
           StateError('Search is not part of the signed-out Events projection'),
           StackTrace.empty,

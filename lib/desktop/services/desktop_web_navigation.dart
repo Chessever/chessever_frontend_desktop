@@ -533,6 +533,7 @@ Future<bool> _openWorkspaceLocation(
           .state = switch (value) {
         'current' => GroupEventCategory.current,
         'past' => GroupEventCategory.past,
+        'upcoming' => GroupEventCategory.upcoming,
         'search' => GroupEventCategory.search,
         _ => GroupEventCategory.forYou,
       };

@@ -75,9 +75,10 @@ _GroupEventScreenController _buildGroupEventController(
   Ref ref,
   GroupEventCategory tourEventCategory,
 ) {
-  // Watch filter state for Current/Past tabs so provider rebuilds on filter change
+  // All three broadcast tabs share the same filters.
   FilterPopupState appliedFilter = defaultFilterPopupState;
-  if (tourEventCategory == GroupEventCategory.current ||
+  if (tourEventCategory == GroupEventCategory.upcoming ||
+      tourEventCategory == GroupEventCategory.current ||
       tourEventCategory == GroupEventCategory.past) {
     appliedFilter = ref.watch(currentPastAppliedFilterProvider);
   }
@@ -86,6 +87,7 @@ _GroupEventScreenController _buildGroupEventController(
   // re-runs `loadTours`, so the order on screen is always the order the last
   // query produced. Past is excluded — a finished event has no live cohort.
   final liveFirst =
+      tourEventCategory != GroupEventCategory.upcoming &&
       tourEventCategory != GroupEventCategory.past &&
       ref.watch(liveFirstOrderingProvider);
 
@@ -107,6 +109,7 @@ class _GroupEventScreenController
     this.liveFirst = false,
   }) : super(const AsyncValue.loading()) {
     loadTours();
+    if (tourEventCategory == GroupEventCategory.upcoming) return;
     _listenToLiveIds();
     _listenToFavorites();
   }
@@ -169,7 +172,10 @@ class _GroupEventScreenController
 
     return broadcasts.where((tour) {
       if (requestedStatuses.isNotEmpty) {
-        final isLive = effectiveLiveIds.contains(tour.id);
+        if (tourEventCategory == GroupEventCategory.upcoming) return false;
+        final isLive =
+            tourEventCategory != GroupEventCategory.past &&
+            effectiveLiveIds.contains(tour.id);
         final matchesStatus =
             (requestedStatuses.contains('live') && isLive) ||
             (requestedStatuses.contains('completed') && !isLive);
@@ -177,7 +183,7 @@ class _GroupEventScreenController
       }
 
       if (requestedFormats.isNotEmpty) {
-        final tourFormat = tour.timeControl?.trim().toLowerCase();
+        final tourFormat = broadcastFormat(tour.timeControl);
         if (tourFormat == null || !requestedFormats.contains(tourFormat)) {
           return false;
         }
@@ -463,7 +469,10 @@ class _GroupEventScreenController
 
       if (inputBroadcast != null) {
         tour = inputBroadcast;
-      } else if (_isFilterActive) {
+      } else if (appliedFilter.hasEloFilter ||
+          appliedFilter.formatsAndStates.any(
+            const {'live', 'completed'}.contains,
+          )) {
         // When filters are active, refresh from server to ensure we have
         // latest time_control / elo data for accurate filtering.
         tour =
@@ -477,6 +486,16 @@ class _GroupEventScreenController
                 .fetchGroupBroadcasts();
       }
 
+      if (!mounted) return;
+      if (tourEventCategory == GroupEventCategory.upcoming) {
+        state = AsyncValue.data(
+          upcomingBroadcastCards(
+            _applyClientFilter(tour, liveIds: const []),
+            DateTime.now(),
+          ),
+        );
+        return;
+      }
       final strictLiveIds = liveIds ?? await _getLiveIdsSnapshot();
       tour = await _appendMissingLiveBroadcasts(tour, strictLiveIds);
 
@@ -522,7 +541,7 @@ class _GroupEventScreenController
 
       state = AsyncValue.data(orderedTours);
     } catch (error, stackTrace) {
-      state = AsyncValue.error(error, stackTrace);
+      if (mounted) state = AsyncValue.error(error, stackTrace);
     }
   }
 
@@ -600,6 +619,11 @@ class _GroupEventScreenController
               .read(groupBroadcastLocalStorage(tourEventCategory))
               .refresh();
 
+      if (!mounted) return;
+      if (tourEventCategory == GroupEventCategory.upcoming) {
+        await loadTours(inputBroadcast: refreshed);
+        return;
+      }
       final strictLiveIds = await _getLiveIdsSnapshot();
       final merged = await _appendMissingLiveBroadcasts(
         refreshed,
@@ -874,4 +898,61 @@ class _GroupEventScreenController
     }
     return false;
   }
+}
+
+/// Match /broadcast's time-control families while keeping the existing
+/// filter dialog's "standard" key for Classical.
+String? broadcastFormat(String? raw) {
+  final value = raw?.trim().toLowerCase() ?? '';
+  if (value.contains('bullet')) return null;
+  if (value.contains('blitz')) return 'blitz';
+  if (value.contains('rapid')) return 'rapid';
+  if (value.contains('classic') || value.contains('standard')) {
+    return 'standard';
+  }
+  final first = RegExp(r'\d+').firstMatch(value);
+  if (first == null) return null;
+  final n = int.tryParse(first[0]!);
+  if (n == null || n <= 0) return null;
+  final unit = value.substring(first.end).trimLeft();
+  final seconds =
+      RegExp(r'^(s\b|sec)').hasMatch(unit) ||
+      (!RegExp(r'^(m\b|min)').hasMatch(unit) && n >= 180 && n % 60 == 0);
+  final minutes = seconds ? n / 60 : n;
+  if (minutes < 3) return null;
+  if (minutes < 10) return 'blitz';
+  return minutes < 60 ? 'rapid' : 'standard';
+}
+
+List<GroupEventCardModel> upcomingBroadcastCards(
+  List<GroupBroadcast> events,
+  DateTime now,
+) {
+  final utc = now.toUtc();
+  final today = DateTime.utc(utc.year, utc.month, utc.day);
+  final upcoming =
+      events.where((event) {
+          final start = event.dateStart ?? event.dateEnd;
+          return start != null && !start.isBefore(today);
+        }).toList()
+        ..sort((a, b) {
+          if (a.pinnedAt != b.pinnedAt) {
+            if (a.pinnedAt == null) return 1;
+            if (b.pinnedAt == null) return -1;
+            return b.pinnedAt!.compareTo(a.pinnedAt!);
+          }
+          final date = (a.dateStart ?? a.dateEnd!).compareTo(
+            b.dateStart ?? b.dateEnd!,
+          );
+          if (date != 0) return date;
+          final name = a.name.compareTo(b.name);
+          return name != 0 ? name : a.id.compareTo(b.id);
+        });
+  return [
+    for (final event in upcoming)
+      GroupEventCardModel.fromGroupBroadcast(
+        event,
+        const [],
+      ).copyWith(tourEventCategory: TourEventCategory.upcoming),
+  ];
 }

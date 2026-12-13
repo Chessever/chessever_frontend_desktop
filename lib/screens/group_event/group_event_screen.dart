@@ -28,7 +28,7 @@ import 'package:flutter_hooks/flutter_hooks.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:chessever/widgets/segmented_switcher.dart';
 
-enum GroupEventCategory { past, current, forYou, search }
+enum GroupEventCategory { past, current, forYou, search, upcoming }
 
 /// Provider for the current search query used in search tab
 final searchTabQueryProvider = StateProvider<String>((ref) => '');
@@ -36,6 +36,7 @@ final searchTabQueryProvider = StateProvider<String>((ref) => '');
 final _mappedName = {
   GroupEventCategory.past: 'Past',
   GroupEventCategory.current: 'Current',
+  GroupEventCategory.upcoming: 'Upcoming',
   GroupEventCategory.forYou: 'For You',
   GroupEventCategory.search: 'Search',
 };

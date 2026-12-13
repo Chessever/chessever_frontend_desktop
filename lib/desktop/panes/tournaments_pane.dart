@@ -429,16 +429,68 @@ class TournamentsPane extends HookConsumerWidget {
       );
     }
 
-    final categories = DesktopSegmentedTabs<ge.GroupEventCategory>(
+    void selectCategory(ge.GroupEventCategory category) {
+      if (readOnlyPresentation) return;
+      ref.read(desktopGlobalSearchQueryProvider.notifier).state = null;
+      ref.read(ge.selectedGroupCategoryProvider.notifier).state = category;
+    }
+
+    final forYou = selectedCategory == ge.GroupEventCategory.forYou;
+    final dates = DesktopSegmentedTabs<ge.GroupEventCategory>(
       tabs: compact ? _compactCategoryTabs : _categoryTabs,
       selected: selectedCategory,
       expand: compact,
       height: compact ? 48 : 38,
-      onChanged: (category) {
-        if (readOnlyPresentation) return;
-        ref.read(desktopGlobalSearchQueryProvider.notifier).state = null;
-        ref.read(ge.selectedGroupCategoryProvider.notifier).state = category;
-      },
+      onChanged: selectCategory,
+    );
+    final categories = Row(
+      mainAxisSize: compact ? MainAxisSize.max : MainAxisSize.min,
+      children: [
+        FTheme(
+          data: FThemes.zinc.dark,
+          child: SizedBox(
+            height: compact ? 48 : 38,
+            child: FButton(
+              style: desktopSegmentButtonStyle(selected: forYou),
+              selected: forYou,
+              mainAxisSize: MainAxisSize.min,
+              prefix: compact ? null : const Icon(Icons.auto_awesome_outlined),
+              onPress: () => selectCategory(ge.GroupEventCategory.forYou),
+              child: const Text('For You'),
+            ),
+          ),
+        ),
+        const SizedBox(width: 6),
+        if (compact) Expanded(child: dates) else dates,
+      ],
+    );
+    final showFormats = !forYou && !hasQuery && access.isAllowed;
+    final formats = FTheme(
+      data: FThemes.zinc.dark,
+      child: Wrap(
+        spacing: 6,
+        runSpacing: 4,
+        children: [
+          for (final format in EventFormat.values.reversed)
+            _DesktopFilterChip(
+              label: _formatCaption(format),
+              asset: _eventTimeControlAsset(format.name),
+              selected: currentPastFilterState.formatsAndStates.contains(
+                format.name,
+              ),
+              onPressed: () {
+                if (readOnlyPresentation) return;
+                ref.read(currentPastAppliedFilterProvider.notifier).update((
+                  state,
+                ) {
+                  final values = {...state.formatsAndStates};
+                  if (!values.add(format.name)) values.remove(format.name);
+                  return state.copyWith(formatsAndStates: values);
+                });
+              },
+            ),
+        ],
+      ),
     );
     final filters = _DesktopEventFilterButton(
       activeCount: activeFilterCount,
@@ -545,6 +597,7 @@ class TournamentsPane extends HookConsumerWidget {
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 categories,
+                if (showFormats) ...[const SizedBox(height: 6), formats],
                 const SizedBox(height: 6),
                 Wrap(
                   spacing: 6,
@@ -581,9 +634,10 @@ class TournamentsPane extends HookConsumerWidget {
         ],
       );
     } else {
-      final toolbar = Row(
+      Widget toolbar({required bool inlineFormats}) => Row(
         children: [
           categories,
+          if (inlineFormats) ...[const SizedBox(width: 10), formats],
           if (access.isAllowed) ...[const SizedBox(width: 10), filters],
           // The folded Discovery grid, centred between the
           // category controls and the view controls.
@@ -636,7 +690,22 @@ class TournamentsPane extends HookConsumerWidget {
             children: [
               Padding(
                 padding: const EdgeInsets.fromLTRB(20, 0, 20, 8),
-                child: toolbar,
+                child: LayoutBuilder(
+                  builder: (context, constraints) {
+                    if (!showFormats) return toolbar(inlineFormats: false);
+                    if (constraints.maxWidth >= 1150) {
+                      return toolbar(inlineFormats: true);
+                    }
+                    return Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        toolbar(inlineFormats: false),
+                        const SizedBox(height: 6),
+                        formats,
+                      ],
+                    );
+                  },
+                ),
               ),
               Expanded(child: body),
             ],
@@ -1779,9 +1848,9 @@ class _EmptySearch extends StatelessWidget {
 
 const List<DesktopSegmentedTab<ge.GroupEventCategory>> _categoryTabs = [
   DesktopSegmentedTab(
-    value: ge.GroupEventCategory.forYou,
-    label: 'For You',
-    icon: Icons.auto_awesome_outlined,
+    value: ge.GroupEventCategory.past,
+    label: 'Past',
+    icon: Icons.history_outlined,
   ),
   DesktopSegmentedTab(
     value: ge.GroupEventCategory.current,
@@ -1789,17 +1858,20 @@ const List<DesktopSegmentedTab<ge.GroupEventCategory>> _categoryTabs = [
     icon: Icons.bolt_outlined,
   ),
   DesktopSegmentedTab(
-    value: ge.GroupEventCategory.past,
-    label: 'Past',
-    icon: Icons.history_outlined,
+    value: ge.GroupEventCategory.upcoming,
+    label: 'Upcoming',
+    icon: Icons.date_range_outlined,
   ),
 ];
 
 const _compactCategoryTabs = [
-  DesktopSegmentedTab(value: ge.GroupEventCategory.forYou, label: 'For You'),
-  DesktopSegmentedTab(value: ge.GroupEventCategory.current, label: 'Current'),
   DesktopSegmentedTab(value: ge.GroupEventCategory.past, label: 'Past'),
+  DesktopSegmentedTab(value: ge.GroupEventCategory.current, label: 'Current'),
+  DesktopSegmentedTab(value: ge.GroupEventCategory.upcoming, label: 'Upcoming'),
 ];
+
+String _formatCaption(EventFormat format) =>
+    format == EventFormat.standard ? 'Classical' : format.caption;
 
 int _activeEventFilterCount(FilterPopupState state) {
   final rangeChanged =
@@ -1938,7 +2010,7 @@ class _DesktopEventFilterDialog extends ConsumerWidget {
     final compact = isCompactWebLayout(context);
     final state = ref.watch(filterPopupProvider);
     final filterController = ref.read(groupEventFilterProvider);
-    final formatLabels = filterController.getReadableFormats();
+    final formatLabels = EventFormat.values.map(_formatCaption).toList();
     final formats = filterController.getFormats();
     final statusLabels = filterController.getReadableGameState();
     final statuses = filterController.getGameState();
@@ -2000,7 +2072,7 @@ class _DesktopEventFilterDialog extends ConsumerWidget {
                         child: Text(
                           initialCategory == ge.GroupEventCategory.forYou
                               ? 'For You feed'
-                              : 'Current and Past events',
+                              : 'Past, Current and Upcoming events',
                           style: const TextStyle(
                             color: kWhiteColor70,
                             fontSize: 12,
@@ -2133,11 +2205,13 @@ class _DesktopRatingPresetChip extends ConsumerWidget {
 
 class _DesktopFilterChip extends StatelessWidget {
   const _DesktopFilterChip({
+    this.asset,
     required this.label,
     required this.selected,
     required this.onPressed,
   });
 
+  final String? asset;
   final String label;
   final bool selected;
   final VoidCallback onPressed;
@@ -2154,6 +2228,7 @@ class _DesktopFilterChip extends StatelessWidget {
       style: desktopSegmentButtonStyle(selected: selected, wrap: true),
       mainAxisSize: MainAxisSize.min,
       selected: selected,
+      prefix: asset == null ? null : Image.asset(asset!, width: 18, height: 18),
       onPress: onPressed,
       child: compact ? Flexible(child: text) : text,
     );

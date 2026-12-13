@@ -14,7 +14,7 @@ final groupBroadcastLocalStorage = Provider.family<
   GroupEventCategory
 >((ref, category) => GroupBroadcastLocalStorage(ref: ref, category: category));
 
-enum _LocalGroupBroadcastStorage { upcoming, current, past }
+enum _LocalGroupBroadcastStorage { upcoming, current, past, forYou }
 
 class GroupBroadcastLocalStorage {
   GroupBroadcastLocalStorage({required this.ref, required this.category});
@@ -25,6 +25,8 @@ class GroupBroadcastLocalStorage {
   String get localStorageName {
     switch (category) {
       case GroupEventCategory.forYou:
+        return _LocalGroupBroadcastStorage.forYou.name;
+      case GroupEventCategory.upcoming:
         return _LocalGroupBroadcastStorage.upcoming.name;
       case GroupEventCategory.current:
         return _LocalGroupBroadcastStorage.current.name;
@@ -63,6 +65,10 @@ class GroupBroadcastLocalStorage {
         return ref
             .read(groupBroadcastRepositoryProvider)
             .getCurrentGroupBroadcasts();
+      case GroupEventCategory.upcoming:
+        return ref
+            .read(groupBroadcastRepositoryProvider)
+            .getUpcomingGroupBroadcasts(orderBy: 'date_start', ascending: true);
       case GroupEventCategory.past:
         final events = await ref
             .read(groupBroadcastRepositoryProvider)
