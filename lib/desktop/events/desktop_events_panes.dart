@@ -984,6 +984,8 @@ class _EventPage extends HookConsumerWidget {
     final tour = details.tour;
     final card = details.card;
     final isGames = section == EventSection.games;
+    final canSelectCombined = isGames && details.canCombine;
+    const combinedOption = '';
     final normalized =
         pendingContent != null
             ? location
@@ -1150,48 +1152,34 @@ class _EventPage extends HookConsumerWidget {
                             combined: false,
                           )),
                     ),
-                  if (isGames && details.canCombine)
-                    DesktopSegmentedTabs(
-                      tabs: const [
-                        DesktopSegmentedTab(
-                          value: false,
-                          label: 'Selected section',
-                        ),
-                        DesktopSegmentedTab(value: true, label: 'Combined'),
-                      ],
-                      selected: normalized.combined,
-                      wrap: true,
-                      onChanged:
-                          (combined) => navigate((
-                            slug: card.slug,
-                            section: section,
-                            edition: normalized.edition,
-                            tour: normalized.tour,
-                            round: null,
-                            coverage: null,
-                            combined: combined,
-                          )),
-                    ),
-                  if (details.tours.length > 1 &&
-                      const {
-                        EventSection.games,
-                        EventSection.results,
-                        EventSection.schedule,
-                      }.contains(section))
+                  if (canSelectCombined ||
+                      (details.tours.length > 1 &&
+                          const {
+                            EventSection.games,
+                            EventSection.results,
+                            EventSection.schedule,
+                          }.contains(section)))
                     _EventOption(
                       label: 'Section',
-                      items: details.tours,
-                      selection: tour,
-                      onChange:
-                          (id) => navigate((
-                            slug: card.slug,
-                            section: section,
-                            edition: edition,
-                            tour: id,
-                            round: null,
-                            coverage: normalized.coverage,
-                            combined: false,
-                          )),
+                      floatingLabel: true,
+                      items: [
+                        ...details.tours,
+                        if (canSelectCombined)
+                          {'id': combinedOption, 'title': 'Combined'},
+                      ],
+                      selection: normalized.combined ? combinedOption : tour,
+                      onChange: (id) {
+                        final combined = id == combinedOption;
+                        navigate((
+                          slug: card.slug,
+                          section: section,
+                          edition: combined ? normalized.edition : edition,
+                          tour: combined ? normalized.tour : id,
+                          round: null,
+                          coverage: combined ? null : normalized.coverage,
+                          combined: combined,
+                        ));
+                      },
                     ),
                   if (isGames &&
                       details.rounds.isNotEmpty &&
@@ -1440,12 +1428,14 @@ class _EventOption extends StatelessWidget {
     required this.selection,
     required this.onChange,
     this.inlineLabel = false,
+    this.floatingLabel = false,
   });
   final String label;
   final List<Map<String, dynamic>> items;
   final String? selection;
   final ValueChanged<String> onChange;
   final bool inlineLabel;
+  final bool floatingLabel;
 
   @override
   Widget build(BuildContext context) {
@@ -1464,7 +1454,7 @@ class _EventOption extends StatelessWidget {
       width: 195,
       child: FSelect<String>(
         key: ValueKey((label, selection)),
-        label: inlineLabel ? null : Text(label),
+        label: inlineLabel || floatingLabel ? null : Text(label),
         initialValue: selection,
         items: options,
         onChange: (value) {
@@ -1472,6 +1462,38 @@ class _EventOption extends StatelessWidget {
         },
       ),
     );
+    if (floatingLabel) {
+      return Semantics(
+        label: label,
+        child: Stack(
+          children: [
+            Padding(padding: const EdgeInsets.only(top: 7), child: select),
+            PositionedDirectional(
+              top: 0,
+              start: 12,
+              child: IgnorePointer(
+                child: ExcludeSemantics(
+                  child: ColoredBox(
+                    color: kBlack2Color,
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 4),
+                      child: Text(
+                        label,
+                        style: const TextStyle(
+                          color: kWhiteColor70,
+                          fontSize: 11,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ],
+        ),
+      );
+    }
     if (!inlineLabel) return select;
     return Row(
       mainAxisSize: MainAxisSize.min,

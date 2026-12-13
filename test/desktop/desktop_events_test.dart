@@ -386,7 +386,7 @@ void main() {
     await tester.binding.setSurfaceSize(const Size(1280, 800));
     addTearDown(() => tester.binding.setSurfaceSize(null));
     final client = MockClient(
-      (_) async => http.Response(
+      (request) async => http.Response(
         jsonEncode({
           'card': {'slug': 'league', 'title': 'League', 'state': 'live'},
           'sections': [
@@ -407,6 +407,7 @@ void main() {
             {'id': 'women', 'title': 'Women'},
           ],
           'canCombine': true,
+          'tour': request.url.queryParameters['tour'],
           'rounds': [
             {'id': 'round-1', 'slug': 'round-1', 'title': 'Round 1'},
           ],
@@ -419,6 +420,23 @@ void main() {
         desktopEventsReaderProvider.overrideWithValue(
           DesktopEventsReader(client),
         ),
+        groupBroadcastRepositoryProvider.overrideWithValue(
+          _WaitingEventGroup(
+            Future.value(
+              GroupBroadcast(
+                id: 'league',
+                createdAt: DateTime.utc(2026),
+                name: 'League',
+                search: const [],
+              ),
+            ),
+          ),
+        ),
+        initialGroupToursProvider.overrideWith((_, _) async => const []),
+        roundRepositoryProvider.overrideWithValue(_EventRounds()),
+        gamesLocalStorage.overrideWith((ref) => _RecordedEventBoards(ref, [])),
+        liveRoundsIdProvider.overrideWith((_) => Stream.value(const [])),
+        shouldStreamProvider.overrideWith((_) => false),
       ],
     );
     addTearDown(container.dispose);
@@ -446,9 +464,19 @@ void main() {
     expect(round.dy, greaterThan(games.dy));
     expect(rounds.dy, closeTo(round.dy, 2));
     expect(rounds.dx, greaterThan(round.dx));
-    for (final label in ['Edition', 'Section', 'Combined']) {
+    for (final label in ['Edition', 'Section']) {
       expect(tester.getCenter(find.text(label)).dy, greaterThan(games.dy));
     }
+    expect(find.text('Selected section'), findsNothing);
+    expect(find.text('Combined'), findsNothing);
+    final sectionPicker = find.byKey(
+      const ValueKey<(String, String?)>(('Section', null)),
+    );
+    final labelBounds = tester.getRect(find.text('Section'));
+    final sectionBounds = tester.getRect(sectionPicker);
+    expect(labelBounds.center.dy, closeTo(sectionBounds.top, 2));
+    expect(labelBounds.left, greaterThan(sectionBounds.left));
+    expect(labelBounds.center.dx, lessThan(sectionBounds.center.dx));
     await tester.binding.setSurfaceSize(const Size(390, 720));
     await tester.pumpAndSettle();
     expect(tester.takeException(), isNull);
@@ -475,6 +503,33 @@ void main() {
       container.read(desktopWebLocationProvider),
       '/events/league/games?round=round-1&tab=players',
     );
+    await tester.tap(sectionPicker);
+    await tester.pumpAndSettle();
+    expect(find.text('Open'), findsOneWidget);
+    expect(find.text('Women'), findsOneWidget);
+    expect(find.text('Combined'), findsOneWidget);
+    await tester.tap(find.text('Combined'));
+    await tester.pumpAndSettle();
+    expect(
+      container.read(desktopWebLocationProvider),
+      '/events/league/games?combined=1',
+    );
+    expect(find.text('Combined'), findsOneWidget);
+    expect(roundPicker, findsNothing);
+
+    final combinedPicker = find.byKey(
+      const ValueKey<(String, String?)>(('Section', '')),
+    );
+    await tester.tap(combinedPicker);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Women'));
+    await tester.pumpAndSettle();
+    expect(container.read(eventLocationByTabProvider)[tabId]?.tour, 'women');
+    expect(
+      container.read(eventLocationByTabProvider)[tabId]?.combined,
+      isFalse,
+    );
+    await tester.pumpAndSettle();
   });
 
   testWidgets('loading another page appends cards to the directory', (
