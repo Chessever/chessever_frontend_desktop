@@ -1,4 +1,4 @@
-# ChessEver · Phase 4 baseline · 12 December 2026
+# ChessEver · Phase 4 For You artwork baseline · 12 December 2026
 
 > Historical For You experiment. The [final study](../../results-2026-12-12.md) records the current recommendation. Archive names refer to local captures.
 
@@ -61,4 +61,4 @@ python paired.py web-p3both-ab.log web-p4fix-ab.log
 python windows_report.py web-p3both-ab.log web-p4fix-ab.log
 ```
 
-The [results and decision](results-2026-12-12.md) cover this experiment only. The retained hardware cannot establish 120 Hz presentation or performance on macOS, Linux, other GPUs or production.
+The [results and decision](for-you-artwork-2026-12-12.md) cover this experiment only. The retained hardware cannot establish 120 Hz presentation or performance on macOS, Linux, other GPUs or production.

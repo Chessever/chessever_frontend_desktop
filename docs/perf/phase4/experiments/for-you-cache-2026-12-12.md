@@ -12,7 +12,7 @@ Over 240 steps, both the trackpad and wheel scripts went from 654 to 328 synchro
 
 - In `_ForYouEventSection.build`, defer the direct cache watch with a local `late final`. Both active and inactive rows already reach the event selector through `forYouEventSnapshotProvider`. The fallback still starts watching during build if loading or error actually needs it. Read-only presentation continues to bypass the cache.
 - Three tests exercise the regular provider path, the loading fallback and the error fallback. They assert one lookup for an unrelated publication and updated visible game order when the selected entry changes. No persistent memoization, change to scrolling, ordering, drawing, navigation or engine code.
-- Desktop main `6526d8f7` (23.6.0+793) is A. B uses the same source with this isolated change. Only the pane and its test are in the standalone patch.  The [earlier baseline](baseline-2026-12-12.md) and [artwork results](results-2026-12-12.md) cover a different fixture and should be read separately.
+- Desktop main `6526d8f7` (23.6.0+793) is A. B uses the same source with this isolated change. Only the pane and its test are in the standalone patch.  The [earlier baseline](for-you-artwork-baseline-2026-12-12.md) and [artwork results](for-you-artwork-2026-12-12.md) cover a different fixture and should be read separately.
 
 ## Controlled workload
 

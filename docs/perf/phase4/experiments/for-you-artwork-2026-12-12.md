@@ -1,4 +1,4 @@
-# ChessEver · Phase 4 results · 12 December 2026
+# ChessEver · Phase 4 For You artwork results · 12 December 2026
 
 > Historical For You experiment. The [final study](../../results-2026-12-12.md) records the current recommendation. Archive names refer to local captures.
 
@@ -10,7 +10,7 @@ The tall For You summary already has a 9 px rounded mask around the whole card. 
 
 ## What changed in profile builds
 
-See [the baseline](baseline-2026-12-12.md) for the host, input, frame selection and rerun commands. A → B always means control → candidate, including rows measured in reverse order. Values are ms except counts and RSS. Stage counts are build over 8.33 / raster over 8.33 / either over 8.33 / either over 16.67 ms. Work p99 uses paired sums. The 8.33 ms target is a screening threshold for this 60 Hz host.
+See [the baseline](for-you-artwork-baseline-2026-12-12.md) for the host, input, frame selection and rerun commands. A → B always means control → candidate, including rows measured in reverse order. Values are ms except counts and RSS. Stage counts are build over 8.33 / raster over 8.33 / either over 8.33 / either over 16.67 ms. Work p99 uses paired sums. The 8.33 ms target is a screening threshold for this 60 Hz host.
 
 ### Chrome Wasm
 
