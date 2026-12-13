@@ -240,11 +240,15 @@ void main() {
       onSelect: (_) {},
     );
     expect(find.text('Premium').hitTestable(), findsOneWidget);
+    expect(find.byIcon(Icons.expand_more).hitTestable(), findsOneWidget);
+    expect(find.byIcon(Icons.expand_less), findsNothing);
     for (final label in ['Watch', 'Chess Creators', 'How to use', 'Feedback']) {
       expect(find.text(label), findsNothing);
     }
     await tester.tap(find.text('More'));
     await tester.pumpAndSettle();
+    expect(find.byIcon(Icons.expand_less).hitTestable(), findsOneWidget);
+    expect(find.byIcon(Icons.expand_more), findsNothing);
     for (final label in ['Watch', 'Chess Creators', 'How to use', 'Feedback']) {
       expect(find.text(label).hitTestable(), findsOneWidget);
     }
@@ -257,6 +261,10 @@ void main() {
     await tester.tap(find.text('Premium'));
     await tester.pumpAndSettle();
     expect(container.read(desktopTabsProvider).active?.title, 'Premium');
+    await tester.tap(find.byIcon(Icons.expand_less));
+    await tester.pumpAndSettle();
+    expect(find.byIcon(Icons.expand_more).hitTestable(), findsOneWidget);
+    expect(find.text('Chess Creators'), findsNothing);
     await tester.pump(const Duration(milliseconds: 250));
   });
 

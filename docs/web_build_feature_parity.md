@@ -46,11 +46,14 @@ product screenshots bundled in `assets/marketing/`.
 
 More in the sidebar and compact menu opens Watch, Chess Creators, How to use,
 and Feedback. Premium has a separate sidebar entry. Learn, Chess.com Events,
-and Premium also open app pages from Important links. Watch uses the video
-metadata in the public broadcast index and displays results as index pages
-arrive. Chess Creators uses the website directory through the app's read-only
-Worker relay on web and desktop. Learn uses the website's published guides, and Chess.com Events
-uses its bundled prize archive. Official videos, detailed event sources, and
+and Premium also open app pages from Important links. Watch uses the website's
+section tabs, language filter, and expandable thumbnail cards. The public
+broadcast index supplies videos as results arrive and the website supplies
+event artwork where available. The expanded cards link to the public Watch
+player and the provider. Chess Creators uses the website's filters, statistics,
+and horizontally scrollable rankings and account rows through the app's
+read-only Worker relay. Learn uses the website's published guides and
+Chess.com Events uses its bundled prize archive. Official videos, detailed event sources, and
 Premium pricing and checkout retain their public website destinations.
 
 Give Premium opens the public `/gift` composer from Premium and Important

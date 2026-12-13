@@ -1,28 +1,20 @@
 import 'dart:convert';
 
-import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_hooks/flutter_hooks.dart';
 import 'package:forui/forui.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
-import 'package:html/parser.dart' as html;
-import 'package:http/http.dart' as http;
 import 'package:intl/intl.dart';
 
-import 'package:chessever/desktop/services/broadcast_video_streams.dart';
 import 'package:chessever/desktop/site_pages/site_page_model.dart';
 import 'package:chessever/desktop/site_pages/widgets/site_blocks.dart';
 import 'package:chessever/desktop/site_pages/widgets/site_rich_text.dart';
 import 'package:chessever/desktop/widgets/desktop_dialog_button.dart';
 import 'package:chessever/theme/app_theme.dart';
-import 'package:chessever/web/web_mount.dart';
 
 bool hasPublicSiteDirectory(SitePage page) => switch (page) {
-  SitePage.watch ||
-  SitePage.creators ||
-  SitePage.chesscomEvents ||
-  SitePage.learn => true,
+  SitePage.chesscomEvents || SitePage.learn => true,
   _ => false,
 };
 
@@ -44,217 +36,14 @@ class _DirectoryRow {
   final String? category;
 }
 
-final _directoryProvider = StreamProvider.autoDispose
-    .family<List<_DirectoryRow>, SitePage>((ref, page) async* {
-      switch (page) {
-        case SitePage.chesscomEvents:
-          yield await _loadChesscomEvents();
-        case SitePage.learn:
-          yield await _loadLearnGuides();
-        case SitePage.watch:
-        case SitePage.creators:
-          final client = http.Client();
-          ref.onDispose(client.close);
-          if (page == SitePage.watch) {
-            yield* _loadWatch(client);
-          } else {
-            yield await _loadCreators(client);
-          }
-        default:
-          yield const [];
-      }
-    });
-
-Future<http.Response> _read(http.Client client, Uri uri) async {
-  final response = await client.get(uri).timeout(const Duration(seconds: 30));
-  if (response.statusCode != 200) {
-    throw StateError('Directory request failed (${response.statusCode})');
-  }
-  return response;
-}
-
-Future<List<_DirectoryRow>> _loadCreators(http.Client client) async {
-  const path = '/_rankings/watch/creators';
-  final uri =
-      kIsWeb
-          ? webOwnUrl(Uri.base, path, webMountPath)
-          : SitePage.creators.webAppUri.resolve(path);
-  final response = await _read(client, uri);
-  final directory = html.parse(utf8.decode(response.bodyBytes));
-  final rows = <_DirectoryRow>[];
-  for (final row in directory.querySelectorAll('.sr-directory .sr-row')) {
-    final profile = row.querySelector('a.sr-player');
-    final path = profile?.attributes['href'];
-    final name = profile?.attributes['title']?.trim() ?? '';
-    if (path == null || !_creatorPath.hasMatch(path) || name.isEmpty) continue;
-    String? metric(String key, String label) {
-      final value = row.querySelector('[data-metric="$key"]')?.text.trim();
-      if (value == null || value.isEmpty || value == '—') return null;
-      return '$label $value';
-    }
-
-    rows.add(
-      _DirectoryRow(
-        name,
-        [
-          if (metric('youtube', 'YouTube') case final youtube?) youtube,
-          if (metric('twitch', 'Twitch') case final twitch?) twitch,
-          if (metric('rating', 'FIDE') case final fide?) fide,
-        ].join('  ·  '),
-        [
-          SiteLink(label: 'View player profile', href: path),
-          for (final channel in row.querySelectorAll('a.sr-live-channel'))
-            if (_streamLink(channel.attributes['href']) case final href?)
-              SiteLink(label: 'Watch live', href: href),
-        ],
-      ),
+final _directoryProvider = FutureProvider.autoDispose
+    .family<List<_DirectoryRow>, SitePage>(
+      (ref, page) => switch (page) {
+        SitePage.chesscomEvents => _loadChesscomEvents(),
+        SitePage.learn => _loadLearnGuides(),
+        _ => Future.value(const []),
+      },
     );
-  }
-  if (rows.isEmpty &&
-      directory.querySelector('.sr-directory .wh-empty') == null) {
-    throw StateError('Creator profiles are unavailable');
-  }
-  return rows;
-}
-
-final _creatorPath = RegExp(r'^/player/[a-zA-Z0-9%_-]+/[0-9]+(?:-reused)?$');
-final _watchPath = RegExp(
-  r'^/watch/(group|tour|round)/([a-zA-Z0-9_-]{1,200})/[a-zA-Z0-9_-]{1,80}$',
-);
-
-String? _streamLink(Object? value) {
-  final uri = value is String ? Uri.tryParse(value) : null;
-  if (uri == null ||
-      uri.scheme != 'https' ||
-      uri.userInfo.isNotEmpty ||
-      uri.hasPort) {
-    return null;
-  }
-  return const {
-        'www.youtube.com',
-        'youtube.com',
-        'youtu.be',
-        'www.twitch.tv',
-        'twitch.tv',
-        'www.kick.com',
-        'kick.com',
-      }.contains(uri.host)
-      ? uri.toString()
-      : null;
-}
-
-class _WatchEvent {
-  _WatchEvent(this.title);
-
-  final String title;
-  final languages = <String>{};
-  final videos = <String, SiteLink>{};
-
-  _DirectoryRow toRow() => _DirectoryRow(
-    title,
-    [
-      '${videos.length} ${videos.length == 1 ? 'video' : 'videos'}',
-      ...languages,
-    ].join('  ·  '),
-    [
-      SiteLink(label: 'Watch with boards', href: videos.keys.first),
-      ...videos.values,
-    ],
-  );
-}
-
-Stream<List<_DirectoryRow>> _loadWatch(http.Client client) async* {
-  final base = broadcastApiDefaultBase(inBrowser: kIsWeb);
-  final events = <String, _WatchEvent>{};
-  var after = 0;
-  for (var page = 0; page < 3; page++) {
-    try {
-      final response = await _read(
-        client,
-        base.replace(
-          path: '${base.path}/api/broadcast/watch-index',
-          queryParameters: {'after': '$after'},
-        ),
-      );
-      final index = jsonDecode(utf8.decode(response.bodyBytes));
-      if (index is! Map || index['entries'] is! List) {
-        throw const FormatException('Invalid Watch index');
-      }
-      for (final entry in (index['entries'] as List).whereType<Map>()) {
-        final path = entry['path'];
-        final match = path is String ? _watchPath.firstMatch(path) : null;
-        final video = entry['video'];
-        if (match == null || video is! Map) continue;
-        final about = video['about'];
-        final title = about is Map ? about['name'] : null;
-        final name = video['name'];
-        if (title is! String ||
-            title.isEmpty ||
-            name is! String ||
-            name.isEmpty) {
-          continue;
-        }
-        final event = events.putIfAbsent(
-          '${match[1]}/${match[2]}',
-          () => _WatchEvent(title),
-        );
-        if (video['inLanguage'] case final String language
-            when language.isNotEmpty) {
-          event.languages.add(language);
-        }
-        event.videos.putIfAbsent(
-          match[0]!,
-          () => SiteLink(
-            label: name,
-            href: _watchProviderLink(video['embedUrl']) ?? match[0]!,
-          ),
-        );
-      }
-      if (events.isNotEmpty) {
-        yield [for (final event in events.values) event.toRow()];
-      }
-      final next = index['next'];
-      if (next is! int || next <= after) break;
-      after = next;
-    } catch (_) {
-      if (events.isEmpty) rethrow;
-      // Keep the published videos available if a later index page times out.
-      return;
-    }
-  }
-  if (events.isEmpty) yield const [];
-}
-
-String? _watchProviderLink(Object? value) {
-  final uri = value is String ? Uri.tryParse(value) : null;
-  if (uri == null ||
-      uri.scheme != 'https' ||
-      uri.userInfo.isNotEmpty ||
-      uri.hasPort) {
-    return null;
-  }
-  final segments = uri.pathSegments;
-  return switch (uri.host) {
-    'www.youtube.com'
-        when segments.length == 2 &&
-            segments.first == 'embed' &&
-            RegExp(r'^[A-Za-z0-9_-]{11}$').hasMatch(segments.last) =>
-      Uri.https('www.youtube.com', '/watch', {'v': segments.last}).toString(),
-    'player.twitch.tv'
-        when RegExp(
-          r'^[A-Za-z0-9_]{1,25}$',
-        ).hasMatch(uri.queryParameters['channel'] ?? '') =>
-      Uri.https(
-        'www.twitch.tv',
-        '/${uri.queryParameters['channel']}',
-      ).toString(),
-    'player.kick.com'
-        when segments.length == 1 &&
-            RegExp(r'^[A-Za-z0-9_-]{1,50}$').hasMatch(segments.single) =>
-      Uri.https('kick.com', '/${segments.single}').toString(),
-    _ => null,
-  };
-}
 
 Future<List<_DirectoryRow>> _loadChesscomEvents() async {
   final data =
@@ -328,12 +117,10 @@ class SitePublicDirectory extends HookConsumerWidget {
     super.key,
     required this.page,
     required this.onLink,
-    required this.onOpenWebsite,
   });
 
   final SitePage page;
   final SiteHrefHandler onLink;
-  final VoidCallback onOpenWebsite;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -352,20 +139,9 @@ class SitePublicDirectory extends HookConsumerWidget {
                 'This directory is temporarily unavailable.',
                 style: kSiteBodyStyle,
               ),
-              Wrap(
-                spacing: 8,
-                runSpacing: 8,
-                children: [
-                  DesktopDialogButton(
-                    label: 'Retry',
-                    onPress: () => ref.invalidate(_directoryProvider(page)),
-                  ),
-                  if (page == SitePage.watch || page == SitePage.creators)
-                    DesktopDialogButton(
-                      label: 'Open on chessever.com',
-                      onPress: onOpenWebsite,
-                    ),
-                ],
+              DesktopDialogButton(
+                label: 'Retry',
+                onPress: () => ref.invalidate(_directoryProvider(page)),
               ),
             ],
           ),

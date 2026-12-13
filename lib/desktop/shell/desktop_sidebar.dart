@@ -816,6 +816,10 @@ class _SidebarItemState extends State<_SidebarItem>
   @override
   Widget build(BuildContext context) {
     final selected = widget.selected;
+    final icon =
+        identical(widget.entry, _moreEntry) && selected
+            ? Icons.expand_less
+            : widget.entry.icon;
     final shortcut = _shortcutLabelForEntry(widget.entry);
 
     // Tiny spring-driven nudge: on hover the row content slides 3px to
@@ -913,11 +917,7 @@ class _SidebarItemState extends State<_SidebarItem>
                             children: [
                               widget.entry.pane == DesktopPane.board
                                   ? _ChessboardIcon(size: 18, color: fg)
-                                  : Icon(
-                                    widget.entry.icon,
-                                    size: 18,
-                                    color: fg,
-                                  ),
+                                  : Icon(icon, size: 18, color: fg),
                               if (showLabel) ...[
                                 const SizedBox(width: 12),
                                 Expanded(
@@ -1041,7 +1041,7 @@ class _BotvinnikSidebarItem extends ConsumerWidget {
   }
 }
 
-const _moreEntry = _NavEntry(label: 'More', icon: Icons.more_horiz);
+const _moreEntry = _NavEntry(label: 'More', icon: Icons.expand_more);
 const _watchEntry = _NavEntry(
   label: 'Watch',
   icon: Icons.ondemand_video_outlined,

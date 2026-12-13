@@ -17,6 +17,7 @@ import 'package:chessever/desktop/site_pages/site_page_state.dart';
 import 'package:chessever/desktop/site_pages/widgets/site_blocks.dart';
 import 'package:chessever/desktop/site_pages/widgets/site_marketing_layout.dart';
 import 'package:chessever/desktop/site_pages/widgets/site_public_directory.dart';
+import 'package:chessever/desktop/site_pages/widgets/site_watch_page.dart';
 import 'package:chessever/desktop/site_pages/widgets/site_gift_page.dart';
 import 'package:chessever/desktop/site_pages/widgets/site_page_toc.dart';
 import 'package:chessever/desktop/site_pages/widgets/site_rich_text.dart';
@@ -354,6 +355,23 @@ class _SitePageViewState extends ConsumerState<SitePageView> {
   // --------------------------------------------------------------- sections
 
   List<_Section> _layoutSections(SitePageDocument document) {
+    if (isSiteWatchPage(document.page)) {
+      return [
+        _Section(
+          null,
+          marketing:
+              (context) => SiteWatchPage(
+                key: ValueKey(document.page),
+                page: document.page,
+                onLink: _openHref,
+                onOpenWebsite:
+                    () => unawaited(
+                      openSitePageInBrowser(context, document.page.websiteUri),
+                    ),
+              ),
+        ),
+      ];
+    }
     if (document.page == SitePage.gift) {
       return [_Section(null, marketing: (_) => const SiteGiftPage())];
     }
@@ -739,13 +757,6 @@ class _SitePageViewState extends ConsumerState<SitePageView> {
                       key: ValueKey(widget.document.page),
                       page: widget.document.page,
                       onLink: _openHref,
-                      onOpenWebsite:
-                          () => unawaited(
-                            openSitePageInBrowser(
-                              context,
-                              widget.document.page.websiteUri,
-                            ),
-                          ),
                     ),
                   ),
                 ),
@@ -754,7 +765,10 @@ class _SitePageViewState extends ConsumerState<SitePageView> {
         );
 
         return ColoredBox(
-          color: kBackgroundColor,
+          color:
+              isSiteWatchPage(widget.document.page)
+                  ? kPopUpColor
+                  : kBackgroundColor,
           child:
               toc
                   ? Stack(

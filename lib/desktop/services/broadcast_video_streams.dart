@@ -775,6 +775,18 @@ bool _containsWord(String haystack, String needle) {
   return false;
 }
 
+/// Resolve a published commentary language without inferring it from the title.
+BroadcastStreamLanguage broadcastLanguageFromTag(String? tag) {
+  final known = _knownLanguageFromCode(tag ?? '');
+  return known == null
+      ? const BroadcastStreamLanguage(code: 'und', label: 'Language unknown')
+      : BroadcastStreamLanguage(
+        code: known.codes.first,
+        label: known.label,
+        countryCode: known.countryCode,
+      );
+}
+
 BroadcastStreamLanguage broadcastStreamLanguage(BroadcastVideoStream stream) {
   // The editor's language takes precedence over the provider's metadata.
   final taggedLanguage =
