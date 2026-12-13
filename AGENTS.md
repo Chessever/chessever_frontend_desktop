@@ -523,11 +523,29 @@ games), four stray rounds with no games and no start, and the third-place
 match inside the Finals rounds. The phone's 40.5.8/40.5.9 and this repo's
 23.6.14/23.6.15 hold the same rule; change one, change both.
 
-- **Stage parser** (`knockout_stage_parser.dart`) is byte for byte the
-  phone's, package name aside. A known stage before a pipe is the stage,
-  whatever the leg is called, in any language; never add a word list. A bare
-  leg before the pipe ("Tiebreak 1 | Game 2") is no stage. "Round of 16: A vs
-  B" reads its stage from the front.
+- **Round names, every language** follow the hub contract
+  `_hubs/chessever/contracts/knockout-round-names-contract.md`.
+  `knockout_round_name.dart` (pure Dart) and `knockout_stage_parser.dart` are
+  byte for byte the phone's (40.5.11, package name aside): text is folded
+  (case, diacritics, ё), split at `|`, `:`, spaced and en/em dashes or a `.`
+  before a word, and read against one stage and leg vocabulary (Тур N,
+  Тай - Брейк, Demi-Finales, Cuartos de final, Çeyrek Final, QF/SF/R1, 1/4,
+  Armagedón, Départages, Eşitlik Bozma ...). A known stage before a separator
+  owns the round; an unknown prefix is `custom:<prefix>`, labelled as
+  written; a bare leg joins the stage its players met in (bracket) or whose
+  time holds it (Games tab), never an "Other pairings" pile. Double
+  elimination (Upper/Lower, Grand Final Reset) is a stage per lane and the
+  bracket draws no connectors (`KnockoutBracket.isStageList`). Extend the
+  vocabulary, never special-case one event. The corpus
+  `test/fixtures/knockout_round_names_corpus.json` is byte-identical in all
+  three repos (copy the phone's) and runs in
+  `test/knockout_round_names_corpus_test.dart`.
+- **Game order inside a match**: `[Round "A.B"]` is game A on board B when a
+  match's A parts differ (`roundTagGameOrder`); games order and are labelled
+  by A (`knockoutMatchLegLabel`: "Game 5 · Tiebreak"). One shared A is a
+  match-play stage and B the game. Summary rows carry no PGN, so the tour load
+  fills it for pairs that repeat inside a tiebreak round
+  (`GameRepository.withKnockoutLegPgns`).
 - **Stage rows** (`groupSingleTourKnockoutSourceRounds`,
   `buildSingleTourKnockoutStageRows`): every source round joins its stage by
   name; games never decide whether a stage exists. A round with no stage, no

@@ -1,5 +1,6 @@
 // repositories/game_repository.dart
 
+import 'package:chessever/screens/tour_detail/bracket/utils/knockout_round_name.dart';
 import 'package:chessever/desktop/repertoire/repertoire_match.dart';
 import 'package:chessever/repository/supabase/game/games.dart';
 import 'package:chessever/repository/supabase/base_repository.dart';
@@ -1222,6 +1223,38 @@ class GameRepository extends BaseRepository {
       }
       return pgns;
     });
+  }
+
+  /// [games] with the PGN filled in for the knockout games whose order inside
+  /// their match only the PGN knows.
+  ///
+  /// Summary rows carry no PGN, so a match's `[Round "A.B"]` tags (A is the
+  /// game) are missing, and a feed that stamps every tiebreak with the minute
+  /// it read it leaves no other order (2026 Turkish Championship: game 4 read
+  /// before game 3). Only pairs that play two or more games inside one
+  /// tiebreak, decider or time-control round are filled, with every game of
+  /// that pair; any other row, and any event with more such rows than
+  /// [maxRows], is returned as it was.
+  Future<List<Games>> withKnockoutLegPgns(
+    List<Games> games, {
+    int maxRows = 240,
+  }) async {
+    final ids = knockoutLegGameIdsNeedingPgn(games);
+    if (ids.isEmpty || ids.length > maxRows) return games;
+    try {
+      final pgns = await getGamePgnsByIds(ids);
+      if (pgns.isEmpty) return games;
+      return [
+        for (final game in games)
+          if (pgns[game.id] case final String pgn when game.pgn == null)
+            game.copyWith(pgn: pgn)
+          else
+            game,
+      ];
+    } catch (_) {
+      // Order falls back to results and move times; never lose the list.
+      return games;
+    }
   }
 
   Future<String?> getGamePgn(String gameId) async {
@@ -3566,4 +3599,55 @@ Iterable<List<T>> _chunks<T>(List<T> items, int size) sync* {
     final end = start + size > items.length ? items.length : start + size;
     yield items.sublist(start, end);
   }
+}
+
+/// Ids of the rows [GameRepository.withKnockoutLegPgns] fills: every game,
+/// without its PGN, of a pair that plays two or more games inside one
+/// tiebreak, decider or time-control round.
+List<String> knockoutLegGameIdsNeedingPgn(List<Games> games) {
+  String? pairOf(Games game) {
+    final players = game.players;
+    if (players == null || players.length < 2) return null;
+    String id(Player player) =>
+        player.fideId > 0
+            ? 'fide:${player.fideId}'
+            : 'name:${player.name.trim().toLowerCase()}';
+    final a = id(players[0]);
+    final b = id(players[1]);
+    if (a == b || a == 'name:' || b == 'name:') return null;
+    return a.compareTo(b) < 0 ? '$a|$b' : '$b|$a';
+  }
+
+  const legRounds = {
+    KnockoutLegKind.tiebreak,
+    KnockoutLegKind.decider,
+    KnockoutLegKind.timeControl,
+  };
+  KnockoutLegKind legKindOf(Games game) {
+    final name = game.roundName?.trim() ?? '';
+    final byName = parseKnockoutRoundName(name).legKind;
+    if (name.isNotEmpty) return byName;
+    return parseKnockoutRoundName(
+      game.roundSlug.replaceAll(RegExp(r'[-_]+'), ' '),
+    ).legKind;
+  }
+
+  final legKindByRound = <String, bool>{};
+  final seen = <String>{};
+  final pairs = <String>{};
+  for (final game in games) {
+    final isLegRound = legKindByRound.putIfAbsent(
+      game.roundId,
+      () => legRounds.contains(legKindOf(game)),
+    );
+    if (!isLegRound) continue;
+    final pair = pairOf(game);
+    if (pair == null) continue;
+    if (!seen.add('${game.roundId}\u0000$pair')) pairs.add(pair);
+  }
+  if (pairs.isEmpty) return const <String>[];
+  return [
+    for (final game in games)
+      if (game.pgn == null && pairs.contains(pairOf(game))) game.id,
+  ];
 }
