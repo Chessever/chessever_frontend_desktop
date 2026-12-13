@@ -19,6 +19,8 @@ import 'package:chessever/repository/supabase/group_broadcast/group_broadcast.da
 import 'package:chessever/repository/supabase/group_broadcast/group_tour_repository.dart';
 import 'package:chessever/repository/supabase/round/round.dart';
 import 'package:chessever/repository/supabase/round/round_repository.dart';
+import 'package:chessever/repository/supabase/tour/tour.dart';
+import 'package:chessever/screens/tour_detail/provider/tour_detail_screen_provider.dart';
 import 'package:chessever/screens/tour_detail/games_tour/providers/games_tour_provider.dart';
 import 'package:chessever/screens/tour_detail/games_tour/providers/live_rounds_id_provider.dart';
 
@@ -286,6 +288,10 @@ void main() {
       final catalog = Completer<http.Response>();
       final group = Completer<GroupBroadcast>();
       final requests = <(String, String?)>[];
+      final siblingRequests = <String>[];
+      final siblings = Completer<List<Tour>>();
+      final roundRepository = _EventRounds();
+
       final container = ProviderContainer(
         overrides: [
           desktopEventsReaderProvider.overrideWithValue(
@@ -294,7 +300,11 @@ void main() {
           groupBroadcastRepositoryProvider.overrideWithValue(
             _WaitingEventGroup(group.future),
           ),
-          roundRepositoryProvider.overrideWithValue(_EventRounds()),
+          roundRepositoryProvider.overrideWithValue(roundRepository),
+          initialGroupToursProvider.overrideWith((_, groupId) {
+            siblingRequests.add(groupId);
+            return siblings.future;
+          }),
           gamesLocalStorage.overrideWith(
             (ref) => _RecordedEventBoards(ref, requests),
           ),
@@ -323,6 +333,24 @@ void main() {
       expect(requests, [('women', 'first')]);
       expect(catalog.isCompleted, isFalse);
       expect(group.isCompleted, isFalse);
+      final sharedRounds =
+          container.read(gamesTourProvider('women').notifier).initialRounds;
+      expect((await sharedRounds).map((round) => round.id), [
+        'first',
+        'latest',
+      ]);
+      expect(roundRepository.requests, 1);
+      group.complete(
+        GroupBroadcast(
+          id: 'league',
+          createdAt: DateTime.utc(2026),
+          name: 'League',
+          search: const [],
+        ),
+      );
+      await tester.pump();
+      expect(catalog.isCompleted, isFalse);
+      expect(siblingRequests, ['league']);
       catalog.complete(
         http.Response(
           jsonEncode({
@@ -345,16 +373,9 @@ void main() {
       await tester.pump();
       await tester.pump();
       expect(requests, [('women', 'first')]);
-      expect(group.isCompleted, isFalse);
+      expect(siblingRequests, ['league']);
       await tester.pumpWidget(const SizedBox.shrink());
-      group.complete(
-        GroupBroadcast(
-          id: 'league',
-          createdAt: DateTime.utc(2026),
-          name: 'League',
-          search: const [],
-        ),
-      );
+      siblings.complete(const []);
       await tester.pump();
     },
   );
@@ -538,23 +559,28 @@ class _WaitingEventGroup implements GroupBroadcastRepository {
 }
 
 class _EventRounds implements RoundRepository {
+  int requests = 0;
+
   @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 
   @override
-  Future<List<Round>> getRoundsByTourId(String tourId) async => [
-    for (final (id, month) in [('first', 1), ('latest', 2)])
-      Round(
-        id: id,
-        slug: id,
-        tourId: tourId,
-        tourSlug: tourId,
-        name: id,
-        createdAt: DateTime.utc(2025, month),
-        startsAt: DateTime.utc(2025, month),
-        url: '',
-      ),
-  ];
+  Future<List<Round>> getRoundsByTourId(String tourId) async {
+    requests++;
+    return [
+      for (final (id, month) in [('first', 1), ('latest', 2)])
+        Round(
+          id: id,
+          slug: id,
+          tourId: tourId,
+          tourSlug: tourId,
+          name: id,
+          createdAt: DateTime.utc(2025, month),
+          startsAt: DateTime.utc(2025, month),
+          url: '',
+        ),
+    ];
+  }
 }
 
 class _RecordedEventBoards extends GamesLocalStorage {

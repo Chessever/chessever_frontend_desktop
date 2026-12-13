@@ -30,6 +30,12 @@ final tourDetailScreenProvider = StateNotifierProvider<
   return _TourDetailScreenNotifier(ref: ref, groupBroadcast: groupBroadcast);
 });
 
+/// Shares the first tour listing with an Events page preparing its workspace.
+final initialGroupToursProvider = FutureProvider.autoDispose
+    .family<List<Tour>, String>(
+      (ref, groupId) => ref.read(tourLocalStorageProvider).getTours(groupId),
+    );
+
 @visibleForTesting
 final tourDetailSelectionLookupTimeoutProvider = Provider<Duration>(
   (ref) => const Duration(seconds: 3),
@@ -47,7 +53,7 @@ class _TourDetailScreenNotifier
   _TourDetailScreenNotifier({required this.ref, required this.groupBroadcast})
     : super(const AsyncValue.loading()) {
     setupLiveTourIdListener();
-    loadTourDetails();
+    loadTourDetails(initial: true);
   }
 
   // Loading constructor for when broadcast is not yet available
@@ -179,7 +185,7 @@ class _TourDetailScreenNotifier
   }
 
   @override
-  Future<void> loadTourDetails() async {
+  Future<void> loadTourDetails({bool initial = false}) async {
     try {
       final liveTourIdAsync = ref.read(liveTourIdProvider);
       final liveTourIds = _normalizeLiveTourIds(
@@ -187,9 +193,10 @@ class _TourDetailScreenNotifier
       );
       _currentLiveTourIds = liveTourIds;
 
-      final tours = await ref
-          .read(tourLocalStorageProvider)
-          .getTours(groupBroadcast.id);
+      final tours =
+          await (initial
+              ? ref.read(initialGroupToursProvider(groupBroadcast.id).future)
+              : ref.read(tourLocalStorageProvider).getTours(groupBroadcast.id));
 
       if (tours.isEmpty) {
         setDataState(

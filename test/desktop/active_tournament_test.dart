@@ -14,6 +14,12 @@ import 'package:chessever/desktop/state/active_tournament.dart';
 import 'package:chessever/desktop/state/desktop_tabs.dart';
 import 'package:chessever/desktop/panes/tournament_detail_pane.dart';
 import 'package:chessever/repository/supabase/group_broadcast/group_tour_repository.dart';
+import 'package:chessever/repository/local_storage/tournament/games/games_local_storage.dart';
+import 'package:chessever/repository/supabase/game/games.dart';
+import 'package:chessever/repository/supabase/round/round.dart';
+import 'package:chessever/repository/supabase/round/round_repository.dart';
+import 'package:chessever/screens/tour_detail/games_tour/providers/games_tour_provider.dart';
+import 'package:chessever/screens/tour_detail/games_tour/providers/live_rounds_id_provider.dart';
 import 'package:chessever/screens/group_event/model/tour_event_card_model.dart';
 import 'package:chessever/screens/tour_detail/provider/tour_detail_mode_provider.dart';
 import 'package:chessever/widgets/persistent_tab_state.dart';
@@ -25,9 +31,14 @@ void main() {
       final response = Completer<http.Response>();
       final detail = Completer<http.Response>();
       var resolverCalls = 0;
+      final rounds = _HomeRounds();
       final container = ProviderContainer(
         overrides: [
           groupBroadcastRepositoryProvider.overrideWithValue(_PrimaryTour()),
+          roundRepositoryProvider.overrideWithValue(rounds),
+          gamesLocalStorage.overrideWith(_HomeGames.new),
+          shouldStreamProvider.overrideWith((_) => false),
+          liveRoundsIdProvider.overrideWith((_) => Stream.value(const [])),
           desktopEventsReaderProvider.overrideWithValue(
             DesktopEventsReader(
               MockClient((request) {
@@ -79,6 +90,12 @@ void main() {
       await tester.pump(const Duration(seconds: 3));
       final preview = container.read(desktopTabsProvider).active!;
       expect(preview.kind, TabKind.eventDetail);
+      expect(
+        container.read(eventPreviewByTabProvider)[preview.id]?.primaryTour,
+        'tour-1',
+      );
+      expect(response.isCompleted, isFalse);
+      expect(rounds.requestedTours, ['tour-1']);
       expect(find.text('12th Serbian Cup'), findsOneWidget);
       expect(container.read(desktopWebLocationProvider), home);
 
@@ -395,4 +412,36 @@ class _PrimaryTour implements GroupBroadcastRepository {
 
   @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+class _HomeRounds implements RoundRepository {
+  final requestedTours = <String>[];
+
+  @override
+  Future<List<Round>> getRoundsByTourId(String tourId) async {
+    requestedTours.add(tourId);
+    return [];
+  }
+
+  @override
+  Future<Round?> getLatestRoundByLastMove(String tourId) async => null;
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+class _HomeGames extends GamesLocalStorage {
+  _HomeGames(super.ref);
+
+  @override
+  Future<List<Games>> getCachedGames(String tourId) async => const [];
+
+  @override
+  Future<List<Games>> fetchAndSaveGames(
+    String tourId, {
+    bool forceRefresh = false,
+    String? priorityRoundId,
+    void Function(List<Games>)? onPriorityRound,
+    Future<void> Function()? afterPriorityRound,
+  }) async => const [];
 }

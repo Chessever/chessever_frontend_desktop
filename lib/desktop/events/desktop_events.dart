@@ -211,7 +211,8 @@ final eventLocationByTabProvider = StateProvider<Map<String, EventLocation>>(
   (_) => const {},
 );
 
-typedef EventPagePreview = ({EventCardData card, String? waitingFrom});
+typedef EventPagePreview =
+    ({EventCardData card, String? waitingFrom, String? primaryTour});
 
 final eventPreviewByTabProvider = StateProvider<Map<String, EventPagePreview>>(
   (_) => const {},
@@ -255,7 +256,10 @@ String openEventLocation(
         (values) =>
             card == null
                 ? ({...values}..remove(id))
-                : {...values, id: (card: card, waitingFrom: null)},
+                : {
+                  ...values,
+                  id: (card: card, waitingFrom: null, primaryTour: null),
+                },
       );
   if (focus && existing != null) tabs.activate(id);
   return id;

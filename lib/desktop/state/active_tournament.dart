@@ -201,13 +201,18 @@ final desktopWebRoundByTabIdProvider =
 
 // Reuse recent mappings confirmed by the website. Home rows carry the group ID.
 final _homeEventLocationsProvider = Provider(
-  (_) => <String, ({EventLocation location, DateTime expires})>{},
+  (_) =>
+      <
+        String,
+        ({EventLocation location, DateTime expires, String? primaryTour})
+      >{},
 );
 
 Future<EventLocation?> _resolveTournamentEvent(
   ProviderContainer container,
   GroupEventCardModel tournament, {
   Duration catalogTimeout = const Duration(milliseconds: 2500),
+  void Function(String)? onPrimaryTour,
 }) async {
   try {
     final primary = await container
@@ -215,6 +220,7 @@ Future<EventLocation?> _resolveTournamentEvent(
         .getPrimaryTourSlugAndId(tournament.id)
         .timeout(const Duration(milliseconds: 2500));
     if (primary == null) return null;
+    onPrimaryTour?.call(primary.id);
     return await container
         .read(desktopEventsReaderProvider)
         .resolveBroadcast(primary.slug, primary.id)
@@ -278,43 +284,62 @@ Future<void> setActiveTournament(
     final cached = cache[tournament.id];
     final locations = container.read(eventLocationByTabProvider.notifier);
     final previews = container.read(eventPreviewByTabProvider.notifier);
-    void publish(EventLocation location) {
+    void publish(EventLocation location, {String? primaryTour}) {
       locations.update((values) => {...values, tabId: location});
       previews.update(
         (values) => {
           ...values,
-          tabId: (card: card(location.slug), waitingFrom: null),
+          tabId: (
+            card: card(location.slug),
+            waitingFrom: null,
+            primaryTour: primaryTour,
+          ),
         },
       );
     }
 
     if (cached != null && cached.expires.isAfter(DateTime.now())) {
-      publish(cached.location);
+      publish(cached.location, primaryTour: cached.primaryTour);
       return;
     }
-    final preview = (card: card(''), waitingFrom: originPath);
+    EventPagePreview preview = (
+      card: card(''),
+      waitingFrom: originPath,
+      primaryTour: null,
+    );
     previews.update((values) => {...values, tabId: preview});
+    bool stillOpening() =>
+        previews.mounted &&
+        container.read(eventPreviewByTabProvider)[tabId] == preview &&
+        container
+            .read(desktopTabsProvider)
+            .tabs
+            .any((tab) => tab.id == tabId && tab.kind == TabKind.eventDetail);
+
     final canonical = await _resolveTournamentEvent(
       container,
       tournament,
       catalogTimeout: const Duration(seconds: 5),
+      onPrimaryTour: (tour) {
+        if (!stillOpening()) return;
+        preview = (
+          card: preview.card,
+          waitingFrom: originPath,
+          primaryTour: tour,
+        );
+        previews.update((values) => {...values, tabId: preview});
+      },
     );
-    if (!previews.mounted ||
-        container.read(eventPreviewByTabProvider)[tabId] != preview ||
-        !container
-            .read(desktopTabsProvider)
-            .tabs
-            .any((tab) => tab.id == tabId && tab.kind == TabKind.eventDetail)) {
-      return;
-    }
+    if (!stillOpening()) return;
     if (canonical != null) {
       cache.remove(tournament.id);
       cache[tournament.id] = (
         location: canonical,
         expires: DateTime.now().add(const Duration(minutes: 5)),
+        primaryTour: preview.primaryTour,
       );
       if (cache.length > 128) cache.remove(cache.keys.first);
-      publish(canonical);
+      publish(canonical, primaryTour: preview.primaryTour);
       return;
     }
   }

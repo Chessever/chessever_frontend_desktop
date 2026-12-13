@@ -843,22 +843,33 @@ class DesktopEventDetailPane extends HookConsumerWidget {
     final location = ref.watch(
       eventLocationByTabProvider.select((values) => values[tabId]),
     );
-    if (preview?.waitingFrom != null) {
+    final active = ref.watch(
+      desktopTabsProvider.select((tabs) => tabs.activeId == tabId),
+    );
+    final openingFromHome = preview?.waitingFrom != null;
+    final visibleTour =
+        openingFromHome
+            ? preview?.primaryTour
+            : location?.tour ??
+                (location?.edition == null &&
+                        location?.slug == preview?.card.slug
+                    ? preview?.primaryTour
+                    : null);
+    if (active &&
+        visibleTour != null &&
+        (openingFromHome || location?.section == EventSection.games) &&
+        location?.coverage != 'board-prizes') {
+      final group = ref.watch(_eventBroadcastProvider(visibleTour)).valueOrNull;
+      if (group != null) ref.watch(initialGroupToursProvider(group.id));
+      if (openingFromHome) ref.watch(gamesTourProvider(visibleTour).notifier);
+    }
+    if (openingFromHome) {
       return _EventPreviewPane(
         card: preview!.card,
         content: const _EventsLoading(),
       );
     }
     if (location == null) return const _EventsMessage('Event not found.');
-    final active = ref.watch(
-      desktopTabsProvider.select((tabs) => tabs.activeId == tabId),
-    );
-    if (active &&
-        location.section == EventSection.games &&
-        location.coverage != 'board-prizes' &&
-        location.tour != null) {
-      ref.watch(_eventBroadcastProvider(location.tour!));
-    }
     final request = (
       slug: location.slug,
       section: location.section,
@@ -873,7 +884,7 @@ class DesktopEventDetailPane extends HookConsumerWidget {
         catalog == null || catalog.sections.contains(location.section)
             ? location.section
             : catalog.initialSection;
-    final tour = catalog == null ? location.tour : catalog.tour;
+    final tour = catalog == null ? visibleTour : catalog.tour;
     // Start from the link while the catalog and group resolve. The Games pane
     // renders only the selected tour from the catalog and reuses this loader.
     if (active &&
