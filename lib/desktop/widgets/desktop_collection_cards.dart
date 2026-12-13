@@ -229,6 +229,215 @@ class DesktopCollectionCards extends StatelessWidget {
   }
 }
 
+/// The phone places personal destinations in My Space and public catalogs
+/// in Discovery. Use the same destination callbacks and artwork as Home.
+class PhoneHomeTiles extends StatelessWidget {
+  const PhoneHomeTiles({
+    super.key,
+    required this.personal,
+    required this.actions,
+    required this.onLibrary,
+    required this.onPrepare,
+    required this.onRankings,
+    required this.onTournaments,
+  });
+
+  final bool personal;
+  final DesktopDiscoveryActions actions;
+  final VoidCallback onLibrary;
+  final VoidCallback onPrepare;
+  final VoidCallback onRankings;
+  final VoidCallback onTournaments;
+
+  @override
+  Widget build(BuildContext context) {
+    Widget art(String image) => Image.asset(
+      'assets/pngs/hub_$image.webp',
+      fit: BoxFit.cover,
+      alignment: Alignment.topCenter,
+      cacheWidth: (220 * MediaQuery.devicePixelRatioOf(context)).round(),
+    );
+    Widget tile(String name, String caption, Widget art, VoidCallback onTap) =>
+        DesktopTappable(
+          onPress: onTap,
+          semanticsLabel: '$name, $caption',
+          child: ExcludeSemantics(
+            child: Container(
+              clipBehavior: Clip.antiAlias,
+              decoration: BoxDecoration(
+                color: _kTileSurface,
+                borderRadius: BorderRadius.circular(18),
+                border: Border.all(color: kDividerColor),
+              ),
+              child: Stack(
+                fit: StackFit.expand,
+                children: [
+                  art,
+                  const DecoratedBox(
+                    decoration: BoxDecoration(
+                      gradient: LinearGradient(
+                        begin: Alignment.topCenter,
+                        end: Alignment.bottomCenter,
+                        colors: [
+                          Color(0x001A1A1C),
+                          Color(0x301A1A1C),
+                          _kTileSurface,
+                        ],
+                        stops: [0, .35, .75],
+                      ),
+                    ),
+                  ),
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(12, 0, 12, 12),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      mainAxisAlignment: MainAxisAlignment.end,
+                      children: [
+                        FittedBox(
+                          fit: BoxFit.scaleDown,
+                          child: Text(
+                            name,
+                            style: const TextStyle(
+                              fontSize: 17,
+                              fontWeight: FontWeight.w700,
+                              color: kWhiteColor,
+                            ),
+                          ),
+                        ),
+                        const SizedBox(height: 3),
+                        SizedBox(
+                          height:
+                              MediaQuery.textScalerOf(context).scale(12) * 2.5,
+                          child: Text(
+                            caption,
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(
+                              fontSize: 12,
+                              height: 1.2,
+                              color: kWhiteColor70,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        );
+    Widget mosaic(bool personal) => Consumer(
+      builder: (_, ref, _) {
+        final faces = ref.watch(desktopMosaicFacesProvider(personal));
+        if (faces.valueOrNull?.isNotEmpty == true) {
+          return DesktopFavoritesMosaic(useFavorites: personal, animate: false);
+        }
+        return Align(
+          alignment: const Alignment(0.45, -0.55),
+          child: Icon(
+            personal ? Icons.star_rounded : Icons.leaderboard_rounded,
+            size: 82,
+            color: kLightGreyColor,
+          ),
+        );
+      },
+    );
+    final entries =
+        personal
+            ? [
+              tile(
+                'Favorites',
+                'Players and events',
+                mosaic(true),
+                actions.onFavoritesTap,
+              ),
+              tile(
+                'My Games',
+                'Your playing history',
+                art('my_games_simple'),
+                actions.onMyGamesTap,
+              ),
+              tile(
+                'Library',
+                'Folders and saved games',
+                art('library_simple'),
+                onLibrary,
+              ),
+              tile(
+                'Repertoire',
+                'Your openings',
+                art('repertoire_simple'),
+                actions.onRepertoireTap,
+              ),
+              tile(
+                'Prepare',
+                'Study an opponent',
+                art('my_prep_simple'),
+                onPrepare,
+              ),
+              tile(
+                'Countrymen',
+                'Follow your federation',
+                const FlagFullBackground(),
+                actions.onCountrymenTap,
+              ),
+            ]
+            : [
+              tile(
+                'Collections',
+                'Games and books',
+                art('collections_simple'),
+                actions.onCollectionsTap,
+              ),
+              tile(
+                'Likes',
+                'Community favorites',
+                art('most_liked_icon'),
+                actions.onLikesTap,
+              ),
+              tile(
+                'News',
+                'Chess headlines',
+                art('news_simple'),
+                actions.onNewsTap,
+              ),
+              tile(
+                'Reports',
+                'Analyzed games',
+                art('reports_simple'),
+                actions.onReportsTap,
+              ),
+              tile(
+                'Tournaments',
+                'Browse by date',
+                art('events_simple'),
+                onTournaments,
+              ),
+              tile('Rankings', 'FIDE rating lists', mosaic(false), onRankings),
+            ];
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final columns = constraints.maxWidth >= 540 ? 3 : 2;
+        const gap = 12.0;
+        final width = (constraints.maxWidth - gap * (columns - 1)) / columns;
+        final height =
+            width.clamp(162.0, 214.0) +
+            (MediaQuery.textScalerOf(context).scale(14) - 14).clamp(0.0, 30.0) *
+                3;
+        return Wrap(
+          spacing: gap,
+          runSpacing: gap,
+          children: [
+            for (final entry in entries)
+              SizedBox(width: width, height: height, child: entry),
+          ],
+        );
+      },
+    );
+  }
+}
+
 class _DiscoveryTile extends StatefulWidget {
   const _DiscoveryTile({
     required this.entry,

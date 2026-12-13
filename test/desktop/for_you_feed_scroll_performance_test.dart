@@ -10,6 +10,17 @@ import 'package:forui/forui.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
 import 'package:chessever/desktop/panes/tournaments_pane.dart';
+import 'package:chessever/chat/botvinnik_provider.dart';
+import 'package:chessever/desktop/shell/compact_web_layout.dart';
+import 'package:chessever/desktop/shell/phone_web_home.dart';
+import 'package:chessever/desktop/shell/desktop_pane.dart';
+import 'package:chessever/desktop/services/editorial/inbox_provider.dart';
+import 'package:chessever/desktop/services/play/play_profile_repository.dart';
+import 'package:chessever/desktop/widgets/desktop_favorites_mosaic.dart';
+import 'package:chessever/providers/country_dropdown_provider.dart';
+import 'package:chessever/repository/authentication/auth_repository.dart';
+import 'package:chessever/repository/authentication/model/auth_state.dart';
+import 'package:chessever/revenue_cat_service/subscribe_state.dart';
 import 'package:chessever/desktop/state/desktop_tabs.dart';
 import 'package:chessever/desktop/state/event_artwork_provider.dart';
 import 'package:chessever/desktop/state/tournament_live_first.dart';
@@ -62,11 +73,30 @@ void main() {
     Map<String, ForYouEventGamesSnapshot>? feedSnapshots,
     ValueChanged<GroupEventCardModel>? onOpenTournament,
     bool showDiscoveryChrome = false,
+    List<Object>? phoneActions,
   }) {
     final visibleEvents = feedEvents ?? events;
     final boardPreviews = feedSnapshots ?? snapshots;
     return ProviderScope(
       overrides: [
+        if (phoneActions != null) ...[
+          tournamentLiveFirstStoreProvider.overrideWithValue(
+            _PhonePreferences(),
+          ),
+          authStateProvider.overrideWith(_PhoneAuth.new),
+          playUserProfileProvider.overrideWith(
+            (_) async => PlayUserProfile.fallback('Alex'),
+          ),
+          subscriptionProvider.overrideWith(
+            (_) => SubscriptionNotifier.stub(SubscriptionState()),
+          ),
+          botvinnikEnabledProvider.overrideWith(_EnabledBotvinnik.new),
+          inboxHasUnreadProvider.overrideWithValue(false),
+          effectiveCountryProvider.overrideWithValue(
+            const AsyncValue.loading(),
+          ),
+          desktopMosaicFacesProvider.overrideWith((_, _) async => []),
+        ],
         forYouEventsProvider.overrideWith(
           (_) =>
               _StaticForYou(ForYouState(events: visibleEvents, hasMore: false)),
@@ -99,7 +129,23 @@ void main() {
             ResponsiveHelper.init(context);
             return Scaffold(
               body:
-                  showDiscoveryChrome
+                  phoneActions != null
+                      ? FTheme(
+                        data: FThemes.zinc.dark,
+                        child: CompactWebLayout(
+                          enabled: true,
+                          child: PhoneWebActions(
+                            onSearch: () => phoneActions.add('search'),
+                            onProfile: () => phoneActions.add('profile'),
+                            onBotvinnik: () => phoneActions.add('botvinnik'),
+                            onPane: phoneActions.add,
+                            child: const TournamentsPane(
+                              tabId: desktopHomeTabId,
+                            ),
+                          ),
+                        ),
+                      )
+                      : showDiscoveryChrome
                       ? FTheme(
                         data: FThemes.zinc.dark,
                         child: const TournamentsPane(tabId: tabId),
@@ -163,7 +209,75 @@ void main() {
     expect(tester.takeException(), isNull);
   }, skip: !kIsWeb);
 
-  testWidgets('phone browser stacks an event above a full-width board', (
+  testWidgets('phone Home uses four destinations and retains Today on swipe', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(320, 568);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final actions = <Object>[];
+    await tester.pumpWidget(
+      harness(phoneActions: actions, feedEvents: events.take(3).toList()),
+    );
+    await tester.pumpAndSettle();
+    Finder dock(String name) => find.byKey(ValueKey('phone-dock-$name'));
+    expect(find.text('Feed'), findsNothing);
+    expect(find.text('Stories'), findsNothing);
+    final card = find.byType(LiveDesktopGameCard).first;
+    final first = tester.element(card);
+    await tester.tap(dock('Events'));
+    await tester.tap(dock('Botvinnik'));
+    await tester.tap(dock('Profile'));
+    await tester.tap(find.bySemanticsLabel('Search'));
+    expect(actions, [DesktopPane.events, 'botvinnik', 'profile', 'search']);
+    await tester.tap(find.bySemanticsLabel('Live first'));
+    await tester.pumpAndSettle();
+    expect(find.bySemanticsLabel('Turn off Live first'), findsOneWidget);
+    await tester.tap(find.bySemanticsLabel('Filters and game view'));
+    await tester.pumpAndSettle();
+    expect(find.text('Event filters'), findsOneWidget);
+    expect(find.text('Game view'), findsOneWidget);
+    await tester.tap(find.text('Close'));
+    await tester.pumpAndSettle();
+    await tester.dragFrom(const Offset(284, 240), const Offset(-234, 0));
+    await tester.pumpAndSettle();
+    expect(find.text('Collections').hitTestable(), findsOneWidget);
+    expect(find.text('Feed'), findsNothing);
+    await tester.tap(dock('Home'));
+    await tester.pumpAndSettle();
+    expect(tester.element(card), same(first));
+    await tester.dragFrom(const Offset(40, 240), const Offset(228, 0));
+    await tester.pumpAndSettle();
+    expect(find.text('My Games').hitTestable(), findsOneWidget);
+    await tester.tap(find.text('Library'));
+    expect(actions.last, DesktopPane.library);
+    await tester.tap(find.text('Today'));
+    await tester.pumpAndSettle();
+    await tester.dragFrom(const Offset(165, 394), const Offset(0, -200));
+    await tester.pumpAndSettle();
+    expect(dock('Home').hitTestable(), findsNothing);
+    await tester.tap(find.text('Today'));
+    await tester.pumpAndSettle();
+    expect(dock('Home').hitTestable(), findsOneWidget);
+    expect(find.text(events.first.title).hitTestable(), findsOneWidget);
+    tester.view.physicalSize = const Size(844, 390);
+    await tester.pumpAndSettle();
+    expect(dock('Events').hitTestable(), findsOneWidget);
+    await tester.tap(find.text('Discovery'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Collections'));
+    await tester.pump(const Duration(milliseconds: 250));
+    final container = ProviderScope.containerOf(
+      tester.element(find.byType(TournamentsPane)),
+    );
+    expect(
+      container.read(desktopTabsProvider).active?.kind,
+      TabKind.collections,
+    );
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('phone browser stacks an event above two rows of game previews', (
     tester,
   ) async {
     tester.view.physicalSize = const Size(320, 568);
@@ -172,24 +286,30 @@ void main() {
     final event = events.first;
     final opened = <GroupEventCardModel>[];
     await tester.pumpWidget(
-      harness(
-        feedEvents: [event],
-        feedSnapshots: {event.id: snapshots[event.id]!},
-        onOpenTournament: opened.add,
+      CompactWebLayout(
+        enabled: true,
+        child: harness(
+          feedEvents: [event],
+          feedSnapshots: {event.id: snapshots[event.id]!},
+          onOpenTournament: opened.add,
+        ),
       ),
     );
     await tester.pumpAndSettle();
 
     final title = find.text(event.title);
-    final board = tester.getRect(find.byType(LiveDesktopGameCard));
+    final cards = find.byType(LiveDesktopGameCard);
+    expect(cards, findsNWidgets(4));
+    final board = tester.getRect(cards.first);
     expect(board.top, greaterThan(tester.getBottomLeft(title).dy));
     expect(board.left, 12);
-    expect(board.right, 308);
+    expect(tester.getRect(cards.at(1)).right, 308);
+    expect(tester.getRect(cards.at(2)).top, greaterThan(board.bottom));
     expect(board.bottom, lessThan(568));
     await tester.tap(title);
     expect(opened, [event]);
     expect(tester.takeException(), isNull);
-  }, skip: !kIsWeb);
+  });
 
   testWidgets('a pinned event without previews opens from For You', (
     tester,
@@ -348,6 +468,23 @@ class _FrameProbe {
       '${top.take(12).map((e) => '${e.key} ${e.value}').join(', ')}',
     );
   }
+}
+
+class _PhonePreferences implements TournamentLiveFirstStore {
+  @override
+  Future<bool?> read() async => false;
+  @override
+  Future<void> write(bool value) async {}
+}
+
+class _PhoneAuth extends AuthController {
+  @override
+  AppAuthState build() => const AppAuthState.loading();
+}
+
+class _EnabledBotvinnik extends BotvinnikEnabledNotifier {
+  @override
+  Future<bool> build() async => true;
 }
 
 class _StaticForYou extends StateNotifier<ForYouState>

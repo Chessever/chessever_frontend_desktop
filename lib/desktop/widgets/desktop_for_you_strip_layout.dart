@@ -98,7 +98,7 @@ class DesktopForYouGamesPreview extends StatefulWidget {
     required this.itemCount,
     required this.itemBuilder,
     this.onLayoutResolved,
-    this.stretchSingleBoard = false,
+    this.phoneGrid = false,
     this.deferBuildWhile,
     this.placeholderBuilder,
     this.priorityIndex,
@@ -107,7 +107,7 @@ class DesktopForYouGamesPreview extends StatefulWidget {
   final DesktopCardLayout layout;
   final int itemCount;
   final IndexedWidgetBuilder itemBuilder;
-  final bool stretchSingleBoard;
+  final bool phoneGrid;
 
   /// Called during layout. State changes must be deferred until after frame.
   /// Not called again for a rebuild that changes neither the widget nor the
@@ -190,11 +190,14 @@ class _DesktopForYouGamesPreviewState extends State<DesktopForYouGamesPreview> {
   @override
   Widget build(BuildContext context) => LayoutBuilder(
     builder: (context, constraints) {
-      final strip = DesktopForYouStripLayout.compute(
-        available: constraints.maxWidth,
-        gameCount: widget.itemCount,
-        layout: widget.layout,
-      );
+      final strip =
+          widget.phoneGrid && widget.layout == DesktopCardLayout.grid
+              ? _phoneLayout(constraints.maxWidth, widget.itemCount)
+              : DesktopForYouStripLayout.compute(
+                available: constraints.maxWidth,
+                gameCount: widget.itemCount,
+                layout: widget.layout,
+              );
       // A fill-in frame rebuilds with the same widget and the same cards in
       // view; the caller already knows that layout.
       if (!identical(_reportedWidget, widget) ||
@@ -211,8 +214,23 @@ class _DesktopForYouGamesPreviewState extends State<DesktopForYouGamesPreview> {
           itemBuilder: _buildItem,
         );
       }
-      if (widget.stretchSingleBoard && strip.visibleCount == 1) {
-        return SizedBox.expand(child: _buildItem(context, 0));
+      if (widget.phoneGrid) {
+        return PhonePreviewGrid(
+          child: Wrap(
+            spacing: _phoneGap,
+            runSpacing: _phoneGap,
+            children: [
+              for (var i = 0; i < strip.visibleCount; i++)
+                SizedBox(
+                  width: strip.cardWidth,
+                  // Two player blocks and the board share the width saved
+                  // by the side insets and the evaluation rail.
+                  height: strip.cardWidth + 62,
+                  child: _buildItem(context, i),
+                ),
+            ],
+          ),
+        );
       }
       return Row(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -226,4 +244,22 @@ class _DesktopForYouGamesPreviewState extends State<DesktopForYouGamesPreview> {
       );
     },
   );
+
+  static const _phoneGap = 12.0;
+
+  /// Match Today on the phone: up to four previews. Keep the whole
+  /// snapshot for the game page even when only four boards are drawn.
+  static DesktopForYouStripLayout _phoneLayout(double width, int count) {
+    final columns = width >= 680 ? 4 : 2;
+    final visible = count.clamp(0, 4);
+    return DesktopForYouStripLayout(
+      visibleCount: visible,
+      columns: columns,
+      rows: (visible / columns).ceil(),
+      cardWidth: ((width - _phoneGap * (columns - 1)) / columns).clamp(
+        0.0,
+        280.0,
+      ),
+    );
+  }
 }

@@ -8,10 +8,65 @@ import 'package:chessever/desktop/services/editorial/inbox_provider.dart';
 import 'package:chessever/desktop/shell/compact_web_chrome.dart';
 import 'package:chessever/desktop/shell/compact_web_layout.dart';
 import 'package:chessever/desktop/shell/desktop_pane.dart';
+import 'package:chessever/desktop/shell/phone_web_home.dart';
 import 'package:chessever/desktop/state/desktop_tabs.dart';
 import 'package:chessever/revenue_cat_service/subscribe_state.dart';
 
 void main() {
+  testWidgets(
+    'phone Home gives nested horizontal lists priority over page changes',
+    (tester) async {
+      tester.view.physicalSize = const Size(375, 690);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      final rail = ScrollController();
+      addTearDown(rail.dispose);
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: PhoneWebHome(
+              space: const Text('Personal'),
+              discovery: const Text('Catalog'),
+              today: Column(
+                children: [
+                  SizedBox(
+                    height: 100,
+                    child: ListView(
+                      controller: rail,
+                      scrollDirection: Axis.horizontal,
+                      children: const [
+                        SizedBox(width: 900, child: Text('Nested list')),
+                      ],
+                    ),
+                  ),
+                  const Expanded(child: Center(child: Text('Broadcasts'))),
+                ],
+              ),
+              onTodayTop: () {},
+              onSearch: () {},
+              todayControls: const SizedBox.shrink(),
+              dockBuilder: (_) => const SizedBox.shrink(),
+            ),
+          ),
+        ),
+      );
+      await tester.dragFrom(const Offset(300, 150), const Offset(-250, 2));
+      await tester.pumpAndSettle();
+      expect(rail.offset, greaterThan(100));
+      expect(find.text('Broadcasts').hitTestable(), findsOneWidget);
+      await tester.dragFrom(const Offset(300, 360), const Offset(-250, 0));
+      await tester.pumpAndSettle();
+      expect(find.text('Catalog').hitTestable(), findsOneWidget);
+      await tester.tap(find.text('My Space'));
+      await tester.pumpAndSettle();
+      expect(find.text('Personal').hitTestable(), findsOneWidget);
+      await tester.tap(find.text('Today'));
+      await tester.pumpAndSettle();
+      expect(rail.offset, greaterThan(100));
+      await tester.pump(const Duration(milliseconds: 250));
+    },
+  );
+
   test('uses the touch layout on portrait and landscape phones', () {
     expect(isCompactWebViewport(const Size(320, 568)), isTrue);
     expect(isCompactWebViewport(const Size(430, 932)), isTrue);
@@ -61,6 +116,78 @@ void main() {
     expect(actions, ['back', 'search', 'menu']);
     expect(tester.takeException(), isNull);
   });
+
+  testWidgets(
+    'Profile puts web-only destinations in reach without another Events entry',
+    (tester) async {
+      tester.view.physicalSize = const Size(375, 740);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      final actions = <Object>[];
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            inboxHasUnreadProvider.overrideWithValue(false),
+            botvinnikEnabledProvider.overrideWith(_DisabledBotvinnik.new),
+            subscriptionProvider.overrideWith(
+              (ref) => SubscriptionNotifier.stub(SubscriptionState()),
+            ),
+          ],
+          child: MaterialApp(
+            home: FTheme(
+              data: FThemes.zinc.dark,
+              child: Scaffold(
+                body: Builder(
+                  builder:
+                      (context) => GestureDetector(
+                        onTap:
+                            () => showCompactWebMenu(
+                              context,
+                              profile: true,
+                              currentPane: DesktopPane.tournaments,
+                              tabs: const DesktopTabsState(
+                                tabs: [],
+                                activeId: desktopHomeTabId,
+                              ),
+                              onOpenPane: actions.add,
+                              onOpenTab: actions.add,
+                              onCloseTab: actions.add,
+                              onProfile: () => actions.add('profile'),
+                              onHelp: () {},
+                              onFeedback: () {},
+                              onBotvinnik: () {},
+                            ),
+                        child: const Text('Open profile'),
+                      ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.tap(find.text('Open profile'));
+      await tester.pumpAndSettle();
+      for (final title in [
+        'My profile',
+        'Play',
+        'Watch',
+        'Chess Creators',
+        'Settings',
+      ]) {
+        expect(find.text(title), findsOneWidget);
+      }
+      expect(find.text('Events'), findsNothing);
+      expect(find.text('Feed'), findsNothing);
+      await tester.tap(find.text('Play'));
+      await tester.pumpAndSettle();
+      expect(actions, [DesktopPane.play]);
+      await tester.tap(find.text('Open profile'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('My profile'));
+      await tester.pumpAndSettle();
+      expect(actions.last, 'profile');
+    },
+  );
 
   testWidgets(
     'menu opens a destination and can return to an existing game tab',

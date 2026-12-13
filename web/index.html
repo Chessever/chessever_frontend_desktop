@@ -96,6 +96,12 @@
 
   <style>
     html, body { margin: 0; height: 100%; background: #141416; }
+    /* Match CompactWebLayout. Give horizontal touch drags to Flutter without
+       suppressing vertical scrolling, zoom or desktop trackpad navigation. */
+    @media (pointer: coarse) and (width < 700px),
+           (pointer: coarse) and (width < 1000px) and (height < 500px) {
+      html, body { overscroll-behavior-x: contain; }
+    }
     #boot {
       position: fixed; inset: 0;
       display: flex; align-items: center; justify-content: center;

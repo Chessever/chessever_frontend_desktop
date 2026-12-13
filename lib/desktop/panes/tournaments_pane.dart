@@ -22,6 +22,9 @@ import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:chessever/desktop/widgets/desktop_scroll_controller.dart';
 import 'package:chessever/desktop/auth/desktop_event_discovery_access.dart';
 import 'package:chessever/desktop/shell/compact_web_layout.dart';
+import 'package:chessever/desktop/shell/compact_web_chrome.dart';
+import 'package:chessever/desktop/shell/desktop_pane.dart';
+import 'package:chessever/desktop/shell/phone_web_home.dart';
 import 'package:chessever/desktop/widgets/desktop_event_discovery_gate.dart';
 import 'package:chessever/desktop/state/botvinnik_dock.dart';
 import 'package:chessever/desktop/widgets/botvinnik/botvinnik_launch_button.dart';
@@ -153,6 +156,11 @@ class TournamentsPane extends HookConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final compact = isCompactWebLayout(context);
+    final phone =
+        compact && tabId == desktopHomeTabId && !readOnlyPresentation
+            ? PhoneWebActions.maybeOf(context)
+            : null;
+    final todayKey = useMemoized(() => GlobalKey<_ForYouFeedState>());
     final selectedTournamentId = useState<String?>(null);
     final loadingId = useState<String?>(null);
     final selectedCategory =
@@ -539,7 +547,10 @@ class TournamentsPane extends HookConsumerWidget {
                     )
                     : selectedCategory == ge.GroupEventCategory.forYou
                     ? _ForYouFeed(
-                      key: ValueKey(readOnlyPresentation),
+                      key:
+                          phone == null
+                              ? ValueKey(readOnlyPresentation)
+                              : todayKey,
                       tabId: tabId,
                       readOnlyPresentation: readOnlyPresentation,
                       presentationData: presentationData,
@@ -608,9 +619,98 @@ class TournamentsPane extends HookConsumerWidget {
     );
 
     final Widget content;
-    if (compact) {
+    if (compact &&
+        (phone != null || readOnlyPresentation) &&
+        forYou &&
+        !hasQuery) {
+      // The signed-out backdrop is inert. Never mount private shortcut
+      // data, account controls, or a persisted settings read behind it.
+      Widget shortcuts(bool personal) =>
+          phone == null
+              ? const SizedBox.shrink()
+              : PhoneHomeTiles(
+                personal: personal,
+                actions: discoveryActions,
+                onPrepare: () => phone.onPane(DesktopPane.players),
+                onLibrary: () => phone.onPane(DesktopPane.library),
+                onRankings: () => phone.onPane(DesktopPane.rankings),
+                onTournaments:
+                    () => selectCategory(ge.GroupEventCategory.current),
+              );
+      final liveFirst =
+          !readOnlyPresentation && ref.watch(tournamentLiveFirstProvider);
+      content = PhoneWebHome(
+        space: shortcuts(true),
+        today: body,
+        discovery: shortcuts(false),
+        onTodayTop: () => todayKey.currentState?.scrollToTop(),
+        onSearch: phone?.onSearch ?? () {},
+        todayControls: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            PhoneHomeButton(
+              label: 'Filters and game view',
+              active: activeFilterCount > 0,
+              icon: Icons.tune_rounded,
+              onPress:
+                  () => showFDialog<void>(
+                    context: context,
+                    builder:
+                        (_, _, animation) => _CompactEventsExploreDialog(
+                          title: 'Today',
+                          animation: animation,
+                          actions: [
+                            ('Event filters', Icons.tune_rounded, openFilters),
+                          ],
+                          showGameView: true,
+                        ),
+                  ),
+            ),
+            const SizedBox(width: 8),
+            PhoneHomeButton(
+              label: liveFirst ? 'Turn off Live first' : 'Live first',
+              icon: Icons.sensors,
+              active: liveFirst,
+              onPress: () {
+                ref.read(tournamentLiveFirstProvider.notifier).toggle();
+                todayKey.currentState?.scrollToTop();
+              },
+            ),
+          ],
+        ),
+        dockBuilder:
+            (onHome) =>
+                phone == null
+                    ? PhoneDock(
+                      events: false,
+                      onHome: () {},
+                      onEvents: () {},
+                      onBotvinnik: () {},
+                      onProfile: () {},
+                      avatar: const Icon(
+                        Icons.person_rounded,
+                        size: 32,
+                        color: kWhiteColor70,
+                      ),
+                    )
+                    : PhoneRootDock(
+                      events: false,
+                      onHome: onHome,
+                      onEvents: () => phone.onPane(DesktopPane.events),
+                      onBotvinnik: phone.onBotvinnik,
+                      onProfile: phone.onProfile,
+                    ),
+      );
+    } else if (compact) {
       content = Column(
         children: [
+          if (phone != null)
+            CompactWebToolbar(
+              title: hasQuery ? 'Search' : 'Tournaments',
+              onBack: () => selectCategory(ge.GroupEventCategory.forYou),
+              onSearch: phone.onSearch,
+              onMenu: phone.onProfile,
+            ),
           Padding(
             padding: const EdgeInsets.fromLTRB(12, 8, 12, 4),
             child: Column(
@@ -1946,11 +2046,13 @@ class _DesktopEventFilterButton extends StatelessWidget {
 
 class _CompactEventsExploreDialog extends StatelessWidget {
   const _CompactEventsExploreDialog({
+    this.title = 'Explore',
     required this.animation,
     required this.actions,
     required this.showGameView,
   });
 
+  final String title;
   final Animation<double> animation;
   final List<(String, IconData, VoidCallback)> actions;
   final bool showGameView;
@@ -1959,7 +2061,7 @@ class _CompactEventsExploreDialog extends StatelessWidget {
   Widget build(BuildContext context) {
     return FDialog(
       animation: animation,
-      title: const Text('Explore'),
+      title: Text(title),
       direction: Axis.horizontal,
       style: _compactEventsDialogStyle,
       actions: [
@@ -3353,6 +3455,19 @@ class _ForYouFeedState extends ConsumerState<_ForYouFeed> {
     super.dispose();
   }
 
+  void scrollToTop() {
+    if (!_scroll.hasClients) return;
+    if (MediaQuery.disableAnimationsOf(context)) {
+      _scroll.jumpTo(0);
+    } else {
+      _scroll.animateTo(
+        0,
+        duration: const Duration(milliseconds: 260),
+        curve: Curves.easeOut,
+      );
+    }
+  }
+
   void _onScroll() {
     if (widget.readOnlyPresentation || !mounted || !_scroll.hasClients) return;
     _lastScrollOffset = _scroll.position.pixels;
@@ -3984,6 +4099,7 @@ class _ForYouFeedState extends ConsumerState<_ForYouFeed> {
             : ref.watch(gamesListViewModeProvider);
     final streamingEnabled =
         !widget.readOnlyPresentation &&
+        (!compact || TickerMode.valuesOf(context).enabled) &&
         ref.watch(
           desktopTabsProvider.select((state) => state.activeId == widget.tabId),
         );
@@ -4071,9 +4187,9 @@ class _ForYouFeedState extends ConsumerState<_ForYouFeed> {
                 physics: const DesktopScrollPhysics(),
                 padding: EdgeInsets.fromLTRB(
                   compact ? 12 : 20,
-                  compact ? 8 : 16,
+                  16,
                   compact ? 12 : 20,
-                  24,
+                  compact ? 88 : 24,
                 ),
                 itemCount: itemCount,
                 // ignore: deprecated_member_use
@@ -4348,7 +4464,7 @@ class _ForYouEventSection extends ConsumerWidget {
       gameItemKeyFor: gameItemKeyFor,
       onSelectGame: onSelectGame,
       onVisibleGameIdsChanged: onVisibleGameIdsChanged,
-      stretchSingleBoard: compact,
+      phoneGrid: compact && layout == DesktopCardLayout.grid,
     );
     if (compact) {
       return Padding(
@@ -4356,9 +4472,8 @@ class _ForYouEventSection extends ConsumerWidget {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            SizedBox(
+            KeyedSubtree(
               key: eventItemKey,
-              height: _compactEventCardHeight(context),
               child: _TournamentRowTile(
                 tournament: event,
                 selected: false,
@@ -4366,19 +4481,22 @@ class _ForYouEventSection extends ConsumerWidget {
                 onTap: onOpen,
               ),
             ),
-            LayoutBuilder(
-              builder: (context, constraints) {
-                final height = _compactPreviewHeight(
-                  constraints.maxWidth,
-                  layout,
-                  snapshotAsync,
-                );
-                return Padding(
-                  padding: EdgeInsets.only(top: height > 0 ? 6 : 0),
-                  child: SizedBox(height: height, child: games),
-                );
-              },
-            ),
+            if (layout == DesktopCardLayout.grid)
+              Padding(padding: const EdgeInsets.only(top: 12), child: games)
+            else
+              LayoutBuilder(
+                builder: (context, constraints) {
+                  final height = _compactPreviewHeight(
+                    constraints.maxWidth,
+                    layout,
+                    snapshotAsync,
+                  );
+                  return Padding(
+                    padding: EdgeInsets.only(top: height > 0 ? 6 : 0),
+                    child: SizedBox(height: height, child: games),
+                  );
+                },
+              ),
           ],
         ),
       );
@@ -4430,7 +4548,6 @@ class _ForYouEventSection extends ConsumerWidget {
     final snapshot = state.valueOrNull;
     final gameCount = snapshot?.visibleGames.length ?? 1;
     if (gameCount == 0) return 0;
-    if (layout == DesktopCardLayout.grid) return 254;
     if (snapshot?.isGroupEvent == true ||
         snapshot?.isKnockoutTournament == true) {
       return _rowHeightFor(layout);
@@ -4694,7 +4811,7 @@ class _GamesStrip extends ConsumerWidget {
     required this.gameItemKeyFor,
     required this.onSelectGame,
     required this.onVisibleGameIdsChanged,
-    this.stretchSingleBoard = false,
+    this.phoneGrid = false,
   });
 
   final String eventId;
@@ -4707,7 +4824,7 @@ class _GamesStrip extends ConsumerWidget {
   final Key Function(String gameId) gameItemKeyFor;
   final ValueChanged<String> onSelectGame;
   final ValueChanged<List<String>> onVisibleGameIdsChanged;
-  final bool stretchSingleBoard;
+  final bool phoneGrid;
 
   /// The empty card slot: the loading state, and a card a strip has not
   /// built yet.
@@ -4783,7 +4900,7 @@ class _GamesStrip extends ConsumerWidget {
           key: const ValueKey<String>('for-you-games'),
           layout: layout,
           itemCount: games.length,
-          stretchSingleBoard: stretchSingleBoard,
+          phoneGrid: phoneGrid,
           deferBuildWhile: scrollBusy,
           placeholderBuilder: _cardPlaceholder,
           priorityIndex: selectedGameIndex,
@@ -4820,7 +4937,7 @@ class _GamesStrip extends ConsumerWidget {
           () => DesktopForYouGamesPreview(
             layout: layout,
             itemCount: kDesktopForYouGamesPerEvent,
-            stretchSingleBoard: stretchSingleBoard,
+            phoneGrid: phoneGrid,
             itemBuilder: _cardPlaceholder,
           ),
       error:

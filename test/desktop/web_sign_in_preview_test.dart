@@ -189,6 +189,13 @@ void main() {
         await tester.pump();
 
         expect(tester.getSize(find.byType(TournamentsPane)).width, size.width);
+        expect(find.text('Today'), findsOneWidget);
+        expect(find.text('Discovery'), findsOneWidget);
+        expect(find.byKey(const ValueKey('phone-dock-Events')), findsOneWidget);
+        expect(
+          find.byKey(const ValueKey('phone-dock-Events')).hitTestable(),
+          findsNothing,
+        );
         expect(find.byType(DesktopSidebar), findsNothing);
         expect(find.byType(DesktopTabBar), findsNothing);
         for (final label in ['Continue with Google', 'Continue with Apple']) {

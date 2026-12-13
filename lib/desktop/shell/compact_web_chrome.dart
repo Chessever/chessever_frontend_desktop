@@ -102,6 +102,7 @@ class CompactWebToolbar extends StatelessWidget {
 
 Future<void> showCompactWebMenu(
   BuildContext context, {
+  bool profile = false,
   required DesktopPane? currentPane,
   required DesktopTabsState tabs,
   required ValueChanged<DesktopPane> onOpenPane,
@@ -116,6 +117,7 @@ Future<void> showCompactWebMenu(
     context,
     builder:
         (dialogContext) => _CompactWebMenu(
+          profile: profile,
           currentPane: currentPane,
           tabs: tabs,
           onOpenPane: onOpenPane,
@@ -132,6 +134,7 @@ Future<void> showCompactWebMenu(
 
 class _CompactWebMenu extends HookConsumerWidget {
   const _CompactWebMenu({
+    required this.profile,
     required this.currentPane,
     required this.tabs,
     required this.onOpenPane,
@@ -143,6 +146,7 @@ class _CompactWebMenu extends HookConsumerWidget {
     required this.onBotvinnik,
   });
 
+  final bool profile;
   final DesktopPane? currentPane;
   final DesktopTabsState tabs;
   final ValueChanged<DesktopPane> onOpenPane;
@@ -186,10 +190,13 @@ class _CompactWebMenu extends HookConsumerWidget {
                 children: [
                   Row(
                     children: [
-                      const Expanded(
+                      Expanded(
                         child: Padding(
-                          padding: EdgeInsets.only(left: 8),
-                          child: Text('Menu', style: _sectionStyle),
+                          padding: const EdgeInsets.only(left: 8),
+                          child: Text(
+                            profile ? 'Profile' : 'Menu',
+                            style: _sectionStyle,
+                          ),
                         ),
                       ),
                       _ToolbarButton(
@@ -209,8 +216,38 @@ class _CompactWebMenu extends HookConsumerWidget {
                           alignment: Alignment.centerLeft,
                           child: DesktopUpdateChip(),
                         ),
+                        if (profile) ...[
+                          _MenuButton(
+                            icon: Icons.account_circle_outlined,
+                            label: 'My profile',
+                            onPress: () => select(onProfile),
+                          ),
+                          _MenuButton(
+                            icon: Icons.sports_esports_outlined,
+                            label: 'Play',
+                            onPress:
+                                () =>
+                                    select(() => onOpenPane(DesktopPane.play)),
+                          ),
+                          _MenuButton(
+                            icon: Icons.ondemand_video_outlined,
+                            label: SitePage.watch.label,
+                            onPress: () => openPage(SitePage.watch),
+                          ),
+                          _MenuButton(
+                            icon: Icons.people_outline,
+                            label: SitePage.creators.label,
+                            onPress: () => openPage(SitePage.creators),
+                          ),
+                        ],
                         for (final route in desktopMainRoutes)
-                          if (route.showInSidebar)
+                          if (route.showInSidebar &&
+                              (!profile ||
+                                  !const {
+                                    DesktopPane.tournaments,
+                                    DesktopPane.events,
+                                    DesktopPane.play,
+                                  }.contains(route.pane)))
                             _MenuButton(
                               icon: route.icon,
                               label: route.label,
@@ -218,17 +255,18 @@ class _CompactWebMenu extends HookConsumerWidget {
                               onPress:
                                   () => select(() => onOpenPane(route.pane)),
                             ),
-                        if (showBotvinnik)
+                        if (!profile && showBotvinnik)
                           _MenuButton(
                             icon: Icons.forum_outlined,
                             label: 'Botvinnik',
                             onPress: () => select(onBotvinnik),
                           ),
-                        _MenuButton(
-                          icon: Icons.account_circle_outlined,
-                          label: 'My profile',
-                          onPress: () => select(onProfile),
-                        ),
+                        if (!profile)
+                          _MenuButton(
+                            icon: Icons.account_circle_outlined,
+                            label: 'My profile',
+                            onPress: () => select(onProfile),
+                          ),
                         _MenuButton(
                           icon: Icons.settings_outlined,
                           label: 'Settings',
@@ -283,16 +321,18 @@ class _CompactWebMenu extends HookConsumerWidget {
                           onPress: () => more.value = !more.value,
                         ),
                         if (more.value) ...[
-                          _MenuButton(
-                            icon: Icons.ondemand_video_outlined,
-                            label: SitePage.watch.label,
-                            onPress: () => openPage(SitePage.watch),
-                          ),
-                          _MenuButton(
-                            icon: Icons.people_outline,
-                            label: SitePage.creators.label,
-                            onPress: () => openPage(SitePage.creators),
-                          ),
+                          if (!profile) ...[
+                            _MenuButton(
+                              icon: Icons.ondemand_video_outlined,
+                              label: SitePage.watch.label,
+                              onPress: () => openPage(SitePage.watch),
+                            ),
+                            _MenuButton(
+                              icon: Icons.people_outline,
+                              label: SitePage.creators.label,
+                              onPress: () => openPage(SitePage.creators),
+                            ),
+                          ],
                           _MenuButton(
                             icon: Icons.help_outline,
                             label: 'How to use',

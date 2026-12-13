@@ -66,6 +66,7 @@ import 'package:chessever/desktop/services/play/play_tournament_history_reposito
 import 'package:chessever/desktop/shell/command_palette.dart';
 import 'package:chessever/desktop/shell/compact_web_chrome.dart';
 import 'package:chessever/desktop/shell/compact_web_layout.dart';
+import 'package:chessever/desktop/shell/phone_web_home.dart';
 import 'package:chessever/desktop/shell/desktop_main_routes.dart';
 import 'package:chessever/desktop/shell/desktop_pane.dart';
 import 'package:chessever/desktop/shell/desktop_pane_navigation.dart';
@@ -507,33 +508,36 @@ class DesktopShell extends HookConsumerWidget {
             }
           }
 
-          Future<void> openCompactMenu() => showCompactWebMenu(
-            context,
-            currentPane: activeSidebarPane,
-            tabs: ref.read(desktopTabsProvider),
-            onOpenPane: (pane) {
-              closeCompactChat();
-              openPane(pane);
-            },
-            onOpenTab: (id) {
-              closeCompactChat();
-              tabsNotifier.activate(id);
-            },
-            onCloseTab: (id) => unawaited(closeTabWithUnsavedAnalysisGuard(id)),
-            onProfile: () {
-              closeCompactChat();
-              openCurrentUserProfileTab(ref);
-            },
-            onHelp: openHelp,
-            onFeedback:
-                () => unawaited(
-                  DesktopFeedbackDialog.show(
-                    context,
-                    screenshotKey: feedbackScreenshotKey,
-                  ),
-                ),
-            onBotvinnik: () => toggleBotvinnikDock(ref),
-          );
+          Future<void> openCompactMenu({bool profile = false}) =>
+              showCompactWebMenu(
+                context,
+                profile: profile,
+                currentPane: activeSidebarPane,
+                tabs: ref.read(desktopTabsProvider),
+                onOpenPane: (pane) {
+                  closeCompactChat();
+                  openPane(pane);
+                },
+                onOpenTab: (id) {
+                  closeCompactChat();
+                  tabsNotifier.activate(id);
+                },
+                onCloseTab:
+                    (id) => unawaited(closeTabWithUnsavedAnalysisGuard(id)),
+                onProfile: () {
+                  closeCompactChat();
+                  openCurrentUserProfileTab(ref);
+                },
+                onHelp: openHelp,
+                onFeedback:
+                    () => unawaited(
+                      DesktopFeedbackDialog.show(
+                        context,
+                        screenshotKey: feedbackScreenshotKey,
+                      ),
+                    ),
+                onBotvinnik: () => toggleBotvinnikDock(ref),
+              );
 
           void goBackFromCompactWorkspace() {
             if (ref.read(botvinnikDockVisibleProvider)) {
@@ -969,7 +973,7 @@ class DesktopShell extends HookConsumerWidget {
                               ),
                               content: Column(
                                 children: [
-                                  if (compactWeb)
+                                  if (compactWeb && !tabsState.isHomeVisible)
                                     CompactWebToolbar(
                                       title: switch (tabsState.active?.kind) {
                                         TabKind.tournaments => 'ChessEver',
@@ -980,16 +984,13 @@ class DesktopShell extends HookConsumerWidget {
                                           tabsState.active?.title ??
                                               'ChessEver',
                                       },
-                                      onBack:
-                                          tabsState.isHomeVisible
-                                              ? null
-                                              : goBackFromCompactWorkspace,
+                                      onBack: goBackFromCompactWorkspace,
                                       onSearch:
                                           () => unawaited(openCommandPalette()),
                                       onMenu:
                                           () => unawaited(openCompactMenu()),
                                     )
-                                  else if (!boardFocusActive)
+                                  else if (!compactWeb && !boardFocusActive)
                                     RepaintBoundary(
                                       child: DesktopTabBar(
                                         onOpenUserProfile:
@@ -1002,16 +1003,58 @@ class DesktopShell extends HookConsumerWidget {
                                       ),
                                     ),
                                   Expanded(
-                                    child: _ShellWorkspaces(
-                                      tabs: tabsState,
-                                      pageStorageBucket: tabPageStorageBucket,
-                                      feedbackScreenshotKey:
-                                          feedbackScreenshotKey,
-                                      compact: compactWeb,
-                                      boardFocus: boardFocusActive,
-                                      onActivate: tabsNotifier.activate,
+                                    key: const ValueKey('shell-workspaces'),
+                                    child: PhoneWebActions(
+                                      onPane: (pane) => openPane(pane),
+                                      onProfile:
+                                          () => unawaited(
+                                            openCompactMenu(profile: true),
+                                          ),
+                                      onBotvinnik:
+                                          () => toggleBotvinnikDock(ref),
+                                      onSearch:
+                                          () => unawaited(openCommandPalette()),
+                                      child: _ShellWorkspaces(
+                                        tabs: tabsState,
+                                        pageStorageBucket: tabPageStorageBucket,
+                                        feedbackScreenshotKey:
+                                            feedbackScreenshotKey,
+                                        compact: compactWeb,
+                                        boardFocus: boardFocusActive,
+                                        onActivate: tabsNotifier.activate,
+                                      ),
                                     ),
                                   ),
+                                  if (compactWeb &&
+                                      tabsState.active?.kind == TabKind.events)
+                                    Consumer(
+                                      builder: (context, ref, _) {
+                                        if (ref.watch(
+                                              botvinnikDockVisibleProvider,
+                                            ) ||
+                                            MediaQuery.viewInsetsOf(
+                                                  context,
+                                                ).bottom >
+                                                0 ||
+                                            MediaQuery.sizeOf(context).height <
+                                                500) {
+                                          return const SizedBox.shrink();
+                                        }
+                                        return PhoneRootDock(
+                                          events: true,
+                                          onHome: tabsNotifier.showHome,
+                                          onEvents:
+                                              () =>
+                                                  openPane(DesktopPane.events),
+                                          onBotvinnik:
+                                              () => toggleBotvinnikDock(ref),
+                                          onProfile:
+                                              () => unawaited(
+                                                openCompactMenu(profile: true),
+                                              ),
+                                        );
+                                      },
+                                    ),
                                 ],
                               ),
                             ),

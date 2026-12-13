@@ -1362,6 +1362,18 @@ class _CardPlayerLine extends StatelessWidget {
   }
 }
 
+/// Only Today's miniature boards have two identities in a half-phone width.
+/// Leave tournament grids, board rails and the desktop card metrics intact.
+class PhonePreviewGrid extends InheritedWidget {
+  const PhonePreviewGrid({super.key, required super.child});
+
+  static bool of(BuildContext context) =>
+      context.dependOnInheritedWidgetOfExactType<PhonePreviewGrid>() != null;
+
+  @override
+  bool updateShouldNotify(PhonePreviewGrid oldWidget) => false;
+}
+
 class _GridLayout extends StatelessWidget {
   const _GridLayout({
     required this.data,
@@ -1378,6 +1390,8 @@ class _GridLayout extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final miniature = PhonePreviewGrid.of(context);
+    final inset = miniature ? 6.0 : _kGridCardPadding;
     return MotionCard(
       borderRadius: 12,
       // Hover eases fill and border from the [MotionCard]'s own 140 ms
@@ -1424,14 +1438,12 @@ class _GridLayout extends StatelessWidget {
         // Vertical only: the rows pad themselves, and the board area spans
         // the card's full inner width so a lock can sit centred in the
         // gutter beside the board.
-        padding: const EdgeInsets.symmetric(vertical: _kGridCardPadding),
+        padding: EdgeInsets.symmetric(vertical: inset),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             Padding(
-              padding: const EdgeInsets.symmetric(
-                horizontal: _kGridCardPadding,
-              ),
+              padding: EdgeInsets.symmetric(horizontal: inset),
               child: DesktopDesaturated(
                 enabled: lockedReason != null,
                 child: _PlayerRow(
@@ -1443,7 +1455,7 @@ class _GridLayout extends StatelessWidget {
                 ),
               ),
             ),
-            const SizedBox(height: 10),
+            SizedBox(height: miniature ? 5 : 10),
             Expanded(
               // Build the eval-bar + board-preview square *off the cell
               // width*, not via AspectRatio inside the Expanded. The
@@ -1462,7 +1474,7 @@ class _GridLayout extends StatelessWidget {
                 builder: (context, constraints) {
                   // The board still fits inside the side padding the
                   // player rows use.
-                  final w = constraints.maxWidth - 2 * _kGridCardPadding;
+                  final w = constraints.maxWidth - 2 * inset;
                   final h = constraints.maxHeight;
                   if (!w.isFinite || w <= 0) {
                     return const SizedBox.shrink();
@@ -1551,11 +1563,9 @@ class _GridLayout extends StatelessWidget {
                 },
               ),
             ),
-            const SizedBox(height: 10),
+            SizedBox(height: miniature ? 5 : 10),
             Padding(
-              padding: const EdgeInsets.symmetric(
-                horizontal: _kGridCardPadding,
-              ),
+              padding: EdgeInsets.symmetric(horizontal: inset),
               child: DesktopDesaturated(
                 enabled: lockedReason != null,
                 child: _PlayerRow(
@@ -1822,6 +1832,84 @@ class _PlayerRow extends StatelessWidget {
         ((isWhite && data.activePlayer == Side.white) ||
             (!isWhite && data.activePlayer == Side.black));
     final isClockRunning = isOngoing && isOnMove && data.lastMoveTime != null;
+
+    if (PhonePreviewGrid.of(context)) {
+      return MediaQuery.withClampedTextScaling(
+        maxScaleFactor: 1.15,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                BackfilledFederationFlag(
+                  federation: fed,
+                  fideId: fideId,
+                  width: 15,
+                  height: 11,
+                  borderRadius: BorderRadius.circular(2),
+                ),
+                const SizedBox(width: 4),
+                if (title.isNotEmpty) ...[
+                  DesktopPlainPlayerTitle(
+                    title: title,
+                    compact: true,
+                    color: kPrimaryColor,
+                  ),
+                  const SizedBox(width: 4),
+                ],
+                Expanded(
+                  child: Text(
+                    displayName.isEmpty
+                        ? 'Unknown'
+                        : desktopCompactPlayerNameParts(
+                          displayName,
+                        ).displayLabel,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                      fontSize: 12,
+                      height: 1.2,
+                      color: kWhiteColor,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+            SizedBox(
+              height: 20,
+              child: Row(
+                children: [
+                  if (rating > 0)
+                    Text(
+                      '$rating',
+                      style: const TextStyle(
+                        color: kWhiteColor70,
+                        fontSize: 11,
+                      ),
+                    ),
+                  const Spacer(),
+                  if (hasClockData && isOngoing)
+                    _ClockPill(
+                      clockSeconds: clockSeconds,
+                      clockCentiseconds: clockCentiseconds,
+                      lastMoveTime: data.lastMoveTime,
+                      isActive: isClockRunning,
+                      compact: true,
+                    )
+                  else if (result.isNotEmpty)
+                    _ResultBadge(
+                      label: result,
+                      compact: true,
+                      color: _resultBadgeColor(data.status, isWhite),
+                    ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      );
+    }
 
     return Row(
       children: [

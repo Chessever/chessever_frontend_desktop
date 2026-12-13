@@ -178,7 +178,22 @@ and the browser's compositor-thread scrolling never applies:
 | Paid collections (22.61.0, Trello #1457) | Same, Stripe Checkout | A collection sold on its own (`offer.mode` `paid` or `paid_discount`) shows its price and one action, "Buy for $X", in the Premium paywall's frame (`collection_purchase_dialog.dart`). The `collection-purchase` edge function creates the Checkout Session and builds the return URLs. Desktop opens Checkout in the system browser after the `checkout.stripe.com` host check, sends `return_to` `desktop` (release) or `desktop-dev`, polls `confirm` every 3 s for up to 3 min while the dialog is open, offers "I've paid, check again", and takes `<urlScheme>://billing/collection-success|collection-cancel`. The browser leaves for Checkout in the same tab (`lib/web/collection_checkout_page*.dart`) and comes back to `/collections/<slug>?purchase=success&session_id=...`; `web_boot.dart` reads and strips those keys before `WebUrlSync` starts, and the signed-in shell confirms them. Only the server's `confirm` answer unlocks or celebrates ("It's yours."). Every collections read sends `offers=stripe`; the Mac App Store edition sends `offers=mac_app_store`, never sees a paid collection and never shows a price or a buy action |
 | Publishing collections (23.1.1, 23.1.2) | Same publisher surface | The browser shell runs the same `lib/desktop/` code: Library folder publishing (including the Author's channels field), and Collections' "My books" for accounts the console calls a publisher (`GET /api/superadmin/me`): create a draft book, edit details, cover and author photo, set the offer and PGN copy rules, edit the section tree, import a PGN file (browser file picker; `.gz` decoded in Dart, no `dart:io`), submit for review, unpublish, archive, restore, and read readers and sales (gamebase stats plus the `affiliate_collection_stats` RPC on the signed-in session). A reader account sees none of it. Live end-to-end verification still needs a publisher-granted E2E account: the configured E2E account holds no publisher role, so `/me` and create answer 403 and nothing is created |
 | Sidebar number shortcuts | Same as desktop | Cmd/Ctrl+1 through 9, then 0 follow the visible primary routes; labels and bindings share `desktop_main_routes.dart` |
-| Phone-sized browser | Touch layout on narrow screens and short landscape viewports | The header provides Back, Search and Menu. Events open games with a tap. The game workspace gives the board, moves, round games and available streams their own views. Library previews and single-game Play tools also have separate views. |
+| Phone-sized browser | Touch layout on narrow screens and short landscape viewports | Home starts on Today. Existing workspaces retain Back, Search and Menu. The game workspace gives the board, moves, round games and available streams their own views. Library previews and single-game Play tools also have separate views. |
+
+## Phone Home
+
+In a browser under 700 logical pixels wide, or under 1000 wide and 500
+high, Home opens on Today between My Space and Discovery. Tap a heading
+or swipe the content to switch pages. Horizontal lists handle their own
+drags. Tap Today again to scroll to the top. The grid shows up to four
+games per broadcast and opens the existing game workspace with the round
+context. Search, game view, filters and Live first use the web controls.
+
+The floating bar opens Home, the web Events directory, Botvinnik when
+enabled, and Profile. Profile includes Play, Watch and Chess Creators.
+Discovery → Tournaments opens the broadcast date browser. My Space and
+Discovery use existing workspace tabs. Feed and Stories are omitted.
+The sign-in preview remains read-only and the access policy is unchanged.
 
 ## Packages weighed (pub.dev, 2026-10-28)
 
@@ -199,7 +214,10 @@ and the browser's compositor-thread scrolling never applies:
 - The compact browser presents one board at a time. Open boards remain
   available under Menu. Simultaneous Round Wall viewing uses the wide layout.
 - The phone layouts have Chrome Wasm widget coverage. A signed-in release
-  check on physical iOS Safari and Android Chrome is still pending.
+  check on physical iOS Safari and Android Chrome is still pending. Check
+  edge swipes with browser controls visible and collapsed. Touch layouts
+  request horizontal overscroll containment, but the OS or browser can
+  reserve edge gestures. All three pages remain reachable by tapping.
 - Firefox and real Safari have not been driven: Playwright's Firefox cannot
   start from the agent sandbox here, and Safari needs a visible window.
   WebKit showed event covers black (`texImage2D: the ImageBitmap has been
