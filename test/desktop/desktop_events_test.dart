@@ -2,6 +2,8 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:http/http.dart' as http;
@@ -385,6 +387,12 @@ void main() {
   ) async {
     await tester.binding.setSurfaceSize(const Size(1280, 800));
     addTearDown(() => tester.binding.setSurfaceSize(null));
+    const editionName =
+        '2026 International Championship and National Federation Qualifiers';
+    const sectionName =
+        'Open Championship for National Federation Qualifiers and Invited Players';
+    const roundName =
+        'Round 1 International Championship and National Federation Qualifiers';
     final client = MockClient(
       (request) async => http.Response(
         jsonEncode({
@@ -400,16 +408,16 @@ void main() {
           'initialSection': 'games',
           'coverage': ['standings', 'players', 'board-prizes'],
           'editions': [
-            {'id': '2026', 'title': '2026'},
+            {'id': '2026', 'title': editionName},
           ],
           'tours': [
-            {'id': 'open', 'title': 'Open'},
+            {'id': 'open', 'title': sectionName},
             {'id': 'women', 'title': 'Women'},
           ],
           'canCombine': true,
           'tour': request.url.queryParameters['tour'],
           'rounds': [
-            {'id': 'round-1', 'slug': 'round-1', 'title': 'Round 1'},
+            {'id': 'round-1', 'slug': 'round-1', 'title': roundName},
           ],
         }),
         200,
@@ -500,13 +508,30 @@ void main() {
     expect(news.hitTestable(), findsOneWidget);
     expect(tester.getCenter(roundPicker), narrowRound);
     expect(roundPicker.hitTestable(), findsOneWidget);
+    void expectFullOption(String title) {
+      final option = find.text(title);
+      final paragraph = tester.renderObject<RenderParagraph>(option);
+      final finalLetter = paragraph.getBoxesForSelection(
+        TextSelection(baseOffset: title.length - 1, extentOffset: title.length),
+      );
+      expect(paragraph.didExceedMaxLines, isFalse);
+      expect(finalLetter, hasLength(1));
+      expect(finalLetter.single.left, lessThan(paragraph.size.width));
+      expect(finalLetter.single.top, greaterThan(0));
+      final bounds = tester.getRect(option);
+      expect(bounds.left, greaterThanOrEqualTo(0));
+      expect(bounds.right, lessThanOrEqualTo(390));
+    }
+
+    await tester.tap(editionPicker);
+    await tester.pumpAndSettle();
+    expectFullOption(editionName);
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await tester.pumpAndSettle();
     await tester.tap(roundPicker);
     await tester.pumpAndSettle();
-    final roundOption = find.byWidgetPredicate(
-      (widget) => widget is Text && widget.data == 'Round 1',
-    );
-    expect(roundOption, findsOneWidget);
-    await tester.tap(roundOption);
+    expectFullOption(roundName);
+    await tester.tap(find.text(roundName));
     await tester.pumpAndSettle();
     expect(
       container.read(desktopWebLocationProvider),
@@ -514,9 +539,10 @@ void main() {
     );
     await tester.tap(sectionPicker);
     await tester.pumpAndSettle();
+    expectFullOption(sectionName);
     final combinedOption = find.text('Combined');
     final combinedY = tester.getCenter(combinedOption).dy;
-    expect(combinedY, lessThan(tester.getCenter(find.text('Open')).dy));
+    expect(combinedY, lessThan(tester.getCenter(find.text(sectionName)).dy));
     expect(combinedY, lessThan(tester.getCenter(find.text('Women')).dy));
     await tester.tap(combinedOption);
     await tester.pumpAndSettle();

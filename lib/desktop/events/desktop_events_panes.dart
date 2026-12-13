@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 import 'package:flutter/foundation.dart' show kIsWeb;
@@ -1444,12 +1445,30 @@ class _EventOption extends StatelessWidget {
       );
       options[count == 1 ? title : '$title ($count)'] = item['id'] as String;
     }
+    const fieldWidth = 195.0;
+    final menuWidth =
+        (MediaQuery.sizeOf(context).width - 16).clamp(0.0, 360.0).toDouble();
+    final titles = {
+      for (final entry in options.entries) entry.value: entry.key,
+    };
     final select = SizedBox(
-      width: 195,
-      child: FSelect<String>(
+      width: fieldWidth,
+      child: FSelect<String>.rich(
         key: ValueKey((label, selection)),
         initialValue: selection,
-        items: options,
+        format: (value) => titles[value] ?? '',
+        popoverConstraints: FPortalConstraints(
+          minWidth: math.min(fieldWidth, menuWidth),
+          maxWidth: menuWidth,
+          maxHeight: 300,
+        ),
+        children: [
+          for (final MapEntry(:key, :value) in options.entries)
+            FSelectItem<String>(
+              value: value,
+              title: Text(key, softWrap: true, overflow: TextOverflow.visible),
+            ),
+        ],
         onChange: (value) {
           if (value != null && value != selection) onChange(value);
         },
