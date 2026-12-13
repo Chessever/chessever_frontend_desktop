@@ -1,15 +1,18 @@
+import 'dart:math' as math;
 import 'dart:ui' show ImageFilter;
 
-import 'package:flutter/widgets.dart';
-import 'package:forui/forui.dart' show FIcons;
 import 'package:flutter/rendering.dart' show ScrollDirection;
+import 'package:flutter/widgets.dart';
 import 'package:flutter_svg/flutter_svg.dart';
+import 'package:forui/forui.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
+import 'package:motor/motor.dart';
 
 import 'package:chessever/chat/botvinnik_provider.dart';
 import 'package:chessever/chat/chat_api.dart';
 import 'package:chessever/desktop/shell/desktop_pane.dart';
 import 'package:chessever/desktop/widgets/desktop_tappable.dart';
+import 'package:chessever/desktop/widgets/desktop_tooltip.dart';
 import 'package:chessever/desktop/widgets/desktop_user_profile_button.dart';
 import 'package:chessever/desktop/widgets/editorial/inbox_unread_anchor.dart';
 import 'package:chessever/theme/app_theme.dart';
@@ -206,13 +209,20 @@ class PhoneWebHome extends StatefulWidget {
     required this.onTodayTop,
     required this.onSearch,
     required this.todayControls,
+    this.liveFirst = false,
+    this.onLiveFirst,
     required this.dockBuilder,
   });
+
+  // Clear the 72pt dock, 16pt margin, two 58pt buttons and their 12pt gap.
+  static const double todayBottomPadding = 224;
 
   final Widget today;
   final Widget space;
   final Widget discovery;
   final Widget todayControls;
+  final bool liveFirst;
+  final VoidCallback? onLiveFirst;
   final VoidCallback onTodayTop;
   final VoidCallback onSearch;
   final Widget Function(VoidCallback onHome) dockBuilder;
@@ -274,7 +284,7 @@ class _PhoneWebHomeState extends State<PhoneWebHome> {
       SingleChildScrollView(
         key: PageStorageKey(page),
         controller: controller,
-        padding: const EdgeInsets.fromLTRB(16, 12, 16, 88),
+        padding: const EdgeInsets.fromLTRB(16, 12, 16, 154),
         child: content,
       );
 
@@ -285,65 +295,20 @@ class _PhoneWebHomeState extends State<PhoneWebHome> {
             ? Duration.zero
             : const Duration(milliseconds: 210);
     final tabs = _Titles(controller: _pages, page: _page, onTap: _select);
-    final tools = Row(
-      children: [
-        Expanded(
-          child: DesktopTappable(
-            semanticsLabel: 'Search',
-            onPress: widget.onSearch,
-            child: ExcludeSemantics(
-              child: Container(
-                height: 44,
-                decoration: BoxDecoration(
-                  color: kBlack3Color,
-                  borderRadius: BorderRadius.circular(22),
-                ),
-                padding: const EdgeInsets.symmetric(horizontal: 16),
-                child: const Row(
-                  children: [
-                    Icon(FIcons.search, size: 18, color: kWhiteColor70),
-                    SizedBox(width: 9),
-                    Flexible(
-                      child: Text(
-                        'Search',
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(color: kWhiteColor70, fontSize: 15),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ),
-          ),
-        ),
-        if (_page == _Page.today) ...[
-          const SizedBox(width: 8),
-          widget.todayControls,
-        ],
-      ],
-    );
     return Column(
       children: [
-        // Keep controls clear of clocks and board tap targets. Short
-        // landscape windows fit the entire header on one line.
+        // Reserve the web filter's slot on every page so the titles don't
+        // move under the finger when a horizontal drag changes the page.
         Padding(
-          padding: const EdgeInsets.fromLTRB(12, 6, 12, 0),
-          child: LayoutBuilder(
-            builder: (context, bounds) {
-              if (bounds.maxWidth >= 590) {
-                return Row(
-                  children: [
-                    Expanded(flex: 3, child: tabs),
-                    const SizedBox(width: 12),
-                    Expanded(flex: 2, child: tools),
-                  ],
-                );
-              }
-              return Column(
-                children: [tabs, const SizedBox(height: 12), tools],
-              );
-            },
+          padding: const EdgeInsets.fromLTRB(8, 6, 8, 0),
+          child: Row(
+            children: [
+              Expanded(child: tabs),
+              SizedBox.square(
+                dimension: 44,
+                child: _page == _Page.today ? widget.todayControls : null,
+              ),
+            ],
           ),
         ),
         Expanded(
@@ -384,11 +349,26 @@ class _PhoneWebHomeState extends State<PhoneWebHome> {
               ),
               Align(
                 alignment: Alignment.bottomCenter,
-                child: AnimatedSlide(
-                  duration: duration,
-                  curve: Curves.easeOutCubic,
-                  offset: _hidden ? const Offset(0, 1.2) : Offset.zero,
-                  child: widget.dockBuilder(() => _select(_Page.today)),
+                child: ExcludeFocus(
+                  excluding: _hidden,
+                  child: ExcludeSemantics(
+                    excluding: _hidden,
+                    child: IgnorePointer(
+                      ignoring: _hidden,
+                      child: AnimatedSlide(
+                        duration: duration,
+                        curve: Curves.easeOutCubic,
+                        offset: _hidden ? const Offset(0, 1.1) : Offset.zero,
+                        child: _HomeActions(
+                          onSearch: widget.onSearch,
+                          onLiveFirst:
+                              _page == _Page.today ? widget.onLiveFirst : null,
+                          liveFirst: widget.liveFirst,
+                          dock: widget.dockBuilder(() => _select(_Page.today)),
+                        ),
+                      ),
+                    ),
+                  ),
                 ),
               ),
             ],
@@ -397,6 +377,265 @@ class _PhoneWebHomeState extends State<PhoneWebHome> {
       ],
     );
   }
+}
+
+/// Home's dock and buttons slide as one. Only the individual controls take
+/// taps, so boards under the rest of this overlay still accept gestures.
+class _HomeActions extends StatelessWidget {
+  const _HomeActions({
+    required this.onSearch,
+    required this.onLiveFirst,
+    required this.liveFirst,
+    required this.dock,
+  });
+
+  final VoidCallback onSearch;
+  final VoidCallback? onLiveFirst;
+  final bool liveFirst;
+  final Widget dock;
+
+  @override
+  Widget build(BuildContext context) {
+    // InkFabSize.regular in the phone app, adapted to the browser viewport.
+    final size = MediaQuery.sizeOf(context);
+    final disc = (52.0 * math.min(size.width / 393, size.height / 852)).clamp(
+      50.0,
+      58.0,
+    );
+    return LayoutBuilder(
+      builder: (context, bounds) {
+        // Very short browser windows put the buttons side by side. Keep
+        // both full-sized and keep Search in the trailing corner.
+        const dockSlot = 72.0;
+        const margin = 16.0;
+        final aboveDock = bounds.maxHeight - dockSlot - margin;
+        // In short landscape viewports a vertical stack covers the top
+        // collection cards. Use the open space beside the centered dock.
+        final besideDock = bounds.maxWidth >= 540 && bounds.maxHeight < 420;
+        final buttons = Padding(
+          padding: const EdgeInsetsDirectional.only(end: margin),
+          child: Flex(
+            mainAxisSize: MainAxisSize.min,
+            direction:
+                besideDock || aboveDock < 2 * disc + 12
+                    ? Axis.horizontal
+                    : Axis.vertical,
+            spacing: 12,
+            children: [
+              if (onLiveFirst != null)
+                _GlassButton(
+                  label: liveFirst ? 'Turn off Live first' : 'Live first',
+                  liveFirst: liveFirst,
+                  onPress: onLiveFirst!,
+                  disc: disc,
+                ),
+              _GlassButton(
+                key: const ValueKey('phone-home-search'),
+                label: 'Search',
+                onPress: onSearch,
+                disc: disc,
+              ),
+            ],
+          ),
+        );
+        if (besideDock) {
+          final side = 2 * disc + 12 + margin;
+          return SizedBox(
+            height: dockSlot,
+            child: Stack(
+              alignment: AlignmentDirectional.centerEnd,
+              children: [
+                Center(
+                  child: Padding(
+                    padding: EdgeInsets.symmetric(horizontal: side),
+                    child: dock,
+                  ),
+                ),
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 8),
+                  child: buttons,
+                ),
+              ],
+            ),
+          );
+        }
+        if (aboveDock < disc) {
+          return Row(children: [Expanded(child: dock), buttons]);
+        }
+        return Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Align(alignment: AlignmentDirectional.centerEnd, child: buttons),
+            const SizedBox(height: margin),
+            SizedBox(height: dockSlot, child: dock),
+          ],
+        );
+      },
+    );
+  }
+}
+
+/// Matches the native SearchInkFab and LiveFirstCapsule, with the web
+/// shell's keyboard, tooltip and button handling.
+class _GlassButton extends StatelessWidget {
+  const _GlassButton({
+    super.key,
+    required this.label,
+    required this.onPress,
+    required this.disc,
+    this.liveFirst,
+  });
+
+  final String label;
+  final VoidCallback onPress;
+  final double disc;
+  final bool? liveFirst;
+
+  static const _ink = Color(0xE0FFFFFF);
+  static const _shadow = BoxDecoration(
+    shape: BoxShape.circle,
+    boxShadow: [
+      BoxShadow(color: Color(0x40000000), blurRadius: 6, offset: Offset(0, 2)),
+    ],
+  );
+
+  @override
+  Widget build(BuildContext context) {
+    final reduceMotion = MediaQuery.disableAnimationsOf(context);
+    final glyph = disc * 0.42;
+    final plate = Color.lerp(
+      kBackgroundColor,
+      kBlack2Color,
+      .5,
+    )!.withValues(alpha: .58);
+    return DesktopTooltip(
+      message: label,
+      child: Semantics(
+        toggled: liveFirst,
+        child: MouseRegion(
+          cursor: SystemMouseCursors.click,
+          child: FTappable(
+            semanticsLabel: label,
+            excludeSemantics: true,
+            onPress: onPress,
+            style:
+                (style) => style.copyWith(
+                  motion:
+                      (_) =>
+                          reduceMotion
+                              ? FTappableMotion.none
+                              : FTappableMotion(
+                                bounceTween: Tween<double>(begin: 1, end: .9),
+                              ),
+                ),
+            child: SingleMotionBuilder(
+              motion: const CupertinoMotion.snappy(
+                duration: Duration(milliseconds: 380),
+              ),
+              active: !reduceMotion,
+              value: liveFirst == true ? 1 : 0,
+              builder: (context, value, _) {
+                final t = value.clamp(0.0, 1.0);
+                return Container(
+                  width: disc,
+                  height: disc,
+                  decoration: _shadow,
+                  child: CustomPaint(
+                    foregroundPainter: const _GlassRim(),
+                    child: ClipOval(
+                      child: BackdropFilter(
+                        filter: ImageFilter.blur(sigmaX: 14, sigmaY: 14),
+                        child: ColoredBox(
+                          color: Color.alphaBlend(
+                            kPrimaryColor.withValues(alpha: .16 * t),
+                            plate,
+                          ),
+                          child: Center(
+                            child:
+                                liveFirst == null
+                                    ? SvgPicture.asset(
+                                      'assets/svgs/search.svg',
+                                      width: glyph,
+                                      height: glyph,
+                                      colorFilter: const ColorFilter.mode(
+                                        _ink,
+                                        BlendMode.srcIn,
+                                      ),
+                                    )
+                                    : CustomPaint(
+                                      size: Size.square(glyph),
+                                      painter: _LiveGlyph(t),
+                                    ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                );
+              },
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _GlassRim extends CustomPainter {
+  const _GlassRim();
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    const rim = LinearGradient(
+      begin: Alignment.topCenter,
+      end: Alignment.bottomCenter,
+      colors: [Color(0x29FFFFFF), Color(0x0AFFFFFF)],
+    );
+    final paint =
+        Paint()
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 1
+          ..shader = rim.createShader(Offset.zero & size);
+    canvas.drawCircle(
+      size.center(Offset.zero),
+      size.shortestSide / 2 - .5,
+      paint,
+    );
+  }
+
+  @override
+  bool shouldRepaint(_GlassRim oldDelegate) => false;
+}
+
+/// The phone's 24-unit live mark. The dot stays blue while the waves
+/// spread once on a toggle and take on the active color.
+class _LiveGlyph extends CustomPainter {
+  const _LiveGlyph(this.t);
+  final double t;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final unit = size.shortestSide / 24;
+    final center = size.center(Offset.zero);
+    final spread = math.sin(math.pi * t);
+    canvas.drawCircle(center, 2.9 * unit, Paint()..color = kPrimaryColor);
+    final pen =
+        Paint()
+          ..color = Color.lerp(_GlassButton._ink, kPrimaryColor, t)!
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 2.4 * unit
+          ..strokeCap = StrokeCap.round;
+    const halfSweep = 50 * math.pi / 180;
+    for (final radius in [6.1 + .35 * spread, 10.5 + .7 * spread]) {
+      final rect = Rect.fromCircle(center: center, radius: radius * unit);
+      for (final facing in const [0.0, math.pi]) {
+        canvas.drawArc(rect, facing - halfSweep, 2 * halfSweep, false, pen);
+      }
+    }
+  }
+
+  @override
+  bool shouldRepaint(_LiveGlyph oldDelegate) => oldDelegate.t != t;
 }
 
 class _RetainedToday extends StatefulWidget {
@@ -448,7 +687,7 @@ class _Titles extends StatelessWidget {
                   child: DesktopTappable(
                     onPress: () => onTap(tab),
                     child: Padding(
-                      padding: const EdgeInsets.symmetric(horizontal: 8),
+                      padding: const EdgeInsets.symmetric(horizontal: 3),
                       child: Center(
                         child: FittedBox(
                           fit: BoxFit.scaleDown,
@@ -524,14 +763,14 @@ class PhoneHomeButton extends StatelessWidget {
   Widget build(BuildContext context) => DesktopTappable(
     semanticsLabel: label,
     onPress: onPress,
-    child: Container(
+    child: SizedBox(
       width: 44,
       height: 44,
-      decoration: BoxDecoration(
-        shape: BoxShape.circle,
-        color: active ? kPrimaryColor : kBlack3Color,
+      child: Icon(
+        icon,
+        color: active ? kPrimaryColor : kWhiteColor70,
+        size: 20,
       ),
-      child: Icon(icon, color: active ? kBlackColor : kWhiteColor, size: 22),
     ),
   );
 }

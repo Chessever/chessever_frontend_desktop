@@ -155,14 +155,23 @@ class _PremiumCollectionCard extends ConsumerWidget {
 /// whole scene on renderers without a raster cache (Flutter web, Impeller), so
 /// the desktop shell only drifts the mosaic while its card is hovered.
 class FavoritePlayersGridBackground extends HookConsumerWidget {
-  const FavoritePlayersGridBackground({super.key, this.animate = true});
+  const FavoritePlayersGridBackground({
+    super.key,
+    this.animate = true,
+    this.readOnlyPresentation = false,
+  });
 
   final bool animate;
+  final bool readOnlyPresentation;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final favoritesAsync = ref.watch(favoritePlayersProviderNew);
-    final favorites = favoritesAsync.valueOrNull ?? [];
+    final favorites =
+        readOnlyPresentation
+            ? const <FavoritePlayer>[]
+            : ref.watch(favoritePlayersProviderNew).valueOrNull ??
+                const <FavoritePlayer>[];
+    final shouldAnimate = animate && favorites.isNotEmpty;
 
     // Animation controller for infinite horizontal scroll
     final animationController = useAnimationController(
@@ -176,14 +185,14 @@ class FavoritePlayersGridBackground extends HookConsumerWidget {
       if (disableAnimations) {
         animationController.stop();
         animationController.value = 0;
-      } else if (animate) {
+      } else if (shouldAnimate) {
         // Resumes from where a paused drift stopped.
         animationController.repeat();
       } else {
         animationController.stop();
       }
       return null;
-    }, [animationController, disableAnimations, animate]);
+    }, [animationController, disableAnimations, shouldAnimate]);
 
     if (favorites.isEmpty) {
       return const _EmptyFavoritesPlaceholder();

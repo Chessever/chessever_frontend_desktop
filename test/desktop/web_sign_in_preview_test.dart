@@ -191,6 +191,10 @@ void main() {
         expect(tester.getSize(find.byType(TournamentsPane)).width, size.width);
         expect(find.text('Today'), findsOneWidget);
         expect(find.text('Discovery'), findsOneWidget);
+        for (final label in ['Favorites', 'Countrymen']) {
+          expect(find.text(label), findsOneWidget);
+          expect(find.text(label).hitTestable(), findsNothing);
+        }
         expect(find.byKey(const ValueKey('phone-dock-Events')), findsOneWidget);
         expect(
           find.byKey(const ValueKey('phone-dock-Events')).hitTestable(),

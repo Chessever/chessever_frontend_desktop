@@ -18,6 +18,10 @@ import 'package:chessever/desktop/services/editorial/inbox_provider.dart';
 import 'package:chessever/desktop/services/play/play_profile_repository.dart';
 import 'package:chessever/desktop/widgets/desktop_favorites_mosaic.dart';
 import 'package:chessever/providers/country_dropdown_provider.dart';
+import 'package:chessever/providers/favorite_players_provider.dart';
+import 'package:chessever/providers/favorite_events_provider.dart';
+import 'package:chessever/repository/favorites/models/favorite_player.dart';
+import 'package:chessever/repository/favorites/models/favorite_event.dart';
 import 'package:chessever/repository/authentication/auth_repository.dart';
 import 'package:chessever/repository/authentication/model/auth_state.dart';
 import 'package:chessever/revenue_cat_service/subscribe_state.dart';
@@ -74,12 +78,18 @@ void main() {
     ValueChanged<GroupEventCardModel>? onOpenTournament,
     bool showDiscoveryChrome = false,
     List<Object>? phoneActions,
+    bool hasLive = true,
   }) {
     final visibleEvents = feedEvents ?? events;
     final boardPreviews = feedSnapshots ?? snapshots;
     return ProviderScope(
       overrides: [
         if (phoneActions != null) ...[
+          tournamentLiveGameEventIdsProvider.overrideWithValue(
+            hasLive ? {events.first.id} : <String>{},
+          ),
+          favoritePlayersProviderNew.overrideWith(_NoFavoritePlayers.new),
+          favoriteEventsProvider.overrideWith(_NoFavoriteEvents.new),
           tournamentLiveFirstStoreProvider.overrideWithValue(
             _PhonePreferences(),
           ),
@@ -225,6 +235,19 @@ void main() {
     expect(find.text('Stories'), findsNothing);
     final card = find.byType(LiveDesktopGameCard).first;
     final first = tester.element(card);
+    final search = find.bySemanticsLabel('Search');
+    final live = find.bySemanticsLabel('Live first');
+    expect(tester.getCenter(search).dx, greaterThan(240));
+    expect(tester.getCenter(live).dx, tester.getCenter(search).dx);
+    expect(
+      tester.getBottomLeft(live).dy,
+      lessThan(tester.getTopLeft(search).dy),
+    );
+    expect(
+      tester.getBottomLeft(search).dy,
+      lessThan(tester.getTopLeft(dock('Home')).dy),
+    );
+    expect(tester.getCenter(search).dy, greaterThan(400));
     await tester.tap(dock('Events'));
     await tester.tap(dock('Botvinnik'));
     await tester.tap(dock('Profile'));
@@ -242,6 +265,8 @@ void main() {
     await tester.dragFrom(const Offset(284, 240), const Offset(-234, 0));
     await tester.pumpAndSettle();
     expect(find.text('Collections').hitTestable(), findsOneWidget);
+    expect(search.hitTestable(), findsOneWidget);
+    expect(find.bySemanticsLabel('Turn off Live first'), findsNothing);
     expect(find.text('Feed'), findsNothing);
     await tester.tap(dock('Home'));
     await tester.pumpAndSettle();
@@ -249,6 +274,9 @@ void main() {
     await tester.dragFrom(const Offset(40, 240), const Offset(228, 0));
     await tester.pumpAndSettle();
     expect(find.text('My Games').hitTestable(), findsOneWidget);
+    expect(find.text('Favorites').hitTestable(), findsNothing);
+    expect(find.text('Countrymen').hitTestable(), findsNothing);
+    expect(search.hitTestable(), findsOneWidget);
     await tester.tap(find.text('Library'));
     expect(actions.last, DesktopPane.library);
     await tester.tap(find.text('Today'));
@@ -256,13 +284,27 @@ void main() {
     await tester.dragFrom(const Offset(165, 394), const Offset(0, -200));
     await tester.pumpAndSettle();
     expect(dock('Home').hitTestable(), findsNothing);
+    expect(search.hitTestable(), findsNothing);
     await tester.tap(find.text('Today'));
     await tester.pumpAndSettle();
     expect(dock('Home').hitTestable(), findsOneWidget);
+    expect(search.hitTestable(), findsOneWidget);
     expect(find.text(events.first.title).hitTestable(), findsOneWidget);
-    tester.view.physicalSize = const Size(844, 390);
+    tester.view.physicalSize = const Size(667, 270);
     await tester.pumpAndSettle();
     expect(dock('Events').hitTestable(), findsOneWidget);
+    expect(
+      tester.getRect(search).left,
+      greaterThan(tester.getRect(dock('Profile')).right),
+    );
+    expect(
+      tester.getRect(search).top,
+      greaterThan(tester.getBottomRight(find.text('Countrymen')).dy),
+    );
+    expect(
+      tester.getRect(search).center.dy,
+      tester.getRect(dock('Home')).center.dy,
+    );
     await tester.tap(find.text('Discovery'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Collections'));
@@ -276,6 +318,41 @@ void main() {
     );
     expect(tester.takeException(), isNull);
   });
+
+  for (final (name, kind) in [
+    ('Favorites', TabKind.favorites),
+    ('Countrymen', TabKind.countrymen),
+  ]) {
+    testWidgets('phone Today opens $name above broadcasts', (tester) async {
+      tester.view.physicalSize = const Size(390, 790);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      await tester.pumpWidget(
+        harness(
+          phoneActions: [],
+          hasLive: false,
+          feedEvents: events.take(2).toList(),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.bySemanticsLabel('Live first'), findsNothing);
+      final favorites = tester.getCenter(find.text('Favorites'));
+      final countrymen = tester.getCenter(find.text('Countrymen'));
+      expect(favorites.dx, lessThan(countrymen.dx));
+      expect(favorites.dy, countrymen.dy);
+      expect(
+        favorites.dy,
+        lessThan(tester.getTopLeft(find.text(events.first.title)).dy),
+      );
+      final container = ProviderScope.containerOf(
+        tester.element(find.byType(TournamentsPane)),
+      );
+      await tester.tap(find.text(name));
+      await tester.pumpAndSettle();
+      expect(container.read(desktopTabsProvider).active?.kind, kind);
+      expect(tester.takeException(), isNull);
+    });
+  }
 
   testWidgets('phone browser stacks an event above two rows of game previews', (
     tester,
@@ -468,6 +545,16 @@ class _FrameProbe {
       '${top.take(12).map((e) => '${e.key} ${e.value}').join(', ')}',
     );
   }
+}
+
+class _NoFavoritePlayers extends FavoritePlayersNotifierNew {
+  @override
+  Future<List<FavoritePlayer>> build() async => [];
+}
+
+class _NoFavoriteEvents extends FavoriteEventsNotifier {
+  @override
+  Future<List<FavoriteEvent>> build() async => [];
 }
 
 class _PhonePreferences implements TournamentLiveFirstStore {

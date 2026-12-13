@@ -185,9 +185,13 @@ and the browser's compositor-thread scrolling never applies:
 In a browser under 700 logical pixels wide, or under 1000 wide and 500
 high, Home opens on Today between My Space and Discovery. Tap a heading
 or swipe the content to switch pages. Horizontal lists handle their own
-drags. Tap Today again to scroll to the top. The grid shows up to four
+drags. Tap Today again to scroll to the top. Favorites and Countrymen sit
+above the broadcasts on Today. The grid shows up to four
 games per broadcast and opens the existing game workspace with the round
-context. Search, game view, filters and Live first use the web controls.
+context. Search floats above the dock across all three pages. On Today,
+Live first floats above Search when events are live or the setting is on.
+Scrolling down hides the buttons with the dock. In short landscape windows
+the buttons fit beside the dock. The header keeps filters and game view.
 
 The floating bar opens Home, the web Events directory, Botvinnik when
 enabled, and Profile. Profile includes Play, Watch and Chess Creators.

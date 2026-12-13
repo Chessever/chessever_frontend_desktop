@@ -327,16 +327,19 @@ class PhoneHomeTiles extends StatelessWidget {
             ),
           ),
         );
-    Widget mosaic(bool personal) => Consumer(
+    Widget rankingsArt() => Consumer(
       builder: (_, ref, _) {
-        final faces = ref.watch(desktopMosaicFacesProvider(personal));
+        final faces = ref.watch(desktopMosaicFacesProvider(false));
         if (faces.valueOrNull?.isNotEmpty == true) {
-          return DesktopFavoritesMosaic(useFavorites: personal, animate: false);
+          return const DesktopFavoritesMosaic(
+            useFavorites: false,
+            animate: false,
+          );
         }
-        return Align(
-          alignment: const Alignment(0.45, -0.55),
+        return const Align(
+          alignment: Alignment(0.45, -0.55),
           child: Icon(
-            personal ? Icons.star_rounded : Icons.leaderboard_rounded,
+            Icons.leaderboard_rounded,
             size: 82,
             color: kLightGreyColor,
           ),
@@ -346,12 +349,6 @@ class PhoneHomeTiles extends StatelessWidget {
     final entries =
         personal
             ? [
-              tile(
-                'Favorites',
-                'Players and events',
-                mosaic(true),
-                actions.onFavoritesTap,
-              ),
               tile(
                 'My Games',
                 'Your playing history',
@@ -375,12 +372,6 @@ class PhoneHomeTiles extends StatelessWidget {
                 'Study an opponent',
                 art('my_prep_simple'),
                 onPrepare,
-              ),
-              tile(
-                'Countrymen',
-                'Follow your federation',
-                const FlagFullBackground(),
-                actions.onCountrymenTap,
               ),
             ]
             : [
@@ -414,7 +405,7 @@ class PhoneHomeTiles extends StatelessWidget {
                 art('events_simple'),
                 onTournaments,
               ),
-              tile('Rankings', 'FIDE rating lists', mosaic(false), onRankings),
+              tile('Rankings', 'FIDE rating lists', rankingsArt(), onRankings),
             ];
     return LayoutBuilder(
       builder: (context, constraints) {
