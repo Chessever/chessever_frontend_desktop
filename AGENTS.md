@@ -26,14 +26,15 @@
 | Analyze | `dartr analyze <paths>` when `dartr` is on PATH | `flutter analyze` — once before you finish; it is the validation signal (Part II §8) |
 | Format | `dartr format <paths>` | `dart format <paths>` |
 | Fix preview | `dartr fix --dry-run` | `dart fix --dry-run` |
-| Tests | `flutter test test/desktop/<file>_test.dart` (narrowest file that covers the change) | `flutter test` once at the end |
+| Tests | `flutter test test/desktop/<file>_test.dart` (targeted tests covering the change) | Full suite (`flutter test`) only when the user explicitly asks |
 
 - dartr (`brew install orestesgaolin/tap/dartr`) is a preview Rust port of the
   Dart 3.13.3 analyzer and we run Dart 3.14 beta, so it is a fast first pass
   only. Run `flutter analyze` once before finishing; if they disagree,
   `flutter analyze` wins. `analysis_options.yaml` has no analyzer `plugins:`
   (plain `flutter_lints`), so there are no plugin-only lints dartr would miss.
-- Run the narrowest tests first; the full suite once at the end.
+- Run only the tests relevant to the change. Run the full suite only when the
+  user explicitly asks for it.
 - None of this relaxes the build rule: never `flutter build` / `flutter run`
   to self-verify (Part I §2.7, Part II §9).
 
