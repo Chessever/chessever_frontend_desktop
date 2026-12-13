@@ -45,10 +45,7 @@ class DesktopTournamentBracketContent extends StatelessWidget {
           () => const Center(
             child: SizedBox.square(
               dimension: 24,
-              child: DesktopSpinner(
-                strokeWidth: 2.2,
-                color: kPrimaryColor,
-              ),
+              child: DesktopSpinner(strokeWidth: 2.2, color: kPrimaryColor),
             ),
           ),
       error:
@@ -387,11 +384,9 @@ class _DesktopTournamentBracketViewportState
     _initialCameraApplied = true;
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
-      if (widget.bracket.currentStageKey != null) {
-        _focusCurrentStage();
-      } else {
-        _fitBracket();
-      }
+      _animateCamera(
+        bracketOpeningCamera(bracket: widget.bracket, viewport: _viewportSize),
+      );
     });
   }
 
@@ -439,7 +434,9 @@ class _DesktopTournamentBracketViewportState
 
   void _zoomBy(double factor) {
     if (_viewportSize.isEmpty) return;
-    final current = _camera.value.getMaxScaleOnAxis();
+    // The x scale, not getMaxScaleOnAxis: z stays 1, so the max reads 1 for
+    // every zoom below 1x, and zooming out of a fitted bracket zoomed in.
+    final current = _camera.value.entry(0, 0);
     final next = (current * factor).clamp(0.3, 2.4).toDouble();
     final translation = _camera.value.getTranslation();
     final center = _viewportSize.center(Offset.zero);
@@ -459,6 +456,56 @@ class _DesktopTournamentBracketViewportState
   void _animateCamera(Matrix4 target) {
     _camera.value = target;
   }
+}
+
+/// Smallest opening zoom at which a card's names and scores stay readable.
+const double kBracketReadableMinimumScale = 0.72;
+
+/// The camera a bracket opens with: the whole tree scaled to the pane width,
+/// never below [kBracketReadableMinimumScale] and never past 1x.
+///
+/// On each axis the tree is centred when it fits. When it does not, the
+/// current stage's live (or middle) card is centred, held inside the canvas,
+/// so the reader opens on the stage in play and pans for the rest. Opening
+/// zoomed in on one stage left a tall first round off screen, and readers
+/// zoomed out until nothing was legible.
+@visibleForTesting
+Matrix4 bracketOpeningCamera({
+  required KnockoutBracket bracket,
+  required Size viewport,
+}) {
+  final layout = buildBracketGraphLayout(bracket);
+  final content = layout.size;
+  const gutter = 16.0;
+  final scale =
+      ((viewport.width - gutter * 2) / content.width)
+          .clamp(kBracketReadableMinimumScale, 1.0)
+          .toDouble();
+
+  final currentStage =
+      bracket.stages
+          .where((stage) => stage.key == bracket.currentStageKey)
+          .firstOrNull;
+  final focus =
+      (currentStage == null
+              ? null
+              : layout.readableFocusRectForStage(currentStage))
+          ?.center ??
+      content.center(Offset.zero);
+
+  double axis(double viewportExtent, double contentExtent, double focus) {
+    final scaled = contentExtent * scale;
+    if (scaled <= viewportExtent) return (viewportExtent - scaled) / 2;
+    return (viewportExtent / 2 - focus * scale)
+        .clamp(viewportExtent - scaled, 0.0)
+        .toDouble();
+  }
+
+  return Matrix4.diagonal3Values(scale, scale, 1)..setTranslationRaw(
+    axis(viewport.width, content.width, focus.dx),
+    axis(viewport.height, content.height, focus.dy),
+    0,
+  );
 }
 
 class _DesktopBracketMatchInspector extends StatelessWidget {

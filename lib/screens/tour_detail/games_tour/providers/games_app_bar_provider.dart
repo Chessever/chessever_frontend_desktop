@@ -1042,9 +1042,21 @@ class _GamesAppBarNotifier
 
       for (final game in allGames) {
         final slug = game.roundSlug ?? '';
+        final matchingModel =
+            models.where((m) => m.id == game.roundId).firstOrNull;
+        // The round name decides first, through the same resolver as the
+        // bracket: "Finals | Game 1", "Finals | Game 2" and "Finals | Eşitlik
+        // Bozma Maçları" are one stage, so each match holds all its games.
+        // The slug split below stays for names the resolver cannot place.
+        final logicalStage = resolveLogicalKnockoutStage(
+          matchingModel?.name ?? '',
+          slug,
+        );
         String stageName;
 
-        if (slug.contains('--')) {
+        if (logicalStage != null) {
+          stageName = logicalStage.label;
+        } else if (slug.contains('--')) {
           // Extract stage name from before '--'
           final stagePart = slug.split('--').first;
           stageName = _formatStageName(stagePart);
@@ -1055,10 +1067,6 @@ class _GamesAppBarNotifier
           stageName = 'Round';
         }
 
-        // Find or create the corresponding GamesAppBarModel from models list
-        // Match by the game's roundId
-        final matchingModel =
-            models.where((m) => m.id == game.roundId).firstOrNull;
         if (matchingModel != null) {
           stageGamesMap.putIfAbsent(stageName, () => []).add(matchingModel);
         }

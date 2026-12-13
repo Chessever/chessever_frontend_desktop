@@ -33,8 +33,26 @@ LogicalKnockoutStage? resolveLogicalKnockoutStage(
   String? tourName,
 }) {
   final cleanName = _clean(name);
+  var nameIsBareLeg = false;
 
   if (cleanName.isNotEmpty) {
+    // "<Stage> | <leg>": a recognized stage before the pipe owns the round,
+    // whatever the leg is called. Organizers name deciders in their own
+    // language ("Round 1 | Eşitlik Bozma Maçları", Turkish for tiebreak
+    // games), so the leg text is never a stage boundary of its own.
+    final pipe = cleanName.indexOf('|');
+    if (pipe > 0) {
+      final prefix = _clean(cleanName.substring(0, pipe));
+      final prefixStage = _recognizedStage(prefix);
+      if (prefixStage != null) return prefixStage;
+      // A bare leg before the pipe ("Tiebreak 1 | Game 2", "Armageddon |
+      // Game 1") says nothing about which stage it decides; only the tour
+      // name below can place it.
+      nameIsBareLeg = _isGenericLegName(prefix);
+    }
+  }
+
+  if (cleanName.isNotEmpty && !nameIsBareLeg) {
     final piped = RegExp(
       r'^(.+?)\s*\|\s*(?:game|leg|tie[ -]?breaks?|rapid|blitz|armageddon)\b.*$',
       caseSensitive: false,
