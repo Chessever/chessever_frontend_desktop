@@ -23,6 +23,7 @@ import 'package:chessever/desktop/widgets/broadcast_video_panel.dart';
 import 'package:chessever/desktop/widgets/desktop_segmented_tabs.dart';
 import 'package:chessever/desktop/widgets/scroll_edge_arrows.dart';
 import 'package:chessever/desktop/widgets/desktop_toast.dart';
+import 'package:chessever/desktop/widgets/desktop_tooltip.dart';
 import 'package:chessever/desktop/widgets/desktop_team_standings_view.dart';
 import 'package:chessever/repository/supabase/group_broadcast/group_broadcast.dart';
 import 'package:chessever/repository/supabase/group_broadcast/group_tour_repository.dart';
@@ -1448,31 +1449,13 @@ class _EventOption extends StatelessWidget {
     const fieldWidth = 195.0;
     final menuWidth =
         (MediaQuery.sizeOf(context).width - 16).clamp(0.0, 360.0).toDouble();
-    final titles = {
-      for (final entry in options.entries) entry.value: entry.key,
-    };
-    final select = SizedBox(
-      width: fieldWidth,
-      child: FSelect<String>.rich(
-        key: ValueKey((label, selection)),
-        initialValue: selection,
-        format: (value) => titles[value] ?? '',
-        popoverConstraints: FPortalConstraints(
-          minWidth: math.min(fieldWidth, menuWidth),
-          maxWidth: menuWidth,
-          maxHeight: 300,
-        ),
-        children: [
-          for (final MapEntry(:key, :value) in options.entries)
-            FSelectItem<String>(
-              value: value,
-              title: Text(key, softWrap: true, overflow: TextOverflow.visible),
-            ),
-        ],
-        onChange: (value) {
-          if (value != null && value != selection) onChange(value);
-        },
-      ),
+    final select = _EventOptionField(
+      key: ValueKey((label, selection)),
+      options: options,
+      selection: selection,
+      onChange: onChange,
+      fieldWidth: fieldWidth,
+      menuWidth: menuWidth,
     );
     return Semantics(
       label: label,
@@ -1502,6 +1485,113 @@ class _EventOption extends StatelessWidget {
             ),
           ),
         ],
+      ),
+    );
+  }
+}
+
+class _EventOptionField extends StatefulWidget {
+  const _EventOptionField({
+    required super.key,
+    required this.options,
+    required this.selection,
+    required this.onChange,
+    required this.fieldWidth,
+    required this.menuWidth,
+  });
+
+  final Map<String, String> options;
+  final String? selection;
+  final ValueChanged<String> onChange;
+  final double fieldWidth;
+  final double menuWidth;
+
+  @override
+  State<_EventOptionField> createState() => _EventOptionFieldState();
+}
+
+class _EventOptionFieldState extends State<_EventOptionField>
+    with TickerProviderStateMixin {
+  late final _select = FSelectController<String>(
+    vsync: this,
+    value: widget.selection,
+  );
+  late final _tooltip = FTooltipController(vsync: this);
+  Timer? _hoverDelay;
+
+  @override
+  void initState() {
+    super.initState();
+    _select.popover.addListener(_popoverChanged);
+  }
+
+  void _popoverChanged() {
+    if (!_select.popover.status.isDismissed) _hideTooltip();
+  }
+
+  void _hideTooltip() {
+    _hoverDelay?.cancel();
+    if (_tooltip.status.isForwardOrCompleted) unawaited(_tooltip.hide());
+  }
+
+  @override
+  void dispose() {
+    _hoverDelay?.cancel();
+    _select.dispose();
+    _tooltip.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final titles = {
+      for (final entry in widget.options.entries) entry.value: entry.key,
+    };
+    final selected = titles[widget.selection];
+    return MouseRegion(
+      onEnter: (_) {
+        if (selected == null || !_select.popover.status.isDismissed) return;
+        _hoverDelay = Timer(const Duration(milliseconds: 350), () {
+          if (_select.popover.status.isDismissed) unawaited(_tooltip.show());
+        });
+      },
+      onExit: (_) => _hideTooltip(),
+      child: Listener(
+        onPointerDown: (_) => _hideTooltip(),
+        child: DesktopTooltip(
+          message: selected ?? '',
+          controller: _tooltip,
+          hover: false,
+          maxWidth: math.max(0.0, widget.menuWidth - 16),
+          child: SizedBox(
+            width: widget.fieldWidth,
+            child: FSelect<String>.rich(
+              controller: _select,
+              format: (value) => titles[value] ?? '',
+              popoverConstraints: FPortalConstraints(
+                minWidth: math.min(widget.fieldWidth, widget.menuWidth),
+                maxWidth: widget.menuWidth,
+                maxHeight: 300,
+              ),
+              children: [
+                for (final MapEntry(:key, :value) in widget.options.entries)
+                  FSelectItem<String>(
+                    value: value,
+                    title: Text(
+                      key,
+                      softWrap: true,
+                      overflow: TextOverflow.visible,
+                    ),
+                  ),
+              ],
+              onChange: (value) {
+                if (value != null && value != widget.selection) {
+                  widget.onChange(value);
+                }
+              },
+            ),
+          ),
+        ),
       ),
     );
   }

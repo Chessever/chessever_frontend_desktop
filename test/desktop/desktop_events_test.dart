@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:ui' show PointerDeviceKind;
 
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
@@ -416,6 +417,7 @@ void main() {
           ],
           'canCombine': true,
           'tour': request.url.queryParameters['tour'],
+          'edition': request.url.queryParameters['edition'],
           'rounds': [
             {'id': 'round-1', 'slug': 'round-1', 'title': roundName},
           ],
@@ -566,6 +568,52 @@ void main() {
       isFalse,
     );
     await tester.pumpAndSettle();
+
+    container
+        .read(eventLocationByTabProvider.notifier)
+        .update(
+          (locations) => {
+            ...locations,
+            tabId:
+                parseEventLocation(
+                  Uri.parse(
+                    '/events/league/games?edition=2026&tour=open&round=round-1',
+                  ),
+                )!,
+          },
+        );
+    await tester.pumpAndSettle();
+    final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+    await mouse.addPointer(location: const Offset(2, 2));
+
+    for (final (label, id, name) in [
+      ('Edition', '2026', editionName),
+      ('Section', 'open', sectionName),
+      ('Round', 'round-1', roundName),
+    ]) {
+      final picker = find.byKey(ValueKey<(String, String?)>((label, id)));
+      final text = find.byWidgetPredicate(
+        (widget) => widget is Text && widget.data == name,
+      );
+      expect(text, findsNothing);
+      await mouse.moveTo(tester.getCenter(picker));
+      await tester.pumpAndSettle(const Duration(milliseconds: 400));
+      expect(text, findsOneWidget);
+      final bounds = tester.getRect(text);
+      expect(bounds.left, greaterThanOrEqualTo(0));
+      expect(bounds.right, lessThanOrEqualTo(390));
+
+      await mouse.down(tester.getCenter(picker));
+      await mouse.up();
+      await tester.pumpAndSettle(const Duration(milliseconds: 400));
+      expect(text, findsOneWidget); // The menu option, with the tooltip hidden.
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pumpAndSettle();
+      await mouse.moveTo(const Offset(2, 2));
+      await tester.pumpAndSettle();
+      expect(text, findsNothing);
+    }
+    await mouse.removePointer();
   });
 
   testWidgets('loading another page appends cards to the directory', (
