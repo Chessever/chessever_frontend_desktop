@@ -13,6 +13,14 @@ import 'package:chessever/desktop/services/desktop_attachment_location.dart';
 import 'package:chessever/desktop/services/desktop_web_location.dart';
 import 'package:chessever/desktop/services/desktop_web_navigation.dart';
 import 'package:chessever/desktop/state/desktop_tabs.dart';
+import 'package:chessever/repository/local_storage/tournament/games/games_local_storage.dart';
+import 'package:chessever/repository/supabase/game/games.dart';
+import 'package:chessever/repository/supabase/group_broadcast/group_broadcast.dart';
+import 'package:chessever/repository/supabase/group_broadcast/group_tour_repository.dart';
+import 'package:chessever/repository/supabase/round/round.dart';
+import 'package:chessever/repository/supabase/round/round_repository.dart';
+import 'package:chessever/screens/tour_detail/games_tour/providers/games_tour_provider.dart';
+import 'package:chessever/screens/tour_detail/games_tour/providers/live_rounds_id_provider.dart';
 
 http.Response directoryResponse(
   String title, {
@@ -272,6 +280,85 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Player One'), findsOneWidget);
   });
+  testWidgets(
+    'linked Games starts its requested round while the catalog and group are pending',
+    (tester) async {
+      final catalog = Completer<http.Response>();
+      final group = Completer<GroupBroadcast>();
+      final requests = <(String, String?)>[];
+      final container = ProviderContainer(
+        overrides: [
+          desktopEventsReaderProvider.overrideWithValue(
+            DesktopEventsReader(MockClient((_) => catalog.future)),
+          ),
+          groupBroadcastRepositoryProvider.overrideWithValue(
+            _WaitingEventGroup(group.future),
+          ),
+          roundRepositoryProvider.overrideWithValue(_EventRounds()),
+          gamesLocalStorage.overrideWith(
+            (ref) => _RecordedEventBoards(ref, requests),
+          ),
+          liveRoundsIdProvider.overrideWith(
+            (_) => Stream.value(const <String>[]),
+          ),
+          shouldStreamProvider.overrideWith((_) => false),
+        ],
+      );
+      addTearDown(container.dispose);
+      final tabId = openEventLocation(
+        container,
+        parseEventLocation(
+          Uri.parse('/events/league/games?tour=women&round=first'),
+        )!,
+      );
+      await tester.pumpWidget(
+        UncontrolledProviderScope(
+          container: container,
+          child: MaterialApp(
+            home: Scaffold(body: DesktopEventDetailPane(tabId: tabId)),
+          ),
+        ),
+      );
+      await tester.pump();
+      expect(requests, [('women', 'first')]);
+      expect(catalog.isCompleted, isFalse);
+      expect(group.isCompleted, isFalse);
+      catalog.complete(
+        http.Response(
+          jsonEncode({
+            'card': {'slug': 'league', 'title': 'League', 'state': 'live'},
+            'sections': ['games'],
+            'initialSection': 'games',
+            'tour': 'women',
+            'tours': [
+              {'id': 'open', 'title': 'Open'},
+              {'id': 'women', 'title': 'Women'},
+            ],
+            'rounds': [
+              {'id': 'first', 'slug': 'first', 'title': 'First round'},
+              {'id': 'latest', 'slug': 'latest', 'title': 'Latest round'},
+            ],
+          }),
+          200,
+        ),
+      );
+      await tester.pump();
+      await tester.pump();
+      expect(requests, [('women', 'first')]);
+      expect(group.isCompleted, isFalse);
+      await tester.pumpWidget(const SizedBox.shrink());
+      group.complete(
+        GroupBroadcast(
+          id: 'league',
+          createdAt: DateTime.utc(2026),
+          name: 'League',
+          search: const [],
+        ),
+      );
+      await tester.pump();
+    },
+  );
+
   testWidgets('event tabs stay on one line above responsive controls', (
     tester,
   ) async {
@@ -437,4 +524,55 @@ void main() {
       }
     },
   );
+}
+
+class _WaitingEventGroup implements GroupBroadcastRepository {
+  const _WaitingEventGroup(this.result);
+  final Future<GroupBroadcast> result;
+
+  @override
+  Future<GroupBroadcast> getGroupBroadcastById(String id) => result;
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+class _EventRounds implements RoundRepository {
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+
+  @override
+  Future<List<Round>> getRoundsByTourId(String tourId) async => [
+    for (final (id, month) in [('first', 1), ('latest', 2)])
+      Round(
+        id: id,
+        slug: id,
+        tourId: tourId,
+        tourSlug: tourId,
+        name: id,
+        createdAt: DateTime.utc(2025, month),
+        startsAt: DateTime.utc(2025, month),
+        url: '',
+      ),
+  ];
+}
+
+class _RecordedEventBoards extends GamesLocalStorage {
+  _RecordedEventBoards(super.ref, this.requests);
+  final List<(String, String?)> requests;
+
+  @override
+  Future<List<Games>> getCachedGames(String tourId) async => const [];
+
+  @override
+  Future<List<Games>> fetchAndSaveGames(
+    String tourId, {
+    bool forceRefresh = false,
+    String? priorityRoundId,
+    void Function(List<Games>)? onPriorityRound,
+    Future<void> Function()? afterPriorityRound,
+  }) async {
+    requests.add((tourId, priorityRoundId));
+    return const [];
+  }
 }

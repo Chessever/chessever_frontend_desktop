@@ -169,6 +169,11 @@ class GamesTourNotifier extends StateNotifier<AsyncValue<List<Games>>> {
   final Ref ref;
   final String tourId;
   late Future<void> _loadFinished;
+  String? _initialRound;
+
+  /// Prefer the round named in a link if this catalog is still loading.
+  void prioritizeInitialRound(String? round) => _initialRound = round;
+
   bool isCatalogComplete = false;
   Object? catalogError;
   int _loadGeneration = 0;
@@ -266,6 +271,15 @@ class GamesTourNotifier extends StateNotifier<AsyncValue<List<Games>>> {
         priorityRoundId = initialTourRoundId(
           rounds: rounds,
           now: DateTime.now(),
+          requestedRoundId:
+              rounds
+                  .where(
+                    (round) =>
+                        round.id == _initialRound ||
+                        round.slug == _initialRound,
+                  )
+                  .firstOrNull
+                  ?.id,
           liveRoundIds:
               ref.read(liveRoundsIdProvider).valueOrNull ?? const <String>[],
         );

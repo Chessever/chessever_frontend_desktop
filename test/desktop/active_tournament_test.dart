@@ -24,17 +24,19 @@ void main() {
     (tester) async {
       final response = Completer<http.Response>();
       final detail = Completer<http.Response>();
+      var resolverCalls = 0;
       final container = ProviderContainer(
         overrides: [
           groupBroadcastRepositoryProvider.overrideWithValue(_PrimaryTour()),
           desktopEventsReaderProvider.overrideWithValue(
             DesktopEventsReader(
-              MockClient(
-                (request) =>
-                    request.url.path.endsWith('/resolve')
-                        ? response.future
-                        : detail.future,
-              ),
+              MockClient((request) {
+                if (request.url.path.endsWith('/resolve')) {
+                  resolverCalls++;
+                  return response.future;
+                }
+                return detail.future;
+              }),
             ),
           ),
         ],
@@ -103,6 +105,15 @@ void main() {
       );
       await tester.pumpAndSettle();
       expect(find.text('Official Serbian Cup'), findsOneWidget);
+      container.read(desktopTabsProvider.notifier).showHome();
+      await tester.pump();
+      await tester.tap(find.text('Open Home event'));
+      expect(
+        container.read(desktopWebLocationProvider),
+        '/events/serbian-cup/games',
+      );
+      await tester.pumpAndSettle();
+      expect(resolverCalls, 1);
     },
   );
 

@@ -27,6 +27,7 @@ import 'package:chessever/repository/supabase/group_broadcast/group_broadcast.da
 import 'package:chessever/repository/supabase/group_broadcast/group_tour_repository.dart';
 import 'package:chessever/screens/group_event/model/tour_event_card_model.dart';
 import 'package:chessever/screens/tour_detail/games_tour/providers/games_app_bar_provider.dart';
+import 'package:chessever/screens/tour_detail/games_tour/providers/games_tour_provider.dart';
 import 'package:chessever/screens/tour_detail/games_tour/models/games_app_bar_view_model.dart';
 import 'package:chessever/screens/tour_detail/provider/tour_detail_mode_provider.dart';
 import 'package:chessever/screens/tour_detail/provider/tour_detail_screen_provider.dart';
@@ -849,14 +850,14 @@ class DesktopEventDetailPane extends HookConsumerWidget {
       );
     }
     if (location == null) return const _EventsMessage('Event not found.');
-    if (location.section == EventSection.games &&
-        location.coverage != 'board-prizes') {
-      if (location.tour case final tour?) {
-        final active = ref.watch(
-          desktopTabsProvider.select((tabs) => tabs.activeId == tabId),
-        );
-        if (active) ref.watch(_eventBroadcastProvider(tour));
-      }
+    final active = ref.watch(
+      desktopTabsProvider.select((tabs) => tabs.activeId == tabId),
+    );
+    if (active &&
+        location.section == EventSection.games &&
+        location.coverage != 'board-prizes' &&
+        location.tour != null) {
+      ref.watch(_eventBroadcastProvider(location.tour!));
     }
     final request = (
       slug: location.slug,
@@ -866,6 +867,24 @@ class DesktopEventDetailPane extends HookConsumerWidget {
       round: location.round,
       coverage: location.coverage == 'board-prizes' ? 'board-prizes' : null,
     );
+    final detail = ref.watch(eventDetailsProvider(request));
+    final catalog = detail.valueOrNull;
+    final section =
+        catalog == null || catalog.sections.contains(location.section)
+            ? location.section
+            : catalog.initialSection;
+    final tour = catalog == null ? location.tour : catalog.tour;
+    // Start from the link while the catalog and group resolve. The Games pane
+    // renders only the selected tour from the catalog and reuses this loader.
+    if (active &&
+        section == EventSection.games &&
+        location.coverage == null &&
+        !location.combined &&
+        tour != null) {
+      ref
+          .watch(gamesTourProvider(tour).notifier)
+          .prioritizeInitialRound(location.round);
+    }
     Widget pending(Widget content) {
       final previous = retained.value;
       if (previous != null &&
@@ -885,29 +904,23 @@ class DesktopEventDetailPane extends HookConsumerWidget {
           : _EventPreviewPane(card: card, content: content);
     }
 
-    return ref
-        .watch(eventDetailsProvider(request))
-        .when(
-          loading: () => pending(const _EventsLoading()),
-          error:
-              (_, _) => pending(
-                _EventsMessage(
-                  'This event could not be loaded.',
-                  onRetry: () => ref.invalidate(eventDetailsProvider(request)),
-                ),
-              ),
-          data: (details) {
-            if (details == null) {
-              return pending(const _EventsMessage('Event not found.'));
-            }
-            retained.value = (request: request, details: details);
-            return _EventPage(
-              tabId: tabId,
-              location: location,
-              details: details,
-            );
-          },
-        );
+    return detail.when(
+      loading: () => pending(const _EventsLoading()),
+      error:
+          (_, _) => pending(
+            _EventsMessage(
+              'This event could not be loaded.',
+              onRetry: () => ref.invalidate(eventDetailsProvider(request)),
+            ),
+          ),
+      data: (details) {
+        if (details == null) {
+          return pending(const _EventsMessage('Event not found.'));
+        }
+        retained.value = (request: request, details: details);
+        return _EventPage(tabId: tabId, location: location, details: details);
+      },
+    );
   }
 }
 
@@ -1539,13 +1552,13 @@ class _EventGames extends HookConsumerWidget {
           }
           if (selectedGroup != group.id) {
             ref.read(selectedBroadcastModelProvider.notifier).state = group;
+            ref.read(tourDetailScreenProvider.notifier).selectLinkedTour(tour);
             return;
           }
           if (!matchingTour &&
-              detail?.tours.any((item) => item.tour.id == tour) == true) {
-            unawaited(
-              ref.read(tourDetailScreenProvider.notifier).updateSelection(tour),
-            );
+              (detail == null ||
+                  detail.tours.any((item) => item.tour.id == tour))) {
+            ref.read(tourDetailScreenProvider.notifier).selectLinkedTour(tour);
             return;
           }
           if (matchingTour) {

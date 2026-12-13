@@ -63,6 +63,23 @@ class _TourDetailScreenNotifier
   final Ref ref;
   final GroupBroadcast groupBroadcast;
   List<String> _currentLiveTourIds = [];
+  String? _linkedTourId;
+
+  /// Use the link's tour for this visit without changing the saved selection.
+  void selectLinkedTour(String tourId) {
+    final current = state.valueOrNull;
+    if (current == null) {
+      _linkedTourId = tourId;
+    } else if (current.aboutTourModel.id != tourId) {
+      unawaited(updateSelection(tourId, remember: false));
+    }
+  }
+
+  Tour? _takeLinkedTour(List<TourModel> tours) {
+    final id = _linkedTourId;
+    _linkedTourId = null;
+    return id == null ? null : findTourModel(tours, id)?.tour;
+  }
 
   @override
   void setupLiveTourIdListener() {
@@ -199,13 +216,15 @@ class _TourDetailScreenNotifier
         return;
       }
 
-      final selectedTour = await determineSelectedTour(
-        tourModels,
-        state.valueOrNull,
-        relevantLiveTourIds,
-      );
+      final selectedTour =
+          _takeLinkedTour(tourModels) ??
+          await determineSelectedTour(
+            tourModels,
+            state.valueOrNull,
+            relevantLiveTourIds,
+          );
       final tourDetailViewModel = createViewModel(
-        selectedTour,
+        _takeLinkedTour(tourModels) ?? selectedTour,
         tourModels,
         relevantLiveTourIds,
       );
@@ -217,7 +236,7 @@ class _TourDetailScreenNotifier
   }
 
   @override
-  Future<void> updateSelection(String tourId) async {
+  Future<void> updateSelection(String tourId, {bool remember = true}) async {
     final currentState = state.valueOrNull;
     if (currentState == null) {
       logWarning('Cannot update selection: current state is null');
@@ -237,6 +256,8 @@ class _TourDetailScreenNotifier
         _liveTourIdsForTours(_currentLiveTourIds, currentState.tours),
       );
       setDataState(updatedViewModel);
+
+      if (!remember) return;
 
       // ✅ Save the user's selection for future sessions (ensure persistence before any reloads)
       try {

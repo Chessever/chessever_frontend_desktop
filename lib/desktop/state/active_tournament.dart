@@ -199,6 +199,11 @@ final tournamentDetailSegmentByTabIdProvider =
 final desktopWebRoundByTabIdProvider =
     StateProvider<Map<String, ({String eventId, String roundId})>>((_) => {});
 
+// Reuse recent mappings confirmed by the website. Home rows carry the group ID.
+final _homeEventLocationsProvider = Provider(
+  (_) => <String, ({EventLocation location, DateTime expires})>{},
+);
+
 Future<EventLocation?> _resolveTournamentEvent(
   ProviderContainer container,
   GroupEventCardModel tournament, {
@@ -269,8 +274,25 @@ Future<void> setActiveTournament(
       end: tournament.endDate?.toIso8601String(),
       location: tournament.location,
     );
-    final preview = (card: card(''), waitingFrom: originPath);
+    final cache = container.read(_homeEventLocationsProvider);
+    final cached = cache[tournament.id];
+    final locations = container.read(eventLocationByTabProvider.notifier);
     final previews = container.read(eventPreviewByTabProvider.notifier);
+    void publish(EventLocation location) {
+      locations.update((values) => {...values, tabId: location});
+      previews.update(
+        (values) => {
+          ...values,
+          tabId: (card: card(location.slug), waitingFrom: null),
+        },
+      );
+    }
+
+    if (cached != null && cached.expires.isAfter(DateTime.now())) {
+      publish(cached.location);
+      return;
+    }
+    final preview = (card: card(''), waitingFrom: originPath);
     previews.update((values) => {...values, tabId: preview});
     final canonical = await _resolveTournamentEvent(
       container,
@@ -286,15 +308,13 @@ Future<void> setActiveTournament(
       return;
     }
     if (canonical != null) {
-      container
-          .read(eventLocationByTabProvider.notifier)
-          .update((values) => {...values, tabId: canonical});
-      previews.update(
-        (values) => {
-          ...values,
-          tabId: (card: card(canonical.slug), waitingFrom: null),
-        },
+      cache.remove(tournament.id);
+      cache[tournament.id] = (
+        location: canonical,
+        expires: DateTime.now().add(const Duration(minutes: 5)),
       );
+      if (cache.length > 128) cache.remove(cache.keys.first);
+      publish(canonical);
       return;
     }
   }
