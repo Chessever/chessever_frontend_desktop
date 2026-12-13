@@ -63,6 +63,27 @@ class DesktopTeamMatchGroup {
   }
 }
 
+/// Whether a round's boards can be grouped into team matches: every board
+/// names two different teams. A team event whose feed carries no team labels
+/// (German 2nd Bundesliga North, tour `CHQY9tmm`: a "12-team round-robin"
+/// whose games name players only) stays a plain board grid; grouping it would
+/// invent matches from player federations ("GER vs POL"). Same rule as the
+/// event rail's `_isTeamEventRound`.
+bool desktopRoundHasTeamPairings(Iterable<GamesTourModel> games) {
+  var any = false;
+  for (final game in games) {
+    final white = game.whitePlayer.team?.trim() ?? '';
+    final black = game.blackPlayer.team?.trim() ?? '';
+    if (white.isEmpty ||
+        black.isEmpty ||
+        white.toLowerCase() == black.toLowerCase()) {
+      return false;
+    }
+    any = true;
+  }
+  return any;
+}
+
 List<DesktopTeamMatchGroup> buildDesktopTeamMatchGroups(
   List<GamesTourModel> games,
 ) {

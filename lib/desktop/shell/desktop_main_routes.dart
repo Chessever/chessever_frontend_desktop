@@ -90,10 +90,12 @@ const List<DesktopMainRoute> desktopMainRoutes = [
     paletteSubtitle: 'Updates and chess tips from the ChessEver team',
     icon: Icons.inbox_outlined,
   ),
-  // Appended last: sidebar-visible routes before it keep their number
-  // shortcuts, and Repertoire takes the next one.
+  // Home's Discovery grid is Repertoire's door, as Collections' and
+  // Favorites' are: no sidebar row and no number shortcut. The command
+  // palette and /app/repertoire still open it.
   DesktopMainRoute(
     pane: DesktopPane.repertoire,
+    showInSidebar: false,
     label: 'Repertoire',
     paletteTitle: 'Open Repertoire',
     paletteSubtitle: 'Your saved openings and positions, and their games',

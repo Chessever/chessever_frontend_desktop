@@ -857,13 +857,18 @@ class DesktopEventDetailPane extends HookConsumerWidget {
                         location?.slug == preview?.card.slug
                     ? preview?.primaryTour
                     : null);
+    // Home previews start the first board while the route resolves. Once the
+    // catalog arrives, the coverage pane owns Home's verified group lookup.
+    if (active && openingFromHome && visibleTour != null) {
+      ref.watch(gamesTourProvider(visibleTour).notifier);
+    }
     if (active &&
+        preview == null &&
         visibleTour != null &&
-        (openingFromHome || location?.section == EventSection.games) &&
+        location?.section == EventSection.games &&
         location?.coverage != 'board-prizes') {
       final group = ref.watch(_eventBroadcastProvider(visibleTour)).valueOrNull;
       if (group != null) ref.watch(initialGroupToursProvider(group.id));
-      if (openingFromHome) ref.watch(gamesTourProvider(visibleTour).notifier);
     }
     if (openingFromHome) {
       return _EventPreviewPane(
@@ -886,10 +891,11 @@ class DesktopEventDetailPane extends HookConsumerWidget {
         catalog == null || catalog.sections.contains(location.section)
             ? location.section
             : catalog.initialSection;
-    final tour = catalog == null ? visibleTour : catalog.tour;
+    final tour = catalog == null ? location.tour : catalog.tour;
     // Start from the link while the catalog and group resolve. The Games pane
     // renders only the selected tour from the catalog and reuses this loader.
     if (active &&
+        preview == null &&
         section == EventSection.games &&
         location.coverage == null &&
         !location.combined &&
@@ -1225,6 +1231,7 @@ class _EventPage extends HookConsumerWidget {
         tour != null) {
       body = _EventGames(
         tabId: tabId,
+        singleTour: details.tours.singleOrNull?['id'] == tour,
         tour: tour,
         location: normalized,
         buildHeader: buildHeader,
@@ -1599,21 +1606,23 @@ class _EventOptionFieldState extends State<_EventOptionField>
 
 final _eventBroadcastProvider = FutureProvider.autoDispose
     .family<GroupBroadcast, String>(
-      (ref, tour) => ref
+      (ref, id) => ref
           .watch(groupBroadcastRepositoryProvider)
-          .getGroupBroadcastById(tour)
+          .getGroupBroadcastById(id)
           .timeout(const Duration(seconds: 10)),
     );
 
 class _EventGames extends HookConsumerWidget {
   const _EventGames({
     required this.tabId,
+    required this.singleTour,
     required this.tour,
     required this.location,
     required this.onRound,
     required this.buildHeader,
   });
   final String tabId;
+  final bool singleTour;
   final String tour;
   final EventLocation location;
   final ValueChanged<String> onRound;
@@ -1626,7 +1635,23 @@ class _EventGames extends HookConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final broadcast = ref.watch(_eventBroadcastProvider(tour));
+    final home = ref.watch(
+      homeEventSourceByTabProvider.select((sources) => sources[tabId]),
+    );
+    // A different edition or a catalog redirect can select another tour.
+    final groupId =
+        home?.slug == location.slug && home?.tourId == tour
+            ? home?.groupId
+            : null;
+    final lookup = _eventBroadcastProvider(groupId ?? tour);
+    final direct = ref.watch(lookup);
+    // Missing groups still go through the normal tour lookup.
+    final fallback =
+        groupId != null &&
+        (direct.hasError ||
+            direct.hasValue && direct.valueOrNull?.id != groupId);
+    final broadcast =
+        fallback ? ref.watch(_eventBroadcastProvider(tour)) : direct;
     final group = broadcast.valueOrNull;
     final ownEvent = ref.watch(tournamentForTabProvider(tabId));
     final active = ref.watch(
@@ -1647,6 +1672,18 @@ class _EventGames extends HookConsumerWidget {
       _ => TournamentDetailSegment.games,
     };
     final ready = useState<EventLocation?>(null);
+    // The catalog has confirmed the only tour. Start the same auto-disposed
+    // loader the Games pane will use while group metadata is in flight.
+    // Watching the notifier keeps it alive without rebuilding on game updates.
+    if (active &&
+        singleTour &&
+        groupId != null &&
+        !fallback &&
+        segment == TournamentDetailSegment.games &&
+        !location.combined &&
+        ready.value != location) {
+      ref.watch(gamesTourProvider(tour).notifier);
+    }
     useEffect(
       () {
         if (!active || group == null) return null;
@@ -1674,6 +1711,20 @@ class _EventGames extends HookConsumerWidget {
           if (selectedGroup != group.id) {
             ref.read(selectedBroadcastModelProvider.notifier).state = group;
             ref.read(tourDetailScreenProvider.notifier).selectLinkedTour(tour);
+            return;
+          }
+          if (groupId != null &&
+              !fallback &&
+              !matchingTour &&
+              detail != null &&
+              detail.tours.every((item) => item.tour.id != tour) &&
+              ref.read(selectedBroadcastModelProvider)?.id == groupId &&
+              ref.read(tourDetailScreenProvider).asData?.value == detail &&
+              ref.read(homeEventSourceByTabProvider)[tabId] == home) {
+            // The tour moved after the Home lookup. Resolve it once without the hint.
+            ref
+                .read(homeEventSourceByTabProvider.notifier)
+                .update((sources) => {...sources}..remove(tabId));
             return;
           }
           if (!matchingTour &&
@@ -1716,6 +1767,8 @@ class _EventGames extends HookConsumerWidget {
         active,
         group?.id,
         ownEvent?.id,
+        home,
+        fallback,
         selectedGroup,
         detail,
         matchingTour,
@@ -1810,7 +1863,10 @@ class _EventGames extends HookConsumerWidget {
       error:
           (_, _) => _EventsMessage(
             'Game coverage could not be loaded.',
-            onRetry: () => ref.invalidate(_eventBroadcastProvider(tour)),
+            onRetry:
+                () => ref.invalidate(
+                  fallback ? _eventBroadcastProvider(tour) : lookup,
+                ),
           ),
       data: (_) => _EventCoveragePending(tour: tour),
     );

@@ -450,6 +450,7 @@ class _SmartGamesList extends ConsumerStatefulWidget {
 }
 
 class _SmartGamesListState extends ConsumerState<_SmartGamesList> {
+  static const _sectionGap = 8.0;
   static const Duration _scrollIdleDelay = Duration(milliseconds: 180);
 
   final ScrollController _scrollController = DesktopScrollController();
@@ -844,6 +845,16 @@ class _SmartGamesListState extends ConsumerState<_SmartGamesList> {
       return DesktopGroupedGameKeyboardFocus(
         scopeId: scopeId,
         groups: keyboardGroups,
+        gameRectFromHeader:
+            (header, index) => Rect.fromLTWH(
+              0,
+              header.height +
+                  _sectionGap +
+                  _SmartGamesTableHeader.height +
+                  index * _SmartGamesTableRow.height,
+              header.width,
+              _SmartGamesTableRow.height,
+            ),
         scrollController: _scrollController,
         onActivateGroup: _toggleGroup,
         onActivateGame:
@@ -884,25 +895,23 @@ class _SmartGamesListState extends ConsumerState<_SmartGamesList> {
                 if (!_collapsedGroups.contains(sections[sectionIndex].key))
                   SliverPadding(
                     padding: const EdgeInsets.symmetric(horizontal: 24),
-                    sliver: SliverToBoxAdapter(
-                      child: _SmartGamesTable(
-                        type: widget.type,
-                        lockedAtRest: lockedAtRest,
-                        games: sections[sectionIndex].games,
-                        routeTitle: widget.routeTitle,
-                        routeGames: groupedGames,
-                        streamingEnabled: cardStreamingEnabled,
-                        selectedGameId:
-                            selection?.groupId == sections[sectionIndex].key
-                                ? selection?.gameId
-                                : null,
-                        onSelectGame:
-                            (gameId) =>
-                                selectGame(sections[sectionIndex].key, gameId),
-                        keyForGame:
-                            (gameId) =>
-                                keyForGame(sections[sectionIndex].key, gameId),
-                      ),
+                    sliver: _SmartGamesTable(
+                      type: widget.type,
+                      lockedAtRest: lockedAtRest,
+                      games: sections[sectionIndex].games,
+                      routeTitle: widget.routeTitle,
+                      routeGames: groupedGames,
+                      streamingEnabled: cardStreamingEnabled,
+                      selectedGameId:
+                          selection?.groupId == sections[sectionIndex].key
+                              ? selection?.gameId
+                              : null,
+                      onSelectGame:
+                          (gameId) =>
+                              selectGame(sections[sectionIndex].key, gameId),
+                      keyForGame:
+                          (gameId) =>
+                              keyForGame(sections[sectionIndex].key, gameId),
                     ),
                   ),
               ],
@@ -1065,7 +1074,12 @@ class _SmartGamesListState extends ConsumerState<_SmartGamesList> {
             );
 
     return SliverPadding(
-      padding: EdgeInsets.fromLTRB(24, sectionIndex == 0 ? 4 : 16, 24, 8),
+      padding: EdgeInsets.fromLTRB(
+        24,
+        sectionIndex == 0 ? 4 : 16,
+        24,
+        _sectionGap,
+      ),
       sliver: SliverToBoxAdapter(
         child: DesktopGroupedGameKeyboardHeader(
           itemKey: itemKey,
@@ -1468,41 +1482,71 @@ class _SmartGamesTable extends ConsumerWidget {
                 _mergeSmartTableLiveGame(game, updatesById[game.gameId]),
             ];
 
-    return DecoratedBox(
+    return DecoratedSliver(
       decoration: BoxDecoration(
         color: kBlack2Color,
         borderRadius: BorderRadius.circular(8),
         border: Border.all(color: kDividerColor),
       ),
-      child: Column(
-        children: [
-          const _SmartGamesTableHeader(),
-          for (var i = 0; i < effectiveGames.length; i++)
-            DesktopGameKeyboardItem(
-              itemKey: keyForGame(effectiveGames[i].gameId),
-              gameId: effectiveGames[i].gameId,
-              onSelect: onSelectGame,
-              child: _SmartGamesTableRow(
-                game: effectiveGames[i],
-                selected: selectedGameId == effectiveGames[i].gameId,
-                locked: lockedAtRest(effectiveGames[i]),
-                showDivider: i < effectiveGames.length - 1,
-                onSelect: () => onSelectGame(effectiveGames[i].gameId),
-                onOpen:
-                    () => _openSmartGame(
-                      context,
-                      ref,
-                      effectiveGames[i],
-                      type,
-                      routeTitle,
-                      effectiveRouteGames,
-                    ),
-              ),
+      // Keep the column headings and rows in one paint order. Separate
+      // slivers can paint the divider over a selected row at fractional DPR.
+      sliver: SliverVariedExtentList(
+        itemExtentBuilder:
+            (index, _) =>
+                index == 0
+                    ? _SmartGamesTableHeader.height
+                    : _SmartGamesTableRow.height,
+        delegate: _SmartTableChildren(effectiveGames.length, (_, i) {
+          final game = effectiveGames[i];
+          return DesktopGameKeyboardItem(
+            itemKey: keyForGame(game.gameId),
+            gameId: game.gameId,
+            onSelect: onSelectGame,
+            child: _SmartGamesTableRow(
+              game: game,
+              selected: selectedGameId == game.gameId,
+              locked: lockedAtRest(game),
+              showDivider: i < effectiveGames.length - 1,
+              onSelect: () => onSelectGame(game.gameId),
+              onOpen:
+                  () => _openSmartGame(
+                    context,
+                    ref,
+                    game,
+                    type,
+                    routeTitle,
+                    effectiveRouteGames,
+                  ),
             ),
-        ],
+          );
+        }),
       ),
     );
   }
+}
+
+// The shorter header skews Flutter's average while rows are offscreen.
+// Report the exact extent so the scrollbar and keyboard jumps stay stable.
+class _SmartTableChildren extends SliverChildBuilderDelegate {
+  _SmartTableChildren(this.rowCount, IndexedWidgetBuilder row)
+    : super(
+        (context, index) =>
+            index == 0
+                ? const _SmartGamesTableHeader()
+                : row(context, index - 1),
+        childCount: rowCount + 1,
+        addSemanticIndexes: false,
+        addRepaintBoundaries: false,
+      );
+  final int rowCount;
+
+  @override
+  double estimateMaxScrollOffset(
+    int firstIndex,
+    int lastIndex,
+    double leadingScrollOffset,
+    double trailingScrollOffset,
+  ) => _SmartGamesTableHeader.height + rowCount * _SmartGamesTableRow.height;
 }
 
 GamesTourModel _mergeSmartTableLiveGame(
@@ -1514,12 +1558,14 @@ GamesTourModel _mergeSmartTableLiveGame(
 }
 
 class _SmartGamesTableHeader extends StatelessWidget {
+  static const height = 30.0;
+
   const _SmartGamesTableHeader();
 
   @override
   Widget build(BuildContext context) {
     return Container(
-      height: 30,
+      height: height,
       padding: const EdgeInsets.symmetric(horizontal: 12),
       decoration: const BoxDecoration(
         border: Border(bottom: BorderSide(color: kDividerColor)),
@@ -1566,6 +1612,8 @@ class _HeaderText extends StatelessWidget {
 }
 
 class _SmartGamesTableRow extends StatefulWidget {
+  static const height = 38.0;
+
   const _SmartGamesTableRow({
     required this.game,
     required this.selected,
@@ -1608,7 +1656,7 @@ class _SmartGamesTableRowState extends State<_SmartGamesTableRow> {
         child: AnimatedContainer(
           duration: const Duration(milliseconds: 120),
           curve: Curves.easeOutCubic,
-          height: 38,
+          height: _SmartGamesTableRow.height,
           padding: const EdgeInsets.symmetric(horizontal: 12),
           decoration: BoxDecoration(
             color:

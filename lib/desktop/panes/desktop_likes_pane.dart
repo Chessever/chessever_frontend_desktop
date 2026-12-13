@@ -11,6 +11,7 @@ import 'package:chessever/desktop/shell/compact_web_layout.dart';
 import 'package:chessever/desktop/state/active_player.dart';
 import 'package:chessever/desktop/state/community_likes_providers.dart';
 import 'package:chessever/desktop/state/desktop_tabs.dart';
+import 'package:chessever/desktop/state/library_destination.dart';
 import 'package:chessever/desktop/widgets/desktop_game_card.dart';
 import 'package:chessever/desktop/widgets/desktop_game_keyboard_focus.dart';
 import 'package:chessever/desktop/widgets/desktop_keyboard_action.dart';
@@ -20,6 +21,8 @@ import 'package:chessever/desktop/widgets/game_view_mode_toggle.dart';
 import 'package:chessever/desktop/widgets/desktop_like_count_heart.dart';
 import 'package:chessever/desktop/widgets/desktop_tooltip.dart';
 import 'package:chessever/desktop/widgets/library/library_table_row_style.dart';
+import 'package:chessever/desktop/widgets/library/my_likes/my_likes_view.dart'
+    show kMyLikesDestinationId;
 import 'package:chessever/desktop/widgets/live_cards_scroll_pause.dart';
 import 'package:chessever/desktop/widgets/spring_scroll_physics.dart';
 import 'package:chessever/desktop/widgets/tournament_games_view.dart'
@@ -48,7 +51,8 @@ extension on CommunityLikesSection {
 /// The community Likes ranking: the phone's Discovery › Likes on desktop and
 /// in the browser build.
 ///
-/// About explains the ranking and points at the user's own My Likes. Games
+/// The header's My Likes button opens the user's own likes, the Library's
+/// My Likes destination. About explains the ranking. Games
 /// ranks the most liked games of the chosen day, week, month or year. Players
 /// lists everyone in those games by the likes their games drew; picking one
 /// narrows Games to their games. Browsing every ranking is free; opening a
@@ -122,6 +126,10 @@ class _DesktopLikesPaneState extends ConsumerState<DesktopLikesPane> {
     ref.invalidate(communityLikesProvider(query));
   }
 
+  /// The same destination as Library › My Likes; the Library gates it.
+  void _openMyLikes() =>
+      openLibraryDestination(ref.read, kMyLikesDestinationId);
+
   @override
   Widget build(BuildContext context) {
     // Re-derive "today" at local midnight so the free day and labels move.
@@ -151,6 +159,25 @@ class _DesktopLikesPaneState extends ConsumerState<DesktopLikesPane> {
         current == _LikesSection.games
             ? GameViewModeToggle(buttonSize: compact ? 44 : 38)
             : null;
+    // The reader's own likes, one click from the community's: a destination,
+    // so it sits with the sections. The phone width keeps the heart alone at
+    // the row's end so the section tabs keep their room.
+    final myLikes =
+        compact
+            ? _StepButton(
+              icon: Icons.favorite_rounded,
+              tooltip: 'My Likes',
+              onPress: _openMyLikes,
+              iconSize: 19,
+              compact: true,
+            )
+            : _LikesActionButton(
+              label: 'My Likes',
+              icon: Icons.favorite_rounded,
+              tooltip: 'Open the games you liked',
+              height: 38,
+              onPress: _openMyLikes,
+            );
 
     return ColoredBox(
       color: kBackgroundColor,
@@ -170,7 +197,11 @@ class _DesktopLikesPaneState extends ConsumerState<DesktopLikesPane> {
                 Row(
                   children: [
                     if (compact) Expanded(child: sections) else sections,
-                    if (!compact) const Spacer(),
+                    if (!compact) ...[
+                      const SizedBox(width: 10),
+                      myLikes,
+                      const Spacer(),
+                    ],
                     if (!compact && views != null) ...[
                       views,
                       const SizedBox(width: 8),
@@ -185,6 +216,7 @@ class _DesktopLikesPaneState extends ConsumerState<DesktopLikesPane> {
                         compact: compact,
                       ),
                     ],
+                    if (compact) ...[const SizedBox(width: 4), myLikes],
                   ],
                 ),
                 if (browsing) ...[
@@ -1322,12 +1354,14 @@ class _LikesActionButton extends StatelessWidget {
     required this.icon,
     required this.onPress,
     this.height = 34,
+    this.tooltip,
   });
 
   final String label;
   final IconData icon;
   final VoidCallback? onPress;
   final double height;
+  final String? tooltip;
 
   @override
   Widget build(BuildContext context) => DesktopKeyboardAction(
@@ -1337,6 +1371,7 @@ class _LikesActionButton extends StatelessWidget {
       label: label,
       icon: icon,
       height: height,
+      tooltip: tooltip,
       onPress: onPress,
     ),
   );

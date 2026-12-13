@@ -40,6 +40,8 @@ enum DesktopAccessReason {
   premiumMultiKeySort('premium_multi_key_sort'),
   premiumLocalPositionQuery('premium_local_position_query'),
   premiumLikesOutsideWindow('premium_likes_outside_window'),
+  premiumRepertoireGames('premium_repertoire_games'),
+  premiumRepertoireEntries('premium_repertoire_entries'),
   premiumMiniatureNotToday('premium_miniature_not_today'),
   premiumCommunityLikesNotToday('premium_community_likes_not_today'),
   premiumBotvinnikAllowance('premium_botvinnik_allowance'),

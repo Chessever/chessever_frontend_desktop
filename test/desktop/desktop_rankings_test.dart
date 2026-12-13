@@ -31,8 +31,9 @@ void main() {
       visible.map((route) => route.pane).toList().sublist(visible.length - 2),
       [DesktopPane.events, DesktopPane.rankings],
     );
-    expect(desktopMainRouteShortcutNumber(DesktopPane.events), 7);
-    expect(desktopMainRouteShortcutNumber(DesktopPane.rankings), 8);
+    // Repertoire left the sidebar for Home's grid, so they follow Play.
+    expect(desktopMainRouteShortcutNumber(DesktopPane.events), 6);
+    expect(desktopMainRouteShortcutNumber(DesktopPane.rankings), 7);
   });
 
   test(

@@ -4,6 +4,7 @@ import 'package:chessever/desktop/events/desktop_events.dart';
 import 'package:chessever/desktop/services/desktop_web_location.dart';
 
 import 'package:chessever/desktop/state/desktop_tabs.dart';
+import 'package:chessever/providers/for_you_games_provider.dart';
 import 'package:chessever/repository/supabase/group_broadcast/group_broadcast.dart';
 import 'package:chessever/repository/supabase/group_broadcast/group_tour_repository.dart';
 import 'package:chessever/screens/group_event/model/tour_event_card_model.dart';
@@ -204,27 +205,51 @@ final _homeEventLocationsProvider = Provider(
   (_) =>
       <
         String,
-        ({EventLocation location, DateTime expires, String? primaryTour})
+        ({EventLocation location, DateTime expires, String primaryTour})
       >{},
 );
 
-Future<EventLocation?> _resolveTournamentEvent(
+/// The group confirmed by Home's primary-tour lookup, valid only for this
+/// tab, event and tour. It is not part of the URL or browser history.
+typedef HomeEventSource = ({String slug, String tourId, String groupId});
+final homeEventSourceByTabProvider =
+    StateProvider<Map<String, HomeEventSource>>((ref) => const {});
+
+Future<({EventLocation location, String tourId})?> _resolveTournamentEvent(
   ProviderContainer container,
   GroupEventCardModel tournament, {
   Duration catalogTimeout = const Duration(milliseconds: 2500),
   void Function(String)? onPrimaryTour,
+  ({String id, String slug})? preview,
 }) async {
+  Future<EventLocation?> resolve(({String id, String slug}) tour) async {
+    try {
+      return await container
+          .read(desktopEventsReaderProvider)
+          .resolveBroadcast(tour.slug, tour.id)
+          .timeout(catalogTimeout);
+    } catch (_) {
+      // An unused preview request may fail before the primary is known.
+      return null;
+    }
+  }
+
   try {
-    final primary = await container
+    final checkingPrimary = container
         .read(groupBroadcastRepositoryProvider)
         .getPrimaryTourSlugAndId(tournament.id)
         .timeout(const Duration(milliseconds: 2500));
+    // Home may feature a different section from the catalog's primary.
+    // Only reuse an in-flight resolution when both the ID and slug match.
+    final resolving = preview == null ? null : resolve(preview);
+    final primary = await checkingPrimary;
     if (primary == null) return null;
     onPrimaryTour?.call(primary.id);
-    return await container
-        .read(desktopEventsReaderProvider)
-        .resolveBroadcast(primary.slug, primary.id)
-        .timeout(catalogTimeout);
+    final location =
+        await (primary == preview && resolving != null
+            ? resolving
+            : resolve(primary));
+    return location == null ? null : (location: location, tourId: primary.id);
   } catch (_) {
     return null;
   }
@@ -284,7 +309,19 @@ Future<void> setActiveTournament(
     final cached = cache[tournament.id];
     final locations = container.read(eventLocationByTabProvider.notifier);
     final previews = container.read(eventPreviewByTabProvider.notifier);
-    void publish(EventLocation location, {String? primaryTour}) {
+    void publish(EventLocation location, {required String primaryTour}) {
+      container
+          .read(homeEventSourceByTabProvider.notifier)
+          .update(
+            (sources) => {
+              ...sources,
+              tabId: (
+                slug: location.slug,
+                tourId: primaryTour,
+                groupId: tournament.id,
+              ),
+            },
+          );
       locations.update((values) => {...values, tabId: location});
       previews.update(
         (values) => {
@@ -316,10 +353,23 @@ Future<void> setActiveTournament(
             .tabs
             .any((tab) => tab.id == tabId && tab.kind == TabKind.eventDetail);
 
+    final game =
+        container
+            .read(forYouTopGamesSnapshotCacheProvider)[tournament.id]
+            ?.visibleGames
+            .firstOrNull;
+    final slug = game?.tourSlug;
     final canonical = await _resolveTournamentEvent(
       container,
       tournament,
       catalogTimeout: const Duration(seconds: 5),
+      preview:
+          game != null &&
+                  game.tourId.isNotEmpty &&
+                  slug != null &&
+                  slug.isNotEmpty
+              ? (id: game.tourId, slug: slug)
+              : null,
       onPrimaryTour: (tour) {
         if (!stillOpening()) return;
         preview = (
@@ -334,12 +384,12 @@ Future<void> setActiveTournament(
     if (canonical != null) {
       cache.remove(tournament.id);
       cache[tournament.id] = (
-        location: canonical,
+        location: canonical.location,
         expires: DateTime.now().add(const Duration(minutes: 5)),
-        primaryTour: preview.primaryTour,
+        primaryTour: canonical.tourId,
       );
       if (cache.length > 128) cache.remove(cache.keys.first);
-      publish(canonical, primaryTour: preview.primaryTour);
+      publish(canonical.location, primaryTour: canonical.tourId);
       return;
     }
   }
@@ -376,7 +426,8 @@ Future<void> setActiveTournament(
   if (!hasBroadcast) return;
   try {
     final originalPath = container.read(desktopWebLocationProvider);
-    final canonical = await _resolveTournamentEvent(container, tournament);
+    final canonical =
+        (await _resolveTournamentEvent(container, tournament))?.location;
     final active = container.read(desktopTabsProvider).active;
     if (canonical == null ||
         active?.id != tabId ||

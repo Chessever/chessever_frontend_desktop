@@ -1,0 +1,934 @@
+import 'dart:math' as math;
+
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:forui/forui.dart';
+
+import 'package:chessever/desktop/repertoire/my_repertoire_provider.dart';
+import 'package:chessever/desktop/repertoire/repertoire_entry.dart';
+import 'package:chessever/desktop/widgets/desktop_dialog.dart';
+import 'package:chessever/desktop/widgets/desktop_dialog_button.dart';
+import 'package:chessever/desktop/widgets/desktop_tappable.dart';
+import 'package:chessever/desktop/widgets/repertoire/repertoire_ui.dart';
+import 'package:chessever/desktop/widgets/spring_scroll_physics.dart';
+import 'package:chessever/theme/app_theme.dart';
+import 'package:chessever/utils/eco_openings.dart';
+import 'package:chessever/widgets/search/eco_browse_tree.dart';
+import 'package:chessever/widgets/search/opening_search_suggestion.dart';
+
+/// Picks openings to save, as many as the reader ticks. With the field empty
+/// it browses the whole opening tree ([ecoFilterBrowseTree], the phone's
+/// Opening filter tree), every family collapsed; typing filters that tree
+/// with the same search the field always had ([searchOpeningSuggestions]),
+/// opening the branches that lead to each match. [savedIds] are the
+/// [RepertoireOpening.id]s already saved: those rows read as in Repertoire
+/// and cannot be ticked. [room] caps the selection for a free reader.
+///
+/// Resolves to the ticked openings in the order they were ticked, or empty.
+Future<List<OpeningSearchSelection>> showRepertoireOpeningPicker(
+  BuildContext context, {
+  Set<String> savedIds = const {},
+  int? room,
+}) async =>
+    await showDesktopDialog<List<OpeningSearchSelection>>(
+      context,
+      builder: (_) => RepertoireOpeningPicker(savedIds: savedIds, room: room),
+    ) ??
+    const [];
+
+/// The body of [showRepertoireOpeningPicker].
+class RepertoireOpeningPicker extends StatefulWidget {
+  const RepertoireOpeningPicker({
+    super.key,
+    this.savedIds = const {},
+    this.room,
+  });
+
+  final Set<String> savedIds;
+  final int? room;
+
+  @override
+  State<RepertoireOpeningPicker> createState() =>
+      _RepertoireOpeningPickerState();
+}
+
+/// One line of the tree: an ECO volume's label, or an opening.
+class _Row {
+  const _Row.volume(String this.volume)
+    : suggestion = null,
+      depth = 0,
+      hasChildren = false,
+      expanded = false,
+      matched = false,
+      label = '',
+      parentIndex = -1;
+
+  const _Row.opening({
+    required OpeningSearchSuggestion this.suggestion,
+    required this.depth,
+    required this.hasChildren,
+    required this.expanded,
+    required this.matched,
+    required this.label,
+    required this.parentIndex,
+  }) : volume = null;
+
+  final String? volume;
+  final OpeningSearchSuggestion? suggestion;
+  final int depth;
+  final bool hasChildren;
+  final bool expanded;
+
+  /// Whether the search found this row, not only a branch leading to it.
+  final bool matched;
+  final String label;
+  final int parentIndex;
+
+  String? get id => suggestion?.id;
+}
+
+const double _rowExtent = 34;
+const double _previewSize = 200;
+const List<String> _volumes = ['A', 'B', 'C', 'D', 'E'];
+const int _searchLimit = 24;
+
+class _RepertoireOpeningPickerState extends State<RepertoireOpeningPicker> {
+  final _field = TextEditingController();
+  final _fieldFocus = FocusNode(debugLabel: 'Opening search');
+  final _treeFocus = FocusNode(debugLabel: 'Opening tree');
+  final _scroll = ScrollController();
+
+  /// Ticked openings by suggestion id, in the order they were ticked.
+  final _selected = <String, OpeningSearchSuggestion>{};
+
+  /// Branches the reader opened while browsing.
+  final _expanded = <String>{};
+
+  /// While searching: branches the reader closed, and branches opened to all
+  /// their children rather than only the ones leading to a match.
+  final _searchClosed = <String>{};
+  final _searchOpened = <String>{};
+
+  final _savedKeys = <String, bool>{};
+
+  late final Map<String, List<EcoBrowseNode>> _tree = ecoFilterBrowseTree();
+  late final Map<String, EcoBrowseNode> _nodes = {
+    for (final roots in _tree.values) ..._indexNodes(roots),
+  };
+
+  String _query = '';
+  List<OpeningSearchSuggestion> _results = const [];
+  late List<_Row> _rows = _buildRows();
+  String? _cursorId;
+  OpeningSearchSuggestion? _hovered;
+  bool _roomFull = false;
+
+  bool get _searching => _results.isNotEmpty;
+  bool get _noMatch =>
+      _results.isEmpty &&
+      _query.trim().length >= minimumOpeningSearchCharacters;
+
+  static Map<String, EcoBrowseNode> _indexNodes(List<EcoBrowseNode> nodes) => {
+    for (final node in nodes) ...{
+      node.suggestion.id: node,
+      ..._indexNodes(node.children),
+    },
+  };
+
+  @override
+  void dispose() {
+    _field.dispose();
+    _fieldFocus.dispose();
+    _treeFocus.dispose();
+    _scroll.dispose();
+    super.dispose();
+  }
+
+  bool _isSaved(OpeningSearchSuggestion suggestion) =>
+      _savedKeys[suggestion.id] ??= widget.savedIds.contains(
+        RepertoireOpening(suggestion.selection).id,
+      );
+
+  // ---- Rows ---------------------------------------------------------------
+
+  /// Ticked lines the tree has no row of (a named line found by search),
+  /// shown under the ECO code they belong to.
+  Map<String, List<OpeningSearchSuggestion>> _selectedLinesByCode() {
+    final byCode = <String, List<OpeningSearchSuggestion>>{};
+    for (final suggestion in _selected.values) {
+      if (_nodes.containsKey(suggestion.id)) continue;
+      final anchor = _nodes[suggestion.filter.code];
+      if (anchor == null) continue;
+      byCode.putIfAbsent(anchor.suggestion.id, () => []).add(suggestion);
+    }
+    return byCode;
+  }
+
+  List<_Row> _buildRows() {
+    final rows = <_Row>[];
+    final selectedLines = _selectedLinesByCode();
+    if (_searching) {
+      _buildSearchRows(rows, selectedLines);
+    } else if (!_noMatch) {
+      for (final letter in _volumes) {
+        final roots = _tree[letter];
+        if (roots == null || roots.isEmpty) continue;
+        rows.add(_Row.volume(letter));
+        for (final root in roots) {
+          _appendBrowse(rows, root, null, -1, selectedLines);
+        }
+      }
+    }
+    return rows;
+  }
+
+  void _appendBrowse(
+    List<_Row> rows,
+    EcoBrowseNode node,
+    OpeningSearchSuggestion? parent,
+    int parentIndex,
+    Map<String, List<OpeningSearchSuggestion>> selectedLines,
+  ) {
+    final id = node.suggestion.id;
+    final lines = selectedLines[id] ?? const [];
+    final hasChildren = node.children.isNotEmpty || lines.isNotEmpty;
+    final open = hasChildren && _expanded.contains(id);
+    final index = rows.length;
+    rows.add(
+      _Row.opening(
+        suggestion: node.suggestion,
+        depth: node.depth,
+        hasChildren: hasChildren,
+        expanded: open,
+        matched: false,
+        label: _labelUnder(node.suggestion, parent),
+        parentIndex: parentIndex,
+      ),
+    );
+    if (!open) return;
+    for (final child in node.children) {
+      _appendBrowse(rows, child, node.suggestion, index, selectedLines);
+    }
+    for (final line in lines) {
+      rows.add(
+        _Row.opening(
+          suggestion: line,
+          depth: node.depth + 1,
+          hasChildren: false,
+          expanded: false,
+          matched: false,
+          label: _labelUnder(line, node.suggestion),
+          parentIndex: index,
+        ),
+      );
+    }
+  }
+
+  void _buildSearchRows(
+    List<_Row> rows,
+    Map<String, List<OpeningSearchSuggestion>> selectedLines,
+  ) {
+    final rank = <String, int>{};
+    final best = <String, int>{};
+    final included = <String>{};
+    final foundLines = <String, List<OpeningSearchSuggestion>>{};
+    final loose = <(int, OpeningSearchSuggestion)>[];
+
+    for (var i = 0; i < _results.length; i++) {
+      final result = _results[i];
+      rank[result.id] = i;
+      var anchor = _nodes[result.id];
+      if (anchor == null) {
+        // A named line: the tree stops at its ECO code, so the line hangs
+        // under that code's row.
+        anchor = _nodes[result.filter.code];
+        if (anchor == null) {
+          loose.add((i, result));
+          continue;
+        }
+        foundLines.putIfAbsent(anchor.suggestion.id, () => []).add(result);
+      }
+      for (final id in [...anchor.ancestorIds, anchor.suggestion.id]) {
+        included.add(id);
+        best[id] = math.min(best[id] ?? i, i);
+      }
+    }
+
+    // Branches are ordered by their best match, so the strongest result
+    // stays on top as it was in the flat list.
+    final tops = <(int, Object)>[
+      for (final letter in _volumes)
+        for (final root in _tree[letter] ?? const <EcoBrowseNode>[])
+          if (included.contains(root.suggestion.id))
+            (best[root.suggestion.id]!, root),
+      for (final entry in loose) (entry.$1, entry.$2),
+    ]..sort((a, b) => a.$1.compareTo(b.$1));
+
+    void append(
+      EcoBrowseNode node,
+      OpeningSearchSuggestion? parent,
+      int parentIndex,
+    ) {
+      final id = node.suggestion.id;
+      final found = foundLines[id] ?? const <OpeningSearchSuggestion>[];
+      final lines = [
+        ...found,
+        for (final line in selectedLines[id] ?? const [])
+          if (!rank.containsKey(line.id)) line,
+      ];
+      final leading = [
+        for (final child in node.children)
+          if (included.contains(child.suggestion.id)) child,
+      ];
+      final hasChildren = node.children.isNotEmpty || lines.isNotEmpty;
+      final all = _searchOpened.contains(id);
+      final open =
+          hasChildren &&
+          !_searchClosed.contains(id) &&
+          (all || leading.isNotEmpty || found.isNotEmpty);
+      final index = rows.length;
+      rows.add(
+        _Row.opening(
+          suggestion: node.suggestion,
+          depth: node.depth,
+          hasChildren: hasChildren,
+          expanded: open,
+          matched: rank.containsKey(id),
+          label: _labelUnder(node.suggestion, parent),
+          parentIndex: parentIndex,
+        ),
+      );
+      if (!open) return;
+      for (final child in all ? node.children : leading) {
+        append(child, node.suggestion, index);
+      }
+      for (final line in all ? lines : found) {
+        rows.add(
+          _Row.opening(
+            suggestion: line,
+            depth: node.depth + 1,
+            hasChildren: false,
+            expanded: false,
+            matched: rank.containsKey(line.id),
+            label: _labelUnder(line, node.suggestion),
+            parentIndex: index,
+          ),
+        );
+      }
+    }
+
+    for (final (_, top) in tops) {
+      if (top is EcoBrowseNode) {
+        append(top, null, -1);
+      } else if (top is OpeningSearchSuggestion) {
+        rows.add(
+          _Row.opening(
+            suggestion: top,
+            depth: 0,
+            hasChildren: false,
+            expanded: false,
+            matched: true,
+            label: _labelUnder(top, null),
+            parentIndex: -1,
+          ),
+        );
+      }
+    }
+  }
+
+  /// The part of [suggestion]'s name its [parent] row does not already say.
+  static String _labelUnder(
+    OpeningSearchSuggestion suggestion,
+    OpeningSearchSuggestion? parent,
+  ) {
+    final parts =
+        suggestion.hierarchyLabel.isEmpty
+            ? [suggestion.fullTitle]
+            : suggestion.hierarchyLabel.split(' › ');
+    if (parent == null || parent.hierarchyLabel.isEmpty) {
+      return parts.join(' › ');
+    }
+    final parentParts = parent.hierarchyLabel.split(' › ');
+    var shared = 0;
+    while (shared < parts.length - 1 &&
+        shared < parentParts.length &&
+        parts[shared].toLowerCase() == parentParts[shared].toLowerCase()) {
+      shared++;
+    }
+    return parts.skip(shared).join(' › ');
+  }
+
+  int get _cursorIndex =>
+      _cursorId == null ? -1 : _rows.indexWhere((row) => row.id == _cursorId);
+
+  _Row? get _cursorRow {
+    final index = _cursorIndex;
+    return index < 0 ? null : _rows[index];
+  }
+
+  // ---- Changes ------------------------------------------------------------
+
+  void _onQueryChanged(String value) {
+    setState(() {
+      _query = value;
+      _hovered = null;
+      _results = searchOpeningSuggestions(value, limit: _searchLimit);
+      _searchClosed.clear();
+      _searchOpened.clear();
+      _rows = _buildRows();
+      _cursorId =
+          _searching
+              ? _rows.firstWhere((row) => row.matched, orElse: _firstRow).id
+              : null;
+    });
+    if (_scroll.hasClients) _scroll.jumpTo(0);
+  }
+
+  _Row _firstRow() => _rows.firstWhere(
+    (row) => row.suggestion != null,
+    orElse: () => const _Row.volume(''),
+  );
+
+  void _toggleSelected(OpeningSearchSuggestion suggestion) {
+    if (_isSaved(suggestion)) return;
+    setState(() {
+      if (_selected.remove(suggestion.id) == null) {
+        final room = widget.room;
+        if (room != null && _selected.length >= room) {
+          _roomFull = true;
+          return;
+        }
+        _selected[suggestion.id] = suggestion;
+      }
+      _roomFull = false;
+      _rows = _buildRows();
+    });
+  }
+
+  void _toggleExpanded(_Row row) {
+    final id = row.id;
+    if (id == null || !row.hasChildren) return;
+    setState(() {
+      if (_searching) {
+        if (row.expanded) {
+          _searchClosed.add(id);
+          _searchOpened.remove(id);
+        } else {
+          _searchClosed.remove(id);
+          _searchOpened.add(id);
+        }
+      } else if (!_expanded.remove(id)) {
+        _expanded.add(id);
+      }
+      _rows = _buildRows();
+    });
+  }
+
+  void _pressRow(_Row row) {
+    setState(() => _cursorId = row.id);
+    if (row.hasChildren) {
+      _toggleExpanded(row);
+    } else {
+      _toggleSelected(row.suggestion!);
+    }
+  }
+
+  void _moveCursor(int delta) {
+    final from = _cursorIndex;
+    var index = from < 0 ? (delta > 0 ? -1 : _rows.length) : from;
+    do {
+      index += delta;
+    } while (index >= 0 &&
+        index < _rows.length &&
+        _rows[index].suggestion == null);
+    if (index < 0) {
+      // Up from the first row goes back to the field.
+      if (from >= 0) {
+        setState(() => _cursorId = _searching ? _cursorId : null);
+        _fieldFocus.requestFocus();
+        if (_scroll.hasClients) _scroll.jumpTo(0);
+      }
+      return;
+    }
+    if (index >= _rows.length) return;
+    setState(() => _cursorId = _rows[index].id);
+    _treeFocus.requestFocus();
+    _revealRow(index);
+  }
+
+  void _revealRow(int index) {
+    if (!_scroll.hasClients) return;
+    final position = _scroll.position;
+    final top = index * _rowExtent;
+    final bottom = top + _rowExtent;
+    if (top < position.pixels) {
+      _scroll.jumpTo(top);
+    } else if (bottom > position.pixels + position.viewportDimension) {
+      _scroll.jumpTo(
+        math.min(bottom - position.viewportDimension, position.maxScrollExtent),
+      );
+    }
+  }
+
+  void _collapseOrParent() {
+    final index = _cursorIndex;
+    if (index < 0) return;
+    final row = _rows[index];
+    if (row.expanded) {
+      _toggleExpanded(row);
+    } else if (row.parentIndex >= 0) {
+      setState(() => _cursorId = _rows[row.parentIndex].id);
+      _revealRow(row.parentIndex);
+    }
+  }
+
+  void _expandOrChild() {
+    final index = _cursorIndex;
+    if (index < 0) return;
+    final row = _rows[index];
+    if (!row.hasChildren) return;
+    if (!row.expanded) {
+      _toggleExpanded(row);
+    } else if (index + 1 < _rows.length &&
+        _rows[index + 1].parentIndex == index) {
+      setState(() => _cursorId = _rows[index + 1].id);
+      _revealRow(index + 1);
+    }
+  }
+
+  void _submit() {
+    if (_selected.isNotEmpty) {
+      Navigator.of(
+        context,
+      ).pop([for (final suggestion in _selected.values) suggestion.selection]);
+      return;
+    }
+    // Nothing ticked: Enter adds the row under the cursor, as the field's
+    // Enter always picked its top result.
+    final suggestion = _cursorRow?.suggestion;
+    if (suggestion == null || _isSaved(suggestion)) return;
+    Navigator.of(context).pop([suggestion.selection]);
+  }
+
+  KeyEventResult _onKey(FocusNode _, KeyEvent event) {
+    if (event is! KeyDownEvent && event is! KeyRepeatEvent) {
+      return KeyEventResult.ignored;
+    }
+    final key = event.logicalKey;
+    if (key == LogicalKeyboardKey.arrowDown) {
+      _moveCursor(1);
+      return KeyEventResult.handled;
+    }
+    if (key == LogicalKeyboardKey.arrowUp) {
+      _moveCursor(-1);
+      return KeyEventResult.handled;
+    }
+    // The field keeps its caret keys, space and Enter (onSubmitted).
+    if (!_treeFocus.hasFocus) return KeyEventResult.ignored;
+    if (key == LogicalKeyboardKey.arrowLeft) {
+      _collapseOrParent();
+      return KeyEventResult.handled;
+    }
+    if (key == LogicalKeyboardKey.arrowRight) {
+      _expandOrChild();
+      return KeyEventResult.handled;
+    }
+    if (key == LogicalKeyboardKey.space) {
+      final suggestion = _cursorRow?.suggestion;
+      if (suggestion != null) _toggleSelected(suggestion);
+      return KeyEventResult.handled;
+    }
+    if (key == LogicalKeyboardKey.enter ||
+        key == LogicalKeyboardKey.numpadEnter) {
+      _submit();
+      return KeyEventResult.handled;
+    }
+    // Typing in the tree goes back to the field.
+    final character = event.character;
+    if (character != null &&
+        character.length == 1 &&
+        character.codeUnitAt(0) >= 0x20 &&
+        character.codeUnitAt(0) != 0x7f &&
+        !HardwareKeyboard.instance.isMetaPressed &&
+        !HardwareKeyboard.instance.isControlPressed) {
+      final text = _field.text + character;
+      _field.value = TextEditingValue(
+        text: text,
+        selection: TextSelection.collapsed(offset: text.length),
+      );
+      _fieldFocus.requestFocus();
+      _onQueryChanged(text);
+      return KeyEventResult.handled;
+    }
+    return KeyEventResult.ignored;
+  }
+
+  // ---- Build --------------------------------------------------------------
+
+  @override
+  Widget build(BuildContext context) {
+    final count = _selected.length;
+    return RepertoireDialogFrame(
+      width: 780,
+      padding: const EdgeInsets.fromLTRB(20, 20, 20, 16),
+      child: Focus(
+        canRequestFocus: false,
+        skipTraversal: true,
+        onKeyEvent: _onKey,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            const Text('Add openings', style: RepertoireType.heading),
+            const SizedBox(height: 4),
+            const Text(
+              'Tick as many as you like. Every game that reaches one gathers '
+              'in Repertoire.',
+              style: RepertoireType.meta,
+            ),
+            const SizedBox(height: 14),
+            RepertoireField(
+              controller: _field,
+              focusNode: _fieldFocus,
+              autofocus: true,
+              hint: 'Najdorf, B90 or 1.e4 c5 2.Nf3',
+              onChanged: _onQueryChanged,
+              onSubmitted: (_) {
+                _submit();
+                // Keep typing after an Enter that added nothing.
+                if (mounted) _fieldFocus.requestFocus();
+              },
+            ),
+            const SizedBox(height: 12),
+            SizedBox(
+              height: 400,
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Expanded(child: _treeView()),
+                  const SizedBox(width: 20),
+                  SizedBox(width: _previewSize, child: _preview()),
+                ],
+              ),
+            ),
+            const SizedBox(height: 14),
+            Row(
+              children: [
+                Expanded(child: _footerNote(count)),
+                DesktopDialogButton(
+                  label: 'Cancel',
+                  onPress: () => Navigator.of(context).pop(),
+                ),
+                const SizedBox(width: 8),
+                DesktopDialogButton(
+                  label: switch (count) {
+                    0 => 'Add openings',
+                    1 => 'Add 1 opening',
+                    _ => 'Add $count openings',
+                  },
+                  tone: DesktopDialogButtonTone.primary,
+                  onPress: count == 0 ? null : _submit,
+                ),
+              ],
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _footerNote(int count) {
+    final room = widget.room;
+    if (_roomFull && room != null) {
+      return Text(
+        'The free plan keeps $freeRepertoireEntries entries. '
+        'Premium keeps any number.',
+        style: RepertoireType.meta.copyWith(color: kRedColor),
+      );
+    }
+    return Text(
+      [
+        '$count selected',
+        if (room != null) 'room for $room on the free plan',
+      ].join(' · '),
+      style: RepertoireType.count,
+    );
+  }
+
+  Widget _treeView() {
+    if (_noMatch) {
+      return Center(
+        child: Text(
+          'No opening matches "${_query.trim()}".',
+          style: RepertoireType.note,
+          textAlign: TextAlign.center,
+        ),
+      );
+    }
+    final cursor = _cursorIndex;
+    return Focus(
+      focusNode: _treeFocus,
+      child: ListView.builder(
+        controller: _scroll,
+        physics: const DesktopScrollPhysics(),
+        itemCount: _rows.length,
+        itemExtent: _rowExtent,
+        itemBuilder: (context, index) {
+          final row = _rows[index];
+          return row.volume != null
+              ? _VolumeRow(letter: row.volume!)
+              : _openingRow(row, cursor: index == cursor);
+        },
+      ),
+    );
+  }
+
+  Widget _openingRow(_Row row, {required bool cursor}) {
+    final suggestion = row.suggestion!;
+    final saved = _isSaved(suggestion);
+    final ticked = saved || _selected.containsKey(suggestion.id);
+    // While searching, the rows that only lead to a match step back.
+    final lead = !_searching || row.matched;
+    return MouseRegion(
+      onEnter: (_) => setState(() => _hovered = suggestion),
+      onExit: (_) {
+        if (_hovered?.id == suggestion.id) setState(() => _hovered = null);
+      },
+      child: ExcludeFocus(
+        child: DesktopTappable(
+          key: ValueKey('repertoire-opening-${suggestion.id}'),
+          onPress: () => _pressRow(row),
+          semanticsLabel: '${suggestion.fullTitle}, ${suggestion.codeLabel}',
+          borderRadius: BorderRadius.circular(6),
+          hoverColor: kBlack3Color,
+          child: AnimatedContainer(
+            duration: const Duration(milliseconds: 120),
+            padding: EdgeInsets.only(left: 2 + row.depth * 20.0, right: 10),
+            decoration: BoxDecoration(
+              color: cursor ? kBlack3Color : kBlack3Color.withValues(alpha: 0),
+              borderRadius: BorderRadius.circular(6),
+            ),
+            child: Row(
+              children: [
+                SizedBox.square(
+                  dimension: 24,
+                  child:
+                      row.hasChildren
+                          ? _Disclosure(
+                            key: ValueKey(
+                              'repertoire-opening-toggle-${suggestion.id}',
+                            ),
+                            expanded: row.expanded,
+                            label: suggestion.fullTitle,
+                            onPress: () {
+                              setState(() => _cursorId = row.id);
+                              _toggleExpanded(row);
+                            },
+                          )
+                          : null,
+                ),
+                const SizedBox(width: 4),
+                FCheckbox(
+                  key: ValueKey('repertoire-opening-check-${suggestion.id}'),
+                  value: ticked,
+                  enabled: !saved,
+                  semanticsLabel:
+                      saved
+                          ? '${suggestion.fullTitle}, in Repertoire'
+                          : 'Select ${suggestion.fullTitle}',
+                  onChange: (_) {
+                    setState(() => _cursorId = row.id);
+                    _toggleSelected(suggestion);
+                  },
+                  style:
+                      (style) => style.copyWith(
+                        size: 16,
+                        childPadding: EdgeInsets.zero,
+                      ),
+                ),
+                const SizedBox(width: 10),
+                Expanded(child: _label(row.label, lead: lead, saved: saved)),
+                if (saved) ...[
+                  const SizedBox(width: 10),
+                  const Text('In Repertoire', style: RepertoireType.meta),
+                ],
+                const SizedBox(width: 12),
+                Text(
+                  suggestion.codeLabel,
+                  style: RepertoireType.count.copyWith(
+                    color:
+                        lead
+                            ? kWhiteColor70
+                            : kWhiteColor70.withValues(alpha: 0.5),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _label(String label, {required bool lead, required bool saved}) {
+    final base = RepertoireType.body.copyWith(
+      color: lead && !saved ? kWhiteColor : kWhiteColor70,
+      fontWeight: lead ? FontWeight.w600 : FontWeight.w500,
+    );
+    final query = _query.trim().toLowerCase();
+    final at =
+        _searching && lead && query.isNotEmpty
+            ? label.toLowerCase().indexOf(query)
+            : -1;
+    if (at < 0) {
+      return Text(
+        label,
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
+        style: base,
+      );
+    }
+    // The words the reader typed, in the heaviest weight of the row.
+    final end = at + query.length;
+    return Text.rich(
+      TextSpan(
+        children: [
+          TextSpan(text: label.substring(0, at)),
+          TextSpan(
+            text: label.substring(at, end),
+            style: const TextStyle(
+              fontWeight: FontWeight.w800,
+              decoration: TextDecoration.underline,
+              decorationColor: kWhiteColor70,
+            ),
+          ),
+          TextSpan(text: label.substring(end)),
+        ],
+      ),
+      maxLines: 1,
+      overflow: TextOverflow.ellipsis,
+      style: base,
+    );
+  }
+
+  Widget _preview() {
+    final suggestion = _hovered ?? _cursorRow?.suggestion;
+    if (suggestion == null) {
+      return const Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          RepertoireBoard(fen: _startFen, size: _previewSize),
+          SizedBox(height: 12),
+          Text(
+            'Point at an opening to see the position its line reaches.',
+            style: RepertoireType.meta,
+          ),
+        ],
+      );
+    }
+    final line = repertoireLineBoard(moves: suggestion.movePath);
+    final board =
+        line.fen == null
+            ? repertoireLineBoard(
+              moves: repertoireEcoLine(suggestion.codeLabel),
+            )
+            : line;
+    final after = repertoireAfterLine(suggestion.movePath);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        RepertoireBoard(
+          fen: board.fen,
+          lastMove: board.lastMove,
+          size: _previewSize,
+        ),
+        const SizedBox(height: 12),
+        Text(
+          suggestion.hierarchyLabel.isEmpty
+              ? suggestion.fullTitle
+              : suggestion.hierarchyLabel,
+          maxLines: 3,
+          overflow: TextOverflow.ellipsis,
+          style: RepertoireType.body,
+        ),
+        const SizedBox(height: 4),
+        Text(
+          [
+            suggestion.codeLabel,
+            if (after != null) after,
+            if (suggestion.isAggregate) 'every line',
+          ].join(' · '),
+          maxLines: 3,
+          overflow: TextOverflow.ellipsis,
+          style: RepertoireType.meta,
+        ),
+      ],
+    );
+  }
+}
+
+const _startFen = 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1';
+
+/// The label over one ECO volume: its name, and its code range lined up
+/// with the codes of the rows below.
+class _VolumeRow extends StatelessWidget {
+  const _VolumeRow({required this.letter});
+
+  final String letter;
+
+  @override
+  Widget build(BuildContext context) {
+    final name = EcoOpenings.getCategory(letter)?.name ?? letter;
+    return Padding(
+      padding: const EdgeInsets.only(left: 8, right: 10, bottom: 6),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.end,
+        children: [
+          Expanded(
+            child: Text(
+              name,
+              style: RepertoireType.meta.copyWith(fontWeight: FontWeight.w600),
+            ),
+          ),
+          Text('${letter}00-${letter}99', style: RepertoireType.count),
+        ],
+      ),
+    );
+  }
+}
+
+/// The arrow that opens and closes a branch.
+class _Disclosure extends StatelessWidget {
+  const _Disclosure({
+    super.key,
+    required this.expanded,
+    required this.label,
+    required this.onPress,
+  });
+
+  final bool expanded;
+  final String label;
+  final VoidCallback onPress;
+
+  @override
+  Widget build(BuildContext context) {
+    return DesktopTappable(
+      onPress: onPress,
+      semanticsLabel: '${expanded ? 'Collapse' : 'Expand'} $label',
+      borderRadius: BorderRadius.circular(6),
+      hoverColor: kBlack3Color,
+      child: Center(
+        child: AnimatedRotation(
+          turns: expanded ? 0.25 : 0,
+          duration: const Duration(milliseconds: 160),
+          curve: Curves.easeOutCubic,
+          child: const Icon(
+            Icons.chevron_right_rounded,
+            size: 18,
+            color: kWhiteColor70,
+          ),
+        ),
+      ),
+    );
+  }
+}

@@ -363,6 +363,9 @@ class _TourDetailScreenNotifier
     TourDetailViewModel? currentState,
     List<String> liveTourIds,
   ) async {
+    // Selection preferences and activity can only distinguish multiple tours.
+    if (tourModels.length == 1) return tourModels.single.tour;
+
     final currentSelectedId = currentState?.aboutTourModel.id;
     String? savedTourId;
     String? activityTourId;

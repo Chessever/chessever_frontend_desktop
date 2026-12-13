@@ -12,6 +12,7 @@ enum _BoardContextAction {
   toggleBoardFocus,
   copyPgn,
   copyFen,
+  saveToRepertoire,
   saveGameToLibrary,
   savePgn,
   clearAnalysis,
@@ -48,6 +49,9 @@ Future<void> showBoardContextMenu(
   bool pictureInPictureSelected = false,
   bool showBoardFocusAction = true,
   VoidCallback? onPlayFromHere,
+  // Saves the position on the board to Repertoire (the phone's Add
+  // Position). Null hides the row.
+  VoidCallback? onSaveToRepertoire,
 }) async {
   final shortcuts =
       ref.read(keyboardShortcutsProvider).valueOrNull ??
@@ -113,6 +117,12 @@ Future<void> showBoardContextMenu(
         icon: Icons.content_paste_go_rounded,
         label: 'Copy FEN',
       ),
+      if (onSaveToRepertoire != null)
+        const DesktopContextMenuItem(
+          value: _BoardContextAction.saveToRepertoire,
+          icon: Icons.account_tree_outlined,
+          label: 'Save position to Repertoire…',
+        ),
       DesktopContextMenuItem(
         value: _BoardContextAction.saveGameToLibrary,
         icon: Icons.library_add_outlined,
@@ -183,6 +193,8 @@ Future<void> showBoardContextMenu(
       onCopyPgn();
     case _BoardContextAction.copyFen:
       onCopyFen();
+    case _BoardContextAction.saveToRepertoire:
+      onSaveToRepertoire?.call();
     case _BoardContextAction.saveGameToLibrary:
       onSaveGameToLibrary();
     case _BoardContextAction.savePgn:

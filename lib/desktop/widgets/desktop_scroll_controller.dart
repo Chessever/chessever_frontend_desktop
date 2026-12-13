@@ -73,6 +73,12 @@ class _DesktopScrollPosition extends ScrollPositionWithSingleContext {
 
   @override
   void pointerScroll(double delta) {
+    // Scrollable forwards PointerScrollInertiaCancelEvent as a zero delta.
+    // Let Flutter stop the activity before considering any pending distance.
+    if (delta == 0) {
+      super.pointerScroll(delta);
+      return;
+    }
     final current = activity;
     final wheel = current is _WheelScrollActivity ? current : null;
     if (_ScrollInputKind.lastWasTrackpad ||

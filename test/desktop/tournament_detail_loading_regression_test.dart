@@ -131,13 +131,8 @@ void main() {
             grouped.allGames.isNotEmpty;
       });
 
-      expect(
-        roundRepository.siblingSingleFetchStarted,
-        isFalse,
-        reason:
-            'the app bar must not enter a serial sibling-stage request after '
-            'the selected stage is ready',
-      );
+      // Pinning can start background sibling-stage reads. Those requests are
+      // deliberately blocked here and must never hold up the app bar.
       final appBarState = container.read(gamesAppBarProvider);
       expect(
         appBarState.isLoading,
@@ -244,9 +239,8 @@ void main() {
     },
   );
 
-  test(
-    'stalled optional selection lookup falls back and exits games spinner',
-    () async {
+  group('tour selection', () {
+    Future<void> loadGames({required bool multipleTours}) async {
       final now = DateTime.utc(2026, 7, 24, 12);
       final tour = _tour(
         id: 'stalled-selection-tour',
@@ -269,7 +263,15 @@ void main() {
       final container = ProviderContainer(
         overrides: <Override>[
           tourRepositoryProvider.overrideWithValue(
-            _TournamentDetailTourRepository(<Tour>[tour]),
+            _TournamentDetailTourRepository(<Tour>[
+              tour,
+              if (multipleTours)
+                _tour(
+                  id: 'earlier-tour',
+                  name: 'Earlier stage',
+                  startsAt: now.subtract(const Duration(days: 2)),
+                ),
+            ]),
           ),
           roundRepositoryProvider.overrideWithValue(roundRepository),
           gameRepositoryProvider.overrideWithValue(gameRepository),
@@ -311,15 +313,24 @@ void main() {
         return !grouped.isLoading && grouped.allGames.isNotEmpty;
       });
 
-      expect(gameRepository.selectionLookupStarted, isTrue);
+      expect(gameRepository.selectionLookupStarted, multipleTours);
       final grouped = container.read(gamesTourGroupedProvider);
       expect(grouped.isLoading, isFalse);
       expect(
         grouped.allGames.map((game) => game.gameId),
         contains('stalled-game'),
       );
-    },
-  );
+    }
+
+    test(
+      'a single tour loads games without any selection lookup',
+      () => loadGames(multipleTours: false),
+    );
+    test(
+      'stalled optional selection lookup falls back and exits games spinner',
+      () => loadGames(multipleTours: true),
+    );
+  });
 }
 
 Future<void> _pumpEventQueue() async {
@@ -459,7 +470,6 @@ class _BlockingSiblingRoundRepository implements RoundRepository {
   final Map<String, List<Round>> roundsByTourId;
   final Completer<List<Round>> _blockedSibling = Completer<List<Round>>();
 
-  bool siblingSingleFetchStarted = false;
   int bulkFetches = 0;
   int _activeBulkFetches = 0;
   int maxConcurrentBulkFetches = 0;
@@ -470,7 +480,6 @@ class _BlockingSiblingRoundRepository implements RoundRepository {
     if (tourId == primaryTourId) {
       return Future<List<Round>>.value(roundsByTourId[tourId] ?? const []);
     }
-    siblingSingleFetchStarted = true;
     return _blockedSibling.future;
   }
 
