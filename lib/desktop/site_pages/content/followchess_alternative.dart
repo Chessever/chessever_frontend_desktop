@@ -3,10 +3,7 @@ import 'package:chessever/desktop/site_pages/site_page_model.dart';
 /// chessever.com/followchess-alternative, ported from `chessever_web_frontend`
 /// `src/app/seo-landing-page.tsx` (`seoLandingPages.followchessAlternative`)
 /// in the order `SeoLandingPage` renders it: lead, the two hero links, the
-/// three feature sections, Common Questions and Explore ChessEver. The
-/// eyebrow ("Followchess alternative") repeats the page's label and the
-/// hero screenshot carries no caption, so neither is carried over. Keep the
-/// copy identical to the website's.
+/// three feature sections, Common Questions and Explore ChessEver.
 const SitePageDocument kFollowchessAlternativePage = SitePageDocument(
   page: SitePage.followchessAlternative,
   title: 'A Modern Followchess Alternative',

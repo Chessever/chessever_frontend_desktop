@@ -36,10 +36,28 @@ guest sessions can still restore their data. Native desktop guest access is
 unchanged. This web-specific policy prevents fresh automated visits from
 creating anonymous accounts.
 
-The marketing pages at `/followchess-alternative`, `/apps`, and
-`/chessbase-alternative` are readable without a session. Settings →
-Important links opens them as workspace tabs in the web app. Desktop Settings
-opens their `https://app.chessever.com` addresses in the default browser.
+Public About, FAQ, Privacy, Terms, marketing, and directory pages are readable without a
+session. Settings → Important links shows four rows at a time and scrolls through
+the marketing and website footer links. Web app destinations open inside the
+browser workspace or in the default browser from desktop. Website-only
+destinations, downloads, and external links retain their public addresses.
+The marketing layouts follow the website page bodies, with the original
+product screenshots bundled in `assets/marketing/`.
+
+More in the sidebar and compact menu opens Watch, Chess Creators, How to use,
+and Feedback. Premium has a separate sidebar entry. Learn, Chess.com Events,
+and Premium also open app pages from Important links. Watch uses the video
+metadata in the public broadcast index and displays results as index pages
+arrive. Chess Creators uses the website directory through the app's read-only
+Worker relay on web and desktop. Learn uses the website's published guides, and Chess.com Events
+uses its bundled prize archive. Official videos, detailed event sources, and
+Premium pricing and checkout retain their public website destinations.
+
+Give Premium opens the public `/gift` composer from Premium and Important
+links. Recipient details, the card preview, and delivery scheduling work in
+the shared shell. The website gift endpoint determines regional pricing and
+starts Stripe Checkout. Receipts and redemption continue on the website.
+The Mac App Store edition shows the gift information and retains store billing.
 
 ## Previous verification baseline
 
@@ -185,16 +203,9 @@ and the browser's compositor-thread scrolling never applies:
   detached`), unconfirmed in Safari.
 - Leela in the browser would need an ONNX-converted network and a search
   written in Dart.
-- Discovery News (`/app/news`, `/app/auxnews`), Reports (`/app/reports`)
-  and the website's content pages (`/about`, `/faq`, `/privacy-policy`,
-  `/terms-of-use`, `/apps`, `/followchess-alternative`,
-  `/chessbase-alternative`) are full tabs for signed-in readers in both
-  distributions. Under the web sign-in policy above, a signed-out visitor
-  sees the sign-in preview instead, and that preview only draws a Likes
-  destination behind the sheet. chessever.com serves News and these pages
-  publicly, so app.chessever.com can take over those website paths only
-  after a product decision to let signed-out visitors read them (and a
-  preview destination for each).
+- Discovery News and Reports are signed-in workspace tabs. Their public
+  website versions remain available without a session. The app currently
+  maps `/app/auxnews` to its main News feed.
 
 ## Service dependencies for the ticket fixes
 
@@ -251,7 +262,9 @@ disabled; `WebUrlSync` is the sole browser-history owner.
 | Settings | `/broadcast/settings`, `/broadcast/settings?section=board` |
 | Marketing pages | `/followchess-alternative`, `/apps`, `/chessbase-alternative` |
 | Rankings | `/rankings`, `/chess-players`, `/chess-players/<category>`, `/chess-players/countries`, `/chess-players/country/<federation>` |
-| Play, Inbox, account, help | `/play`, `/app/inbox`, `/account`, `/learn` |
+| Watch, Creators, Learn, Chess.com Events, Premium | `/watch`, `/watch/creators`, `/learn`, `/events/chesscom`, `/premium` |
+| Give Premium | `/gift` |
+| Play, Inbox, account, help | `/play`, `/app/inbox`, `/account`, `/how-to-use` |
 
 App-only surfaces keep explicit addresses too: Library (`/databases`), Prepare
 (`/players`), Favorites (`/favorites`), Countrymen (`/countrymen`), smart game
@@ -284,7 +297,8 @@ same-origin API relays. The preview server forwards Events and Rankings to the
 local website on port 3124. When that website build predates the Rankings API,
 serve the current website checkout on a separate port and pass it as
 `--rankings-port` (for example, `--rankings-port 3125`). The browser can keep
-using the same localhost URL and session.
+using the same localhost URL and session. Chess Creators can use the deployed
+app relay if the local website cannot serve the directory.
 
 To rebuild and refresh on save, start the preview in watch mode from the repo:
 

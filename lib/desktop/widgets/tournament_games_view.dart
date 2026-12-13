@@ -1471,9 +1471,10 @@ class TournamentGamesHeaderControls extends ConsumerWidget {
         ],
       );
     }
-    return Row(
-      mainAxisSize: MainAxisSize.min,
+    return Wrap(
       spacing: 10,
+      runSpacing: 4,
+      crossAxisAlignment: WrapCrossAlignment.center,
       children: [
         filters,
         if (presentation != null) presentation,

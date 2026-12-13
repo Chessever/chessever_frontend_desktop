@@ -21,6 +21,8 @@ class DesktopTooltip extends StatelessWidget {
     this.tipAnchor = Alignment.bottomCenter,
     this.childAnchor = Alignment.topCenter,
     this.controller,
+    this.hover = true,
+    this.maxWidth = double.infinity,
   });
 
   final String message;
@@ -28,6 +30,8 @@ class DesktopTooltip extends StatelessWidget {
   final Duration hoverEnterDuration;
   final AlignmentGeometry tipAnchor;
   final AlignmentGeometry childAnchor;
+  final bool hover;
+  final double maxWidth;
 
   /// Opens and closes the tip from outside, for a tip that must also show
   /// on keyboard focus. Owned (and disposed) by the caller.
@@ -51,7 +55,12 @@ class DesktopTooltip extends StatelessWidget {
         // control is swallowed and the button looks dead. Hover already covers
         // the desktop affordance, so drop the long-press path entirely.
         longPress: false,
-        tipBuilder: (_, _) => Text(message),
+        hover: hover,
+        tipBuilder:
+            (_, _) => ConstrainedBox(
+              constraints: BoxConstraints(maxWidth: maxWidth),
+              child: Text(message),
+            ),
         child: child,
       ),
     );

@@ -7,6 +7,7 @@ import 'package:chessever/desktop/state/desktop_web_board_position.dart';
 import 'package:chessever/desktop/panes/inbox_pane.dart';
 import 'dart:async';
 
+import 'package:chessever/desktop/events/desktop_events.dart';
 import 'package:chessever/desktop/events/desktop_events_panes.dart';
 import 'package:chessever/desktop/auth/web_pgn_access.dart';
 
@@ -28,6 +29,8 @@ import 'package:chessever/desktop/panes/desktop_head_to_head_pane.dart';
 import 'package:chessever/desktop/panes/desktop_reports_pane.dart';
 import 'package:chessever/desktop/panes/repertoire_pane.dart';
 import 'package:chessever/desktop/panes/desktop_site_page_pane.dart';
+import 'package:chessever/desktop/site_pages/content/directories.dart';
+import 'package:chessever/desktop/site_pages/site_page_view.dart';
 import 'package:chessever/desktop/panes/desktop_whats_new_home_pane.dart';
 
 import 'package:chessever/desktop/panes/opening_explorer_pane.dart';
@@ -37,7 +40,6 @@ import 'package:chessever/desktop/panes/board_settings_pane.dart';
 import 'package:chessever/desktop/panes/collections_pane.dart';
 import 'package:chessever/desktop/panes/library_pane.dart';
 import 'package:chessever/desktop/widgets/collections/collection_actions.dart';
-import 'package:chessever/desktop/panes/placeholder_pane.dart';
 import 'package:chessever/desktop/panes/player_profile_pane.dart';
 import 'package:chessever/desktop/panes/player_score_card_pane.dart';
 import 'package:chessever/desktop/panes/player_workspace_pane.dart';
@@ -288,6 +290,14 @@ class DesktopShell extends HookConsumerWidget {
             final next = <String, dynamic>{...m}..remove(t.id);
             return Map<String, GroupEventCardModel>.from(next);
           });
+          ref
+              .read(eventPreviewByTabProvider.notifier)
+              .update(
+                (values) =>
+                    values.containsKey(t.id)
+                        ? ({...values}..remove(t.id))
+                        : values,
+              );
           ref.read(playerScoreCardByTabIdProvider.notifier).update((m) {
             if (!m.containsKey(t.id)) return m;
             final next = <String, dynamic>{...m}..remove(t.id);
@@ -1418,10 +1428,7 @@ Widget resolveDesktopTabContent(
     case TabKind.boardEditor:
       return const BoardEditorPane();
     case TabKind.watch:
-      return const PlaceholderPane(
-        title: 'Watch',
-        description: 'Coming next — live broadcasts list.',
-      );
+      return const SitePageView(document: kWatchPage);
     case TabKind.playerScoreCard:
       return PlayerScoreCardPane(tabId: tab.id);
     case TabKind.playerProfile:

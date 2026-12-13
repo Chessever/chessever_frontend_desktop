@@ -1,9 +1,14 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
+import 'package:flutter_hooks/flutter_hooks.dart';
 import 'package:forui/forui.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
 import 'package:chessever/chat/botvinnik_provider.dart';
 import 'package:chessever/chat/chat_api.dart';
+import 'package:chessever/desktop/services/desktop_web_navigation.dart';
+import 'package:chessever/desktop/site_pages/site_page_model.dart';
 import 'package:chessever/desktop/shell/desktop_main_routes.dart';
 import 'package:chessever/desktop/shell/desktop_pane.dart';
 import 'package:chessever/desktop/state/desktop_tabs.dart';
@@ -125,7 +130,7 @@ Future<void> showCompactWebMenu(
   if (context.mounted) action?.call();
 }
 
-class _CompactWebMenu extends ConsumerWidget {
+class _CompactWebMenu extends HookConsumerWidget {
   const _CompactWebMenu({
     required this.currentPane,
     required this.tabs,
@@ -157,7 +162,12 @@ class _CompactWebMenu extends ConsumerWidget {
       subscriptionProvider.select((subscription) => subscription.isSubscribed),
     );
     final navigator = Navigator.of(context);
+    final container = ProviderScope.containerOf(context, listen: false);
+    final more = useState(false);
     void select(VoidCallback action) => navigator.pop(action);
+    void openPage(SitePage page) => select(
+      () => unawaited(openDesktopWebLocation(page.webAppUri, container)),
+    );
 
     return SafeArea(
       minimum: const EdgeInsets.all(12),
@@ -232,10 +242,13 @@ class _CompactWebMenu extends ConsumerWidget {
                           DesktopSidebarPremiumButton(
                             expanded: true,
                             expandedHeight: 44,
-                            onPress:
-                                () => select(
-                                  () => onOpenPane(DesktopPane.settings),
-                                ),
+                            onPress: () => openPage(SitePage.premium),
+                          )
+                        else
+                          _MenuButton(
+                            icon: Icons.workspace_premium_outlined,
+                            label: 'Premium',
+                            onPress: () => openPage(SitePage.premium),
                           ),
                         if (tabs.tabs.isNotEmpty) ...[
                           const _MenuSection('Open tabs'),
@@ -261,17 +274,36 @@ class _CompactWebMenu extends ConsumerWidget {
                               ],
                             ),
                         ],
-                        const _MenuSection('Help'),
                         _MenuButton(
-                          icon: Icons.help_outline,
-                          label: 'How to use',
-                          onPress: () => select(onHelp),
+                          icon:
+                              more.value
+                                  ? Icons.expand_less
+                                  : Icons.expand_more,
+                          label: 'More',
+                          onPress: () => more.value = !more.value,
                         ),
-                        _MenuButton(
-                          icon: Icons.feedback_outlined,
-                          label: 'Feedback',
-                          onPress: () => select(onFeedback),
-                        ),
+                        if (more.value) ...[
+                          _MenuButton(
+                            icon: Icons.ondemand_video_outlined,
+                            label: SitePage.watch.label,
+                            onPress: () => openPage(SitePage.watch),
+                          ),
+                          _MenuButton(
+                            icon: Icons.people_outline,
+                            label: SitePage.creators.label,
+                            onPress: () => openPage(SitePage.creators),
+                          ),
+                          _MenuButton(
+                            icon: Icons.help_outline,
+                            label: 'How to use',
+                            onPress: () => select(onHelp),
+                          ),
+                          _MenuButton(
+                            icon: Icons.feedback_outlined,
+                            label: 'Feedback',
+                            onPress: () => select(onFeedback),
+                          ),
+                        ],
                         const DesktopSidebarDownloadButton(expanded: true),
                       ],
                     ),

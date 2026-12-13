@@ -90,7 +90,8 @@ class TournamentLiveFirstController extends StateNotifier<bool> {
 }
 
 bool shouldShowTournamentLiveFirst(GroupEventCategory category) =>
-    category != GroupEventCategory.past;
+    category != GroupEventCategory.past &&
+    category != GroupEventCategory.upcoming;
 
 /// Same activity window the Live smart collection uses when it actually
 /// finds boards. The older two-hour badge window missed events the Live

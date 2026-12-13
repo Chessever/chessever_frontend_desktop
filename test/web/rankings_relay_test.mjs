@@ -102,3 +102,24 @@ test('returns an error when upstream redirects or serves HTML', async () => {
     assert.equal((await worker.fetch(new Request(url), env)).status, 502);
   }
 });
+
+test('serves the fixed Creators directory as inert text without session headers', async () => {
+  const visited = [];
+  const env = { RANKINGS_SITE: { async fetch(request) {
+    visited.push(request.url);
+    assert.equal(request.headers.get('Cookie'), null);
+    assert.equal(request.headers.get('Authorization'), null);
+    return new Response('<main>Chess Creators</main>', {
+      headers: { 'Content-Type': 'text/html', 'Set-Cookie': 'test=value' },
+    });
+  } } };
+  const path = '/_rankings/watch/creators';
+  const response = await worker.fetch(new Request('https://app.chessever.com' + path, {
+    headers: { Cookie: 'test=value', Authorization: 'Bearer test' },
+  }), env);
+  assert.equal(response.headers.get('Set-Cookie'), null);
+  assert.equal(response.headers.get('Content-Type'), 'text/plain; charset=utf-8');
+  assert.equal(await response.text(), '<main>Chess Creators</main>');
+  assert.equal((await worker.fetch(new Request('https://app.chessever.com' + path + '?x=1'), env)).status, 404);
+  assert.deepEqual(visited, ['https://chessever.com/watch/creators']);
+});

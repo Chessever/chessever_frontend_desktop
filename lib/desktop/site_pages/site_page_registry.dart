@@ -6,6 +6,10 @@ import 'package:chessever/desktop/site_pages/content/terms.dart';
 import 'package:chessever/desktop/site_pages/content/apps.dart';
 import 'package:chessever/desktop/site_pages/content/followchess_alternative.dart';
 import 'package:chessever/desktop/site_pages/content/chessbase_alternative.dart';
+import 'package:chessever/desktop/site_pages/content/directories.dart';
+import 'package:chessever/desktop/site_pages/content/learn.dart';
+import 'package:chessever/desktop/site_pages/content/premium.dart';
+import 'package:chessever/desktop/site_pages/content/gift.dart';
 
 /// Every carried website page's copy.
 SitePageDocument sitePageDocument(SitePage page) => switch (page) {
@@ -16,4 +20,10 @@ SitePageDocument sitePageDocument(SitePage page) => switch (page) {
   SitePage.apps => kAppsPage,
   SitePage.followchessAlternative => kFollowchessAlternativePage,
   SitePage.chessbaseAlternative => kChessbaseAlternativePage,
+  SitePage.watch => kWatchPage,
+  SitePage.creators => kCreatorsPage,
+  SitePage.learn => kLearnPage,
+  SitePage.chesscomEvents => kChesscomEventsPage,
+  SitePage.premium => kPremiumPage,
+  SitePage.gift => kGiftPage,
 };

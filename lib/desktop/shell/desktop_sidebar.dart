@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:math' as math;
 import 'package:chessever/desktop/widgets/desktop_scroll_controller.dart';
 import 'package:chessever/desktop/widgets/editorial/inbox_unread_anchor.dart';
@@ -12,6 +13,9 @@ import 'package:chessever/chat/botvinnik_provider.dart';
 import 'package:chessever/chat/chat_api.dart';
 import 'package:chessever/desktop/services/billing/desktop_billing_service.dart';
 import 'package:chessever/desktop/state/botvinnik_dock.dart';
+import 'package:chessever/desktop/site_pages/site_page_model.dart';
+import 'package:chessever/desktop/services/desktop_web_navigation.dart';
+import 'package:chessever/desktop/widgets/desktop_keyboard_action.dart';
 import 'package:chessever/desktop/shell/desktop_chrome_metrics.dart';
 import 'package:chessever/desktop/shell/desktop_main_routes.dart';
 import 'package:chessever/desktop/shell/desktop_pane.dart';
@@ -255,6 +259,7 @@ class DesktopSidebar extends StatelessWidget {
               onSelect: onSelect,
               onSearch: onSearch,
               onHowToUse: onHowToUse,
+              onToggleExpanded: onToggleExpanded,
               feedbackScreenshotKey: feedbackScreenshotKey,
               loadEntitlement: loadEntitlement,
               readOnlyPreview: readOnlyPreview,
@@ -277,6 +282,7 @@ class _SidebarBody extends ConsumerStatefulWidget {
     required this.onSelect,
     required this.onSearch,
     required this.onHowToUse,
+    required this.onToggleExpanded,
     required this.feedbackScreenshotKey,
     required this.loadEntitlement,
     required this.readOnlyPreview,
@@ -288,6 +294,7 @@ class _SidebarBody extends ConsumerStatefulWidget {
   final void Function(DesktopPane pane, {required bool inNewTab}) onSelect;
   final VoidCallback onSearch;
   final VoidCallback onHowToUse;
+  final VoidCallback onToggleExpanded;
   final GlobalKey feedbackScreenshotKey;
   final Future<EntitlementSnapshot?> Function() loadEntitlement;
   final bool readOnlyPreview;
@@ -298,6 +305,8 @@ class _SidebarBody extends ConsumerStatefulWidget {
 }
 
 class _SidebarBodyState extends ConsumerState<_SidebarBody> {
+  bool _moreExpanded = false;
+
   late final Future<EntitlementSnapshot?> _entitlementFuture =
       widget.readOnlyPreview ? Future.value(null) : widget.loadEntitlement();
 
@@ -307,7 +316,10 @@ class _SidebarBodyState extends ConsumerState<_SidebarBody> {
         ChatApi.buildEnabled &&
         (widget.readOnlyPreview ||
             (ref.watch(botvinnikEnabledProvider).valueOrNull ?? true));
-    final entries = _navEntriesInOrder(botvinnikVisible: botvinnikVisible);
+    final entries = _navEntriesInOrder(
+      botvinnikVisible: botvinnikVisible,
+      moreExpanded: _moreExpanded,
+    );
     return FutureBuilder<EntitlementSnapshot?>(
       future: _entitlementFuture,
       builder: (context, snapshot) {
@@ -320,7 +332,7 @@ class _SidebarBodyState extends ConsumerState<_SidebarBody> {
               (constraints) => desktopSidebarDensityFor(
                 bodyHeight: constraints.maxHeight,
                 navRows: entries.length,
-                showPremium: showPremium,
+                showPremium: true,
                 showDownload: showDownload,
               ),
           builder:
@@ -348,17 +360,23 @@ class _SidebarBodyState extends ConsumerState<_SidebarBody> {
                       expandedHeight: density.premiumExpandedHeight,
                       verticalPadding: density.premiumGap,
                       onPress:
-                          () => widget.onSelect(
-                            DesktopPane.settings,
-                            inNewTab: false,
-                          ),
+                          widget.readOnlyPreview
+                              ? null
+                              : () => _openSitePage(SitePage.premium),
+                    )
+                  else
+                    SizedBox(
+                      height: density.rowHeight + density.premiumGap * 2,
+                      child: Center(
+                        child: _navRow(context, _premiumEntry, density),
+                      ),
                     ),
                   if (showDownload)
                     DesktopSidebarDownloadButton(
                       expanded: widget.expanded,
                       collapsedSize: density.rowHeight,
                       expandedHeight: density.premiumExpandedHeight,
-                      topPadding: showPremium ? 0 : density.premiumGap,
+                      topPadding: 0,
                       bottomPadding: density.premiumGap,
                     ),
                   const Divider(height: 1, color: kDividerColor),
@@ -383,6 +401,15 @@ class _SidebarBodyState extends ConsumerState<_SidebarBody> {
     );
   }
 
+  void _openSitePage(SitePage page) {
+    unawaited(
+      openDesktopWebLocation(
+        page.webAppUri,
+        ProviderScope.containerOf(context, listen: false),
+      ),
+    );
+  }
+
   Widget _navRow(
     BuildContext context,
     _NavEntry entry,
@@ -395,6 +422,11 @@ class _SidebarBodyState extends ConsumerState<_SidebarBody> {
     final VoidCallback? action = switch (entry) {
       _ when identical(entry, _searchEntry) => widget.onSearch,
       _ when identical(entry, _howToUseEntry) => widget.onHowToUse,
+      _ when identical(entry, _moreEntry) => () {
+        setState(() => _moreExpanded = !_moreExpanded);
+        if (_moreExpanded && !widget.expanded) widget.onToggleExpanded();
+      },
+      _ when entry.page != null => () => _openSitePage(entry.page!),
       _ when identical(entry, _feedbackEntry) =>
         () => DesktopFeedbackDialog.show(
           context,
@@ -402,11 +434,14 @@ class _SidebarBodyState extends ConsumerState<_SidebarBody> {
         ),
       _ => null,
     };
-    final item = _SidebarItem(
+    Widget item = _SidebarItem(
       entry: entry,
       expanded: widget.expanded,
       density: density,
-      selected: action == null && entry.pane == widget.current,
+      selected:
+          identical(entry, _moreEntry)
+              ? _moreExpanded
+              : action == null && entry.pane == widget.current,
       onTap: ({required bool inNewTab}) {
         if (widget.readOnlyPreview) return;
         if (action != null) {
@@ -416,6 +451,17 @@ class _SidebarBodyState extends ConsumerState<_SidebarBody> {
         widget.onSelect(entry.pane!, inNewTab: inNewTab);
       },
     );
+    if (identical(entry, _moreEntry) ||
+        entry.page != null ||
+        identical(entry, _howToUseEntry) ||
+        identical(entry, _feedbackEntry)) {
+      item = DesktopKeyboardAction(
+        label: entry.label,
+        focusRingRadius: 8,
+        onPress: widget.readOnlyPreview ? null : action,
+        child: item,
+      );
+    }
     return identical(entry, _inboxEntry) && !widget.readOnlyPreview
         ? DesktopInboxUnreadAnchor(child: item)
         : item;
@@ -424,17 +470,25 @@ class _SidebarBodyState extends ConsumerState<_SidebarBody> {
 
 /// Nav rows top to bottom. Settings is not here: it lives in the pinned
 /// footer.
-List<_NavEntry> _navEntriesInOrder({required bool botvinnikVisible}) => [
+List<_NavEntry> _navEntriesInOrder({
+  required bool botvinnikVisible,
+  bool moreExpanded = false,
+}) => [
   _searchEntry,
   for (var i = 0; i < _primaryNav.length; i++) ...[
     _primaryNav[i],
     // The auxiliary actions follow the last primary route, so the numbered
     // shortcuts keep following the sidebar from top to bottom.
     if (i == _primaryNav.length - 1) ...[
-      _howToUseEntry,
-      _feedbackEntry,
       _inboxEntry,
       if (botvinnikVisible) _botvinnikEntry,
+      _moreEntry,
+      if (moreExpanded) ...[
+        _watchEntry,
+        _creatorsEntry,
+        _howToUseEntry,
+        _feedbackEntry,
+      ],
     ],
   ],
 ];
@@ -914,14 +968,17 @@ class _NavEntry {
     required this.icon,
     this.pane,
     this.primaryShortcutKey,
+    this.page,
   });
   _NavEntry.fromMainRoute(DesktopMainRoute route)
     : pane = route.pane,
       label = route.label,
       icon = route.icon,
-      primaryShortcutKey = null;
+      primaryShortcutKey = null,
+      page = null;
 
   final DesktopPane? pane;
+  final SitePage? page;
   final String label;
 
   /// Material `_outlined` icon. The brand SVGs under `assets/svgs/` were
@@ -983,6 +1040,23 @@ class _BotvinnikSidebarItem extends ConsumerWidget {
     );
   }
 }
+
+const _moreEntry = _NavEntry(label: 'More', icon: Icons.more_horiz);
+const _watchEntry = _NavEntry(
+  label: 'Watch',
+  icon: Icons.ondemand_video_outlined,
+  page: SitePage.watch,
+);
+const _creatorsEntry = _NavEntry(
+  label: 'Chess Creators',
+  icon: Icons.people_outline,
+  page: SitePage.creators,
+);
+const _premiumEntry = _NavEntry(
+  label: 'Premium',
+  icon: Icons.workspace_premium_outlined,
+  page: SitePage.premium,
+);
 
 const _NavEntry _howToUseEntry = _NavEntry(
   label: 'How to use',

@@ -1,8 +1,12 @@
+import 'dart:async';
+
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
 
 import 'package:chessever/desktop/panes/desktop_site_page_pane.dart';
 import 'package:chessever/desktop/services/editorial/editorial_links.dart';
@@ -321,6 +325,123 @@ void main() {
     expect(find.text("This page isn't available"), findsNothing);
   });
 
+  testWidgets('Gift previews the recipient and immediate delivery', (
+    tester,
+  ) async {
+    final opened = <Uri>[];
+    await _pump(
+      tester,
+      SitePageView(document: sitePageDocument(SitePage.gift)),
+      opened,
+      size: const Size(1360, 1050),
+    );
+    expect(find.text('Give a year of chess.'), findsOneWidget);
+    expect(find.text('Their time zone'), findsOneWidget);
+    await tester.enterText(find.byType(EditableText).first, 'Professor Knight');
+    await tester.tap(find.text('Right after I pay'));
+    await tester.pumpAndSettle();
+    expect(find.text('Professor Knight,'), findsOneWidget);
+    expect(find.text('Arrives as soon as you pay.'), findsOneWidget);
+    expect(find.text('Their time zone'), findsNothing);
+    expect(opened, isEmpty);
+    await tester.pump(const Duration(milliseconds: 250));
+  });
+
+  testWidgets('Watch shows indexed videos before the next page arrives', (
+    tester,
+  ) async {
+    final secondPage = Completer<http.Response>();
+    final opened = <Uri>[];
+    await http.runWithClient(
+      () async {
+        await _pump(
+          tester,
+          SitePageView(document: sitePageDocument(SitePage.watch)),
+          opened,
+        );
+        await tester.pumpAndSettle();
+        expect(find.text('Public tournament'), findsOneWidget);
+        await tester.tap(find.text('English commentary'));
+        await tester.pumpAndSettle();
+        expect(opened, [
+          Uri.parse('https://www.youtube.com/watch?v=abcdefghijk'),
+        ]);
+        secondPage.complete(http.Response('', 502));
+        await tester.pumpAndSettle();
+        expect(find.text('Public tournament'), findsOneWidget);
+        expect(find.text('Retry'), findsNothing);
+      },
+      () => MockClient((request) async {
+        expect(request.url.path, '/api/broadcast/watch-index');
+        if (request.url.queryParameters['after'] == '7') {
+          return secondPage.future;
+        }
+        expect(request.url.queryParameters['after'], '0');
+        return http.Response(
+          '{"entries":[{"path":"/watch/tour/test-tour/video","video":{'
+          '"name":"English commentary","inLanguage":"en",'
+          '"about":{"name":"Public tournament"},'
+          '"embedUrl":"https://www.youtube.com/embed/abcdefghijk?mute=1"}}],"next":7}',
+          200,
+        );
+      }),
+    );
+  });
+
+  testWidgets('Chess Creators loads the website directory through the app relay', (
+    tester,
+  ) async {
+    final opened = <Uri>[];
+    await http.runWithClient(
+      () async {
+        await _pump(
+          tester,
+          SitePageView(document: sitePageDocument(SitePage.creators)),
+          opened,
+        );
+        await tester.pumpAndSettle();
+        expect(find.text('Chess Creator'), findsOneWidget);
+        expect(find.text('YouTube 12K  ·  FIDE 2,150'), findsOneWidget);
+        await tester.tap(find.text('View player profile'));
+        await tester.pumpAndSettle();
+        expect(opened, [
+          Uri.https('chessever.com', '/player/chess-creator/123'),
+        ]);
+      },
+      () => MockClient((request) async {
+        expect(
+          request.url,
+          Uri.https('app.chessever.com', '/_rankings/watch/creators'),
+        );
+        return http.Response(
+          '<section class="sr-directory"><div class="sr-row">'
+          '<a class="sr-player" title="Chess Creator" href="/player/chess-creator/123">Name</a>'
+          '<span data-metric="youtube">12K</span><span data-metric="rating">2,150</span>'
+          '</div></section>',
+          200,
+        );
+      }),
+    );
+  });
+
+  testWidgets('a failed public directory offers retry and the website', (
+    tester,
+  ) async {
+    await http.runWithClient(
+      () async {
+        await _pump(
+          tester,
+          SitePageView(document: sitePageDocument(SitePage.creators)),
+          [],
+        );
+        await tester.pumpAndSettle();
+        expect(find.text('Retry'), findsOneWidget);
+        expect(find.text('Open on chessever.com'), findsOneWidget);
+      },
+      () => MockClient((_) async => http.Response('upstream unavailable', 502)),
+    );
+  });
+
   testWidgets('an unknown page says so and offers the website', (tester) async {
     final opened = <Uri>[];
     await _pump(tester, const DesktopSitePagePane(tabId: 'missing'), opened);
@@ -338,7 +459,11 @@ void main() {
         SitePageView(key: ValueKey(page), document: document),
         opened,
       );
-      expect(find.text(document.title), findsOneWidget, reason: page.name);
+      final title =
+          page == SitePage.apps
+              ? 'Your chess workspace.\nRight in your browser.'
+              : document.title;
+      expect(find.text(title), findsOneWidget, reason: page.name);
       await tester.drag(find.byType(CustomScrollView), const Offset(0, -20000));
       await tester.pumpAndSettle();
       expect(tester.takeException(), isNull, reason: page.name);
@@ -361,6 +486,81 @@ void main() {
     of: find.byType(CustomScrollView),
     matching: find.text(text),
   );
+
+  testWidgets('marketing pages render their original bundled hero images', (
+    tester,
+  ) async {
+    for (final (page, asset) in [
+      (SitePage.followchessAlternative, 'tournaments.png'),
+      (SitePage.apps, 'workspace.webp'),
+      (SitePage.chessbaseAlternative, 'opening-preparation.jpg'),
+    ]) {
+      await _pump(
+        tester,
+        SitePageView(key: ValueKey(page), document: sitePageDocument(page)),
+        [],
+        size: const Size(1440, 900),
+      );
+      expect(
+        find.byWidgetPredicate((widget) {
+          if (widget is! Image) return false;
+          return switch (widget.image) {
+            ResizeImage(imageProvider: AssetImage(:final assetName)) =>
+              assetName == 'assets/marketing/$asset',
+            _ => false,
+          };
+        }),
+        findsWidgets,
+      );
+      expect(tester.takeException(), isNull, reason: page.name);
+    }
+  });
+
+  testWidgets('Apps uses the website phone hero and scrolls to Mobile', (
+    tester,
+  ) async {
+    await _pump(
+      tester,
+      SitePageView(document: sitePageDocument(SitePage.apps)),
+      [],
+      size: const Size(360, 720),
+    );
+    expect(find.text('Follow live chess.\nWherever you are.'), findsOneWidget);
+    expect(
+      find.byWidgetPredicate(
+        (widget) =>
+            widget is Image &&
+            widget.semanticLabel ==
+                'The ChessEver public tournament-following website on a phone',
+      ),
+      findsOneWidget,
+    );
+    await tester.tap(find.text('Get the mobile app'));
+    await tester.pumpAndSettle();
+    expect(find.text('Take the game\nwith you.').hitTestable(), findsOneWidget);
+    expect(pagePosition(tester).pixels, greaterThan(0));
+  });
+
+  testWidgets('Apps screenshots open a full-size viewer', (tester) async {
+    await _pump(
+      tester,
+      SitePageView(document: sitePageDocument(SitePage.apps)),
+      [],
+      size: const Size(1200, 900),
+    );
+    final workspaceImage = find.byWidgetPredicate(
+      (widget) =>
+          widget is Image &&
+          (widget.semanticLabel?.startsWith('ChessEver workspace') ?? false),
+    );
+    await tester.tap(workspaceImage.hitTestable());
+    await tester.pumpAndSettle();
+    expect(find.text('Close'), findsOneWidget);
+    expect(workspaceImage, findsNWidgets(2));
+    await tester.tap(find.text('Close'));
+    await tester.pumpAndSettle();
+    expect(workspaceImage, findsOneWidget);
+  });
 
   testWidgets('a tab\'s #fragment lands on its section, once', (tester) async {
     final opened = <Uri>[];

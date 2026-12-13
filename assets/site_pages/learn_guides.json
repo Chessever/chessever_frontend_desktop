@@ -1,0 +1,392 @@
+[
+  {
+    "category": "Personalize",
+    "title": "My Space & Smart Events",
+    "description": "Keep Smart Events, your Library, and My Likes in My Space. Build a Smart Event around an opening, time control, event status, or game-average rating.",
+    "steps": [
+      "Open My Space beside the Today and Discovery tabs.",
+      "Tap +, then choose Smart event.",
+      "Choose an opening, or leave Any opening selected.",
+      "Set the time control (Classical, Rapid, or Blitz), event status (Live or Completed), and rating level.",
+      "Select Add to My Space to save the Smart Event.",
+      "Open its saved card in My Space to browse matching events and games."
+    ],
+    "video": "https://chessever-web.young-sun-69a8.workers.dev/videos/learn/smart-event-opening.mp4"
+  },
+  {
+    "category": "Personalize",
+    "title": "Favorites",
+    "description": "Add a player to Favorites to keep their games together across different events.",
+    "steps": [
+      "Open Favorites from the Today tab.",
+      "Choose Games to see games featuring your favorite players.",
+      "Select a game to open its board and notation."
+    ],
+    "video": "https://chessever-web.young-sun-69a8.workers.dev/videos/learn/favorites.mp4"
+  },
+  {
+    "category": "Personalize",
+    "title": "Countrymen",
+    "description": "Open Countrymen to see games featuring players who represent your federation.",
+    "steps": [
+      "Open Countrymen from the Today tab.",
+      "Choose Games to browse games featuring players from your federation.",
+      "Select a game to open its board and notation."
+    ],
+    "video": "https://chessever-web.young-sun-69a8.workers.dev/videos/learn/countrymen.mp4"
+  },
+  {
+    "category": "Personalize",
+    "title": "Starred events",
+    "description": "Star an upcoming tournament to move it to the top of your feed and choose a start alert.",
+    "steps": [
+      "Browse upcoming tournaments.",
+      "Find the tournament you want to follow.",
+      "Select its outlined star so it becomes filled."
+    ],
+    "video": "https://chessever-web.young-sun-69a8.workers.dev/videos/learn/starred-events.mp4"
+  },
+  {
+    "category": "Personalize",
+    "title": "Notification controls",
+    "description": "Choose favorite-player, starred-event, Rapid, and Blitz alerts in notification settings.",
+    "steps": [
+      "Open Settings, then Notification Settings.",
+      "Choose the alerts and time controls you want for favorite players and events.",
+      "Set the heads-up timing and any Chess World update alerts you want."
+    ],
+    "video": "https://chessever-web.young-sun-69a8.workers.dev/videos/learn/notification-settings.mp4"
+  },
+  {
+    "category": "Watch",
+    "title": "Swipe between games",
+    "description": "Swipe horizontally in the game viewer to move directly between games in the current game list.",
+    "steps": [
+      "Open any game from a player, event, or game list.",
+      "Swipe horizontally in the game viewer to move to the previous or next game.",
+      "Continue from the newly selected game's board and notation."
+    ],
+    "video": "https://chessever-web.young-sun-69a8.workers.dev/videos/learn/swipe-between-games.mp4"
+  },
+  {
+    "category": "Watch",
+    "title": "Jump to the start or latest position",
+    "description": "Press and hold the navigation arrows to jump through the whole game.",
+    "steps": [
+      "Open a game.",
+      "Press and hold the right arrow at the bottom to jump to the last available move.",
+      "Press and hold the left arrow to return to the starting position."
+    ],
+    "video": "https://chessever-web.young-sun-69a8.workers.dev/videos/learn/jump-to-position.mp4"
+  },
+  {
+    "category": "Watch",
+    "title": "Turn off the stream",
+    "description": "Hide the video panel to give the move list more room, then bring the stream back when you want it.",
+    "steps": [
+      "Open a game with a stream showing above the move list.",
+      "Tap the video-camera icon at the bottom to hide the video panel.",
+      "Tap the same icon again to show the stream."
+    ],
+    "video": "https://chessever-web.young-sun-69a8.workers.dev/videos/learn/turn-off-stream.mp4"
+  },
+  {
+    "category": "Watch",
+    "title": "Flip the board",
+    "description": "Swipe vertically on the board to view the game from the other side.",
+    "steps": [
+      "Open a game and place one finger on the board.",
+      "Swipe vertically across the board to flip its perspective.",
+      "Repeat to return to the original perspective."
+    ],
+    "video": "https://chessever-web.young-sun-69a8.workers.dev/videos/learn/flip-board-20261021.mp4"
+  },
+  {
+    "category": "Watch",
+    "title": "Resize the board",
+    "description": "Pinch the board to adjust its size and make more room for notation or a stream.",
+    "steps": [
+      "Open a game and place two fingers on the board.",
+      "Pinch inward to make the board smaller.",
+      "Spread your fingers to enlarge it again."
+    ],
+    "video": "https://chessever-web.young-sun-69a8.workers.dev/videos/learn/resize-board.mp4"
+  },
+  {
+    "category": "Watch",
+    "title": "Picture-in-Picture",
+    "description": "Start Picture-in-Picture from a live game to keep the board above your other apps.",
+    "steps": [
+      "Open the live game you want to keep watching.",
+      "Start Picture-in-Picture, then leave ChessEver.",
+      "Move or enlarge the floating board, or select it to return to ChessEver."
+    ],
+    "video": "https://chessever-web.young-sun-69a8.workers.dev/videos/learn/picture-in-picture.mp4"
+  },
+  {
+    "category": "Watch",
+    "title": "No Spoilers",
+    "description": "Press and hold an event, then turn on No Spoilers to hide game results and evaluation bars.",
+    "steps": [
+      "Press and hold the event you want to watch.",
+      "Select Turn on No Spoilers.",
+      "Open its games without seeing results or evaluation bars."
+    ],
+    "video": "https://chessever-web.young-sun-69a8.workers.dev/videos/learn/no-spoilers.mp4"
+  },
+  {
+    "category": "Watch",
+    "title": "Knockout brackets",
+    "description": "Open the bracket, choose a match, then open its games or available tiebreaks.",
+    "steps": [
+      "Open the event and choose Bracket.",
+      "Move through the bracket and select a match.",
+      "Choose a listed game or tiebreak to open its board."
+    ],
+    "video": "https://chessever-web.young-sun-69a8.workers.dev/videos/learn/knockout-bracket.mp4"
+  },
+  {
+    "category": "Watch",
+    "title": "Game and event information",
+    "description": "Open the info control to view game or event details without leaving the board.",
+    "steps": [
+      "Open a game and select the information control in the top bar.",
+      "Review the round, board, opening, time control, date, location, and players.",
+      "Close the information panel to return to the board."
+    ],
+    "video": "https://chessever-web.young-sun-69a8.workers.dev/videos/learn/information-icon.mp4"
+  },
+  {
+    "category": "Prepare",
+    "title": "Explore a player’s opening tree",
+    "description": "Search for a player, select Build Tree, choose a line in their opening tree, and open the games behind that position.",
+    "steps": [
+      "Search for a player and open the correct profile.",
+      "Select Build Tree to open the player's Explorer.",
+      "Choose a continuation to update the position and statistics.",
+      "Open the Games count to study the games behind that line."
+    ],
+    "video": "https://chessever-web.young-sun-69a8.workers.dev/videos/learn/player-preparation.mp4"
+  },
+  {
+    "category": "Prepare",
+    "title": "Create a player’s Prep profile",
+    "description": "Create a Prep profile combining a player’s ChessEver, Chess.com and Lichess games, then explore their statistics and openings.",
+    "steps": [
+      "In My Space, open Prep, then Players.",
+      "Tap + beside a player, review their linked accounts, and select Create profile.",
+      "Set each source’s time controls and date range, using Next to continue, then tap Download.",
+      "Open Profiles and select the player’s saved profile.",
+      "Switch between All and the source icons to compare statistics.",
+      "Review performance by color, opening repertoire, and rating history.",
+      "Open Games to view downloaded games, or Build Tree to choose a combined or source opening tree."
+    ],
+    "video": "https://chessever-web.young-sun-69a8.workers.dev/api/learn/prep-profile-video"
+  },
+  {
+    "category": "Prepare",
+    "title": "Opening search",
+    "description": "Search for an opening to bring matching games from different events into one list.",
+    "steps": [
+      "Search for an opening by name.",
+      "Select the matching opening result.",
+      "Browse all matching games together in the Games list.",
+      "Open any result to review its board and notation."
+    ],
+    "video": "https://chessever-web.young-sun-69a8.workers.dev/videos/learn/opening-search.mp4"
+  },
+  {
+    "category": "Prepare",
+    "title": "Position Search",
+    "description": "Set up or paste any position in Board Editor, tap Analyze, and browse games that reached the same position.",
+    "steps": [
+      "Open Board, then Board Editor.",
+      "Set up the position or paste its FEN.",
+      "Tap Analyze.",
+      "Open Games to browse games that reached the position."
+    ],
+    "video": "https://chessever-web.young-sun-69a8.workers.dev/videos/learn/position-search.mp4"
+  },
+  {
+    "category": "Prepare",
+    "title": "Opening Explorer",
+    "description": "Move to a position and open Opening Explorer beneath the board to compare continuations.",
+    "steps": [
+      "Open a game and move to the position you want to study.",
+      "Open Explorer and compare the available moves and game counts.",
+      "Select a Games count to browse games that continued with that move."
+    ],
+    "video": "https://chessever-web.young-sun-69a8.workers.dev/videos/learn/opening-explorer.mp4"
+  },
+  {
+    "category": "Prepare",
+    "title": "Explore the ChessEver database",
+    "description": "Browse ChessEver’s game database, narrow the list with filters, and open Explorer to study positions.",
+    "steps": [
+      "In My Space, open Library, then select the ChessEver database.",
+      "Browse the games and open the filter control beside Search.",
+      "Review the format, opening, year, and rating level options.",
+      "Return to the game list and tap the board icon at the top right to open Explorer.",
+      "Review the opening moves and game counts beneath the board."
+    ],
+    "video": "https://chessever-web.young-sun-69a8.workers.dev/api/learn/chessever-database-video"
+  },
+  {
+    "category": "Understand",
+    "title": "Game Report",
+    "description": "Generate a report to compare accuracy, estimated game ratings, and critical moments, then select any moment to inspect it on the board.",
+    "steps": [
+      "Open a completed game and select Generate Report.",
+      "Review each player's accuracy, game rating, and move-quality summary.",
+      "Select a critical moment on the graph to open the corresponding position."
+    ],
+    "video": "https://chessever-web.young-sun-69a8.workers.dev/videos/learn/game-report.mp4"
+  },
+  {
+    "category": "Understand",
+    "title": "Learn from GM-analyzed games",
+    "description": "Open Collections, choose a collection and a game, then explore the annotations and variations.",
+    "steps": [
+      "Tap Collections at the bottom right.",
+      "Choose a collection, then open Games.",
+      "Select a game.",
+      "Scroll the move list to read comments and variations."
+    ],
+    "video": "https://chessever-web.young-sun-69a8.workers.dev/api/learn/gm-analyzed-games-video"
+  },
+  {
+    "category": "Understand",
+    "title": "Comments and move symbols",
+    "description": "Add a note or annotation symbol to a move while reviewing a game.",
+    "steps": [
+      "Press and hold a move in the notation to open Move options.",
+      "Choose Comment, write your note, and select Save comment.",
+      "Open Move options again and choose Annotate.",
+      "Select a symbol, then tap the checkmark to finish."
+    ],
+    "video": "https://chessever-web.young-sun-69a8.workers.dev/videos/learn/comments-and-symbols.mp4"
+  },
+  {
+    "category": "Understand",
+    "title": "Player profiles",
+    "description": "Search for a player, then open the profile to explore ratings, games, events, and openings.",
+    "steps": [
+      "Search for the player by name and select the correct result.",
+      "Use About, Games, and Events to explore the profile.",
+      "Choose a listed game to open its board, Explorer, or notation."
+    ],
+    "video": "https://chessever-web.young-sun-69a8.workers.dev/videos/learn/player-profile-search.mp4"
+  },
+  {
+    "category": "Understand",
+    "title": "Player rankings",
+    "description": "You can access player rankings in three ways:",
+    "steps": [
+      "Home → Favorites → Rankings",
+      "Home → Countrymen → Rankings → choose a country",
+      "Profile icon → Rankings"
+    ],
+    "video": "https://chessever-web.young-sun-69a8.workers.dev/videos/learn/player-rankings.mp4",
+    "note": "You can change the time control in the rankings view."
+  },
+  {
+    "category": "Understand",
+    "title": "Show Threats",
+    "description": "Turn on Show Threats after a move to reveal the opponent's immediate idea.",
+    "steps": [
+      "Open Engine line options for the move you are examining.",
+      "Select Show Threats.",
+      "Open the options again and select Hide Threats when you are finished."
+    ],
+    "video": "https://chessever-web.young-sun-69a8.workers.dev/videos/learn/show-threats.mp4"
+  },
+  {
+    "category": "Understand",
+    "title": "Turn off engine arrows",
+    "description": "Hide engine arrows on the board in Settings → Engine Experience by turning off Show Arrows.",
+    "steps": [
+      "Open Settings, then go to Engine Experience.",
+      "Scroll to Show Arrows and turn it off.",
+      "Return to the game to view the board without engine arrows."
+    ],
+    "video": "https://chessever-web.young-sun-69a8.workers.dev/api/learn/turn-off-engine-arrows-video"
+  },
+  {
+    "category": "Understand",
+    "title": "Hide or clear analysis in the move list",
+    "description": "Clear analysis from one game, or hide comments and variations across games with Raw PGN Mode.",
+    "steps": [
+      "Open the game and tap the three-dot menu.",
+      "Select Clear Analysis and confirm.",
+      "To bring it back later, select Restore Analysis from the same menu.",
+      "Open Board Settings.",
+      "Turn on Raw PGN Mode. The move list will show only the main moves.",
+      "Turn it off whenever you want to see the comments and variations again."
+    ],
+    "stepGroups": [
+      {
+        "title": "Clear analysis from one game",
+        "steps": [
+          "Open the game and tap the three-dot menu.",
+          "Select Clear Analysis and confirm.",
+          "To bring it back later, select Restore Analysis from the same menu."
+        ]
+      },
+      {
+        "title": "Hide analysis across games",
+        "steps": [
+          "Open Board Settings.",
+          "Turn on Raw PGN Mode. The move list will show only the main moves.",
+          "Turn it off whenever you want to see the comments and variations again."
+        ]
+      }
+    ],
+    "video": "https://chessever-web.young-sun-69a8.workers.dev/api/learn/hide-pgn-analysis-video",
+    "note": "Neither option turns off the live engine."
+  },
+  {
+    "category": "Organize",
+    "title": "My Likes",
+    "description": "Like a game or position to keep it ready in My Likes for later.",
+    "steps": [
+      "Open the game and choose Tag this game.",
+      "Select one or more tags, then save.",
+      "Open My Likes and use the tags to find the game later."
+    ],
+    "video": "https://chessever-web.young-sun-69a8.workers.dev/videos/learn/game-like.mp4"
+  },
+  {
+    "category": "Organize",
+    "title": "Create folders and databases",
+    "description": "Create a folder to organize separate databases, such as White and Black opening collections.",
+    "steps": [
+      "In Library, select + and create a Folder named openings.",
+      "Open openings, select +, choose Database, and keep it inside the folder.",
+      "Create the first database as white.",
+      "Repeat with black and verify both databases appear inside openings."
+    ],
+    "video": "https://chessever-web.young-sun-69a8.workers.dev/videos/learn/folders-and-databases.mp4"
+  },
+  {
+    "category": "Organize",
+    "title": "Save a game",
+    "description": "Use Save Game to keep the selected game ready for deeper analysis.",
+    "steps": [
+      "Open the game or analysis and select Save Analysis.",
+      "Choose the database where you want to keep it.",
+      "Select Save Analysis and wait for the confirmation."
+    ],
+    "video": "https://chessever-web.young-sun-69a8.workers.dev/videos/learn/save-game.mp4"
+  },
+  {
+    "category": "Organize",
+    "title": "Copy event PGN",
+    "description": "Open the event controls and copy its available games as one PGN for another workflow.",
+    "steps": [
+      "Find the event in Events.",
+      "Open the event menu and choose Copy PGN.",
+      "Wait for the copied-PGNs confirmation, then paste the PGN into your other workflow."
+    ],
+    "video": "https://chessever-web.young-sun-69a8.workers.dev/videos/learn/copy-event-pgn.mp4"
+  }
+]

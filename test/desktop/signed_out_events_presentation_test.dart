@@ -189,10 +189,9 @@ void main() {
       collections.actions.onReportsTap();
       expect(find.byType(DesktopEventCountdownLine), findsOneWidget);
       expect(find.text('Event A'), findsOneWidget);
-      // Discovery is four by two, equal tiles: what the reader follows on
-      // top, their own play below, News last.
-      final firstRow = ['Favorites', 'Countrymen', 'Likes', 'Collections'];
-      final secondRow = ['My Games', 'Repertoire', 'Reports', 'News'];
+      // Discovery is four by two, with Reports above Collections and News last.
+      final firstRow = ['Favorites', 'Countrymen', 'Likes', 'Reports'];
+      final secondRow = ['My Games', 'Repertoire', 'Collections', 'News'];
       for (final row in [firstRow, secondRow]) {
         final xs =
             row.map((title) => tester.getTopLeft(find.text(title)).dx).toList();
@@ -234,6 +233,7 @@ void main() {
     GroupEventCategory.forYou,
     GroupEventCategory.current,
     GroupEventCategory.past,
+    GroupEventCategory.upcoming,
   ]) {
     testWidgets(
       'inert $category does not construct production feed controllers',
@@ -294,6 +294,7 @@ void main() {
   for (final category in [
     GroupEventCategory.current,
     GroupEventCategory.past,
+    GroupEventCategory.upcoming,
   ]) {
     testWidgets(
       'resolved $category retains actual compact tiles without keyboard ownership',
@@ -309,6 +310,7 @@ void main() {
           forYouEvents: const AsyncValue.loading(),
           currentEvents: const AsyncData([_event]),
           pastEvents: const AsyncData([_event]),
+          upcomingEvents: const AsyncData([_event]),
         );
         await tester.pumpWidget(
           ProviderScope(
@@ -344,7 +346,10 @@ void main() {
           findsNothing,
         ); // Past hides redundant status badges.
         expect(
-          find.text('Upcoming'),
+          find.descendant(
+            of: find.byType(GridView),
+            matching: find.text('Upcoming'),
+          ),
           category == GroupEventCategory.past ? findsNothing : findsOneWidget,
         );
         await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);

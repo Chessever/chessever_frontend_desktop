@@ -1,3 +1,4 @@
+import { GIFT_CHECKOUT_PATH, relayGiftCheckout } from './gift_checkout.js';
 import { relayRankings } from './rankings_relay.js';
 import { handleSignInPreview } from './signin_preview.js';
 import { legacyEventsRedirect } from './legacy_events_redirect.js';
@@ -81,6 +82,9 @@ export default {
 };
 
 async function route(request, url, env, ctx) {
+  if (url.pathname === GIFT_CHECKOUT_PATH) {
+    return relayGiftCheckout(request, url, env.RANKINGS_SITE);
+  }
   if (url.pathname.startsWith('/api/signin-preview/')) {
     return handleSignInPreview(request, env, ctx);
   }
@@ -226,7 +230,7 @@ async function relayImage(request, url, ctx) {
 // from the public broadcast API. That API only sends CORS headers to
 // chessever.com, so the web build reads it through this origin instead
 // (broadcastApiWebRelayPath in lib/desktop/services/broadcast_video_streams.dart).
-// Only the read-only video-streams endpoint is relayed, GET only, with no
+// Only read-only video-streams and Watch endpoints are relayed, with no
 // cookies or credentials forwarded, so the route is not an open proxy.
 const BROADCAST_RELAY_PREFIX = '/_broadcast/';
 const BROADCAST_API_ORIGIN = 'https://api.broadcast.chessever.com';
@@ -234,18 +238,29 @@ const BROADCAST_API_ORIGIN = 'https://api.broadcast.chessever.com';
 // /_broadcast/api/broadcast/round/<roundId>/video-streams
 const BROADCAST_STREAMS_PATH =
   /^\/_broadcast(\/api\/broadcast\/(?:round\/)?[A-Za-z0-9_-]{1,64}\/video-streams)$/;
+const WATCH_INDEX_PATH = '/_broadcast/api/broadcast/watch-index';
+const WATCH_SCOPE_PATH =
+  /^\/_broadcast(\/api\/broadcast\/watch\/(?:group|tour|round)\/[A-Za-z0-9_-]{1,200})$/;
 
 async function relayBroadcastStreams(request, url) {
   if (request.method !== 'GET' && request.method !== 'HEAD') {
     return new Response(null, { status: 405, headers: { Allow: 'GET, HEAD' } });
   }
-  const match = BROADCAST_STREAMS_PATH.exec(url.pathname);
-  if (!match || url.search !== '') {
-    return new Response('Not found', { status: 404 });
+  let path;
+  if (url.pathname === WATCH_INDEX_PATH) {
+    const after = url.searchParams.get('after') ?? '';
+    if (!/^\d{1,15}$/.test(after) || url.searchParams.size !== 1) {
+      return new Response('Invalid cursor', { status: 400 });
+    }
+    path = `/api/broadcast/watch-index?after=${after}`;
+  } else {
+    const match = BROADCAST_STREAMS_PATH.exec(url.pathname) ?? WATCH_SCOPE_PATH.exec(url.pathname);
+    if (!match || url.search !== '') return new Response('Not found', { status: 404 });
+    path = match[1];
   }
   let upstream;
   try {
-    upstream = await fetch(`${BROADCAST_API_ORIGIN}${match[1]}`, {
+    upstream = await fetch(`${BROADCAST_API_ORIGIN}${path}`, {
       method: request.method,
       redirect: 'manual',
       headers: { Accept: 'application/json' },

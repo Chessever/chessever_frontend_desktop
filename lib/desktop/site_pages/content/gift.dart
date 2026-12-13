@@ -1,0 +1,31 @@
+import 'package:chessever/desktop/site_pages/site_page_model.dart';
+
+const kGiftPage = SitePageDocument(
+  page: SitePage.gift,
+  title: 'Give a year of chess.',
+  description:
+      'ChessEver Premium for someone you love, delivered by email at the moment you pick.',
+  blocks: [kGiftFacts],
+);
+
+const kGiftFacts = SiteFacts([
+  SiteFact(
+    'What they get',
+    'Twelve months of Premium on phone, desktop and the web: no ads, '
+        'every favorite player, opponent prep and a synced game library.',
+  ),
+  SiteFact(
+    'How they open it',
+    'One button in the email. No account? It makes one. The year starts '
+        'the day they open it, and it never renews.',
+  ),
+  SiteFact(
+    'Giving it in person',
+    'You also get a link and a short code. Print the card, or write the '
+        'code inside your own.',
+  ),
+  SiteFact(
+    'Already Premium?',
+    'Their gift year starts when their current plan ends. Gifts never expire.',
+  ),
+]);

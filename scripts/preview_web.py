@@ -183,6 +183,39 @@ class PreviewHandler(SimpleHTTPRequestHandler):
         if not self._legacy_event_redirect():
             super().do_HEAD()
 
+    def do_POST(self):
+        if self.path != '/api/gift/checkout':
+            return self.send_error(404)
+        if self.headers.get('Origin') != 'http://' + self.headers.get('Host', ''):
+            return self.send_error(403)
+        if self.headers.get_content_type() != 'application/json':
+            return self.send_error(415)
+        size = self.headers.get('Content-Length', '')
+        if not size.isascii() or not size.isdecimal() or len(size) > 4 or not 0 < int(size) <= 8192:
+            return self.send_error(413)
+        headers = {'Content-Type': 'application/json', 'Accept': 'application/json'}
+        if self.headers.get('Authorization'):
+            headers['Authorization'] = self.headers['Authorization']
+        data = self.rfile.read(int(size))
+        request = Request(
+            f'http://127.0.0.1:{self.website_port}{self.path}',
+            data=data, headers=headers, method='POST',
+        )
+        try:
+            try:
+                upstream = build_opener(NoRedirect()).open(request, timeout=20)
+            except HTTPError as error:
+                upstream = error
+            with upstream:
+                status = upstream.code
+                content_type = upstream.headers.get_content_type()
+                body = upstream.read(8193)
+        except (URLError, OSError):
+            return self._send_json(502, b'{"error":"gift_unreachable"}')
+        if content_type != 'application/json' or 300 <= status < 400 or len(body) > 8192:
+            return self._send_json(502, b'{"error":"gift_unreachable"}')
+        self._send_json(status, body)
+
     def do_GET(self):
         if self.live_preview and self.path == REVISION_PATH:
             body = str(self.revision).encode()
@@ -248,14 +281,27 @@ class PreviewHandler(SimpleHTTPRequestHandler):
         self.wfile.write(body)
 
     def _forward_video_streams(self, target):
-        match = re.fullmatch(r'/_broadcast(/api/broadcast/(?:round/)?[A-Za-z0-9_-]{1,64}/video-streams)', target.path)
-        if target.query or not match:
-            return self.send_error(404)
+        if target.path == '/_broadcast/api/broadcast/watch-index':
+            if not re.fullmatch(r'after=[0-9]{1,15}', target.query):
+                return self.send_error(400)
+            destination = '/api/broadcast/watch-index?' + target.query
+            timeout = 25
+        else:
+            match = re.fullmatch(
+                r'/_broadcast(/api/broadcast/(?:'
+                r'(?:round/)?[A-Za-z0-9_-]{1,64}/video-streams|'
+                r'watch/(?:group|tour|round)/[A-Za-z0-9_-]{1,200}))',
+                target.path,
+            )
+            if target.query or not match:
+                return self.send_error(404)
+            destination = match[1]
+            timeout = 10
 
-        request = Request('https://api.broadcast.chessever.com' + match[1],
+        request = Request('https://api.broadcast.chessever.com' + destination,
                           headers={'Accept': 'application/json'})
         try:
-            with build_opener(NoRedirect()).open(request, timeout=10) as response:
+            with build_opener(NoRedirect()).open(request, timeout=timeout) as response:
                 body = response.read(512 * 1024 + 1)
             if len(body) > 512 * 1024:
                 return self.send_error(502)
@@ -283,6 +329,8 @@ class PreviewHandler(SimpleHTTPRequestHandler):
         self._send_json(status, body)
 
     def _forward_rankings(self, target):
+        if target.path == '/_rankings/watch/creators' and not target.query:
+            return self._forward_creators()
         match = RANKINGS_PATH.fullmatch(target.path)
         if not match:
             return self.send_error(404)
@@ -325,12 +373,40 @@ class PreviewHandler(SimpleHTTPRequestHandler):
             return self._rankings_unavailable()
         self._send_json(status, body)
 
+    def _forward_creators(self):
+        maximum = 8 * 1024 * 1024
+        for url, content_type, timeout in (
+            (f'http://127.0.0.1:{self.rankings_port}/watch/creators', 'text/html', 10),
+            ('https://app.chessever.com/_rankings/watch/creators', 'text/plain', 15),
+        ):
+            request = Request(url, method=self.command, headers={'Accept': content_type})
+            try:
+                with build_opener(NoRedirect()).open(request, timeout=timeout) as upstream:
+                    if upstream.status != 200 or upstream.headers.get_content_type() != content_type:
+                        continue
+                    body = upstream.read(maximum + 1)
+            except (HTTPError, URLError, OSError):
+                continue
+            if len(body) <= maximum:
+                break
+        else:
+            return self.send_error(502)
+        self.send_response(200)
+        self.send_header('Content-Type', 'text/plain; charset=utf-8')
+        self.send_header('X-Content-Type-Options', 'nosniff')
+        self.send_header('Content-Length', str(len(body)))
+        self.end_headers()
+        if self.command != 'HEAD':
+            self.wfile.write(body)
+
     def _rankings_unavailable(self):
         self._send_json(502, b'{"error":"The local website Rankings API is unavailable"}')
 
     def _send_json(self, status, body):
         self.send_response(status)
         self.send_header('Content-Type', 'application/json; charset=utf-8')
+        if self.path == '/api/gift/checkout':
+            self.send_header('Cache-Control', 'no-store')
         self.send_header('Content-Length', str(len(body)))
         self.end_headers()
         if self.command != 'HEAD':

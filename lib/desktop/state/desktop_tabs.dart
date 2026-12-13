@@ -493,7 +493,12 @@ class DesktopTabsNotifier extends StateNotifier<DesktopTabsState> {
 
   /// Restores an exact browser-history route without adding a shell-history
   /// entry. Page-specific providers are restored by the URL coordinator first.
-  void restoreBrowserRoute(String tabId, DesktopTabRoute route) {
+  /// A resolved route can also update a background tab without focusing it.
+  void restoreBrowserRoute(
+    String tabId,
+    DesktopTabRoute route, {
+    bool activate = true,
+  }) {
     if (route.kind == TabKind.tournaments ||
         route.kind == TabKind.calendar ||
         route.kind == TabKind.howToUse) {
@@ -513,7 +518,7 @@ class DesktopTabsNotifier extends StateNotifier<DesktopTabsState> {
           else
             tab,
       ],
-      activeId: tabId,
+      activeId: activate ? tabId : state.activeId,
       activationHistory: state.activationHistory,
     );
   }

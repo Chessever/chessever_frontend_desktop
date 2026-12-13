@@ -32,7 +32,7 @@ Widget _initResponsiveHelper(BuildContext context, Widget? child) {
 }
 
 void main() {
-  for (final page in SitePage.marketingPages) {
+  for (final page in SitePage.values) {
     testWidgets('${page.path} is readable while signed out', (tester) async {
       await tester.pumpWidget(
         ProviderScope(
@@ -46,7 +46,11 @@ void main() {
       );
       final view = tester.widget<SitePageView>(find.byType(SitePageView));
       expect(view.document.page, page);
-      expect(find.text(view.document.title).hitTestable(), findsOneWidget);
+      final title =
+          page == SitePage.apps
+              ? 'Your chess workspace.\nRight in your browser.'
+              : view.document.title;
+      expect(find.text(title).hitTestable(), findsOneWidget);
       expect(find.byKey(const ValueKey('web-sign-in-barrier')), findsNothing);
     });
   }

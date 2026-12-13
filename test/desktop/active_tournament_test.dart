@@ -19,6 +19,10 @@ import 'package:chessever/providers/for_you_games_provider.dart';
 import 'package:chessever/repository/supabase/game/games.dart';
 import 'package:chessever/repository/supabase/group_broadcast/group_broadcast.dart';
 import 'package:chessever/repository/supabase/group_broadcast/group_tour_repository.dart';
+import 'package:chessever/repository/local_storage/tournament/games/games_local_storage.dart';
+import 'package:chessever/repository/supabase/round/round.dart';
+import 'package:chessever/repository/supabase/round/round_repository.dart';
+import 'package:chessever/screens/tour_detail/games_tour/providers/live_rounds_id_provider.dart';
 import 'package:chessever/repository/supabase/tour/tour.dart';
 import 'package:chessever/repository/supabase/tour/tour_repository.dart';
 import 'package:chessever/screens/group_event/model/tour_event_card_model.dart';
@@ -30,18 +34,34 @@ import 'package:chessever/widgets/persistent_tab_state.dart';
 
 void main() {
   testWidgets(
-    'a Home event opens on its canonical path without a provisional tab',
+    'Home shows an event preview immediately and publishes only its canonical path',
     (tester) async {
       final response = Completer<http.Response>();
+      final detail = Completer<http.Response>();
+      var resolverCalls = 0;
+      final rounds = _HomeRounds();
       final container = ProviderContainer(
         overrides: [
           groupBroadcastRepositoryProvider.overrideWithValue(_PrimaryTour()),
+          roundRepositoryProvider.overrideWithValue(rounds),
+          gamesLocalStorage.overrideWith(_HomeGames.new),
+          shouldStreamProvider.overrideWith((_) => false),
+          liveRoundsIdProvider.overrideWith((_) => Stream.value(const [])),
           desktopEventsReaderProvider.overrideWithValue(
-            DesktopEventsReader(MockClient((_) => response.future)),
+            DesktopEventsReader(
+              MockClient((request) {
+                if (request.url.path.endsWith('/resolve')) {
+                  resolverCalls++;
+                  return response.future;
+                }
+                return detail.future;
+              }),
+            ),
           ),
         ],
       );
       addTearDown(container.dispose);
+      final home = container.read(desktopWebLocationProvider);
       final locations = <String>[];
       container.listen(
         desktopWebLocationProvider,
@@ -53,6 +73,12 @@ void main() {
           child: MaterialApp(
             home: Consumer(
               builder: (context, ref, _) {
+                final active = ref.watch(desktopTabsProvider).active;
+                if (active?.kind == TabKind.eventDetail) {
+                  return Scaffold(
+                    body: DesktopEventDetailPane(tabId: active!.id),
+                  );
+                }
                 return TextButton(
                   onPressed:
                       () => setActiveTournament(
@@ -70,13 +96,23 @@ void main() {
       await tester.tap(find.text('Open Home event'));
       await tester.pump();
       await tester.pump(const Duration(seconds: 3));
-      expect(container.read(desktopTabsProvider).activeId, desktopHomeTabId);
-      expect(locations, isEmpty);
+      final preview = container.read(desktopTabsProvider).active!;
+      expect(preview.kind, TabKind.eventDetail);
+      expect(
+        container.read(eventPreviewByTabProvider)[preview.id]?.primaryTour,
+        'tour-1',
+      );
+      expect(response.isCompleted, isFalse);
+      expect(rounds.requestedTours, ['tour-1']);
+      expect(find.text('12th Serbian Cup'), findsOneWidget);
+      expect(container.read(desktopWebLocationProvider), home);
 
       response.complete(
         http.Response('{"path":"/events/serbian-cup/games"}', 200),
       );
-      await tester.pumpAndSettle();
+      await tester.pump();
+      expect(container.read(desktopTabsProvider).activeId, preview.id);
+      expect(find.text('12th Serbian Cup'), findsOneWidget);
       expect(
         container.read(desktopTabsProvider).active?.kind,
         TabKind.eventDetail,
@@ -86,6 +122,23 @@ void main() {
         '/events/serbian-cup/games',
       );
       expect(locations.where((path) => path.startsWith('/broadcast')), isEmpty);
+      detail.complete(
+        http.Response(
+          '{"card":{"slug":"serbian-cup","title":"Official Serbian Cup","state":"live"},"sections":["games"],"initialSection":"games"}',
+          200,
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('Official Serbian Cup'), findsOneWidget);
+      container.read(desktopTabsProvider.notifier).showHome();
+      await tester.pump();
+      await tester.tap(find.text('Open Home event'));
+      expect(
+        container.read(desktopWebLocationProvider),
+        '/events/serbian-cup/games',
+      );
+      await tester.pumpAndSettle();
+      expect(resolverCalls, 1);
     },
   );
 
@@ -141,13 +194,18 @@ void main() {
           ),
         ),
       );
+      final home = container.read(desktopWebLocationProvider);
       final opening = setActiveTournament(
         ref,
         _event(),
         preferEventRoute: true,
       );
       await tester.pump();
-      expect(container.read(desktopTabsProvider).activeId, desktopHomeTabId);
+      expect(
+        container.read(desktopTabsProvider).active?.kind,
+        TabKind.eventDetail,
+      );
+      expect(container.read(desktopWebLocationProvider), home);
       final early = calls.toList();
       repo.primary.complete((id: id, slug: slug));
       await opening;
@@ -589,4 +647,36 @@ class _PrimaryTour implements GroupBroadcastRepository {
 
   @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+class _HomeRounds implements RoundRepository {
+  final requestedTours = <String>[];
+
+  @override
+  Future<List<Round>> getRoundsByTourId(String tourId) async {
+    requestedTours.add(tourId);
+    return [];
+  }
+
+  @override
+  Future<Round?> getLatestRoundByLastMove(String tourId) async => null;
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+class _HomeGames extends GamesLocalStorage {
+  _HomeGames(super.ref);
+
+  @override
+  Future<List<Games>> getCachedGames(String tourId) async => const [];
+
+  @override
+  Future<List<Games>> fetchAndSaveGames(
+    String tourId, {
+    bool forceRefresh = false,
+    String? priorityRoundId,
+    void Function(List<Games>)? onPriorityRound,
+    Future<void> Function()? afterPriorityRound,
+  }) async => const [];
 }

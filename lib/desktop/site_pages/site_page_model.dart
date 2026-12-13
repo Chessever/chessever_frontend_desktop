@@ -15,7 +15,13 @@ enum SitePage {
   terms('/terms-of-use', 'Terms of use'),
   apps('/apps', 'Apps'),
   followchessAlternative('/followchess-alternative', 'Followchess alternative'),
-  chessbaseAlternative('/chessbase-alternative', 'ChessBase alternative');
+  chessbaseAlternative('/chessbase-alternative', 'ChessBase alternative'),
+  watch('/watch', 'Watch'),
+  creators('/watch/creators', 'Chess Creators'),
+  learn('/learn', 'Learn'),
+  chesscomEvents('/events/chesscom', 'Chess.com Events'),
+  premium('/premium', 'Premium'),
+  gift('/gift', 'Give Premium');
 
   const SitePage(this.path, this.label);
 

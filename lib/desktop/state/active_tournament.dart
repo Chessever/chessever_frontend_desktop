@@ -200,7 +200,14 @@ final tournamentDetailSegmentByTabIdProvider =
 final desktopWebRoundByTabIdProvider =
     StateProvider<Map<String, ({String eventId, String roundId})>>((_) => {});
 
-final _eventOpenIntentProvider = StateProvider<Object?>((_) => null);
+// Reuse recent mappings confirmed by the website. Home rows carry the group ID.
+final _homeEventLocationsProvider = Provider(
+  (_) =>
+      <
+        String,
+        ({EventLocation location, DateTime expires, String primaryTour})
+      >{},
+);
 
 /// The group confirmed by Home's primary-tour lookup, valid only for this
 /// tab, event and tour. It is not part of the URL or browser history.
@@ -212,6 +219,7 @@ Future<({EventLocation location, String tourId})?> _resolveTournamentEvent(
   ProviderContainer container,
   GroupEventCardModel tournament, {
   Duration catalogTimeout = const Duration(milliseconds: 2500),
+  void Function(String)? onPrimaryTour,
   ({String id, String slug})? preview,
 }) async {
   Future<EventLocation?> resolve(({String id, String slug}) tour) async {
@@ -236,6 +244,7 @@ Future<({EventLocation location, String tourId})?> _resolveTournamentEvent(
     final resolving = preview == null ? null : resolve(preview);
     final primary = await checkingPrimary;
     if (primary == null) return null;
+    onPrimaryTour?.call(primary.id);
     final location =
         await (primary == preview && resolving != null
             ? resolving
@@ -273,23 +282,87 @@ Future<void> setActiveTournament(
   final container = ProviderScope.containerOf(context, listen: false);
   final tabsNotifier = ref.read(desktopTabsProvider.notifier);
   final hasBroadcast = tournament.eventSource == EventSource.lichessBroadcast;
-  ({EventLocation location, String tourId})? firstLocation;
-  if (preferEventRoute && hasBroadcast) {
-    final origin = ref.read(desktopTabsProvider).activeId;
-    final originPath = ref.read(desktopWebLocationProvider);
-    final intent = Object();
-    if (!openInNewTab) {
-      ref.read(_eventOpenIntentProvider.notifier).state = intent;
+  final opensWithPreview = preferEventRoute && hasBroadcast;
+  final originPath =
+      opensWithPreview ? ref.read(desktopWebLocationProvider) : null;
+  final kind =
+      opensWithPreview ? TabKind.eventDetail : TabKind.tournamentDetail;
+  final tabId =
+      (openInNewTab
+          ? null
+          : tabsNotifier.navigateActive(kind, title: tournament.title)) ??
+      tabsNotifier.open(kind, title: tournament.title, reuseExisting: false);
+  if (opensWithPreview) {
+    EventCardData card(String slug) => EventCardData.preview(
+      slug: slug,
+      title: tournament.title,
+      state: switch (tournament.tourEventCategory) {
+        TourEventCategory.live => 'live',
+        TourEventCategory.completed => 'past',
+        _ => 'upcoming',
+      },
+      start: tournament.startDate?.toIso8601String(),
+      end: tournament.endDate?.toIso8601String(),
+      location: tournament.location,
+    );
+    final cache = container.read(_homeEventLocationsProvider);
+    final cached = cache[tournament.id];
+    final locations = container.read(eventLocationByTabProvider.notifier);
+    final previews = container.read(eventPreviewByTabProvider.notifier);
+    void publish(EventLocation location, {required String primaryTour}) {
+      container
+          .read(homeEventSourceByTabProvider.notifier)
+          .update(
+            (sources) => {
+              ...sources,
+              tabId: (
+                slug: location.slug,
+                tourId: primaryTour,
+                groupId: tournament.id,
+              ),
+            },
+          );
+      locations.update((values) => {...values, tabId: location});
+      previews.update(
+        (values) => {
+          ...values,
+          tabId: (
+            card: card(location.slug),
+            waitingFrom: null,
+            primaryTour: primaryTour,
+          ),
+        },
+      );
     }
+
+    if (cached != null && cached.expires.isAfter(DateTime.now())) {
+      publish(cached.location, primaryTour: cached.primaryTour);
+      return;
+    }
+    EventPagePreview preview = (
+      card: card(''),
+      waitingFrom: originPath,
+      primaryTour: null,
+    );
+    previews.update((values) => {...values, tabId: preview});
+    bool stillOpening() =>
+        previews.mounted &&
+        container.read(eventPreviewByTabProvider)[tabId] == preview &&
+        container
+            .read(desktopTabsProvider)
+            .tabs
+            .any((tab) => tab.id == tabId && tab.kind == TabKind.eventDetail);
+
     final game =
-        ref
+        container
             .read(forYouTopGamesSnapshotCacheProvider)[tournament.id]
             ?.visibleGames
             .firstOrNull;
     final slug = game?.tourSlug;
-    firstLocation = await _resolveTournamentEvent(
+    final canonical = await _resolveTournamentEvent(
       container,
       tournament,
+      catalogTimeout: const Duration(seconds: 5),
       preview:
           game != null &&
                   game.tourId.isNotEmpty &&
@@ -297,58 +370,60 @@ Future<void> setActiveTournament(
                   slug.isNotEmpty
               ? (id: game.tourId, slug: slug)
               : null,
-      catalogTimeout: const Duration(seconds: 5),
+      onPrimaryTour: (tour) {
+        if (!stillOpening()) return;
+        preview = (
+          card: preview.card,
+          waitingFrom: originPath,
+          primaryTour: tour,
+        );
+        previews.update((values) => {...values, tabId: preview});
+      },
     );
-    if (!context.mounted ||
-        (!openInNewTab &&
-            (ref.read(_eventOpenIntentProvider) != intent ||
-                ref.read(desktopTabsProvider).activeId != origin ||
-                ref.read(desktopWebLocationProvider) != originPath))) {
+    if (!stillOpening()) return;
+    if (canonical != null) {
+      cache.remove(tournament.id);
+      cache[tournament.id] = (
+        location: canonical.location,
+        expires: DateTime.now().add(const Duration(minutes: 5)),
+        primaryTour: canonical.tourId,
+      );
+      if (cache.length > 128) cache.remove(cache.keys.first);
+      publish(canonical.location, primaryTour: canonical.tourId);
       return;
     }
   }
 
-  final kind =
-      firstLocation == null ? TabKind.tournamentDetail : TabKind.eventDetail;
-  final tabId =
-      (openInNewTab
-          ? null
-          : tabsNotifier.navigateActive(kind, title: tournament.title)) ??
-      tabsNotifier.open(kind, title: tournament.title, reuseExisting: false);
-  if (firstLocation case (location: final canonical, tourId: final tourId)) {
-    ref
-        .read(homeEventSourceByTabProvider.notifier)
-        .update(
-          (sources) => {
-            ...sources,
-            tabId: (
-              slug: canonical.slug,
-              tourId: tourId,
-              groupId: tournament.id,
-            ),
-          },
-        );
-    ref
-        .read(eventLocationByTabProvider.notifier)
-        .update((values) => {...values, tabId: canonical});
-    return;
-  }
-
-  ref.read(tournamentByTabIdProvider.notifier).update((existing) {
+  container.read(tournamentByTabIdProvider.notifier).update((existing) {
     return <String, GroupEventCardModel>{...existing, tabId: tournament};
   });
-  ref.read(tournamentDetailSegmentByTabIdProvider(tabId).notifier).state =
+  container.read(tournamentDetailSegmentByTabIdProvider(tabId).notifier).state =
       TournamentDetailSegment.games;
   // The mobile chain expects a `GroupBroadcast`. Synthesize a minimal one;
   // the downstream notifiers only depend on `id` to fetch tours.
-  ref.read(selectedBroadcastModelProvider.notifier).state = GroupBroadcast(
-    id: tournament.id,
-    createdAt: DateTime.now(),
-    name: tournament.title,
-    search: const <String>[],
-  );
+  if (container.read(desktopTabsProvider).activeId == tabId) {
+    container
+        .read(selectedBroadcastModelProvider.notifier)
+        .state = GroupBroadcast(
+      id: tournament.id,
+      createdAt: DateTime.now(),
+      name: tournament.title,
+      search: const <String>[],
+    );
+  }
+  if (opensWithPreview) {
+    tabsNotifier.restoreBrowserRoute(
+      tabId,
+      DesktopTabRoute(kind: TabKind.tournamentDetail, title: tournament.title),
+      activate: false,
+    );
+    container
+        .read(eventPreviewByTabProvider.notifier)
+        .update((values) => {...values}..remove(tabId));
+    return;
+  }
 
-  if (!hasBroadcast || preferEventRoute) return;
+  if (!hasBroadcast) return;
   try {
     final originalPath = container.read(desktopWebLocationProvider);
     final canonical =

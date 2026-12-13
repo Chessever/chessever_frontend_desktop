@@ -16,6 +16,7 @@ import 'package:chessever/repository/local_storage/group_broadcast/group_broadca
 import 'package:chessever/repository/supabase/group_broadcast/group_broadcast.dart';
 import 'package:chessever/screens/group_event/providers/live_group_broadcast_id_provider.dart';
 import 'package:chessever/screens/group_event/providers/group_event_screen_provider.dart';
+import 'package:chessever/screens/group_event/widget/filter_popup/filter_popup_provider.dart';
 import 'package:chessever/theme/app_theme.dart';
 import 'package:chessever/utils/responsive_helper.dart';
 import 'package:flutter/material.dart';
@@ -75,6 +76,86 @@ class _LiveFirstStore implements TournamentLiveFirstStore {
 }
 
 void main() {
+  test('broadcast format chips accept web time controls', () {
+    expect(broadcastFormat('Standard'), 'standard');
+    expect(broadcastFormat('classical'), 'standard');
+    expect(broadcastFormat('90+30'), 'standard');
+    expect(broadcastFormat('600+5'), 'rapid');
+    expect(broadcastFormat('5 min'), 'blitz');
+    expect(broadcastFormat('1+0'), isNull);
+    expect(broadcastFormat(null), isNull);
+  });
+
+  test('Upcoming starts today UTC, falls back to end and respects pins', () {
+    final today = DateTime.utc(2026, 12, 13);
+    GroupBroadcast event(
+      String id, {
+      int? start,
+      int? end,
+      bool pinned = false,
+    }) => GroupBroadcast(
+      id: id,
+      name: id,
+      createdAt: today,
+      search: const [],
+      dateStart: start == null ? null : today.add(Duration(days: start)),
+      dateEnd: end == null ? null : today.add(Duration(days: end)),
+      pinnedAt: pinned ? today : null,
+    );
+    final cards = upcomingBroadcastCards([
+      event('later', start: 3),
+      event('old', start: -1, end: 2),
+      event('fallback', end: 1),
+      event('today', start: 0),
+      event('unknown'),
+      event('pinned', start: 4, pinned: true),
+    ], today.add(const Duration(hours: 18)));
+    expect(cards.map((c) => c.id), ['pinned', 'today', 'fallback', 'later']);
+  });
+
+  test(
+    'Upcoming filters raw broadcast formats without adding live events',
+    () async {
+      final start = DateTime.now().toUtc().add(const Duration(days: 2));
+      final container = ProviderContainer(
+        overrides: [
+          groupBroadcastLocalStorage.overrideWith(
+            (ref, category) => _BroadcastStorage(
+              ref: ref,
+              category: category,
+              fetch:
+                  () async => [
+                    for (final control in ['90+30', 'Rapid', 'Blitz'])
+                      GroupBroadcast(
+                        id: control,
+                        name: control,
+                        createdAt: start,
+                        search: const [],
+                        dateStart: start,
+                        timeControl: control,
+                      ),
+                  ],
+            ),
+          ),
+        ],
+      );
+      addTearDown(container.dispose);
+      container.read(selectedGroupCategoryProvider.notifier).state =
+          GroupEventCategory.upcoming;
+      container
+          .read(currentPastAppliedFilterProvider.notifier)
+          .state = defaultFilterPopupState.copyWith(
+        formatsAndStates: {'standard', 'rapid'},
+      );
+      final events = container.listen(groupEventScreenProvider, (_, _) {});
+      await container.pump();
+      expect(events.read().requireValue.map((card) => card.id), [
+        '90+30',
+        'Rapid',
+      ]);
+    },
+  );
+
   setUpAll(() async {
     for (final entry
         in {
@@ -163,13 +244,45 @@ void main() {
       expectHeader();
       final headerRect = tester.getRect(cards);
       final headerElement = tester.element(cards);
-      for (final category in ['Current', 'Past', 'For You']) {
+      for (final category in ['Current', 'Upcoming', 'Past', 'For You']) {
         await tester.tap(find.text(category));
         await tester.pump(const Duration(milliseconds: 400));
         if (!result.isCompleted) {
           result.complete(const []);
           await tester.pump();
           await tester.pump();
+        }
+        if (category == 'Current') {
+          expect(
+            tester
+                .widget<DesktopSegmentedTabs<GroupEventCategory>>(tabs)
+                .tabs
+                .map((t) => t.label),
+            ['Past', 'Current', 'Upcoming'],
+          );
+          for (final label in ['Rapid', 'Classical']) {
+            await tester.tap(find.text(label));
+            await tester.pumpAndSettle();
+          }
+        }
+        if (category == 'Upcoming' || category == 'Past') {
+          expect(
+            container.read(currentPastAppliedFilterProvider).formatsAndStates,
+            {'rapid', 'standard'},
+          );
+          if (category == 'Upcoming') {
+            expect(find.text('Live first'), findsNothing);
+          }
+          if (category == 'Past') {
+            for (final label in ['Rapid', 'Classical']) {
+              await tester.tap(find.text(label));
+              await tester.pumpAndSettle();
+            }
+            expect(
+              container.read(currentPastAppliedFilterProvider).formatsAndStates,
+              isEmpty,
+            );
+          }
         }
         expectHeader(headerRect);
         expect(tester.element(cards), same(headerElement));

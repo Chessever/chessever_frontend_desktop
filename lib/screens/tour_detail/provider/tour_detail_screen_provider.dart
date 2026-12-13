@@ -30,6 +30,12 @@ final tourDetailScreenProvider = StateNotifierProvider<
   return _TourDetailScreenNotifier(ref: ref, groupBroadcast: groupBroadcast);
 });
 
+/// Shares the first tour listing with an Events page preparing its workspace.
+final initialGroupToursProvider = FutureProvider.autoDispose
+    .family<List<Tour>, String>(
+      (ref, groupId) => ref.read(tourLocalStorageProvider).getTours(groupId),
+    );
+
 @visibleForTesting
 final tourDetailSelectionLookupTimeoutProvider = Provider<Duration>(
   (ref) => const Duration(seconds: 3),
@@ -47,7 +53,7 @@ class _TourDetailScreenNotifier
   _TourDetailScreenNotifier({required this.ref, required this.groupBroadcast})
     : super(const AsyncValue.loading()) {
     setupLiveTourIdListener();
-    loadTourDetails();
+    loadTourDetails(initial: true);
   }
 
   // Loading constructor for when broadcast is not yet available
@@ -63,6 +69,23 @@ class _TourDetailScreenNotifier
   final Ref ref;
   final GroupBroadcast groupBroadcast;
   List<String> _currentLiveTourIds = [];
+  String? _linkedTourId;
+
+  /// Use the link's tour for this visit without changing the saved selection.
+  void selectLinkedTour(String tourId) {
+    final current = state.valueOrNull;
+    if (current == null) {
+      _linkedTourId = tourId;
+    } else if (current.aboutTourModel.id != tourId) {
+      unawaited(updateSelection(tourId, remember: false));
+    }
+  }
+
+  Tour? _takeLinkedTour(List<TourModel> tours) {
+    final id = _linkedTourId;
+    _linkedTourId = null;
+    return id == null ? null : findTourModel(tours, id)?.tour;
+  }
 
   @override
   void setupLiveTourIdListener() {
@@ -162,7 +185,7 @@ class _TourDetailScreenNotifier
   }
 
   @override
-  Future<void> loadTourDetails() async {
+  Future<void> loadTourDetails({bool initial = false}) async {
     try {
       final liveTourIdAsync = ref.read(liveTourIdProvider);
       final liveTourIds = _normalizeLiveTourIds(
@@ -170,9 +193,10 @@ class _TourDetailScreenNotifier
       );
       _currentLiveTourIds = liveTourIds;
 
-      final tours = await ref
-          .read(tourLocalStorageProvider)
-          .getTours(groupBroadcast.id);
+      final tours =
+          await (initial
+              ? ref.read(initialGroupToursProvider(groupBroadcast.id).future)
+              : ref.read(tourLocalStorageProvider).getTours(groupBroadcast.id));
 
       if (tours.isEmpty) {
         setDataState(
@@ -199,13 +223,15 @@ class _TourDetailScreenNotifier
         return;
       }
 
-      final selectedTour = await determineSelectedTour(
-        tourModels,
-        state.valueOrNull,
-        relevantLiveTourIds,
-      );
+      final selectedTour =
+          _takeLinkedTour(tourModels) ??
+          await determineSelectedTour(
+            tourModels,
+            state.valueOrNull,
+            relevantLiveTourIds,
+          );
       final tourDetailViewModel = createViewModel(
-        selectedTour,
+        _takeLinkedTour(tourModels) ?? selectedTour,
         tourModels,
         relevantLiveTourIds,
       );
@@ -217,7 +243,7 @@ class _TourDetailScreenNotifier
   }
 
   @override
-  Future<void> updateSelection(String tourId) async {
+  Future<void> updateSelection(String tourId, {bool remember = true}) async {
     final currentState = state.valueOrNull;
     if (currentState == null) {
       logWarning('Cannot update selection: current state is null');
@@ -237,6 +263,8 @@ class _TourDetailScreenNotifier
         _liveTourIdsForTours(_currentLiveTourIds, currentState.tours),
       );
       setDataState(updatedViewModel);
+
+      if (!remember) return;
 
       // ✅ Save the user's selection for future sessions (ensure persistence before any reloads)
       try {

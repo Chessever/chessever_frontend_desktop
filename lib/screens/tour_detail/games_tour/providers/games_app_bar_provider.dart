@@ -773,6 +773,8 @@ class _GamesAppBarNotifier
     completer.complete();
   }
 
+  bool _initialLoad = true;
+
   Future<void> _performLoad({
     required bool showLoading,
     required bool scrollSelection,
@@ -790,9 +792,14 @@ class _GamesAppBarNotifier
     }
     try {
       final repo = ref.read(roundRepositoryProvider);
-      final rounds = await repo
-          .getRoundsByTourId(tourId!)
-          .timeout(kTournamentRoundsRequestTimeout);
+      final initial = _initialLoad;
+      _initialLoad = false;
+      final rounds =
+          await (initial
+              ? ref.read(gamesTourProvider(tourId!).notifier).initialRounds
+              : repo
+                  .getRoundsByTourId(tourId!)
+                  .timeout(kTournamentRoundsRequestTimeout));
       if (!mounted) return;
 
       _roundSortMeta.addEntries(

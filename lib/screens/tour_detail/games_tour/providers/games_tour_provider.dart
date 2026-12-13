@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:chessever/repository/local_storage/tournament/games/games_local_storage.dart';
 import 'package:chessever/repository/supabase/game/games.dart';
+import 'package:chessever/repository/supabase/round/round.dart';
 import 'package:chessever/repository/supabase/round/round_repository.dart';
 import 'package:chessever/screens/tour_detail/games_tour/providers/initial_tour_round.dart';
 import 'package:chessever/screens/tour_detail/games_tour/providers/live_rounds_id_provider.dart';
@@ -152,7 +153,7 @@ final completeGamesTourFutureProvider = FutureProvider.autoDispose
 class GamesTourNotifier extends StateNotifier<AsyncValue<List<Games>>> {
   GamesTourNotifier({required this.ref, required this.tourId})
     : super(const AsyncValue.loading()) {
-    _loadFinished = _loadInitialGames();
+    _loadFinished = _loadInitialGames(initial: true);
 
     // Listen to shouldStreamProvider changes
     _shouldStreamListener = ref.listen<bool>(shouldStreamProvider, (
@@ -169,6 +170,19 @@ class GamesTourNotifier extends StateNotifier<AsyncValue<List<Games>>> {
   final Ref ref;
   final String tourId;
   late Future<void> _loadFinished;
+  Future<List<Round>>? _initialRounds;
+
+  Future<List<Round>> get initialRounds => _initialRounds ??= _fetchRounds();
+
+  Future<List<Round>> _fetchRounds() => ref
+      .read(roundRepositoryProvider)
+      .getRoundsByTourId(tourId)
+      .timeout(kTournamentGamesRequestTimeout);
+  String? _initialRound;
+
+  /// Prefer the round named in a link if this catalog is still loading.
+  void prioritizeInitialRound(String? round) => _initialRound = round;
+
   bool isCatalogComplete = false;
   Object? catalogError;
   int _loadGeneration = 0;
@@ -227,7 +241,10 @@ class GamesTourNotifier extends StateNotifier<AsyncValue<List<Games>>> {
     }
   }
 
-  Future<void> _loadInitialGames({bool forceRefresh = false}) async {
+  Future<void> _loadInitialGames({
+    bool forceRefresh = false,
+    bool initial = false,
+  }) async {
     final generation = ++_loadGeneration;
     bool isCurrent() => mounted && generation == _loadGeneration;
     final visibleGames = state.valueOrNull ?? const <Games>[];
@@ -258,14 +275,20 @@ class GamesTourNotifier extends StateNotifier<AsyncValue<List<Games>>> {
 
       String? priorityRoundId;
       try {
-        final rounds = await ref
-            .read(roundRepositoryProvider)
-            .getRoundsByTourId(tourId)
-            .timeout(kTournamentGamesRequestTimeout);
+        final rounds = await (initial ? initialRounds : _fetchRounds());
         if (!isCurrent()) return;
         priorityRoundId = initialTourRoundId(
           rounds: rounds,
           now: DateTime.now(),
+          requestedRoundId:
+              rounds
+                  .where(
+                    (round) =>
+                        round.id == _initialRound ||
+                        round.slug == _initialRound,
+                  )
+                  .firstOrNull
+                  ?.id,
           liveRoundIds:
               ref.read(liveRoundsIdProvider).valueOrNull ?? const <String>[],
         );

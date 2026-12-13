@@ -211,6 +211,13 @@ final eventLocationByTabProvider = StateProvider<Map<String, EventLocation>>(
   (_) => const {},
 );
 
+typedef EventPagePreview =
+    ({EventCardData card, String? waitingFrom, String? primaryTour});
+
+final eventPreviewByTabProvider = StateProvider<Map<String, EventPagePreview>>(
+  (_) => const {},
+);
+
 /// A server-resolved alias or live-event redirect should replace the current
 /// browser entry. A reader switching from About to Games gets a new entry.
 final eventCanonicalizationProvider =
@@ -221,6 +228,7 @@ String openEventLocation(
   EventLocation location, {
   bool reuseEvent = true,
   bool focus = true,
+  EventCardData? card,
 }) {
   final tabs = container.read(desktopTabsProvider.notifier);
   final locations = container.read(eventLocationByTabProvider);
@@ -242,6 +250,17 @@ String openEventLocation(
   container
       .read(eventLocationByTabProvider.notifier)
       .update((values) => {...values, id: location});
+  container
+      .read(eventPreviewByTabProvider.notifier)
+      .update(
+        (values) =>
+            card == null
+                ? ({...values}..remove(id))
+                : {
+                  ...values,
+                  id: (card: card, waitingFrom: null, primaryTour: null),
+                },
+      );
   if (focus && existing != null) tabs.activate(id);
   return id;
 }
@@ -257,6 +276,17 @@ class EventCardData {
       location = json['location'] as String?,
       edition = json['editionId'] as String?,
       image = json['image'] as String?;
+
+  const EventCardData.preview({
+    required this.slug,
+    required this.title,
+    required this.state,
+    this.start,
+    this.end,
+    this.location,
+  }) : startsAt = null,
+       edition = null,
+       image = null;
 
   final String slug;
   final String title;

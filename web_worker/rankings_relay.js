@@ -1,8 +1,27 @@
 const PATH = /^\/_rankings(\/api\/chess-players\/(?:federations|search|memorial|player\/[1-9][0-9]{0,15}\/editorial|category\/[a-z0-9-]{1,64}|country\/[A-Z]{3}(?:\/(?:overview|news))?))$/;
+const CREATORS_PATH = '/_rankings/watch/creators';
 
 export async function relayRankings(request, url, site) {
   if (request.method !== 'GET' && request.method !== 'HEAD') {
     return new Response(null, { status: 405, headers: { Allow: 'GET, HEAD' } });
+  }
+  if (url.pathname === CREATORS_PATH && url.search === '') {
+    try {
+      const response = await site.fetch(new Request('https://chessever.com/watch/creators', {
+        method: request.method,
+        redirect: 'manual',
+        headers: { Accept: 'text/html' },
+      }));
+      if (response.ok && response.headers.get('Content-Type')?.startsWith('text/html')) {
+        return new Response(response.body, { headers: {
+          'Content-Type': 'text/plain; charset=utf-8',
+          'X-Content-Type-Options': 'nosniff',
+        } });
+      }
+    } catch {
+      // A failure leaves the app's directory retry action available.
+    }
+    return new Response(null, { status: 502 });
   }
   const match = PATH.exec(url.pathname);
   if (!match) return new Response('Not found', { status: 404 });

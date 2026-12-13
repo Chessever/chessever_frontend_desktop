@@ -1,9 +1,11 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:ui' show PointerDeviceKind;
 
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:forui/forui.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
@@ -14,6 +16,16 @@ import 'package:chessever/desktop/services/desktop_attachment_location.dart';
 import 'package:chessever/desktop/services/desktop_web_location.dart';
 import 'package:chessever/desktop/services/desktop_web_navigation.dart';
 import 'package:chessever/desktop/state/desktop_tabs.dart';
+import 'package:chessever/repository/local_storage/tournament/games/games_local_storage.dart';
+import 'package:chessever/repository/supabase/game/games.dart';
+import 'package:chessever/repository/supabase/group_broadcast/group_broadcast.dart';
+import 'package:chessever/repository/supabase/group_broadcast/group_tour_repository.dart';
+import 'package:chessever/repository/supabase/round/round.dart';
+import 'package:chessever/repository/supabase/round/round_repository.dart';
+import 'package:chessever/repository/supabase/tour/tour.dart';
+import 'package:chessever/screens/tour_detail/provider/tour_detail_screen_provider.dart';
+import 'package:chessever/screens/tour_detail/games_tour/providers/games_tour_provider.dart';
+import 'package:chessever/screens/tour_detail/games_tour/providers/live_rounds_id_provider.dart';
 
 http.Response directoryResponse(
   String title, {
@@ -102,10 +114,18 @@ void main() {
     },
   );
 
-  test('Chess.com and phone Events links preserve their routing', () {
+  test('Chess.com overview opens in-app and edition links use the website', () {
     expect(
       desktopAttachmentLocation(
         Uri.parse('https://chessever.com/events/chesscom'),
+      )!.website,
+      isFalse,
+    );
+    expect(
+      desktopAttachmentLocation(
+        Uri.parse(
+          'https://chessever.com/events/chesscom/editions/titled-tuesday',
+        ),
       )!.website,
       isTrue,
     );
@@ -194,9 +214,14 @@ void main() {
   testWidgets('a FIDE event renders the sections its data supports', (
     tester,
   ) async {
+    final roster = Completer<http.Response>();
+    final sections = <String?>[];
     final client = MockClient((request) async {
       expect(request.url.path, '/api/events/detail');
       expect(request.url.queryParameters['slug'], 'calendar~fide-123');
+      final section = request.url.queryParameters['section'];
+      sections.add(section);
+      if (section == 'players') return roster.future;
       return http.Response(
         jsonEncode({
           'card': {
@@ -238,25 +263,171 @@ void main() {
     expect(find.text('An open tournament.'), findsOneWidget);
     expect(find.text('Players'), findsOneWidget);
     expect(find.text('Games'), findsNothing);
+    expect(sections, [null]);
     expect(
       container.read(desktopWebLocationProvider),
       '/events/calendar~fide-123',
     );
+    await tester.tap(find.text('Players'));
+    await tester.pump();
+    expect(sections, [null, 'players']);
+    expect(find.text('Autumn Open'), findsOneWidget);
+    expect(find.text('An open tournament.'), findsNothing);
+    roster.complete(
+      http.Response(
+        jsonEncode({
+          'card': {
+            'slug': 'calendar~fide-123',
+            'title': 'Autumn Open',
+            'state': 'upcoming',
+          },
+          'sections': ['about', 'players'],
+          'initialSection': 'about',
+          'entries': [
+            {'title': 'Player One'},
+          ],
+        }),
+        200,
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('Player One'), findsOneWidget);
   });
-  testWidgets('coverage, roster and round controls share one toolbar row', (
+  testWidgets(
+    'linked Games starts its requested round while the catalog and group are pending',
+    (tester) async {
+      final catalog = Completer<http.Response>();
+      final group = Completer<GroupBroadcast>();
+      final requests = <(String, String?)>[];
+      final siblingRequests = <String>[];
+      final siblings = Completer<List<Tour>>();
+      final roundRepository = _EventRounds();
+
+      final container = ProviderContainer(
+        overrides: [
+          desktopEventsReaderProvider.overrideWithValue(
+            DesktopEventsReader(MockClient((_) => catalog.future)),
+          ),
+          groupBroadcastRepositoryProvider.overrideWithValue(
+            _WaitingEventGroup(group.future),
+          ),
+          roundRepositoryProvider.overrideWithValue(roundRepository),
+          initialGroupToursProvider.overrideWith((_, groupId) {
+            siblingRequests.add(groupId);
+            return siblings.future;
+          }),
+          gamesLocalStorage.overrideWith(
+            (ref) => _RecordedEventBoards(ref, requests),
+          ),
+          liveRoundsIdProvider.overrideWith(
+            (_) => Stream.value(const <String>[]),
+          ),
+          shouldStreamProvider.overrideWith((_) => false),
+        ],
+      );
+      addTearDown(container.dispose);
+      final tabId = openEventLocation(
+        container,
+        parseEventLocation(
+          Uri.parse('/events/league/games?tour=women&round=first'),
+        )!,
+      );
+      await tester.pumpWidget(
+        UncontrolledProviderScope(
+          container: container,
+          child: MaterialApp(
+            home: Scaffold(body: DesktopEventDetailPane(tabId: tabId)),
+          ),
+        ),
+      );
+      await tester.pump();
+      expect(requests, [('women', 'first')]);
+      expect(catalog.isCompleted, isFalse);
+      expect(group.isCompleted, isFalse);
+      final sharedRounds =
+          container.read(gamesTourProvider('women').notifier).initialRounds;
+      expect((await sharedRounds).map((round) => round.id), [
+        'first',
+        'latest',
+      ]);
+      expect(roundRepository.requests, 1);
+      group.complete(
+        GroupBroadcast(
+          id: 'league',
+          createdAt: DateTime.utc(2026),
+          name: 'League',
+          search: const [],
+        ),
+      );
+      await tester.pump();
+      expect(catalog.isCompleted, isFalse);
+      expect(siblingRequests, ['league']);
+      catalog.complete(
+        http.Response(
+          jsonEncode({
+            'card': {'slug': 'league', 'title': 'League', 'state': 'live'},
+            'sections': ['games'],
+            'initialSection': 'games',
+            'tour': 'women',
+            'tours': [
+              {'id': 'open', 'title': 'Open'},
+              {'id': 'women', 'title': 'Women'},
+            ],
+            'rounds': [
+              {'id': 'first', 'slug': 'first', 'title': 'First round'},
+              {'id': 'latest', 'slug': 'latest', 'title': 'Latest round'},
+            ],
+          }),
+          200,
+        ),
+      );
+      await tester.pump();
+      await tester.pump();
+      expect(requests, [('women', 'first')]);
+      expect(siblingRequests, ['league']);
+      await tester.pumpWidget(const SizedBox.shrink());
+      siblings.complete(const []);
+      await tester.pump();
+    },
+  );
+
+  testWidgets('event tabs stay on one line above responsive controls', (
     tester,
   ) async {
     await tester.binding.setSurfaceSize(const Size(1280, 800));
     addTearDown(() => tester.binding.setSurfaceSize(null));
+    const editionName =
+        '2026 International Championship and National Federation Qualifiers';
+    const sectionName =
+        'Open Championship for National Federation Qualifiers and Invited Players';
+    const roundName =
+        'Round 1 International Championship and National Federation Qualifiers';
     final client = MockClient(
-      (_) async => http.Response(
+      (request) async => http.Response(
         jsonEncode({
           'card': {'slug': 'league', 'title': 'League', 'state': 'live'},
-          'sections': ['about', 'games', 'players', 'results'],
+          'sections': [
+            'about',
+            'games',
+            'players',
+            'results',
+            'schedule',
+            'news',
+          ],
           'initialSection': 'games',
-          'coverage': ['standings', 'players'],
+          'coverage': ['standings', 'players', 'board-prizes'],
+          'editions': [
+            {'id': '2026', 'title': editionName},
+          ],
+          'tours': [
+            {'id': 'open', 'title': sectionName},
+            {'id': 'women', 'title': 'Women'},
+          ],
+          'canCombine': true,
+          'tour': request.url.queryParameters['tour'],
+          'edition': request.url.queryParameters['edition'],
           'rounds': [
-            {'id': 'round-1', 'title': 'Round 1'},
+            {'id': 'round-1', 'slug': 'round-1', 'title': roundName},
           ],
         }),
         200,
@@ -267,6 +438,23 @@ void main() {
         desktopEventsReaderProvider.overrideWithValue(
           DesktopEventsReader(client),
         ),
+        groupBroadcastRepositoryProvider.overrideWithValue(
+          _WaitingEventGroup(
+            Future.value(
+              GroupBroadcast(
+                id: 'league',
+                createdAt: DateTime.utc(2026),
+                name: 'League',
+                search: const [],
+              ),
+            ),
+          ),
+        ),
+        initialGroupToursProvider.overrideWith((_, _) async => const []),
+        roundRepositoryProvider.overrideWithValue(_EventRounds()),
+        gamesLocalStorage.overrideWith((ref) => _RecordedEventBoards(ref, [])),
+        liveRoundsIdProvider.overrideWith((_) => Stream.value(const [])),
+        shouldStreamProvider.overrideWith((_) => false),
       ],
     );
     addTearDown(container.dispose);
@@ -286,32 +474,154 @@ void main() {
     expect(find.text('Players'), findsOneWidget);
     expect(find.text('Standings'), findsOneWidget);
     final games = tester.getCenter(find.text('Games'));
-    final round = tester.getCenter(find.text('Round'));
-    final roundPicker = find.byWidgetPredicate(
-      (widget) => widget is FSelect<String>,
+    final roundPicker = find.byKey(
+      const ValueKey<(String, String?)>(('Round', '')),
     );
-    final rounds = tester.getCenter(roundPicker);
-    expect(round.dy, closeTo(games.dy, 2));
-    expect(rounds.dy, closeTo(round.dy, 2));
-    expect(round.dx, greaterThan(games.dx));
-    expect(rounds.dx, greaterThan(round.dx));
+    final sectionPicker = find.byKey(
+      const ValueKey<(String, String?)>(('Section', null)),
+    );
+    final editionPicker = find.byKey(
+      const ValueKey<(String, String?)>(('Edition', null)),
+    );
+    void expectBorderLabels() {
+      for (final (label, picker) in [
+        ('Edition', editionPicker),
+        ('Section', sectionPicker),
+        ('Round', roundPicker),
+      ]) {
+        final labelBounds = tester.getRect(find.text(label));
+        final pickerBounds = tester.getRect(picker);
+        expect(labelBounds.center.dy, closeTo(pickerBounds.top, 2));
+        expect(labelBounds.left, greaterThan(pickerBounds.left));
+        expect(labelBounds.center.dx, lessThan(pickerBounds.center.dx));
+      }
+    }
+
+    for (final label in ['Edition', 'Section', 'Round']) {
+      expect(tester.getCenter(find.text(label)).dy, greaterThan(games.dy));
+    }
+    expect(find.text('Selected section'), findsNothing);
+    expect(find.text('Combined'), findsNothing);
+    expectBorderLabels();
     await tester.binding.setSurfaceSize(const Size(390, 720));
     await tester.pumpAndSettle();
     expect(tester.takeException(), isNull);
-    await tester.ensureVisible(roundPicker);
+    expectBorderLabels();
+    final narrowGames = tester.getCenter(find.text('Games'));
+    final narrowRound = tester.getCenter(roundPicker);
+    expect(narrowRound.dy, greaterThan(narrowGames.dy));
+    final news = find.text('News');
+    expect(tester.getCenter(news).dy, closeTo(narrowGames.dy, 2));
+    expect(news.hitTestable(), findsNothing);
+    await tester.ensureVisible(news);
+    await tester.pumpAndSettle();
+    expect(news.hitTestable(), findsOneWidget);
+    expect(tester.getCenter(roundPicker), narrowRound);
+    expect(roundPicker.hitTestable(), findsOneWidget);
+    void expectFullOption(String title) {
+      final option = find.text(title);
+      final paragraph = tester.renderObject<RenderParagraph>(option);
+      final finalLetter = paragraph.getBoxesForSelection(
+        TextSelection(baseOffset: title.length - 1, extentOffset: title.length),
+      );
+      expect(paragraph.didExceedMaxLines, isFalse);
+      expect(finalLetter, hasLength(1));
+      expect(finalLetter.single.left, lessThan(paragraph.size.width));
+      expect(finalLetter.single.top, greaterThan(0));
+      final bounds = tester.getRect(option);
+      expect(bounds.left, greaterThanOrEqualTo(0));
+      expect(bounds.right, lessThanOrEqualTo(390));
+    }
+
+    await tester.tap(editionPicker);
+    await tester.pumpAndSettle();
+    expectFullOption(editionName);
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
     await tester.pumpAndSettle();
     await tester.tap(roundPicker);
     await tester.pumpAndSettle();
-    final roundOption = find.byWidgetPredicate(
-      (widget) => widget is Text && widget.data == 'Round 1',
-    );
-    expect(roundOption, findsOneWidget);
-    await tester.tap(roundOption);
+    expectFullOption(roundName);
+    await tester.tap(find.text(roundName));
     await tester.pumpAndSettle();
     expect(
       container.read(desktopWebLocationProvider),
       '/events/league/games?round=round-1&tab=players',
     );
+    await tester.tap(sectionPicker);
+    await tester.pumpAndSettle();
+    expectFullOption(sectionName);
+    final combinedOption = find.text('Combined');
+    final combinedY = tester.getCenter(combinedOption).dy;
+    expect(combinedY, lessThan(tester.getCenter(find.text(sectionName)).dy));
+    expect(combinedY, lessThan(tester.getCenter(find.text('Women')).dy));
+    await tester.tap(combinedOption);
+    await tester.pumpAndSettle();
+    expect(
+      container.read(desktopWebLocationProvider),
+      '/events/league/games?combined=1',
+    );
+    expect(find.text('Combined'), findsOneWidget);
+    expect(roundPicker, findsNothing);
+
+    final combinedPicker = find.byKey(
+      const ValueKey<(String, String?)>(('Section', '')),
+    );
+    await tester.tap(combinedPicker);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Women'));
+    await tester.pumpAndSettle();
+    expect(container.read(eventLocationByTabProvider)[tabId]?.tour, 'women');
+    expect(
+      container.read(eventLocationByTabProvider)[tabId]?.combined,
+      isFalse,
+    );
+    await tester.pumpAndSettle();
+
+    container
+        .read(eventLocationByTabProvider.notifier)
+        .update(
+          (locations) => {
+            ...locations,
+            tabId:
+                parseEventLocation(
+                  Uri.parse(
+                    '/events/league/games?edition=2026&tour=open&round=round-1',
+                  ),
+                )!,
+          },
+        );
+    await tester.pumpAndSettle();
+    final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+    await mouse.addPointer(location: const Offset(2, 2));
+
+    for (final (label, id, name) in [
+      ('Edition', '2026', editionName),
+      ('Section', 'open', sectionName),
+      ('Round', 'round-1', roundName),
+    ]) {
+      final picker = find.byKey(ValueKey<(String, String?)>((label, id)));
+      final text = find.byWidgetPredicate(
+        (widget) => widget is Text && widget.data == name,
+      );
+      expect(text, findsNothing);
+      await mouse.moveTo(tester.getCenter(picker));
+      await tester.pumpAndSettle(const Duration(milliseconds: 400));
+      expect(text, findsOneWidget);
+      final bounds = tester.getRect(text);
+      expect(bounds.left, greaterThanOrEqualTo(0));
+      expect(bounds.right, lessThanOrEqualTo(390));
+
+      await mouse.down(tester.getCenter(picker));
+      await mouse.up();
+      await tester.pumpAndSettle(const Duration(milliseconds: 400));
+      expect(text, findsOneWidget); // The menu option, with the tooltip hidden.
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pumpAndSettle();
+      await mouse.moveTo(const Offset(2, 2));
+      await tester.pumpAndSettle();
+      expect(text, findsNothing);
+    }
+    await mouse.removePointer();
   });
 
   testWidgets('loading another page appends cards to the directory', (
@@ -382,4 +692,60 @@ void main() {
       }
     },
   );
+}
+
+class _WaitingEventGroup implements GroupBroadcastRepository {
+  const _WaitingEventGroup(this.result);
+  final Future<GroupBroadcast> result;
+
+  @override
+  Future<GroupBroadcast> getGroupBroadcastById(String id) => result;
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+class _EventRounds implements RoundRepository {
+  int requests = 0;
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+
+  @override
+  Future<List<Round>> getRoundsByTourId(String tourId) async {
+    requests++;
+    return [
+      for (final (id, month) in [('first', 1), ('latest', 2)])
+        Round(
+          id: id,
+          slug: id,
+          tourId: tourId,
+          tourSlug: tourId,
+          name: id,
+          createdAt: DateTime.utc(2025, month),
+          startsAt: DateTime.utc(2025, month),
+          url: '',
+        ),
+    ];
+  }
+}
+
+class _RecordedEventBoards extends GamesLocalStorage {
+  _RecordedEventBoards(super.ref, this.requests);
+  final List<(String, String?)> requests;
+
+  @override
+  Future<List<Games>> getCachedGames(String tourId) async => const [];
+
+  @override
+  Future<List<Games>> fetchAndSaveGames(
+    String tourId, {
+    bool forceRefresh = false,
+    String? priorityRoundId,
+    void Function(List<Games>)? onPriorityRound,
+    Future<void> Function()? afterPriorityRound,
+  }) async {
+    requests.add((tourId, priorityRoundId));
+    return const [];
+  }
 }

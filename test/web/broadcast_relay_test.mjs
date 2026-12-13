@@ -67,3 +67,18 @@ test('does not follow upstream redirects', async () => {
   const res = await get('/_broadcast/api/broadcast/abc/video-streams');
   assert.equal(res.status, 502);
 });
+
+test('relays the public Watch index and scopes with only their allowed query', async () => {
+  const calls = stubFetch(() => Response.json({ entries: [] }));
+  assert.equal((await get('/_broadcast/api/broadcast/watch-index?after=0')).status, 200);
+  assert.equal((await get('/_broadcast/api/broadcast/watch/tour/tour-42')).status, 200);
+  assert.deepEqual(calls.map(({ url }) => url), [
+    'https://api.broadcast.chessever.com/api/broadcast/watch-index?after=0',
+    'https://api.broadcast.chessever.com/api/broadcast/watch/tour/tour-42',
+  ]);
+  for (const suffix of ['?after=-1', '?after=0&limit=5000', '?after=0&after=1']) {
+    assert.equal((await get('/_broadcast/api/broadcast/watch-index' + suffix)).status, 400);
+  }
+  assert.equal((await get('/_broadcast/api/broadcast/watch/tour/tour-42?x=1')).status, 404);
+  assert.equal(calls.length, 2);
+});

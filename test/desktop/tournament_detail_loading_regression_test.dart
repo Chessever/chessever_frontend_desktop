@@ -131,13 +131,8 @@ void main() {
             grouped.allGames.isNotEmpty;
       });
 
-      expect(
-        roundRepository.siblingSingleFetchStarted,
-        isFalse,
-        reason:
-            'the app bar must not enter a serial sibling-stage request after '
-            'the selected stage is ready',
-      );
+      // Pinning can start background sibling-stage reads. Those requests are
+      // deliberately blocked here and must never hold up the app bar.
       final appBarState = container.read(gamesAppBarProvider);
       expect(
         appBarState.isLoading,
@@ -198,6 +193,49 @@ void main() {
             'a failed metadata refresh must retain the rendered tournament '
             'instead of returning to an indefinite spinner',
       );
+    },
+  );
+
+  test(
+    'a linked tour skips the default tour lookup in a multi-tour group',
+    () async {
+      final now = DateTime.utc(2026, 7, 24, 12);
+      final primary = _tour(id: 'default-tour', name: 'Open', startsAt: now);
+      final linked = _tour(id: 'linked-tour', name: 'Women', startsAt: now);
+      final gameRepository = _StalledSelectionGameRepository();
+      final container = ProviderContainer(
+        overrides: [
+          tourRepositoryProvider.overrideWithValue(
+            _TournamentDetailTourRepository([primary, linked]),
+          ),
+          gameRepositoryProvider.overrideWithValue(gameRepository),
+          settingsRepositoryProvider.overrideWithValue(
+            _SilentSettingsRepository(),
+          ),
+        ],
+      );
+      addTearDown(container.dispose);
+      container
+          .read(selectedBroadcastModelProvider.notifier)
+          .state = GroupBroadcast(
+        id: primary.groupBroadcastId!,
+        createdAt: now,
+        name: 'Tournament',
+        search: const [],
+      );
+
+      container
+          .read(tourDetailScreenProvider.notifier)
+          .selectLinkedTour(linked.id);
+      await _waitUntil(() => container.read(tourDetailScreenProvider).hasValue);
+
+      final detail = container.read(tourDetailScreenProvider).requireValue;
+      expect(detail.aboutTourModel.id, linked.id);
+      expect(detail.tours.map((model) => model.tour.id), [
+        primary.id,
+        linked.id,
+      ]);
+      expect(gameRepository.selectionLookupStarted, isFalse);
     },
   );
 
@@ -432,7 +470,6 @@ class _BlockingSiblingRoundRepository implements RoundRepository {
   final Map<String, List<Round>> roundsByTourId;
   final Completer<List<Round>> _blockedSibling = Completer<List<Round>>();
 
-  bool siblingSingleFetchStarted = false;
   int bulkFetches = 0;
   int _activeBulkFetches = 0;
   int maxConcurrentBulkFetches = 0;
@@ -443,7 +480,6 @@ class _BlockingSiblingRoundRepository implements RoundRepository {
     if (tourId == primaryTourId) {
       return Future<List<Round>>.value(roundsByTourId[tourId] ?? const []);
     }
-    siblingSingleFetchStarted = true;
     return _blockedSibling.future;
   }
 
