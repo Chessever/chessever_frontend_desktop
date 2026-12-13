@@ -49,7 +49,7 @@ void main() {
           '/analysis?explorer=1': TabKind.openingExplorer,
           '/collections': TabKind.collections,
           '/databases': TabKind.library,
-          '/learn': TabKind.howToUse,
+          '/how-to-use': TabKind.howToUse,
           '/app/inbox': TabKind.inbox,
         }.entries) {
       expect(desktopWebListKind(Uri.parse(entry.key)), entry.value);
@@ -302,7 +302,7 @@ void main() {
       addTearDown(container.dispose);
       final tabs = container.read(desktopTabsProvider.notifier);
       final board = tabs.open(TabKind.board);
-      await openDesktopWebLocation(Uri.parse('/learn'), container);
+      await openDesktopWebLocation(Uri.parse('/how-to-use'), container);
       expect(container.read(desktopHelpRequestedProvider), isTrue);
       expect(tabs.state.activeId, board);
       expect(tabs.state.tabs, hasLength(1));

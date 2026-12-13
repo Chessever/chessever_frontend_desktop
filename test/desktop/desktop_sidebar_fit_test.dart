@@ -8,6 +8,7 @@ import 'package:chessever/desktop/services/editorial/inbox_provider.dart';
 import 'package:chessever/desktop/shell/desktop_chrome_metrics.dart';
 import 'package:chessever/desktop/shell/desktop_pane.dart';
 import 'package:chessever/desktop/shell/desktop_sidebar.dart';
+import 'package:chessever/desktop/state/desktop_tabs.dart';
 import 'package:chessever/desktop/widgets/desktop_sidebar_download_button.dart';
 import 'package:chessever/providers/app_version_provider.dart';
 
@@ -16,8 +17,7 @@ import 'package:chessever/providers/app_version_provider.dart';
 /// heights (logical px) of the laptop setups that card names.
 void main() {
   const version = '22.13.6';
-  // Every sidebar row with Botvinnik on: 10 routes + Search, How to use,
-  // Feedback, Inbox, Botvinnik.
+  // Exercise a denser rail than the default, with the auxiliary rows present.
   const navRows = 15;
 
   const windowHeights = <String, double>{
@@ -203,7 +203,7 @@ void main() {
                       debugDesktopSidebarLabelsInOrder()
                           .where((label) => label != 'Settings')
                           .length,
-                  showPremium: !pro,
+                  showPremium: true,
                   showDownload: web,
                 );
             if (fitsWithoutScrolling) {
@@ -228,6 +228,37 @@ void main() {
       }
     }
   }
+
+  testWidgets('More reveals secondary destinations and Premium stays pinned', (
+    tester,
+  ) async {
+    await _pumpSidebar(
+      tester,
+      height: 1000,
+      expanded: true,
+      pro: true,
+      onSelect: (_) {},
+    );
+    expect(find.text('Premium').hitTestable(), findsOneWidget);
+    for (final label in ['Watch', 'Chess Creators', 'How to use', 'Feedback']) {
+      expect(find.text(label), findsNothing);
+    }
+    await tester.tap(find.text('More'));
+    await tester.pumpAndSettle();
+    for (final label in ['Watch', 'Chess Creators', 'How to use', 'Feedback']) {
+      expect(find.text(label).hitTestable(), findsOneWidget);
+    }
+    await tester.tap(find.text('Chess Creators'));
+    await tester.pumpAndSettle();
+    final container = ProviderScope.containerOf(
+      tester.element(find.byType(DesktopSidebar)),
+    );
+    expect(container.read(desktopTabsProvider).active?.title, 'Chess Creators');
+    await tester.tap(find.text('Premium'));
+    await tester.pumpAndSettle();
+    expect(container.read(desktopTabsProvider).active?.title, 'Premium');
+    await tester.pump(const Duration(milliseconds: 250));
+  });
 
   testWidgets('a pane selected off-screen scrolls into view', (tester) async {
     await _pumpSidebar(

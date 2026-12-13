@@ -16,6 +16,8 @@ import 'package:chessever/desktop/site_pages/site_page_model.dart';
 import 'package:chessever/desktop/site_pages/site_page_state.dart';
 import 'package:chessever/desktop/site_pages/widgets/site_blocks.dart';
 import 'package:chessever/desktop/site_pages/widgets/site_marketing_layout.dart';
+import 'package:chessever/desktop/site_pages/widgets/site_public_directory.dart';
+import 'package:chessever/desktop/site_pages/widgets/site_gift_page.dart';
 import 'package:chessever/desktop/site_pages/widgets/site_page_toc.dart';
 import 'package:chessever/desktop/site_pages/widgets/site_rich_text.dart';
 import 'package:chessever/desktop/widgets/desktop_keyboard_action.dart';
@@ -352,6 +354,9 @@ class _SitePageViewState extends ConsumerState<SitePageView> {
   // --------------------------------------------------------------- sections
 
   List<_Section> _layoutSections(SitePageDocument document) {
+    if (document.page == SitePage.gift) {
+      return [_Section(null, marketing: (_) => const SiteGiftPage())];
+    }
     if (SitePage.marketingPages.contains(document.page)) {
       final marketing = siteMarketingSections(document, _openHref);
       if (marketing.isNotEmpty) {
@@ -718,9 +723,31 @@ class _SitePageViewState extends ConsumerState<SitePageView> {
                     marketing ? 0 : left,
                     0,
                     marketing ? 0 : right,
-                    !marketing && s == _sections.length - 1 ? 80 : 0,
+                    !marketing &&
+                            s == _sections.length - 1 &&
+                            !hasPublicSiteDirectory(widget.document.page)
+                        ? 80
+                        : 0,
                   ),
                   sliver: _sectionSliver(s),
+                ),
+              if (hasPublicSiteDirectory(widget.document.page))
+                SliverPadding(
+                  padding: EdgeInsets.fromLTRB(left, 24, right, 80),
+                  sliver: SliverToBoxAdapter(
+                    child: SitePublicDirectory(
+                      key: ValueKey(widget.document.page),
+                      page: widget.document.page,
+                      onLink: _openHref,
+                      onOpenWebsite:
+                          () => unawaited(
+                            openSitePageInBrowser(
+                              context,
+                              widget.document.page.websiteUri,
+                            ),
+                          ),
+                    ),
+                  ),
                 ),
             ],
           ),

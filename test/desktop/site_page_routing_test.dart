@@ -27,10 +27,10 @@ void main() {
     expect(SitePage.ofPath('/news'), isNull);
   });
 
-  test('marketing browser URLs round-trip to their own app tabs', () async {
+  test('public page URLs round-trip to their own app tabs', () async {
     final container = ProviderContainer();
     addTearDown(container.dispose);
-    for (final page in SitePage.marketingPages) {
+    for (final page in SitePage.values) {
       final uri = page.webAppUri;
       expect(uri.origin, 'https://app.chessever.com');
       expect(uri.path, page.path);
@@ -48,7 +48,7 @@ void main() {
           .read(desktopTabsProvider)
           .tabs
           .where((tab) => tab.kind == TabKind.sitePage),
-      hasLength(3),
+      hasLength(SitePage.values.length),
     );
   });
 

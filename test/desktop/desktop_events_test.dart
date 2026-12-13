@@ -114,10 +114,18 @@ void main() {
     },
   );
 
-  test('Chess.com and phone Events links preserve their routing', () {
+  test('Chess.com overview opens in-app and edition links use the website', () {
     expect(
       desktopAttachmentLocation(
         Uri.parse('https://chessever.com/events/chesscom'),
+      )!.website,
+      isFalse,
+    );
+    expect(
+      desktopAttachmentLocation(
+        Uri.parse(
+          'https://chessever.com/events/chesscom/editions/titled-tuesday',
+        ),
       )!.website,
       isTrue,
     );

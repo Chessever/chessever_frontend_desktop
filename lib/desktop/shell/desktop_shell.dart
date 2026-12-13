@@ -27,6 +27,8 @@ import 'package:chessever/desktop/panes/desktop_head_to_head_pane.dart';
 import 'package:chessever/desktop/panes/desktop_reports_pane.dart';
 import 'package:chessever/desktop/panes/repertoire_pane.dart';
 import 'package:chessever/desktop/panes/desktop_site_page_pane.dart';
+import 'package:chessever/desktop/site_pages/content/directories.dart';
+import 'package:chessever/desktop/site_pages/site_page_view.dart';
 import 'package:chessever/desktop/panes/desktop_whats_new_home_pane.dart';
 
 import 'package:chessever/desktop/panes/opening_explorer_pane.dart';
@@ -36,7 +38,6 @@ import 'package:chessever/desktop/panes/board_settings_pane.dart';
 import 'package:chessever/desktop/panes/collections_pane.dart';
 import 'package:chessever/desktop/panes/library_pane.dart';
 import 'package:chessever/desktop/widgets/collections/collection_actions.dart';
-import 'package:chessever/desktop/panes/placeholder_pane.dart';
 import 'package:chessever/desktop/panes/player_profile_pane.dart';
 import 'package:chessever/desktop/panes/player_score_card_pane.dart';
 import 'package:chessever/desktop/panes/player_workspace_pane.dart';
@@ -1414,10 +1415,7 @@ Widget resolveDesktopTabContent(
     case TabKind.boardEditor:
       return const BoardEditorPane();
     case TabKind.watch:
-      return const PlaceholderPane(
-        title: 'Watch',
-        description: 'Coming next — live broadcasts list.',
-      );
+      return const SitePageView(document: kWatchPage);
     case TabKind.playerScoreCard:
       return PlayerScoreCardPane(tabId: tab.id);
     case TabKind.playerProfile:
