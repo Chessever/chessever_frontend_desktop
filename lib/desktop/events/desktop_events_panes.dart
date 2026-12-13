@@ -1162,9 +1162,9 @@ class _EventPage extends HookConsumerWidget {
                     _EventOption(
                       label: 'Section',
                       items: [
-                        ...details.tours,
                         if (canSelectCombined)
                           {'id': combinedOption, 'title': 'Combined'},
+                        ...details.tours,
                       ],
                       selection: normalized.combined ? combinedOption : tour,
                       onChange: (id) {

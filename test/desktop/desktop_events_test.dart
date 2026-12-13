@@ -514,10 +514,11 @@ void main() {
     );
     await tester.tap(sectionPicker);
     await tester.pumpAndSettle();
-    expect(find.text('Open'), findsOneWidget);
-    expect(find.text('Women'), findsOneWidget);
-    expect(find.text('Combined'), findsOneWidget);
-    await tester.tap(find.text('Combined'));
+    final combinedOption = find.text('Combined');
+    final combinedY = tester.getCenter(combinedOption).dy;
+    expect(combinedY, lessThan(tester.getCenter(find.text('Open')).dy));
+    expect(combinedY, lessThan(tester.getCenter(find.text('Women')).dy));
+    await tester.tap(combinedOption);
     await tester.pumpAndSettle();
     expect(
       container.read(desktopWebLocationProvider),
