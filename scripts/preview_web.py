@@ -12,7 +12,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from threading import Event, Thread
 from urllib.error import HTTPError, URLError
-from urllib.parse import parse_qs, urlencode, urlsplit
+from urllib.parse import parse_qs, parse_qsl, urlencode, urlsplit
 from urllib.request import HTTPRedirectHandler, Request, build_opener, urlopen
 
 EVENT_APIS = {
@@ -24,6 +24,7 @@ EVENT_APIS = {
 RANKINGS_PATH = re.compile(
     r'/_rankings(/api/chess-players/(federations|search|memorial|player/[1-9][0-9]{0,15}/editorial|category/[a-z0-9-]{1,64}|country/[A-Z]{3}(?:/(?:overview|news))?))'
 )
+CREATORS_PATH = re.compile(r'/_rankings(/watch/creators(?:/language/[a-z]+(?:-[a-z]+){0,4})?)')
 RANKINGS_QUERY_KEYS = {
     'federations': (),
     'memorial': (),
@@ -329,8 +330,21 @@ class PreviewHandler(SimpleHTTPRequestHandler):
         self._send_json(status, body)
 
     def _forward_rankings(self, target):
-        if target.path == '/_rankings/watch/creators' and not target.query:
-            return self._forward_creators()
+        if target.path == '/_rankings/watch' and not target.query:
+            return self._forward_watch_page('/watch')
+        creators = CREATORS_PATH.fullmatch(target.path)
+        if creators and len(creators[1]) <= 96:
+            query = {}
+            for key, value in parse_qsl(target.query, keep_blank_values=True):
+                if key not in ('q', 'gender', 'activity'):
+                    return self.send_error(404)
+                if (key in query or (key == 'q' and (len(value) > 160 or re.search(r'[\x00-\x1f]', value)))
+                        or (key == 'gender' and value not in ('women', 'men'))
+                        or (key == 'activity' and value != 'all')):
+                    return self.send_error(400)
+                query[key] = value
+            suffix = '?' + urlencode(query) if query else ''
+            return self._forward_watch_page(creators[1] + suffix)
         match = RANKINGS_PATH.fullmatch(target.path)
         if not match:
             return self.send_error(404)
@@ -373,11 +387,11 @@ class PreviewHandler(SimpleHTTPRequestHandler):
             return self._rankings_unavailable()
         self._send_json(status, body)
 
-    def _forward_creators(self):
+    def _forward_watch_page(self, path):
         maximum = 8 * 1024 * 1024
         for url, content_type, timeout in (
-            (f'http://127.0.0.1:{self.rankings_port}/watch/creators', 'text/html', 10),
-            ('https://app.chessever.com/_rankings/watch/creators', 'text/plain', 15),
+            (f'http://127.0.0.1:{self.rankings_port}{path}', 'text/html', 10),
+            (f'https://app.chessever.com/_rankings{path}', 'text/plain', 15),
         ):
             request = Request(url, method=self.command, headers={'Accept': content_type})
             try:

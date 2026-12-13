@@ -1,0 +1,709 @@
+import 'dart:convert';
+import 'dart:math' as math;
+
+import 'package:flutter/foundation.dart' show kIsWeb;
+import 'package:flutter/widgets.dart';
+import 'package:flutter_hooks/flutter_hooks.dart';
+import 'package:forui/forui.dart';
+import 'package:hooks_riverpod/hooks_riverpod.dart';
+import 'package:html/parser.dart' as html;
+import 'package:http/http.dart' as http;
+import 'package:intl/intl.dart';
+
+import 'package:chessever/desktop/services/broadcast_video_streams.dart';
+import 'package:chessever/desktop/site_pages/site_page_model.dart';
+import 'package:chessever/desktop/site_pages/widgets/site_rich_text.dart';
+import 'package:chessever/desktop/site_pages/widgets/site_watch_controls.dart';
+import 'package:chessever/desktop/widgets/desktop_dialog_button.dart';
+import 'package:chessever/desktop/widgets/desktop_keyboard_action.dart';
+import 'package:chessever/theme/app_theme.dart';
+import 'package:chessever/web/web_mount.dart';
+import 'package:chessever/widgets/raster_country_flag.dart';
+
+final _watchPath = RegExp(
+  r'^/watch/(group|tour|round)/([a-zA-Z0-9_-]{1,200})/[a-zA-Z0-9_-]{1,80}$',
+);
+
+// Artwork is optional. The video index still renders while the website's
+// catalog refreshes, and its video thumbnail remains a fallback.
+final _watchArtwork = FutureProvider.autoDispose<Map<String, Uri>>((ref) async {
+  const path = '/_rankings/watch';
+  final url =
+      kIsWeb
+          ? webOwnUrl(Uri.base, path, webMountPath)
+          : SitePage.watch.webAppUri.resolve(path);
+  final client = http.Client();
+  ref.onDispose(client.close);
+  final response = await client.get(url).timeout(const Duration(seconds: 28));
+  if (response.statusCode != 200) return const {};
+  final page = html.parse(utf8.decode(response.bodyBytes));
+  return {
+    for (final card in page.querySelectorAll('.wh-events-browser .wh-event'))
+      if (card.querySelector('.wh-event-copy > strong')?.text.trim()
+          case final title?)
+        if (_publicArtwork(
+              card.querySelector('.wh-event-poster img')?.attributes['src'],
+            )
+            case final artwork?)
+          title: artwork,
+  };
+});
+
+Uri? _publicArtwork(Object? raw) {
+  if (raw is! String || raw.isEmpty || raw.length > 2048) return null;
+  final link = Uri.tryParse(raw);
+  if (link == null) return null;
+  final uri = SitePage.watch.websiteUri.resolveUri(link);
+  return uri.scheme == 'https' &&
+          uri.host.isNotEmpty &&
+          uri.userInfo.isEmpty &&
+          !uri.hasPort
+      ? uri
+      : null;
+}
+
+class _WatchVideo {
+  const _WatchVideo({
+    required this.path,
+    required this.title,
+    required this.language,
+    required this.thumbnail,
+    required this.source,
+    required this.session,
+  });
+
+  final String path;
+  final String title;
+  final BroadcastStreamLanguage language;
+  final Uri? thumbnail;
+  final String? source;
+  final DateTime? session;
+
+  factory _WatchVideo.fromIndex(String path, String title, Map video) {
+    final thumbnails = video['thumbnailUrl'];
+    final raw = thumbnails is List ? thumbnails.firstOrNull : null;
+
+    final publication = video['publication'];
+    final session = publication is Map ? publication['startDate'] : null;
+    return _WatchVideo(
+      path: path,
+      title: title,
+      language: broadcastLanguageFromTag(
+        video['inLanguage'] is String ? video['inLanguage'] as String : null,
+      ),
+      thumbnail: _publicArtwork(raw),
+      source: _watchProviderLink(video['embedUrl']),
+      session: session is String ? DateTime.tryParse(session)?.toLocal() : null,
+    );
+  }
+}
+
+class _WatchEvent {
+  const _WatchEvent(this.id, this.title, this.videos);
+
+  final String id;
+  final String title;
+  final List<_WatchVideo> videos;
+
+  Map<String, BroadcastStreamLanguage> get languages => {
+    for (final video in videos) video.language.code: video.language,
+  };
+  int get sessions =>
+      videos.map((video) => video.session).nonNulls.toSet().length;
+}
+
+final _watchEvents = StreamProvider.autoDispose<List<_WatchEvent>>((
+  ref,
+) async* {
+  final client = http.Client();
+  ref.onDispose(client.close);
+  final base = broadcastApiDefaultBase(inBrowser: kIsWeb);
+  final events = <String, ({String title, Map<String, _WatchVideo> videos})>{};
+  var after = 0;
+  for (var page = 0; page < 3; page++) {
+    try {
+      final response = await client
+          .get(
+            base.replace(
+              path: '${base.path}/api/broadcast/watch-index',
+              queryParameters: {'after': '$after'},
+            ),
+          )
+          .timeout(const Duration(seconds: 30));
+      if (response.statusCode != 200) {
+        throw StateError('Watch request failed (${response.statusCode})');
+      }
+      final index = jsonDecode(utf8.decode(response.bodyBytes));
+      if (index is! Map || index['entries'] is! List) {
+        throw const FormatException('Invalid Watch index');
+      }
+      for (final entry in (index['entries'] as List).whereType<Map>()) {
+        final path = entry['path'];
+        final match = path is String ? _watchPath.firstMatch(path) : null;
+        final video = entry['video'];
+        if (match == null || video is! Map) continue;
+        final about = video['about'];
+        final title = about is Map ? about['name'] : null;
+        final name = video['name'];
+        if (title is! String ||
+            title.isEmpty ||
+            name is! String ||
+            name.isEmpty) {
+          continue;
+        }
+        final key = '${match[1]}/${match[2]}';
+        final event = events.putIfAbsent(key, () => (title: title, videos: {}));
+        event.videos.putIfAbsent(
+          match[0]!,
+          () => _WatchVideo.fromIndex(match[0]!, name, video),
+        );
+      }
+      if (events.isNotEmpty) {
+        yield [
+          for (final MapEntry(key: id, value: event) in events.entries)
+            _WatchEvent(id, event.title, event.videos.values.toList()),
+        ];
+      }
+      final next = index['next'];
+      if (next is! int || next <= after) break;
+      after = next;
+    } catch (_) {
+      if (events.isEmpty) rethrow;
+      // Later pages may time out. Keep the published results already on screen.
+      return;
+    }
+  }
+  if (events.isEmpty) yield const [];
+});
+
+class SiteWatchDirectory extends HookConsumerWidget {
+  const SiteWatchDirectory({
+    super.key,
+    required this.onLink,
+    required this.onOpenWebsite,
+  });
+
+  final SiteHrefHandler onLink;
+  final VoidCallback onOpenWebsite;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final result = ref.watch(_watchEvents);
+    final artwork =
+        ref.watch(_watchArtwork).valueOrNull ?? const <String, Uri>{};
+    final controller = useTextEditingController();
+    final query = useState('');
+    final language = useState('all');
+    final openId = useState<String?>(null);
+    final events = result.valueOrNull ?? const <_WatchEvent>[];
+    final languages = <String, String>{
+      for (final event in events)
+        for (final choice in event.languages.values) choice.label: choice.code,
+    };
+    final filtered = [
+      for (final event in events)
+        if (event.videos.any(
+          (video) =>
+              (language.value == 'all' ||
+                  video.language.code == language.value) &&
+              (event.title.toLowerCase().contains(query.value) ||
+                  video.title.toLowerCase().contains(query.value)),
+        ))
+          event,
+    ];
+    return LayoutBuilder(
+      builder: (context, bounds) {
+        final narrow = bounds.maxWidth < 600;
+        final twoColumns = bounds.maxWidth >= 1000;
+        const gap = 10.0;
+        final cardWidth =
+            twoColumns ? (bounds.maxWidth - gap) / 2 : bounds.maxWidth;
+        final filters = Row(
+          spacing: narrow ? 8 : 16,
+          children: [
+            Expanded(
+              child: FTextField(
+                controller: controller,
+                hint: 'Events or channels',
+                prefixBuilder:
+                    (context, style, states) => const Padding(
+                      padding: EdgeInsetsDirectional.only(start: 12),
+                      child: Icon(
+                        FIcons.search,
+                        size: 17,
+                        color: kWhiteColor70,
+                      ),
+                    ),
+                onChange: (value) => query.value = value.trim().toLowerCase(),
+              ),
+            ),
+            SizedBox(
+              width: narrow ? 132 : 190,
+              child: FSelect<String>(
+                key: ValueKey(language.value),
+                initialValue: language.value,
+                items: {
+                  'All languages': 'all',
+                  for (final name in (languages.keys.toList()..sort()))
+                    name: languages[name]!,
+                },
+                onChange: (value) => language.value = value ?? 'all',
+              ),
+            ),
+          ],
+        );
+        final count = Text(
+          '${filtered.length} ${filtered.length == 1 ? 'event' : 'events'}',
+          style: const TextStyle(
+            fontSize: 12,
+            fontWeight: FontWeight.w600,
+            color: kWhiteColor70,
+          ),
+        );
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const SizedBox(height: 10),
+            if (narrow) ...[
+              filters,
+              const SizedBox(height: 7),
+              if (result.hasValue) count,
+            ] else
+              Row(
+                children: [
+                  Flexible(
+                    child: ConstrainedBox(
+                      constraints: const BoxConstraints(maxWidth: 700),
+                      child: filters,
+                    ),
+                  ),
+                  if (result.hasValue) ...[const Spacer(), count],
+                ],
+              ),
+            const SizedBox(height: 10),
+            const ColoredBox(
+              color: kDividerColor,
+              child: SizedBox(height: 1, width: double.infinity),
+            ),
+            const SizedBox(height: 12),
+            if (result.hasError)
+              SiteWatchUnavailable(
+                message: 'Event videos are temporarily unavailable.',
+                onRetry: () => ref.invalidate(_watchEvents),
+                onOpenWebsite: onOpenWebsite,
+              )
+            else if (result.isLoading)
+              const Text('Loading event videos…', style: kSiteBodyStyle)
+            else if (filtered.isEmpty)
+              Padding(
+                padding: const EdgeInsets.symmetric(vertical: 24),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  spacing: 8,
+                  children: [
+                    Text(
+                      events.isEmpty
+                          ? 'No published event videos right now'
+                          : 'No matching videos',
+                      style: kSiteBodyStyle,
+                    ),
+                    if (events.isNotEmpty)
+                      DesktopDialogButton(
+                        label: 'Clear filters',
+                        onPress: () {
+                          controller.clear();
+                          query.value = '';
+                          language.value = 'all';
+                        },
+                      ),
+                  ],
+                ),
+              )
+            else
+              Wrap(
+                spacing: gap,
+                runSpacing: gap,
+                children: [
+                  for (final event in filtered)
+                    SizedBox(
+                      key: ValueKey(event.id),
+                      width:
+                          openId.value == event.id
+                              ? bounds.maxWidth
+                              : cardWidth,
+                      child: _WatchCard(
+                        event: event,
+                        artwork:
+                            artwork[event.title] ??
+                            artwork[event.title.split(' · ').first],
+                        expanded: openId.value == event.id,
+                        languageFilter: language.value,
+                        onToggle:
+                            () =>
+                                openId.value =
+                                    openId.value == event.id ? null : event.id,
+                        onLink: onLink,
+                      ),
+                    ),
+                ],
+              ),
+          ],
+        );
+      },
+    );
+  }
+}
+
+class _WatchCard extends StatelessWidget {
+  const _WatchCard({
+    required this.event,
+    required this.artwork,
+    required this.expanded,
+    required this.languageFilter,
+    required this.onToggle,
+    required this.onLink,
+  });
+
+  final _WatchEvent event;
+  final Uri? artwork;
+  final bool expanded;
+  final String languageFilter;
+  final VoidCallback onToggle;
+  final SiteHrefHandler onLink;
+
+  @override
+  Widget build(BuildContext context) {
+    final languages = event.languages.values.map((language) => language.label);
+    final count = event.videos.length;
+    final summary =
+        '$count ${count == 1 ? 'video' : 'videos'}  ·  '
+        '${languages.length > 2 ? '${languages.length} languages' : languages.join(', ')}';
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        color: expanded ? kBlack2Color : kBackgroundColor,
+        border: Border.all(color: kDividerColor),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Semantics(
+            expanded: expanded,
+            child: DesktopKeyboardAction(
+              onPress: onToggle,
+              label: 'Browse commentary for ${event.title}',
+              focusRingRadius: 0,
+              child: LayoutBuilder(
+                builder:
+                    (context, bounds) => Container(
+                      constraints: const BoxConstraints(minHeight: 90),
+                      padding: const EdgeInsets.all(8),
+                      child: Row(
+                        spacing: 12,
+                        children: [
+                          _Poster(
+                            image: artwork ?? event.videos.first.thumbnail,
+                            width: bounds.maxWidth < 600 ? 92 : 132,
+                            fallback: Text(
+                              event.title.characters.first,
+                              style: const TextStyle(
+                                color: kPrimaryColor,
+                                fontSize: 25,
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
+                          ),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              spacing: 3,
+                              children: [
+                                Text(
+                                  event.title,
+                                  style: const TextStyle(
+                                    fontSize: 16,
+                                    fontWeight: FontWeight.w700,
+                                    height: 1.25,
+                                  ),
+                                ),
+                                Text(
+                                  summary,
+                                  style: const TextStyle(
+                                    fontSize: 12,
+                                    color: kWhiteColor70,
+                                    fontWeight: FontWeight.w600,
+                                  ),
+                                ),
+                                if (event.sessions > 0)
+                                  Text(
+                                    '${event.sessions} dated ${event.sessions == 1 ? 'session' : 'sessions'}',
+                                    style: const TextStyle(
+                                      fontSize: 12,
+                                      color: kWhiteColor70,
+                                    ),
+                                  ),
+                              ],
+                            ),
+                          ),
+                          SizedBox(
+                            width: 26,
+                            child: Icon(
+                              expanded ? FIcons.chevronUp : FIcons.chevronDown,
+                              size: 20,
+                              color: expanded ? kPrimaryColor : kWhiteColor70,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+              ),
+            ),
+          ),
+          if (expanded)
+            _WatchDetails(
+              event: event,
+              languageFilter: languageFilter,
+              onLink: onLink,
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+class _WatchDetails extends HookWidget {
+  const _WatchDetails({
+    required this.event,
+    required this.languageFilter,
+    required this.onLink,
+  });
+
+  final _WatchEvent event;
+  final String languageFilter;
+  final SiteHrefHandler onLink;
+
+  @override
+  Widget build(BuildContext context) {
+    final picked = useState<String?>(null);
+    final eligible =
+        event.videos
+            .where(
+              (video) =>
+                  languageFilter == 'all' ||
+                  video.language.code == languageFilter,
+            )
+            .toList();
+    if (eligible.isEmpty) return const SizedBox.shrink();
+    final video =
+        eligible.where((video) => video.path == picked.value).firstOrNull ??
+        eligible.first;
+    final sessions = <DateTime?, List<_WatchVideo>>{};
+    for (final item in eligible) {
+      final time = item.session;
+      final date = time == null ? null : _dateOnly(time);
+      sessions.putIfAbsent(date, () => []).add(item);
+    }
+    final sessionItems = sessions.values.firstWhere(
+      (items) => items.contains(video),
+    );
+    final sameLanguage = sessionItems.where(
+      (item) => item.language.code == video.language.code,
+    );
+    return Container(
+      padding: const EdgeInsets.fromLTRB(14, 12, 14, 16),
+      decoration: const BoxDecoration(
+        border: Border(top: BorderSide(color: kDividerColor)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        spacing: 12,
+        children: [
+          Text(
+            video.session == null
+                ? 'Session date not recorded'
+                : DateFormat.yMMMMEEEEd().format(video.session!),
+            style: const TextStyle(color: kWhiteColor70, fontSize: 12),
+          ),
+          Wrap(
+            spacing: 6,
+            runSpacing: 6,
+            children: [
+              for (final entry
+                  in {
+                    for (final item in sessionItems.reversed)
+                      item.language.code: item,
+                  }.values)
+                DesktopDialogButton(
+                  label: entry.language.label,
+                  tone:
+                      video.language.code == entry.language.code
+                          ? DesktopDialogButtonTone.primary
+                          : DesktopDialogButtonTone.secondary,
+                  prefix:
+                      entry.language.countryCode == null
+                          ? null
+                          : RasterCountryFlag(
+                            entry.language.countryCode!,
+                            width: 20,
+                            height: 14,
+                          ),
+                  onPress: () => picked.value = entry.path,
+                ),
+            ],
+          ),
+          if (sameLanguage.length > 1)
+            FSelect<String>(
+              key: ValueKey(video.path),
+              label: const Text('Channel'),
+              initialValue: video.path,
+              items: {for (final item in sameLanguage) item.title: item.path},
+              onChange: (value) => picked.value = value,
+            ),
+          LayoutBuilder(
+            builder: (context, bounds) {
+              final frameWidth = math.min(
+                bounds.maxWidth,
+                math.max(
+                  320.0,
+                  MediaQuery.sizeOf(context).height * .62 * 16 / 9,
+                ),
+              );
+              return Align(
+                alignment: Alignment.centerLeft,
+                child: DesktopKeyboardAction(
+                  label: video.title,
+                  focusRingRadius: 0,
+                  onPress: () => onLink(video.source ?? video.path),
+                  child: _Poster(
+                    image: video.thumbnail,
+                    width: frameWidth,
+                    fallback: const SizedBox.shrink(),
+                    overlay: const Icon(
+                      FIcons.circlePlay,
+                      size: 58,
+                      color: kWhiteColor,
+                    ),
+                  ),
+                ),
+              );
+            },
+          ),
+          Text(
+            video.title,
+            style: const TextStyle(fontWeight: FontWeight.w600),
+          ),
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: [
+              DesktopDialogButton(
+                label: 'Watch with boards',
+                onPress: () => onLink(video.path),
+              ),
+              if (video.source case final source?)
+                DesktopDialogButton(
+                  label: 'Open on provider',
+                  icon: FIcons.arrowUpRight,
+                  onPress: () => onLink(source),
+                ),
+            ],
+          ),
+          if (sessions.length > 1)
+            FSelect<String>(
+              key: ValueKey(sessionItems.first.path),
+              label: const Text('Other sessions'),
+              initialValue: sessionItems.first.path,
+              items: {
+                for (final MapEntry(key: date, value: items)
+                    in sessions.entries)
+                  date == null
+                          ? 'Session date not recorded'
+                          : DateFormat.yMMMMd().format(date):
+                      items.first.path,
+              },
+              onChange: (value) => picked.value = value,
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+DateTime _dateOnly(DateTime time) => DateTime(time.year, time.month, time.day);
+
+class _Poster extends StatelessWidget {
+  const _Poster({
+    required this.image,
+    required this.width,
+    required this.fallback,
+    this.overlay,
+  });
+
+  final Uri? image;
+  final double width;
+  final Widget fallback;
+  final Widget? overlay;
+
+  @override
+  Widget build(BuildContext context) => SizedBox(
+    width: width,
+    height: width * 9 / 16,
+    child: DecoratedBox(
+      decoration: BoxDecoration(
+        border: Border.all(color: kDividerColor),
+        gradient: const LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: [kBlack3Color, kBlack2Color],
+        ),
+      ),
+      child: Stack(
+        alignment: Alignment.center,
+        children: [
+          if (image case final uri?)
+            Positioned.fill(
+              child: Image.network(
+                uri.toString(),
+                fit: BoxFit.cover,
+                webHtmlElementStrategy: WebHtmlElementStrategy.fallback,
+                errorBuilder: (_, _, _) => Center(child: fallback),
+              ),
+            )
+          else
+            fallback,
+          if (overlay case final widget?) widget,
+        ],
+      ),
+    ),
+  );
+}
+
+String? _watchProviderLink(Object? value) {
+  final uri = value is String ? Uri.tryParse(value) : null;
+  if (uri == null ||
+      uri.scheme != 'https' ||
+      uri.userInfo.isNotEmpty ||
+      uri.hasPort) {
+    return null;
+  }
+  final segments = uri.pathSegments;
+  return switch (uri.host) {
+    'www.youtube.com'
+        when segments.length == 2 &&
+            segments.first == 'embed' &&
+            RegExp(r'^[A-Za-z0-9_-]{11}$').hasMatch(segments.last) =>
+      Uri.https('www.youtube.com', '/watch', {'v': segments.last}).toString(),
+    'player.twitch.tv'
+        when RegExp(
+          r'^[A-Za-z0-9_]{1,25}$',
+        ).hasMatch(uri.queryParameters['channel'] ?? '') =>
+      Uri.https(
+        'www.twitch.tv',
+        '/${uri.queryParameters['channel']}',
+      ).toString(),
+    'player.kick.com'
+        when segments.length == 1 &&
+            RegExp(r'^[A-Za-z0-9_-]{1,50}$').hasMatch(segments.single) =>
+      Uri.https('kick.com', '/${segments.single}').toString(),
+    _ => null,
+  };
+}

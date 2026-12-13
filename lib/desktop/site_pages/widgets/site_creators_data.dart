@@ -1,0 +1,235 @@
+import 'dart:convert';
+
+import 'package:flutter/foundation.dart' show kIsWeb;
+import 'package:hooks_riverpod/hooks_riverpod.dart';
+import 'package:html/dom.dart';
+import 'package:html/parser.dart' as html;
+import 'package:http/http.dart' as http;
+
+import 'package:chessever/desktop/site_pages/site_page_model.dart';
+import 'package:chessever/web/web_mount.dart';
+
+enum CreatorMetric {
+  average('Avg. audience', 116),
+  total('Total audience', 116),
+  youtube('YouTube', 100),
+  twitch('Twitch', 100),
+  rating('Classical', 92);
+
+  const CreatorMetric(this.label, this.width);
+  final String label;
+  final double width;
+}
+
+typedef CreatorFilter = ({String language, String gender, bool all});
+
+class CreatorRow {
+  const CreatorRow({
+    required this.name,
+    required this.path,
+    required this.title,
+    required this.country,
+    required this.metrics,
+    required this.live,
+    required this.accounts,
+  });
+
+  final String name, path, title;
+  final String? country;
+  final Map<CreatorMetric, ({String label, num? value, String? description})>
+  metrics;
+  final List<SiteLink> live;
+  final CreatorAccounts? accounts;
+}
+
+class CreatorAccounts {
+  const CreatorAccounts(this.links, this.languages);
+
+  final List<({SiteLink link, String? observed})> links;
+  final String? languages;
+}
+
+class CreatorDirectoryData {
+  const CreatorDirectoryData(
+    this.rows,
+    this.linkedChannels,
+    this.liveCount,
+    this.partial,
+  );
+
+  final List<CreatorRow> rows;
+  final String? linkedChannels, liveCount;
+  final bool partial;
+}
+
+final siteCreatorsData = FutureProvider.autoDispose
+    .family<CreatorDirectoryData, ({CreatorFilter filter, String query})>((
+      ref,
+      request,
+    ) async {
+      final client = http.Client();
+      ref.onDispose(client.close);
+      final directory = await _readCreators(
+        client,
+        request.filter,
+        query: request.query,
+      );
+      final rows = [
+        for (final entry in directory.querySelectorAll('.sr-row'))
+          if (_creatorRow(entry) case final row?) row,
+      ];
+      if (rows.isEmpty && directory.querySelector('.wh-empty') == null) {
+        throw const FormatException('Creator profiles are unavailable');
+      }
+      final stats = {
+        for (final node in directory.querySelectorAll('.sr-stat'))
+          node.querySelector('dt')?.text.trim():
+              node.querySelector('dd')?.text.trim(),
+      };
+      return CreatorDirectoryData(
+        rows,
+        stats['Linked channels'],
+        stats['Live now'],
+        directory
+            .querySelectorAll('.wh-scope-note')
+            .any((node) => node.text.contains('Some event coverage')),
+      );
+    });
+
+final siteCreatorAccounts = FutureProvider.autoDispose.family<
+  CreatorAccounts?,
+  ({CreatorFilter filter, String name, String path})
+>((ref, request) async {
+  final client = http.Client();
+  ref.onDispose(client.close);
+  final directory = await _readCreators(
+    client,
+    request.filter,
+    query: request.name,
+  );
+  for (final entry in directory.querySelectorAll('.sr-row')) {
+    if (entry.querySelector('a.sr-player')?.attributes['href'] ==
+        request.path) {
+      return _creatorAccounts(entry.parent?.querySelector('.sr-details'));
+    }
+  }
+  return null;
+});
+
+Future<Element> _readCreators(
+  http.Client client,
+  CreatorFilter filter, {
+  String? query,
+}) async {
+  final languagePath =
+      filter.language == 'All languages'
+          ? ''
+          : '/language/${filter.language.toLowerCase().replaceAll(' ', '-')}';
+  final path = '/_rankings/watch/creators$languagePath';
+  final uri =
+      kIsWeb
+          ? webOwnUrl(Uri.base, path, webMountPath)
+          : SitePage.creators.webAppUri.resolve(path);
+  final params = {
+    if (filter.gender != 'all') 'gender': filter.gender,
+    if (filter.all) 'activity': 'all',
+    if (query != null && query.isNotEmpty) 'q': query,
+  };
+  final response = await client
+      .get(params.isEmpty ? uri : uri.replace(queryParameters: params))
+      .timeout(const Duration(seconds: 30));
+  if (response.statusCode != 200) {
+    throw StateError(
+      'Creator directory request failed (${response.statusCode})',
+    );
+  }
+  final directory = html
+      .parse(utf8.decode(response.bodyBytes))
+      .querySelector('.sr-directory');
+  if (directory == null) {
+    throw const FormatException('Creator directory is unavailable');
+  }
+  return directory;
+}
+
+final _creatorPath = RegExp(r'^/player/[a-zA-Z0-9%_-]+/[0-9]+(?:-reused)?$');
+final _countryFlag = RegExp(r'flagcdn\.com/([a-z]{2})(?:-[a-z]+)?\.svg');
+final _title = RegExp(r'^(?:GM|IM|FM|CM|WGM|WIM|WFM|WCM)$');
+
+CreatorRow? _creatorRow(Element entry) {
+  final profile = entry.querySelector('a.sr-player');
+  final path = profile?.attributes['href'];
+  final name = profile?.attributes['title']?.trim() ?? '';
+  if (path == null || !_creatorPath.hasMatch(path) || name.isEmpty) return null;
+  final title = profile?.querySelector('span > span')?.text.trim() ?? '';
+  final flag = entry.querySelector('[role="img"]')?.attributes['style'] ?? '';
+  final metrics =
+      <CreatorMetric, ({String label, num? value, String? description})>{};
+  for (final metric in CreatorMetric.values) {
+    final cell = entry.querySelector('[data-metric="${metric.name}"]');
+    metrics[metric] = (
+      label: cell?.text.trim() ?? '–',
+      value: num.tryParse(cell?.attributes['data-sort-value'] ?? ''),
+      description: cell?.attributes['title'],
+    );
+  }
+  return CreatorRow(
+    name: name,
+    path: path,
+    title: _title.hasMatch(title) ? title : '',
+    country: _countryFlag.firstMatch(flag)?.group(1)?.toUpperCase(),
+    metrics: metrics,
+    live: [
+      for (final channel in entry.querySelectorAll('a.sr-live-channel'))
+        if (_creatorChannel(channel.attributes['href']) case final href?)
+          SiteLink(
+            label: channel.attributes['aria-label'] ?? 'Watch live',
+            href: href,
+          ),
+    ],
+    accounts: _creatorAccounts(entry.parent?.querySelector('.sr-details')),
+  );
+}
+
+CreatorAccounts? _creatorAccounts(Element? details) {
+  if (details == null) return null;
+  return CreatorAccounts([
+    for (final account in details.querySelectorAll('.sr-accounts li'))
+      if (account.querySelector('.sr-account-link a') case final anchor?)
+        if (_creatorChannel(anchor.attributes['href']) case final href?)
+          (
+            link: SiteLink(
+              label: anchor.attributes['aria-label'] ?? anchor.text.trim(),
+              href: href,
+            ),
+            observed:
+                account.querySelector('.sr-account-observed')?.text.trim(),
+          ),
+  ], details.querySelector('.sr-facts dd')?.text.trim());
+}
+
+String? _creatorChannel(String? value) {
+  final uri = value == null ? null : Uri.tryParse(value);
+  if (uri == null ||
+      uri.scheme != 'https' ||
+      uri.userInfo.isNotEmpty ||
+      uri.hasPort) {
+    return null;
+  }
+  const hosts = {
+    'youtube.com',
+    'youtu.be',
+    'twitch.tv',
+    'kick.com',
+    'instagram.com',
+    'tiktok.com',
+    'x.com',
+    'twitter.com',
+    'facebook.com',
+    'lichess.org',
+    'chess.com',
+    'bilibili.com',
+  };
+  final host = uri.host.replaceFirst(RegExp(r'^www\.'), '');
+  return hosts.contains(host) ? uri.toString() : null;
+}

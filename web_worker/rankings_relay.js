@@ -1,13 +1,29 @@
 const PATH = /^\/_rankings(\/api\/chess-players\/(?:federations|search|memorial|player\/[1-9][0-9]{0,15}\/editorial|category\/[a-z0-9-]{1,64}|country\/[A-Z]{3}(?:\/(?:overview|news))?))$/;
-const CREATORS_PATH = '/_rankings/watch/creators';
+const WATCH_PATH = '/_rankings/watch';
+const CREATORS_PATH = /^\/_rankings(\/watch\/creators(?:\/language\/[a-z]+(?:-[a-z]+){0,4})?)$/;
 
 export async function relayRankings(request, url, site) {
   if (request.method !== 'GET' && request.method !== 'HEAD') {
     return new Response(null, { status: 405, headers: { Allow: 'GET, HEAD' } });
   }
-  if (url.pathname === CREATORS_PATH && url.search === '') {
+  const creators = CREATORS_PATH.exec(url.pathname);
+  const watch = url.pathname === WATCH_PATH && url.search === '';
+  if (watch || (creators && creators[1].length <= 96)) {
+    const destination = new URL(watch ? '/watch' : creators[1], 'https://chessever.com');
+    for (const [key, value] of url.searchParams) {
+      if (!['q', 'gender', 'activity'].includes(key)) {
+        return new Response('Not found', { status: 404 });
+      }
+      if (destination.searchParams.has(key) ||
+          (key === 'q' && (value.length > 160 || /[\x00-\x1f]/.test(value))) ||
+          (key === 'gender' && !['women', 'men'].includes(value)) ||
+          (key === 'activity' && value !== 'all')) {
+        return new Response('Invalid creator filters', { status: 400 });
+      }
+      destination.searchParams.set(key, value);
+    }
     try {
-      const response = await site.fetch(new Request('https://chessever.com/watch/creators', {
+      const response = await site.fetch(new Request(destination, {
         method: request.method,
         redirect: 'manual',
         headers: { Accept: 'text/html' },
@@ -18,6 +34,7 @@ export async function relayRankings(request, url, site) {
           'X-Content-Type-Options': 'nosniff',
         } });
       }
+      if (response.status === 404) return new Response(null, { status: 404 });
     } catch {
       // A failure leaves the app's directory retry action available.
     }

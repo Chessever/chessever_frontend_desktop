@@ -123,3 +123,41 @@ test('serves the fixed Creators directory as inert text without session headers'
   assert.equal((await worker.fetch(new Request('https://app.chessever.com' + path + '?x=1'), env)).status, 404);
   assert.deepEqual(visited, ['https://chessever.com/watch/creators']);
 });
+
+test('relays only supported filters on creator language routes at both mounts', async () => {
+  const seen = [];
+  const env = { RANKINGS_SITE: { async fetch(request) {
+    seen.push(request.url);
+    return new Response('<main>Chess Creators</main>', {
+      headers: { 'Content-Type': 'text/html' },
+    });
+  } } };
+  for (const base of ['https://app.chessever.com', 'https://chessever.com/webapp']) {
+    const url = base + '/_rankings/watch/creators/language/spanish';
+    const response = await worker.fetch(new Request(url + '?gender=women&activity=all&q=Jane+Doe'), env);
+    assert.equal(response.status, 200);
+    assert.equal(response.headers.get('Content-Type'), 'text/plain; charset=utf-8');
+    assert.equal((await worker.fetch(new Request(url + '?gender=unexpected'), env)).status, 400);
+    assert.equal((await worker.fetch(new Request(url + '?q=one&q=two'), env)).status, 400);
+    assert.equal((await worker.fetch(new Request(url + '?q=' + 'a'.repeat(161)), env)).status, 400);
+    assert.equal((await worker.fetch(new Request(url + '?url=https://example.com'), env)).status, 404);
+  }
+  assert.deepEqual(seen, Array(2).fill(
+    'https://chessever.com/watch/creators/language/spanish?gender=women&activity=all&q=Jane+Doe',
+  ));
+});
+
+test('relays the public Watch artwork page as inert text', async () => {
+  const env = { RANKINGS_SITE: { async fetch(request) {
+    assert.equal(request.url, 'https://chessever.com/watch');
+    assert.equal(request.headers.get('Cookie'), null);
+    return new Response('<main class="wh-events-browser"></main>', {
+      headers: { 'Content-Type': 'text/html' },
+    });
+  } } };
+  const url = 'https://app.chessever.com/_rankings/watch';
+  const response = await worker.fetch(new Request(url), env);
+  assert.equal(response.status, 200);
+  assert.equal(response.headers.get('Content-Type'), 'text/plain; charset=utf-8');
+  assert.equal((await worker.fetch(new Request(url + '?url=https://example.com'), env)).status, 404);
+});

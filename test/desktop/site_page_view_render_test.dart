@@ -361,7 +361,14 @@ void main() {
         );
         await tester.pumpAndSettle();
         expect(find.text('Public tournament'), findsOneWidget);
-        await tester.tap(find.text('English commentary'));
+        expect(find.text('1 event'), findsOneWidget);
+        expect(find.text('English commentary'), findsNothing);
+        await tester.tap(find.text('Public tournament'));
+        await tester.pumpAndSettle();
+        expect(find.text('Watch with boards'), findsOneWidget);
+        await tester.ensureVisible(find.text('Open on provider'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Open on provider'));
         await tester.pumpAndSettle();
         expect(opened, [
           Uri.parse('https://www.youtube.com/watch?v=abcdefghijk'),
@@ -372,6 +379,9 @@ void main() {
         expect(find.text('Retry'), findsNothing);
       },
       () => MockClient((request) async {
+        if (request.url.path == '/_rankings/watch') {
+          return http.Response('<main class="wh-events-browser"></main>', 200);
+        }
         expect(request.url.path, '/api/broadcast/watch-index');
         if (request.url.queryParameters['after'] == '7') {
           return secondPage.future;
@@ -401,8 +411,11 @@ void main() {
         );
         await tester.pumpAndSettle();
         expect(find.text('Chess Creator'), findsOneWidget);
-        expect(find.text('YouTube 12K  ·  FIDE 2,150'), findsOneWidget);
-        await tester.tap(find.text('View player profile'));
+        expect(find.text('12K'), findsOneWidget);
+        expect(find.text('CLASSICAL'), findsOneWidget);
+        expect(find.text('ACCOUNTS'), findsOneWidget);
+        expect(find.text('YouTube Chess Creator'), findsOneWidget);
+        await tester.tap(find.text('Chess Creator'));
         await tester.pumpAndSettle();
         expect(opened, [
           Uri.https('chessever.com', '/player/chess-creator/123'),
@@ -414,13 +427,49 @@ void main() {
           Uri.https('app.chessever.com', '/_rankings/watch/creators'),
         );
         return http.Response(
-          '<section class="sr-directory"><div class="sr-row">'
+          '<section class="sr-directory"><div class="sr-entry"><div class="sr-row">'
           '<a class="sr-player" title="Chess Creator" href="/player/chess-creator/123">Name</a>'
           '<span data-metric="youtube">12K</span><span data-metric="rating">2,150</span>'
-          '</div></section>',
+          '</div><div class="sr-details"><ul class="sr-accounts"><li>'
+          '<span class="sr-account-link"><a href="https://www.youtube.com/@chesscreator" '
+          'aria-label="YouTube Chess Creator">Chess Creator</a></span>'
+          '</li></ul></div></div></section>',
           200,
         );
       }),
+    );
+  });
+
+  testWidgets('the creator table scrolls horizontally in a narrow pane', (
+    tester,
+  ) async {
+    await http.runWithClient(
+      () async {
+        await _pump(
+          tester,
+          SitePageView(document: sitePageDocument(SitePage.creators)),
+          [],
+          size: const Size(390, 880),
+        );
+        await tester.pumpAndSettle();
+        final table = find.byWidgetPredicate(
+          (widget) =>
+              widget is SingleChildScrollView &&
+              widget.scrollDirection == Axis.horizontal,
+        );
+        await tester.ensureVisible(table);
+        await tester.pumpAndSettle();
+        await tester.drag(table, const Offset(-720, 0));
+        await tester.pumpAndSettle();
+        expect(find.text('CLASSICAL').hitTestable(), findsOneWidget);
+        expect(tester.takeException(), isNull);
+      },
+      () => MockClient(
+        (_) async => http.Response(
+          '<section class="sr-directory"><p class="wh-empty">No creators</p></section>',
+          200,
+        ),
+      ),
     );
   });
 
@@ -459,10 +508,11 @@ void main() {
         SitePageView(key: ValueKey(page), document: document),
         opened,
       );
-      final title =
-          page == SitePage.apps
-              ? 'Your chess workspace.\nRight in your browser.'
-              : document.title;
+      final title = switch (page) {
+        SitePage.apps => 'Your chess workspace.\nRight in your browser.',
+        SitePage.watch => 'CHESSEVER WATCH',
+        _ => document.title,
+      };
       expect(find.text(title), findsOneWidget, reason: page.name);
       await tester.drag(find.byType(CustomScrollView), const Offset(0, -20000));
       await tester.pumpAndSettle();
