@@ -211,7 +211,8 @@ final _homeEventLocationsProvider = Provider(
 
 /// The group confirmed by Home's primary-tour lookup, valid only for this
 /// tab, event and tour. It is not part of the URL or browser history.
-typedef HomeEventSource = ({String slug, String tourId, String groupId});
+typedef HomeEventSource =
+    ({String slug, String? edition, String tourId, String groupId});
 final homeEventSourceByTabProvider =
     StateProvider<Map<String, HomeEventSource>>((ref) => const {});
 
@@ -317,6 +318,7 @@ Future<void> setActiveTournament(
               ...sources,
               tabId: (
                 slug: location.slug,
+                edition: location.edition,
                 tourId: primaryTour,
                 groupId: tournament.id,
               ),

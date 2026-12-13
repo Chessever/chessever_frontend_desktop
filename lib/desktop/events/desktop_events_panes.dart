@@ -8,6 +8,7 @@ import 'package:flutter_hooks/flutter_hooks.dart';
 import 'package:forui/forui.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:intl/intl.dart';
+import 'package:skeletonizer/skeletonizer.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import 'package:chessever/desktop/events/desktop_events.dart';
@@ -845,6 +846,9 @@ class DesktopEventDetailPane extends HookConsumerWidget {
     final location = ref.watch(
       eventLocationByTabProvider.select((values) => values[tabId]),
     );
+    final home = ref.watch(
+      homeEventSourceByTabProvider.select((sources) => sources[tabId]),
+    );
     final active = ref.watch(
       desktopTabsProvider.select((tabs) => tabs.activeId == tabId),
     );
@@ -873,6 +877,8 @@ class DesktopEventDetailPane extends HookConsumerWidget {
     if (openingFromHome) {
       return _EventPreviewPane(
         card: preview!.card,
+        loadingTabs: true,
+        showGamesTab: true,
         content: const _EventsLoading(),
       );
     }
@@ -904,7 +910,28 @@ class DesktopEventDetailPane extends HookConsumerWidget {
           .watch(gamesTourProvider(tour).notifier)
           .prioritizeInitialRound(location.round);
     }
-    Widget pending(Widget content) {
+    Widget pending(Widget content, {bool loading = false}) {
+      final card = preview?.card;
+      if (loading &&
+          location.section == EventSection.games &&
+          location.coverage == null &&
+          !location.combined &&
+          home != null &&
+          home.slug == location.slug &&
+          home.edition == location.edition &&
+          (location.tour == null || location.tour == home.tourId) &&
+          card?.slug == location.slug) {
+        return _EventPage(
+          tabId: tabId,
+          location: location,
+          details: EventDetails.gamesPreview(
+            card: card!,
+            edition: home.edition,
+            tour: home.tourId,
+          ),
+          loadingTabs: true,
+        );
+      }
       final previous = retained.value;
       if (previous != null &&
           previous.details.card.slug == location.slug &&
@@ -917,14 +944,18 @@ class DesktopEventDetailPane extends HookConsumerWidget {
           pendingContent: content,
         );
       }
-      final card = preview?.card;
-      return card == null || card.slug != location.slug
-          ? content
-          : _EventPreviewPane(card: card, content: content);
+      final currentCard = card?.slug == location.slug ? card : null;
+      if (currentCard == null && !loading) return content;
+      return _EventPreviewPane(
+        card: currentCard,
+        loadingTabs: loading,
+        showGamesTab: location.section == EventSection.games,
+        content: content,
+      );
     }
 
     return detail.when(
-      loading: () => pending(const _EventsLoading()),
+      loading: () => pending(const _EventsLoading(), loading: true),
       error:
           (_, _) => pending(
             _EventsMessage(
@@ -944,28 +975,84 @@ class DesktopEventDetailPane extends HookConsumerWidget {
 }
 
 class _EventPreviewPane extends StatelessWidget {
-  const _EventPreviewPane({required this.card, required this.content});
+  const _EventPreviewPane({
+    required this.card,
+    required this.content,
+    this.loadingTabs = false,
+    this.showGamesTab = false,
+  });
 
-  final EventCardData card;
+  final EventCardData? card;
   final Widget content;
+  final bool loadingTabs;
+  final bool showGamesTab;
 
   @override
   Widget build(BuildContext context) => ColoredBox(
     color: kBackgroundColor,
-    child: Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        Container(
-          margin: const EdgeInsets.fromLTRB(24, 18, 24, 12),
-          decoration: BoxDecoration(
-            color: kBlack2Color,
-            border: Border.all(color: kDividerColor),
+    child: FTheme(
+      data: FThemes.zinc.dark,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Container(
+            margin: const EdgeInsets.fromLTRB(24, 18, 24, 12),
+            decoration: BoxDecoration(
+              color: kBlack2Color,
+              border: Border.all(color: kDividerColor),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                if (card case final event?) _EventHero(card: event),
+                if (loadingTabs)
+                  _EventToolbar(
+                    navigation: _EventTabsPending(showGames: showGamesTab),
+                    actions: const [],
+                  ),
+              ],
+            ),
           ),
-          child: _EventHero(card: card),
-        ),
-        Expanded(child: content),
-      ],
+          Expanded(child: content),
+        ],
+      ),
     ),
+  );
+}
+
+class _EventTabsPending extends StatelessWidget {
+  const _EventTabsPending({this.showGames = true});
+
+  final bool showGames;
+
+  @override
+  Widget build(BuildContext context) => Row(
+    mainAxisSize: MainAxisSize.min,
+    spacing: 8,
+    children: [
+      if (showGames)
+        const _EventTextButton(label: 'Games', selected: true, onPress: null),
+      Semantics(
+        label: 'Loading event tabs',
+        child: const Skeletonizer(
+          key: ValueKey('event-tabs-shimmer'),
+          effect: ShimmerEffect(
+            baseColor: kBlack3Color,
+            highlightColor: kDarkGreyColor,
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            spacing: 8,
+            children: [
+              Bone(width: 62, height: 24, uniRadius: 6),
+              Bone(width: 70, height: 24, uniRadius: 6),
+              Bone(width: 67, height: 24, uniRadius: 6),
+              Bone(width: 62, height: 24, uniRadius: 6),
+            ],
+          ),
+        ),
+      ),
+    ],
   );
 }
 
@@ -975,12 +1062,14 @@ class _EventPage extends HookConsumerWidget {
     required this.location,
     required this.details,
     this.pendingContent,
+    this.loadingTabs = false,
   });
 
   final String tabId;
   final EventLocation location;
   final EventDetails details;
   final Widget? pendingContent;
+  final bool loadingTabs;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -993,9 +1082,11 @@ class _EventPage extends HookConsumerWidget {
     final card = details.card;
     final isGames = section == EventSection.games;
     final canSelectCombined = isGames && details.canCombine;
+    final visibleSections =
+        loadingTabs ? const <EventSection>[] : details.sections;
     const combinedOption = '';
     final normalized =
-        pendingContent != null
+        loadingTabs || pendingContent != null
             ? location
             : (
               slug: card.slug,
@@ -1027,7 +1118,7 @@ class _EventPage extends HookConsumerWidget {
     }
 
     useEffect(() {
-      if (pendingContent != null) return null;
+      if (loadingTabs || pendingContent != null) return null;
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (!context.mounted ||
             ref.read(eventLocationByTabProvider)[tabId] != location) {
@@ -1044,7 +1135,7 @@ class _EventPage extends HookConsumerWidget {
         }
       });
       return null;
-    }, [location, normalized, card.title, pendingContent != null]);
+    }, [location, normalized, card.title, pendingContent != null, loadingTabs]);
 
     Widget buildHeader(
       Widget? gamesControls,
@@ -1101,7 +1192,8 @@ class _EventPage extends HookConsumerWidget {
                   mainAxisSize: MainAxisSize.min,
                   spacing: 4,
                   children: [
-                    for (final item in details.sections) ...[
+                    if (loadingTabs) const _EventTabsPending(),
+                    for (final item in visibleSections) ...[
                       _EventTextButton(
                         label: _capitalized(item.name),
                         selected:
@@ -1231,7 +1323,7 @@ class _EventPage extends HookConsumerWidget {
         tour != null) {
       body = _EventGames(
         tabId: tabId,
-        singleTour: details.tours.singleOrNull?['id'] == tour,
+        prefetchGames: loadingTabs || details.tours.singleOrNull?['id'] == tour,
         tour: tour,
         location: normalized,
         buildHeader: buildHeader,
@@ -1615,14 +1707,14 @@ final _eventBroadcastProvider = FutureProvider.autoDispose
 class _EventGames extends HookConsumerWidget {
   const _EventGames({
     required this.tabId,
-    required this.singleTour,
+    required this.prefetchGames,
     required this.tour,
     required this.location,
     required this.onRound,
     required this.buildHeader,
   });
   final String tabId;
-  final bool singleTour;
+  final bool prefetchGames;
   final String tour;
   final EventLocation location;
   final ValueChanged<String> onRound;
@@ -1672,17 +1764,18 @@ class _EventGames extends HookConsumerWidget {
       _ => TournamentDetailSegment.games,
     };
     final ready = useState<EventLocation?>(null);
-    // The catalog has confirmed the only tour. Start the same auto-disposed
-    // loader the Games pane will use while group metadata is in flight.
+    // A verified Home preview or single-tour catalog can start the same
+    // auto-disposed loader the Games pane will use during the group lookup.
     // Watching the notifier keeps it alive without rebuilding on game updates.
     if (active &&
-        singleTour &&
+        prefetchGames &&
         groupId != null &&
         !fallback &&
         segment == TournamentDetailSegment.games &&
         !location.combined &&
         ready.value != location) {
-      ref.watch(gamesTourProvider(tour).notifier);
+      final games = ref.watch(gamesTourProvider(tour).notifier);
+      if (location.round case final round?) games.prioritizeInitialRound(round);
     }
     useEffect(
       () {

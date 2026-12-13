@@ -309,11 +309,11 @@ void main() {
       );
       await tester.tap(find.text('Open'));
       await tester.pumpAndSettle();
-      // Only an exact match can start with the known group. Missing and
-      // stale groups must fall back once to the original tour lookup.
-      expect(repo.lookups, [if (tour == 'tour-1') 'event-1', tour]);
+      // Start with Home's verified group while the catalog is pending.
+      // A redirect or an unavailable group still resolves the final tour once.
+      expect(repo.lookups, ['event-1', tour]);
       expect(repo.loadedGroups, stale ? ['event-1'] : isEmpty);
-      expect(startedGames, [if (tour == 'tour-1' && !multiple) tour]);
+      expect(startedGames, ['tour-1']);
       expect(disposedGames, startedGames);
       expect(find.text('Game coverage could not be loaded.'), findsOneWidget);
     });
