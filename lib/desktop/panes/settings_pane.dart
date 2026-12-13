@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
@@ -8,8 +9,7 @@ import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:motor/motor.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
-import 'package:chessever/desktop/site_pages/site_page_model.dart';
-import 'package:chessever/desktop/site_pages/site_page_state.dart';
+import 'package:chessever/desktop/services/desktop_web_navigation.dart';
 import 'package:chessever/desktop/site_pages/site_page_view.dart';
 import 'package:chessever/desktop/widgets/desktop_scroll_controller.dart';
 import 'package:chessever/desktop/services/auth/desktop_auth_service.dart';
@@ -264,9 +264,7 @@ class SettingsPane extends HookConsumerWidget {
                 const _UpdatesSection(),
                 const SizedBox(height: 16),
               ],
-              const _LegalSection(),
-              const SizedBox(height: 16),
-              const _ImportantLinksSection(),
+              const SettingsImportantLinks(),
               const SizedBox(height: 16),
               const _PlatformSection(),
             ],
@@ -700,110 +698,117 @@ class _BoardSettingsSection extends ConsumerWidget {
   }
 }
 
-/// The privacy policy has to be reachable from inside the app at all times:
-/// the Board pane's stream panel embeds YouTube and Twitch players, and both
-/// providers' developer terms require an easily accessible policy that
-/// discloses the data those players collect. These pages now open in the
-/// app itself (the website's footer pages), each with its chessever.com
-/// original one click away.
-class _LegalSection extends ConsumerWidget {
-  const _LegalSection();
+/// The marketing pages and public footer destinations in the Settings pane.
+class SettingsImportantLinks extends HookConsumerWidget {
+  const SettingsImportantLinks({super.key});
+
+  // Root-relative links open an existing workspace destination. Absolute
+  // links retain the website footer's external destinations.
+  static const _links = [
+    ('Followchess alternative', '/followchess-alternative'),
+    ('ChessEver on every platform', '/apps'),
+    ('ChessBase alternative', '/chessbase-alternative'),
+    ('About', '/about'),
+    ('FAQ', '/faq'),
+    ('Privacy policy', '/privacy-policy'),
+    ('Terms of use', '/terms-of-use'),
+    ('News', '/news'),
+    ('Auxiliary News', 'https://chessever.com/auxnews'),
+    ('Rankings', '/rankings'),
+    ('Events', '/events'),
+    ('Chess Creators', 'https://chessever.com/watch/creators'),
+    ('Learn', 'https://chessever.com/learn'),
+    ('Premium', 'https://chessever.com/premium'),
+    ('X', 'https://x.com/chesseverapp'),
+    ('YouTube', 'https://www.youtube.com/channel/UCCUf6cM0bguhTJzgFsx0H7g'),
+    ('Discord', 'https://discord.gg/XA3rSgadJR'),
+    ('GitHub', 'https://github.com/orgs/ChessEver'),
+    ('Contact', 'mailto:info@chessever.com'),
+    ('iOS', 'https://apps.apple.com/us/app/chessever/id6752567269'),
+    (
+      'Android',
+      'https://play.google.com/store/apps/details?id=com.chessEver.app',
+    ),
+    ('macOS', '/apps#desktop'),
+    (
+      'Windows',
+      'https://chessever.com/updates/desktop/downloads/Chessever-Setup.exe',
+    ),
+    ('Linux', 'https://chessever.com/updates/desktop/downloads/Chessever.deb'),
+    (
+      'Chrome',
+      'https://chromewebstore.google.com/detail/chessever-live-chess-widg/cneomfgfblehbmdohdbicidnohnkafdf',
+    ),
+    (
+      'ChatGPT',
+      'https://chatgpt.com/plugins/plugin_asdk_app_6abc911628dc8191a4e94a53d8d37f3c',
+    ),
+    ('ChessEver website', 'https://chessever.com'),
+  ];
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    void open(SitePage page) => openSitePage(
-      ref.read(desktopSitePageByTabIdProvider.notifier),
-      ref.read(desktopTabsProvider.notifier),
-      ref.read(desktopTabsProvider).tabs,
-      page,
+    final controller = useDesktopScrollController(
+      debugLabel: 'important_links',
     );
-    return _Card(
-      title: 'About ChessEver',
-      icon: Icons.policy_outlined,
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          _SettingsLinkRow(
-            icon: Icons.info_outline_rounded,
-            title: 'About',
-            subtitle: 'Who makes ChessEver, and why.',
-            onTap: () => open(SitePage.about),
-          ),
-          const SizedBox(height: 8),
-          _SettingsLinkRow(
-            icon: Icons.help_outline_rounded,
-            title: 'FAQ',
-            subtitle: 'Premium, platforms, PGNs and more.',
-            onTap: () => open(SitePage.faq),
-          ),
-          const SizedBox(height: 8),
-          _SettingsLinkRow(
-            icon: Icons.privacy_tip_outlined,
-            title: 'Privacy policy',
-            subtitle:
-                'What ChessEver collects, and what embedded YouTube, Twitch '
-                'and Kick players receive.',
-            onTap: () => open(SitePage.privacy),
-          ),
-          const SizedBox(height: 8),
-          _SettingsLinkRow(
-            icon: Icons.gavel_outlined,
-            title: 'Terms of use',
-            subtitle: 'The agreement that governs your use of ChessEver.',
-            onTap: () => open(SitePage.terms),
-          ),
-        ],
-      ),
+    final rowHeight = math.max(
+      60.0,
+      MediaQuery.textScalerOf(context).scale(13) * 1.4 + 28,
     );
-  }
-}
-
-class _ImportantLinksSection extends ConsumerWidget {
-  const _ImportantLinksSection();
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    void open(SitePage page) {
-      if (kIsWeb) {
-        openSitePage(
-          ref.read(desktopSitePageByTabIdProvider.notifier),
-          ref.read(desktopTabsProvider.notifier),
-          ref.read(desktopTabsProvider).tabs,
-          page,
-        );
-      } else {
-        unawaited(openSitePageInBrowser(context, page.webAppUri));
-      }
-    }
-
     return _Card(
       title: 'Important links',
       icon: Icons.link_rounded,
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        spacing: 8,
-        children: [
-          for (final page in SitePage.marketingPages)
-            _SettingsLinkRow(
-              icon: Icons.link_rounded,
-              title: switch (page) {
-                SitePage.apps => 'ChessEver on every platform',
-                _ => page.label,
+      child: SizedBox(
+        height: rowHeight * 4,
+        child: RawScrollbar(
+          controller: controller,
+          thumbVisibility: true,
+          interactive: true,
+          thickness: 5,
+          thumbColor: kLightGreyColor,
+          radius: const Radius.circular(3),
+          child: ScrollConfiguration(
+            behavior: ScrollConfiguration.of(
+              context,
+            ).copyWith(scrollbars: false),
+            child: ListView.builder(
+              controller: controller,
+              primary: false,
+              physics: const DesktopScrollPhysics(),
+              padding: const EdgeInsets.only(right: 12),
+              itemExtent: rowHeight,
+              itemCount: _links.length,
+              itemBuilder: (context, index) {
+                final (label, href) = _links[index];
+                final inWebApp = href.startsWith('/');
+                return _SettingsLinkRow(
+                  icon: Icons.link_rounded,
+                  title: label,
+                  trailingIcon:
+                      kIsWeb && inWebApp
+                          ? Icons.chevron_right_rounded
+                          : Icons.open_in_new_rounded,
+                  onTap: () {
+                    if (kIsWeb && inWebApp) {
+                      unawaited(
+                        openDesktopWebLocation(
+                          Uri.parse(href),
+                          ProviderScope.containerOf(context, listen: false),
+                        ),
+                      );
+                      return;
+                    }
+                    final uri =
+                        inWebApp
+                            ? Uri.https('app.chessever.com', '/').resolve(href)
+                            : Uri.parse(href);
+                    unawaited(openSitePageInBrowser(context, uri));
+                  },
+                );
               },
-              subtitle: switch (page) {
-                SitePage.followchessAlternative =>
-                  'Follow live tournaments, players, and standings.',
-                SitePage.chessbaseAlternative =>
-                  'Explore PGN databases, opening trees, and player preparation.',
-                _ => 'Use ChessEver in your browser or download the app.',
-              },
-              trailingIcon:
-                  kIsWeb
-                      ? Icons.chevron_right_rounded
-                      : Icons.open_in_new_rounded,
-              onTap: () => open(page),
             ),
-        ],
+          ),
+        ),
       ),
     );
   }
@@ -813,14 +818,14 @@ class _SettingsLinkRow extends StatefulWidget {
   const _SettingsLinkRow({
     required this.icon,
     required this.title,
-    required this.subtitle,
     required this.onTap,
+    this.subtitle,
     this.trailingIcon = Icons.chevron_right_rounded,
   });
 
   final IconData icon;
   final String title;
-  final String subtitle;
+  final String? subtitle;
   final VoidCallback onTap;
   final IconData trailingIcon;
 
@@ -837,7 +842,10 @@ class _SettingsLinkRowState extends State<_SettingsLinkRow> {
     final nudgeX = _pressed ? -0.75 : (_hovered ? 1.5 : 0.0);
     return DesktopKeyboardAction(
       onPress: widget.onTap,
-      label: '${widget.title}. ${widget.subtitle}',
+      label:
+          widget.subtitle == null
+              ? widget.title
+              : '${widget.title}. ${widget.subtitle}',
       focusRingRadius: 6,
       child: ClickCursor(
         child: MouseRegion(
@@ -894,23 +902,31 @@ class _SettingsLinkRowState extends State<_SettingsLinkRow> {
                     Expanded(
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
+                        mainAxisAlignment: MainAxisAlignment.center,
                         children: [
                           Text(
                             widget.title,
+                            maxLines: widget.subtitle == null ? 1 : null,
+                            overflow:
+                                widget.subtitle == null
+                                    ? TextOverflow.ellipsis
+                                    : null,
                             style: const TextStyle(
                               color: kWhiteColor,
                               fontSize: 13,
                               fontWeight: FontWeight.w600,
                             ),
                           ),
-                          const SizedBox(height: 2),
-                          Text(
-                            widget.subtitle,
-                            style: const TextStyle(
-                              color: kWhiteColor70,
-                              fontSize: 12,
+                          if (widget.subtitle case final subtitle?) ...[
+                            const SizedBox(height: 2),
+                            Text(
+                              subtitle,
+                              style: const TextStyle(
+                                color: kWhiteColor70,
+                                fontSize: 12,
+                              ),
                             ),
-                          ),
+                          ],
                         ],
                       ),
                     ),

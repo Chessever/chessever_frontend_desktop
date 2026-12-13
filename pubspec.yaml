@@ -16,7 +16,7 @@ publish_to: 'none' # Remove this line if you wish to publish to pub.dev
 # https://developer.apple.com/library/archive/documentation/General/Reference/InfoPlistKeyReference/Articles/CoreFoundationKeys.html
 # In Windows, build-name is used as the major, minor, and patch parts
 # of the product and file versions while build-number is used as the build suffix.
-version: 23.4.12+794
+version: 23.4.13+795
 environment:
   sdk: ^3.7.2
 
@@ -293,6 +293,7 @@ flutter:
     - assets/sounds/futuristic/
     - assets/sounds/lisp/
     - assets/web_preview/
+    - assets/marketing/
     # Bundled Stockfish 17.1 binaries — engine "just works" out of the box.
     # The desktop driver (lib/desktop/services/engine/uci_engine.dart) copies
     # the right one to the app-support dir at first launch, chmod +x on macOS.

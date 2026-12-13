@@ -32,7 +32,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
-/// Shows public marketing pages directly. Workspace routes get an inert
+/// Shows public site pages directly. Workspace routes get an inert
 /// preview behind the sign-in prompt, without mounting the workspace.
 class WebSignInPreviewGate extends StatefulWidget {
   const WebSignInPreviewGate({
@@ -111,15 +111,14 @@ class _WebSignInPreviewGateState extends State<WebSignInPreviewGate> {
   Widget build(BuildContext context) {
     final appUri = widget.location ?? webAppUri(Uri.base, webMountPath);
     final page = SitePage.ofPath(appUri.path);
-    if (page != null && SitePage.marketingPages.contains(page)) {
+    if (page != null) {
       return SafeArea(
         child: SitePageView(
           key: ValueKey(appUri),
           document: sitePageDocument(page),
           initialAnchor: appUri.hasFragment ? appUri.fragment : null,
           onOpenLink: (context, uri) {
-            if (isChesseverWebUri(uri) &&
-                SitePage.marketingPages.contains(SitePage.ofPath(uri.path))) {
+            if (isChesseverWebUri(uri) && SitePage.ofPath(uri.path) != null) {
               final destination = webOwnUrl(
                 Uri.base,
                 uri.path,

@@ -15,6 +15,7 @@ import 'package:chessever/desktop/services/editorial/editorial_links.dart';
 import 'package:chessever/desktop/site_pages/site_page_model.dart';
 import 'package:chessever/desktop/site_pages/site_page_state.dart';
 import 'package:chessever/desktop/site_pages/widgets/site_blocks.dart';
+import 'package:chessever/desktop/site_pages/widgets/site_marketing_layout.dart';
 import 'package:chessever/desktop/site_pages/widgets/site_page_toc.dart';
 import 'package:chessever/desktop/site_pages/widgets/site_rich_text.dart';
 import 'package:chessever/desktop/widgets/desktop_keyboard_action.dart';
@@ -115,12 +116,13 @@ class _Entry {
 /// so its start is known for the table of contents without building the
 /// section's text.
 class _Section {
-  _Section(this.heading);
+  _Section(this.heading, {this.marketing});
 
   final SiteHeading? heading;
+  final WidgetBuilder? marketing;
 
   /// Space above the heading, inside the section's sliver.
-  double get headingGap => switch (heading?.level) {
+  double get headingGap => switch (marketing == null ? heading?.level : null) {
     null => 0,
     final level when level <= 2 => 44,
     _ => 30,
@@ -130,11 +132,9 @@ class _Section {
   final GlobalKey key = GlobalKey();
 }
 
-/// A chessever.com content page typeset for reading: title, standfirst,
-/// "Last updated" and the canonical link, then the copy in a centred
-/// column. Long pages get a table of contents beside the column on wide
-/// panes. The body is lazy, so the 30 KB legal pages cost only what is on
-/// screen.
+/// A chessever.com content page. Marketing pages use the website's section
+/// layouts. The other pages render in a centered reading column, with a
+/// table of contents on wide panes and lazy layout for long documents.
 ///
 /// The page takes keyboard focus when it appears (PageUp/PageDown, Home and
 /// End scroll it), and with [tabId] it lands on the section the tab's link
@@ -279,6 +279,12 @@ class _SitePageViewState extends ConsumerState<SitePageView> {
       showDesktopToast(context, "Couldn't open the link.", error: true);
       return;
     }
+    // The Apps page also links to the public Miniatures site.
+    if (widget.document.page == SitePage.apps &&
+        uri == Uri.https('chessever.com', '/app/miniatures')) {
+      unawaited(openSitePageInBrowser(context, uri));
+      return;
+    }
     unawaited((widget.onOpenLink ?? openSiteLink)(context, uri));
   }
 
@@ -303,6 +309,10 @@ class _SitePageViewState extends ConsumerState<SitePageView> {
   /// reader just followed ([toTopIfMissing]).
   void _scrollToAnchor(String anchor, {bool toTopIfMissing = false}) {
     if (!mounted || !_scroll.hasClients) return;
+    if (anchor == 'web' && widget.document.page == SitePage.apps) {
+      _scroll.position.jumpTo(_scroll.position.minScrollExtent);
+      return;
+    }
     for (var s = 1; s < _sections.length; s++) {
       if (_sections[s].heading?.anchor == anchor) {
         _currentHeading.value = s - 1;
@@ -342,6 +352,15 @@ class _SitePageViewState extends ConsumerState<SitePageView> {
   // --------------------------------------------------------------- sections
 
   List<_Section> _layoutSections(SitePageDocument document) {
+    if (SitePage.marketingPages.contains(document.page)) {
+      final marketing = siteMarketingSections(document, _openHref);
+      if (marketing.isNotEmpty) {
+        return [
+          for (final section in marketing)
+            _Section(section.heading, marketing: section.build),
+        ];
+      }
+    }
     final sections = <_Section>[_Section(null)];
     SitePageBlock? previous;
     // Consecutive calls to action share one row.
@@ -667,7 +686,9 @@ class _SitePageViewState extends ConsumerState<SitePageView> {
     child: LayoutBuilder(
       builder: (context, constraints) {
         final width = constraints.maxWidth;
+        final marketing = _sections.first.marketing != null;
         final toc =
+            !marketing &&
             _headings.length >= kSitePageTocMinHeadings &&
             width >= kSitePageTocBreakpoint;
         if (toc != _tocVisible) {
@@ -694,10 +715,10 @@ class _SitePageViewState extends ConsumerState<SitePageView> {
               for (var s = 0; s < _sections.length; s++)
                 SliverPadding(
                   padding: EdgeInsets.fromLTRB(
-                    left,
+                    marketing ? 0 : left,
                     0,
-                    right,
-                    s == _sections.length - 1 ? 80 : 0,
+                    marketing ? 0 : right,
+                    !marketing && s == _sections.length - 1 ? 80 : 0,
                   ),
                   sliver: _sectionSliver(s),
                 ),
@@ -735,6 +756,12 @@ class _SitePageViewState extends ConsumerState<SitePageView> {
 
   Widget _sectionSliver(int index) {
     final section = _sections[index];
+    if (section.marketing case final builder?) {
+      return SliverToBoxAdapter(
+        key: section.key,
+        child: Builder(builder: builder),
+      );
+    }
     final header = index == 0;
     final count = section.entries.length + (header ? 1 : 0);
     return SliverList.builder(

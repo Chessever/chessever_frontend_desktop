@@ -2,10 +2,8 @@ import 'package:chessever/desktop/site_pages/site_page_model.dart';
 
 /// chessever.com/apps, ported from
 /// `chessever_web_frontend/src/app/apps/AppsMarketing.tsx` (the page that
-/// `page.tsx` renders). The website shows one copy at desktop width and a
-/// shorter one at phone width in the hero and the workspace section; this is
-/// the desktop-width copy, because the app is the full workspace. Section
-/// kickers and screenshots are left out; screenshot captions are kept.
+/// `page.tsx` renders). The marketing layout provides the phone-specific
+/// hero and workspace copy, screenshots, and section labels.
 const SitePageDocument kAppsPage = SitePageDocument(
   page: SitePage.apps,
   title: 'Your chess workspace. Right in your browser.',
@@ -17,6 +15,7 @@ const SitePageDocument kAppsPage = SitePageDocument(
       label: 'Open ChessEver',
       href: 'https://app.chessever.com/',
     ),
+    SiteCallToAction(label: 'Get the mobile app', href: '#mobile'),
     SiteParagraph(<SiteSpan>[
       SiteSpan('01 / ', bold: true),
       SiteSpan('Live games. Analysis. The whole position.'),
@@ -87,6 +86,10 @@ const SitePageDocument kAppsPage = SitePageDocument(
     ]),
     SiteLinks(<SiteLink>[
       SiteLink(label: 'Game Report', href: '/app/reports'),
+      SiteLink(
+        label: 'Miniatures',
+        href: 'https://chessever.com/app/miniatures',
+      ),
       SiteLink(label: 'My Likes', href: '/app/likes'),
     ]),
     SiteFacts(<SiteFact>[

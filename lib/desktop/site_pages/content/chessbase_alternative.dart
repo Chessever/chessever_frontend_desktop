@@ -2,9 +2,6 @@ import 'package:chessever/desktop/site_pages/site_page_model.dart';
 
 /// chessever.com/chessbase-alternative, ported from
 /// `chessever_web_frontend/src/app/chessbase-alternative/page.tsx`.
-///
-/// The section kickers ("The essentials", "Practical questions", …) and the
-/// two product screenshots are left out: they are decoration on the website.
 const SitePageDocument kChessbaseAlternativePage = SitePageDocument(
   page: SitePage.chessbaseAlternative,
   title: 'A modern ChessBase alternative.',

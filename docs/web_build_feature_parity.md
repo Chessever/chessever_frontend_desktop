@@ -36,10 +36,13 @@ guest sessions can still restore their data. Native desktop guest access is
 unchanged. This web-specific policy prevents fresh automated visits from
 creating anonymous accounts.
 
-The marketing pages at `/followchess-alternative`, `/apps`, and
-`/chessbase-alternative` are readable without a session. Settings →
-Important links opens them as workspace tabs in the web app. Desktop Settings
-opens their `https://app.chessever.com` addresses in the default browser.
+Public About, FAQ, Privacy, Terms, and marketing pages are readable without a
+session. Settings → Important links shows four rows at a time and scrolls through
+the marketing and website footer links. Web app destinations open inside the
+browser workspace or in the default browser from desktop. Website-only
+destinations, downloads, and external links retain their public addresses.
+The marketing layouts follow the website page bodies, with the original
+product screenshots bundled in `assets/marketing/`.
 
 ## Previous verification baseline
 

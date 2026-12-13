@@ -338,7 +338,11 @@ void main() {
         SitePageView(key: ValueKey(page), document: document),
         opened,
       );
-      expect(find.text(document.title), findsOneWidget, reason: page.name);
+      final title =
+          page == SitePage.apps
+              ? 'Your chess workspace.\nRight in your browser.'
+              : document.title;
+      expect(find.text(title), findsOneWidget, reason: page.name);
       await tester.drag(find.byType(CustomScrollView), const Offset(0, -20000));
       await tester.pumpAndSettle();
       expect(tester.takeException(), isNull, reason: page.name);
@@ -361,6 +365,81 @@ void main() {
     of: find.byType(CustomScrollView),
     matching: find.text(text),
   );
+
+  testWidgets('marketing pages render their original bundled hero images', (
+    tester,
+  ) async {
+    for (final (page, asset) in [
+      (SitePage.followchessAlternative, 'tournaments.png'),
+      (SitePage.apps, 'workspace.webp'),
+      (SitePage.chessbaseAlternative, 'opening-preparation.jpg'),
+    ]) {
+      await _pump(
+        tester,
+        SitePageView(key: ValueKey(page), document: sitePageDocument(page)),
+        [],
+        size: const Size(1440, 900),
+      );
+      expect(
+        find.byWidgetPredicate((widget) {
+          if (widget is! Image) return false;
+          return switch (widget.image) {
+            ResizeImage(imageProvider: AssetImage(:final assetName)) =>
+              assetName == 'assets/marketing/$asset',
+            _ => false,
+          };
+        }),
+        findsWidgets,
+      );
+      expect(tester.takeException(), isNull, reason: page.name);
+    }
+  });
+
+  testWidgets('Apps uses the website phone hero and scrolls to Mobile', (
+    tester,
+  ) async {
+    await _pump(
+      tester,
+      SitePageView(document: sitePageDocument(SitePage.apps)),
+      [],
+      size: const Size(360, 720),
+    );
+    expect(find.text('Follow live chess.\nWherever you are.'), findsOneWidget);
+    expect(
+      find.byWidgetPredicate(
+        (widget) =>
+            widget is Image &&
+            widget.semanticLabel ==
+                'The ChessEver public tournament-following website on a phone',
+      ),
+      findsOneWidget,
+    );
+    await tester.tap(find.text('Get the mobile app'));
+    await tester.pumpAndSettle();
+    expect(find.text('Take the game\nwith you.').hitTestable(), findsOneWidget);
+    expect(pagePosition(tester).pixels, greaterThan(0));
+  });
+
+  testWidgets('Apps screenshots open a full-size viewer', (tester) async {
+    await _pump(
+      tester,
+      SitePageView(document: sitePageDocument(SitePage.apps)),
+      [],
+      size: const Size(1200, 900),
+    );
+    final workspaceImage = find.byWidgetPredicate(
+      (widget) =>
+          widget is Image &&
+          (widget.semanticLabel?.startsWith('ChessEver workspace') ?? false),
+    );
+    await tester.tap(workspaceImage.hitTestable());
+    await tester.pumpAndSettle();
+    expect(find.text('Close'), findsOneWidget);
+    expect(workspaceImage, findsNWidgets(2));
+    await tester.tap(find.text('Close'));
+    await tester.pumpAndSettle();
+    expect(workspaceImage, findsOneWidget);
+  });
 
   testWidgets('a tab\'s #fragment lands on its section, once', (tester) async {
     final opened = <Uri>[];
