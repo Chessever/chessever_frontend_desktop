@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:io';
 import 'dart:ui' show PointerDeviceKind;
 
 import 'package:flutter/material.dart';
@@ -11,10 +12,16 @@ import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 
 import 'package:chessever/desktop/events/desktop_events.dart';
+import 'package:chessever/providers/favorite_events_provider.dart';
+import 'package:chessever/providers/event_favorite_players_provider.dart';
+import 'package:chessever/repository/favorites/models/favorite_event.dart';
+import 'package:chessever/desktop/events/event_month_filter.dart';
 import 'package:chessever/desktop/events/desktop_events_panes.dart';
 import 'package:chessever/desktop/events/phone_catalog_header.dart';
 import 'package:chessever/desktop/events/phone_event_header.dart';
 import 'package:chessever/desktop/shell/compact_web_layout.dart';
+import 'package:chessever/desktop/shell/phone_web_home.dart';
+import 'support/phone_screenshots.dart';
 import 'package:chessever/desktop/services/desktop_attachment_location.dart';
 import 'package:chessever/desktop/services/broadcast_video_streams.dart';
 import 'package:chessever/desktop/state/broadcast_video_streams_provider.dart';
@@ -57,9 +64,600 @@ http.Response directoryResponse(
   200,
 );
 
+class _Stars extends FavoriteEventsNotifier {
+  @override
+  Future<List<FavoriteEvent>> build() async => [];
+
+  void star(String id) {
+    final now = DateTime.utc(2026, 12, 14);
+    state = AsyncData([
+      FavoriteEvent(
+        id: id,
+        userId: 'test',
+        eventId: id,
+        eventName: id,
+        metadata: const {},
+        createdAt: now,
+        updatedAt: now,
+      ),
+    ]);
+  }
+}
+
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
+  test('all categories and periods retain filters, search, day and page', () {
+    expect(parseEventDirectory(Uri.parse('/events')), defaultEventDirectory);
+    expect(defaultEventDirectory.filter, EventDirectoryFilter.all);
+    expect(defaultEventDirectory.period, EventPeriod.current);
+    for (final period in EventPeriod.values) {
+      for (final category in EventDirectoryFilter.values) {
+        final selection = (
+          filter: category,
+          period: period,
+          query: 'São Paulo',
+          date: '2026-12-14',
+          month: null,
+          page: 2,
+        );
+        expect(parseEventDirectory(eventDirectoryUri(selection)), selection);
+      }
+    }
+  });
+
+  test('old directory responses distinguish rest days and future starts', () {
+    final noon = DateTime.utc(2026, 12, 14, 12);
+    final data = {
+      'groups': [
+        {
+          'title': 'Upcoming',
+          'cards': [
+            {
+              'slug': 'rest',
+              'title': 'Rest',
+              'state': 'upcoming',
+              'start': '2000-01-01',
+              'end': '2999-01-01',
+            },
+            {
+              'slug': 'future',
+              'title': 'Future',
+              'state': 'upcoming',
+              'start': '2026-12-14',
+              'startsAt': '2026-12-14T13:00:00Z',
+            },
+          ],
+        },
+      ],
+    };
+    expect(
+      EventDirectoryPage.forPeriod(
+        data,
+        EventPeriod.current,
+        now: noon,
+      ).groups.values.single.single.slug,
+      'rest',
+    );
+    expect(
+      EventDirectoryPage.forPeriod(
+        data,
+        EventPeriod.upcoming,
+        now: noon,
+      ).groups.values.single.single.slug,
+      'future',
+    );
+  });
+
+  group('Events directory', () {
+    setUpAll(loadPhoneFonts);
+    final shots = Platform.environment['PHONE_SHOTS_DIR'];
+    late List<Uri> requests;
+    Future<ProviderContainer> mount(WidgetTester tester, Size size) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = size;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      requests = [];
+      final client = MockClient((request) async {
+        requests.add(request.url);
+        final period = request.url.queryParameters['status'];
+        final filter = request.url.queryParameters['filter'];
+        final current = period == 'current';
+        final upcoming = period == 'upcoming';
+        Map<String, Object?> card(
+          String name,
+          String venue, {
+          bool live = false,
+          String? round,
+          int? hours,
+        }) => {
+          'slug': name.toLowerCase().replaceAll(' ', '-'),
+          'title': name,
+          if (current) ...{
+            'groupIds': [name, if (name == 'Zurich Open') 'zurich-b'],
+            'maxAvgElo': switch (name) {
+              'Norway Chess' => 2760,
+              'Tata Steel Chess' => 2740,
+              'London Chess Classic' => 2600,
+              'Saint Louis Masters' => 2660,
+              'Zurich Open' => 2400,
+              'FIDE Open' => 2700,
+              _ => 0,
+            },
+          },
+          'state': live ? 'live' : period,
+          'location': venue,
+          'start':
+              current
+                  ? '2026-12-10'
+                  : upcoming
+                  ? '2026-12-20'
+                  : '2026-11-16',
+          'end':
+              current
+                  ? '2026-12-18'
+                  : upcoming
+                  ? '2026-12-26'
+                  : '2026-11-25',
+          'round': round,
+          if (hours != null)
+            'nextRoundAt':
+                DateTime.now()
+                    .toUtc()
+                    .add(Duration(hours: hours, minutes: 26))
+                    .toIso8601String(),
+        };
+        return http.Response(
+          jsonEncode({
+            'view': 'timeline',
+            'groups': [
+              if (current) ...[
+                {
+                  'title': 'Live now',
+                  'cards': [
+                    card(
+                      filter == 'fide' ? 'FIDE Open' : 'Norway Chess',
+                      'Stavanger, Norway',
+                      live: true,
+                      round: 'Round 6',
+                    ),
+                    card(
+                      'London Chess Classic',
+                      'London, England',
+                      live: true,
+                      round: 'Round 4',
+                    ),
+                  ],
+                },
+                {
+                  'title': 'Playing later today',
+                  'cards': [
+                    card(
+                      'Saint Louis Masters',
+                      'St. Louis, USA',
+                      round: 'Round 5',
+                      hours: 2,
+                    ),
+                  ],
+                },
+                {
+                  'title': 'Between rounds',
+                  'cards': [
+                    card(
+                      'Tata Steel Chess',
+                      'Wijk aan Zee, Netherlands',
+                      round: 'Round 8',
+                      hours: 17,
+                    ),
+                    card('Zurich Open', 'Zurich, Switzerland'),
+                    for (int i = 1; i <= 10; i++)
+                      card('Open ${i + 1}', 'Warsaw, Poland'),
+                  ],
+                },
+              ] else if (upcoming)
+                {
+                  'title': 'Upcoming',
+                  'cards': [
+                    card('Prague Masters', 'Prague, Czechia'),
+                    {
+                      ...card('European Open', 'Madrid, Spain'),
+                      'start': '2027-01-01',
+                      'end': '2027-01-12',
+                    },
+                  ],
+                }
+              else
+                {
+                  'title': 'Past',
+                  'cards': [
+                    {
+                      ...card('Paris Rapid', 'Paris, France'),
+                      'end': '2026-12-03',
+                    },
+                    if (request.url.queryParameters['month'] == null)
+                      card('Grand Swiss', 'Douglas, Isle of Man'),
+                  ],
+                },
+            ],
+          }),
+          200,
+        );
+      });
+      final container = ProviderContainer(
+        overrides: [
+          favoriteEventsProvider.overrideWith(_Stars.new),
+          desktopEventsReaderProvider.overrideWithValue(
+            DesktopEventsReader(client),
+          ),
+        ],
+      );
+      addTearDown(container.dispose);
+      await tester.pumpWidget(
+        UncontrolledProviderScope(
+          container: container,
+          child: MaterialApp(
+            theme: ThemeData.dark().copyWith(
+              textTheme: ThemeData.dark().textTheme.apply(fontFamily: 'Geist'),
+            ),
+            home: Scaffold(
+              backgroundColor: const Color(0xff090909),
+              body: RepaintBoundary(
+                key: phoneShotKey,
+                child: CompactWebLayout(
+                  enabled: true,
+                  child: Column(
+                    children: [
+                      const Expanded(
+                        child: DesktopEventsPane(tabId: 'directory'),
+                      ),
+                      if (isCompactWebViewport(size))
+                        PhoneDock(
+                          section: PhoneDockSection.events,
+                          onHome: () {},
+                          onEvents: () {},
+                          onBotvinnik: () {},
+                          onProfile: () {},
+                        ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      return container;
+    }
+
+    testWidgets(
+      'phone swipes follow the finger, cancel, commit and keep scroll offsets',
+      (tester) async {
+        final container = await mount(tester, const Size(390, 664));
+        expect(requests.single.queryParameters, {
+          'view': 'timeline',
+          'page': '0',
+          'filter': 'all',
+          'status': 'current',
+        });
+        expect(find.text('Norway Chess').hitTestable(), findsOneWidget);
+        expect(find.text('Mon'), findsNothing);
+        if (shots != null) {
+          await capturePhoneShot(tester, shots, 'phone-current');
+        }
+        final original = tester.getCenter(find.text('Norway Chess'));
+        final drag = await tester.startGesture(original);
+        await drag.moveBy(const Offset(-78, 0));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 25));
+        expect(
+          tester.getCenter(find.text('Norway Chess')).dx,
+          closeTo(original.dx - 78, 1),
+        );
+        expect(find.text('Prague Masters'), findsOneWidget);
+        expect(
+          container.read(eventDirectoryByTabProvider)['directory'],
+          isNull,
+        );
+        await drag.moveBy(const Offset(65, 0));
+        await drag.up();
+        await tester.pumpAndSettle();
+        expect(
+          tester.getCenter(find.text('Norway Chess')).dx,
+          closeTo(original.dx, 1),
+        );
+        await tester.drag(find.byType(CustomScrollView), const Offset(0, -355));
+        await tester.pumpAndSettle();
+        double offset() =>
+            tester
+                .state<ScrollableState>(find.byType(Scrollable).first)
+                .position
+                .pixels;
+        final saved = offset();
+        expect(saved, greaterThan(0));
+        await tester.dragFrom(const Offset(305, 258), const Offset(-191, 0));
+        await tester.pumpAndSettle();
+        expect(find.text('Prague Masters').hitTestable(), findsOneWidget);
+        expect(
+          requests.where((r) => r.queryParameters['status'] == 'upcoming'),
+          hasLength(1),
+        );
+        await tester.tap(find.text('Current'));
+        await tester.pumpAndSettle();
+        expect(offset(), closeTo(saved, 1));
+        await tester.tap(find.text('Past'));
+        await tester.pumpAndSettle();
+        expect(find.text('Paris Rapid').hitTestable(), findsOneWidget);
+        await tester.tap(find.text('Paris Rapid'));
+        await tester.pump(const Duration(milliseconds: 240));
+        await tester.pumpAndSettle();
+        expect(
+          container.read(desktopTabsProvider).active?.kind,
+          TabKind.eventDetail,
+        );
+        expect(tester.takeException(), isNull);
+      },
+    );
+
+    testWidgets(
+      'phone Live first groups all events and keeps search, category and archive',
+      (tester) async {
+        final container = await mount(tester, const Size(320, 568));
+        if (shots != null) await capturePhoneShot(tester, shots, 'phone-small');
+        Finder action(String label) => find.byWidgetPredicate(
+          (w) => w is PhoneGlassButton && w.label == label,
+        );
+        expect(find.text('Live now'), findsNothing);
+        expect(find.text('Between rounds'), findsNothing);
+        double top(String name) => tester.getTopLeft(find.text(name)).dy;
+        expect(top('Tata Steel Chess'), lessThan(top('London Chess Classic')));
+        await tester.tap(action('Live first'));
+        await tester.pumpAndSettle();
+        expect(find.text('Playing later today (UTC)'), findsOneWidget);
+        expect(find.text('Norway Chess'), findsOneWidget);
+        await tester.tap(find.text('Upcoming'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Current'));
+        await tester.pumpAndSettle();
+        expect(find.text('Playing later today (UTC)'), findsOneWidget);
+        expect(find.text('Live now'), findsOneWidget);
+        expect(find.text('Between rounds'), findsOneWidget);
+        if (shots != null) {
+          await capturePhoneShot(tester, shots, 'phone-live');
+        }
+        // The fourth card starts below the viewport on the small phone.
+        await tester.dragFrom(const Offset(155, 305), const Offset(0, -100));
+        await tester.pumpAndSettle();
+        expect(
+          top('Tata Steel Chess'),
+          greaterThan(top('London Chess Classic')),
+        );
+        await tester.tap(action('Turn off Live first'));
+        await tester.pumpAndSettle();
+        expect(find.text('Live now'), findsNothing);
+        expect(top('Tata Steel Chess'), lessThan(top('London Chess Classic')));
+        await tester.tap(action('Search events'));
+        await tester.pumpAndSettle();
+        await tester.enterText(find.byType(EditableText), 'London');
+        await tester.pump(const Duration(milliseconds: 340));
+        await tester.pumpAndSettle();
+        expect(requests.last.queryParameters['q'], 'London');
+        await tester.tap(
+          find.byWidgetPredicate(
+            (w) => w is PhoneEventButton && w.label == 'Close search',
+          ),
+        );
+        await tester.pumpAndSettle();
+        expect(
+          container.read(eventDirectoryByTabProvider)['directory']?.query,
+          isEmpty,
+        );
+        expect(find.byType(EditableText), findsNothing);
+        await tester.tap(find.text('Major Events'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('All FIDE Events'));
+        await tester.pumpAndSettle();
+        expect(requests.last.queryParameters['filter'], 'fide');
+        expect(find.text('FIDE Open'), findsOneWidget);
+        await tester.tap(find.text('Chess.com'));
+        await tester.pump(const Duration(milliseconds: 240));
+        await tester.pumpAndSettle();
+        expect(container.read(desktopWebLocationProvider), '/events/chesscom');
+      },
+    );
+
+    testWidgets(
+      'Past and Upcoming have separate months while Current stays unfiltered',
+      (tester) async {
+        await mount(tester, const Size(320, 568));
+        final picker = find.byType(EventMonthFilter);
+        expect(picker, findsNothing);
+        expect(find.text('Date'), findsNothing);
+        Future<void> press(Finder target) async {
+          await tester.tap(target);
+          await tester.pumpAndSettle();
+        }
+
+        final now = DateTime.now().toUtc();
+        final month = now.toIso8601String().substring(0, 7);
+        const short = [
+          'Jan',
+          'Feb',
+          'Mar',
+          'Apr',
+          'May',
+          'Jun',
+          'Jul',
+          'Aug',
+          'Sep',
+          'Oct',
+          'Nov',
+          'Dec',
+        ];
+        await press(find.text('Past'));
+        expect(
+          tester.getTopLeft(find.text('December 2026')).dy,
+          lessThan(tester.getTopLeft(find.text('November 2026')).dy),
+        );
+        expect(find.text('Paris Rapid'), findsOneWidget);
+        if (shots != null) await capturePhoneShot(tester, shots, 'phone-past');
+        await press(picker);
+        expect(find.text('Today'), findsNothing);
+        await press(find.text(short[now.month - 1]));
+        expect(requests.last.queryParameters['month'], month);
+        expect(requests.last.queryParameters['date'], isNull);
+        expect(requests.last.queryParameters['status'], 'past');
+        expect(find.text('Grand Swiss'), findsNothing);
+        if (shots != null) {
+          await capturePhoneShot(tester, shots, 'phone-past-selected');
+        }
+        await press(find.text('Current'));
+        expect(picker, findsNothing);
+        expect(find.text('Norway Chess'), findsOneWidget);
+        await press(find.text('Upcoming'));
+        expect(find.text('Month'), findsOneWidget);
+        expect(requests.last.queryParameters['month'], isNull);
+        expect(
+          tester.getTopLeft(find.text('December 2026')).dy,
+          lessThan(tester.getTopLeft(find.text('January 2027')).dy),
+        );
+        await press(find.text('Past'));
+        expect(tester.widget<EventMonthFilter>(picker).month, month);
+        await press(picker);
+        await press(find.text('All months'));
+        expect(tester.widget<EventMonthFilter>(picker).month, isNull);
+        expect(find.text('November 2026'), findsOneWidget);
+        expect(tester.takeException(), isNull);
+      },
+    );
+
+    testWidgets('active events update at the top and leave a reader in place', (
+      tester,
+    ) async {
+      await mount(tester, const Size(390, 664));
+      await tester.pump(const Duration(minutes: 1));
+      await tester.pumpAndSettle();
+      expect(requests, hasLength(2));
+      await tester.drag(find.byType(CustomScrollView), const Offset(0, -300));
+      await tester.pumpAndSettle();
+      await tester.pump(const Duration(minutes: 1));
+      await tester.pumpAndSettle();
+      expect(requests, hasLength(2));
+      await tester.tap(find.text('Past'));
+      await tester.pumpAndSettle();
+      await tester.pump(const Duration(minutes: 1));
+      await tester.pumpAndSettle();
+      expect(requests, hasLength(3));
+    });
+    testWidgets(
+      'a wide search is still visible when compact and with the keyboard',
+      (tester) async {
+        await mount(tester, const Size(1140, 720));
+        await tester.enterText(find.byType(EditableText), 'Winter');
+        await tester.pump(const Duration(milliseconds: 320));
+        await tester.pumpAndSettle();
+        tester.view.physicalSize = const Size(670, 340);
+        await tester.pumpAndSettle();
+        expect(find.text('Winter'), findsOneWidget);
+        await tester.tap(find.byType(EditableText));
+        await tester.pump();
+        tester.view.viewInsets = const FakeViewPadding(bottom: 160);
+        addTearDown(tester.view.resetViewInsets);
+        await tester.pumpAndSettle();
+        expect(find.text('Winter'), findsOneWidget);
+        expect(tester.takeException(), isNull);
+      },
+    );
+    testWidgets(
+      'stars and favorite players rank ahead of live broadcasts without a refetch',
+      (tester) async {
+        final container = await mount(tester, const Size(390, 760));
+        double top(String name) => tester.getTopLeft(find.text(name)).dy;
+        expect(top('Norway Chess'), lessThan(top('Zurich Open')));
+        container
+            .read(eventFavoritePlayersCacheProvider.notifier)
+            .updateCache(
+              'London Chess Classic',
+              const EventFavoritePlayers(count: 1, fideIds: [1]),
+            );
+        await tester.pumpAndSettle();
+        expect(top('London Chess Classic'), lessThan(top('Norway Chess')));
+        (container.read(favoriteEventsProvider.notifier) as _Stars).star(
+          'zurich-b',
+        );
+        await tester.pumpAndSettle();
+        expect(top('Zurich Open'), lessThan(top('London Chess Classic')));
+        expect(requests, hasLength(1));
+      },
+    );
+    testWidgets('wide categories and periods work independently', (
+      tester,
+    ) async {
+      final container = await mount(tester, const Size(1280, 800));
+      if (shots != null) await capturePhoneShot(tester, shots, 'wide-current');
+      expect(find.text('Live now'), findsNothing);
+      await tester.tap(find.text('Live first'));
+      await tester.pumpAndSettle();
+      expect(find.text('Live now'), findsOneWidget);
+      expect(find.text('Between rounds'), findsOneWidget);
+      await tester.tap(find.text('Live first'));
+      await tester.pumpAndSettle();
+      expect(find.text('Between rounds'), findsNothing);
+      expect(requests, hasLength(1));
+      expect(find.text('Major Events'), findsOneWidget);
+      expect(find.text('Full FIDE Calendar'), findsOneWidget);
+      expect(find.text('Date'), findsNothing);
+      expect(find.byType(EventMonthFilter), findsNothing);
+      await tester.tap(find.text('Event Hub'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Upcoming'));
+      await tester.pumpAndSettle();
+      expect(find.byType(EventMonthFilter), findsOneWidget);
+      expect(find.text('January 2027'), findsOneWidget);
+      expect(requests.last.queryParameters['filter'], 'hubs');
+      expect(requests.last.queryParameters['status'], 'upcoming');
+      expect(
+        container.read(eventDirectoryByTabProvider)['directory']?.period,
+        EventPeriod.upcoming,
+      );
+      expect(find.text('Prague Masters'), findsOneWidget);
+      expect(find.text('Norway Chess'), findsNothing);
+    });
+  });
+
+  test(
+    'directory months round trip, malformed values and Current are unfiltered',
+    () {
+      const path =
+          '/events?filter=hubs&status=past&q=Open&month=2024-02&page=2';
+      expect(
+        eventDirectoryUri(parseEventDirectory(Uri.parse(path))).toString(),
+        path,
+      );
+      for (final month in [
+        '2024-13',
+        '2024-00',
+        '0000-07',
+        '2024-1',
+        '2024-10-01',
+      ]) {
+        expect(
+          parseEventDirectory(Uri.parse('/events?month=$month')),
+          defaultEventDirectory,
+        );
+      }
+      expect(
+        parseEventDirectory(Uri.parse('/events?status=current&month=2024-01')),
+        defaultEventDirectory,
+      );
+      final old = parseEventDirectory(
+        Uri.parse('/events?date=2001-11-08&month=2024-01'),
+      );
+      expect(old.month, isNull);
+      expect(old.date, '2001-11-08');
+    },
+  );
   test('directory filters and valid calendar dates round trip', () {
     const path =
         '/events?filter=fide&status=past&q=London&date=2024-02-29&page=2';
@@ -202,7 +800,7 @@ void main() {
     },
   );
 
-  test('Chess.com overview opens in-app and edition links use the website', () {
+  test('Chess.com overview and supported editions open in the app', () {
     expect(
       desktopAttachmentLocation(
         Uri.parse('https://chessever.com/events/chesscom'),
@@ -212,10 +810,10 @@ void main() {
     expect(
       desktopAttachmentLocation(
         Uri.parse(
-          'https://chessever.com/events/chesscom/editions/titled-tuesday',
+          'https://chessever.com/events/chesscom/editions/titled-tuesday-2026-12-01',
         ),
       )!.website,
-      isTrue,
+      isFalse,
     );
     expect(
       desktopAttachmentLocation(
@@ -1033,38 +1631,38 @@ void main() {
     expect(find.text('Second event'), findsOneWidget);
     expect(find.text('Load more'), findsNothing);
   });
-  testWidgets(
-    'the website calendar shows seven columns on desktop and narrow layouts',
-    (tester) async {
-      addTearDown(() => tester.binding.setSurfaceSize(null));
-      final client = MockClient(
-        (_) async => directoryResponse('League', next: null),
-      );
-      addTearDown(() => tester.binding.setSurfaceSize(null));
-      await tester.pumpWidget(
-        ProviderScope(
-          overrides: [
-            desktopEventsReaderProvider.overrideWithValue(
-              DesktopEventsReader(client),
-            ),
-          ],
-          child: const MaterialApp(
-            home: Scaffold(body: DesktopEventsPane(tabId: 'directory')),
+  testWidgets('Current shows the list without a calendar on both layouts', (
+    tester,
+  ) async {
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    final client = MockClient(
+      (_) async => directoryResponse('League', next: null),
+    );
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          desktopEventsReaderProvider.overrideWithValue(
+            DesktopEventsReader(client),
           ),
+        ],
+        child: const MaterialApp(
+          home: Scaffold(body: DesktopEventsPane(tabId: 'directory')),
         ),
-      );
-      for (final size in const [Size(1440, 900), Size(390, 800)]) {
-        await tester.binding.setSurfaceSize(size);
-        await tester.pumpAndSettle();
-        final monday = tester.getCenter(find.text('Mon'));
-        final sunday = tester.getCenter(find.text('Sun'));
-        expect(monday.dx, lessThan(sunday.dx));
-        expect(monday.dy, sunday.dy);
-        expect(sunday.dx, lessThan(size.width));
-        expect(tester.takeException(), isNull);
-      }
-    },
-  );
+      ),
+    );
+    for (final size in const [Size(1440, 900), Size(390, 800)]) {
+      await tester.binding.setSurfaceSize(size);
+      await tester.pumpAndSettle();
+      expect(find.text('Mon'), findsNothing);
+      expect(find.text('Past'), findsOneWidget);
+      expect(find.text('Current'), findsOneWidget);
+      expect(find.text('Upcoming'), findsOneWidget);
+      expect(find.text('League').hitTestable(), findsOneWidget);
+      expect(find.text('Chess.com'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    }
+  });
 }
 
 class _WaitingEventGroup implements GroupBroadcastRepository {

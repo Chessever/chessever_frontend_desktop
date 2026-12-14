@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:hooks_riverpod/hooks_riverpod.dart';
@@ -6,28 +7,39 @@ import 'package:http/http.dart' as http;
 import 'package:chessever/desktop/state/desktop_tabs.dart';
 
 enum EventDirectoryFilter {
-  hubs('Event Hub'),
   all('Major Events'),
+  hubs('Event Hub'),
   fide('Full FIDE Calendar');
 
   const EventDirectoryFilter(this.label);
   final String label;
 }
 
+enum EventPeriod {
+  past('Past'),
+  current('Current'),
+  upcoming('Upcoming');
+
+  const EventPeriod(this.label);
+  final String label;
+}
+
 typedef EventDirectorySelection =
     ({
       EventDirectoryFilter filter,
-      bool past,
+      EventPeriod period,
       String query,
       String? date,
+      String? month,
       int page,
     });
 
 const EventDirectorySelection defaultEventDirectory = (
-  filter: EventDirectoryFilter.hubs,
-  past: false,
+  filter: EventDirectoryFilter.all,
+  period: EventPeriod.current,
   query: '',
   date: null,
+  month: null,
   page: 0,
 );
 
@@ -35,31 +47,60 @@ EventDirectorySelection parseEventDirectory(Uri uri) {
   final query = uri.queryParameters;
   final rawDate = query['date'];
   final parsed = rawDate == null ? null : DateTime.tryParse(rawDate);
+  final date =
+      parsed != null &&
+              RegExp(r'^[1-9]\d{3}-\d{2}-\d{2}$').hasMatch(rawDate!) &&
+              parsed.toIso8601String().startsWith(rawDate)
+          ? rawDate
+          : null;
+  // Exact dates remain valid for previously shared calendar links.
+  final rawMonth = query['month'];
+  final month =
+      date == null &&
+              rawMonth != null &&
+              RegExp(r'^[1-9]\d{3}-(0[1-9]|1[0-2])$').hasMatch(rawMonth)
+          ? rawMonth
+          : null;
+  final now = DateTime.now().toUtc();
+  final period = switch (query['status'] ?? query['tab']) {
+    'past' => EventPeriod.past,
+    'upcoming' => EventPeriod.upcoming,
+    null when date != null => eventPeriodForDay(date, now),
+    null when month != null =>
+      month.compareTo(now.toIso8601String().substring(0, 7)) < 0
+          ? EventPeriod.past
+          : EventPeriod.upcoming,
+    _ => EventPeriod.current,
+  };
   final rawPage = query['page'] ?? '';
   return (
     filter: switch (query['filter']) {
-      'all' || 'major' => EventDirectoryFilter.all,
+      'hubs' => EventDirectoryFilter.hubs,
       'fide' => EventDirectoryFilter.fide,
-      _ => EventDirectoryFilter.hubs,
+      _ => EventDirectoryFilter.all,
     },
-    past: query['status'] == 'past',
+    period: period,
     query: String.fromCharCodes((query['q'] ?? '').trim().runes.take(100)),
-    date:
-        parsed != null &&
-                RegExp(r'^[1-9]\d{3}-\d{2}-\d{2}$').hasMatch(rawDate!) &&
-                parsed.toIso8601String().startsWith(rawDate)
-            ? rawDate
-            : null,
+    date: date,
+    month: period == EventPeriod.current ? null : month,
     page: RegExp(r'^\d{1,4}$').hasMatch(rawPage) ? int.parse(rawPage) : 0,
   );
 }
 
+EventPeriod eventPeriodForDay(String day, DateTime now) {
+  final today = now.toUtc().toIso8601String().substring(0, 10);
+  if (day == today) return EventPeriod.current;
+  return day.compareTo(today) < 0 ? EventPeriod.past : EventPeriod.upcoming;
+}
+
 Map<String, String> eventDirectoryQuery(EventDirectorySelection selection) => {
-  if (selection.filter != EventDirectoryFilter.hubs)
-    'filter': selection.filter.name,
-  if (selection.past) 'status': 'past',
+  // Keep the category explicit. The public directory's default is Event Hub.
+  'filter': selection.filter.name,
+  if (selection.period != EventPeriod.current || selection.date != null)
+    'status': selection.period.name,
   if (selection.query.isNotEmpty) 'q': selection.query,
   if (selection.date case final date?) 'date': date,
+  if (selection.month case final month?) 'month': month,
   if (selection.page > 0) 'page': '${selection.page}',
 };
 
@@ -79,7 +120,8 @@ EventDirectorySelection? legacyEventDirectory(Uri uri) {
           : uri.path;
   final query = uri.queryParameters;
   final filter = switch (path) {
-    '/events' || '/event' || '/broadcast/hubs' => query['filter'],
+    '/events' => query['filter'],
+    '/event' || '/broadcast/hubs' => query['filter'] ?? 'hubs',
     '/broadcast' || '/broadcasts' => query['filter'] ?? 'all',
     '/calendar' => 'fide',
     _ => null,
@@ -91,16 +133,13 @@ EventDirectorySelection? legacyEventDirectory(Uri uri) {
     '/broadcasts',
     '/broadcast/hubs',
     '/calendar',
-  }.contains(path))
+  }.contains(path)) {
     return null;
+  }
   return parseEventDirectory(
     Uri(
       path: '/events',
-      queryParameters: {
-        ...query,
-        if (filter != null) 'filter': filter,
-        if (query['tab'] == 'past') 'status': 'past',
-      },
+      queryParameters: {...query, if (filter != null) 'filter': filter},
     ),
   );
 }
@@ -291,7 +330,13 @@ class EventCardData {
       end = json['end'] as String?,
       location = json['location'] as String?,
       edition = json['editionId'] as String?,
-      image = json['image'] as String?;
+      image = json['image'] as String?,
+      groupIds =
+          (json['groupIds'] as List?)?.whereType<String>().toList() ?? const [],
+      maxAvgElo = (json['maxAvgElo'] as num?)?.round() ?? 0,
+      pinnedAt = DateTime.tryParse(json['pinnedAt'] as String? ?? ''),
+      round = json['round'] as String?,
+      nextRoundAt = json['nextRoundAt'] as String?;
 
   const EventCardData.preview({
     required this.slug,
@@ -301,6 +346,11 @@ class EventCardData {
     this.end,
     this.location,
   }) : startsAt = null,
+       groupIds = const [],
+       maxAvgElo = 0,
+       pinnedAt = null,
+       round = null,
+       nextRoundAt = null,
        edition = null,
        image = null;
 
@@ -309,10 +359,15 @@ class EventCardData {
   final String state;
   final String? start;
   final String? startsAt;
+  final String? round;
+  final String? nextRoundAt;
   final String? end;
   final String? location;
   final String? edition;
   final String? image;
+  final List<String> groupIds;
+  final int maxAvgElo;
+  final DateTime? pinnedAt;
 }
 
 class EventDirectoryPage {
@@ -326,6 +381,54 @@ class EventDirectoryPage {
 
   final Map<String, List<EventCardData>> groups;
   final int? nextPage;
+
+  // Older deployments return a single combined page. Never leak Upcoming
+  // into Current (or present an ongoing event as a future start) on rollout.
+  factory EventDirectoryPage.forPeriod(
+    Map<String, dynamic> json,
+    EventPeriod period, {
+    DateTime? now,
+  }) {
+    if (json['view'] == 'timeline' || period == EventPeriod.past) {
+      return EventDirectoryPage(json);
+    }
+    final instant = (now ?? DateTime.now()).toUtc();
+    final today = instant.toIso8601String().substring(0, 10);
+    final groups = <String, List<Map<String, dynamic>>>{};
+    for (final group in _objects(json['groups'])) {
+      for (final card in _objects(group['cards'])) {
+        final start = (card['start'] as String?)?.split('T').first;
+        final end = (card['end'] as String?)?.split('T').first;
+        final opening = DateTime.tryParse(card['startsAt'] as String? ?? '');
+        final live = card['state'] == 'live';
+        final ongoing =
+            live ||
+            card['state'] == 'current' ||
+            ((end == null || end.compareTo(today) >= 0) &&
+                (opening != null
+                    ? !opening.isAfter(instant)
+                    : start != null && start.compareTo(today) <= 0));
+        if (ongoing != (period == EventPeriod.current)) continue;
+        final label =
+            live
+                ? 'Live now'
+                : ongoing
+                ? 'Between rounds'
+                : 'Upcoming';
+        (groups[label] ??= []).add({
+          ...card,
+          if (ongoing && !live) 'state': 'current',
+        });
+      }
+    }
+    return EventDirectoryPage({
+      ...json,
+      'groups': [
+        for (final entry in groups.entries)
+          {'title': entry.key, 'cards': entry.value},
+      ],
+    });
+  }
 }
 
 class EventDetails {
@@ -439,10 +542,15 @@ class DesktopEventsReader {
   ) async {
     final data = await _get(
       ['directory'],
-      {...eventDirectoryQuery(selection), 'page': '${selection.page}'},
+      {
+        ...eventDirectoryQuery(selection),
+        'view': 'timeline',
+        'status': selection.period.name,
+        'page': '${selection.page}',
+      },
     );
     if (data == null) throw StateError('Events directory is unavailable');
-    return EventDirectoryPage(data);
+    return EventDirectoryPage.forPeriod(data, selection.period);
   }
 
   Future<EventDetails?> details(EventDetailsRequest request) async {
@@ -487,10 +595,18 @@ final desktopEventsReaderProvider = Provider<DesktopEventsReader>((ref) {
 });
 
 final eventDirectoryPageProvider = FutureProvider.autoDispose
-    .family<EventDirectoryPage, EventDirectorySelection>(
-      (ref, selection) =>
-          ref.watch(desktopEventsReaderProvider).directory(selection),
-    );
+    .family<EventDirectoryPage, EventDirectorySelection>((ref, selection) {
+      // The incoming page of a swipe should still be available when its
+      // preview becomes the active list. Keep recently visited lists briefly.
+      final link = ref.keepAlive();
+      Timer? expiry;
+      ref.onCancel(
+        () => expiry = Timer(const Duration(minutes: 2), link.close),
+      );
+      ref.onResume(() => expiry?.cancel());
+      ref.onDispose(() => expiry?.cancel());
+      return ref.watch(desktopEventsReaderProvider).directory(selection);
+    });
 
 final eventDetailsProvider = FutureProvider.autoDispose
     .family<EventDetails?, EventDetailsRequest>(

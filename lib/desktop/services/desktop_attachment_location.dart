@@ -114,8 +114,7 @@ DesktopAttachment? _attachmentLocation(Uri original) {
   if (const {'feed', 'my-space', 'streaks', 'versus'}.contains(root)) {
     return handoff();
   }
-  if ((prefixed || schemeLink) && page == 'events/upcoming' ||
-      page == 'profile/account') {
+  if (page == 'profile/account') {
     return handoff();
   }
   if (path.isEmpty || page == 'home' || page == 'home/today') {
@@ -125,14 +124,20 @@ DesktopAttachment? _attachmentLocation(Uri original) {
   if (root == 'events' && sub == 'chesscom') return handoff(path);
   if (root == 'events' &&
       !prefixed &&
-      !(schemeLink && (sub == 'current' || sub == 'past'))) {
+      !(schemeLink && const {'current', 'past', 'upcoming'}.contains(sub))) {
     return local(page);
   }
-  if (page == 'events' || page == 'events/current' || page == 'events/past') {
+  if (const {
+    'events',
+    'events/current',
+    'events/past',
+    'events/upcoming',
+  }.contains(page)) {
     return local('events', {
       ...query,
       if (sub != null) 'filter': 'all',
       if (sub == 'past') 'status': 'past',
+      if (sub == 'upcoming') 'status': 'upcoming',
     });
   }
   if (page == 'board') return local('analysis');

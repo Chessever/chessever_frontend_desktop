@@ -267,6 +267,7 @@ class DesktopShell extends HookConsumerWidget {
     final tabsState = ref.watch(desktopTabsProvider);
     final paneHasPhoneHeader =
         (phonePaneHasFloatingSearch(tabsState.active?.kind) ||
+            tabsState.active?.kind == TabKind.events ||
             tabsState.active?.kind == TabKind.tournamentDetail ||
             tabsState.active?.kind == TabKind.eventDetail ||
             tabsState.active?.kind == TabKind.board) &&

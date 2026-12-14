@@ -461,7 +461,17 @@ class _PhoneWebHomeState extends State<PhoneWebHome> {
         MediaQuery.disableAnimationsOf(context)
             ? Duration.zero
             : const Duration(milliseconds: 210);
-    final tabs = _Titles(controller: _pages, page: _page, onTap: _select);
+    final tabs = PhoneSectionTitles(
+      controller: _pages,
+      labels: [for (final page in _Page.values) page.title],
+      selected: _page.index,
+      onTap: (index) => _select(_Page.values[index]),
+      position:
+          () =>
+              _pages.hasClients && _pages.position.hasContentDimensions
+                  ? _pages.page ?? _page.index.toDouble()
+                  : _page.index.toDouble(),
+    );
     return Column(
       children: [
         Padding(padding: const EdgeInsets.fromLTRB(8, 6, 8, 0), child: tabs),
@@ -813,15 +823,21 @@ class _RetainedTodayState extends State<_RetainedToday>
   }
 }
 
-class _Titles extends StatelessWidget {
-  const _Titles({
+/// The three pinned pages on Home and Events share a finger-following underline.
+class PhoneSectionTitles extends StatelessWidget {
+  const PhoneSectionTitles({
+    super.key,
     required this.controller,
-    required this.page,
+    required this.labels,
+    required this.selected,
+    required this.position,
     required this.onTap,
-  });
-  final PageController controller;
-  final _Page page;
-  final ValueChanged<_Page> onTap;
+  }) : assert(labels.length == 3);
+  final Listenable controller;
+  final List<String> labels;
+  final int selected;
+  final double Function() position;
+  final ValueChanged<int> onTap;
 
   @override
   Widget build(BuildContext context) => SizedBox(
@@ -831,23 +847,23 @@ class _Titles extends StatelessWidget {
         Row(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            for (final tab in _Page.values)
+            for (final (index, label) in labels.indexed)
               Expanded(
                 child: Semantics(
-                  selected: tab == page,
+                  selected: index == selected,
                   child: DesktopTappable(
-                    onPress: () => onTap(tab),
+                    onPress: () => onTap(index),
                     child: Padding(
                       padding: const EdgeInsets.symmetric(horizontal: 3),
                       child: Center(
                         child: FittedBox(
                           fit: BoxFit.scaleDown,
                           child: Text(
-                            tab.title,
+                            label,
                             style: TextStyle(
                               fontSize: 19,
                               fontWeight:
-                                  tab == page
+                                  index == selected
                                       ? FontWeight.w700
                                       : FontWeight.w500,
                               color: kWhiteColor,
@@ -865,16 +881,9 @@ class _Titles extends StatelessWidget {
           child: ListenableBuilder(
             listenable: controller,
             builder: (context, _) {
-              final position =
-                  controller.hasClients &&
-                          controller.position.hasContentDimensions
-                      ? controller.page ?? page.index.toDouble()
-                      : page.index.toDouble();
+              final offset = position();
               return Align(
-                alignment: AlignmentDirectional(
-                  position.clamp(0.0, 2.0) - 1,
-                  1,
-                ),
+                alignment: AlignmentDirectional(offset.clamp(0.0, 2.0) - 1, 1),
                 child: const FractionallySizedBox(
                   widthFactor: 1 / 3,
                   child: Center(

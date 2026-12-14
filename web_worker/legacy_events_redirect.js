@@ -21,13 +21,19 @@ function directoryLocation(path, query) {
   const filter = path === '/calendar' ? 'fide' : query.get('filter') ?? DIRECTORY_ALIASES.get(path);
   if (filter === 'all' || filter === 'major') params.set('filter', 'all');
   if (filter === 'fide') params.set('filter', 'fide');
-  if (query.get('status') === 'past' || query.get('tab') === 'past') params.set('status', 'past');
+  if (filter === 'hubs') params.set('filter', 'hubs');
+  const period = query.get('status') ?? query.get('tab');
+  if (period === 'past' || period === 'current' || period === 'upcoming') params.set('status', period);
   const search = Array.from((query.get('q') ?? '').trim()).slice(0, 100).join('');
   if (search) params.set('q', search);
   const day = query.get('date') ?? '';
   if (/^[1-9]\d{3}-\d{2}-\d{2}$/.test(day)) {
     const date = new Date(day);
     if (!Number.isNaN(date.valueOf()) && date.toISOString().startsWith(day)) params.set('date', day);
+  }
+  const month = query.get('month') ?? '';
+  if (!params.has('date') && period !== 'current' && /^[1-9]\d{3}-(0[1-9]|1[0-2])$/.test(month)) {
+    params.set('month', month);
   }
   const page = query.get('page') ?? '';
   if (/^\d{1,4}$/.test(page) && Number(page) > 0) params.set('page', String(Number(page)));

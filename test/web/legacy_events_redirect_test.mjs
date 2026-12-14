@@ -11,10 +11,15 @@ test('directory aliases redirect without fetching Flutter or the Events API', as
     ['/broadcast', '/events?filter=all'],
     ['/broadcast/?filter=major&tab=past&q=World+Cup&date=2026-12-10&page=2',
       '/events?filter=all&status=past&q=World+Cup&date=2026-12-10&page=2'],
-    ['/broadcast/hubs', '/events'],
+    ['/broadcast/hubs', '/events?filter=hubs'],
     ['/broadcasts', '/events?filter=all'],
+    ['/broadcasts?tab=upcoming', '/events?filter=all&status=upcoming'],
+    ['/broadcast?tab=current&date=2026-12-10', '/events?filter=all&status=current&date=2026-12-10'],
     ['/calendar?filter=all&date=2026-02-30', '/events?filter=fide'],
-    ['/event', '/events'],
+    ['/calendar?month=2026-11', '/events?filter=fide&month=2026-11'],
+    ['/calendar?month=2026-13', '/events?filter=fide'],
+    ['/broadcast?status=current&month=2026-10', '/events?filter=all&status=current'],
+    ['/event', '/events?filter=hubs'],
   ]) {
     const response = await worker.fetch(preview(path, { method: 'HEAD' }), assets);
     assert.equal(response.status, 307);

@@ -12,6 +12,11 @@ import 'package:skeletonizer/skeletonizer.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import 'package:chessever/desktop/events/desktop_events.dart';
+import 'package:chessever/desktop/events/event_month_filter.dart';
+import 'package:chessever/desktop/events/event_directory_card.dart';
+import 'package:chessever/desktop/shell/phone_web_home.dart';
+import 'package:chessever/desktop/widgets/desktop_context_menu.dart';
+import 'package:chessever/desktop/widgets/desktop_tappable.dart';
 import 'package:chessever/desktop/events/phone_catalog_header.dart';
 import 'package:chessever/desktop/events/phone_event_header.dart';
 import 'package:chessever/desktop/events/phone_event_swipe.dart';
@@ -30,9 +35,12 @@ import 'package:chessever/desktop/widgets/scroll_edge_arrows.dart';
 import 'package:chessever/desktop/widgets/desktop_toast.dart';
 import 'package:chessever/desktop/widgets/desktop_tooltip.dart';
 import 'package:chessever/desktop/widgets/desktop_team_standings_view.dart';
+import 'package:chessever/providers/event_favorite_players_provider.dart';
+import 'package:chessever/providers/favorite_events_provider.dart';
 import 'package:chessever/repository/supabase/group_broadcast/group_broadcast.dart';
 import 'package:chessever/repository/supabase/group_broadcast/group_tour_repository.dart';
 import 'package:chessever/screens/group_event/model/tour_event_card_model.dart';
+import 'package:chessever/screens/group_event/providers/sorting_all_event_provider.dart';
 import 'package:chessever/screens/tour_detail/games_tour/providers/games_app_bar_provider.dart';
 import 'package:chessever/screens/tour_detail/games_tour/providers/games_tour_provider.dart';
 import 'package:chessever/screens/tour_detail/games_tour/models/games_app_bar_view_model.dart';
@@ -40,358 +48,7 @@ import 'package:chessever/screens/tour_detail/provider/tour_detail_mode_provider
 import 'package:chessever/screens/tour_detail/provider/tour_detail_screen_provider.dart';
 import 'package:chessever/theme/app_theme.dart';
 
-class DesktopEventsPane extends HookConsumerWidget {
-  const DesktopEventsPane({super.key, required this.tabId});
-  final String tabId;
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final selection =
-        ref.watch(
-          eventDirectoryByTabProvider.select((values) => values[tabId]),
-        ) ??
-        defaultEventDirectory;
-    final page = ref.watch(eventDirectoryPageProvider(selection));
-    final search = useTextEditingController(text: selection.query);
-    final pendingSearch = useRef<Timer?>(null);
-    final scroll = useScrollController();
-    useEffect(() => () => pendingSearch.value?.cancel(), const []);
-    useEffect(() {
-      pendingSearch.value?.cancel();
-      if (search.text.trim() != selection.query) search.text = selection.query;
-      return null;
-    }, [selection]);
-
-    void change({
-      EventDirectoryFilter? filter,
-      bool? past,
-      String? date,
-      bool clearDate = false,
-      int page = 0,
-    }) {
-      pendingSearch.value?.cancel();
-      final next = (
-        filter: filter ?? selection.filter,
-        past: past ?? selection.past,
-        query: String.fromCharCodes(search.text.trim().runes.take(100)),
-        date: clearDate ? null : date ?? selection.date,
-        page: page,
-      );
-      if (selection == next) return;
-      ref
-          .read(eventDirectoryByTabProvider.notifier)
-          .update((values) => {...values, tabId: next});
-      if (scroll.hasClients) scroll.jumpTo(0);
-    }
-
-    final today = DateTime.now().toUtc().toIso8601String().substring(0, 10);
-    void selectDate(String? date) {
-      change(
-        date: date,
-        clearDate: date == null,
-        past: date == null ? selection.past : date.compareTo(today) < 0,
-      );
-    }
-
-    void open(EventCardData card) {
-      openEventLocation(ProviderScope.containerOf(context, listen: false), (
-        slug: card.slug,
-        section: null,
-        edition: card.edition,
-        tour: null,
-        round: null,
-        coverage: null,
-        combined: false,
-      ), card: card);
-    }
-
-    final calendar = Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        _EventCalendar(
-          date: selection.date,
-          today: today,
-          onChanged: selectDate,
-        ),
-        const SizedBox(height: 12),
-        const _ChessComEventsButton(),
-      ],
-    );
-    final filters = Wrap(
-      spacing: 12,
-      runSpacing: 8,
-      children: [
-        _EventTabGroup(
-          options: {
-            for (final filter in EventDirectoryFilter.values)
-              filter: filter.label,
-          },
-          value: selection.filter,
-          onChange: (filter) => change(filter: filter),
-        ),
-        _EventTabGroup(
-          options: const {false: 'Live and upcoming', true: 'Past'},
-          value: selection.past,
-          onChange: (past) => change(past: past),
-        ),
-      ],
-    );
-    final searchField = FTextField(
-      controller: search,
-      hint: 'Search events',
-      inputFormatters: [LengthLimitingTextInputFormatter(100)],
-      onChange: (_) {
-        pendingSearch.value?.cancel();
-        if (search.value.composing.isCollapsed) {
-          pendingSearch.value = Timer(
-            const Duration(milliseconds: 300),
-            change,
-          );
-        }
-      },
-      onSubmit: (_) => change(),
-    );
-
-    return ColoredBox(
-      color: kBlackColor,
-      child: FTheme(
-        data: FThemes.zinc.dark,
-        child: Align(
-          alignment: Alignment.topCenter,
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 1280),
-            child: LayoutBuilder(
-              builder: (context, bounds) {
-                final wide = bounds.maxWidth >= 940;
-                final gutter = bounds.maxWidth >= 640 ? 24.0 : 16.0;
-                final narrowCalendar =
-                    wide
-                        ? null
-                        : Align(
-                          alignment: Alignment.centerLeft,
-                          child: ConstrainedBox(
-                            constraints: const BoxConstraints(maxWidth: 360),
-                            child: calendar,
-                          ),
-                        );
-                final list = page.when(
-                  loading: () => const _EventsLoading(),
-                  error:
-                      (_, _) => _EventsMessage(
-                        'Events could not be loaded.',
-                        onRetry:
-                            () => ref.invalidate(
-                              eventDirectoryPageProvider(selection),
-                            ),
-                      ),
-                  data:
-                      (data) => _EventDirectoryResults(
-                        key: ValueKey(selection),
-                        selection: selection,
-                        initialPage: data,
-                        scroll: scroll,
-                        onPrevious: () => change(page: selection.page - 1),
-                        onOpen: open,
-                        leading: narrowCalendar,
-                      ),
-                );
-                return Padding(
-                  padding: EdgeInsets.fromLTRB(
-                    gutter,
-                    wide ? 28 : 18,
-                    gutter,
-                    0,
-                  ),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      if (wide)
-                        Row(
-                          children: [
-                            Expanded(child: filters),
-                            const SizedBox(width: 20),
-                            SizedBox(width: 256, child: searchField),
-                          ],
-                        )
-                      else ...[
-                        filters,
-                        const SizedBox(height: 12),
-                        searchField,
-                      ],
-                      const SizedBox(height: 20),
-                      Expanded(
-                        child:
-                            wide
-                                ? Row(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  children: [
-                                    Expanded(child: list),
-                                    const SizedBox(width: 20),
-                                    SizedBox(
-                                      width: 272,
-                                      child: SingleChildScrollView(
-                                        child: calendar,
-                                      ),
-                                    ),
-                                  ],
-                                )
-                                : list,
-                      ),
-                    ],
-                  ),
-                );
-              },
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-class _EventDirectoryResults extends HookConsumerWidget {
-  const _EventDirectoryResults({
-    super.key,
-    required this.selection,
-    required this.initialPage,
-    required this.scroll,
-    required this.onPrevious,
-    required this.onOpen,
-    this.leading,
-  });
-
-  final EventDirectorySelection selection;
-  final EventDirectoryPage initialPage;
-  final ScrollController scroll;
-  final VoidCallback onPrevious;
-  final ValueChanged<EventCardData> onOpen;
-  final Widget? leading;
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final more = useState<List<EventDirectoryPage>>([]);
-    final loading = useState(false);
-    final failed = useState(false);
-    final next = (more.value.lastOrNull ?? initialPage).nextPage;
-
-    Future<void> loadMore() async {
-      final requestPage = (more.value.lastOrNull ?? initialPage).nextPage;
-      if (loading.value || requestPage == null) return;
-      loading.value = true;
-      failed.value = false;
-      try {
-        final page = await ref.read(desktopEventsReaderProvider).directory((
-          filter: selection.filter,
-          past: selection.past,
-          query: selection.query,
-          date: selection.date,
-          page: requestPage,
-        ));
-        if (context.mounted) more.value = [...more.value, page];
-      } catch (_) {
-        if (context.mounted) failed.value = true;
-      } finally {
-        if (context.mounted) loading.value = false;
-      }
-    }
-
-    final groups = <String, List<EventCardData>>{};
-    final seen = <String>{};
-    for (final page in [initialPage, ...more.value]) {
-      for (final group in page.groups.entries) {
-        groups
-            .putIfAbsent(group.key, () => [])
-            .addAll(group.value.where((card) => seen.add(card.slug)));
-      }
-    }
-
-    return NotificationListener<ScrollUpdateNotification>(
-      onNotification: (notification) {
-        if (notification.depth == 0 &&
-            notification.metrics.extentAfter < 200 &&
-            !failed.value &&
-            !loading.value &&
-            next != null) {
-          WidgetsBinding.instance.addPostFrameCallback((_) {
-            if (context.mounted && !failed.value) unawaited(loadMore());
-          });
-        }
-        return false;
-      },
-      child: ListView(
-        controller: scroll,
-        padding: const EdgeInsets.only(bottom: 40),
-        children: [
-          if (leading case final content?) ...[
-            content,
-            const SizedBox(height: 20),
-          ],
-          if (groups.values.every((group) => group.isEmpty))
-            const _EventsMessage('No events match these filters.'),
-          for (final MapEntry(:key, :value) in groups.entries)
-            if (value.isNotEmpty) ...[
-              const Divider(height: 1, color: kDividerColor),
-              Padding(
-                padding: const EdgeInsets.only(top: 10, bottom: 12),
-                child: Text(
-                  key,
-                  style: const TextStyle(
-                    fontSize: 20,
-                    fontWeight: FontWeight.w600,
-                    color: kWhiteColor,
-                  ),
-                ),
-              ),
-              LayoutBuilder(
-                builder: (context, bounds) {
-                  const gap = 12.0;
-                  final width =
-                      bounds.maxWidth >= 600
-                          ? (bounds.maxWidth - gap) / 2
-                          : bounds.maxWidth;
-                  return Wrap(
-                    spacing: gap,
-                    runSpacing: gap,
-                    children: [
-                      for (final card in value)
-                        SizedBox(
-                          width: width,
-                          child: _DirectoryCard(
-                            card: card,
-                            onOpen: () => onOpen(card),
-                          ),
-                        ),
-                    ],
-                  );
-                },
-              ),
-              const SizedBox(height: 38),
-            ],
-          Wrap(
-            spacing: 8,
-            children: [
-              if (selection.page > 0)
-                DesktopDialogButton(
-                  label: 'Previous page',
-                  onPress: onPrevious,
-                ),
-              if (next != null)
-                DesktopDialogButton(
-                  label:
-                      loading.value
-                          ? 'Loading events…'
-                          : failed.value
-                          ? 'Retry loading events'
-                          : 'Load more',
-                  onPress: loading.value ? null : loadMore,
-                ),
-            ],
-          ),
-        ],
-      ),
-    );
-  }
-}
+part 'event_directory.dart';
 
 class _EventTabGroup<T> extends StatelessWidget {
   const _EventTabGroup({
@@ -453,32 +110,24 @@ class _EventTextButton extends StatelessWidget {
     required this.label,
     required this.onPress,
     this.selected = false,
-    this.border = Colors.transparent,
-    this.semanticLabel,
-    this.compact = false,
   });
   final String label;
   final VoidCallback? onPress;
   final bool selected;
-  final Color border;
-  final String? semanticLabel;
-  final bool compact;
-
   @override
   Widget build(BuildContext context) => FButton.raw(
     selected: selected,
-    style: _eventButtonStyle(selected: selected, border: border),
+    style: _eventButtonStyle(selected: selected),
     onPress: onPress,
     child: ConstrainedBox(
       constraints: const BoxConstraints(minHeight: 36),
       child: Padding(
-        padding: EdgeInsets.symmetric(horizontal: compact ? 0 : 12),
+        padding: const EdgeInsets.symmetric(horizontal: 12),
         child: Center(
           widthFactor: 1,
           heightFactor: 1,
           child: Text(
             label,
-            semanticsLabel: semanticLabel,
             textAlign: TextAlign.center,
             style: TextStyle(
               fontSize: 13,
@@ -488,162 +137,6 @@ class _EventTextButton extends StatelessWidget {
           ),
         ),
       ),
-    ),
-  );
-}
-
-class _EventCalendar extends HookWidget {
-  const _EventCalendar({
-    required this.date,
-    required this.today,
-    required this.onChanged,
-  });
-  final String? date;
-  final String today;
-  final ValueChanged<String?> onChanged;
-
-  @override
-  Widget build(BuildContext context) {
-    final initial = DateTime.parse(date ?? today);
-    final month = useState(DateTime.utc(initial.year, initial.month));
-    useEffect(() {
-      if (date != null) {
-        WidgetsBinding.instance.addPostFrameCallback((_) {
-          if (context.mounted) {
-            month.value = DateTime.utc(initial.year, initial.month);
-          }
-        });
-      }
-      return null;
-    }, [date]);
-    final shown = month.value;
-    final leading = shown.weekday - 1;
-    final days = DateTime.utc(shown.year, shown.month + 1, 0).day;
-    void changeMonth(int step) {
-      month.value = DateTime.utc(shown.year, shown.month + step);
-    }
-
-    return Container(
-      padding: const EdgeInsets.all(12),
-      decoration: BoxDecoration(
-        color: kPopUpColor,
-        border: Border.all(color: kDividerColor),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Row(
-            children: [
-              _EventTextButton(
-                label: '‹',
-                semanticLabel: 'Previous month',
-                onPress:
-                    shown.year == 1000 && shown.month == 1
-                        ? null
-                        : () => changeMonth(-1),
-              ),
-              Expanded(
-                child: Text(
-                  DateFormat('MMMM yyyy').format(shown),
-                  textAlign: TextAlign.center,
-                  style: const TextStyle(
-                    fontSize: 14,
-                    fontWeight: FontWeight.w600,
-                    color: kWhiteColor,
-                  ),
-                ),
-              ),
-              _EventTextButton(
-                label: '›',
-                semanticLabel: 'Next month',
-                onPress:
-                    shown.year == 9999 && shown.month == 12
-                        ? null
-                        : () => changeMonth(1),
-              ),
-            ],
-          ),
-          const SizedBox(height: 4),
-          Row(
-            children: [
-              for (final day in const [
-                'Mon',
-                'Tue',
-                'Wed',
-                'Thu',
-                'Fri',
-                'Sat',
-                'Sun',
-              ])
-                Expanded(
-                  child: Center(
-                    child: Text(
-                      day,
-                      style: TextStyle(fontSize: 11, color: kWhiteColor70),
-                    ),
-                  ),
-                ),
-            ],
-          ),
-          const SizedBox(height: 8),
-          for (var offset = 0; offset < leading + days; offset += 7)
-            Row(
-              children: [
-                for (var weekday = 0; weekday < 7; weekday++)
-                  Expanded(
-                    child: _day(shown, offset + weekday - leading + 1, days),
-                  ),
-              ],
-            ),
-          const SizedBox(height: 6),
-          const Divider(height: 1, color: kDividerColor),
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              _EventTextButton(
-                label: 'Today',
-                onPress: () {
-                  final day = DateTime.parse(today);
-                  month.value = DateTime.utc(day.year, day.month);
-                  onChanged(today);
-                },
-              ),
-              if (date != null)
-                _EventTextButton(
-                  label: 'Clear date',
-                  onPress: () => onChanged(null),
-                ),
-            ],
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _day(DateTime month, int day, int count) {
-    if (day < 1 || day > count) return const SizedBox(height: 36);
-    final value = DateTime.utc(month.year, month.month, day);
-    final key = DateFormat('yyyy-MM-dd').format(value);
-    return _EventTextButton(
-      label: '$day',
-      semanticLabel: DateFormat.yMMMd().format(value),
-      compact: true,
-      selected: key == date,
-      border: key == today ? kActiveCalendarColor : Colors.transparent,
-      onPress: () => onChanged(key == date ? null : key),
-    );
-  }
-}
-
-class _ChessComEventsButton extends StatelessWidget {
-  const _ChessComEventsButton();
-
-  @override
-  Widget build(BuildContext context) => IntrinsicWidth(
-    child: _EventTextButton(
-      label: 'Chess.com events',
-      border: kWhiteColor70,
-      onPress: () => launchUrl(Uri.https('chessever.com', '/events/chesscom')),
     ),
   );
 }
@@ -659,176 +152,38 @@ String _eventDate(String? value) {
   return date == null ? value ?? '' : DateFormat.yMMMd('en_US').format(date);
 }
 
-String _eventDates(EventCardData card) {
-  final start = card.start;
-  final end = card.end;
-  if (start == null ||
-      end == null ||
-      start.split('T').first == end.split('T').first) {
-    return _eventDate(start ?? end);
-  }
-  final date = _eventUtcDate(start);
-  final left = date == null ? start : DateFormat('MMM d').format(date);
-  return '$left–${_eventDate(end)}';
-}
-
 const _eventMetaStyle = TextStyle(
   fontSize: 12,
   height: 1.3,
   color: kWhiteColor70,
 );
 
-class _DirectoryCard extends StatelessWidget {
-  const _DirectoryCard({required this.card, required this.onOpen});
-  final EventCardData card;
-  final VoidCallback onOpen;
+class _LiveEventStatus extends StatelessWidget {
+  const _LiveEventStatus();
 
   @override
   Widget build(BuildContext context) {
-    final startsAt = DateTime.tryParse(card.startsAt ?? '')?.toUtc();
-    final date = _eventDates(card);
-    final time =
-        startsAt == null
-            ? ''
-            : "${DateFormat.jm('en_US').format(startsAt)} UTC";
-    final dateTime = [
-      date,
-      time,
-    ].where((value) => value.isNotEmpty).join(' · ');
-    return FButton.raw(
-      style: _eventButtonStyle(
-        fill: kPopUpColor,
-        border: kDividerColor,
-        radius: 0,
-      ),
-      onPress: onOpen,
-      child: Container(
-        constraints: const BoxConstraints(minHeight: 98),
-        padding: const EdgeInsets.all(16),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Expanded(
-                  child: Text(
-                    card.title,
-                    style: const TextStyle(
-                      color: kWhiteColor,
-                      fontSize: 16,
-                      fontWeight: FontWeight.w600,
-                      height: 1.32,
-                    ),
-                  ),
-                ),
-                const SizedBox(width: 8),
-                const Icon(Icons.arrow_forward, size: 16, color: kWhiteColor70),
-              ],
-            ),
-            const SizedBox(height: 10),
-            Row(
-              crossAxisAlignment: CrossAxisAlignment.end,
-              children: [
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      if (dateTime.isNotEmpty)
-                        Text(dateTime, style: _eventMetaStyle),
-                      if (card.location case final location?
-                          when location.isNotEmpty)
-                        Padding(
-                          padding: const EdgeInsets.only(top: 4),
-                          child: Row(
-                            children: [
-                              const Icon(
-                                Icons.location_on_outlined,
-                                size: 12,
-                                color: kWhiteColor70,
-                              ),
-                              const SizedBox(width: 4),
-                              Expanded(
-                                child: Text(
-                                  location,
-                                  style: _eventMetaStyle,
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                    ],
-                  ),
-                ),
-                const SizedBox(width: 8),
-                _EventStatus(state: card.state, startsAt: startsAt),
-              ],
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-class _EventStatus extends HookWidget {
-  const _EventStatus({required this.state, this.startsAt});
-  final String state;
-  final DateTime? startsAt;
-
-  @override
-  Widget build(BuildContext context) {
-    final now = useState(DateTime.now());
-    useEffect(() {
-      if (startsAt == null || state != 'upcoming') return null;
-      final timer = Timer.periodic(
-        const Duration(minutes: 1),
-        (_) => now.value = DateTime.now(),
-      );
-      return timer.cancel;
-    }, [startsAt, state]);
-    final remaining = startsAt?.difference(now.value);
-    final countdown =
-        state == 'upcoming' && remaining != null && !remaining.isNegative;
-    final label = switch (state) {
-      'live' => 'LIVE',
-      'past' => 'FINISHED',
-      _ when !countdown => 'UPCOMING',
-      _ when remaining.inDays > 0 =>
-        'in ${remaining.inDays}d ${remaining.inHours % 24}h',
-      _ when remaining.inHours > 0 =>
-        'in ${remaining.inHours}h ${remaining.inMinutes % 60}m',
-      _ => 'in ${remaining.inMinutes.clamp(1, 60)}m',
-    };
-    final color = switch (state) {
-      'live' => kRedColor,
-      'past' => kWhiteColor70,
-      _ => kActiveCalendarColor,
-    };
+    const color = kRedColor;
     return Row(
       mainAxisSize: MainAxisSize.min,
       children: [
-        if (state == 'live') ...[
-          Container(
-            width: 6,
-            height: 6,
-            decoration: BoxDecoration(
-              color: color,
-              shape: BoxShape.circle,
-              boxShadow: [BoxShadow(color: color, blurRadius: 4)],
-            ),
+        Container(
+          width: 6,
+          height: 6,
+          decoration: BoxDecoration(
+            color: color,
+            shape: BoxShape.circle,
+            boxShadow: [BoxShadow(color: color, blurRadius: 4)],
           ),
-          const SizedBox(width: 6),
-        ],
-        Text(
-          label,
+        ),
+        const SizedBox(width: 6),
+        const Text(
+          'LIVE',
           style: TextStyle(
             color: color,
             fontSize: 11,
             fontWeight: FontWeight.w600,
-            letterSpacing: countdown ? 0 : 1,
+            letterSpacing: 1,
           ),
         ),
       ],
@@ -1570,7 +925,7 @@ class _EventHero extends StatelessWidget {
                     if (card.state == 'live')
                       const Padding(
                         padding: EdgeInsets.only(top: 8),
-                        child: _EventStatus(state: 'live'),
+                        child: _LiveEventStatus(),
                       ),
                   ],
                 ),

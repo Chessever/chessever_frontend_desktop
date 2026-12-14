@@ -284,8 +284,9 @@ class WebUrlSync {
             final from = parseEventDirectory(Uri.parse(previous.path));
             final to = parseEventDirectory(Uri.parse(path));
             if (from.filter == to.filter &&
-                from.past == to.past &&
+                from.period == to.period &&
                 from.date == to.date &&
+                from.month == to.month &&
                 from.query != to.query) {
               _pages[_index] = _capture(
                 container,
