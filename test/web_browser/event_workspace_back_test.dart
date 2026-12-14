@@ -195,6 +195,34 @@ void main() {
     },
   );
 
+  test(
+    'wide search resolves its first move in one entry, then records moves',
+    () async {
+      final search =
+          Uri(
+            path: '/games/search',
+            queryParameters: {
+              'fen':
+                  'rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq e3 0 1',
+            },
+          ).toString();
+      history.replaceState(null, '', search);
+      await WebUrlSync.start(container, viewport: () => const Size(1400, 900));
+      final tab = await showGame('UKMTO5qg');
+      await play(tab, 1);
+      await play(tab, 2);
+      await traverse(() => history.back());
+      expect(path(), '/games/UKMTO5qg?ply=1');
+      await traverse(() => history.back());
+      expect(path(), search);
+      await traverse(() => history.forward());
+      expect(path(), '/games/UKMTO5qg?ply=1');
+      expect(container.read(boardPaneSessionByTabIdProvider)[tab]?.pointer, [
+        0,
+      ]);
+    },
+  );
+
   test('resize to wide keeps move-by-move browser history', () async {
     history.replaceState(null, '', '/events');
     var viewport = const Size(740, 360);

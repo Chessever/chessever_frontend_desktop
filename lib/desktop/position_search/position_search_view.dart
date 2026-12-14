@@ -43,11 +43,8 @@ class _PositionSearchViewState extends ConsumerState<PositionSearchView> {
   String? get _referral => widget.location.queryParameters['referral'];
   final _games = <String, PositionMatch>{};
   int _page = 0;
-  bool _busy = false,
-      _failed = false,
-      _more = false,
-      _editing = false,
-      _invalid = false;
+  String? _failure;
+  bool _busy = false, _more = false, _editing = false, _invalid = false;
 
   @override
   void initState() {
@@ -66,7 +63,7 @@ class _PositionSearchViewState extends ConsumerState<PositionSearchView> {
     if (_busy || _fen == null) return;
     setState(() {
       _busy = true;
-      _failed = false;
+      _failure = null;
     });
     try {
       final result = await fetchPositionMatches(
@@ -83,10 +80,15 @@ class _PositionSearchViewState extends ConsumerState<PositionSearchView> {
         _page++;
         _busy = false;
       });
-    } on Exception {
+    } on Exception catch (error) {
       if (mounted) {
         setState(() {
-          _failed = true;
+          _failure =
+              error is TimeoutException
+                  ? 'Position search timed out.'
+                  : _page == 0
+                  ? 'Could not load matching games.'
+                  : 'Could not load more games.';
           _busy = false;
         });
       }
@@ -106,7 +108,7 @@ class _PositionSearchViewState extends ConsumerState<PositionSearchView> {
         _editing = false;
         _input.text = fen;
       });
-      if (_failed) unawaited(_load());
+      if (_failure != null) unawaited(_load());
       return;
     }
     unawaited(
@@ -324,15 +326,10 @@ class _PositionSearchViewState extends ConsumerState<PositionSearchView> {
 
   Widget _tail() {
     if (_busy) return const Center(child: Text('Finding games…', style: _hint));
-    if (_failed) {
+    if (_failure case final failure?) {
       return Column(
         children: [
-          Text(
-            _page == 0
-                ? 'Could not load matching games.'
-                : 'Could not load more games.',
-            style: _hint,
-          ),
+          Text(failure, style: _hint),
           const SizedBox(height: 10),
           _action('Retry', _load, icon: FIcons.refreshCw),
         ],

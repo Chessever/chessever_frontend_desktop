@@ -48,6 +48,20 @@ String? normalizeSearchFen(String raw) {
   }
 }
 
+/// Replay and shared links may use different move counters or retain an
+/// uncapturable en passant square. Legal captures still distinguish positions.
+bool matchesSearchPosition(String requested, String actual) {
+  String key(String fen) => Chess.fromSetup(
+    Setup.parseFen(fen),
+    ignoreImpossibleCheck: true,
+  ).fen.split(' ').take(4).join(' ');
+  try {
+    return key(requested) == key(actual);
+  } on Exception {
+    return false;
+  }
+}
+
 // Match normalizeAffiliateCode on chessever.com.
 String? _referral(String? value) {
   final code = value?.toLowerCase().replaceAll(RegExp(r'[^a-z0-9_-]'), '');

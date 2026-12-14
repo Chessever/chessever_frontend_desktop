@@ -207,7 +207,7 @@ void main() {
       final c = await _show(
         tester,
         MockClient(
-          (_) async => ++requests == 1 ? http.Response('', 503) : _page([]),
+          (_) async => ++requests == 1 ? http.Response('', 429) : _page([]),
         ),
         fen: 'invalid',
       );
@@ -225,6 +225,47 @@ void main() {
       expect(find.textContaining('No matching games'), findsOneWidget);
     },
   );
+  testWidgets('a temporary upstream failure retries the same search once', (
+    tester,
+  ) async {
+    final urls = <Uri>[];
+    await _show(
+      tester,
+      MockClient((r) async {
+        urls.add(r.url);
+        return urls.length == 1 ? http.Response('', 502) : _page([0]);
+      }),
+    );
+    await tester.pump(const Duration(milliseconds: 400));
+    await tester.pumpAndSettle();
+    expect(urls, [urls.first, urls.first]);
+    expect(find.text('1–0'), findsOneWidget);
+    expect(find.text('Retry'), findsNothing);
+  });
+
+  testWidgets('slow responses can finish and timeout leaves a retry', (
+    tester,
+  ) async {
+    var requests = 0;
+    final pending = Completer<http.Response>();
+    await _show(
+      tester,
+      MockClient((_) async {
+        requests++;
+        return pending.future;
+      }),
+    );
+    await tester.pump(const Duration(seconds: 14));
+    expect(find.text('Finding games…'), findsOneWidget);
+    await tester.pump(const Duration(seconds: 7));
+    expect(find.text('Position search timed out.'), findsOneWidget);
+    expect(find.text('Retry'), findsOneWidget);
+    pending.complete(_page([0]));
+    await tester.pumpAndSettle();
+    expect(requests, 1);
+    expect(find.text('1–0'), findsNothing);
+  });
+
   testWidgets(
     'paging keeps earlier matches on error and removes repeated IDs',
     (tester) async {
@@ -233,14 +274,18 @@ void main() {
         tester,
         MockClient((r) async {
           pages.add(r.url.queryParameters['page']!);
-          if (pages.length == 2) return http.Response('', 503);
+          if (pages.length == 2 || pages.length == 3) {
+            return http.Response('', 503);
+          }
           return pages.length == 1 ? _page([0], more: true) : _page([0, 1]);
         }),
       );
       await _tap(tester, 'Load more games');
+      await tester.pump(const Duration(milliseconds: 400));
+      await tester.pumpAndSettle();
       expect(find.text('1–0'), findsOneWidget);
       await _tap(tester, 'Retry');
-      expect(pages, ['0', '1', '1']);
+      expect(pages, ['0', '1', '1', '1']);
       expect(find.text('1–0'), findsOneWidget);
       expect(find.text('½–½'), findsOneWidget);
       expect(find.text('Load more games'), findsNothing);

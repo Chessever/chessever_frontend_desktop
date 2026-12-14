@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:chessever/desktop/services/public_website_api.dart';
@@ -71,9 +72,25 @@ Future<PositionResults> fetchPositionMatches(
   final address = publicWebsiteApi(
     '/api/games/search',
   ).replace(queryParameters: {'fen': fen, 'page': page.toString()});
-  final response = await client
-      .get(address)
-      .timeout(const Duration(seconds: 12));
+  // A cold website lookup can outlast the first render by several seconds.
+  // Keep one deadline across both attempts. Don't retry validation failures,
+  // rate limits or an outstanding request that hit the deadline.
+  var expired = false;
+  Future<http.Response> request() async {
+    final response = await client.get(address);
+    if (!const {502, 503, 504}.contains(response.statusCode)) return response;
+    await Future<void>.delayed(const Duration(milliseconds: 350));
+    if (expired) return response;
+    return client.get(address);
+  }
+
+  final response = await request().timeout(
+    const Duration(seconds: 20),
+    onTimeout: () {
+      expired = true;
+      throw TimeoutException('Position search timed out');
+    },
+  );
   if (response.statusCode != 200) {
     throw http.ClientException('Position lookup failed');
   }
