@@ -121,7 +121,18 @@ EventLocation? calendarEventFallback(Uri uri) {
       : parseEventLocation(_path(['events', slug, 'about'], const {}));
 }
 
-enum EventSection { about, games, players, results, schedule, news }
+enum EventSection {
+  about('About'),
+  games('Games'),
+  players('Players'),
+  results('Results'),
+  schedule('Schedule'),
+  news('News');
+
+  const EventSection(this.label);
+
+  final String label;
+}
 
 typedef EventLocation =
     ({
@@ -246,7 +257,12 @@ String openEventLocation(
           : null;
   final id =
       existing?.id ??
-      tabs.open(TabKind.eventDetail, reuseExisting: false, focus: focus);
+      tabs.open(
+        TabKind.eventDetail,
+        title: card?.title,
+        reuseExisting: false,
+        focus: focus,
+      );
   container
       .read(eventLocationByTabProvider.notifier)
       .update((values) => {...values, id: location});

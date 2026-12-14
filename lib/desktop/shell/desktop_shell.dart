@@ -985,15 +985,8 @@ class DesktopShell extends HookConsumerWidget {
                                       !tabsState.isHomeVisible &&
                                       !eventHasHeader)
                                     CompactWebToolbar(
-                                      title: switch (tabsState.active?.kind) {
-                                        TabKind.tournaments => 'ChessEver',
-                                        TabKind.tournamentDetail ||
-                                        TabKind.eventDetail ||
-                                        TabKind.events => 'Events',
-                                        _ =>
-                                          tabsState.active?.title ??
-                                              'ChessEver',
-                                      },
+                                      title:
+                                          tabsState.active?.title ?? 'ChessEver',
                                       onBack: goBackFromCompactWorkspace,
                                       onSearch:
                                           () => unawaited(openCommandPalette()),

@@ -132,7 +132,7 @@ extension TabKindLabel on TabKind {
       case TabKind.favorites:
         return 'Favorites';
       case TabKind.players:
-        return 'Player';
+        return 'Prepare';
       case TabKind.rankings:
         return 'Rankings';
       case TabKind.calendar:

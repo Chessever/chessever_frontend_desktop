@@ -9,6 +9,7 @@ import 'package:chessever/desktop/auth/desktop_auth_gate.dart';
 import 'package:chessever/desktop/auth/desktop_guest_gate.dart';
 import 'package:chessever/desktop/services/desktop_build_identity.dart';
 import 'package:chessever/desktop/services/engine/macos_chip_guard.dart';
+import 'package:chessever/desktop/state/desktop_page_title.dart';
 import 'package:chessever/desktop/widgets/desktop_native_update_menu_bridge.dart';
 import 'package:chessever/desktop/widgets/desktop_paywall_dialog.dart';
 import 'package:chessever/desktop/widgets/desktop_window_frame.dart';
@@ -83,8 +84,11 @@ class _DesktopAppState extends ConsumerState<DesktopApp> {
 
   @override
   Widget build(BuildContext context) {
+    final appName = DesktopBuildIdentity.current.displayName;
+    final pageTitle = ref.watch(desktopPageTitleProvider);
     return MaterialApp(
-      title: DesktopBuildIdentity.current.displayName,
+      onGenerateTitle:
+          (_) => pageTitle == null ? appName : '$pageTitle | $appName',
       debugShowCheckedModeBanner: false,
       theme: _appTheme,
       darkTheme: _appTheme,
