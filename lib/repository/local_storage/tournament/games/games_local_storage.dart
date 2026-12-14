@@ -331,10 +331,20 @@ class GamesLocalStorage {
                 afterPriorityRound: afterPriorityRound,
               );
 
-      _rememberRecentTourFetch(tourId, games);
-      _saveGamesToCache(tourId, games);
+      // A knockout's tiebreak order lives in the PGN `[Round]` tag; fill it
+      // for the few games that need it (contract §5).
+      var ordered = games;
+      if (knockoutLegGameIdsNeedingPgn(games).isNotEmpty) {
+        try {
+          ordered = await repository.withKnockoutLegPgns(games);
+        } catch (_) {
+          // Never lose the list over its order.
+        }
+      }
+      _rememberRecentTourFetch(tourId, ordered);
+      _saveGamesToCache(tourId, ordered);
 
-      return games;
+      return ordered;
     } catch (error, st) {
       ref.read(loggerProvider).logError(error, st);
       rethrow;

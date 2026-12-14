@@ -11,7 +11,8 @@ import 'package:chessever/desktop/widgets/tournament_bracket_canvas.dart';
 import 'package:chessever/repository/supabase/game/games.dart';
 import 'package:chessever/screens/tour_detail/bracket/models/knockout_bracket.dart';
 import 'package:chessever/screens/tour_detail/bracket/utils/bracket_game_result.dart';
-import 'package:chessever/screens/tour_detail/bracket/utils/knockout_stage_parser.dart';
+import 'package:chessever/screens/tour_detail/bracket/utils/knockout_bracket_builder.dart';
+import 'package:chessever/screens/tour_detail/bracket/utils/knockout_round_name.dart';
 import 'package:chessever/screens/tour_detail/bracket/widgets/bracket_graph_layout.dart';
 import 'package:chessever/theme/app_theme.dart';
 import 'package:chessever/desktop/widgets/desktop_spinner.dart';
@@ -627,6 +628,7 @@ class _DesktopBracketMatchInspector extends StatelessWidget {
                       child: _DesktopBracketLegRow(
                         game: game,
                         index: index,
+                        label: knockoutMatchLegLabel(match.games, index),
                         onActivate: () => onOpenGame(game),
                       ),
                     ),
@@ -645,11 +647,15 @@ class _DesktopBracketLegRow extends StatelessWidget {
   const _DesktopBracketLegRow({
     required this.game,
     required this.index,
+    required this.label,
     required this.onActivate,
   });
 
   final Games game;
   final int index;
+
+  /// [knockoutMatchLegLabel]: "Game 2", "Game 5 · Tiebreak", "Armageddon".
+  final String label;
   final VoidCallback onActivate;
 
   @override
@@ -692,7 +698,7 @@ class _DesktopBracketLegRow extends StatelessWidget {
                   ),
                   const SizedBox(height: 3),
                   Text(
-                    bracketLegLabel(game.roundName) ?? board,
+                    label,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: const TextStyle(
@@ -726,28 +732,72 @@ class _DesktopBracketLegRow extends StatelessWidget {
   }
 }
 
-/// A game's leg inside its match, as the match inspector lists it.
+/// A match leg's label in the match details (contract §5), the phone's
+/// `knockoutMatchLegLabel` (knockout_match_sheet.dart) line for line.
 ///
-/// The inspector already names the stage, so "Finals | Game 2" reads "Game
-/// 2". Game and leg numbers and English deciders (Rapid, Blitz, Armageddon,
-/// Tiebreak) keep their own words; any other decider reads "Tiebreaks"
-/// ("Semifinals | Eşitlik Bozma Maçları", Turkish for tiebreak games). A name
-/// with no stage before a pipe is shown as published. Null when the game
-/// carries no round name.
+/// When the match's `[Round "A.B"]` tags number its games (their first
+/// parts differ), the label is "Game A", with the leg kind after it for a
+/// tiebreak or decider ("Game 5 · Tiebreak"). Otherwise legs are counted by
+/// kind: "Game 2", "Tiebreak 1", "Rapid tiebreak 2". The kind is read from
+/// the round slug in any language ("esitlik-bozma-maclar", "desempate").
 @visibleForTesting
-String? bracketLegLabel(String? roundName) {
-  final name = roundName?.trim() ?? '';
-  if (name.isEmpty) return null;
-  final pipe = name.indexOf('|');
-  if (pipe <= 0) return name;
-  final stage = resolveLogicalKnockoutStage(name.substring(0, pipe), '');
-  final leg = name.substring(pipe + 1).trim();
-  if (stage == null || leg.isEmpty) return name;
-  final known = RegExp(
-    r'^(?:game|leg|tie[ -]?breaks?|rapid|blitz|bullet|armageddon|sudden[ -]?death|play[ -]?offs?)\b',
-    caseSensitive: false,
-  );
-  return known.hasMatch(leg) ? leg : 'Tiebreaks';
+String knockoutMatchLegLabel(List<Games> games, int index) {
+  final kinds = [for (final game in games) _legKindOf(game)];
+  final kind = kinds[index];
+  final tags = roundTagGameOrder(games.map((game) => game.pgn));
+  if (tags.firstPartIsGame) {
+    final gameNumber = tags.byPgn[games[index].pgn];
+    if (gameNumber != null) {
+      final suffix = _legSuffix(kind);
+      return suffix == null ? 'Game $gameNumber' : 'Game $gameNumber · $suffix';
+    }
+  }
+  final sameKindBefore =
+      kinds.take(index).where((candidate) => candidate == kind).length;
+  return switch (kind) {
+    _LegKind.game => 'Game ${sameKindBefore + 1}',
+    _LegKind.rapid => 'Rapid tiebreak ${sameKindBefore + 1}',
+    _LegKind.blitz => 'Blitz tiebreak ${sameKindBefore + 1}',
+    _LegKind.tiebreak => 'Tiebreak ${sameKindBefore + 1}',
+    _LegKind.decider => 'Armageddon',
+  };
+}
+
+enum _LegKind { game, rapid, blitz, tiebreak, decider }
+
+String? _legSuffix(_LegKind kind) => switch (kind) {
+  _LegKind.game => null,
+  _LegKind.rapid => 'Rapid tiebreak',
+  _LegKind.blitz => 'Blitz tiebreak',
+  _LegKind.tiebreak => 'Tiebreak',
+  _LegKind.decider => 'Armageddon',
+};
+
+_LegKind _legKindOf(Games game) {
+  for (final text in [
+    game.roundSlug.replaceAll(RegExp(r'[-_]+'), ' '),
+    game.name ?? '',
+  ]) {
+    final parsed = parseKnockoutRoundName(text);
+    switch (parsed.legKind) {
+      case KnockoutLegKind.decider:
+        return _LegKind.decider;
+      case KnockoutLegKind.tiebreak:
+      case KnockoutLegKind.timeControl:
+        final folded = foldKnockoutRoundName(text);
+        if (RegExp(r'\b(?:rapid|hizli|rapida|rapide)\b').hasMatch(folded)) {
+          return _LegKind.rapid;
+        }
+        if (RegExp(r'\bblitz\b').hasMatch(folded) || folded.contains('блиц')) {
+          return _LegKind.blitz;
+        }
+        return _LegKind.tiebreak;
+      case KnockoutLegKind.game:
+      case KnockoutLegKind.none:
+        continue;
+    }
+  }
+  return _LegKind.game;
 }
 
 KnockoutMatch? _findMatch(KnockoutBracket bracket, String? key) {

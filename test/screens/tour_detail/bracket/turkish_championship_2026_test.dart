@@ -407,6 +407,103 @@ void main() {
         isTrue,
       );
     });
+
+    // Production since 14 Dec: the data hub added game 6, a result with no
+    // moves (`h00JBuVB`, [Round "6.2"], 0-1). The match is 7 games, 4–3.
+    // `[Round "A.B"]` is game A, board B (contract §5): the games read 1 to 7
+    // by A. Sorting by B put game 7 (`7.1`) first.
+    final sevenGames = [
+      ..._yildizHaznedarogluGames().where(
+        (game) =>
+            (game.roundId == '4QOOC8mL' ||
+                game.roundId == '6OjeXxtw' ||
+                game.roundId == 'XMFH3MHF') &&
+            game.id != 'afuZvXEF',
+      ),
+      _resultOnlyGame6(),
+      // Game 7 as stored now: the data hub corrected its colours
+      // (Haznedaroglu White, 1-0), the armageddon he won officially.
+      _g(
+        'afuZvXEF',
+        'XMFH3MHF',
+        10,
+        _haznedaroglu,
+        _yildiz,
+        '1-0',
+        '7.1',
+        5,
+        18,
+      ),
+    ];
+    const gameOrder = [
+      'TFMsKrDV', // 1.8
+      'DJoYdKZg', // 2.8
+      'NDhNjep0', // 3.2
+      'Cz8tLcdg', // 4.2
+      'Ts89yMUC', // 5.2
+      'h00JBuVB', // 6.2, result only
+      'afuZvXEF', // 7.1
+    ];
+
+    test('the bracket lists the 7 games by [Round] game number', () {
+      final bracket = _bracket(
+        games: [
+          ...sevenGames,
+          // The round-of-16 match Haznedaroglu went on to play.
+          ..._yildizHaznedarogluGames().where(
+            (game) => game.players!.any((p) => p.name == 'Tarhan, Adar'),
+          ),
+        ],
+      );
+      final round1 = _stage(bracket, 'Round 1').matches.single;
+      expect(round1.games.map((game) => game.id), gameOrder);
+      final haznedarogluFirst = round1.participant1.name.startsWith('Hazne');
+      expect(
+        (
+          haznedarogluFirst
+              ? round1.participant1Score
+              : round1.participant2Score,
+          haznedarogluFirst
+              ? round1.participant2Score
+              : round1.participant1Score,
+        ),
+        (4.0, 3.0),
+      );
+      expect(round1.winner?.name, 'Haznedaroglu, Kivanc');
+      // Desktop's match details use the phone's `knockoutMatchLegLabel`.
+      expect(
+        [
+          for (var index = 0; index < round1.games.length; index++)
+            knockoutMatchLegLabel(round1.games, index),
+        ],
+        [
+          'Game 1',
+          'Game 2',
+          'Game 3 · Tiebreak',
+          'Game 4 · Tiebreak',
+          'Game 5 · Tiebreak',
+          'Game 6 · Tiebreak',
+          'Game 7 · Tiebreak',
+        ],
+      );
+    });
+
+    test('the Games tab keeps game 6 between games 5 and 7', () {
+      final models = [for (final game in sevenGames) _tourModel(game)];
+      final match =
+          KnockoutMatchDetector.groupByMatchesAcrossAllRounds(
+            models,
+          ).values.single;
+      expect(match.map((game) => game.gameId), gameOrder);
+      // Desktop's match series (`desktopKnockoutMatchSections`; the phone's
+      // is `orderMatchGamesLatestFirst`): newest first.
+      expect(
+        desktopKnockoutMatchSections(
+          models.reversed.toList(),
+        ).single.header.games.map((game) => game.gameId),
+        gameOrder.reversed,
+      );
+    });
   });
 
   // Desktop only, until the phone takes the same rule: this feed's `[Round]`
@@ -457,18 +554,6 @@ void main() {
         (4.0, 2.0),
       );
     });
-  });
-
-  // Desktop only: the bracket inspector's leg labels.
-  test('the match inspector names each leg, not the stage again', () {
-    expect(bracketLegLabel('Finals | Game 2'), 'Game 2');
-    expect(bracketLegLabel('Round of 16 | Game 1'), 'Game 1');
-    expect(bracketLegLabel('Semifinals | Eşitlik Bozma Maçları'), 'Tiebreaks');
-    expect(bracketLegLabel('Round 3 | Tiebreaks'), 'Tiebreaks');
-    expect(bracketLegLabel('Quarterfinals | Armageddon'), 'Armageddon');
-    expect(bracketLegLabel('Tiebreak 1 | Game 2'), 'Tiebreak 1 | Game 2');
-    expect(bracketLegLabel('Round 5'), 'Round 5');
-    expect(bracketLegLabel(''), isNull);
   });
 
   // Desktop only: the Games tab's match sections (`desktopKnockoutMatchSections`).
@@ -812,4 +897,19 @@ PlayerCard _card(Player player) => PlayerCard(
   countryCode: player.fed,
   team: null,
   fideId: player.fideId,
+);
+
+/// `h00JBuVB` as stored: Round 1 tiebreak round, board 11, a 0-1 result
+/// with no moves, stamped with the minute the feed was read.
+Games _resultOnlyGame6() => Games(
+  id: 'h00JBuVB',
+  roundId: 'XMFH3MHF',
+  roundSlug: 'round-1-esitlik-bozma-maclar',
+  tourId: _tourId,
+  tourSlug: _tourId,
+  players: [_player(_haznedaroglu), _player(_yildiz)],
+  status: '0-1',
+  boardNr: 11,
+  lastMoveTime: DateTime.utc(2026, 12, 5, 18, 45, 20, 600),
+  pgn: '[Round "6.2"]\n[Result "0-1"]\n\n0-1',
 );
