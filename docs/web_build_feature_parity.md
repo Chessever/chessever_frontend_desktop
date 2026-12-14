@@ -41,6 +41,11 @@ sign-in without interrupting game 100. The website and app share the
 `chessever:guest-game-views:v1` localStorage key on the same origin, with a
 page-memory fallback. Local files, grids and previews do not spend views.
 
+Inbox, Library, cloud folders, Favorites (including the games feed), saved
+smart events, Repertoire and both Profile views show inline sign-in before
+loading personal content. Public smart events, local database workspaces,
+Play setup and locally recorded Play events remain available.
+
 Google and Apple sign-in is available from the profile menu. Account prompts
 also appear for event filters, remote opening statistics, study ply 20,
 personal writes, cloud saves, server analysis, GIFs and video submissions.

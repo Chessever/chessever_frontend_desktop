@@ -5,6 +5,10 @@ import 'package:flutter/material.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:intl/intl.dart';
 
+import 'package:chessever/desktop/auth/desktop_guest_upgrade_dialog.dart';
+import 'package:chessever/desktop/auth/web_account.dart';
+import 'package:chessever/screens/premium_games/providers/premium_games_provider.dart'
+    show PremiumGamesType;
 import 'package:chessever/desktop/widgets/desktop_scroll_controller.dart';
 import 'package:chessever/desktop/panes/desktop_smart_games_pane.dart';
 import 'package:chessever/desktop/state/active_tournament.dart';
@@ -45,14 +49,30 @@ class DesktopSmartGamesTabContent extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final isSmartEvent = ref.watch(
+    final event = ref.watch(
       desktopSmartEventTabStateByTabIdProvider.select(
-        (states) => states.containsKey(tabId),
+        (states) => states[tabId],
       ),
     );
-    return isSmartEvent
-        ? DesktopSmartEventPane(tabId: tabId)
-        : DesktopSmartGamesPane(tabId: tabId);
+    if (event != null) {
+      final pane = DesktopSmartEventPane(tabId: tabId);
+      if (event.savedCriteriaKey != null && ref.watch(webVisitorProvider)) {
+        return WebAccountSignInPane(
+          action: 'view your saved event',
+          child: pane,
+        );
+      }
+      return pane;
+    }
+    final favorites = ref.watch(
+      desktopSmartGamesTypeByTabIdProvider.select(
+        (types) => types[tabId] == PremiumGamesType.favorites,
+      ),
+    );
+    final pane = DesktopSmartGamesPane(tabId: tabId);
+    return favorites
+        ? WebAccountSignInPane(action: 'view your favorites', child: pane)
+        : pane;
   }
 }
 
@@ -136,6 +156,11 @@ class _DesktopSmartEventPaneState extends ConsumerState<DesktopSmartEventPane> {
     required bool hasUnsavedCriteria,
   }) async {
     if (_saving) return;
+    if (needsWebAccount &&
+        (!await requestWebAccount(context, 'save favorite events') ||
+            !mounted)) {
+      return;
+    }
     setState(() => _saving = true);
     final notifier = ref.read(favoriteEventsProvider.notifier);
     String? failure;
@@ -233,11 +258,14 @@ class _DesktopSmartEventPaneState extends ConsumerState<DesktopSmartEventPane> {
     final shown = loaded ?? _lastLoaded;
     final isRefreshing = loaded == null && shown != null && async.isLoading;
 
-    final savedFavorite = ref.watch(
-      smartEventSavedFavoriteProvider(
-        tabState.savedCriteriaKey ?? request.criteriaKey,
-      ),
-    );
+    final savedFavorite =
+        ref.watch(webVisitorProvider)
+            ? null
+            : ref.watch(
+              smartEventSavedFavoriteProvider(
+                tabState.savedCriteriaKey ?? request.criteriaKey,
+              ),
+            );
     final isSaved = savedFavorite != null;
     final hasUnsavedCriteria = isSaved && tabState.hasUnsavedCriteria;
 

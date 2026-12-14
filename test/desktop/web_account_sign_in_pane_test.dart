@@ -7,6 +7,11 @@ import 'package:chessever/desktop/auth/web_visitor.dart';
 import 'package:chessever/desktop/panes/library_pane.dart';
 import 'package:chessever/desktop/shell/desktop_shell.dart';
 import 'package:chessever/desktop/state/desktop_tabs.dart';
+import 'package:chessever/desktop/state/desktop_smart_games.dart';
+import 'package:chessever/desktop/panes/desktop_smart_event_pane.dart';
+import 'package:chessever/desktop/panes/desktop_smart_games_pane.dart';
+import 'package:chessever/screens/premium_games/providers/premium_games_provider.dart';
+import 'package:chessever/screens/group_event/smart_event/smart_aggregate_event_provider.dart';
 
 void main() {
   const protectedTabs = {
@@ -40,6 +45,50 @@ void main() {
       expect(tester.takeException(), isNull);
     });
   }
+
+  test('public presets open without looking up account favorites', () {
+    final container = ProviderContainer(
+      overrides: [webVisitorProvider.overrideWithValue(true)],
+    );
+    addTearDown(container.dispose);
+    final request = desktopLinkedSmartPreset('gm')!;
+    final id = container.read(desktopSmartEventOpenerProvider).open(request);
+    final events = container.read(desktopSmartEventTabStateByTabIdProvider);
+    expect(events[id]!.savedCriteriaKey, isNull);
+    expect(
+      container.exists(smartEventSavedFavoriteProvider(request.criteriaKey)),
+      isFalse,
+    );
+  });
+
+  testWidgets('private smart tabs block before reading games', (tester) async {
+    final container = ProviderContainer(
+      overrides: [webVisitorProvider.overrideWithValue(true)],
+    );
+    addTearDown(container.dispose);
+    final tab = _tab(TabKind.smartGames);
+    container.read(desktopSmartGamesTypeByTabIdProvider.notifier).state = {
+      tab.id: PremiumGamesType.favorites,
+    };
+    await tester.pumpWidget(
+      UncontrolledProviderScope(
+        container: container,
+        child: MaterialApp(home: resolveDesktopTabContent(tab)),
+      ),
+    );
+    expect(find.text('Sign in to view your favorites'), findsOneWidget);
+    expect(find.byType(DesktopSmartGamesPane), findsNothing);
+    final request = desktopLinkedSmartPreset('gm')!;
+    container.read(desktopSmartEventTabStateByTabIdProvider.notifier).state = {
+      tab.id: DesktopSmartEventTabState(
+        request: request,
+        savedCriteriaKey: request.criteriaKey,
+      ),
+    };
+    await tester.pump();
+    expect(find.text('Sign in to view your saved event'), findsOneWidget);
+    expect(find.byType(DesktopSmartEventPane), findsNothing);
+  });
 
   testWidgets('a cloud folder workspace shows the blocker', (tester) async {
     final container = ProviderContainer(

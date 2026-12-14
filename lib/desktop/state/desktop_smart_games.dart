@@ -3,6 +3,7 @@ import 'package:chessever/screens/group_event/widget/filter_popup/filter_popup_s
 import 'package:flutter/foundation.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
+import 'package:chessever/desktop/auth/web_visitor.dart';
 import 'package:chessever/desktop/state/desktop_tabs.dart';
 import 'package:chessever/screens/group_event/smart_event/smart_aggregate_event_provider.dart';
 import 'package:chessever/screens/premium_games/providers/premium_games_provider.dart';
@@ -132,11 +133,13 @@ class DesktopSmartEventOpener {
   }) {
     // A request whose criteria are already saved attaches to that row, so a
     // later criteria edit re-keys it instead of saving a second copy.
-    final attachedKey =
-        savedCriteriaKey ??
-        (_ref.read(smartEventSavedFavoriteProvider(request.criteriaKey)) == null
-            ? null
-            : request.criteriaKey);
+    var attachedKey = savedCriteriaKey;
+    if (attachedKey == null && !_ref.read(webVisitorProvider)) {
+      final key = request.criteriaKey;
+      if (_ref.read(smartEventSavedFavoriteProvider(key)) != null) {
+        attachedKey = key;
+      }
+    }
     final tabs = _ref.read(desktopTabsProvider.notifier);
     final tabId = tabs.open(
       TabKind.smartGames,

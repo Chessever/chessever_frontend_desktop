@@ -1,5 +1,6 @@
 import 'package:chessever/desktop/events/web_event_filters.dart';
 import 'package:chessever/screens/group_event/widget/filter_popup/filter_popup_provider.dart';
+import 'package:chessever/desktop/state/desktop_smart_games.dart';
 import 'package:chessever/desktop/state/desktop_account_identity.dart';
 import 'package:chessever/providers/favorite_events_provider.dart';
 import 'package:chessever/providers/favorite_players_provider.dart';
@@ -169,10 +170,12 @@ class DesktopShell extends HookConsumerWidget {
         ref.invalidate(currentPastAppliedFilterProvider);
         final boards = ref.read(boardTabGameArgsByTabIdProvider);
         final databases = ref.read(databaseWorkspaceArgsByTabIdProvider);
+        final smartEvents = ref.read(desktopSmartEventTabStateByTabIdProvider);
         for (final tab in ref.read(desktopTabsProvider).tabs) {
           if (boards[tab.id]?.librarySaveOrigin?.kind ==
                   BoardTabLibrarySaveOriginKind.cloudSavedAnalysis ||
               databases[tab.id]?.source == DatabaseWorkspaceSource.folder ||
+              smartEvents[tab.id]?.savedCriteriaKey != null ||
               tab.kind == TabKind.userProfile) {
             ref.read(desktopTabsProvider.notifier).close(tab.id);
           }
