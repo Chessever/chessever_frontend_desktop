@@ -1,6 +1,10 @@
 // The stable-ETA rule of the hub's import-progress contract (section 3.3).
-// Desktop copy until the shared `import_eta.dart` (section 2.7) lands. Pure
-// Dart.
+//
+// SHARED CORE, byte for byte in both apps. Edit it in the hub folder
+// `contracts/import-progress-core/` first, then copy it verbatim to:
+//   chessever-frontend:          lib/services/import_jobs/import_eta.dart
+//   chessever_frontend_desktop:  lib/desktop/services/import_jobs/import_eta.dart
+// and update `SHA256SUMS`. Pure Dart.
 
 /// Rate sampler plus the stable-ETA rule. One per running task; samples are
 /// never persisted.

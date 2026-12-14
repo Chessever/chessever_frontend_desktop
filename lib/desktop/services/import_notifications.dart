@@ -1,5 +1,5 @@
-import 'package:chessever/desktop/models/import_job.dart';
-import 'package:chessever/desktop/models/import_progress_copy.dart';
+import 'package:chessever/desktop/services/import_jobs/import_job_model.dart';
+import 'package:chessever/desktop/services/import_jobs/import_progress_copy.dart';
 import 'package:chessever/desktop/services/import_notifications_io.dart'
     if (dart.library.js_interop) 'package:chessever/desktop/services/import_notifications_web.dart'
     as platform;

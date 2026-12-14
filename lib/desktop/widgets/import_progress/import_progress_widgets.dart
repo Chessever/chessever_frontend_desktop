@@ -3,8 +3,8 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_svg/flutter_svg.dart';
 
-import 'package:chessever/desktop/models/import_job.dart';
-import 'package:chessever/desktop/models/import_progress_copy.dart';
+import 'package:chessever/desktop/services/import_jobs/import_job_model.dart';
+import 'package:chessever/desktop/services/import_jobs/import_progress_copy.dart';
 import 'package:chessever/desktop/widgets/cursor_mode.dart';
 import 'package:chessever/theme/app_theme.dart';
 
@@ -375,49 +375,6 @@ ImportTrackTone importTrackTone(ImportTask task) => switch (task.phase) {
   ImportPhase.done => ImportTrackTone.done,
   _ => ImportTrackTone.running,
 };
-
-/// The current step's real fraction, or null (contract 3.2).
-double? importTaskStepFraction(
-  ImportTask task, {
-  bool building = false,
-  double? buildFraction,
-}) {
-  final counts = task.counts;
-  final exact = counts.expectedKind == ImportExpectedKind.exact;
-  switch (task.phase) {
-    case ImportPhase.fetching:
-      if (task.fetchStep == ImportFetchStep.serverPreparing &&
-          exact &&
-          counts.prepared != null &&
-          (counts.expected ?? 0) > 0) {
-        return counts.prepared! / counts.expected!;
-      }
-      if (counts.monthsDone != null && (counts.monthsTotal ?? 0) > 0) {
-        return counts.monthsDone! / counts.monthsTotal!;
-      }
-      if (task.fetchStep == ImportFetchStep.receiving &&
-          exact &&
-          counts.received > 0 &&
-          (counts.expected ?? 0) > 0) {
-        return counts.received / counts.expected!;
-      }
-      return null;
-    case ImportPhase.parsing:
-      if (task.source == ImportSource.pgnFile && counts.committed == 0) {
-        return counts.readFraction;
-      }
-      if (exact && counts.committed > 0 && (counts.expected ?? 0) > 0) {
-        return counts.committed / counts.expected!;
-      }
-      return null;
-    case ImportPhase.indexing:
-      return buildFraction;
-    case ImportPhase.done:
-      return building ? buildFraction : 1;
-    default:
-      return null;
-  }
-}
 
 /// One task: mark, title, line, track and the one action that fits
 /// (contract 5.2).

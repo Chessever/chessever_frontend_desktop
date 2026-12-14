@@ -4,8 +4,8 @@ import 'package:flutter/material.dart';
 import 'package:forui/forui.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
-import 'package:chessever/desktop/models/import_job.dart';
-import 'package:chessever/desktop/models/import_progress_copy.dart';
+import 'package:chessever/desktop/services/import_jobs/import_job_model.dart';
+import 'package:chessever/desktop/services/import_jobs/import_progress_copy.dart';
 import 'package:chessever/desktop/models/player_workspace_models.dart';
 import 'package:chessever/desktop/state/current_user_profile.dart';
 import 'package:chessever/desktop/state/desktop_tabs.dart';
@@ -523,8 +523,8 @@ class _JobBlock extends StatelessWidget {
             task: task,
             nowMs: nowMs,
             eta: etaFor(job.profileId, task.accountKey),
-            building: job.combining && task.phase == ImportPhase.done,
-            buildFraction: job.combineFraction,
+            building: job.building && task.phase == ImportPhase.done,
+            buildFraction: job.buildFraction,
             onAction: (action) => onAction(job, task, action),
           ),
           const SizedBox(height: 12),

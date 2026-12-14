@@ -1,8 +1,15 @@
-// Every import-progress string (hub contract section 3.5). Desktop copy until
-// the shared `import_progress_copy.dart` (section 2.7) lands. Pure Dart, no
-// intl. No em or en dashes anywhere: the test checks.
+// Every import-progress string of the hub contract (sections 3.5, 5.4, 6.1
+// and 13). No intl. No em or en dashes anywhere: the test checks. Strings
+// that differ per app (`on this phone` / `on this computer`, the Build line)
+// are parameters, never a platform branch.
+//
+// SHARED CORE, byte for byte in both apps. Edit it in the hub folder
+// `contracts/import-progress-core/` first, then copy it verbatim to:
+//   chessever-frontend:          lib/services/import_jobs/import_progress_copy.dart
+//   chessever_frontend_desktop:  lib/desktop/services/import_jobs/import_progress_copy.dart
+// and update `SHA256SUMS`.
 
-import 'package:chessever/desktop/models/import_job.dart';
+import 'import_job_model.dart';
 
 /// 12,345.
 String importCount(int value) {
@@ -76,14 +83,23 @@ String importPossessive(String name) {
 String _provider(ImportTask task) =>
     task.source == ImportSource.chessever ? 'ChessEver' : task.source.label;
 
+/// The Build line on desktop (the combined database).
+const String kImportBuildLineDesktop = 'Combining sources';
+
+/// The Build line on the phone (the opening tree).
+const String kImportBuildLinePhone = 'Building the opening tree';
+
 /// The task's one line (contract 3.5). [nowMs] drives countdowns and
-/// elapsed time; [eta] is appended when stable.
+/// elapsed time; [eta] is appended when stable. [buildLine] is the app's
+/// Build step wording; [playerName] names the profile in `noPlayerGames`.
 String importTaskLine(
   ImportTask task, {
   required int nowMs,
   Duration? eta,
   bool building = false,
   double? buildFraction,
+  String buildLine = kImportBuildLineDesktop,
+  String? playerName,
 }) {
   final counts = task.counts;
   String withEta(String line) =>
@@ -105,7 +121,7 @@ String importTaskLine(
           return ahead == null || ahead <= 0
               ? withElapsed('Waiting for our server')
               : 'Waiting for our server · $ahead '
-                  '${ahead == 1 ? 'download' : 'downloads'} ahead';
+                    '${ahead == 1 ? 'download' : 'downloads'} ahead';
         case ImportFetchStep.gathering:
           final about = counts.expected;
           return withElapsed(
@@ -144,8 +160,8 @@ String importTaskLine(
           if (prepared != null && prepared > 0) {
             final months =
                 counts.monthsDone != null && counts.monthsTotal != null
-                    ? ' · ${counts.monthsDone} of ${counts.monthsTotal} months'
-                    : '';
+                ? ' · ${counts.monthsDone} of ${counts.monthsTotal} months'
+                : '';
             return 'Collecting games from $provider · '
                 '${importCount(prepared)} so far$months';
           }
@@ -154,28 +170,37 @@ String importTaskLine(
     case ImportPhase.parsing:
       if (task.source == ImportSource.pgnFile) {
         final read = counts.readFraction;
-        if (read != null && counts.committed == 0) {
+        final found = counts.received;
+        final head = found > 0
+            ? 'Reading ${task.label} · ${importCount(found)} '
+                  '${found == 1 ? 'game' : 'games'}'
+            : 'Reading ${task.label}';
+        if (read != null) {
           final percent = (read * 100).floor().clamp(0, 99);
-          return 'Reading ${task.label} · $percent%';
+          return '$head · $percent%';
         }
+        return head;
       }
       final total = counts.expected;
-      if (counts.committed > 0 &&
+      // Games read of the body's own count (3.2), never games committed.
+      if (counts.received > 0 &&
           total != null &&
           counts.expectedKind == ImportExpectedKind.exact) {
-        return 'Saving · ${importCount(counts.committed)} of '
-            '${importCount(total)} games';
+        return withEta(
+          'Saving · ${importCount(counts.received)} of '
+          '${importCount(total)} games',
+        );
       }
       if (total != null && counts.expectedKind == ImportExpectedKind.exact) {
         return withElapsed('Saving ${importCount(total)} games');
       }
       return withElapsed('Saving games');
     case ImportPhase.indexing:
-      return _buildLine(buildFraction);
+      return _buildLine(buildLine, counts.indexFraction ?? buildFraction);
     case ImportPhase.analysing:
       return 'Working out stats';
     case ImportPhase.done:
-      if (building) return _buildLine(buildFraction);
+      if (building) return _buildLine(buildLine, buildFraction);
       final added = counts.newGames;
       final total = counts.committed;
       if (task.reinstall || task.cursor.fields['firstDownload'] == true) {
@@ -188,10 +213,9 @@ String importTaskLine(
       return '${importCount(added)} new ${added == 1 ? 'game' : 'games'}';
     case ImportPhase.paused:
       final retry = task.nextTryAtMs;
-      final countdown =
-          retry == null
-              ? null
-              : importCountdown(Duration(milliseconds: retry - nowMs));
+      final countdown = retry == null
+          ? null
+          : importCountdown(Duration(milliseconds: retry - nowMs));
       switch (task.pauseReason) {
         case ImportPauseReason.offline:
           return 'Paused · no connection. Continues when you are back online.';
@@ -232,7 +256,10 @@ String importTaskLine(
         case ImportErrorCode.serverTimeout:
           return "Our server couldn't collect these games";
         case ImportErrorCode.noPlayerGames:
-          return '${task.label} has no games by this player';
+          final who = playerName?.trim();
+          return who == null || who.isEmpty
+              ? '${task.label} has no games by this player'
+              : '${task.label} has no games by $who';
         case ImportErrorCode.needsPremium:
           return 'Downloading games needs Premium';
         case ImportErrorCode.unknown:
@@ -259,10 +286,10 @@ String? importTaskSecondLine(ImportTask task, {required int nowMs}) {
   return 'This runs on our server. You can leave, it keeps going.';
 }
 
-String _buildLine(double? fraction) {
-  if (fraction == null) return 'Combining sources';
+String _buildLine(String line, double? fraction) {
+  if (fraction == null) return line;
   final percent = (fraction * 100).floor().clamp(0, 99);
-  return 'Combining sources · $percent%';
+  return '$line · $percent%';
 }
 
 /// The one action that fits a task's state (contract 5.2).
@@ -319,6 +346,7 @@ String importJobLine(
   ImportJob job, {
   required int nowMs,
   Duration? eta,
+  String buildLine = kImportBuildLineDesktop,
 }) {
   final tasks = job.tasks;
   final ready = tasks.where((t) => t.phase == ImportPhase.done).length;
@@ -327,7 +355,7 @@ String importJobLine(
     case ImportJobState.running:
       final running = tasks.where((t) => t.phase.isRunning).toList();
       if (running.isEmpty) {
-        return _buildLine(job.combineFraction);
+        return _buildLine(buildLine, job.buildFraction);
       }
       if (running.length == 1 && tasks.length == 1) {
         return importTaskLine(running.first, nowMs: nowMs, eta: eta);
@@ -343,8 +371,8 @@ String importJobLine(
             (t.counts.committed > 0
                 ? t.counts.committed
                 : (t.counts.received > 0
-                    ? t.counts.received
-                    : (t.counts.prepared ?? 0))),
+                      ? t.counts.received
+                      : (t.counts.prepared ?? 0))),
       );
       return 'Downloading ${tasks.length} sources · $ready of '
           '${tasks.length} ready'
@@ -370,7 +398,10 @@ String importJobLine(
     case ImportJobState.done:
       final total = totalGames();
       if (job.kind == ImportJobKind.refresh) {
-        final added = tasks.fold<int>(0, (sum, t) => sum + (t.counts.newGames ?? 0));
+        final added = tasks.fold<int>(
+          0,
+          (sum, t) => sum + (t.counts.newGames ?? 0),
+        );
         return added == 0
             ? 'No new games'
             : '${importCount(added)} new ${added == 1 ? 'game' : 'games'}';
@@ -389,10 +420,9 @@ String importJobLine(
 
 /// Toast (contract 5.4).
 String importToastText(ImportJob job) {
-  final who =
-      job.profileKind == ImportProfileKind.mine
-          ? 'Your'
-          : importPossessive(job.profileName);
+  final who = job.profileKind == ImportProfileKind.mine
+      ? 'Your'
+      : importPossessive(job.profileName);
   return switch (job.state) {
     ImportJobState.done => '$who games are ready',
     ImportJobState.partial => "Some of $who games didn't download",
@@ -403,23 +433,29 @@ String importToastText(ImportJob job) {
 String importToastAction(ImportJob job) =>
     job.state == ImportJobState.done ? 'Open' : 'See why';
 
-/// Notification (contract 6.1). Desktop says "on this computer".
-({String title, String body}) importNoticeText(ImportJob job, {required int nowMs}) {
+/// Where the games now are, in the notice body (contract 6.1).
+const String kImportDeviceDesktop = 'computer';
+const String kImportDevicePhone = 'phone';
+
+/// Notification (contract 6.1). [device] is `computer` or `phone`.
+({String title, String body}) importNoticeText(
+  ImportJob job, {
+  required int nowMs,
+  String device = kImportDeviceDesktop,
+}) {
   final ready = job.tasks.where((t) => t.phase == ImportPhase.done).toList();
   final failed = job.tasks.where((t) => t.phase == ImportPhase.failed).toList();
   switch (job.state) {
     case ImportJobState.done:
       final total = ready.fold<int>(0, (sum, t) => sum + t.counts.committed);
-      final from =
-          ready.length == 1 ? ' from ${_provider(ready.first)}' : '';
+      final from = ready.length == 1 ? ' from ${_provider(ready.first)}' : '';
       return (
-        title:
-            job.profileKind == ImportProfileKind.mine
-                ? 'Your games are ready'
-                : '${importPossessive(job.profileName)} games are ready',
+        title: job.profileKind == ImportProfileKind.mine
+            ? 'Your games are ready'
+            : '${importPossessive(job.profileName)} games are ready',
         body:
             '${importCount(total)} ${total == 1 ? 'game' : 'games'}$from '
-            '${total == 1 ? 'is' : 'are'} on this computer.',
+            '${total == 1 ? 'is' : 'are'} on this $device.',
       );
     case ImportJobState.partial:
       return (
@@ -433,7 +469,58 @@ String importToastAction(ImportJob job) =>
       final first = failed.isEmpty ? null : failed.first;
       return (
         title: "That download didn't finish",
-        body: first == null ? 'Open ChessEver to see why.' : importTaskLine(first, nowMs: nowMs),
+        body: first == null
+            ? 'Open ChessEver to see why.'
+            : importTaskLine(first, nowMs: nowMs),
       );
   }
+}
+
+// ---- Before-download preview (contract 13) --------------------------------
+
+/// `About 1,842 games available · since 2009` (Lichess, Chess.com: an
+/// estimate) or `912 games available` (ChessEver: exact).
+String? importPreviewHeadline(
+  int? games, {
+  required bool estimate,
+  int? sinceYear,
+}) {
+  if (games == null || games <= 0) return null;
+  final noun = games == 1 ? 'game' : 'games';
+  final count = importCount(games);
+  final head = estimate
+      ? 'About $count $noun available'
+      : '$count $noun available';
+  return sinceYear == null ? head : '$head · since $sinceYear';
+}
+
+/// `Blitz 1,041 · Classical 412 · Rapid 389`: the three largest, most first.
+String? importPreviewBreakdown(List<(String, int)> byTimeControl) {
+  final rows = [...byTimeControl]..sort((a, b) => b.$2.compareTo(a.$2));
+  if (rows.length < 2) return null;
+  return rows.take(3).map((r) => '${r.$1} ${importCount(r.$2)}').join(' · ');
+}
+
+/// `Peak 2851 in blitz`.
+String importPreviewPeak(int rating, String timeControl) =>
+    'Peak $rating in ${timeControl.toLowerCase()}';
+
+/// `Most played: Ruy Lopez 180 · Sicilian Defense 120`.
+String? importPreviewOpenings(List<(String, int)> openings) {
+  if (openings.isEmpty) return null;
+  return 'Most played: '
+      '${openings.take(2).map((o) => '${o.$1} ${importCount(o.$2)}').join(' · ')}';
+}
+
+/// `~1,842` for the header cell over `Available`.
+String importPreviewStat(int games, {required bool estimate}) =>
+    estimate ? '~${importCount(games)}' : importCount(games);
+
+/// `Lichess · @drnykterstein · ~12,000 games` for a known account that is
+/// not connected yet; without a count, `Lichess · @drnykterstein`.
+String importKnownAccountLine(String platform, String handle, {int? games}) {
+  final clean = handle.trim().replaceFirst(RegExp(r'^@+'), '');
+  final head = '$platform · @$clean';
+  if (games == null || games <= 0) return head;
+  return '$head · ~${importCount(games)} ${games == 1 ? 'game' : 'games'}';
 }

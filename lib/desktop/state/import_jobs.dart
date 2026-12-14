@@ -4,8 +4,9 @@ import 'dart:math' as math;
 import 'package:flutter/foundation.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
-import 'package:chessever/desktop/models/import_eta.dart';
-import 'package:chessever/desktop/models/import_job.dart';
+import 'package:chessever/desktop/services/import_jobs/import_eta.dart';
+import 'package:chessever/desktop/services/import_jobs/desktop_import_signals.dart';
+import 'package:chessever/desktop/services/import_jobs/import_job_model.dart';
 import 'package:chessever/desktop/models/player_workspace_models.dart';
 import 'package:chessever/desktop/services/import_notifications.dart';
 import 'package:chessever/desktop/services/player_import_reporter.dart';
@@ -363,7 +364,7 @@ class ImportJobsNotifier extends StateNotifier<ImportJobsState>
         createdAtMs: open.createdAtMs,
         updatedAtMs: now,
         tasks: open.tasks,
-        combining: open.combining,
+        building: open.building,
       );
     }
     final previous = job.task(accountKey);
@@ -714,15 +715,15 @@ class ImportJobsNotifier extends StateNotifier<ImportJobsState>
     if (job == null || job.tasks.isEmpty) return;
     // A rebuild of its own (no download this run) is not a job.
     if (active && !job.isOpen && job.noticeSentAtMs != null) return;
-    if (job.combining == active &&
-        (fraction == null || fraction == job.combineFraction)) {
+    if (job.building == active &&
+        (fraction == null || fraction == job.buildFraction)) {
       return;
     }
     _put(
       job.copyWith(
-        combining: active,
-        combineFraction: active ? fraction : null,
-        clearCombineFraction: !active || fraction == null,
+        building: active,
+        buildFraction: active ? fraction : null,
+        clearBuildFraction: !active || fraction == null,
         updatedAtMs: _clock(),
       ),
     );

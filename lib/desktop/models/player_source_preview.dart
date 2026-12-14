@@ -1,4 +1,4 @@
-import 'package:chessever/desktop/models/import_progress_copy.dart';
+import 'package:chessever/desktop/services/import_jobs/import_progress_copy.dart';
 import 'package:chessever/desktop/models/player_workspace_models.dart';
 
 /// What a source holds before anything is downloaded: real numbers from the

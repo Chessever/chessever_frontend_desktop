@@ -2,8 +2,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
-import 'package:chessever/desktop/models/import_job.dart';
-import 'package:chessever/desktop/models/import_progress_copy.dart';
+import 'package:chessever/desktop/services/import_jobs/import_job_model.dart';
+import 'package:chessever/desktop/services/import_jobs/import_progress_copy.dart';
 import 'package:chessever/desktop/models/player_workspace_models.dart';
 import 'package:chessever/desktop/shell/desktop_activity_row.dart';
 import 'package:chessever/desktop/state/import_jobs.dart';
@@ -108,7 +108,10 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
-    expect(find.text('Our server is busy · trying again in 0:45'), findsOneWidget);
+    expect(
+      find.text('Our server is busy · trying again in 0:45'),
+      findsOneWidget,
+    );
     await tester.tap(find.text('Try now'));
     expect(pressed, ImportTaskAction.tryNow);
   });
@@ -130,7 +133,9 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
-    final line = tester.widget<Text>(find.text("Couldn't finish after 6 tries"));
+    final line = tester.widget<Text>(
+      find.text("Couldn't finish after 6 tries"),
+    );
     expect(line.style!.color, isNot(Colors.white));
     expect(find.text('Try again'), findsOneWidget);
   });
@@ -139,9 +144,7 @@ void main() {
     tester,
   ) async {
     final container = ProviderContainer(
-      overrides: [
-        importJobsProvider.overrideWith((ref) => _StaticJobs()),
-      ],
+      overrides: [importJobsProvider.overrideWith((ref) => _StaticJobs())],
     );
     addTearDown(container.dispose);
     await tester.pumpWidget(
@@ -175,7 +178,11 @@ void main() {
 
 class _StaticJobs extends ImportJobsNotifier {
   _StaticJobs()
-    : super(store: _NoStore(), runner: _NoRunner(), resumeDelay: Duration.zero) {
+    : super(
+        store: _NoStore(),
+        runner: _NoRunner(),
+        resumeDelay: Duration.zero,
+      ) {
     state = ImportJobsState(
       loaded: true,
       jobs: [

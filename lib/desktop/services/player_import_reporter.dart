@@ -1,4 +1,4 @@
-import 'package:chessever/desktop/models/import_job.dart';
+import 'package:chessever/desktop/services/import_jobs/import_job_model.dart';
 
 /// What the Players workspace tells the app-level import jobs while it
 /// downloads (hub import-progress contract 2.1). Implemented by

@@ -1,11 +1,11 @@
-// Import jobs: the desktop and web model of the hub's import-progress
-// contract (`contracts/import-progress-contract.md`, sections 2 and 7).
+// Import jobs: the shared model of the hub's import-progress contract
+// (`contracts/import-progress-contract.md`, sections 2 and 7).
 //
-// The contract's shared core (section 2.7) is written by the phone app first
-// and then copied here byte for byte under `lib/desktop/services/import_jobs/`.
-// Until it lands, this file holds the same names, phases, pause reasons,
-// error codes, JSON shape (schema 1) and backoff, so the swap is mechanical.
-// Pure Dart: no Flutter, no I/O.
+// SHARED CORE, byte for byte in both apps. Edit it in the hub folder
+// `contracts/import-progress-core/` first, then copy it verbatim to:
+//   chessever-frontend:          lib/services/import_jobs/import_job_model.dart
+//   chessever_frontend_desktop:  lib/desktop/services/import_jobs/import_job_model.dart
+// and update `SHA256SUMS`. Pure Dart: no Flutter, no app imports.
 
 import 'dart:math' as math;
 
@@ -27,8 +27,7 @@ enum ImportPhase {
     _ => false,
   };
 
-  bool get isTerminal =>
-      this == done || this == failed || this == cancelled;
+  bool get isTerminal => this == done || this == failed || this == cancelled;
 
   /// Holds work the job still owes.
   bool get isOpen => !isTerminal;
@@ -218,9 +217,14 @@ class ImportCounts {
     bool clearExpected = false,
     ImportExpectedKind? expectedKind,
     int? prepared,
+    int? monthsDone,
+    int? monthsTotal,
+    int? queueAhead,
+    bool clearQueueAhead = false,
     int? received,
     int? committed,
     int? bytesReceived,
+    int? bytesTotal,
     double? readFraction,
     bool clearReadFraction = false,
     double? indexFraction,
@@ -228,20 +232,20 @@ class ImportCounts {
   }) {
     return ImportCounts(
       expected: clearExpected ? null : (expected ?? this.expected),
-      expectedKind:
-          clearExpected
-              ? ImportExpectedKind.unknown
-              : (expectedKind ?? this.expectedKind),
+      expectedKind: clearExpected
+          ? ImportExpectedKind.unknown
+          : (expectedKind ?? this.expectedKind),
       prepared: prepared ?? this.prepared,
-      monthsDone: monthsDone,
-      monthsTotal: monthsTotal,
-      queueAhead: queueAhead,
+      monthsDone: monthsDone ?? this.monthsDone,
+      monthsTotal: monthsTotal ?? this.monthsTotal,
+      queueAhead: clearQueueAhead ? null : (queueAhead ?? this.queueAhead),
       received: received ?? this.received,
       committed: committed ?? this.committed,
       bytesReceived: bytesReceived ?? this.bytesReceived,
-      bytesTotal: bytesTotal,
-      readFraction:
-          clearReadFraction ? null : (readFraction ?? this.readFraction),
+      bytesTotal: bytesTotal ?? this.bytesTotal,
+      readFraction: clearReadFraction
+          ? null
+          : (readFraction ?? this.readFraction),
       indexFraction: indexFraction ?? this.indexFraction,
       newGames: newGames ?? this.newGames,
       extra: extra,
@@ -324,7 +328,18 @@ class ImportCursor {
 
   int? get sinceMs => _int(fields['sinceMs']);
   int get committed => _int(fields['committed']) ?? 0;
+
+  /// Games read from the current body (before filtering), for skip-by-count
+  /// on a resume against the same ETag (4.3).
   int get gamesConsumed => _int(fields['gamesConsumed']) ?? 0;
+  String? get etag => fields['etag'] as String?;
+  String? get snapshot => fields['snapshot'] as String?;
+  String? get targetPath => fields['targetPath'] as String?;
+  String? get stagingPath => fields['stagingPath'] as String?;
+
+  /// PGN file: where the next unread game starts in the file (4.1).
+  int get byteOffset => _int(fields['byteOffset']) ?? 0;
+  int? get sizeBytes => _int(fields['sizeBytes']);
 
   /// Cursors only move forward: an older batch landing late never lowers a
   /// count.
@@ -426,8 +441,7 @@ class ImportTask {
       scopeKey: scopeKey,
       phase: phase ?? this.phase,
       fetchStep: clearFetchStep ? null : (fetchStep ?? this.fetchStep),
-      pauseReason:
-          clearPauseReason ? null : (pauseReason ?? this.pauseReason),
+      pauseReason: clearPauseReason ? null : (pauseReason ?? this.pauseReason),
       nextTryAtMs: clearNextTry ? null : (nextTryAtMs ?? this.nextTryAtMs),
       attempts: attempts ?? this.attempts,
       error: clearError ? null : (error ?? this.error),
@@ -507,28 +521,25 @@ class ImportTask {
       label: (map['label'] as String?) ?? '',
       scopeKey: (map['scopeKey'] as String?) ?? '',
       // An unknown phase from a newer build reads as paused/retryWait.
-      phase:
-          knownPhase
-              ? _enumByName(ImportPhase.values, phaseName, ImportPhase.paused)
-              : ImportPhase.paused,
-      fetchStep:
-          map['fetchStep'] == null
-              ? null
-              : _enumByName(
-                ImportFetchStep.values,
-                map['fetchStep'],
-                ImportFetchStep.serverPreparing,
-              ),
-      pauseReason:
-          !knownPhase
-              ? ImportPauseReason.retryWait
-              : map['pauseReason'] == null
-              ? null
-              : _enumByName(
-                ImportPauseReason.values,
-                map['pauseReason'],
-                ImportPauseReason.retryWait,
-              ),
+      phase: knownPhase
+          ? _enumByName(ImportPhase.values, phaseName, ImportPhase.paused)
+          : ImportPhase.paused,
+      fetchStep: map['fetchStep'] == null
+          ? null
+          : _enumByName(
+              ImportFetchStep.values,
+              map['fetchStep'],
+              ImportFetchStep.serverPreparing,
+            ),
+      pauseReason: !knownPhase
+          ? ImportPauseReason.retryWait
+          : map['pauseReason'] == null
+          ? null
+          : _enumByName(
+              ImportPauseReason.values,
+              map['pauseReason'],
+              ImportPauseReason.retryWait,
+            ),
       nextTryAtMs: _int(map['nextTryAtMs']),
       attempts: _int(map['attempts']) ?? 0,
       error: ImportTaskError.fromJson(map['error']),
@@ -561,8 +572,8 @@ class ImportJob {
     this.updatedAtMs = 0,
     this.finishedAtMs,
     this.tasks = const [],
-    this.combining = false,
-    this.combineFraction,
+    this.building = false,
+    this.buildFraction,
     this.seen = false,
     this.extra = const {},
   });
@@ -582,10 +593,11 @@ class ImportJob {
   final int? finishedAtMs;
   final List<ImportTask> tasks;
 
-  /// Desktop: the combined database is being rebuilt (the job's Build step).
-  /// Not persisted: a rebuild cut by a quit runs again.
-  final bool combining;
-  final double? combineFraction;
+  /// The job's own Build step is running (desktop: the combined database;
+  /// phone: the profile-scope tree). Not persisted: a build cut by a quit
+  /// runs again.
+  final bool building;
+  final double? buildFraction;
 
   /// Desktop: the reader has opened the popover since the job finished.
   final bool seen;
@@ -600,7 +612,7 @@ class ImportJob {
 
   /// Derived, never stored (contract 2.3).
   ImportJobState get state {
-    if (combining) return ImportJobState.running;
+    if (building) return ImportJobState.running;
     if (tasks.isEmpty) return ImportJobState.done;
     if (tasks.any((t) => t.phase.isRunning)) return ImportJobState.running;
     if (tasks.any((t) => t.phase == ImportPhase.paused)) {
@@ -630,9 +642,9 @@ class ImportJob {
     int? finishedAtMs,
     bool clearFinishedAt = false,
     List<ImportTask>? tasks,
-    bool? combining,
-    double? combineFraction,
-    bool clearCombineFraction = false,
+    bool? building,
+    double? buildFraction,
+    bool clearBuildFraction = false,
     bool? seen,
   }) {
     return ImportJob(
@@ -643,18 +655,19 @@ class ImportJob {
       profileKind: profileKind ?? this.profileKind,
       userVisible: userVisible,
       wantsNotice: wantsNotice ?? this.wantsNotice,
-      noticeSentAtMs:
-          clearNoticeSent ? null : (noticeSentAtMs ?? this.noticeSentAtMs),
+      noticeSentAtMs: clearNoticeSent
+          ? null
+          : (noticeSentAtMs ?? this.noticeSentAtMs),
       createdAtMs: createdAtMs,
       updatedAtMs: updatedAtMs ?? this.updatedAtMs,
-      finishedAtMs:
-          clearFinishedAt ? null : (finishedAtMs ?? this.finishedAtMs),
+      finishedAtMs: clearFinishedAt
+          ? null
+          : (finishedAtMs ?? this.finishedAtMs),
       tasks: tasks ?? this.tasks,
-      combining: combining ?? this.combining,
-      combineFraction:
-          clearCombineFraction
-              ? null
-              : (combineFraction ?? this.combineFraction),
+      building: building ?? this.building,
+      buildFraction: clearBuildFraction
+          ? null
+          : (buildFraction ?? this.buildFraction),
       seen: seen ?? this.seen,
       extra: extra,
     );
@@ -717,7 +730,11 @@ class ImportJob {
     final rawTasks = map['tasks'];
     return ImportJob(
       id: id,
-      kind: _enumByName(ImportJobKind.values, map['kind'], ImportJobKind.download),
+      kind: _enumByName(
+        ImportJobKind.values,
+        map['kind'],
+        ImportJobKind.download,
+      ),
       profileId: profileId,
       profileName: (map['profileName'] as String?) ?? '',
       profileKind: _enumByName(
@@ -744,18 +761,22 @@ class ImportJob {
     );
   }
 
-  /// Read back after a quit (contract 2.5): tasks that were working become
-  /// `paused/quit` and resume on their own; cursors are kept.
-  ImportJob restoredAfterRestart(int nowMs) {
+  /// Read back after the app stopped (contract 2.5): tasks that were working
+  /// become paused with [reason] (`quit` on desktop, `appHidden` on the
+  /// phone) and resume on their own; cursors are kept.
+  ImportJob restoredAfterRestart(
+    int nowMs, {
+    ImportPauseReason reason = ImportPauseReason.quit,
+  }) {
     return copyWith(
-      combining: false,
-      clearCombineFraction: true,
+      building: false,
+      clearBuildFraction: true,
       tasks: List.unmodifiable([
         for (final task in tasks)
           if (task.phase.isRunning)
             task.copyWith(
               phase: ImportPhase.paused,
-              pauseReason: ImportPauseReason.quit,
+              pauseReason: reason,
               clearNextTry: true,
               phaseStartedAtMs: nowMs,
             )
@@ -829,8 +850,7 @@ Duration importRetryDelay(
   } else {
     final exponent = userVisible ? n - 3 : n - 1;
     final minutes = 2 * math.pow(4, math.max(0, exponent));
-    base =
-        minutes >= cap.inMinutes ? cap : Duration(minutes: minutes.toInt());
+    base = minutes >= cap.inMinutes ? cap : Duration(minutes: minutes.toInt());
   }
   var ms = base.inMilliseconds.toDouble();
   if (jitter != null) ms *= 1 + 0.2 * jitter.clamp(-1.0, 1.0);
@@ -915,107 +935,6 @@ ImportFailureClass classifyImportFailure(Object error) {
   return ImportFailureClass.unknown;
 }
 
-/// What the workspace's progress text says about where a task is. The text
-/// is built by `PlayerWorkspaceRepository` and `PlayerWorkspaceNotifier`, so
-/// this stays in step with them; `import_job_test.dart` pins every message.
-class ImportProgressSignal {
-  const ImportProgressSignal({
-    required this.phase,
-    this.fetchStep,
-    this.prepared,
-    this.expected,
-    this.received,
-    this.readFraction,
-  });
-
-  final ImportPhase phase;
-  final ImportFetchStep? fetchStep;
-  final int? prepared;
-
-  /// The server's own listing, exact for an unfiltered selection.
-  final int? expected;
-
-  /// Games in hand: the body was received.
-  final int? received;
-  final double? readFraction;
-}
-
-int? _count(String raw) => int.tryParse(raw.replaceAll(RegExp(r'[,\s]'), ''));
-
-ImportProgressSignal importSignalForMessage(
-  ImportSource source,
-  String message, {
-  double? fraction,
-}) {
-  final lower = message.toLowerCase().trim();
-  if (source == ImportSource.pgnFile) {
-    final reading =
-        lower.startsWith('scanning') ||
-        lower.startsWith('reading pgn') ||
-        lower.startsWith('importing games') ||
-        lower.startsWith('preparing pgn') ||
-        lower.startsWith('pgn ready');
-    return ImportProgressSignal(
-      phase: ImportPhase.parsing,
-      readFraction: reading ? fraction : null,
-    );
-  }
-  if (lower.startsWith('preparing downloaded') ||
-      lower.startsWith('saving') ||
-      lower.startsWith('checking existing') ||
-      lower.startsWith('finaliz') ||
-      lower.startsWith('importing') ||
-      lower.startsWith('downloaded pgn saved')) {
-    return const ImportProgressSignal(phase: ImportPhase.parsing);
-  }
-  final prepared = RegExp(r'([\d,]+)\s+games received so far').firstMatch(
-    message,
-  );
-  final listed = RegExp(r'([\d,]+)\s+currently listed by').firstMatch(message);
-  if (prepared != null || listed != null || lower.contains('preparing')) {
-    if (source == ImportSource.chessever) {
-      return const ImportProgressSignal(
-        phase: ImportPhase.fetching,
-        fetchStep: ImportFetchStep.gathering,
-      );
-    }
-    // A 202 with no progress yet: the warm job waits in the server's queue
-    // or is still checking the cache (contract 2.6). With a count it is
-    // collecting.
-    return ImportProgressSignal(
-      phase: ImportPhase.fetching,
-      fetchStep:
-          prepared == null
-              ? ImportFetchStep.serverQueue
-              : ImportFetchStep.serverPreparing,
-      prepared: prepared == null ? null : _count(prepared.group(1)!),
-      expected: listed == null ? null : _count(listed.group(1)!),
-    );
-  }
-  final finished = RegExp(
-    r'\(([\d,]+) games\)|downloaded ([\d,]+) games',
-  ).firstMatch(message);
-  if (finished != null) {
-    return ImportProgressSignal(
-      phase: ImportPhase.fetching,
-      fetchStep: ImportFetchStep.receiving,
-      received: _count(finished.group(1) ?? finished.group(2)!),
-    );
-  }
-  if (source == ImportSource.chessever) {
-    return const ImportProgressSignal(
-      phase: ImportPhase.fetching,
-      fetchStep: ImportFetchStep.gathering,
-    );
-  }
-  // "checking source cache", "Preparing Lichess sync": the request is out
-  // and nothing has been reported yet.
-  return const ImportProgressSignal(
-    phase: ImportPhase.fetching,
-    fetchStep: ImportFetchStep.serverQueue,
-  );
-}
-
 /// The steps a task is counted in (contract 3.2): online Collect,
 /// Download, Build; PGN Read, Build; ChessEver Gather, Download, Build.
 /// Saving is part of Download.
@@ -1055,5 +974,56 @@ List<String> importStepNames(ImportSource source) => switch (source) {
     case ImportPhase.failed:
     case ImportPhase.cancelled:
       return (step: task.step.clamp(0, last), complete: false);
+  }
+}
+
+/// The current step's real fraction, or null when the step has no known
+/// total (contract 3.2). Body fractions are games read of `X-Game-Count`,
+/// never games committed; web never fills by bytes.
+double? importTaskStepFraction(
+  ImportTask task, {
+  bool building = false,
+  double? buildFraction,
+}) {
+  final counts = task.counts;
+  final exact = counts.expectedKind == ImportExpectedKind.exact;
+  final expected = counts.expected ?? 0;
+  double ratio(int done) => (done / expected).clamp(0.0, 1.0).toDouble();
+  switch (task.phase) {
+    case ImportPhase.fetching:
+      final step = task.fetchStep;
+      if (step == ImportFetchStep.serverPreparing ||
+          step == ImportFetchStep.serverQueue) {
+        if (counts.monthsDone != null && (counts.monthsTotal ?? 0) > 0) {
+          return (counts.monthsDone! / counts.monthsTotal!)
+              .clamp(0.0, 1.0)
+              .toDouble();
+        }
+        if (exact && counts.prepared != null && expected > 0) {
+          return ratio(counts.prepared!);
+        }
+        return null;
+      }
+      if (step == ImportFetchStep.receiving &&
+          exact &&
+          counts.received > 0 &&
+          expected > 0) {
+        return ratio(counts.received);
+      }
+      return null;
+    case ImportPhase.parsing:
+      if (task.source == ImportSource.pgnFile) return counts.readFraction;
+      if (exact && expected > 0) return ratio(counts.received);
+      return null;
+    case ImportPhase.indexing:
+    case ImportPhase.analysing:
+      return counts.indexFraction ?? buildFraction;
+    case ImportPhase.done:
+      return building ? buildFraction : 1;
+    case ImportPhase.queued:
+    case ImportPhase.paused:
+    case ImportPhase.failed:
+    case ImportPhase.cancelled:
+      return null;
   }
 }

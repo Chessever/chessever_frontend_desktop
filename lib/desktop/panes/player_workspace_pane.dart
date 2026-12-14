@@ -42,8 +42,8 @@ import 'package:chessever/desktop/utils/player_build_tree_filters.dart';
 import 'package:chessever/screens/gamebase/models/gamebase_player.dart';
 import 'package:chessever/desktop/state/local_chess_library.dart';
 import 'package:chessever/desktop/state/local_library_registry.dart';
-import 'package:chessever/desktop/models/import_job.dart';
-import 'package:chessever/desktop/models/import_progress_copy.dart';
+import 'package:chessever/desktop/services/import_jobs/import_job_model.dart';
+import 'package:chessever/desktop/services/import_jobs/import_progress_copy.dart';
 import 'package:chessever/desktop/services/desktop_web_navigation.dart';
 import 'package:chessever/desktop/site_pages/site_page_model.dart';
 import 'package:chessever/desktop/state/import_jobs.dart';
@@ -2642,14 +2642,14 @@ class _SourceImportProgress extends ConsumerWidget {
     return Padding(
       padding: EdgeInsets.only(top: topGap),
       child: ImportClock(
-        active: task.phase.isOpen || job.combining,
+        active: task.phase.isOpen || job.building,
         builder:
             (context, nowMs) => ImportTaskRow(
               task: task,
               nowMs: nowMs,
               eta: notifier.etaFor(job.profileId, task.accountKey),
-              building: job.combining && task.phase == ImportPhase.done,
-              buildFraction: job.combineFraction,
+              building: job.building && task.phase == ImportPhase.done,
+              buildFraction: job.buildFraction,
               showTitle: false,
               onAction: (action) {
                 switch (action) {

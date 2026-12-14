@@ -2,7 +2,7 @@ import 'package:dio/dio.dart';
 import 'package:fake_async/fake_async.dart';
 import 'package:flutter_test/flutter_test.dart';
 
-import 'package:chessever/desktop/models/import_job.dart';
+import 'package:chessever/desktop/services/import_jobs/import_job_model.dart';
 import 'package:chessever/desktop/models/player_download_preferences.dart';
 import 'package:chessever/desktop/models/player_workspace_models.dart';
 import 'package:chessever/desktop/services/local_chess_database_repository.dart';
@@ -250,7 +250,8 @@ void main() {
       final handled = jobs.taskFailed(
         profileId: 'p1',
         accountKey: _key,
-        error: 'This player dataset is larger than ChessEver currently supports.',
+        error:
+            'This player dataset is larger than ChessEver currently supports.',
       );
       expect(handled, isFalse);
       final task = jobs.state.jobs.single.tasks.single;
@@ -270,7 +271,8 @@ void main() {
       first.taskProgress(
         profileId: 'p1',
         accountKey: _key,
-        message: 'Lichess: preparing selected games - 812 games received so far.',
+        message:
+            'Lichess: preparing selected games - 812 games received so far.',
       );
       first.shuttingDown();
       // The workspace cancels its requests after shuttingDown.
@@ -284,8 +286,10 @@ void main() {
 
       final second = make();
       async.flushMicrotasks();
-      expect(second.state.open.single.task(_key)!.pauseReason,
-          ImportPauseReason.quit);
+      expect(
+        second.state.open.single.task(_key)!.pauseReason,
+        ImportPauseReason.quit,
+      );
       async.elapse(const Duration(seconds: 4));
       expect(runner.resumed, isEmpty);
       async.elapse(const Duration(seconds: 2));
@@ -454,55 +458,61 @@ void main() {
   });
 
   group('with the real workspace', () {
-    test('a background sync keeps the selection and its wait off the account',
-        () async {
-      final repository = _Repository(
-        PlayerWorkspaceSnapshot(
-          players: [
-            const PlayerWorkspacePlayer(
-              id: 'a',
-              displayName: 'Selected',
-              createdAtMs: 1,
-            ),
-            const PlayerWorkspacePlayer(
-              id: 'b',
-              displayName: 'Background',
-              createdAtMs: 2,
-            ).withAccount(_lichess),
-          ],
-          selectedPlayerId: 'a',
-        ),
-      );
-      final workspace = PlayerWorkspaceNotifier(
-        workspaceRepository: repository,
-        gamebaseRepository: GamebaseRepository(Dio()),
-        localRepository: LocalChessDatabaseRepository(
-          database: () => throw StateError('No local database work expected'),
-        ),
-      );
-      await workspace.load();
-      final jobs = ImportJobsNotifier(
-        store: store,
-        runner: WorkspaceImportJobRunner(workspace, () => workspace.state),
-        jitter: () => 0,
-        resumeDelay: const Duration(hours: 1),
-      );
-      workspace.importReporter = jobs;
-      addTearDown(() {
-        jobs.dispose();
-        workspace.dispose();
-      });
+    test(
+      'a background sync keeps the selection and its wait off the account',
+      () async {
+        final repository = _Repository(
+          PlayerWorkspaceSnapshot(
+            players: [
+              const PlayerWorkspacePlayer(
+                id: 'a',
+                displayName: 'Selected',
+                createdAtMs: 1,
+              ),
+              const PlayerWorkspacePlayer(
+                id: 'b',
+                displayName: 'Background',
+                createdAtMs: 2,
+              ).withAccount(_lichess),
+            ],
+            selectedPlayerId: 'a',
+          ),
+        );
+        final workspace = PlayerWorkspaceNotifier(
+          workspaceRepository: repository,
+          gamebaseRepository: GamebaseRepository(Dio()),
+          localRepository: LocalChessDatabaseRepository(
+            database: () => throw StateError('No local database work expected'),
+          ),
+        );
+        await workspace.load();
+        final jobs = ImportJobsNotifier(
+          store: store,
+          runner: WorkspaceImportJobRunner(workspace, () => workspace.state),
+          jitter: () => 0,
+          resumeDelay: const Duration(hours: 1),
+        );
+        workspace.importReporter = jobs;
+        addTearDown(() {
+          jobs.dispose();
+          workspace.dispose();
+        });
 
-      await workspace.syncAccount(_lichess, playerId: 'b', interactive: false);
+        await workspace.syncAccount(
+          _lichess,
+          playerId: 'b',
+          interactive: false,
+        );
 
-      expect(workspace.state.selectedPlayerId, 'a');
-      final player = workspace.state.players.firstWhere((p) => p.id == 'b');
-      expect(player.account(PlayerWorkspaceSource.lichess)!.error, isNull);
-      final task = jobs.state.forProfile('b')!.tasks.single;
-      expect(task.phase, ImportPhase.paused);
-      expect(task.pauseReason, ImportPauseReason.serverBusy);
-      expect(repository.downloads, 1);
-    });
+        expect(workspace.state.selectedPlayerId, 'a');
+        final player = workspace.state.players.firstWhere((p) => p.id == 'b');
+        expect(player.account(PlayerWorkspaceSource.lichess)!.error, isNull);
+        final task = jobs.state.forProfile('b')!.tasks.single;
+        expect(task.phase, ImportPhase.paused);
+        expect(task.pauseReason, ImportPauseReason.serverBusy);
+        expect(repository.downloads, 1);
+      },
+    );
   });
 }
 

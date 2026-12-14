@@ -3,8 +3,8 @@ import 'package:chessever/desktop/repertoire/repertoire_sync.dart'
 import 'package:chessever/desktop/services/desktop_web_navigation.dart'
     show desktopAttachmentDeliveryProvider;
 import 'package:chessever/desktop/state/prep_profiles_cloud.dart';
-import 'package:chessever/desktop/models/import_job.dart';
-import 'package:chessever/desktop/models/import_progress_copy.dart';
+import 'package:chessever/desktop/services/import_jobs/import_job_model.dart';
+import 'package:chessever/desktop/services/import_jobs/import_progress_copy.dart';
 import 'package:chessever/desktop/shell/desktop_activity_row.dart';
 import 'package:chessever/desktop/state/import_jobs.dart';
 import 'package:chessever/desktop/state/desktop_web_board_position.dart';
