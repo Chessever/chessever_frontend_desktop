@@ -347,6 +347,64 @@ void main() {
     await tester.pump(const Duration(milliseconds: 250));
   });
 
+  testWidgets('Watch keeps About and filter state in the same pane', (
+    tester,
+  ) async {
+    final opened = <Uri>[];
+    await http.runWithClient(
+      () async {
+        await _pump(
+          tester,
+          SitePageView(document: sitePageDocument(SitePage.watch)),
+          opened,
+          size: const Size(360, 850),
+        );
+        await tester.pumpAndSettle();
+        expect(find.text('2 events'), findsOneWidget);
+        await tester.tap(find.text('All languages'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Spanish'));
+        await tester.pumpAndSettle();
+        expect(find.text('1 event'), findsOneWidget);
+        expect(find.text('Spanish tournament'), findsOneWidget);
+        expect(find.text('English tournament'), findsNothing);
+
+        await tester.tap(find.text('About'));
+        await tester.pumpAndSettle();
+        expect(find.text('Event coverage'), findsOneWidget);
+        expect(find.text('Spanish tournament'), findsNothing);
+        expect(opened, isEmpty);
+
+        await tester.tap(find.text('Streams'));
+        await tester.pumpAndSettle();
+        expect(find.text('Spanish tournament'), findsOneWidget);
+        expect(find.text('English tournament'), findsNothing);
+
+        await tester.enterText(find.byType(EditableText).first, 'no event');
+        await tester.pumpAndSettle();
+        expect(find.text('No matching videos'), findsOneWidget);
+        await tester.tap(find.text('Clear filters'));
+        await tester.pumpAndSettle();
+        expect(find.text('2 events'), findsOneWidget);
+        expect(find.text('All languages'), findsOneWidget);
+        expect(tester.takeException(), isNull);
+      },
+      () => MockClient((request) async {
+        if (request.url.path == '/_rankings/watch') {
+          return http.Response('<main class="wh-events-browser"></main>', 200);
+        }
+        return http.Response(
+          '{"entries":[{"path":"/watch/tour/english/video","video":{'
+          '"name":"English video","inLanguage":"en","about":{"name":"English tournament"}}},'
+          '{"path":"/watch/tour/spanish/video","video":{'
+          '"name":"Spanish video","inLanguage":"es","about":{"name":"Spanish tournament"}}}],'
+          '"next":null}',
+          200,
+        );
+      }),
+    );
+  });
+
   testWidgets('Watch shows indexed videos before the next page arrives', (
     tester,
   ) async {

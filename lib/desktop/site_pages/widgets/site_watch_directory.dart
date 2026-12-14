@@ -194,23 +194,34 @@ class SiteWatchDirectory extends HookConsumerWidget {
     final controller = useTextEditingController();
     final query = useState('');
     final language = useState('all');
+    final filterReset = useState(0);
     final openId = useState<String?>(null);
     final events = result.valueOrNull ?? const <_WatchEvent>[];
     final languages = <String, String>{
+      'all': 'All languages',
       for (final event in events)
-        for (final choice in event.languages.values) choice.label: choice.code,
+        for (final choice in event.languages.values) choice.code: choice.label,
     };
-    final filtered = [
-      for (final event in events)
-        if (event.videos.any(
-          (video) =>
-              (language.value == 'all' ||
-                  video.language.code == language.value) &&
-              (event.title.toLowerCase().contains(query.value) ||
-                  video.title.toLowerCase().contains(query.value)),
-        ))
-          event,
-    ];
+    final options =
+        languages.entries.skip(1).toList()
+          ..sort((a, b) => a.value.compareTo(b.value));
+    final filtered = <_WatchEvent>[];
+    for (final event in events) {
+      final matchesEvent = event.title.toLowerCase().contains(query.value);
+      final videos =
+          event.videos
+              .where(
+                (video) =>
+                    (language.value == 'all' ||
+                        video.language.code == language.value) &&
+                    (matchesEvent ||
+                        video.title.toLowerCase().contains(query.value)),
+              )
+              .toList();
+      if (videos.isNotEmpty) {
+        filtered.add(_WatchEvent(event.id, event.title, videos));
+      }
+    }
     return LayoutBuilder(
       builder: (context, bounds) {
         final narrow = bounds.maxWidth < 600;
@@ -218,40 +229,51 @@ class SiteWatchDirectory extends HookConsumerWidget {
         const gap = 10.0;
         final cardWidth =
             twoColumns ? (bounds.maxWidth - gap) / 2 : bounds.maxWidth;
-        final filters = Row(
-          spacing: narrow ? 8 : 16,
-          children: [
-            Expanded(
-              child: FTextField(
-                controller: controller,
-                hint: 'Events or channels',
-                prefixBuilder:
-                    (context, style, states) => const Padding(
-                      padding: EdgeInsetsDirectional.only(start: 12),
-                      child: Icon(
-                        FIcons.search,
-                        size: 17,
-                        color: kWhiteColor70,
-                      ),
-                    ),
-                onChange: (value) => query.value = value.trim().toLowerCase(),
+        final stackFilters = bounds.maxWidth < 400;
+        final search = FTextField(
+          controller: controller,
+          hint: 'Events or channels',
+          prefixBuilder:
+              (context, style, states) => const Padding(
+                padding: EdgeInsetsDirectional.only(start: 12, end: 6),
+                child: Icon(FIcons.search, size: 17, color: kWhiteColor70),
               ),
-            ),
-            SizedBox(
-              width: narrow ? 132 : 190,
-              child: FSelect<String>(
-                key: ValueKey(language.value),
-                initialValue: language.value,
-                items: {
-                  'All languages': 'all',
-                  for (final name in (languages.keys.toList()..sort()))
-                    name: languages[name]!,
-                },
-                onChange: (value) => language.value = value ?? 'all',
-              ),
-            ),
-          ],
+          onChange: (value) => query.value = value.trim().toLowerCase(),
         );
+        final languageSelect = Semantics(
+          container: true,
+          label: 'Commentary language',
+          child: FSelect<String>.rich(
+            key: ValueKey(filterReset.value),
+            initialValue: language.value,
+            enabled: options.isNotEmpty,
+            format: (code) => languages[code] ?? 'All languages',
+            popoverConstraints: FPortalConstraints(
+              maxWidth: math.min(bounds.maxWidth, 260),
+              maxHeight: 280,
+            ),
+            children: [
+              const FSelectItem(value: 'all', title: Text('All languages')),
+              for (final option in options)
+                FSelectItem(value: option.key, title: Text(option.value)),
+            ],
+            onChange: (value) => language.value = value ?? 'all',
+          ),
+        );
+        final filters =
+            stackFilters
+                ? Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  spacing: 8,
+                  children: [search, languageSelect],
+                )
+                : Row(
+                  spacing: narrow ? 8 : 16,
+                  children: [
+                    Expanded(child: search),
+                    SizedBox(width: narrow ? 164 : 190, child: languageSelect),
+                  ],
+                );
         final count = Text(
           '${filtered.length} ${filtered.length == 1 ? 'event' : 'events'}',
           style: const TextStyle(
@@ -270,14 +292,24 @@ class SiteWatchDirectory extends HookConsumerWidget {
               if (result.hasValue) count,
             ] else
               Row(
+                spacing: 16,
                 children: [
-                  Flexible(
-                    child: ConstrainedBox(
-                      constraints: const BoxConstraints(maxWidth: 700),
-                      child: filters,
+                  Expanded(
+                    child: Align(
+                      alignment: AlignmentDirectional.centerStart,
+                      child: ConstrainedBox(
+                        constraints: const BoxConstraints(maxWidth: 700),
+                        child: filters,
+                      ),
                     ),
                   ),
-                  if (result.hasValue) ...[const Spacer(), count],
+                  SizedBox(
+                    width: 76,
+                    child: Align(
+                      alignment: AlignmentDirectional.centerEnd,
+                      child: result.hasValue ? count : null,
+                    ),
+                  ),
                 ],
               ),
             const SizedBox(height: 10),
@@ -314,6 +346,7 @@ class SiteWatchDirectory extends HookConsumerWidget {
                           controller.clear();
                           query.value = '';
                           language.value = 'all';
+                          filterReset.value++;
                         },
                       ),
                   ],
@@ -337,7 +370,6 @@ class SiteWatchDirectory extends HookConsumerWidget {
                             artwork[event.title] ??
                             artwork[event.title.split(' · ').first],
                         expanded: openId.value == event.id,
-                        languageFilter: language.value,
                         onToggle:
                             () =>
                                 openId.value =
@@ -359,7 +391,6 @@ class _WatchCard extends StatelessWidget {
     required this.event,
     required this.artwork,
     required this.expanded,
-    required this.languageFilter,
     required this.onToggle,
     required this.onLink,
   });
@@ -367,7 +398,6 @@ class _WatchCard extends StatelessWidget {
   final _WatchEvent event;
   final Uri? artwork;
   final bool expanded;
-  final String languageFilter;
   final VoidCallback onToggle;
   final SiteHrefHandler onLink;
 
@@ -458,12 +488,7 @@ class _WatchCard extends StatelessWidget {
               ),
             ),
           ),
-          if (expanded)
-            _WatchDetails(
-              event: event,
-              languageFilter: languageFilter,
-              onLink: onLink,
-            ),
+          if (expanded) _WatchDetails(event: event, onLink: onLink),
         ],
       ),
     );
@@ -471,28 +496,15 @@ class _WatchCard extends StatelessWidget {
 }
 
 class _WatchDetails extends HookWidget {
-  const _WatchDetails({
-    required this.event,
-    required this.languageFilter,
-    required this.onLink,
-  });
+  const _WatchDetails({required this.event, required this.onLink});
 
   final _WatchEvent event;
-  final String languageFilter;
   final SiteHrefHandler onLink;
 
   @override
   Widget build(BuildContext context) {
     final picked = useState<String?>(null);
-    final eligible =
-        event.videos
-            .where(
-              (video) =>
-                  languageFilter == 'all' ||
-                  video.language.code == languageFilter,
-            )
-            .toList();
-    if (eligible.isEmpty) return const SizedBox.shrink();
+    final eligible = event.videos;
     final video =
         eligible.where((video) => video.path == picked.value).firstOrNull ??
         eligible.first;
