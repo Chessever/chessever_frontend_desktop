@@ -85,6 +85,7 @@ void main() {
     final moves = <Move>[];
     final rendererCommands = <Object?>[];
     final navigation = <String>[];
+    var pictureInPictureToggles = 0;
     StreamSubscription<String>? commandSubscription;
     const workspace = 'test-3d';
     final container = ProviderContainer(
@@ -142,6 +143,12 @@ void main() {
                       onJump: (jump) => navigation.add('jump $jump'),
                       onPreviousBoard: () => navigation.add('previous board'),
                       onNextBoard: () => navigation.add('next board'),
+                      pictureInPictureControl: (
+                        onPress: () {
+                          pictureInPictureToggles++;
+                        },
+                        selected: false,
+                      ),
                       flatBoard: const Text('Flat board'),
                     ),
                   ),
@@ -176,6 +183,10 @@ void main() {
     frame().onMessage('{"type":"ready"}');
     await tester.pump();
     expect(jsonDecode(frame().stateMessage)['value']['active'], isTrue);
+    expect(jsonDecode(frame().stateMessage)['value']['immersive'], isTrue);
+    await tester.tap(find.bySemanticsLabel('Open picture in picture'));
+    await tester.pump();
+    expect(pictureInPictureToggles, 1);
     expect(jsonDecode(frame().stateMessage)['value']['immersive'], isTrue);
     expect(
       jsonDecode(frame().stateMessage)['value']['players']['white']['name'],

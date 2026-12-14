@@ -5311,6 +5311,14 @@ class _BoardPaneContent extends HookConsumerWidget {
       }
     }
 
+    final pictureInPictureControl =
+        !pictureInPictureMode && offersPictureInPicture
+            ? (
+              onPress: () => unawaited(openPictureInPictureAction()),
+              selected: currentGameIsInPictureInPicture,
+            )
+            : null;
+
     final sideToMove = position.turn;
     // Same gate as a physical board's moves (Chessconnect): a dead position
     // still takes moves, mate and stalemate do not.
@@ -6669,10 +6677,7 @@ class _BoardPaneContent extends HookConsumerWidget {
             () =>
                 ref.read(boardFocusModeProvider.notifier).state =
                     !boardFocusMode,
-        onOpenPictureInPicture:
-            pictureInPictureMode || !offersPictureInPicture
-                ? null
-                : () => unawaited(openPictureInPictureAction()),
+        onOpenPictureInPicture: pictureInPictureControl?.onPress,
         showPictureInPictureAction:
             !pictureInPictureMode &&
             pictureInPictureAvailable &&
@@ -6985,6 +6990,7 @@ class _BoardPaneContent extends HookConsumerWidget {
                             boardArgs?.viewSource ?? ChessboardView.tour,
                         focusMode: boardFocusMode,
                         pictureInPicture: pictureInPictureMode,
+                        pictureInPictureControl: pictureInPictureControl,
                         compact: compactWeb && !pictureInPictureMode,
                         onPreviousGame: navigatePreviousGameManually,
                         onRestoreMainWindow:
@@ -7396,11 +7402,7 @@ class _BoardPaneContent extends HookConsumerWidget {
                                   autoAnalysisAllowed:
                                       allowGameAnalysis && isForegroundSurface,
                                   onPictureInPicture:
-                                      offersPictureInPicture
-                                          ? () => unawaited(
-                                            openPictureInPictureAction(),
-                                          )
-                                          : null,
+                                      pictureInPictureControl?.onPress,
                                   pictureInPictureSelected:
                                       currentGameIsInPictureInPicture,
                                   headerTrailing: _BoardMoreActionsButton(
@@ -10843,6 +10845,7 @@ class _BoardArea extends ConsumerWidget {
     required this.isOnScreen,
     required this.focusMode,
     required this.pictureInPicture,
+    required this.pictureInPictureControl,
     this.compact = false,
     required this.onPreviousGame,
     required this.onRestoreMainWindow,
@@ -10971,6 +10974,7 @@ class _BoardArea extends ConsumerWidget {
   final VoidCallback onPresentationPlayPause;
   final bool focusMode;
   final bool pictureInPicture;
+  final BoardPictureInPictureControl? pictureInPictureControl;
   final bool compact;
   final VoidCallback onPreviousGame;
   final VoidCallback onRestoreMainWindow;
@@ -11576,8 +11580,10 @@ class _BoardArea extends ConsumerWidget {
             child: _BoardWithAnnotations(
               tabId: tabId,
               boardRenderKey: boardRenderKey,
+              // A floating board uses the flat renderer without a view menu.
+              presentationWorkspace: pictureInPicture ? null : 'board:$tabId',
               presentationPlayers: presentationPlayers,
-              showInlineViewSelector: gameStrip == null,
+              pictureInPictureControl: pictureInPictureControl,
               liveClockGameId: isOnScreen && isLiveAtTip ? activeGameId : null,
               boardSize: boardSize,
               fen: fen,
@@ -11824,8 +11830,9 @@ class _BoardWithAnnotations extends ConsumerWidget {
   const _BoardWithAnnotations({
     required this.tabId,
     required this.boardRenderKey,
+    required this.presentationWorkspace,
     required this.presentationPlayers,
-    required this.showInlineViewSelector,
+    required this.pictureInPictureControl,
     required this.liveClockGameId,
     required this.boardSize,
     required this.fen,
@@ -11859,8 +11866,9 @@ class _BoardWithAnnotations extends ConsumerWidget {
 
   final String tabId;
   final String boardRenderKey;
+  final String? presentationWorkspace;
   final Board3DPlayers? presentationPlayers;
-  final bool showInlineViewSelector;
+  final BoardPictureInPictureControl? pictureInPictureControl;
   final String? liveClockGameId;
   final double boardSize;
   final String fen;
@@ -11906,11 +11914,12 @@ class _BoardWithAnnotations extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final annotations = ref.watch(boardAnnotationsProvider(tabId));
     final positionKey = _fenPositionKey(fen);
-    final presentationWorkspace = 'board:$tabId';
+    final workspace = presentationWorkspace;
     final threeD =
-        ref.watch(boardPresentationProvider(presentationWorkspace)) ==
+        workspace != null &&
+        ref.watch(boardPresentationProvider(workspace)) ==
             BoardPresentation.threeD &&
-        !ref.watch(board3DExportingProvider(presentationWorkspace));
+        !ref.watch(board3DExportingProvider(workspace));
 
     final players = presentationPlayers;
     final liveClockId = liveClockGameId;
@@ -12159,8 +12168,9 @@ class _BoardWithAnnotations extends ConsumerWidget {
                     size: boardSize,
                     fen: fen,
                     presentationWorkspace: presentationWorkspace,
-                    showInlineViewSelector: showInlineViewSelector,
+                    showInlineViewSelector: false,
                     presentationPlayers: bezelPlayers,
+                    pictureInPictureControl: pictureInPictureControl,
                     onProjectedAnnotation: projectAnnotation,
                     onPresentationPrimaryInput: () {
                       final hasShapes =

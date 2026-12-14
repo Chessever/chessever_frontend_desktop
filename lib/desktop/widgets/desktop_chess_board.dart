@@ -53,6 +53,7 @@ class DesktopChessBoard extends ConsumerStatefulWidget {
     this.onPresentationNextBoard,
     this.onPresentationFlip,
     this.onPresentationPlayPause,
+    this.pictureInPictureControl,
     this.presentationBadge,
     this.presentationBadgeSquare,
     this.presentationPlayers,
@@ -91,6 +92,7 @@ class DesktopChessBoard extends ConsumerStatefulWidget {
   final VoidCallback? onPresentationNextBoard;
   final VoidCallback? onPresentationFlip;
   final VoidCallback? onPresentationPlayPause;
+  final BoardPictureInPictureControl? pictureInPictureControl;
   final String? presentationBadge;
   final Square? presentationBadgeSquare;
   final Board3DPlayers? presentationPlayers;
@@ -308,6 +310,7 @@ class _DesktopChessBoardState extends ConsumerState<DesktopChessBoard> {
       onNextBoard: widget.onPresentationNextBoard,
       onFlip: widget.onPresentationFlip,
       onPlayPause: widget.onPresentationPlayPause,
+      pictureInPictureControl: widget.pictureInPictureControl,
       badge: widget.presentationBadge,
       badgeSquare: widget.presentationBadgeSquare,
       players: widget.presentationPlayers,
