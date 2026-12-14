@@ -1,270 +1,238 @@
 import 'package:chessever/desktop/site_pages/site_page_model.dart';
 
-/// chessever.com/about, ported verbatim from
-/// `chessever_web_frontend/src/app/about/page.tsx`.
-///
-/// Headline line breaks (`<br />`) become a single space. The numbered
-/// section eyebrows ("01 . Our Mission" …) and the feature card indexes are
-/// decoration and are left out. Cards that stack a big value, a label and a
-/// detail line keep all three, with the extra line after a newline in the
-/// fact's value.
-const SitePageDocument kAboutPage = SitePageDocument(
+/// The public About page from chessever.com.
+const kAboutPage = SitePageDocument(
   page: SitePage.about,
-  title: 'Built by chess players, for chess players.',
+  title: 'About ChessEver',
   description:
-      'ChessEver is the definitive mobile platform for chess enthusiasts '
-      'worldwide. We combine real-time tournament tracking, player analytics, '
-      'and game analysis into one seamless experience, making professional '
-      'chess accessible to everyone.',
-  blocks: <SitePageBlock>[
-    SiteFacts(<SiteFact>[
-      SiteFact('Platforms', '2\niOS & Android'),
-      SiteFact('Live Coverage', '24/7\nReal-time updates'),
-      SiteFact('Data Source', 'FIDE\nOfficial ratings'),
-      SiteFact('Coming Soon', 'AI\nPowered by Vertex AI'),
+      'ChessEver lets you watch live chess tournaments, follow your favorite players, and analyze games. Keep the board and commentary together when a stream is available, then come back to study the position that changed the game.',
+  blocks: [
+    SiteCallToAction(label: 'Watch live chess', href: '/broadcast'),
+    SiteCallToAction(label: 'Get the apps', href: '#download'),
+    SiteParagraph([
+      SiteSpan('Watching is free · Available on web, mobile, and desktop'),
     ]),
-
-    // 01 . Our Mission
-    SiteHeading('Making professional chess accessible to everyone.'),
-    SiteParagraph(<SiteSpan>[
+    SiteHeading('Get ChessEver on your device', anchor: 'download'),
+    SiteParagraph([
       SiteSpan(
-        'Chess is experiencing a global renaissance. Millions of new players '
-        'are discovering the game, yet following professional chess remains '
-        'fragmented across scattered websites, outdated interfaces, and '
-        'disconnected platforms.',
+        'Start in your browser, install the mobile app, or download the computer workspace.',
       ),
     ]),
-    SiteParagraph(<SiteSpan>[
+    SiteHeading('Web', level: 3),
+    SiteParagraph([
       SiteSpan(
-        'ChessEver solves this by providing a unified, beautifully designed '
-        'mobile platform where fans can follow live tournaments, track their '
-        'favorite players, and analyze grandmaster games, all in real time. '
-        'We are building the go-to companion app for the chess community.',
+        'No download needed. Watch live chess on the website or open the full workspace on a computer.',
       ),
     ]),
-    SiteParagraph(<SiteSpan>[
+    SiteLinks([
+      SiteLink(label: 'Live broadcasts', href: '/broadcast'),
+      SiteLink(label: 'Explore the workspace', href: '/apps'),
+    ]),
+    SiteHeading('iPhone & Android', level: 3),
+    SiteParagraph([
       SiteSpan(
-        'Our target audience spans from casual chess fans who want to follow '
-        'major tournaments like the World Chess Championship, to serious '
-        'players and coaches who need detailed game analysis and player '
-        'statistics at their fingertips.',
+        'Follow rounds on the go, pin your boards, and get updates for the players you follow.',
       ),
     ]),
-
-    // 02 . Our Product
-    SiteHeading('A chess app designed with obsessive detail.'),
-    SiteParagraph(<SiteSpan>[
+    SiteLinks([
+      SiteLink(
+        label: 'Download on the App Store',
+        href: 'https://apps.apple.com/us/app/chessever/id6752567269',
+      ),
+      SiteLink(
+        label: 'Get it on Google Play',
+        href: 'https://play.google.com/store/apps/details?id=com.chessEver.app',
+      ),
+    ]),
+    SiteHeading('Desktop', level: 3),
+    SiteParagraph([
       SiteSpan(
-        'Available on iOS and Android. ChessEver combines live tournament '
-        'coverage, player analytics, and game analysis into a single, '
-        'beautifully crafted experience. Currently in active development with '
-        'new features shipping regularly.',
+        'Install the workspace for game analysis, opponent preparation, and your PGN library.',
       ),
     ]),
-    SiteHeading('Live Tournament Tracking', level: 3),
-    SiteParagraph(<SiteSpan>[
+    SiteLinks([
+      SiteLink(
+        label: 'macOS · Apple silicon',
+        href: 'https://chessever.com/updates/desktop/downloads/Chessever.dmg',
+      ),
+      SiteLink(
+        label: 'macOS · Intel',
+        href:
+            'https://chessever.com/updates/desktop/downloads/Chessever-intel.dmg',
+      ),
+      SiteLink(
+        label: 'Windows',
+        href:
+            'https://chessever.com/updates/desktop/downloads/Chessever-Setup.exe',
+      ),
+      SiteLink(
+        label: 'Linux · .deb',
+        href: 'https://chessever.com/updates/desktop/downloads/Chessever.deb',
+      ),
+    ]),
+    SiteHeading('From the first move to your next game', anchor: 'features'),
+    SiteHeading('Follow a whole tournament, not just one board.', level: 3),
+    SiteParagraph([
       SiteSpan(
-        'Follow every round in real time — live pairings, results, and '
-        'ratings as the games play out.',
+        'Open a live event, switch between boards, and check the clocks, pairings, and standings without losing track of the round. When you join a round late, replay the moves you missed.',
       ),
     ]),
-    SiteHeading('All Tournaments Covered', level: 3),
-    SiteParagraph(<SiteSpan>[
+    SiteParagraph([
       SiteSpan(
-        'Every event in one place, with players, schedules, time controls, '
-        'and standings — from the majors down.',
+        'For supported rounds, choose a commentary stream and watch it alongside the game. Available languages and video depend on the event.',
       ),
     ]),
-    SiteHeading('Personalized Feed', level: 3),
-    SiteParagraph(<SiteSpan>[
+    SiteLinks([SiteLink(label: 'Explore live broadcasts', href: '/broadcast')]),
+    SiteHeading('Find the players and events you care about.', level: 3),
+    SiteParagraph([
       SiteSpan(
-        'Curate your experience by following the tournaments and players you '
-        'care about, from majors to your local scene.',
+        'Browse FIDE rankings by category or country, open a player profile, and find the games and events connected to that player. Use the calendar to see what’s coming up.',
       ),
     ]),
-    SiteHeading('Game Analysis', level: 3),
-    SiteParagraph(<SiteSpan>[
+    SiteParagraph([
       SiteSpan(
-        'Review games with full notation, engine lines, and interactive board '
-        'navigation.',
+        'On mobile, favorite a player or tournament to keep it close and get notifications instead of checking every draw by hand.',
       ),
     ]),
-    // Development stage banner: status, then stage and detail.
-    SiteFacts(<SiteFact>[
-      SiteFact(
-        'Live',
-        'Fully Launched\nAvailable on App Store and Google Play',
-      ),
-      SiteFact(
-        'In Progress',
-        'AI Features\nVertex AI-powered coaching and chess history agent',
-      ),
-      SiteFact(
-        'Planned',
-        'Educational Content\n'
-            'AI-generated lessons and niche historical chess analysis',
-      ),
-    ]),
-
-    // 03 . Our Team
-    SiteHeading('Chess expertise meets engineering precision.'),
-    SiteParagraph(<SiteSpan>[
+    SiteLinks([SiteLink(label: 'Browse player rankings', href: '/rankings')]),
+    SiteHeading('Find the turning point. Prepare for the next game.', level: 3),
+    SiteParagraph([
       SiteSpan(
-        'Our founding team combines world-class chess knowledge with deep '
-        'technical expertise. We understand the game from both sides of the '
-        'board, and both sides of the screen.',
+        'Use Game Report to revisit critical moves and review evaluations and accuracy. Open the position on the board and compare engine lines with what happened in the game.',
       ),
     ]),
+    SiteParagraph([
+      SiteSpan(
+        'On your computer, bring together an opponent’s ChessEver, Chess.com, and Lichess games to build an opening tree. Or import, search, and analyze your own PGN files.',
+      ),
+    ]),
+    SiteLinks([
+      SiteLink(label: 'Explore the analysis workspace', href: '/desktop'),
+    ]),
+    SiteHeading('Rated by ChessEver users', anchor: 'community'),
+    SiteHeading('App Store', level: 3),
+    SiteParagraph([SiteSpan('4.9 out of 5')]),
+    SiteParagraph([SiteSpan('170 ratings')]),
+    SiteLinks([
+      SiteLink(
+        label: 'Read App Store reviews',
+        href:
+            'https://apps.apple.com/us/app/chessever-follow-live-chess/id6752567269?see-all=reviews',
+      ),
+    ]),
+    SiteHeading('Google Play', level: 3),
+    SiteParagraph([SiteSpan('4.8 out of 5')]),
+    SiteParagraph([SiteSpan('245 reviews')]),
+    SiteLinks([
+      SiteLink(
+        label: 'Read Google Play reviews',
+        href: 'https://play.google.com/store/apps/details?id=com.chessEver.app',
+      ),
+    ]),
+    SiteHeading('Who builds ChessEver', anchor: 'team'),
     SiteHeading('GM Vasif Durarbayli', level: 3),
-    SiteParagraph(<SiteSpan>[
-      SiteSpan('Founder\n', bold: true),
-      SiteSpan('Chess & Product Vision'),
-    ]),
-    SiteFacts(<SiteFact>[
-      SiteFact('FIDE Rating', '2627'),
-      SiteFact('World Rank', '#126'),
-      SiteFact('GM Title', 'Since 2010'),
-      SiteFact('Based In', 'St. Louis, MO'),
-    ]),
-    SiteParagraph(<SiteSpan>[
+    SiteParagraph([SiteSpan('Product Lead')]),
+    SiteParagraph([
       SiteSpan(
-        'Grandmaster Vasif Durarbayli is one of Azerbaijan\'s top chess '
-        'players with over two decades of competitive experience. At age 14, '
-        'he became the youngest player to represent Azerbaijan\'s Olympic '
-        'chess team, a record that still stands. A two-time Azerbaijani Chess '
-        'Champion (2021, 2023) and World Cup Top 16 finisher (2021), Vasif '
-        'brings deep understanding of what chess players and fans need from a '
-        'modern platform.',
+        'Vasif is a two-time Azerbaijani Chess Champion and reached the last 16 of the 2021 FIDE World Cup. He leads product direction, drawing on his experience as both a tournament player and a spectator.',
       ),
     ]),
-    SiteLinks(<SiteLink>[
+    SiteLinks([
+      SiteLink(
+        label: 'FIDE profile',
+        href: 'https://ratings.fide.com/profile/13402935',
+      ),
       SiteLink(
         label: 'LinkedIn',
         href: 'https://www.linkedin.com/in/durarbayli/',
       ),
       SiteLink(label: 'Website', href: 'https://durarbayli.com'),
-      SiteLink(label: 'X', href: 'https://x.com/Durarbayli'),
-      SiteLink(label: 'Instagram', href: 'https://instagram.com/gmdurarbayli'),
-      SiteLink(label: 'YouTube', href: 'https://youtube.com/@gmDurarbayli'),
-      SiteLink(
-        label: 'Facebook',
-        href: 'https://www.facebook.com/profile.php?id=100054661736674',
-      ),
     ]),
     SiteHeading('Berkay Can', level: 3),
-    SiteParagraph(<SiteSpan>[
-      SiteSpan('Software Engineer\n', bold: true),
-      SiteSpan('Engineering & Technology'),
-    ]),
-    SiteFacts(<SiteFact>[
-      SiteFact('Role', 'Lead Engineer'),
-      SiteFact('Focus', 'Full-Stack & Mobile'),
-      SiteFact('Experience', 'Since 2018'),
-      SiteFact('Based In', 'Istanbul, Turkey'),
-    ]),
-    // The website shows these as separate tags; the page's own structured
-    // data lists the same skills as this comma-separated line.
-    SiteParagraph(<SiteSpan>[
+    SiteParagraph([SiteSpan('Lead Engineer')]),
+    SiteParagraph([
       SiteSpan(
-        'React, React Native, Next.js, Flutter, GCP, AWS, Docker, PostgreSQL, '
-        'Supabase, Firebase, AI Integrations',
+        'Berkay builds the apps people use to switch between live boards, browse games, and analyze positions. He also works on testing and releases across platforms.',
       ),
     ]),
-    SiteParagraph(<SiteSpan>[
-      SiteSpan(
-        'Berkay is a full-stack software engineer who has been building '
-        'mobile and web applications since 2018. He works across React, React '
-        'Native, Flutter, and Next.js on the frontend, with GCP, AWS, Docker, '
-        'PostgreSQL, Supabase, and Firebase powering the backend. He also '
-        'integrates cutting-edge AI tools into production apps. At ChessEver, '
-        'Berkay architects and builds the entire platform, from the mobile '
-        'apps on iOS and Android to the real-time backend that powers live '
-        'tournament tracking.',
-      ),
-    ]),
-    SiteLinks(<SiteLink>[
+    SiteLinks([
       SiteLink(
         label: 'LinkedIn',
-        href: 'https://linkedin.com/in/berkay-can-a1b762127',
+        href: 'https://www.linkedin.com/in/berkay-can-a1b762127/',
       ),
       SiteLink(label: 'GitHub', href: 'https://github.com/devberkay'),
     ]),
-
-    // 04 . Our Journey
-    SiteHeading('From concept to platform.'),
-    SiteFacts(<SiteFact>[
-      SiteFact(
-        '2025',
-        'Founded\n'
-            'ChessEver concept born from a shared passion for chess and '
-            'technology',
-      ),
-      SiteFact(
-        '2025',
-        'MVP Launch\nFirst mobile app released on iOS and Android',
-      ),
-      SiteFact(
-        '2025',
-        'Growing\n'
-            'Expanding features, building community, and scaling '
-            'infrastructure',
-      ),
-      SiteFact(
-        '2026',
-        'AI Integration\n'
-            'Developing AI-powered coaching and historical chess analysis '
-            'tools',
-      ),
-    ]),
-
-    // 05 . Industry Context
-    SiteHeading('The chess renaissance is just beginning.'),
-    SiteParagraph(<SiteSpan>[
+    SiteHeading('Kedar Naik', level: 3),
+    SiteParagraph([SiteSpan('Senior Applied AI Solutions Engineer')]),
+    SiteParagraph([
       SiteSpan(
-        'Since 2020, online chess has experienced unprecedented growth. '
-        'Chess.com surpassed 150 million members, and streaming platforms have '
-        'made chess a mainstream spectator sport. Yet the tools for following '
-        'professional chess have not kept pace.',
+        'Kedar builds the systems behind ChessEver’s tournament and game data. When a schedule and a live broadcast use different names for the same event, his work helps connect them so fans can find the right boards and results together.',
       ),
     ]),
-    SiteParagraph(<SiteSpan>[
+    SiteLinks([
+      SiteLink(
+        label: 'LinkedIn',
+        href: 'https://www.linkedin.com/in/kedarnath-naik/',
+      ),
+    ]),
+    SiteHeading('How ChessEver has changed', level: 3),
+    SiteParagraph([
+      SiteSpan('2025 · '),
       SiteSpan(
-        'ChessEver fills this gap with a mobile-first platform purpose-built '
-        'for chess spectators. Combined with emerging AI capabilities through '
-        'Google Cloud\'s Vertex AI, we are developing intelligent features '
-        'like automated game analysis, personalized coaching insights, and a '
-        'niche historical chess query agent that makes decades of chess '
-        'history instantly accessible.',
+        'Live chess on mobile',
+        href: 'https://www.chess.com/blog/gameofweek/chessever',
       ),
-    ]),
-    SiteParagraph(<SiteSpan>[
       SiteSpan(
-        'As a digital-native tech startup, ChessEver is built entirely on '
-        'cloud infrastructure and positioned to scale globally as chess '
-        'continues its rapid growth trajectory.',
+        ' — The original app let readers swipe between games, pin the boards that mattered, and find players and events in one place.',
       ),
     ]),
-
-    // Closing call to action.
-    SiteHeading('Follow chess better.'),
-    SiteParagraph(<SiteSpan>[
+    SiteParagraph([
+      SiteSpan('2026 · '),
       SiteSpan(
-        'Download ChessEver and join a growing community of chess '
-        'enthusiasts.',
+        'ChessEver 2.0',
+        href:
+            '/news/403/chessever-2-0-live-video-desktop-new-website-just-in-time-for-the-olympiad',
+      ),
+      SiteSpan(
+        ' — Ahead of the Samarkand Olympiad, we put commentary beside live boards, rebuilt the public website, and opened Desktop access.',
       ),
     ]),
-    SiteCallToAction(
-      label: 'Download for iOS',
-      href: 'https://apps.apple.com/us/app/chessever/id6752567269',
-    ),
-    SiteCallToAction(
-      label: 'Download for Android',
-      href: 'https://play.google.com/store/apps/details?id=com.chessEver.app',
-    ),
-    SiteLinks(<SiteLink>[
+    SiteParagraph([
+      SiteSpan('Late 2026 · '),
+      SiteSpan('Study and prepare in your browser', href: '/apps'),
+      SiteSpan(
+        ' — The full ChessEver workspace came to the web: analyze games, prepare for opponents, and work with your PGN library without installing the desktop app.',
+      ),
+    ]),
+    SiteHeading('Where the chess data comes from', anchor: 'chess-data'),
+    SiteParagraph([
+      SiteSpan(
+        'ChessEver uses FIDE ratings for profiles and rankings, and Lichess broadcasts as one source of live games. Coverage can differ by event, round, or board. An official result can be available even when there are no moves to replay.',
+      ),
+    ]),
+    SiteParagraph([
+      SiteSpan('Spot a wrong result or player match? '),
+      SiteSpan('Send us the event link', href: 'mailto:info@chessever.com'),
+      SiteSpan(' and the official record if you have it.'),
+    ]),
+    SiteHeading('Is ChessEver free?'),
+    SiteParagraph([
+      SiteSpan(
+        'Yes. Watching live games is free. ChessEver Premium adds opponent preparation, unlimited favorites, and expanded storage and sync for saved games.',
+      ),
+    ]),
+    SiteLinks([
+      SiteLink(
+        label: 'See current ChessEver Premium pricing',
+        href: '/premium',
+      ),
+    ]),
+    SiteHeading('Get in touch'),
+    SiteParagraph([
+      SiteSpan('For support, tournament coverage, or partnerships.'),
+    ]),
+    SiteLinks([
       SiteLink(label: 'info@chessever.com', href: 'mailto:info@chessever.com'),
-      SiteLink(label: '@chesseverapp', href: 'https://x.com/chesseverapp'),
-      SiteLink(label: 'Discord', href: 'https://discord.gg/XA3rSgadJR'),
     ]),
   ],
 );

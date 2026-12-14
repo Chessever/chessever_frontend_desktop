@@ -6,6 +6,7 @@ import 'package:flutter_hooks/flutter_hooks.dart';
 import 'package:forui/forui.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
+import 'package:chessever/desktop/site_pages/site_page_model.dart';
 import 'package:chessever/desktop/site_pages/widgets/site_creators_data.dart';
 import 'package:chessever/desktop/site_pages/widgets/site_rich_text.dart';
 import 'package:chessever/desktop/site_pages/widgets/site_watch_controls.dart';
@@ -112,6 +113,17 @@ class SiteCreatorsDirectory extends HookConsumerWidget {
           ? row
           : best;
     });
+    final topValue = top?.metrics[sort.value.metric]?.value;
+    final tied =
+        topValue == null
+            ? 0
+            : rows
+                    .where(
+                      (row) =>
+                          row.metrics[sort.value.metric]?.value == topValue,
+                    )
+                    .length -
+                1;
     final openRows = expanded.value ?? {if (rows.isNotEmpty) rows.first.path};
     void resetListing() {
       limit.value = 40;
@@ -129,6 +141,7 @@ class SiteCreatorsDirectory extends HookConsumerWidget {
           channels: result.valueOrNull?.linkedChannels,
           live: result.valueOrNull?.liveCount,
           top: top,
+          tied: tied,
           metric: sort.value.metric,
         ),
         const SizedBox(height: 20),
@@ -161,7 +174,10 @@ class SiteCreatorsDirectory extends HookConsumerWidget {
         ],
         const SizedBox(height: 14),
         const Text(
-          'Average and total audience use recorded YouTube subscribers and Twitch followers. Select a column heading to sort.',
+          'Avg. and Total audience use recorded YouTube subscribers and Twitch followers only. '
+          'If a recorded primary account has no count, both derived figures stay unavailable. '
+          'Select a numeric heading to sort and select it again to reverse. '
+          'All columns remain available in the scrollable table on narrow screens.',
           style: _caption,
         ),
         const SizedBox(height: 16),
@@ -207,11 +223,21 @@ class SiteCreatorsDirectory extends HookConsumerWidget {
           const SizedBox(height: 14),
           if (result.valueOrNull?.partial ?? false)
             const Text(
-              'Some creator coverage is temporarily unavailable.',
+              'Some event coverage could not be loaded. Languages, audience counts and live actions may be unavailable.',
               style: _caption,
             ),
-          const Text(
-            'Audience counts are recorded observations and may be rounded.',
+          SiteRichText(
+            spans: const [
+              SiteSpan(
+                'Counts use the latest stored channel observation, may be rounded, '
+                'and are not live viewer counts. Only fresh verified live sessions '
+                'get a Watch action. A dash does not mean offline. Organizer and '
+                'company streams remain in ',
+              ),
+              SiteSpan('Streams', href: '/watch'),
+              SiteSpan('.'),
+            ],
+            onLink: onLink,
             style: _caption,
           ),
         ],
@@ -228,6 +254,7 @@ class _CreatorsHero extends HookWidget {
     required this.channels,
     required this.live,
     required this.top,
+    required this.tied,
     required this.metric,
   });
 
@@ -236,6 +263,7 @@ class _CreatorsHero extends HookWidget {
   final int? rows;
   final String? channels, live;
   final CreatorRow? top;
+  final int tied;
   final CreatorMetric metric;
 
   @override
@@ -312,7 +340,9 @@ class _CreatorsHero extends HookWidget {
                         ),
                         const SizedBox(height: 12),
                         const Text(
-                          'Explore chess creators and their verified channels. Compare available YouTube subscribers, Twitch followers and FIDE classical ratings.',
+                          'Explore chess creators and their verified channels. Compare available '
+                          'YouTube subscribers, Twitch followers and FIDE classical ratings. '
+                          'Browse recorded commentary languages where available; not every creator streams live.',
                           style: TextStyle(
                             fontSize: 16,
                             color: kWhiteColor70,
@@ -321,7 +351,7 @@ class _CreatorsHero extends HookWidget {
                         ),
                         const SizedBox(height: 8),
                         const Text(
-                          'A verified YouTube or Twitch channel linked to a ChessEver player profile qualifies for this directory.',
+                          'Creators appear here if they have a verified YouTube or Twitch channel linked to their ChessEver player profile.',
                           style: _caption,
                         ),
                         Semantics(
@@ -349,7 +379,8 @@ class _CreatorsHero extends HookWidget {
                         ),
                         if (details.value)
                           const Text(
-                            'Commentary language describes recorded coverage. A creator’s audience can overlap across channels and platforms.',
+                            'This is a selected directory, not a worldwide list. Languages describe recorded '
+                            'commentary when available, not nationality. Audiences may overlap across channels and platforms.',
                             style: _caption,
                           ),
                       ],
@@ -381,7 +412,10 @@ class _CreatorsHero extends HookWidget {
                         ),
                       ),
                       TextSpan(
-                        text: ' leads this view on ${metric.label} with ',
+                        text:
+                            tied == 0
+                                ? ' leads this view on ${metric.label} with '
+                                : ' and $tied tied creator${tied == 1 ? '' : 's'} lead this view on ${metric.label} with ',
                       ),
                       TextSpan(
                         text: leader.metrics[metric]?.label,
@@ -459,97 +493,128 @@ class _CreatorFilters extends StatelessWidget {
   Widget build(BuildContext context) => LayoutBuilder(
     builder: (context, bounds) {
       const gap = 12.0;
-      final wide = bounds.maxWidth >= 1000;
-      final languageWidth = wide ? 228.0 : (bounds.maxWidth - gap) * .58;
-      final genderWidth = wide ? 132.0 : bounds.maxWidth - languageWidth - gap;
-      final search = SiteWatchField(
-        label: 'Search creators',
-        child: FTextField(hint: 'Creator name', onChange: onSearch),
-      );
-      final rest = [
-        SizedBox(
-          width: languageWidth,
-          child: SiteWatchField(
-            label: 'Commentary language',
-            child: FSelect<String>(
-              initialValue: language,
-              items: {for (final item in _languages) item: item},
-              onChange: (value) {
-                if (value != null) onLanguage(value);
-              },
+      const activityWidth = 216.0;
+      const liveWidth = 152.0;
+      final width = bounds.maxWidth;
+      final wide = width >= 1000;
+      final pairFields = width >= 340;
+      final languageWidth =
+          wide
+              ? 228.0
+              : pairFields
+              ? ((width - gap) * .58).floorToDouble()
+              : width;
+      final genderWidth =
+          wide
+              ? 132.0
+              : pairFields
+              ? width - gap - languageWidth
+              : width;
+      final searchWidth =
+          wide
+              ? width -
+                  languageWidth -
+                  genderWidth -
+                  activityWidth -
+                  liveWidth -
+                  4 * gap
+              : width;
+
+      return Wrap(
+        spacing: gap,
+        runSpacing: gap,
+        crossAxisAlignment: WrapCrossAlignment.end,
+        children: [
+          SizedBox(
+            width: searchWidth,
+            child: SiteWatchField(
+              label: 'Search creators',
+              child: FTextField(hint: 'Creator name', onChange: onSearch),
             ),
           ),
-        ),
-        SizedBox(
-          width: genderWidth,
-          child: SiteWatchField(
-            label: 'Gender',
-            child: FSelect<String>(
-              initialValue: gender,
-              items: const {
-                'All genders': 'all',
-                'Women': 'women',
-                'Men': 'men',
-              },
-              onChange: (value) {
-                if (value != null) onGender(value);
-              },
-            ),
-          ),
-        ),
-        Container(
-          height: 44,
-          padding: const EdgeInsets.all(3),
-          decoration: BoxDecoration(
-            color: kBlack2Color,
-            border: Border.all(color: kDividerColor),
-          ),
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              for (final (label, option) in [
-                ('Active creators', false),
-                ('All creators', true),
-              ])
-                _CreatorChoice(
-                  label: label,
-                  selected: all == option,
-                  onPress: () => onActivity(option),
+          SizedBox(
+            width: languageWidth,
+            child: SiteWatchField(
+              label: 'Commentary language',
+              child: FSelect<String>.search(
+                initialValue: language,
+                items: {for (final item in _languages) item: item},
+                searchFieldProperties: const FSelectSearchFieldProperties(
+                  hint: 'Search languages',
                 ),
-            ],
-          ),
-        ),
-        Container(
-          padding: const EdgeInsets.symmetric(horizontal: 10),
-          height: 44,
-          decoration: BoxDecoration(
-            color:
-                liveFirst ? kPrimaryColor.withValues(alpha: .1) : kBlack2Color,
-            border: Border.all(
-              color: liveFirst ? kPrimaryColor : kDividerColor,
+                onChange: (value) {
+                  if (value != null) onLanguage(value);
+                },
+              ),
             ),
           ),
-          child: FSwitch(
-            label: const Text('Live first', style: TextStyle(fontSize: 13)),
-            value: liveFirst,
-            onChange: onLiveFirst,
+          SizedBox(
+            width: genderWidth,
+            child: SiteWatchField(
+              label: 'Gender',
+              child: FSelect<String>(
+                initialValue: gender,
+                items: const {
+                  'All genders': 'all',
+                  'Women': 'women',
+                  'Men': 'men',
+                },
+                onChange: (value) {
+                  if (value != null) onGender(value);
+                },
+              ),
+            ),
           ),
-        ),
-      ];
-      return wide
-          ? Row(
-            crossAxisAlignment: CrossAxisAlignment.end,
-            spacing: gap,
-            children: [Expanded(child: search), ...rest],
-          )
-          : Wrap(
-            spacing: gap,
-            runSpacing: gap,
-            children: [
-              SizedBox(width: bounds.maxWidth, child: search),
-              ...rest,
-            ],
-          );
+          Container(
+            width: activityWidth,
+            height: 44,
+            padding: const EdgeInsets.all(3),
+            decoration: BoxDecoration(
+              color: kBlack2Color,
+              border: Border.all(color: kDividerColor),
+            ),
+            child: Row(
+              children: [
+                for (final (label, option) in [
+                  ('Active creators', false),
+                  ('All creators', true),
+                ])
+                  Expanded(
+                    child: _CreatorChoice(
+                      label: label,
+                      selected: all == option,
+                      onPress: () => onActivity(option),
+                    ),
+                  ),
+              ],
+            ),
+          ),
+          Container(
+            width: liveWidth,
+            padding: const EdgeInsets.symmetric(horizontal: 10),
+            height: 44,
+            decoration: BoxDecoration(
+              color:
+                  liveFirst
+                      ? kPrimaryColor.withValues(alpha: .1)
+                      : kBlack2Color,
+              border: Border.all(
+                color: liveFirst ? kPrimaryColor : kDividerColor,
+              ),
+            ),
+            child: FSwitch(
+              label: const Text(
+                'Live first',
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(fontSize: 13),
+              ),
+              value: liveFirst,
+              onChange: onLiveFirst,
+            ),
+          ),
+        ],
+      );
     },
   );
 }
@@ -760,7 +825,17 @@ class _CreatorIdentity extends StatelessWidget {
     spacing: 6,
     children: [
       if (row.country case final country?)
-        RasterCountryFlag(country, width: 20, height: 14),
+        if (row.countryRanking case final ranking?)
+          DesktopTooltip(
+            message: ranking.label,
+            child: DesktopKeyboardAction(
+              label: ranking.label,
+              onPress: () => onLink(ranking.href),
+              child: RasterCountryFlag(country, width: 20, height: 14),
+            ),
+          )
+        else
+          RasterCountryFlag(country, width: 20, height: 14),
       Flexible(
         child: DesktopKeyboardAction(
           label: 'View player profile for ${row.name}',
@@ -783,6 +858,17 @@ class _CreatorIdentity extends StatelessWidget {
           ),
         ),
       ),
+      if (row.sharedNote case final note?)
+        DesktopTooltip(
+          message: note,
+          maxWidth: 320,
+          child: Semantics(
+            label: note,
+            child: const ExcludeSemantics(
+              child: Text('*', style: TextStyle(color: kPrimaryColor)),
+            ),
+          ),
+        ),
       for (final link in row.live.take(2))
         if (const {
           'youtube.com',
@@ -836,6 +922,7 @@ class _AccountsPanel extends ConsumerWidget {
         spacing: 8,
         children: [
           const Text('ACCOUNTS', style: _label),
+          if (row.sharedNote case final note?) Text(note, style: _caption),
           if (result?.isLoading == true)
             const Text('Loading accounts…', style: _caption)
           else if (result?.hasError == true)
@@ -849,39 +936,7 @@ class _AccountsPanel extends ConsumerWidget {
               runSpacing: 8,
               children: [
                 for (final item in accounts.links)
-                  DesktopKeyboardAction(
-                    label: item.link.label,
-                    onPress: () => onLink(item.link.href),
-                    focusRingRadius: 0,
-                    child: Container(
-                      padding: const EdgeInsets.all(8),
-                      decoration: BoxDecoration(
-                        border: Border.all(color: kDividerColor),
-                      ),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        spacing: 3,
-                        children: [
-                          Row(
-                            mainAxisSize: MainAxisSize.min,
-                            spacing: 5,
-                            children: [
-                              Text(
-                                item.link.label,
-                                style: const TextStyle(
-                                  fontSize: 13,
-                                  fontWeight: FontWeight.w700,
-                                ),
-                              ),
-                              const Icon(FIcons.arrowUpRight, size: 13),
-                            ],
-                          ),
-                          if (item.observed case final observed?)
-                            Text(observed, style: _caption),
-                        ],
-                      ),
-                    ),
-                  ),
+                  _CreatorAccountTile(account: item, onLink: onLink),
               ],
             )
           else
@@ -891,8 +946,63 @@ class _AccountsPanel extends ConsumerWidget {
             ),
           if (accounts?.languages case final languages?)
             Text('Commentary languages · $languages', style: _caption),
+          if (accounts?.watch case final link?)
+            DesktopDialogButton(
+              label: link.label,
+              onPress: () => onLink(link.href),
+            ),
         ],
       ),
     );
   }
+}
+
+class _CreatorAccountTile extends StatelessWidget {
+  const _CreatorAccountTile({required this.account, required this.onLink});
+
+  final CreatorAccount account;
+  final SiteHrefHandler onLink;
+
+  @override
+  Widget build(BuildContext context) => DesktopTooltip(
+    message: account.audience ?? '',
+    maxWidth: 320,
+    child: DesktopKeyboardAction(
+      label: account.link.label,
+      onPress: () => onLink(account.link.href),
+      focusRingRadius: 0,
+      child: Container(
+        constraints: const BoxConstraints(maxWidth: 340),
+        padding: const EdgeInsets.all(8),
+        decoration: BoxDecoration(border: Border.all(color: kDividerColor)),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          spacing: 3,
+          children: [
+            Row(
+              mainAxisSize: MainAxisSize.min,
+              spacing: 5,
+              children: [
+                Flexible(
+                  child: Text(
+                    account.link.label,
+                    style: const TextStyle(
+                      fontSize: 13,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                ),
+                const Icon(FIcons.arrowUpRight, size: 13),
+              ],
+            ),
+            if (account.observed case final observed?)
+              Text(observed, style: _caption),
+            if (account.shared case final shared?)
+              Text(shared, style: _caption),
+          ],
+        ),
+      ),
+    ),
+  );
 }

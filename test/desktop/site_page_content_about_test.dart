@@ -54,24 +54,25 @@ void main() {
   test('About page matches chessever.com/about', () {
     const doc = kAboutPage;
     expect(doc.page, SitePage.about);
-    // The website's h1 ("Built by chess players,<br/>for chess players.").
-    expect(doc.title, 'Built by chess players, for chess players.');
-
-    // src/app/about/page.tsx has 6 h2 (Mission, Product, Team, Journey,
-    // Industry Context, closing CTA) and 6 h3 (four feature cards, two team
-    // members): 12 headings.
-    final headings = doc.blocks.whereType<SiteHeading>().toList();
-    expect(headings.length, 12);
-    expect(headings.where((h) => h.level == 2).length, 6);
-    expect(headings.where((h) => h.level == 3).length, 6);
+    expect(doc.title, 'About ChessEver');
+    expect(
+      doc.blocks.whereType<SiteHeading>().map((heading) => heading.anchor),
+      containsAllInOrder([
+        'download',
+        'features',
+        'community',
+        'team',
+        'chess-data',
+      ]),
+    );
 
     final text = _documentText(doc);
     for (final sentence in const <String>[
-      'Chess is experiencing a global renaissance.',
-      'At age 14, he became the youngest player to represent Azerbaijan\'s '
-          'Olympic chess team, a record that still stands.',
-      'We understand the game from both sides of the board, and both sides '
-          'of the screen.',
+      'Keep the board and commentary together when a stream is available',
+      'Rated by ChessEver users',
+      'Kedar Naik',
+      'The full ChessEver workspace came to the web',
+      'An official result can be available even when there are no moves to replay.',
     ]) {
       expect(text, contains(sentence));
     }
