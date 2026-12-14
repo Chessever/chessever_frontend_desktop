@@ -200,6 +200,22 @@ void main() {
     skip: !kIsWeb,
   );
 
+  testWidgets('Home game cards select and open on the same click', (
+    tester,
+  ) async {
+    final actions = <String>[];
+    await _pumpCard(
+      tester,
+      _game(status: GameStatus.whiteWins),
+      openOnSingleClick: true,
+      onSelect: () => actions.add('selected'),
+      onTap: () => actions.add('opened'),
+    );
+
+    await tester.tap(find.byType(DesktopGameCard));
+    expect(actions, ['selected', 'opened']);
+  });
+
   testWidgets('finished live game cards can be saved from right-click menu', (
     tester,
   ) async {
@@ -296,6 +312,7 @@ Future<void> _pumpCard(
   GamesTourModel game, {
   VoidCallback? onTap,
   VoidCallback? onSelect,
+  bool openOnSingleClick = false,
 }) async {
   await tester.pumpWidget(
     ProviderScope(
@@ -317,6 +334,7 @@ Future<void> _pumpCard(
                 layout: DesktopCardLayout.compact,
                 onTap: onTap,
                 onSelect: onSelect,
+                openOnSingleClick: openOnSingleClick,
               ),
             ),
           ),

@@ -17,6 +17,6 @@ The mobile app navigates through pushed routes. The desktop app does not push ro
   - Hover tooltips on every move and eval-bar segment.
   - Right-click any move → context menu (annotate, branch, copy FEN, jump to engine line).
   - Drag-drop PGN files into the window → import.
-  - Double-click on a tournament/game row → open in main pane.
+  - Single-click an event or game on Home, Events, or the board’s games list to open it. Other tables can use double-click to open a selected row.
 - **Window:** resizable, min size 1024×720, remembers position and pane sizes between sessions.
 - **No bottom nav, no hamburger drawer, no full-screen modal sheets** — those are mobile patterns.

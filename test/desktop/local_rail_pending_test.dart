@@ -1,6 +1,5 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:chessever/desktop/services/retained_local_pgn.dart';
@@ -9,7 +8,7 @@ import 'package:chessever/desktop/state/tournament_games.dart';
 import 'package:chessever/desktop/widgets/event_games_table.dart';
 
 void main() {
-  testWidgets('select is not open; pending is named; newest activation wins', (
+  testWidgets('one click shows the pending game and the newest open wins', (
     tester,
   ) async {
     final pending = <String, Completer<TournamentGameSummary>>{};
@@ -64,13 +63,6 @@ void main() {
     );
     await tester.pump();
     await tester.tap(find.text('Piorun').first);
-    await tester.pump(const Duration(milliseconds: 400));
-    expect(pending, isEmpty);
-    expect(
-      container.read(boardTabGameArgsByTabIdProvider)[tab]!.gameListSelectedId,
-      'A',
-    );
-    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
     await tester.pump();
     expect(pending.keys, contains('Piorun'));
     expect(find.text('Opening Piorun vs Nakamura…'), findsOneWidget);
@@ -78,8 +70,6 @@ void main() {
       container.read(boardTabGameArgsByTabIdProvider)[tab]!.gameListSelectedId,
       'A',
     );
-    await tester.tap(find.text('C').first);
-    await tester.pump(const Duration(milliseconds: 50));
     await tester.tap(find.text('C').first);
     await tester.pump();
     expect(pending.keys, contains('C'));
