@@ -5740,6 +5740,8 @@ class _EventGamePlayerLine extends StatelessWidget {
                       textAlign: TextAlign.right,
                       style: trailingStyle,
                     )
+                    : clockSeconds == null
+                    ? const SizedBox.shrink()
                     : Align(
                       alignment: Alignment.centerRight,
                       child: FittedBox(
@@ -5749,7 +5751,7 @@ class _EventGamePlayerLine extends StatelessWidget {
                           clockSeconds: clockSeconds,
                           clockCentiseconds: 0,
                           lastMoveTime: game.lastMoveTime,
-                          isActive: clockSeconds != null && clockActive,
+                          isActive: clockActive,
                           style: trailingStyle,
                         ),
                       ),

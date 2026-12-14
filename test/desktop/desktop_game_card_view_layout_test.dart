@@ -6,6 +6,7 @@ import 'package:chessever/repository/lichess/cloud_eval/cloud_eval.dart';
 import 'package:chessever/screens/chessboard/provider/current_eval_provider.dart';
 import 'package:chessever/screens/chessboard/widgets/evaluation_bar_widget.dart';
 import 'package:chessever/screens/tour_detail/games_tour/models/games_tour_model.dart';
+import 'package:chessever/widgets/atomic_countdown_text.dart';
 import 'package:chessever/widgets/backfilled_federation_flag.dart';
 import 'package:dartchess/dartchess.dart' show Side;
 import 'package:flutter/material.dart';
@@ -106,6 +107,34 @@ void main() {
     expect(_inCard(_live.id, find.text('Live')), findsOneWidget);
   });
 
+  for (final layout in DesktopCardLayout.values) {
+    testWidgets('${layout.name} omits each missing clock', (tester) async {
+      final lastMove = DateTime.now();
+      final noClocks = _card(
+        id: 'no-clocks',
+        whiteName: 'White',
+        blackName: 'Black',
+        status: GameStatus.ongoing,
+        activePlayer: Side.black,
+        lastMoveTime: lastMove,
+      );
+      final oneClock = _card(
+        id: 'one-clock',
+        whiteName: 'White',
+        blackName: 'Black',
+        status: GameStatus.ongoing,
+        whiteClockSeconds: 0,
+        activePlayer: Side.black,
+        lastMoveTime: lastMove,
+      );
+      await _pumpCards(tester, [noClocks, oneClock], cardWidth, layout: layout);
+
+      expect(find.text('--:--'), findsNothing);
+      expect(find.byType(AtomicCountdownText), findsOneWidget);
+      expect(_inCard(oneClock.id, find.text('00:00')), findsOneWidget);
+    });
+  }
+
   testWidgets('a narrow card keeps its text inside an even inset', (
     tester,
   ) async {
@@ -146,6 +175,7 @@ Future<void> _pumpCards(
   WidgetTester tester,
   List<GameCardData> cards,
   double width, {
+  DesktopCardLayout layout = DesktopCardLayout.compact,
   List<Override> overrides = const [],
 }) async {
   await tester.binding.setSurfaceSize(Size(width + 40, 800));
@@ -168,12 +198,15 @@ Future<void> _pumpCards(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
                   for (final card in cards) ...[
-                    DesktopGameCard(
-                      key: ValueKey(card.id),
-                      data: card,
-                      layout: DesktopCardLayout.compact,
-                      onTap: () {},
-                      allowStockfishFallback: false,
+                    SizedBox(
+                      height: layout == DesktopCardLayout.grid ? 380 : null,
+                      child: DesktopGameCard(
+                        key: ValueKey(card.id),
+                        data: card,
+                        layout: layout,
+                        onTap: () {},
+                        allowStockfishFallback: false,
+                      ),
                     ),
                     const SizedBox(height: 10),
                   ],
@@ -202,6 +235,7 @@ GameCardData _card({
   int? whiteClockSeconds,
   int? blackClockSeconds,
   Side? activePlayer,
+  DateTime? lastMoveTime,
   String? fen,
 }) => GameCardData(
   id: id,
@@ -221,6 +255,7 @@ GameCardData _card({
   whiteClockSeconds: whiteClockSeconds,
   blackClockSeconds: blackClockSeconds,
   activePlayer: activePlayer,
+  lastMoveTime: lastMoveTime,
 );
 
 // Names from the reported screenshot: short, long, titled and untitled.

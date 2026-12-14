@@ -1663,7 +1663,7 @@ void main() {
 
 
   testWidgets(
-    'event rail uses neutral placeholders when clocks are unavailable',
+    'event rail hides clocks when they are unavailable',
     (tester) async {
       await tester.pumpWidget(
         _wrap(
@@ -1687,16 +1687,10 @@ void main() {
       );
       await tester.pump();
 
-      expect(find.text('--:--'), findsNWidgets(2));
+      expect(find.text('--:--'), findsNothing);
       expect(find.text('1'), findsNothing);
       expect(find.text('0'), findsNothing);
-      final clocks =
-          tester
-              .widgetList<AtomicCountdownText>(find.byType(AtomicCountdownText))
-              .toList();
-      expect(clocks, hasLength(2));
-      expect(clocks.map((clock) => clock.clockSeconds), everyElement(isNull));
-      expect(clocks.where((clock) => clock.isActive), isEmpty);
+      expect(find.byType(AtomicCountdownText), findsNothing);
     },
   );
 
