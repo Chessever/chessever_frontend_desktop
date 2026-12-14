@@ -4,6 +4,7 @@ import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:forui/forui.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
@@ -530,6 +531,83 @@ void main() {
       ),
     );
   });
+
+  for (final width in [1400.0, 390.0, 320.0]) {
+    testWidgets('creator filters fit and work in a ${width.toInt()} px pane', (
+      tester,
+    ) async {
+      final requests = <Uri>[];
+      await http.runWithClient(
+        () async {
+          await _pump(
+            tester,
+            SitePageView(document: sitePageDocument(SitePage.creators)),
+            [],
+            size: Size(width, 880),
+          );
+          await tester.pumpAndSettle();
+          final liveLabel = find.text('Live first');
+          final toggle = find.byType(FSwitch);
+          await tester.ensureVisible(toggle);
+          await tester.pumpAndSettle();
+          expect(tester.getSize(liveLabel).height, lessThan(24));
+          expect(
+            tester.getCenter(liveLabel).dy,
+            closeTo(tester.getCenter(toggle).dy, 2),
+          );
+          expect(tester.widget<FSwitch>(toggle).value, isTrue);
+          await tester.tap(liveLabel);
+          await tester.pumpAndSettle();
+          expect(tester.widget<FSwitch>(toggle).value, isFalse);
+
+          for (final (label, choice) in [
+            ('All languages', 'English'),
+            ('All genders', 'Women'),
+          ]) {
+            await tester.ensureVisible(find.text(label));
+            await tester.pumpAndSettle();
+            await tester.tap(find.text(label));
+            await tester.pumpAndSettle();
+            await tester.tap(find.text(choice).last);
+            await tester.pumpAndSettle();
+            expect(find.text(choice), findsOneWidget);
+          }
+
+          final allCreators = find.text('All creators');
+          await tester.ensureVisible(allCreators);
+          await tester.pumpAndSettle();
+          await tester.tap(allCreators);
+          await tester.pumpAndSettle();
+          final search = find.byWidgetPredicate(
+            (widget) => widget is EditableText && !widget.readOnly,
+          );
+          await tester.ensureVisible(search);
+          await tester.pumpAndSettle();
+          await tester.enterText(search, 'Chess');
+          await tester.pump();
+          await tester.pump(const Duration(milliseconds: 400));
+          await tester.pumpAndSettle();
+          expect(
+            requests.last.path,
+            '/_rankings/watch/creators/language/english',
+          );
+          expect(requests.last.queryParameters, {
+            'gender': 'women',
+            'activity': 'all',
+            'q': 'Chess',
+          });
+          expect(tester.takeException(), isNull);
+        },
+        () => MockClient((request) async {
+          requests.add(request.url);
+          return http.Response(
+            '<section class="sr-directory"><p class="wh-empty">No creators</p></section>',
+            200,
+          );
+        }),
+      );
+    });
+  }
 
   testWidgets('a failed public directory offers retry and the website', (
     tester,

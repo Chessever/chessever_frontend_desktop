@@ -50,6 +50,7 @@ class SiteWatchField extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Semantics(
+    container: true,
     label: label,
     child: Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,

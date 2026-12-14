@@ -459,97 +459,125 @@ class _CreatorFilters extends StatelessWidget {
   Widget build(BuildContext context) => LayoutBuilder(
     builder: (context, bounds) {
       const gap = 12.0;
-      final wide = bounds.maxWidth >= 1000;
-      final languageWidth = wide ? 228.0 : (bounds.maxWidth - gap) * .58;
-      final genderWidth = wide ? 132.0 : bounds.maxWidth - languageWidth - gap;
-      final search = SiteWatchField(
-        label: 'Search creators',
-        child: FTextField(hint: 'Creator name', onChange: onSearch),
+      const activityWidth = 216.0;
+      const liveWidth = 152.0;
+      final width = bounds.maxWidth;
+      final wide = width >= 1000;
+      final pairFields = width >= 340;
+      final languageWidth =
+          wide
+              ? 228.0
+              : pairFields
+              ? ((width - gap) * .58).floorToDouble()
+              : width;
+      final genderWidth =
+          wide
+              ? 132.0
+              : pairFields
+              ? width - gap - languageWidth
+              : width;
+      final searchWidth =
+          wide
+              ? width -
+                  languageWidth -
+                  genderWidth -
+                  activityWidth -
+                  liveWidth -
+                  4 * gap
+              : width;
+
+      return Wrap(
+        spacing: gap,
+        runSpacing: gap,
+        crossAxisAlignment: WrapCrossAlignment.end,
+        children: [
+          SizedBox(
+            width: searchWidth,
+            child: SiteWatchField(
+              label: 'Search creators',
+              child: FTextField(hint: 'Creator name', onChange: onSearch),
+            ),
+          ),
+          SizedBox(
+            width: languageWidth,
+            child: SiteWatchField(
+              label: 'Commentary language',
+              child: FSelect<String>(
+                initialValue: language,
+                items: {for (final item in _languages) item: item},
+                onChange: (value) {
+                  if (value != null) onLanguage(value);
+                },
+              ),
+            ),
+          ),
+          SizedBox(
+            width: genderWidth,
+            child: SiteWatchField(
+              label: 'Gender',
+              child: FSelect<String>(
+                initialValue: gender,
+                items: const {
+                  'All genders': 'all',
+                  'Women': 'women',
+                  'Men': 'men',
+                },
+                onChange: (value) {
+                  if (value != null) onGender(value);
+                },
+              ),
+            ),
+          ),
+          Container(
+            width: activityWidth,
+            height: 44,
+            padding: const EdgeInsets.all(3),
+            decoration: BoxDecoration(
+              color: kBlack2Color,
+              border: Border.all(color: kDividerColor),
+            ),
+            child: Row(
+              children: [
+                for (final (label, option) in [
+                  ('Active creators', false),
+                  ('All creators', true),
+                ])
+                  Expanded(
+                    child: _CreatorChoice(
+                      label: label,
+                      selected: all == option,
+                      onPress: () => onActivity(option),
+                    ),
+                  ),
+              ],
+            ),
+          ),
+          Container(
+            width: liveWidth,
+            padding: const EdgeInsets.symmetric(horizontal: 10),
+            height: 44,
+            decoration: BoxDecoration(
+              color:
+                  liveFirst
+                      ? kPrimaryColor.withValues(alpha: .1)
+                      : kBlack2Color,
+              border: Border.all(
+                color: liveFirst ? kPrimaryColor : kDividerColor,
+              ),
+            ),
+            child: FSwitch(
+              label: const Text(
+                'Live first',
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(fontSize: 13),
+              ),
+              value: liveFirst,
+              onChange: onLiveFirst,
+            ),
+          ),
+        ],
       );
-      final rest = [
-        SizedBox(
-          width: languageWidth,
-          child: SiteWatchField(
-            label: 'Commentary language',
-            child: FSelect<String>(
-              initialValue: language,
-              items: {for (final item in _languages) item: item},
-              onChange: (value) {
-                if (value != null) onLanguage(value);
-              },
-            ),
-          ),
-        ),
-        SizedBox(
-          width: genderWidth,
-          child: SiteWatchField(
-            label: 'Gender',
-            child: FSelect<String>(
-              initialValue: gender,
-              items: const {
-                'All genders': 'all',
-                'Women': 'women',
-                'Men': 'men',
-              },
-              onChange: (value) {
-                if (value != null) onGender(value);
-              },
-            ),
-          ),
-        ),
-        Container(
-          height: 44,
-          padding: const EdgeInsets.all(3),
-          decoration: BoxDecoration(
-            color: kBlack2Color,
-            border: Border.all(color: kDividerColor),
-          ),
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              for (final (label, option) in [
-                ('Active creators', false),
-                ('All creators', true),
-              ])
-                _CreatorChoice(
-                  label: label,
-                  selected: all == option,
-                  onPress: () => onActivity(option),
-                ),
-            ],
-          ),
-        ),
-        Container(
-          padding: const EdgeInsets.symmetric(horizontal: 10),
-          height: 44,
-          decoration: BoxDecoration(
-            color:
-                liveFirst ? kPrimaryColor.withValues(alpha: .1) : kBlack2Color,
-            border: Border.all(
-              color: liveFirst ? kPrimaryColor : kDividerColor,
-            ),
-          ),
-          child: FSwitch(
-            label: const Text('Live first', style: TextStyle(fontSize: 13)),
-            value: liveFirst,
-            onChange: onLiveFirst,
-          ),
-        ),
-      ];
-      return wide
-          ? Row(
-            crossAxisAlignment: CrossAxisAlignment.end,
-            spacing: gap,
-            children: [Expanded(child: search), ...rest],
-          )
-          : Wrap(
-            spacing: gap,
-            runSpacing: gap,
-            children: [
-              SizedBox(width: bounds.maxWidth, child: search),
-              ...rest,
-            ],
-          );
     },
   );
 }
