@@ -9,6 +9,7 @@ import 'dart:async';
 
 import 'package:chessever/desktop/events/desktop_events.dart';
 import 'package:chessever/desktop/events/desktop_events_panes.dart';
+import 'package:chessever/desktop/auth/desktop_guest_upgrade_dialog.dart';
 import 'package:chessever/desktop/auth/web_pgn_access.dart';
 
 import 'package:chessever/desktop/services/billing/store_collection_purchase.dart';
@@ -1398,7 +1399,10 @@ Widget resolveDesktopTabContent(
   }
   switch (tab.kind) {
     case TabKind.inbox:
-      return InboxPane(tabId: tab.id);
+      return WebAccountSignInPane(
+        action: 'view your inbox',
+        child: InboxPane(tabId: tab.id),
+      );
     case TabKind.board:
       return Consumer(
         builder: (context, ref, _) {
@@ -1432,17 +1436,41 @@ Widget resolveDesktopTabContent(
     case TabKind.headToHead:
       return DesktopHeadToHeadPane(tabId: tab.id);
     case TabKind.repertoire:
-      return RepertoirePane(tabId: tab.id);
+      return WebAccountSignInPane(
+        action: 'open your repertoire',
+        child: RepertoirePane(tabId: tab.id),
+      );
     case TabKind.sitePage:
       return DesktopSitePagePane(tabId: tab.id);
     case TabKind.library:
-      return const LibraryPane();
+      return const WebAccountSignInPane(
+        action: 'open your library',
+        child: LibraryPane(),
+      );
     case TabKind.databaseWorkspace:
-      return DatabaseWorkspacePane(tabId: tab.id);
+      return Consumer(
+        builder: (context, ref, child) {
+          final cloudFolder = ref.watch(
+            databaseWorkspaceArgsByTabIdProvider.select(
+              (args) => args[tab.id]?.source == DatabaseWorkspaceSource.folder,
+            ),
+          );
+          return cloudFolder
+              ? WebAccountSignInPane(
+                action: 'open your cloud library',
+                child: child!,
+              )
+              : child!;
+        },
+        child: DatabaseWorkspacePane(tabId: tab.id),
+      );
     case TabKind.teamScoreCard:
       return TeamScoreCardPane(tabId: tab.id);
     case TabKind.favorites:
-      return const FavoritesPane();
+      return const WebAccountSignInPane(
+        action: 'view your favorites',
+        child: FavoritesPane(),
+      );
     case TabKind.players:
       return PlayerWorkspacePane(tabId: tab.id);
     case TabKind.rankings:
@@ -1484,7 +1512,10 @@ Widget resolveDesktopTabContent(
     case TabKind.playerProfile:
       return PlayerProfilePane(tabId: tab.id);
     case TabKind.userProfile:
-      return PlayProfilePane(hostTabId: tab.id);
+      return WebAccountSignInPane(
+        action: 'open your profile',
+        child: PlayProfilePane(hostTabId: tab.id),
+      );
     case TabKind.boardSettings:
       return const BoardSettingsPane();
     case TabKind.play:
