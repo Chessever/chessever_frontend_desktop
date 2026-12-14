@@ -161,3 +161,25 @@ test('relays the public Watch artwork page as inert text', async () => {
   assert.equal(response.headers.get('Content-Type'), 'text/plain; charset=utf-8');
   assert.equal((await worker.fetch(new Request(url + '?url=https://example.com'), env)).status, 404);
 });
+
+test('published article events use a numeric, read-only path with no visitor headers or parameters', async () => {
+  const seen = [];
+  const env = { RANKINGS_SITE: { async fetch(req) {
+    seen.push(req.url);
+    assert.equal(req.headers.get('Cookie'), null);
+    assert.equal(req.headers.get('Authorization'), null);
+    return Response.json({ events: [{ title: 'Open', href: '/events/open' }] });
+  } } };
+  for (const host of ['https://app.chessever.com', 'https://chessever.com/webapp']) {
+    const base = host + '/_rankings/api/news/';
+    const reply = await worker.fetch(new Request(base + '858/events?ignored=1',
+      { headers: { Cookie: 'other=value', Authorization: 'unused' } }), env);
+    assert.equal(reply.status, 200);
+    assert.equal((await reply.json()).events[0].href, '/events/open');
+    for (const bad of ['0/events', 'partner/events', '12/events/extra', '8', '1%2f2/events', '12345678901234567/events']) {
+      assert.equal((await worker.fetch(new Request(base + bad), env)).status, 404);
+    }
+    assert.equal((await worker.fetch(new Request(base + '858/events', { method: 'POST' }), env)).status, 405);
+  }
+  assert.deepEqual(seen, Array(2).fill('https://chessever.com/api/news/858/events'));
+});

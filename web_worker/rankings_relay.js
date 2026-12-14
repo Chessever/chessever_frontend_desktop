@@ -1,4 +1,5 @@
 const PATH = /^\/_rankings(\/api\/chess-players\/(?:federations|search|memorial|player\/[1-9][0-9]{0,15}\/editorial|category\/[a-z0-9-]{1,64}|country\/[A-Z]{3}(?:\/(?:overview|news))?))$/;
+const ARTICLE_EVENTS = /^\/_rankings(\/api\/news\/[1-9][0-9]{0,15}\/events)$/;
 const WATCH_PATH = '/_rankings/watch';
 const CREATORS_PATH = /^\/_rankings(\/watch\/creators(?:\/language\/[a-z]+(?:-[a-z]+){0,4})?)$/;
 
@@ -40,11 +41,12 @@ export async function relayRankings(request, url, site) {
     }
     return new Response(null, { status: 502 });
   }
-  const match = PATH.exec(url.pathname);
+  const articleEvents = ARTICLE_EVENTS.exec(url.pathname);
+  const match = articleEvents ?? PATH.exec(url.pathname);
   if (!match) return new Response('Not found', { status: 404 });
   const destination = new URL(match[1], 'https://chessever.com');
   const route = destination.pathname.split('/')[3];
-  const allowed = {
+  const allowed = articleEvents ? [] : {
     federations: [],
     memorial: [],
     player: [],

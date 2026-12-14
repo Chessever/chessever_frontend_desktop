@@ -11,6 +11,7 @@ import 'package:chessever/desktop/news/news_repository.dart';
 import 'package:chessever/desktop/panes/desktop_news_pane.dart';
 import 'package:chessever/desktop/services/desktop_web_location.dart';
 import 'package:chessever/desktop/services/desktop_web_navigation.dart';
+import 'package:chessever/desktop/services/public_website_api.dart';
 import 'package:chessever/desktop/shell/compact_web_layout.dart';
 import 'package:chessever/desktop/state/desktop_tabs.dart';
 import 'package:chessever/l10n/app_localizations.dart';
@@ -109,6 +110,24 @@ Future<void> _show(
 }
 
 void main() {
+  test('article lookup stays on the app origin at each browser mount', () {
+    const path = '/api/news/858/events';
+    for (final origin in [
+      'https://app.chessever.com',
+      'https://chessever.com/webapp',
+      'https://chessever.com',
+    ]) {
+      final base = Uri.parse('$origin/index.html');
+      expect(
+        publicWebsiteApi(path, document: base).toString(),
+        '$origin/_rankings$path',
+      );
+    }
+    expect(
+      publicWebsiteApi(path, document: Uri.parse('file:///local/')).toString(),
+      'https://chessever.com$path',
+    );
+  });
   test(
     'only first-party articles read events and only canonical event roots survive',
     () async {

@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:chessever/desktop/news/news_models.dart';
 import 'package:chessever/desktop/news/news_providers.dart';
 import 'package:chessever/desktop/news/news_rich_blocks.dart';
+import 'package:chessever/desktop/services/public_website_api.dart';
 import 'package:chessever/theme/app_theme.dart';
 import 'package:flutter/widgets.dart';
 import 'package:forui/forui.dart' show FIcons;
@@ -36,7 +37,7 @@ final articleEventLinksProvider = FutureProvider.autoDispose
       }
       final response = await ref
           .watch(articleEventClientProvider)
-          .get(Uri.https('chessever.com', '/api/news/${link.id}/events'))
+          .get(publicWebsiteApi('/api/news/${link.id}/events'))
           .timeout(const Duration(seconds: 10));
       if (response.statusCode == 404) return const [];
       if (response.statusCode != 200) {
