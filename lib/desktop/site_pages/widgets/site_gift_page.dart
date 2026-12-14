@@ -185,6 +185,7 @@ class _GiftComposer extends HookWidget {
             ),
             FTextField(
               label: const Text('Your message'),
+              hint: 'A year of every tournament, live. Merry Christmas.',
               controller: message,
               minLines: 3,
               maxLines: 5,
@@ -315,9 +316,9 @@ class _GiftPreview extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         spacing: 14,
         children: [
-          const Text(
-            'What they will open',
-            style: TextStyle(fontSize: 17, fontWeight: FontWeight.w600),
+          Text(
+            'What ${recipient.isEmpty ? 'they' : recipient} will open',
+            style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w600),
           ),
           DecoratedBox(
             decoration: BoxDecoration(

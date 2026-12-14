@@ -4,6 +4,7 @@ import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:forui/forui.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
@@ -341,10 +342,69 @@ void main() {
     await tester.tap(find.text('Right after I pay'));
     await tester.pumpAndSettle();
     expect(find.text('Professor Knight,'), findsOneWidget);
+    expect(find.text('What Professor Knight will open'), findsOneWidget);
     expect(find.text('Arrives as soon as you pay.'), findsOneWidget);
     expect(find.text('Their time zone'), findsNothing);
     expect(opened, isEmpty);
     await tester.pump(const Duration(milliseconds: 250));
+  });
+
+  testWidgets('Watch keeps About and filter state in the same pane', (
+    tester,
+  ) async {
+    final opened = <Uri>[];
+    await http.runWithClient(
+      () async {
+        await _pump(
+          tester,
+          SitePageView(document: sitePageDocument(SitePage.watch)),
+          opened,
+          size: const Size(360, 850),
+        );
+        await tester.pumpAndSettle();
+        expect(find.text('2 events'), findsOneWidget);
+        await tester.tap(find.text('All languages'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Spanish'));
+        await tester.pumpAndSettle();
+        expect(find.text('1 event matching your filters'), findsOneWidget);
+        expect(find.text('Spanish tournament'), findsOneWidget);
+        expect(find.text('English tournament'), findsNothing);
+
+        await tester.tap(find.text('About'));
+        await tester.pumpAndSettle();
+        expect(find.text('Event coverage'), findsOneWidget);
+        expect(find.text('Spanish tournament'), findsNothing);
+        expect(opened, isEmpty);
+
+        await tester.tap(find.text('Streams'));
+        await tester.pumpAndSettle();
+        expect(find.text('Spanish tournament'), findsOneWidget);
+        expect(find.text('English tournament'), findsNothing);
+
+        await tester.enterText(find.byType(EditableText).first, 'no event');
+        await tester.pumpAndSettle();
+        expect(find.text('No matching videos'), findsOneWidget);
+        await tester.tap(find.text('Clear filters'));
+        await tester.pumpAndSettle();
+        expect(find.text('2 events'), findsOneWidget);
+        expect(find.text('All languages'), findsOneWidget);
+        expect(tester.takeException(), isNull);
+      },
+      () => MockClient((request) async {
+        if (request.url.path == '/_rankings/watch') {
+          return http.Response('<main class="wh-events-browser"></main>', 200);
+        }
+        return http.Response(
+          '{"entries":[{"path":"/watch/tour/english/video","video":{'
+          '"name":"English video","inLanguage":"en","about":{"name":"English tournament"}}},'
+          '{"path":"/watch/tour/spanish/video","video":{'
+          '"name":"Spanish video","inLanguage":"es","about":{"name":"Spanish tournament"}}}],'
+          '"next":null}',
+          200,
+        );
+      }),
+    );
   });
 
   testWidgets('Watch shows indexed videos before the next page arrives', (
@@ -366,6 +426,7 @@ void main() {
         await tester.tap(find.text('Public tournament'));
         await tester.pumpAndSettle();
         expect(find.text('Watch with boards'), findsOneWidget);
+        expect(find.text('Round commentary and analysis'), findsOneWidget);
         await tester.ensureVisible(find.text('Open on YouTube'));
         await tester.pumpAndSettle();
         await tester.tap(find.text('Open on YouTube'));
@@ -376,6 +437,12 @@ void main() {
         secondPage.complete(http.Response('', 502));
         await tester.pumpAndSettle();
         expect(find.text('Public tournament'), findsOneWidget);
+        expect(
+          find.text(
+            'Some event videos could not be loaded. Try again shortly.',
+          ),
+          findsOneWidget,
+        );
         expect(find.text('Retry'), findsNothing);
       },
       () => MockClient((request) async {
@@ -390,6 +457,7 @@ void main() {
         return http.Response(
           '{"entries":[{"path":"/watch/tour/test-tour/video","video":{'
           '"name":"English commentary","inLanguage":"en",'
+          '"description":"Round commentary and analysis",'
           '"about":{"name":"Public tournament"},'
           '"embedUrl":"https://www.youtube.com/embed/abcdefghijk?mute=1"}}],"next":7}',
           200,
@@ -415,6 +483,20 @@ void main() {
         expect(find.text('CLASSICAL'), findsOneWidget);
         expect(find.text('ACCOUNTS'), findsOneWidget);
         expect(find.text('YouTube Chess Creator'), findsOneWidget);
+        expect(find.text('Observed Nov 28, 2026'), findsOneWidget);
+        expect(
+          find.text('Shared channel · also linked to Another Creator'),
+          findsOneWidget,
+        );
+        expect(find.text('Commentary languages · English'), findsOneWidget);
+        expect(find.text('Watch with boards'), findsOneWidget);
+        final methodology = find.text('Methodology');
+        await tester.tap(methodology);
+        await tester.pumpAndSettle();
+        expect(
+          find.textContaining('Languages describe recorded commentary'),
+          findsOneWidget,
+        );
         await tester.tap(find.text('Chess Creator'));
         await tester.pumpAndSettle();
         expect(opened, [
@@ -437,12 +519,19 @@ void main() {
           '<a class="sr-player" title="Chess Creator" href="/player/chess-creator/123">Name</a>'
           '<a class="sr-live-channel" aria-label="Watch Chess Creator live on YouTube" '
           'href="https://www.youtube.com/watch?v=abcdefghijk">YouTube</a>'
+          '<span class="sr-shared-tooltip">Shared YouTube channel · also linked to Another Creator</span>'
           '<span data-metric="youtube">12K</span><span data-metric="rating">2,150</span>'
           '</div><div class="sr-details"><ul class="sr-accounts"><li>'
           '<span class="sr-account-link"><a href="https://www.youtube.com/@chesscreator" '
-          'aria-label="YouTube Chess Creator">Chess Creator</a></span>'
-          '</li></ul></div></div></section>',
+          'aria-label="YouTube Chess Creator" title="YouTube · Approximate 12K subscribers">Chess Creator</a>'
+          '<span class="sr-account-observed">Observed Nov 28, 2026</span></span>'
+          '<span class="sr-account-shared">Shared channel · also linked to Another Creator</span>'
+          '</li></ul><dl class="sr-facts">'
+          '<div><dt>Watch</dt><dd><a href="/watch/tour/test-tour/video">Watch with boards</a></dd></div>'
+          '<div><dt>Commentary languages</dt><dd>English</dd></div>'
+          '</dl></div></div></section>',
           200,
+          headers: {'content-type': 'text/html; charset=utf-8'},
         );
       }),
     );
@@ -480,6 +569,86 @@ void main() {
       ),
     );
   });
+
+  for (final width in [1400.0, 390.0, 320.0]) {
+    testWidgets('creator filters fit and work in a ${width.toInt()} px pane', (
+      tester,
+    ) async {
+      final requests = <Uri>[];
+      await http.runWithClient(
+        () async {
+          await _pump(
+            tester,
+            SitePageView(document: sitePageDocument(SitePage.creators)),
+            [],
+            size: Size(width, 880),
+          );
+          await tester.pumpAndSettle();
+          final liveLabel = find.text('Live first');
+          final toggle = find.byType(FSwitch);
+          await tester.ensureVisible(toggle);
+          await tester.pumpAndSettle();
+          expect(tester.getSize(liveLabel).height, lessThan(24));
+          expect(
+            tester.getCenter(liveLabel).dy,
+            closeTo(tester.getCenter(toggle).dy, 2),
+          );
+          expect(tester.widget<FSwitch>(toggle).value, isTrue);
+          await tester.tap(liveLabel);
+          await tester.pumpAndSettle();
+          expect(tester.widget<FSwitch>(toggle).value, isFalse);
+
+          for (final (label, choice) in [
+            ('All languages', 'English'),
+            ('All genders', 'Women'),
+          ]) {
+            await tester.ensureVisible(find.text(label));
+            await tester.pumpAndSettle();
+            await tester.tap(find.text(label));
+            await tester.pumpAndSettle();
+            if (label == 'All languages') {
+              expect(find.text('Search languages'), findsOneWidget);
+            }
+            await tester.tap(find.text(choice).last);
+            await tester.pumpAndSettle();
+            expect(find.text(choice), findsOneWidget);
+          }
+
+          final allCreators = find.text('All creators');
+          await tester.ensureVisible(allCreators);
+          await tester.pumpAndSettle();
+          await tester.tap(allCreators);
+          await tester.pumpAndSettle();
+          final search = find.byWidgetPredicate(
+            (widget) => widget is EditableText && !widget.readOnly,
+          );
+          await tester.ensureVisible(search);
+          await tester.pumpAndSettle();
+          await tester.enterText(search, 'Chess');
+          await tester.pump();
+          await tester.pump(const Duration(milliseconds: 400));
+          await tester.pumpAndSettle();
+          expect(
+            requests.last.path,
+            '/_rankings/watch/creators/language/english',
+          );
+          expect(requests.last.queryParameters, {
+            'gender': 'women',
+            'activity': 'all',
+            'q': 'Chess',
+          });
+          expect(tester.takeException(), isNull);
+        },
+        () => MockClient((request) async {
+          requests.add(request.url);
+          return http.Response(
+            '<section class="sr-directory"><p class="wh-empty">No creators</p></section>',
+            200,
+          );
+        }),
+      );
+    });
+  }
 
   testWidgets('a failed public directory offers retry and the website', (
     tester,
@@ -544,6 +713,47 @@ void main() {
     of: find.byType(CustomScrollView),
     matching: find.text(text),
   );
+
+  testWidgets('Learn searches written routes as well as feature names', (
+    tester,
+  ) async {
+    rootBundle.evict('assets/site_pages/learn_guides.json');
+    await tester.runAsync(() async {
+      await _pump(
+        tester,
+        SitePageView(document: sitePageDocument(SitePage.learn)),
+        [],
+      );
+      await rootBundle.loadString('assets/site_pages/learn_guides.json');
+    });
+    await tester.pumpAndSettle();
+    expect(find.text('32 features'), findsOneWidget);
+    final search = find.byType(EditableText);
+    await tester.ensureVisible(search);
+    await tester.enterText(search, 'Profile icon → Rankings');
+    await tester.pumpAndSettle();
+    expect(find.text('1 feature'), findsOneWidget);
+    expect(find.text('Player rankings'), findsOneWidget);
+  });
+
+  testWidgets('the Chess.com archive shows recorded winners and earnings', (
+    tester,
+  ) async {
+    rootBundle.evict('assets/site_pages/chesscom_events.json');
+    await tester.runAsync(() async {
+      await _pump(
+        tester,
+        SitePageView(document: sitePageDocument(SitePage.chesscomEvents)),
+        [],
+      );
+      await rootBundle.loadString('assets/site_pages/chesscom_events.json');
+    });
+    await tester.pumpAndSettle();
+    expect(find.textContaining('277 recorded editions'), findsOneWidget);
+    expect(find.text('Player earnings'), findsWidgets);
+    expect(find.textContaining('Winner: Hikaru Nakamura'), findsWidgets);
+    expect(find.text('Coverage & sources'), findsOneWidget);
+  });
 
   testWidgets('marketing pages render their original bundled hero images', (
     tester,
