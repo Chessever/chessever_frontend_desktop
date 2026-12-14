@@ -7048,8 +7048,9 @@ class _BoardPaneContent extends HookConsumerWidget {
                     },
                   ),
                   navigation:
-                      (compactWeb && !pictureInPictureMode) ||
-                              (!boardFocusMode && showMoveNavigation)
+                      (!compactWeb || pictureInPictureMode) &&
+                              !boardFocusMode &&
+                              showMoveNavigation
                           ? Column(
                             mainAxisSize: MainAxisSize.min,
                             children: [

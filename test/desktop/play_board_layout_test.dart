@@ -1,4 +1,3 @@
-import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
@@ -6,6 +5,7 @@ import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:chessever/desktop/panes/play_active_game.dart';
 import 'package:chessever/desktop/services/play/bot_identity.dart';
 import 'package:chessever/desktop/services/play/play_models.dart';
+import 'package:chessever/desktop/shell/compact_web_layout.dart';
 import 'package:chessever/desktop/state/play_session.dart';
 import 'package:chessever/desktop/widgets/board_resize_handle.dart';
 import 'package:chessever/desktop/widgets/desktop_chess_board.dart';
@@ -113,7 +113,7 @@ void main() {
         tester.view.devicePixelRatio = 1;
         tester.view.physicalSize = viewport;
         addTearDown(tester.view.reset);
-        await tester.pumpWidget(_playHarness());
+        await tester.pumpWidget(_playHarness(compact: true));
         await tester.pump(const Duration(seconds: 5));
 
         final board = find.byType(DesktopChessBoard).hitTestable();
@@ -128,11 +128,11 @@ void main() {
         expect(find.text('Resign').hitTestable(), findsOneWidget);
         expect(find.text('Abort').hitTestable(), findsOneWidget);
         expect(find.text('Help style').hitTestable(), findsOneWidget);
-        await tester.tap(find.byKey(const ValueKey('compact-board-board')));
+        await tester.tap(find.byIcon(Icons.arrow_back_rounded).hitTestable());
         await tester.pump(const Duration(milliseconds: 250));
         expect(board, findsOneWidget);
         expect(tester.takeException(), isNull);
-      }, skip: !kIsWeb);
+      });
     }
 
     testWidgets(
@@ -182,7 +182,7 @@ void main() {
   });
 }
 
-Widget _playHarness() {
+Widget _playHarness({bool compact = false}) {
   const tabId = 'play-layout-test';
   return ProviderScope(
     overrides: [
@@ -212,8 +212,13 @@ Widget _playHarness() {
         },
       ),
     ],
-    child: const MaterialApp(
-      home: Scaffold(body: PlayActiveGameView(tabId: tabId)),
+    child: MaterialApp(
+      home: Scaffold(
+        body: CompactWebLayout(
+          enabled: compact,
+          child: const PlayActiveGameView(tabId: tabId),
+        ),
+      ),
     ),
   );
 }

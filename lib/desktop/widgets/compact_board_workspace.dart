@@ -1,6 +1,6 @@
 import 'package:flutter/material.dart';
-import 'package:forui/forui.dart';
 
+import 'package:chessever/desktop/widgets/desktop_header_action_button.dart';
 import 'package:chessever/theme/app_theme.dart';
 
 typedef CompactBoardVideoBuilder =
@@ -15,20 +15,10 @@ bool isWideCompactBoardLayout(BuildContext context) {
   return size.height < 500 && size.width >= 500 && size.aspectRatio > 1.3;
 }
 
-enum _Section {
-  board('Board', Icons.grid_on_rounded),
-  moves('Moves', Icons.format_list_numbered_rounded),
-  games('Games', Icons.view_list_rounded),
-  watch('Watch', Icons.videocam_outlined),
-  tools('Tools', Icons.tune_rounded);
+enum _Surface { game, games, watch, tools }
 
-  const _Section(this.label, this.icon);
-
-  final String label;
-  final IconData icon;
-}
-
-/// Gives each part of a game the full phone width without a resizable split.
+/// Keeps the board and analysis together on phones, with auxiliary actions in
+/// the analysis footer.
 class CompactBoardWorkspace extends StatefulWidget {
   const CompactBoardWorkspace({
     super.key,
@@ -47,45 +37,53 @@ class CompactBoardWorkspace extends StatefulWidget {
   final CompactBoardVideoBuilder? buildVideo;
   final Widget? tools;
 
+  /// Null outside the phone workspace, where the desktop toolbar owns its layout.
+  static List<Widget>? footerActionsOf(BuildContext context) =>
+      context
+          .dependOnInheritedWidgetOfExactType<_CompactBoardFooter>()
+          ?.actions;
+
   @override
   State<CompactBoardWorkspace> createState() => _CompactBoardWorkspaceState();
 }
 
 class _CompactBoardWorkspaceState extends State<CompactBoardWorkspace> {
-  _Section _selected = _Section.board;
+  _Surface _selected = _Surface.game;
   bool _videoAvailable = false;
   bool _openedGames = false;
 
   @override
   void didUpdateWidget(covariant CompactBoardWorkspace oldWidget) {
     super.didUpdateWidget(oldWidget);
-    // Picking another game in the source rail brings its board into view.
-    if (_selected == _Section.games &&
-        (widget.games == null || widget.gameId != oldWidget.gameId)) {
-      _selected = _Section.board;
+    if ((_selected == _Surface.games &&
+            (widget.games == null || widget.gameId != oldWidget.gameId)) ||
+        (_selected == _Surface.tools && widget.tools == null) ||
+        (_selected == _Surface.watch && widget.buildVideo == null)) {
+      _selected = _Surface.game;
     }
   }
 
-  void _select(_Section section) {
-    if (_selected == section) return;
+  void _select(_Surface surface) {
     setState(() {
-      _selected = section;
-      if (section == _Section.games) _openedGames = true;
+      _selected = surface;
+      if (surface == _Surface.games) _openedGames = true;
     });
   }
+
+  void _showGame() => _select(_Surface.game);
 
   void _setVideoAvailable(bool available) {
     if (!mounted || _videoAvailable == available) return;
     setState(() {
       _videoAvailable = available;
-      if (!available && _selected == _Section.watch) {
-        _selected = _Section.board;
+      if (!available && _selected == _Surface.watch) {
+        _selected = _Surface.game;
       }
     });
   }
 
-  Widget _surface(_Section section, Widget? child) {
-    final selected = _selected == section;
+  Widget _surface(_Surface surface, Widget? child) {
+    final selected = _selected == surface;
     return TickerMode(
       enabled: selected,
       child: ExcludeFocus(
@@ -95,151 +93,125 @@ class _CompactBoardWorkspaceState extends State<CompactBoardWorkspace> {
     );
   }
 
+  Widget _auxiliaryPage(String title, Widget child) => ColoredBox(
+    color: kBackgroundColor,
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Row(
+          children: [
+            DesktopHeaderIconButton(
+              icon: Icons.arrow_back_rounded,
+              tooltip: 'Back to game',
+              onPress: _showGame,
+            ),
+            Text(title, style: const TextStyle(fontWeight: FontWeight.w600)),
+          ],
+        ),
+        Expanded(child: child),
+      ],
+    ),
+  );
+
   @override
   Widget build(BuildContext context) {
     final wide = isWideCompactBoardLayout(context);
     final buildVideo = widget.buildVideo;
-    final sections = [
-      _Section.board,
-      _Section.moves,
-      if (widget.games != null) _Section.games,
-      if (_videoAvailable) _Section.watch,
-      if (widget.tools != null) _Section.tools,
-    ];
-
-    Widget navigationButton(_Section section) => _WorkspaceSectionButton(
-      key: ValueKey('compact-board-${section.name}'),
-      section: section,
-      selected: _selected == section,
-      onPress: () => _select(section),
-    );
-
-    return Flex(
-      direction: wide ? Axis.horizontal : Axis.vertical,
+    final games = widget.games;
+    final tools = widget.tools;
+    return IndexedStack(
+      sizing: StackFit.expand,
+      index: _selected.index,
       children: [
-        Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-          child:
-              wide
-                  ? SizedBox(
-                    width: 88,
-                    child: SingleChildScrollView(
-                      primary: false,
-                      child: Column(
-                        spacing: 4,
-                        children: sections.map(navigationButton).toList(),
-                      ),
-                    ),
-                  )
-                  : Row(
-                    spacing: 4,
+        _surface(
+          _Surface.game,
+          _CompactBoardFooter(
+            actions: [
+              if (games != null)
+                DesktopHeaderIconButton(
+                  key: const ValueKey('compact-board-games'),
+                  icon: Icons.view_list_rounded,
+                  tooltip: 'Games',
+                  onPress: () => _select(_Surface.games),
+                ),
+              if (buildVideo != null && _videoAvailable)
+                DesktopHeaderIconButton(
+                  key: const ValueKey('compact-board-watch'),
+                  icon: Icons.videocam_outlined,
+                  tooltip: 'Watch',
+                  onPress: () => _select(_Surface.watch),
+                ),
+              if (tools != null)
+                DesktopHeaderIconButton(
+                  key: const ValueKey('compact-board-tools'),
+                  icon: Icons.tune_rounded,
+                  tooltip: 'Tools',
+                  onPress: () => _select(_Surface.tools),
+                ),
+            ],
+            child: LayoutBuilder(
+              builder:
+                  (context, constraints) => Flex(
+                    direction: wide ? Axis.horizontal : Axis.vertical,
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
-                      for (final section in sections)
-                        Expanded(child: navigationButton(section)),
+                      Flexible(
+                        flex: wide ? 1 : 0,
+                        fit: wide ? FlexFit.tight : FlexFit.loose,
+                        child: ConstrainedBox(
+                          // Reserve room for analysis below the board in portrait.
+                          constraints: BoxConstraints(
+                            maxHeight: constraints.maxHeight * (wide ? 1 : .6),
+                          ),
+                          child: widget.board,
+                        ),
+                      ),
+                      Expanded(child: widget.moves),
                     ],
                   ),
-        ),
-        Expanded(
-          child: IndexedStack(
-            sizing: StackFit.expand,
-            index: _selected.index,
-            children: [
-              _surface(_Section.board, widget.board),
-              _surface(_Section.moves, widget.moves),
-              _surface(_Section.games, _openedGames ? widget.games : null),
-              _surface(
-                _Section.watch,
-                buildVideo == null
-                    ? null
-                    : SingleChildScrollView(
-                      primary: false,
-                      child: buildVideo(
-                        _selected == _Section.watch,
-                        () => _select(_Section.board),
-                        _setVideoAvailable,
-                      ),
-                    ),
-              ),
-              _surface(_Section.tools, widget.tools),
-            ],
+            ),
           ),
+        ),
+        _surface(
+          _Surface.games,
+          _openedGames && games != null ? _auxiliaryPage('Games', games) : null,
+        ),
+        _surface(
+          _Surface.watch,
+          buildVideo == null
+              ? null
+              : _auxiliaryPage(
+                'Watch',
+                SingleChildScrollView(
+                  primary: false,
+                  child: buildVideo(
+                    _selected == _Surface.watch,
+                    _showGame,
+                    _setVideoAvailable,
+                  ),
+                ),
+              ),
+        ),
+        _surface(
+          _Surface.tools,
+          tools == null ? null : _auxiliaryPage('Tools', tools),
         ),
       ],
     );
   }
 }
 
-class _WorkspaceSectionButton extends StatelessWidget {
-  const _WorkspaceSectionButton({
-    super.key,
-    required this.section,
-    required this.selected,
-    required this.onPress,
-  });
+class _CompactBoardFooter extends InheritedWidget {
+  const _CompactBoardFooter({required this.actions, required super.child});
 
-  final _Section section;
-  final bool selected;
-  final VoidCallback onPress;
+  final List<Widget> actions;
 
   @override
-  Widget build(BuildContext context) => Semantics(
-    selected: selected,
-    child: FTheme(
-      data: FThemes.zinc.dark,
-      child: FTappable(
-        onPress: onPress,
-        semanticsLabel: section.label,
-        style: (style) => style.copyWith(motion: (_) => FTappableMotion.none),
-        builder: (context, states, _) {
-          final active =
-              states.contains(WidgetState.hovered) ||
-              states.contains(WidgetState.focused) ||
-              states.contains(WidgetState.pressed);
-          final ink = selected ? kPrimaryColor : kWhiteColor70;
-          return DecoratedBox(
-            decoration: BoxDecoration(
-              borderRadius: BorderRadius.circular(8),
-              color:
-                  selected
-                      ? kPrimaryColor.withValues(alpha: active ? .16 : .10)
-                      : active
-                      ? kBlack3Color
-                      : Colors.transparent,
-              border:
-                  selected
-                      ? Border.all(color: kPrimaryColor.withValues(alpha: .35))
-                      : null,
-            ),
-            child: SizedBox(
-              height: 44,
-              child: Row(
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  Icon(section.icon, size: 15, color: ink),
-                  const SizedBox(width: 5),
-                  Flexible(
-                    child: Text(
-                      section.label,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                        color: ink,
-                        fontSize: 13,
-                        fontWeight: FontWeight.w600,
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          );
-        },
-      ),
-    ),
-  );
+  bool updateShouldNotify(_CompactBoardFooter oldWidget) =>
+      actions != oldWidget.actions;
 }
 
-/// Keeps move controls alongside the square on a short, wide phone.
+/// Lays out the board and its optional controls within the board column.
 class BoardSurfaceLayout extends StatelessWidget {
   const BoardSurfaceLayout({
     super.key,
@@ -254,21 +226,11 @@ class BoardSurfaceLayout extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final controls = navigation;
-    if (compact && controls != null && isWideCompactBoardLayout(context)) {
-      return Row(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Expanded(child: board),
-          SizedBox(width: 168, child: Center(child: controls)),
-          const SizedBox(width: 8),
-        ],
-      );
-    }
     return Column(
+      mainAxisSize: compact ? MainAxisSize.min : MainAxisSize.max,
       children: [
         Flexible(fit: compact ? FlexFit.loose : FlexFit.tight, child: board),
-        if (controls != null) controls,
+        if (navigation != null) navigation!,
       ],
     );
   }
