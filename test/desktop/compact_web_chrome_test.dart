@@ -44,7 +44,6 @@ void main() {
               ),
               onTodayTop: () {},
               onSearch: () {},
-              todayControls: const SizedBox.shrink(),
               dockBuilder: (_) => const SizedBox.shrink(),
             ),
           ),
@@ -127,6 +126,7 @@ void main() {
       await tester.pumpWidget(
         ProviderScope(
           overrides: [
+            phoneHasAccountProvider.overrideWithValue(true),
             inboxHasUnreadProvider.overrideWithValue(false),
             botvinnikEnabledProvider.overrideWith(_DisabledBotvinnik.new),
             subscriptionProvider.overrideWith(
@@ -144,6 +144,7 @@ void main() {
                             () => showCompactWebMenu(
                               context,
                               profile: true,
+                              onTodayOptions: () => actions.add('options'),
                               currentPane: DesktopPane.tournaments,
                               tabs: const DesktopTabsState(
                                 tabs: [],
@@ -178,6 +179,11 @@ void main() {
       }
       expect(find.text('Events'), findsNothing);
       expect(find.text('Feed'), findsNothing);
+      await tester.tap(find.text('Filters and game view'));
+      await tester.pumpAndSettle();
+      expect(actions.removeLast(), 'options');
+      await tester.tap(find.text('Open profile'));
+      await tester.pumpAndSettle();
       await tester.tap(find.text('Play'));
       await tester.pumpAndSettle();
       expect(actions, [DesktopPane.play]);

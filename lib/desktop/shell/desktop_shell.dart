@@ -508,36 +508,38 @@ class DesktopShell extends HookConsumerWidget {
             }
           }
 
-          Future<void> openCompactMenu({bool profile = false}) =>
-              showCompactWebMenu(
-                context,
-                profile: profile,
-                currentPane: activeSidebarPane,
-                tabs: ref.read(desktopTabsProvider),
-                onOpenPane: (pane) {
-                  closeCompactChat();
-                  openPane(pane);
-                },
-                onOpenTab: (id) {
-                  closeCompactChat();
-                  tabsNotifier.activate(id);
-                },
-                onCloseTab:
-                    (id) => unawaited(closeTabWithUnsavedAnalysisGuard(id)),
-                onProfile: () {
-                  closeCompactChat();
-                  openCurrentUserProfileTab(ref);
-                },
-                onHelp: openHelp,
-                onFeedback:
-                    () => unawaited(
-                      DesktopFeedbackDialog.show(
-                        context,
-                        screenshotKey: feedbackScreenshotKey,
-                      ),
-                    ),
-                onBotvinnik: () => toggleBotvinnikDock(ref),
-              );
+          Future<void> openCompactMenu({
+            bool profile = false,
+            VoidCallback? onTodayOptions,
+          }) => showCompactWebMenu(
+            context,
+            profile: profile,
+            onTodayOptions: onTodayOptions,
+            currentPane: activeSidebarPane,
+            tabs: ref.read(desktopTabsProvider),
+            onOpenPane: (pane) {
+              closeCompactChat();
+              openPane(pane);
+            },
+            onOpenTab: (id) {
+              closeCompactChat();
+              tabsNotifier.activate(id);
+            },
+            onCloseTab: (id) => unawaited(closeTabWithUnsavedAnalysisGuard(id)),
+            onProfile: () {
+              closeCompactChat();
+              openCurrentUserProfileTab(ref);
+            },
+            onHelp: openHelp,
+            onFeedback:
+                () => unawaited(
+                  DesktopFeedbackDialog.show(
+                    context,
+                    screenshotKey: feedbackScreenshotKey,
+                  ),
+                ),
+            onBotvinnik: () => toggleBotvinnikDock(ref),
+          );
 
           void goBackFromCompactWorkspace() {
             if (ref.read(botvinnikDockVisibleProvider)) {
@@ -1007,8 +1009,11 @@ class DesktopShell extends HookConsumerWidget {
                                     child: PhoneWebActions(
                                       onPane: (pane) => openPane(pane),
                                       onProfile:
-                                          () => unawaited(
-                                            openCompactMenu(profile: true),
+                                          ({onTodayOptions}) => unawaited(
+                                            openCompactMenu(
+                                              profile: true,
+                                              onTodayOptions: onTodayOptions,
+                                            ),
                                           ),
                                       onBotvinnik:
                                           () => toggleBotvinnikDock(ref),

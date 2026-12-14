@@ -23,6 +23,7 @@ import 'package:chessever/providers/favorite_events_provider.dart';
 import 'package:chessever/repository/favorites/models/favorite_player.dart';
 import 'package:chessever/repository/favorites/models/favorite_event.dart';
 import 'package:chessever/repository/authentication/auth_repository.dart';
+import 'package:chessever/repository/authentication/model/app_user.dart';
 import 'package:chessever/repository/authentication/model/auth_state.dart';
 import 'package:chessever/revenue_cat_service/subscribe_state.dart';
 import 'package:chessever/desktop/state/desktop_tabs.dart';
@@ -146,7 +147,12 @@ void main() {
                           enabled: true,
                           child: PhoneWebActions(
                             onSearch: () => phoneActions.add('search'),
-                            onProfile: () => phoneActions.add('profile'),
+                            onProfile: ({onTodayOptions}) {
+                              phoneActions.add('profile');
+                              if (onTodayOptions != null) {
+                                phoneActions.add(onTodayOptions);
+                              }
+                            },
                             onBotvinnik: () => phoneActions.add('botvinnik'),
                             onPane: phoneActions.add,
                             child: const TournamentsPane(
@@ -250,13 +256,18 @@ void main() {
     expect(tester.getCenter(search).dy, greaterThan(400));
     await tester.tap(dock('Events'));
     await tester.tap(dock('Botvinnik'));
-    await tester.tap(dock('Profile'));
+    expect(dock('Profile'), findsNothing);
+    expect(find.byIcon(Icons.menu_rounded), findsOneWidget);
+    expect(find.byIcon(Icons.tune_rounded), findsNothing);
+    expect(tester.getCenter(find.text('Today')).dx, closeTo(160, 1));
+    await tester.tap(dock('Menu'));
+    final options = actions.removeLast() as VoidCallback;
     await tester.tap(find.bySemanticsLabel('Search'));
     expect(actions, [DesktopPane.events, 'botvinnik', 'profile', 'search']);
     await tester.tap(find.bySemanticsLabel('Live first'));
     await tester.pumpAndSettle();
     expect(find.bySemanticsLabel('Turn off Live first'), findsOneWidget);
-    await tester.tap(find.bySemanticsLabel('Filters and game view'));
+    options();
     await tester.pumpAndSettle();
     expect(find.text('Event filters'), findsOneWidget);
     expect(find.text('Game view'), findsOneWidget);
@@ -284,6 +295,7 @@ void main() {
     await tester.dragFrom(const Offset(165, 394), const Offset(0, -200));
     await tester.pumpAndSettle();
     expect(dock('Home').hitTestable(), findsNothing);
+    expect(find.text('Discovery').hitTestable(), findsOneWidget);
     expect(search.hitTestable(), findsNothing);
     await tester.tap(find.text('Today'));
     await tester.pumpAndSettle();
@@ -295,7 +307,7 @@ void main() {
     expect(dock('Events').hitTestable(), findsOneWidget);
     expect(
       tester.getRect(search).left,
-      greaterThan(tester.getRect(dock('Profile')).right),
+      greaterThan(tester.getRect(dock('Menu')).right),
     );
     expect(
       tester.getRect(search).top,
@@ -317,6 +329,49 @@ void main() {
       TabKind.collections,
     );
     expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('phone Menu becomes Profile only for registered accounts', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(390, 790);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final actions = <Object>[];
+    await tester.pumpWidget(
+      harness(phoneActions: actions, feedEvents: events.take(1).toList()),
+    );
+    await tester.pumpAndSettle();
+    final scope = ProviderScope.containerOf(
+      tester.element(find.byType(TournamentsPane)),
+    );
+    final auth = scope.read(authStateProvider.notifier) as _PhoneAuth;
+    final guest = AppUser(
+      id: 'same',
+      createdAt: DateTime(2026),
+      isAnonymous: true,
+    );
+    final menu = find.byKey(const ValueKey('phone-dock-Menu'));
+    final profile = find.byKey(const ValueKey('phone-dock-Profile'));
+    for (final state in [
+      const AppAuthState.unauthenticated(),
+      AppAuthState.authenticated(guest),
+    ]) {
+      auth.change(state);
+      await tester.pumpAndSettle();
+      expect(menu, findsOneWidget);
+      expect(profile, findsNothing);
+    }
+    auth.change(AppAuthState.authenticated(guest.copyWith(isAnonymous: false)));
+    await tester.pumpAndSettle();
+    expect(profile, findsOneWidget);
+    expect(menu, findsNothing);
+    await tester.tap(profile);
+    expect(actions.first, 'profile');
+    auth.change(const AppAuthState.unauthenticated());
+    await tester.pumpAndSettle();
+    expect(menu, findsOneWidget);
+    expect(profile, findsNothing);
   });
 
   for (final (name, kind) in [
@@ -565,6 +620,8 @@ class _PhonePreferences implements TournamentLiveFirstStore {
 }
 
 class _PhoneAuth extends AuthController {
+  void change(AppAuthState value) => state = AsyncValue.data(value);
+
   @override
   AppAuthState build() => const AppAuthState.loading();
 }

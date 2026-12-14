@@ -18,8 +18,20 @@ import 'package:chessever/desktop/widgets/desktop_sidebar_download_button.dart';
 import 'package:chessever/desktop/widgets/desktop_sidebar_premium_button.dart';
 import 'package:chessever/desktop/widgets/desktop_update_chip.dart';
 import 'package:chessever/desktop/widgets/editorial/inbox_unread_anchor.dart';
+import 'package:chessever/repository/authentication/auth_repository.dart';
 import 'package:chessever/revenue_cat_service/subscribe_state.dart';
 import 'package:chessever/theme/app_theme.dart';
+
+const compactMenuIcon = Icons.menu_rounded;
+
+// Guest upgrades can retain the same user ID. Watch the account status
+// directly so the dock also updates on guest-to-member transitions.
+final phoneHasAccountProvider = Provider.autoDispose<bool>((ref) {
+  final auth = ref.watch(authStateProvider).asData?.value;
+  return auth != null &&
+      auth.isAuthenticated &&
+      auth.user?.isAnonymous == false;
+});
 
 /// Single-row navigation for phone browsers. The workspaces and their history
 /// still belong to the shared shell.
@@ -89,7 +101,7 @@ class CompactWebToolbar extends StatelessWidget {
           ),
           DesktopInboxUnreadAnchor(
             child: _ToolbarButton(
-              icon: Icons.menu_rounded,
+              icon: compactMenuIcon,
               label: 'Menu',
               onPress: onMenu,
             ),
@@ -103,6 +115,7 @@ class CompactWebToolbar extends StatelessWidget {
 Future<void> showCompactWebMenu(
   BuildContext context, {
   bool profile = false,
+  VoidCallback? onTodayOptions,
   required DesktopPane? currentPane,
   required DesktopTabsState tabs,
   required ValueChanged<DesktopPane> onOpenPane,
@@ -118,6 +131,7 @@ Future<void> showCompactWebMenu(
     builder:
         (dialogContext) => _CompactWebMenu(
           profile: profile,
+          onTodayOptions: onTodayOptions,
           currentPane: currentPane,
           tabs: tabs,
           onOpenPane: onOpenPane,
@@ -135,6 +149,7 @@ Future<void> showCompactWebMenu(
 class _CompactWebMenu extends HookConsumerWidget {
   const _CompactWebMenu({
     required this.profile,
+    required this.onTodayOptions,
     required this.currentPane,
     required this.tabs,
     required this.onOpenPane,
@@ -147,6 +162,7 @@ class _CompactWebMenu extends HookConsumerWidget {
   });
 
   final bool profile;
+  final VoidCallback? onTodayOptions;
   final DesktopPane? currentPane;
   final DesktopTabsState tabs;
   final ValueChanged<DesktopPane> onOpenPane;
@@ -194,7 +210,9 @@ class _CompactWebMenu extends HookConsumerWidget {
                         child: Padding(
                           padding: const EdgeInsets.only(left: 8),
                           child: Text(
-                            profile ? 'Profile' : 'Menu',
+                            profile && ref.watch(phoneHasAccountProvider)
+                                ? 'Profile'
+                                : 'Menu',
                             style: _sectionStyle,
                           ),
                         ),
@@ -239,6 +257,12 @@ class _CompactWebMenu extends HookConsumerWidget {
                             label: SitePage.creators.label,
                             onPress: () => openPage(SitePage.creators),
                           ),
+                          if (onTodayOptions != null)
+                            _MenuButton(
+                              icon: Icons.tune_rounded,
+                              label: 'Filters and game view',
+                              onPress: () => select(onTodayOptions!),
+                            ),
                         ],
                         for (final route in desktopMainRoutes)
                           if (route.showInSidebar &&

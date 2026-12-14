@@ -10,6 +10,7 @@ import 'package:motor/motor.dart';
 
 import 'package:chessever/chat/botvinnik_provider.dart';
 import 'package:chessever/chat/chat_api.dart';
+import 'package:chessever/desktop/shell/compact_web_chrome.dart';
 import 'package:chessever/desktop/shell/desktop_pane.dart';
 import 'package:chessever/desktop/widgets/desktop_tappable.dart';
 import 'package:chessever/desktop/widgets/desktop_tooltip.dart';
@@ -30,7 +31,7 @@ class PhoneWebActions extends InheritedWidget {
   });
 
   final VoidCallback onSearch;
-  final VoidCallback onProfile;
+  final void Function({VoidCallback? onTodayOptions}) onProfile;
   final VoidCallback onBotvinnik;
   final ValueChanged<DesktopPane> onPane;
 
@@ -72,9 +73,7 @@ class PhoneRootDock extends ConsumerWidget {
       onEvents: onEvents,
       onBotvinnik: enabled ? onBotvinnik : null,
       onProfile: onProfile,
-      avatar: const DesktopInboxUnreadAnchor(
-        child: DesktopUserAvatar(size: 32),
-      ),
+      showProfile: ref.watch(phoneHasAccountProvider),
     );
   }
 }
@@ -89,7 +88,7 @@ class PhoneDock extends StatelessWidget {
     required this.onEvents,
     required this.onBotvinnik,
     required this.onProfile,
-    required this.avatar,
+    this.showProfile = false,
   });
 
   final bool events;
@@ -97,7 +96,7 @@ class PhoneDock extends StatelessWidget {
   final VoidCallback onEvents;
   final VoidCallback? onBotvinnik;
   final VoidCallback onProfile;
-  final Widget avatar;
+  final bool showProfile;
 
   @override
   Widget build(BuildContext context) {
@@ -177,7 +176,24 @@ class PhoneDock extends StatelessWidget {
                     ),
                     if (onBotvinnik != null)
                       item('Botvinnik', svg('botvinnik', false), onBotvinnik!),
-                    item('Profile', avatar, onProfile),
+                    if (showProfile)
+                      item(
+                        'Profile',
+                        const DesktopInboxUnreadAnchor(
+                          child: DesktopUserAvatar(size: 32),
+                        ),
+                        onProfile,
+                      )
+                    else
+                      item(
+                        'Menu',
+                        const Icon(
+                          compactMenuIcon,
+                          size: 30,
+                          color: kWhiteColor70,
+                        ),
+                        onProfile,
+                      ),
                   ],
                 ),
               ),
@@ -208,7 +224,6 @@ class PhoneWebHome extends StatefulWidget {
     required this.discovery,
     required this.onTodayTop,
     required this.onSearch,
-    required this.todayControls,
     this.liveFirst = false,
     this.onLiveFirst,
     required this.dockBuilder,
@@ -220,7 +235,6 @@ class PhoneWebHome extends StatefulWidget {
   final Widget today;
   final Widget space;
   final Widget discovery;
-  final Widget todayControls;
   final bool liveFirst;
   final VoidCallback? onLiveFirst;
   final VoidCallback onTodayTop;
@@ -297,20 +311,7 @@ class _PhoneWebHomeState extends State<PhoneWebHome> {
     final tabs = _Titles(controller: _pages, page: _page, onTap: _select);
     return Column(
       children: [
-        // Reserve the web filter's slot on every page so the titles don't
-        // move under the finger when a horizontal drag changes the page.
-        Padding(
-          padding: const EdgeInsets.fromLTRB(8, 6, 8, 0),
-          child: Row(
-            children: [
-              Expanded(child: tabs),
-              SizedBox.square(
-                dimension: 44,
-                child: _page == _Page.today ? widget.todayControls : null,
-              ),
-            ],
-          ),
-        ),
+        Padding(padding: const EdgeInsets.fromLTRB(8, 6, 8, 0), child: tabs),
         Expanded(
           child: Stack(
             fit: StackFit.expand,
@@ -742,35 +743,6 @@ class _Titles extends StatelessWidget {
           ),
         ),
       ],
-    ),
-  );
-}
-
-class PhoneHomeButton extends StatelessWidget {
-  const PhoneHomeButton({
-    super.key,
-    required this.label,
-    required this.icon,
-    required this.onPress,
-    this.active = false,
-  });
-  final String label;
-  final IconData icon;
-  final VoidCallback onPress;
-  final bool active;
-
-  @override
-  Widget build(BuildContext context) => DesktopTappable(
-    semanticsLabel: label,
-    onPress: onPress,
-    child: SizedBox(
-      width: 44,
-      height: 44,
-      child: Icon(
-        icon,
-        color: active ? kPrimaryColor : kWhiteColor70,
-        size: 20,
-      ),
     ),
   );
 }

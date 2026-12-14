@@ -191,10 +191,12 @@ games per broadcast and opens the existing game workspace with the round
 context. Search floats above the dock across all three pages. On Today,
 Live first floats above Search when events are live or the setting is on.
 Scrolling down hides the buttons with the dock. In short landscape windows
-the buttons fit beside the dock. The header keeps filters and game view.
+the buttons fit beside the dock. The three tab headings stay pinned as the
+list scrolls. The Home menu contains Filters and game view.
 
 The floating bar opens Home, the web Events directory, Botvinnik when
-enabled, and Profile. Profile includes Play, Watch and Chess Creators.
+enabled, and Menu. The three-line menu icon changes to the avatar for a
+signed-in, non-anonymous account. Both open Play, Watch and Chess Creators.
 Discovery → Tournaments opens the broadcast date browser. My Space and
 Discovery use existing workspace tabs. Feed and Stories are omitted.
 The sign-in preview remains read-only and the access policy is unchanged.

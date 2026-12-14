@@ -660,6 +660,19 @@ class TournamentsPane extends HookConsumerWidget {
                   (ids) => ids.isNotEmpty,
                 ),
               ));
+      void openTodayOptions() {
+        showFDialog<void>(
+          context: context,
+          builder:
+              (_, _, animation) => _CompactEventsExploreDialog(
+                title: 'Today',
+                animation: animation,
+                actions: [('Event filters', Icons.tune_rounded, openFilters)],
+                showGameView: true,
+              ),
+        );
+      }
+
       content = PhoneWebHome(
         space: shortcuts(true),
         today: body,
@@ -675,24 +688,6 @@ class TournamentsPane extends HookConsumerWidget {
                   ref.read(tournamentLiveFirstProvider.notifier).toggle();
                   if (!liveFirst) todayKey.currentState?.scrollToTop();
                 },
-        todayControls: PhoneHomeButton(
-          label: 'Filters and game view',
-          active: activeFilterCount > 0,
-          icon: Icons.tune_rounded,
-          onPress:
-              () => showFDialog<void>(
-                context: context,
-                builder:
-                    (_, _, animation) => _CompactEventsExploreDialog(
-                      title: 'Today',
-                      animation: animation,
-                      actions: [
-                        ('Event filters', Icons.tune_rounded, openFilters),
-                      ],
-                      showGameView: true,
-                    ),
-              ),
-        ),
         dockBuilder:
             (onHome) =>
                 phone == null
@@ -702,18 +697,15 @@ class TournamentsPane extends HookConsumerWidget {
                       onEvents: () {},
                       onBotvinnik: () {},
                       onProfile: () {},
-                      avatar: const Icon(
-                        Icons.person_rounded,
-                        size: 32,
-                        color: kWhiteColor70,
-                      ),
                     )
                     : PhoneRootDock(
                       events: false,
                       onHome: onHome,
                       onEvents: () => phone.onPane(DesktopPane.events),
                       onBotvinnik: phone.onBotvinnik,
-                      onProfile: phone.onProfile,
+                      onProfile:
+                          () =>
+                              phone.onProfile(onTodayOptions: openTodayOptions),
                     ),
       );
     } else if (compact) {
