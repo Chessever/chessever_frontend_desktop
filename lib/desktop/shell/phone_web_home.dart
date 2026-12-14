@@ -23,6 +23,7 @@ import 'package:chessever/theme/app_theme.dart';
 class PhoneWebActions extends InheritedWidget {
   const PhoneWebActions({
     super.key,
+    this.onBack,
     required this.onSearch,
     required this.onProfile,
     required this.onBotvinnik,
@@ -30,6 +31,7 @@ class PhoneWebActions extends InheritedWidget {
     required super.child,
   });
 
+  final VoidCallback? onBack;
   final VoidCallback onSearch;
   final void Function({VoidCallback? onTodayOptions}) onProfile;
   final VoidCallback onBotvinnik;
@@ -40,6 +42,7 @@ class PhoneWebActions extends InheritedWidget {
 
   @override
   bool updateShouldNotify(PhoneWebActions oldWidget) =>
+      onBack != oldWidget.onBack ||
       onSearch != oldWidget.onSearch ||
       onProfile != oldWidget.onProfile ||
       onBotvinnik != oldWidget.onBotvinnik ||
@@ -424,13 +427,13 @@ class _HomeActions extends StatelessWidget {
             spacing: 12,
             children: [
               if (onLiveFirst != null)
-                _GlassButton(
+                PhoneGlassButton(
                   label: liveFirst ? 'Turn off Live first' : 'Live first',
                   liveFirst: liveFirst,
                   onPress: onLiveFirst!,
                   disc: disc,
                 ),
-              _GlassButton(
+              PhoneGlassButton(
                 key: const ValueKey('phone-home-search'),
                 label: 'Search',
                 onPress: onSearch,
@@ -478,8 +481,8 @@ class _HomeActions extends StatelessWidget {
 
 /// Matches the native SearchInkFab and LiveFirstCapsule, with the web
 /// shell's keyboard, tooltip and button handling.
-class _GlassButton extends StatelessWidget {
-  const _GlassButton({
+class PhoneGlassButton extends StatelessWidget {
+  const PhoneGlassButton({
     super.key,
     required this.label,
     required this.onPress,
@@ -622,7 +625,7 @@ class _LiveGlyph extends CustomPainter {
     canvas.drawCircle(center, 2.9 * unit, Paint()..color = kPrimaryColor);
     final pen =
         Paint()
-          ..color = Color.lerp(_GlassButton._ink, kPrimaryColor, t)!
+          ..color = Color.lerp(PhoneGlassButton._ink, kPrimaryColor, t)!
           ..style = PaintingStyle.stroke
           ..strokeWidth = 2.4 * unit
           ..strokeCap = StrokeCap.round;

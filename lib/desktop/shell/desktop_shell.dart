@@ -162,6 +162,10 @@ class DesktopShell extends HookConsumerWidget {
       }
     });
     final tabsState = ref.watch(desktopTabsProvider);
+    final eventHasHeader =
+        (tabsState.active?.kind == TabKind.tournamentDetail ||
+            tabsState.active?.kind == TabKind.eventDetail) &&
+        !ref.watch(botvinnikDockVisibleProvider);
     final tabsNotifier = ref.read(desktopTabsProvider.notifier);
     // Only whether the active tab holds a game matters here. Watching the
     // whole map rebuilt the shell on every live move of an open game.
@@ -975,7 +979,11 @@ class DesktopShell extends HookConsumerWidget {
                               ),
                               content: Column(
                                 children: [
-                                  if (compactWeb && !tabsState.isHomeVisible)
+                                  // Detail panes carry their own Back action in
+                                  // the event header, including while loading.
+                                  if (compactWeb &&
+                                      !tabsState.isHomeVisible &&
+                                      !eventHasHeader)
                                     CompactWebToolbar(
                                       title: switch (tabsState.active?.kind) {
                                         TabKind.tournaments => 'ChessEver',
@@ -1007,6 +1015,7 @@ class DesktopShell extends HookConsumerWidget {
                                   Expanded(
                                     key: const ValueKey('shell-workspaces'),
                                     child: PhoneWebActions(
+                                      onBack: goBackFromCompactWorkspace,
                                       onPane: (pane) => openPane(pane),
                                       onProfile:
                                           ({onTodayOptions}) => unawaited(

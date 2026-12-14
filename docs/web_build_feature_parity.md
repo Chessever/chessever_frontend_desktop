@@ -201,6 +201,26 @@ Discovery → Tournaments opens the broadcast date browser. My Space and
 Discovery use existing workspace tabs. Feed and Stories are omitted.
 The sign-in preview remains read-only and the access policy is unchanged.
 
+## Phone events
+
+Event pages and direct broadcast links use the Home breakpoint. The first
+three headings are About, Games and Standings when available. Tap a heading
+or drag the page to move the content and tab strip together. Selecting
+Standings reveals Players where available. A canceled swipe keeps the
+current URL and selection. Horizontal lists and tables keep
+their own gestures. The event swipe ignores multi-touch and drags that
+start within 24 logical pixels of either edge. Tap the title to choose
+between competitions when available. The Back button uses the existing
+workspace navigation.
+
+Games opens the linked round first, otherwise the live round when one
+exists. Other rounds can be expanded without leaving the page. The view
+button cycles between a two-column board grid, larger boards and compact
+pairings. Search and Live first float over the list. The event menu
+includes the round and finished-game controls. Returning to Games in
+the same workspace restores the user's round choices and list position.
+Opening a board uses the existing event game list and access rules.
+
 ## Packages weighed (pub.dev, 2026-10-28)
 
 | Package | In use | Latest | Decision |

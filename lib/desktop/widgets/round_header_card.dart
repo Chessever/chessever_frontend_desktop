@@ -3,6 +3,7 @@ import 'package:motor/motor.dart';
 
 import 'package:chessever/desktop/shell/compact_web_layout.dart';
 import 'package:chessever/desktop/widgets/cursor_mode.dart';
+import 'package:chessever/desktop/widgets/desktop_tappable.dart';
 import 'package:chessever/desktop/widgets/spring_tokens.dart';
 import 'package:chessever/screens/tour_detail/games_tour/models/games_app_bar_view_model.dart';
 import 'package:chessever/theme/app_theme.dart';
@@ -26,7 +27,7 @@ class RoundHeaderCard extends StatefulWidget {
   final GamesAppBarModel round;
   final int gameCount;
   final bool expanded;
-  final VoidCallback onToggle;
+  final VoidCallback? onToggle;
   final bool selected;
 
   @override
@@ -41,6 +42,74 @@ class _RoundHeaderCardState extends State<RoundHeaderCard> {
   Widget build(BuildContext context) {
     final compact = isCompactWebLayout(context);
     final date = widget.round.formattedRoundDateTime;
+    if (compact) {
+      final live = widget.round.roundStatus == RoundStatus.live;
+      return Semantics(
+        expanded: widget.expanded,
+        child: DesktopTappable(
+          onPress: widget.onToggle,
+          child: Container(
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+            decoration: BoxDecoration(
+              color: kBlack2Color,
+              borderRadius: BorderRadius.circular(12),
+              border: Border.all(
+                color: widget.selected ? kPrimaryColor : kDividerColor,
+              ),
+            ),
+            child: Row(
+              children: [
+                Container(
+                  width: 4,
+                  height: 20,
+                  decoration: BoxDecoration(
+                    color: kPrimaryColor,
+                    borderRadius: BorderRadius.circular(2),
+                  ),
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Text(
+                    date.isEmpty
+                        ? widget.round.name
+                        : '${widget.round.name} · $date',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                      color: kWhiteColor,
+                      fontSize: 16,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                ),
+                if (live)
+                  const Padding(
+                    padding: EdgeInsets.only(left: 6),
+                    child: Text(
+                      'Live',
+                      style: TextStyle(
+                        color: kGreenColor2,
+                        fontWeight: FontWeight.w600,
+                        fontSize: 12,
+                      ),
+                    ),
+                  ),
+                if (widget.onToggle != null) ...[
+                  const SizedBox(width: 12),
+                  Icon(
+                    widget.expanded
+                        ? Icons.keyboard_arrow_up_rounded
+                        : Icons.keyboard_arrow_down_rounded,
+                    size: 20,
+                    color: kWhiteColor70,
+                  ),
+                ],
+              ],
+            ),
+          ),
+        ),
+      );
+    }
     final titleText = Text(
       widget.round.name,
       maxLines: 1,
@@ -52,7 +121,7 @@ class _RoundHeaderCardState extends State<RoundHeaderCard> {
       ),
     );
     final dateText = Text(
-      compact ? date : '· $date',
+      '· $date',
       maxLines: 1,
       overflow: TextOverflow.ellipsis,
       style: const TextStyle(
@@ -78,11 +147,7 @@ class _RoundHeaderCardState extends State<RoundHeaderCard> {
           child: AnimatedContainer(
             duration: const Duration(milliseconds: 120),
             curve: Curves.easeOutCubic,
-            padding: EdgeInsets.symmetric(
-              horizontal: 14,
-              vertical: compact ? 9 : 7,
-            ),
-            constraints: compact ? const BoxConstraints(minHeight: 44) : null,
+            padding: EdgeInsets.symmetric(horizontal: 14, vertical: 7),
             decoration: BoxDecoration(
               color:
                   widget.selected
@@ -105,24 +170,15 @@ class _RoundHeaderCardState extends State<RoundHeaderCard> {
             child: Row(
               children: [
                 Expanded(
-                  child:
-                      compact
-                          ? Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              titleText,
-                              if (date.isNotEmpty) dateText,
-                            ],
-                          )
-                          : Row(
-                            children: [
-                              Flexible(child: titleText),
-                              if (date.isNotEmpty) ...[
-                                const SizedBox(width: 8),
-                                dateText,
-                              ],
-                            ],
-                          ),
+                  child: Row(
+                    children: [
+                      Flexible(child: titleText),
+                      if (date.isNotEmpty) ...[
+                        const SizedBox(width: 8),
+                        dateText,
+                      ],
+                    ],
+                  ),
                 ),
                 const SizedBox(width: 10),
                 if (widget.gameCount > 0)
