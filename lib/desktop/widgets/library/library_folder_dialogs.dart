@@ -1,3 +1,4 @@
+import 'package:chessever/desktop/auth/web_account.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:forui/forui.dart';
@@ -35,7 +36,12 @@ Future<LibraryFolderDraft?> showLibraryCreateFolderDialog(
   LibraryFolder? lockedParent,
   LibraryFolderCreateKind kind = LibraryFolderCreateKind.folder,
   bool allowKindSelection = false,
-}) {
+}) async {
+  if (needsWebAccount &&
+      (!await requestWebAccount(context, 'create a cloud folder') ||
+          !context.mounted)) {
+    return null;
+  }
   final isDatabase = kind == LibraryFolderCreateKind.database;
   return showGeneralDialog<LibraryFolderDraft>(
     context: context,

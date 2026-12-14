@@ -1,3 +1,4 @@
+import 'package:chessever/desktop/auth/web_account.dart';
 import 'package:chessever/desktop/state/signed_out_events_presentation.dart';
 import 'dart:async';
 
@@ -11,7 +12,6 @@ import 'package:chessever/providers/favorite_events_provider.dart';
 import 'package:chessever/screens/group_event/model/tour_event_card_model.dart';
 import 'package:chessever/services/analytics/analytics_service.dart';
 import 'package:chessever/theme/app_theme.dart';
-import 'package:chessever/widgets/auth/auth_upgrade_sheet.dart';
 
 class DesktopEventFavoriteIconButton extends ConsumerWidget {
   const DesktopEventFavoriteIconButton({
@@ -88,7 +88,7 @@ Future<bool?> toggleDesktopEventFavorite({
   required WidgetRef ref,
   required GroupEventCardModel event,
 }) async {
-  final allowed = await requireFullAuthGuard(context);
+  final allowed = await requestWebAccount(context, 'save favorite events');
   if (!allowed || !context.mounted) return null;
 
   final favoritesCount =

@@ -1,3 +1,4 @@
+import 'package:chessever/desktop/auth/web_account.dart';
 import 'package:chessever/desktop/widgets/game_tab_drag_payload.dart';
 import 'package:chessever/desktop/widgets/desktop_scroll_controller.dart';
 import 'package:chessever/desktop/services/local_pgn_source.dart';
@@ -901,7 +902,12 @@ class _DesktopPositionGamesTableState
     );
   }
 
+  bool get _remoteDatabase =>
+      widget.localOpeningTreeIndex == null &&
+      _scopedTreePlayerId(ref.read(gamebaseExplorerProvider).filters) == null;
+
   bool get _positionQueryAllowed =>
+      !(_remoteDatabase && ref.read(webVisitorProvider)) &&
       readDesktopAccess(ref.read, _positionQueryContext).isAllowed;
 
   /// Rows from a ChessEver database position carry gamebase provenance.
@@ -2037,6 +2043,12 @@ class _DesktopPositionGamesTableState
 
   @override
   Widget build(BuildContext context) {
+    ref.listen(webVisitorProvider, (previous, visitor) {
+      if (_remoteDatabase && !visitor) unawaited(_fetchPage(reset: true));
+    });
+    if (ref.watch(webVisitorProvider) && _remoteDatabase) {
+      return const WebAccountButton('browse database games');
+    }
     // A purchase, a restore or an offline-grace change can unlock the
     // position: re-run the query once membership moves.
     ref.listen(subscriptionProvider, (_, _) {

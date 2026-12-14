@@ -1,3 +1,4 @@
+import 'package:chessever/desktop/auth/web_account.dart';
 import 'dart:async';
 import 'dart:math' as math;
 
@@ -228,6 +229,16 @@ class DesktopOpeningExplorer extends ConsumerWidget {
                 state.filters.requestPlayerId?.trim().isNotEmpty == true
             ? state.filters.requestPlayerId!.trim()
             : null;
+    ref.listen(webVisitorProvider, (_, visitor) {
+      if (!visitor && localIndex == null && localPlayerId == null) {
+        unawaited(ref.read(gamebaseExplorerProvider.notifier).refresh());
+      }
+    });
+    if (ref.watch(webVisitorProvider) &&
+        localIndex == null &&
+        localPlayerId == null) {
+      return const WebAccountButton('explore openings');
+    }
     if (localPlayerId != null && localPlayerId.isNotEmpty) {
       _logPlayerTree(
         'moves panel scoped player=$localPlayerId '

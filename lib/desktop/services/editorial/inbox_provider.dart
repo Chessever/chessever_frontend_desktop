@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'package:chessever/desktop/auth/web_account.dart';
 
 import 'package:chessever/providers/auth_state_provider.dart';
 import 'package:chessever/repository/sqlite/app_database.dart';
@@ -330,6 +331,7 @@ final inboxCacheProvider = Provider<InboxCache>(
 /// Recreating the controller on identity change drops every in-memory row,
 /// receipt and pending operation. Guests use the existing anonymous-auth UUID.
 final inboxProvider = StateNotifierProvider<InboxController, InboxState>((ref) {
+  if (ref.watch(webVisitorProvider)) return InboxController.inactive();
   final owner = ref.watch(currentUserProvider.select((user) => user?.id));
   if (owner == null) return InboxController.inactive();
   final controller = InboxController(

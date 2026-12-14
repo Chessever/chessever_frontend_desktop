@@ -1,3 +1,12 @@
+import 'package:chessever/desktop/events/web_event_filters.dart';
+import 'package:chessever/screens/group_event/widget/filter_popup/filter_popup_provider.dart';
+import 'package:chessever/desktop/state/desktop_account_identity.dart';
+import 'package:chessever/providers/favorite_events_provider.dart';
+import 'package:chessever/providers/favorite_players_provider.dart';
+import 'package:chessever/screens/favorites/favorite_players_provider.dart';
+import 'package:chessever/screens/favorites/player_games/provider/favorites_combined_games_provider.dart';
+import 'package:chessever/screens/library/providers/library_folders_provider.dart';
+import 'package:chessever/desktop/services/auth/desktop_guest_upgrade.dart';
 import 'package:chessever/desktop/repertoire/repertoire_sync.dart'
     show repertoireSyncProvider;
 import 'package:chessever/desktop/services/desktop_web_navigation.dart'
@@ -11,6 +20,7 @@ import 'package:chessever/desktop/events/desktop_events.dart';
 import 'package:chessever/desktop/events/desktop_events_panes.dart';
 import 'package:chessever/desktop/auth/desktop_guest_upgrade_dialog.dart';
 import 'package:chessever/desktop/auth/web_pgn_access.dart';
+import 'package:chessever/desktop/auth/web_visitor.dart';
 
 import 'package:chessever/desktop/services/billing/store_collection_purchase.dart';
 import 'package:chessever/desktop/services/desktop_global_search_intent.dart';
@@ -139,15 +149,53 @@ class DesktopShell extends HookConsumerWidget {
       });
       return null;
     }, const []);
+    if (kIsWeb) {
+      // Public tabs survive a session change. Drop account-owned content and
+      // invalidate long-lived lists even when the next user signs in directly.
+      ref.listen(desktopAccountIdentityProvider, (old, account) {
+        if (old?.userId == account.userId &&
+            old?.isPermanent == account.isPermanent) {
+          return;
+        }
+        ref.invalidate(favoriteEventsProvider);
+        ref.invalidate(favoritePlayersProviderNew);
+        ref.invalidate(favoritePlayersNotifierProvider);
+        ref.invalidate(favoritesCombinedGamesProvider);
+        ref.invalidate(subscribedBooksProvider);
+        ref.invalidate(libraryFoldersStreamProvider);
+        if (old?.isPermanent != true) return;
+        ref.invalidate(eventVideoOnlyProvider);
+        ref.invalidate(forYouAppliedFilterProvider);
+        ref.invalidate(currentPastAppliedFilterProvider);
+        final boards = ref.read(boardTabGameArgsByTabIdProvider);
+        final databases = ref.read(databaseWorkspaceArgsByTabIdProvider);
+        for (final tab in ref.read(desktopTabsProvider).tabs) {
+          if (boards[tab.id]?.librarySaveOrigin?.kind ==
+                  BoardTabLibrarySaveOriginKind.cloudSavedAnalysis ||
+              databases[tab.id]?.source == DatabaseWorkspaceSource.folder ||
+              tab.kind == TabKind.userProfile) {
+            ref.read(desktopTabsProvider.notifier).close(tab.id);
+          }
+        }
+      });
+    }
+    useEffect(() {
+      if (kIsWeb && desktopCurrentUserIsPermanent()) {
+        unawaited(retryPendingDesktopGuestMerge(ref));
+      }
+      return null;
+    }, const []);
     // Prep profiles in step with the reader's phone (main window only).
-    ref.watch(prepCloudSyncProvider);
-    // Repertoire in step with the reader's other ChessEver apps (main window
-    // only): saved openings, positions, star and view, per account.
-    ref.watch(repertoireSyncProvider);
-    // Played Play-mode events uploaded and merged per account.
-    ref.watch(playTournamentCloudSyncProvider);
-    // Play games, ratings, profile and rewards uploaded and merged per account.
-    ref.watch(playCloudSyncProvider);
+    if (!ref.watch(webVisitorProvider)) {
+      ref.watch(prepCloudSyncProvider);
+      // Repertoire in step with the reader's other ChessEver apps (main window
+      // only): saved openings, positions, star and view, per account.
+      ref.watch(repertoireSyncProvider);
+      // Played Play-mode events uploaded and merged per account.
+      ref.watch(playTournamentCloudSyncProvider);
+      // Play games, ratings, profile and rewards uploaded and merged per account.
+      ref.watch(playCloudSyncProvider);
+    }
     // Mac App Store edition only: a collection purchase the server has not
     // credited yet is claimed once per account, a few seconds after start.
     ref.watch(storeCollectionPurchaseRecoveryProvider);
@@ -987,7 +1035,8 @@ class DesktopShell extends HookConsumerWidget {
                                       !eventHasHeader)
                                     CompactWebToolbar(
                                       title:
-                                          tabsState.active?.title ?? 'ChessEver',
+                                          tabsState.active?.title ??
+                                          'ChessEver',
                                       onBack: goBackFromCompactWorkspace,
                                       onSearch:
                                           () => unawaited(openCommandPalette()),
@@ -1495,6 +1544,7 @@ Widget resolveDesktopTabContent(
           gamebaseExplorerProvider.overrideWith(
             (ref) => GamebaseExplorerNotifier(
               ref,
+              remoteAllowed: () => !ref.read(webVisitorProvider),
               accessCheck:
                   (state, advance) =>
                       desktopExplorerFetchAllowed(ref.read, state, advance),

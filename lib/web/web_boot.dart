@@ -32,7 +32,8 @@ import 'package:chessever/repository/sqlite/app_database.dart';
 import 'package:chessever/utils/audio_player_service.dart';
 import 'package:chessever/utils/chessground_image_cache.dart';
 import 'package:chessever/web/collection_checkout_page.dart';
-import 'package:chessever/web/shims/local_sqlite_web.dart' show webSqliteWasmUri;
+import 'package:chessever/web/shims/local_sqlite_web.dart'
+    show webSqliteWasmUri;
 import 'package:chessever/web/chessconnect_adapter_web.dart';
 import 'package:chessever/web/web_file_system.dart';
 import 'package:chessever/web/web_storage_notice.dart';
@@ -240,7 +241,6 @@ Future<void> _boot() async {
   WidgetsBinding.instance.addPostFrameCallback((_) {
     watchWebFileStorage();
     unawaited(AudioPlayerService.instance.initializeAndLoadAllAssets());
-    // URL routing starts at the authenticated gate, not while a visitor is
-    // viewing the inert destination backdrop.
+    // URL routing starts after session restoration for all visitors.
   });
 }

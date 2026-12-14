@@ -1,8 +1,13 @@
 import 'dart:async';
 import 'dart:math' as math;
 
+import 'package:chessever/desktop/auth/web_account.dart'
+    show needsWebAccount, requestWebAccount;
 import 'package:chessever/desktop/auth/web_visitor.dart';
 import 'package:chessever/desktop/events/visitor_live_feed.dart';
+import 'package:chessever/desktop/events/web_event_filters.dart';
+import 'package:chessever/desktop/site_pages/widgets/site_watch_directory.dart'
+    show watchGroupIdsProvider;
 import 'package:chessever/desktop/state/current_user_profile.dart'
     show openMyGamesTab;
 import 'package:chessever/desktop/state/signed_out_events_presentation.dart';
@@ -273,8 +278,13 @@ class TournamentsPane extends HookConsumerWidget {
     final searchQuery = globalSearchQuery?.trim() ?? '';
     final hasQuery = searchQuery.length >= 2;
 
-    void openFilters() {
+    void openFilters() async {
       if (readOnlyPresentation) return;
+      if (needsWebAccount &&
+          (!await requestWebAccount(context, 'filter events') ||
+              !context.mounted)) {
+        return;
+      }
       ref.read(filterPopupProvider.notifier).setState(selectedFilterState);
       showFDialog<void>(
         context: context,
@@ -294,6 +304,7 @@ class TournamentsPane extends HookConsumerWidget {
                 Navigator.of(dialogContext).pop();
               },
               onReset: () {
+                ref.invalidate(eventVideoOnlyProvider);
                 if (selectedCategory == ge.GroupEventCategory.forYou) {
                   ref.read(forYouAppliedFilterProvider.notifier).state =
                       defaultFilterPopupState;
@@ -505,12 +516,34 @@ class TournamentsPane extends HookConsumerWidget {
       ],
     );
     final showFormats = !forYou && !hasQuery && access.isAllowed;
+    final videoOnly =
+        showFormats &&
+        !visitor &&
+        !readOnlyPresentation &&
+        ref.watch(eventVideoOnlyProvider);
+    final videoGroups = videoOnly ? ref.watch(watchGroupIdsProvider) : null;
     final formats = FTheme(
       data: FThemes.zinc.dark,
       child: Wrap(
         spacing: 6,
         runSpacing: 4,
         children: [
+          _DesktopFilterChip(
+            label: 'With video',
+            selected: videoOnly,
+            onPressed: () async {
+              if (readOnlyPresentation) return;
+              if (needsWebAccount &&
+                  (!await requestWebAccount(
+                        context,
+                        'filter events with video',
+                      ) ||
+                      !context.mounted)) {
+                return;
+              }
+              ref.read(eventVideoOnlyProvider.notifier).state = !videoOnly;
+            },
+          ),
           for (final format in EventFormat.values.reversed)
             _DesktopFilterChip(
               label: _formatCaption(format),
@@ -518,8 +551,13 @@ class TournamentsPane extends HookConsumerWidget {
               selected: currentPastFilterState.formatsAndStates.contains(
                 format.name,
               ),
-              onPressed: () {
+              onPressed: () async {
                 if (readOnlyPresentation) return;
+                if (needsWebAccount &&
+                    (!await requestWebAccount(context, 'filter events') ||
+                        !context.mounted)) {
+                  return;
+                }
                 ref.read(currentPastAppliedFilterProvider.notifier).update((
                   state,
                 ) {
@@ -584,6 +622,21 @@ class TournamentsPane extends HookConsumerWidget {
                         // Past is the finished-broadcast bucket; calendar
                         // date_end can still be in the future (weekend
                         // leagues), so force Completed chips in this tab.
+                        if (videoGroups != null) {
+                          if (videoGroups.hasError) {
+                            return _ErrorState(
+                              message: 'Could not load Watch videos.',
+                              onRetry:
+                                  () => ref.invalidate(watchGroupIdsProvider),
+                            );
+                          }
+                          final ids = videoGroups.valueOrNull;
+                          if (ids == null) return const _LoadingState();
+                          tournaments =
+                              tournaments
+                                  .where((event) => ids.contains(event.id))
+                                  .toList();
+                        }
                         final displayTournaments =
                             selectedCategory == ge.GroupEventCategory.past
                                 ? [

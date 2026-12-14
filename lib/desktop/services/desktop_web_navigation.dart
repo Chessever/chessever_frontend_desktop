@@ -1,4 +1,7 @@
+import 'package:chessever/desktop/auth/web_account.dart';
 import 'dart:async';
+import 'package:chessever/desktop/events/web_event_filters.dart';
+import 'package:chessever/screens/group_event/widget/filter_popup/filter_popup_provider.dart';
 
 import 'package:chessever/desktop/panes/repertoire_pane.dart'
     show RepertoireFocusRequest, repertoireFocusRequestProvider;
@@ -180,6 +183,31 @@ Future<bool> _openWorkspaceLocation(
   final segments = current.pathSegments;
   if (parseRankingsLocation(current) case final rankings?) {
     openRankingsLocation(container, rankings);
+    return true;
+  }
+  final filters = browserNavigation ? webEventFilters(current) : null;
+  if (filters != null) {
+    final tab = container
+        .read(desktopTabsProvider.notifier)
+        .open(TabKind.tournaments);
+    container
+        .read(selectedGroupCategoryProvider.notifier)
+        .state = switch (current.queryParameters['tab']) {
+      'past' => GroupEventCategory.past,
+      'upcoming' => GroupEventCategory.upcoming,
+      _ => GroupEventCategory.current,
+    };
+    if (container.read(webVisitorProvider)) {
+      final context = desktopRootNavigatorKey.currentState?.overlay?.context;
+      if (context == null ||
+          !await requestWebAccount(context, 'filter events') ||
+          container.read(desktopTabsProvider).activeId != tab) {
+        return true;
+      }
+    }
+    container.read(currentPastAppliedFilterProvider.notifier).state =
+        filters.filters;
+    container.read(eventVideoOnlyProvider.notifier).state = filters.video;
     return true;
   }
   if (legacyEventDirectory(current) case final selection?) {

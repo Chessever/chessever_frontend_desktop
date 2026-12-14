@@ -1,3 +1,4 @@
+import 'package:chessever/desktop/auth/web_account.dart';
 import 'desktop_toast.dart';
 import 'package:chessever/repository/gamebase/gamebase_repository.dart';
 import 'package:chessever/utils/analysis_video_order.dart';
@@ -802,7 +803,11 @@ class _BroadcastVideoPanelState extends ConsumerState<BroadcastVideoPanel> {
     }
   }
 
-  void _toggleAuthorFollow(String streamId) {
+  void _toggleAuthorFollow(String streamId) async {
+    if (needsWebAccount &&
+        (!await requestWebAccount(context, 'follow video authors') || !mounted)) {
+      return;
+    }
     final raw =
         _authorSources.where((stream) => stream['id'] == streamId).firstOrNull;
     if (raw?['authorId'] case final String authorId) {
