@@ -2223,7 +2223,7 @@ class _SourcePreviewLines extends ConsumerWidget {
                 maxLines: 2,
                 overflow: TextOverflow.ellipsis,
                 style: const TextStyle(
-                  color: kLightGreyColor,
+                  color: kSubtleIconColor,
                   fontSize: 11,
                   height: 1.3,
                   fontFeatures: [FontFeature.tabularFigures()],
@@ -2667,6 +2667,10 @@ class _SourceImportProgress extends ConsumerWidget {
                       ),
                     );
                   case ImportTaskAction.downloadOptions:
+                    // The options dialog, then a new download with them.
+                    if (current != null) {
+                      unawaited(_runAccountSync(context, ref, current));
+                    }
                   case ImportTaskAction.none:
                     break;
                 }

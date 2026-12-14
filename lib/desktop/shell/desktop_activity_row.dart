@@ -189,6 +189,8 @@ void _runAction(
     case ImportTaskAction.seePremium:
       unawaited(openDesktopWebLocation(SitePage.premium.webAppUri, container));
     case ImportTaskAction.downloadOptions:
+      // The options live on the source card of the player's profile.
+      openImportJobProfile(container, job);
     case ImportTaskAction.none:
       break;
   }
@@ -405,7 +407,9 @@ class ImportDownloadsPanel extends StatelessWidget {
           decoration: BoxDecoration(
             color: kBlack2Color,
             borderRadius: BorderRadius.circular(12),
-            border: Border.all(color: kWhiteColor.withValues(alpha: 0.08)),
+            // A self-coloured edge one step up from the surface, not a
+            // light hairline.
+            border: Border.all(color: kBlack3Color),
           ),
           child: SingleChildScrollView(
             padding: const EdgeInsets.fromLTRB(16, 14, 16, 14),
@@ -450,7 +454,7 @@ class ImportDownloadsPanel extends StatelessWidget {
                   const Text(
                     'Recent',
                     style: TextStyle(
-                      color: kLightGreyColor,
+                      color: kSubtleIconColor,
                       fontSize: 11.5,
                       fontWeight: FontWeight.w600,
                     ),
@@ -511,7 +515,7 @@ class _JobBlock extends StatelessWidget {
         ),
         Text(
           importStartedAgo(job, nowMs),
-          style: const TextStyle(color: kLightGreyColor, fontSize: 11),
+          style: const TextStyle(color: kSubtleIconColor, fontSize: 11),
         ),
         const SizedBox(height: 10),
         for (final task in job.tasks) ...[
@@ -568,7 +572,7 @@ class _RecentRow extends StatelessWidget {
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: TextStyle(
-                    color: failed ? kRedColor : kLightGreyColor,
+                    color: failed ? kRedColor : kSubtleIconColor,
                     fontSize: 11,
                     fontFeatures: const [FontFeature.tabularFigures()],
                   ),

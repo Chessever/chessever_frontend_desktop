@@ -506,7 +506,7 @@ class ImportTaskRow extends StatelessWidget {
             child: Text(
               second,
               style: const TextStyle(
-                color: kLightGreyColor,
+                color: kSubtleIconColor,
                 fontSize: 11,
                 height: 1.3,
               ),
@@ -536,7 +536,7 @@ class ImportTaskRow extends StatelessWidget {
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: const TextStyle(
-                        color: kLightGreyColor,
+                        color: kSubtleIconColor,
                         fontSize: 11,
                         fontFeatures: _kTabular,
                       ),
