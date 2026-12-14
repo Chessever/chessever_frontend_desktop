@@ -20,6 +20,7 @@ import 'package:chessever/desktop/services/local_chess_diagnostics.dart';
 import 'package:chessever/desktop/services/local_chess_file_scanner.dart';
 import 'package:chessever/desktop/services/import_jobs/import_job_model.dart';
 import 'package:chessever/desktop/services/operation_cancellation.dart';
+import 'package:chessever/desktop/services/import_jobs/import_storage_flush.dart';
 import 'package:chessever/desktop/services/player_import_reporter.dart';
 import 'package:chessever/desktop/services/player_workspace_repository.dart';
 import 'package:chessever/desktop/state/desktop_tabs.dart';
@@ -1363,6 +1364,7 @@ class PlayerWorkspaceNotifier extends StateNotifier<PlayerWorkspaceState> {
     var sourceChanged = false;
     Object? caughtError;
     StackTrace? caughtStackTrace;
+    StreamSubscription<PlayerWorkspaceSourceSignal>? signalSubscription;
     try {
       scope.token.throwIfCanceled();
       if (preferences != existing.downloadPreferences) {
@@ -1378,7 +1380,43 @@ class PlayerWorkspaceNotifier extends StateNotifier<PlayerWorkspaceState> {
               ? null
               : await _latestStoredGameDate(existing);
       scope.token.throwIfCanceled();
-      final sinceMs = _sinceMsFromGameDate(latestStoredGameDate);
+      // A resumed run sends the same request as before (contract 4.3).
+      final resumeCursor = importReporter?.resumeCursor(
+        profileId: player.id,
+        accountKey: operationKey,
+      );
+      final sinceMs =
+          resumeCursor != null && resumeCursor.containsKey('sinceMs')
+              ? resumeCursor['sinceMs'] as int?
+              : importRefreshSinceMs(
+                fresh: reinstall || preferencesChanged,
+                lastSyncAtMs: existing.lastSyncAtMs,
+                hasStoredGames: existing.pgnPath?.trim().isNotEmpty == true,
+                latestStoredGameDate: latestStoredGameDate,
+              );
+      final chessEverDateFrom =
+          resumeCursor != null && resumeCursor.containsKey('dateFromMs')
+              ? (resumeCursor['dateFromMs'] is int
+                  ? DateTime.fromMillisecondsSinceEpoch(
+                    resumeCursor['dateFromMs'] as int,
+                    isUtc: true,
+                  )
+                  : null)
+              : importChessEverDateFrom(latestStoredGameDate);
+      _reportSourceCursor(operationKey, <String, Object?>{
+        'sinceMs': sinceMs,
+        'dateFromMs': chessEverDateFrom?.millisecondsSinceEpoch,
+      });
+      // Structured counts, months and queue position while the server
+      // prepares, and bytes while the body arrives.
+      final signalKey = sourceSignalKey(source, existing.username);
+      signalSubscription = _workspaceRepository.sourceSignals
+          .where((signal) => signal.key == signalKey)
+          .listen((signal) {
+            if (_scopeCanUpdateOperation(scope)) {
+              _reportSourceSignal(operationKey, signal);
+            }
+          });
       final downloaded = switch (source) {
         PlayerWorkspaceSource.lichess => await _workspaceRepository
             .downloadLichessGames(
@@ -1427,7 +1465,7 @@ class PlayerWorkspaceNotifier extends StateNotifier<PlayerWorkspaceState> {
               repository: _gamebaseRepository,
               playerId: existing.externalId ?? player.chesseverPlayerId ?? '',
               fideId: player.fideId,
-              sinceDate: latestStoredGameDate,
+              sinceDate: chessEverDateFrom,
               expectedGameCount: _expectedChessEverDownloadGameCount(existing),
               onProgress:
                   (message, progress) => _setScopedOperationPhaseProgress(
@@ -1454,6 +1492,8 @@ class PlayerWorkspaceNotifier extends StateNotifier<PlayerWorkspaceState> {
             existing: existing,
             downloaded: downloaded,
           )) {
+        // Nothing to read: close the connection.
+        unawaited(downloaded.body?.listen(null).cancel());
         _setScopedOperation(
           scope,
           operationKey,
@@ -1509,7 +1549,26 @@ class PlayerWorkspaceNotifier extends StateNotifier<PlayerWorkspaceState> {
           username: existing.username,
         );
         scope.token.throwIfCanceled();
-        final imported = await _workspaceRepository.mergeIntoLocalDatabase(
+        final body = downloaded.body;
+        final replaceSource =
+            reinstall || preferencesChanged || downloaded.replaceExistingSource;
+        final imported =
+            body != null
+                ? await _commitStreamedSource(
+                  player: player,
+                  account: account,
+                  existing: existing,
+                  operationKey: operationKey,
+                  scope: scope,
+                  path: path,
+                  body: body,
+                  downloaded: downloaded,
+                  replace: replaceSource,
+                  invalidateExistingCache: preferencesChanged,
+                  resumeCursor: resumeCursor,
+                  select: select,
+                )
+                : await _workspaceRepository.mergeIntoLocalDatabase(
           localRepository: _localRepository,
           path: path,
           sourceLabel: '${player.displayName} ${source.label}',
@@ -1604,6 +1663,9 @@ class PlayerWorkspaceNotifier extends StateNotifier<PlayerWorkspaceState> {
         caughtStackTrace = stackTrace;
       }
     } finally {
+      // Not awaited: nothing depends on it, and a broadcast cancel answers
+      // with a root-zone future.
+      unawaited(signalSubscription?.cancel());
       if (_scopeOwnsOperationKey(scope)) {
         _operationJobIds.remove(operationKey);
         _activeAccountSyncOperationKeys.remove(operationKey);
@@ -1626,6 +1688,106 @@ class PlayerWorkspaceNotifier extends StateNotifier<PlayerWorkspaceState> {
 
     if (caughtError != null) {
       Error.throwWithStackTrace(caughtError, caughtStackTrace!);
+    }
+  }
+
+  /// Commits a streamed source body batch by batch (hub import-progress
+  /// contract 4.2). An append run makes the games readable as they land:
+  /// the account's file and count move after every batch. A replace run
+  /// fills a staging file and keeps the old games until it swaps.
+  Future<PlayerWorkspaceImportResult> _commitStreamedSource({
+    required PlayerWorkspacePlayer player,
+    required PlayerWorkspaceAccount account,
+    required PlayerWorkspaceAccount existing,
+    required String operationKey,
+    required _PlayerWorkspaceOperationScope scope,
+    required String path,
+    required Stream<List<int>> body,
+    required PlayerWorkspaceDownloadedPgn downloaded,
+    required bool replace,
+    required bool invalidateExistingCache,
+    required Map<String, Object?>? resumeCursor,
+    required bool select,
+  }) async {
+    final sameSnapshot =
+        resumeCursor != null &&
+        downloaded.etag != null &&
+        resumeCursor['etag'] == downloaded.etag;
+    final skip =
+        sameSnapshot && resumeCursor['gamesConsumed'] is int
+            ? resumeCursor['gamesConsumed'] as int
+            : 0;
+    final resumeStaging =
+        replace &&
+        resumeCursor != null &&
+        resumeCursor['stagingPath'] == '$path.next.pgn';
+    _reportSourceReceiving(
+      operationKey,
+      expected: downloaded.gameCountKnown ? downloaded.gameCount : null,
+      gamesRead: skip,
+      cursor: <String, Object?>{
+        'etag': downloaded.etag,
+        'snapshot': downloaded.replaceExistingSource ? 'full' : 'delta',
+        'targetPath': path,
+        if (replace) 'stagingPath': '$path.next.pgn',
+        if (!sameSnapshot) 'gamesConsumed': 0,
+      },
+    );
+    final cacheGuard =
+        invalidateExistingCache
+            ? _localRepository.acquireCacheDeletionGuard([path])
+            : null;
+    var lastShownCount = -1;
+    try {
+      if (invalidateExistingCache) {
+        await _localRepository.deleteCachedSourcesAwaitingPurge(
+          sourcePaths: [path],
+        );
+      }
+      return await _workspaceRepository.commitStreamedPgn(
+        path: path,
+        body: body,
+        playerAliases: _aliasesFor(player, account),
+        playerFideId: player.fideId,
+        replace: replace,
+        resumeStaging: resumeStaging,
+        skipGames: skip,
+        persistStorage: persistImportStorage,
+        cancellationToken: scope.token,
+        onCommit: (commit) async {
+          _reportSourceBatch(
+            operationKey,
+            gamesRead: commit.gamesRead,
+            fileGames: commit.fileGames,
+            newGames: commit.newGames,
+            cursor: <String, Object?>{
+              'gamesConsumed': commit.gamesRead,
+              'committed': commit.fileGames,
+              'targetPath': path,
+              'stagingPath': commit.stagingPath,
+            },
+          );
+          // The library fills as batches land: an append run's games are in
+          // the account's own file, so its count moves now.
+          if (replace ||
+              commit.fileGames == lastShownCount ||
+              _isPlayerDeleted(player.id) ||
+              !_scopeCanUpdateOperation(scope)) {
+            return;
+          }
+          lastShownCount = commit.fileGames;
+          final latest = _latestPlayer(player);
+          final current = _matchingAccount(latest, existing) ?? existing;
+          await _upsertPlayer(
+            latest.withAccount(
+              current.copyWith(pgnPath: path, gameCount: commit.fileGames),
+            ),
+            select: select,
+          );
+        },
+      );
+    } finally {
+      cacheGuard?.release();
     }
   }
 
@@ -2761,6 +2923,62 @@ class PlayerWorkspaceNotifier extends StateNotifier<PlayerWorkspaceState> {
     );
   }
 
+  void _reportSourceCursor(String key, Map<String, Object?> fields) {
+    final profileId = _operationJobIds[key];
+    if (profileId == null) return;
+    importReporter?.taskCursor(
+      profileId: profileId,
+      accountKey: key,
+      fields: fields,
+    );
+  }
+
+  void _reportSourceSignal(String key, PlayerWorkspaceSourceSignal signal) {
+    final profileId = _operationJobIds[key];
+    if (profileId == null) return;
+    importReporter?.taskSignal(
+      profileId: profileId,
+      accountKey: key,
+      signal: signal,
+    );
+  }
+
+  void _reportSourceReceiving(
+    String key, {
+    required int? expected,
+    required int gamesRead,
+    required Map<String, Object?> cursor,
+  }) {
+    final profileId = _operationJobIds[key];
+    if (profileId == null) return;
+    importReporter?.taskReceiving(
+      profileId: profileId,
+      accountKey: key,
+      expected: expected,
+      gamesRead: gamesRead,
+      cursor: cursor,
+    );
+  }
+
+  void _reportSourceBatch(
+    String key, {
+    required int gamesRead,
+    required int fileGames,
+    required int newGames,
+    required Map<String, Object?> cursor,
+  }) {
+    final profileId = _operationJobIds[key];
+    if (profileId == null) return;
+    importReporter?.taskBatchCommitted(
+      profileId: profileId,
+      accountKey: key,
+      gamesRead: gamesRead,
+      fileGames: fileGames,
+      newGames: newGames,
+      cursor: cursor,
+    );
+  }
+
   void _reportSourceCancelled(String key) {
     final profileId = _operationJobIds[key];
     if (profileId == null) return;
@@ -3307,6 +3525,34 @@ bool _isExternalPlayerAccountSource(PlayerWorkspaceSource source) {
 int? _sinceMsFromGameDate(DateTime? date) {
   if (date == null) return null;
   return DateTime.utc(date.year, date.month, date.day).millisecondsSinceEpoch;
+}
+
+/// `since` for a Lichess or Chess.com refresh (hub import-progress contract
+/// 4.6): an hour before the last sync when the scope is unchanged and the
+/// account already has its file; the newest stored game's UTC day when the
+/// last sync time is missing; nothing for a first download, a reinstall or
+/// changed options.
+@visibleForTesting
+int? importRefreshSinceMs({
+  required bool fresh,
+  required int? lastSyncAtMs,
+  required bool hasStoredGames,
+  required DateTime? latestStoredGameDate,
+}) {
+  if (fresh) return null;
+  if (hasStoredGames && lastSyncAtMs != null && lastSyncAtMs > 0) {
+    return lastSyncAtMs - const Duration(hours: 1).inMilliseconds;
+  }
+  return _sinceMsFromGameDate(latestStoredGameDate);
+}
+
+/// `dateFrom` for a ChessEver refresh (contract 4.6): 1 January (UTC) of
+/// the newest stored game's year, because Gamebase can store a year-only
+/// date as 1 January and a day bound would skip such a game for good.
+@visibleForTesting
+DateTime? importChessEverDateFrom(DateTime? latestStoredGameDate) {
+  if (latestStoredGameDate == null) return null;
+  return DateTime.utc(latestStoredGameDate.year);
 }
 
 int? _expectedDownloadGameCount(

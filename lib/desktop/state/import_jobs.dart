@@ -10,6 +10,7 @@ import 'package:chessever/desktop/services/import_jobs/import_job_model.dart';
 import 'package:chessever/desktop/models/player_workspace_models.dart';
 import 'package:chessever/desktop/services/import_notifications.dart';
 import 'package:chessever/desktop/services/player_import_reporter.dart';
+import 'package:chessever/desktop/services/player_workspace_repository.dart';
 import 'package:chessever/desktop/state/my_prep_profile.dart';
 import 'package:chessever/desktop/state/player_workspace.dart';
 import 'package:chessever/repository/sqlite/app_database.dart';
@@ -173,15 +174,26 @@ class ImportJobsNotifier extends StateNotifier<ImportJobsState>
     int Function()? clock,
     double Function()? jitter,
     Duration resumeDelay = const Duration(seconds: 5),
+    bool storeWriter = true,
+    ImportJobsFile? initial,
   }) : _store = store,
+       _storeWriter = storeWriter,
        _runner = runner,
        _notifications = notifications,
        _isOwnProfile = isOwnProfile,
        _clock = clock ?? (() => DateTime.now().millisecondsSinceEpoch),
        _jitter = jitter ?? (() => math.Random().nextDouble() * 2 - 1),
        super(const ImportJobsState()) {
-    _loaded = _load(resumeDelay);
+    // Read before the first frame (contract 2.5): the restored jobs show at
+    // once, with their last counts.
+    if (initial != null) _applyRestored(initial);
+    _loaded = _load(resumeDelay, initial: initial);
   }
+
+  /// False in a browser tab that does not own the app's storage (another
+  /// tab does): it shows the stored jobs as running elsewhere and never
+  /// writes the store (contract 4.8).
+  final bool _storeWriter;
 
   final ImportJobStore _store;
   final ImportJobRunner _runner;
@@ -227,26 +239,38 @@ class ImportJobsNotifier extends StateNotifier<ImportJobsState>
     super.dispose();
   }
 
-  Future<void> _load(Duration resumeDelay) async {
-    ImportJobsFile stored;
-    try {
-      stored = await _store.read();
-    } catch (error) {
-      debugPrint('Import jobs could not load: $error');
-      stored = const ImportJobsFile();
-    }
-    if (_disposed) return;
+  List<ImportJob> _restoredJobs = const [];
+
+  void _applyRestored(ImportJobsFile stored) {
     final now = _clock();
     _cursors = stored.cursors;
     final restored = <ImportJob>[
       for (final job in stored.jobs)
         () {
+          if (!_storeWriter) {
+            // Another tab owns these: show them, never run them here.
+            return job.copyWith(
+              tasks: List.unmodifiable([
+                for (final task in job.tasks)
+                  if (task.phase.isOpen)
+                    task.copyWith(
+                      phase: ImportPhase.paused,
+                      pauseReason: ImportPauseReason.otherTab,
+                      clearNextTry: true,
+                    )
+                  else
+                    task,
+              ]),
+            );
+          }
           final restoredJob = _restorePgnTasks(job.restoredAfterRestart(now));
           // A run that ended before the quit has had its moment.
-          return restoredJob.isOpen ? restoredJob : restoredJob.copyWith(seen: true);
+          return restoredJob.isOpen
+              ? restoredJob
+              : restoredJob.copyWith(seen: true);
         }(),
     ];
-    // Jobs started while we were loading win over their stored copies.
+    _restoredJobs = restored;
     final live = {for (final job in state.jobs) job.profileId};
     final merged = _pruned([
       ...state.jobs,
@@ -254,7 +278,24 @@ class ImportJobsNotifier extends StateNotifier<ImportJobsState>
         if (!(job.isOpen && live.contains(job.profileId))) job,
     ], now);
     state = ImportJobsState(jobs: _sorted(merged), loaded: true);
+  }
+
+  Future<void> _load(Duration resumeDelay, {ImportJobsFile? initial}) async {
+    if (initial == null) {
+      ImportJobsFile stored;
+      try {
+        stored = await _store.read();
+      } catch (error) {
+        debugPrint('Import jobs could not load: $error');
+        stored = const ImportJobsFile();
+      }
+      if (_disposed) return;
+      _applyRestored(stored);
+    }
     _persist(immediate: true);
+    if (!_storeWriter) return;
+    final restored = _restoredJobs;
+    if (_disposed) return;
     try {
       await _runner.ready;
     } catch (_) {
@@ -369,6 +410,9 @@ class ImportJobsNotifier extends StateNotifier<ImportJobsState>
     }
     final previous = job.task(accountKey);
     final carry = previous != null && previous.phase.isOpen;
+    // A finished run's cursor belongs to that run; failed and stopped ones
+    // continue from theirs ("Try again", "Download the rest").
+    final continues = previous != null && previous.phase != ImportPhase.done;
     final task = ImportTask(
       id: previous?.id ?? 't_${source.name}_${_slug(label)}',
       source: source,
@@ -396,7 +440,7 @@ class ImportJobsNotifier extends StateNotifier<ImportJobsState>
             expectedGames == null ? ImportExpectedKind.unknown : expectedKind,
         committed: carry ? previous.counts.committed : 0,
       ),
-      cursor: (previous?.cursor ?? const ImportCursor()).merged({
+      cursor: (continues ? previous.cursor : const ImportCursor()).merged({
         'firstDownload': firstDownload || reinstall,
       }),
       reinstall: reinstall,
@@ -682,6 +726,175 @@ class ImportJobsNotifier extends StateNotifier<ImportJobsState>
     );
     _scheduleRetry(job.id, accountKey, delay.inMilliseconds);
     return true;
+  }
+
+  @override
+  Map<String, Object?>? resumeCursor({
+    required String profileId,
+    required String accountKey,
+  }) {
+    final task = _openJob(profileId)?.task(accountKey);
+    if (task == null) return null;
+    final fields = task.cursor.fields;
+    // Only a run that already sent its request continues one.
+    if (!fields.containsKey('sinceMs') && !fields.containsKey('etag')) {
+      return null;
+    }
+    return Map.of(fields);
+  }
+
+  @override
+  void taskCursor({
+    required String profileId,
+    required String accountKey,
+    required Map<String, Object?> fields,
+  }) {
+    if (_disposed) return;
+    final job = _openJob(profileId);
+    final task = job?.task(accountKey);
+    if (job == null || task == null) return;
+    // Keys with a null value are written too: "no since" is a decision.
+    final next = Map<String, Object?>.of(task.cursor.fields)..addAll(fields);
+    _put(
+      job.withTask(task.copyWith(cursor: ImportCursor(Map.unmodifiable(next)))),
+      immediate: true,
+    );
+  }
+
+  @override
+  void taskSignal({
+    required String profileId,
+    required String accountKey,
+    required PlayerWorkspaceSourceSignal signal,
+  }) {
+    if (_disposed || _shuttingDown) return;
+    final job = _openJob(profileId);
+    final task = job?.task(accountKey);
+    if (job == null || task == null || !task.phase.isRunning) return;
+    final now = _clock();
+    var next = task;
+    var counts = task.counts;
+    if (signal.preparing) {
+      final step =
+          task.source == ImportSource.chessever
+              ? ImportFetchStep.gathering
+              : signal.progressReported
+              ? ImportFetchStep.serverPreparing
+              : ImportFetchStep.serverQueue;
+      if (next.phase != ImportPhase.fetching) {
+        next = next.moved(ImportPhase.fetching, now);
+      }
+      if (next.fetchStep == null || step.index > next.fetchStep!.index) {
+        next = next.copyWith(fetchStep: step, phaseStartedAtMs: now);
+      }
+      counts = counts.copyWith(
+        prepared:
+            signal.prepared == null
+                ? null
+                : math.max(counts.prepared ?? 0, signal.prepared!),
+        monthsDone:
+            signal.monthsDone == null
+                ? null
+                : math.max(counts.monthsDone ?? 0, signal.monthsDone!),
+        monthsTotal: signal.monthsTotal,
+        queueAhead: signal.queueAhead,
+        clearQueueAhead: signal.queueAhead == null,
+      );
+      if (signal.expected != null) {
+        counts = counts.copyWith(
+          expected: signal.expected,
+          expectedKind:
+              signal.expectedIsEstimate
+                  ? ImportExpectedKind.about
+                  : ImportExpectedKind.exact,
+        );
+      }
+    } else if (signal.bytesReceived != null) {
+      if (next.phase == ImportPhase.fetching &&
+          next.fetchStep != ImportFetchStep.receiving) {
+        next = next.copyWith(
+          fetchStep: ImportFetchStep.receiving,
+          phaseStartedAtMs: now,
+        );
+      }
+      counts = counts.copyWith(bytesReceived: signal.bytesReceived);
+    }
+    next = next.copyWith(counts: counts);
+    final stepNow = importTaskStep(next).step;
+    if (stepNow > next.step) next = next.copyWith(step: stepNow);
+    _updateEta(profileId, next, now);
+    _put(
+      job.withTask(next).copyWith(updatedAtMs: now),
+      immediate: next.fetchStep != task.fetchStep,
+    );
+  }
+
+  @override
+  void taskReceiving({
+    required String profileId,
+    required String accountKey,
+    required int? expected,
+    required int gamesRead,
+    required Map<String, Object?> cursor,
+  }) {
+    if (_disposed || _shuttingDown) return;
+    final job = _openJob(profileId);
+    final task = job?.task(accountKey);
+    if (job == null || task == null || !task.phase.isRunning) return;
+    final now = _clock();
+    var next = task.phase == ImportPhase.fetching
+        ? task
+        : task.moved(ImportPhase.fetching, now);
+    next = next.copyWith(
+      fetchStep: ImportFetchStep.receiving,
+      phaseStartedAtMs: now,
+      counts: next.counts.copyWith(
+        received: gamesRead,
+        expected: expected,
+        expectedKind: expected == null ? null : ImportExpectedKind.exact,
+      ),
+      cursor: ImportCursor(
+        Map.unmodifiable(Map<String, Object?>.of(next.cursor.fields)..addAll(cursor)),
+      ),
+    );
+    if (expected == null) {
+      next = next.copyWith(
+        counts: next.counts.copyWith(clearExpected: true),
+      );
+    }
+    final stepNow = importTaskStep(next).step;
+    if (stepNow > next.step) next = next.copyWith(step: stepNow);
+    _eta.remove(_key(profileId, accountKey))?.reset();
+    _put(job.withTask(next).copyWith(updatedAtMs: now), immediate: true);
+  }
+
+  @override
+  void taskBatchCommitted({
+    required String profileId,
+    required String accountKey,
+    required int gamesRead,
+    required int fileGames,
+    required int newGames,
+    required Map<String, Object?> cursor,
+  }) {
+    if (_disposed) return;
+    final job = _openJob(profileId);
+    final task = job?.task(accountKey);
+    if (job == null || task == null) return;
+    final now = _clock();
+    final next = task.copyWith(
+      counts: task.counts.copyWith(
+        received: math.max(task.counts.received, gamesRead),
+        committed: fileGames,
+        newGames: newGames,
+      ),
+      cursor: task.cursor.merged(cursor),
+      // A landed batch resets the retry budget (contract 7.2).
+      attempts: 0,
+    );
+    _updateEta(profileId, next, now);
+    // The cursor moved: written at once (contract 2.5).
+    _put(job.withTask(next).copyWith(updatedAtMs: now), immediate: true);
   }
 
   @override
@@ -1022,7 +1235,7 @@ class ImportJobsNotifier extends StateNotifier<ImportJobsState>
   /// Phase changes, commits, pauses and failures are written at once;
   /// counters at most every 5 s (contract 2.5).
   void _persist({bool immediate = false}) {
-    if (_disposed) return;
+    if (_disposed || !_storeWriter) return;
     if (immediate) {
       _persistTimer?.cancel();
       _persistTimer = null;

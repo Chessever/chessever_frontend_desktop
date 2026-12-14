@@ -48,36 +48,105 @@ class GamebasePlayerPgnExport {
     this.cacheStatus,
     this.snapshotStatus,
     this.filterVersion,
+    this.body,
+    this.etag,
+    this.gameCountKnown = true,
   });
 
+  /// The whole PGN, or empty when [body] streams it.
   final String pgn;
   final int gameCount;
   final String? cacheStatus;
   final String? snapshotStatus;
   final String? filterVersion;
+
+  /// With `stream: true`: the response body as it arrives. The headers
+  /// (count, ETag, snapshot) are read before its first byte.
+  final Stream<List<int>>? body;
+  final String? etag;
+
+  /// Whether `X-Game-Count` was sent.
+  final bool gameCountKnown;
 }
 
-({int? preparedGameCount, int? expectedGameCount})
-_parseExternalPlayerPgnWarmProgress(String? body) {
+Stream<List<int>> _responseBodyStream(Object? data) {
+  if (data is ResponseBody) return data.stream;
+  if (data is List<int>) return Stream<List<int>>.value(data);
+  if (data is String) return Stream<List<int>>.value(utf8.encode(data));
+  return const Stream<List<int>>.empty();
+}
+
+Future<String> _readResponseText(Object? data) async {
+  if (data is String) return data;
+  final bytes = <int>[];
+  await for (final chunk in _responseBodyStream(data)) {
+    bytes.addAll(chunk);
+  }
+  return utf8.decode(bytes, allowMalformed: true);
+}
+
+typedef _WarmProgress =
+    ({
+      bool reported,
+      int? preparedGameCount,
+      int? expectedGameCount,
+      bool expectedIsEstimate,
+      int? monthsDone,
+      int? monthsTotal,
+      int? queueAhead,
+      int? accountCreatedAtMs,
+    });
+
+const _WarmProgress _noWarmProgress = (
+  reported: false,
+  preparedGameCount: null,
+  expectedGameCount: null,
+  expectedIsEstimate: false,
+  monthsDone: null,
+  monthsTotal: null,
+  queueAhead: null,
+  accountCreatedAtMs: null,
+);
+
+/// The 202 body while the server prepares a snapshot. `progress: null`
+/// means the warm job has not reported yet (still queued). `monthsDone`,
+/// `monthsTotal` and `queueAhead` are additive server fields, read when
+/// present (hub import-progress contract, section 8).
+_WarmProgress _parseExternalPlayerPgnWarmProgress(String? body) {
   try {
     final decoded = jsonDecode(body ?? '');
-    if (decoded is! Map<String, dynamic>) {
-      return (preparedGameCount: null, expectedGameCount: null);
-    }
-    final progress = decoded['progress'];
-    if (progress is! Map<String, dynamic>) {
-      return (preparedGameCount: null, expectedGameCount: null);
-    }
+    if (decoded is! Map<String, dynamic>) return _noWarmProgress;
     int? nonNegativeInt(Object? value) {
       return value is int && value >= 0 ? value : null;
     }
 
+    // Top level, beside `progress`: 0 is running, null unknown.
+    final queueAhead = nonNegativeInt(decoded['queueAhead']);
+    final progress = decoded['progress'];
+    if (progress is! Map<String, dynamic>) {
+      return (
+        reported: false,
+        preparedGameCount: null,
+        expectedGameCount: null,
+        expectedIsEstimate: false,
+        monthsDone: null,
+        monthsTotal: null,
+        queueAhead: queueAhead,
+        accountCreatedAtMs: null,
+      );
+    }
     return (
+      reported: true,
       preparedGameCount: nonNegativeInt(progress['preparedGameCount']),
       expectedGameCount: nonNegativeInt(progress['expectedGameCount']),
+      expectedIsEstimate: progress['expectedGameCountKind'] == 'about',
+      monthsDone: nonNegativeInt(progress['monthsDone']),
+      monthsTotal: nonNegativeInt(progress['monthsTotal']),
+      queueAhead: queueAhead,
+      accountCreatedAtMs: nonNegativeInt(progress['accountCreatedAtMs']),
     );
   } on FormatException {
-    return (preparedGameCount: null, expectedGameCount: null);
+    return _noWarmProgress;
   }
 }
 
@@ -86,11 +155,29 @@ class GamebaseExternalPlayerPgnPreparingException implements Exception {
     required this.retryAfter,
     this.preparedGameCount,
     this.expectedGameCount,
+    this.progressReported = true,
+    this.expectedGameCountIsEstimate = false,
+    this.monthsDone,
+    this.monthsTotal,
+    this.queueAhead,
+    this.accountCreatedAtMs,
   });
 
   final Duration retryAfter;
   final int? preparedGameCount;
   final int? expectedGameCount;
+
+  /// False for a 202 with `progress: null`: the job waits in the queue.
+  final bool progressReported;
+
+  /// `expectedGameCountKind: "about"`: the count is the provider's listing.
+  final bool expectedGameCountIsEstimate;
+  final int? monthsDone;
+  final int? monthsTotal;
+
+  /// Warm jobs ahead of this one (0: running; null: unknown).
+  final int? queueAhead;
+  final int? accountCreatedAtMs;
 
   @override
   String toString() => 'External player PGN cache is being prepared.';
@@ -2187,10 +2274,14 @@ class GamebaseRepository {
   /// available, otherwise GET /api/player/{playerId}/games.pgn. Returns null
   /// when the deployed proxy/API does not support the endpoint yet so callers
   /// can fall back to paged JSON.
+  /// With [stream], the body is returned as it arrives
+  /// ([GamebasePlayerPgnExport.body]) instead of as one string.
   Future<GamebasePlayerPgnExport?> getPlayerGamesPgn({
     required String playerId,
     String? fideId,
     String? dateFrom,
+    bool stream = false,
+    CancelToken? cancelToken,
   }) async {
     try {
       final cleanFideId = fideId?.trim();
@@ -2198,8 +2289,9 @@ class GamebaseRepository {
           cleanFideId != null && cleanFideId.isNotEmpty
               ? '$_baseUrl/api/player/fide/${Uri.encodeComponent(cleanFideId)}/games.pgn'
               : '$_baseUrl/api/player/$playerId/games.pgn';
-      final response = await _dio.get<String>(
+      final response = await _dio.get<Object?>(
         path,
+        cancelToken: cancelToken,
         queryParameters: <String, dynamic>{
           if (dateFrom != null) 'dateFrom': dateFrom,
         },
@@ -2209,19 +2301,21 @@ class GamebaseRepository {
             'Accept': 'application/x-chess-pgn, text/plain, */*',
           },
           receiveTimeout: _pgnExportReceiveTimeout,
-          responseType: ResponseType.plain,
+          responseType: stream ? ResponseType.stream : ResponseType.plain,
         ),
       );
 
-      final pgn = response.data ?? '';
       final gameCount = int.tryParse(
         response.headers.value('x-game-count') ?? '',
       );
       final cacheStatus = response.headers.value('x-pgn-cache');
 
       return GamebasePlayerPgnExport(
-        pgn: pgn,
+        pgn: stream ? '' : (response.data as String?) ?? '',
+        body: stream ? _responseBodyStream(response.data) : null,
+        etag: response.headers.value('etag'),
         gameCount: gameCount ?? 0,
+        gameCountKnown: gameCount != null,
         cacheStatus: cacheStatus,
       );
     } on DioException catch (e) {
@@ -2254,6 +2348,8 @@ class GamebaseRepository {
     Set<String> timeControls = const {},
     Duration? receiveTimeout,
     CancelToken? cancelToken,
+    bool stream = false,
+    ProgressCallback? onReceiveProgress,
   }) async {
     final cleanUsername = username.trim();
     if (cleanUsername.isEmpty) return null;
@@ -2261,9 +2357,10 @@ class GamebaseRepository {
     try {
       final path =
           '$_baseUrl/api/player/${source.apiPathSegment}/${Uri.encodeComponent(cleanUsername)}/games.pgn';
-      final response = await _dio.get<String>(
+      final response = await _dio.get<Object?>(
         path,
         cancelToken: cancelToken,
+        onReceiveProgress: onReceiveProgress,
         queryParameters: <String, dynamic>{
           if (refresh) 'refresh': 'true',
           if (prepare) 'prepare': 'true',
@@ -2279,7 +2376,7 @@ class GamebaseRepository {
             'Accept': 'application/x-chess-pgn, text/plain, */*',
           },
           receiveTimeout: receiveTimeout ?? _pgnExportReceiveTimeout,
-          responseType: ResponseType.plain,
+          responseType: stream ? ResponseType.stream : ResponseType.plain,
         ),
       );
 
@@ -2287,15 +2384,23 @@ class GamebaseRepository {
           response.headers.value('x-pgn-cache')?.toLowerCase() == 'warming') {
         final retryAfterSeconds =
             int.tryParse(response.headers.value('retry-after') ?? '') ?? 15;
-        final progress = _parseExternalPlayerPgnWarmProgress(response.data);
+        final progress = _parseExternalPlayerPgnWarmProgress(
+          await _readResponseText(response.data),
+        );
         throw GamebaseExternalPlayerPgnPreparingException(
           retryAfter: Duration(seconds: retryAfterSeconds.clamp(1, 60)),
           preparedGameCount: progress.preparedGameCount,
           expectedGameCount: progress.expectedGameCount,
+          progressReported: progress.reported,
+          expectedGameCountIsEstimate: progress.expectedIsEstimate,
+          monthsDone: progress.monthsDone,
+          monthsTotal: progress.monthsTotal,
+          queueAhead: progress.queueAhead,
+          accountCreatedAtMs: progress.accountCreatedAtMs,
         );
       }
 
-      final pgn = response.data ?? '';
+      final pgn = stream ? '' : (response.data as String?) ?? '';
       final gameCount = int.tryParse(
         response.headers.value('x-game-count') ?? '',
       );
@@ -2305,7 +2410,10 @@ class GamebaseRepository {
 
       return GamebasePlayerPgnExport(
         pgn: pgn,
+        body: stream ? _responseBodyStream(response.data) : null,
+        etag: response.headers.value('etag'),
         gameCount: gameCount ?? 0,
+        gameCountKnown: gameCount != null,
         cacheStatus: cacheStatus,
         snapshotStatus: snapshotStatus,
         filterVersion: filterVersion,

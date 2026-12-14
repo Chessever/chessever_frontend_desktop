@@ -290,6 +290,10 @@ void main() {
         classifyImportFailure('Something odd'),
         ImportFailureClass.unknown,
       );
+      expect(
+        classifyImportFailure('Not enough space on this device to save it.'),
+        ImportFailureClass.noSpace,
+      );
       expect(ImportFailureClass.serverBusy.transient, isTrue);
       expect(ImportFailureClass.tooLarge.transient, isFalse);
     });

@@ -894,7 +894,11 @@ ImportFailureClass classifyImportFailure(Object error) {
       has('dataset_too_large')) {
     return ImportFailureClass.tooLarge;
   }
-  if (has('no space left') || has('enospc') || has('disk full')) {
+  if (has('no space left') ||
+      has('enospc') ||
+      has('disk full') ||
+      has('not enough space') ||
+      has('quotaexceeded')) {
     return ImportFailureClass.noSpace;
   }
   if (has('no playable entries') || has('no games we can read')) {

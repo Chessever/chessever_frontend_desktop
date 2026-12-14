@@ -368,11 +368,47 @@ class WebFileSystem {
     unawaited(_flush());
   }
 
-  Future<void> _flush() async {
+  /// Runs the pending save now and says whether it is in IndexedDB (hub
+  /// import-progress contract 4.8): an import commits a batch, awaits this,
+  /// and only then moves its cursor. It waits for open SQLite transactions
+  /// ([holdSaves]) and for a save already under way. False is a failed
+  /// transaction, most often a full quota. A tab that does not save to
+  /// IndexedDB (another tab does, or the browser refused it) answers true:
+  /// there is nothing more it can make durable.
+  static Future<bool> saveNow() => instance._saveNow();
+
+  Future<bool> _saveNow() async {
+    if (_db == null) return true;
+    while (_saveHolds > 0) {
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+    }
+    while (_flushInFlight != null) {
+      await _flushInFlight;
+    }
+    _flushTimer?.cancel();
+    _flushTimer = null;
+    final result = await _flush();
+    return result ?? true;
+  }
+
+  Future<bool?>? _flushInFlight;
+
+  /// True when saved, false when the transaction failed, null when nothing
+  /// was attempted (nothing pending, no database, a save hold open).
+  Future<bool?> _flush() {
+    final running = _flushCore();
+    _flushInFlight = running;
+    running.whenComplete(() {
+      if (identical(_flushInFlight, running)) _flushInFlight = null;
+    });
+    return running;
+  }
+
+  Future<bool?> _flushCore() async {
     final db = _db;
-    if (db == null || (_dirty.isEmpty && _deleted.isEmpty)) return;
+    if (db == null || (_dirty.isEmpty && _deleted.isEmpty)) return null;
     // releaseSaves() schedules the next attempt.
-    if (_saveHolds > 0) return;
+    if (_saveHolds > 0) return null;
     final cost = Stopwatch()..start();
     final writes = _dirty.toList();
     final deletes = Map.of(_deleted);
@@ -386,7 +422,7 @@ class WebFileSystem {
       // The connection was closed under us (storage cleared, version
       // change). Keep everything pending.
       _saveFailed(writes, deletes);
-      return;
+      return false;
     }
     try {
       final store = tx.objectStore(_store);
@@ -438,9 +474,10 @@ class WebFileSystem {
     _lastFlushCost = cost.elapsed;
     if (committed) {
       if (_storage == WebFileStorage.full) _setStorage(WebFileStorage.saved);
-      return;
+      return true;
     }
     _saveFailed(writes, deletes);
+    return false;
   }
 
   /// Nothing of a failed transaction is stored (the browser's quota for the

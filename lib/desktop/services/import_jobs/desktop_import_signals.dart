@@ -82,6 +82,15 @@ ImportProgressSignal importSignalForMessage(
       expected: listed == null ? null : _count(listed.group(1)!),
     );
   }
+  // A streamed body: headers are in, games are arriving.
+  final receiving = RegExp(r'receiving ([\d,]+) games').firstMatch(message);
+  if (receiving != null) {
+    return ImportProgressSignal(
+      phase: ImportPhase.fetching,
+      fetchStep: ImportFetchStep.receiving,
+      expected: _count(receiving.group(1)!),
+    );
+  }
   final finished = RegExp(
     r'\(([\d,]+) games\)|downloaded ([\d,]+) games',
   ).firstMatch(message);

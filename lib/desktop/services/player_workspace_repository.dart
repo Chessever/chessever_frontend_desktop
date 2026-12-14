@@ -17,6 +17,7 @@ import 'package:chessever/desktop/services/local_chess_database_repository.dart'
 import 'package:chessever/desktop/services/local_chess_diagnostics.dart';
 import 'package:chessever/desktop/services/local_chess_file_scanner.dart';
 import 'package:chessever/desktop/services/local_chess_pgn_fingerprint.dart';
+import 'package:chessever/desktop/services/import_jobs/pgn_stream_splitter.dart';
 import 'package:chessever/desktop/services/local_source_deletion.dart';
 import 'package:chessever/desktop/services/operation_cancellation.dart';
 import 'package:chessever/desktop/services/time_control_classifier.dart';
@@ -32,7 +33,26 @@ const String _httpUserAgent =
     'ChessEverDesktop/1.0 (https://chessever.com; support@chessever.com)';
 const Duration _importStatsTimeout = Duration(seconds: 8);
 // The API may be building a shared 50k-game Lichess cache on a cold request.
-const Duration _externalGamebaseSourceTimeout = Duration(hours: 3);
+/// Per request while a source is prepared or its body arrives. The server
+/// answers a poll at once (202); the proxy stops waiting for headers at
+/// about 240 s.
+const Duration kExternalPgnRequestTimeout = Duration(minutes: 5);
+
+/// The wait before the next poll of a preparing source (contract 7.2):
+/// the server's Retry-After clamped to 5 to 60 s, and 60 s once the
+/// preparation has run 20 minutes.
+Duration externalPgnPollDelay(Duration retryAfter, {required Duration elapsed}) {
+  if (elapsed >= const Duration(minutes: 20)) {
+    return const Duration(seconds: 60);
+  }
+  if (retryAfter < const Duration(seconds: 5)) {
+    return const Duration(seconds: 5);
+  }
+  if (retryAfter > const Duration(seconds: 60)) {
+    return const Duration(seconds: 60);
+  }
+  return retryAfter;
+}
 
 typedef PlayerWorkspaceProgress =
     void Function(String message, double? progress);
@@ -87,6 +107,21 @@ class PlayerWorkspaceRepository {
   final GamebaseRepository? _gamebaseRepository;
   final Duration importStatsTimeout;
   final PlayerWorkspaceSupportDirectoryResolver _supportDirectory;
+
+  final StreamController<PlayerWorkspaceSourceSignal> _sourceSignals =
+      StreamController<PlayerWorkspaceSourceSignal>.broadcast(sync: true);
+
+  /// Structured progress while a source is prepared or its body arrives:
+  /// the server's counts, months and queue position, and bytes received.
+  /// Keyed by [sourceSignalKey]; the import jobs read it.
+  Stream<PlayerWorkspaceSourceSignal> get sourceSignals =>
+      _sourceSignals.stream;
+
+  void _emitSourceSignal(PlayerWorkspaceSourceSignal signal) {
+    if (!_sourceSignals.isClosed && _sourceSignals.hasListener) {
+      _sourceSignals.add(signal);
+    }
+  }
 
   Future<PlayerWorkspaceSnapshot> loadSnapshot() async {
     final raw = await _appDatabase.getJson<Object?>(_workspaceStorageKey);
@@ -709,27 +744,59 @@ class PlayerWorkspaceRepository {
   }) async {
     cancellationToken?.throwIfCanceled();
     progress.exportStarted();
-    final export = await repository.getPlayerGamesPgn(
-      playerId: playerId,
-      fideId: fideId,
-      dateFrom: dateFrom,
-    );
+    final requestCancelToken = CancelToken();
+    final removeCancellationListener = cancellationToken?.addListener(() {
+      if (!requestCancelToken.isCancelled) {
+        requestCancelToken.cancel('Player source sync was canceled.');
+      }
+    });
+    final GamebasePlayerPgnExport? export;
+    try {
+      export = await repository.getPlayerGamesPgn(
+        playerId: playerId,
+        fideId: fideId,
+        dateFrom: dateFrom,
+        stream: true,
+        cancelToken: requestCancelToken,
+      );
+    } on DioException catch (error) {
+      if (CancelToken.isCancel(error) && cancellationToken?.isCanceled == true) {
+        throw const OperationCanceledException();
+      }
+      rethrow;
+    } finally {
+      removeCancellationListener?.call();
+    }
     cancellationToken?.throwIfCanceled();
     if (export == null) return null;
 
+    final body = export.body;
     final gameCount =
-        export.gameCount > 0 ? export.gameCount : countPgnGames(export.pgn);
-    if (export.pgn.trim().isEmpty && gameCount > 0) return null;
+        export.gameCount > 0 || body != null
+            ? export.gameCount
+            : countPgnGames(export.pgn);
+    if (body == null && export.pgn.trim().isEmpty && gameCount > 0) {
+      return null;
+    }
 
-    progress.exportFinished(gameCount);
+    if (body == null) {
+      progress.exportFinished(gameCount);
+    } else {
+      progress.receiving(gameCount);
+    }
     return PlayerWorkspaceDownloadedPgn(
       source: PlayerWorkspaceSource.chessever,
       pgn: export.pgn,
+      body: body,
+      etag: export.etag,
+      gameCountKnown: export.gameCountKnown || body == null,
       gameCount: gameCount,
       replaceExistingSource: dateFrom == null,
       remoteUnchanged:
           dateFrom != null
-              ? gameCount == 0 && export.pgn.trim().isEmpty
+              ? (body != null
+                  ? export.gameCountKnown && gameCount == 0
+                  : gameCount == 0 && export.pgn.trim().isEmpty)
               : _pgnCacheStatusIsUnchanged(export.cacheStatus),
     );
   }
@@ -750,24 +817,18 @@ class PlayerWorkspaceRepository {
       throw ArgumentError(preferences.validationError);
     }
 
-    final historyDescription =
-        preferences.isFiltered ? 'selected games' : 'the complete game history';
     cancellationToken?.throwIfCanceled();
     onProgress?.call('${externalSource.label}: checking source cache...', null);
     var requestRefresh = forceRefresh;
-    final preparationDeadline = DateTime.now().add(
-      _externalGamebaseSourceTimeout,
-    );
+    // A long preparation is normal, never an error (hub import-progress
+    // contract 3.6, 7.2): poll at the server's Retry-After, clamped to
+    // 5 to 60 s, and at 60 s once it has run 20 minutes. Only the reader
+    // (Stop) or a real failure ends it.
+    final pollStartedAt = DateTime.now();
+    final signalKey = _sourceSignalKey(workspaceSource, username);
     GamebasePlayerPgnExport? export;
     while (true) {
       cancellationToken?.throwIfCanceled();
-      final remaining = preparationDeadline.difference(DateTime.now());
-      if (remaining <= Duration.zero) {
-        throw _PlayerWorkspaceDownloadException(
-          '${externalSource.label} took too long to prepare '
-          '$historyDescription. Please try again.',
-        );
-      }
       final requestCancelToken = CancelToken();
       final removeCancellationListener = cancellationToken?.addListener(() {
         if (!requestCancelToken.isCancelled) {
@@ -785,21 +846,36 @@ class PlayerWorkspaceRepository {
           untilMs: preferences.untilMs,
           timeControls:
               preferences.timeControls.map((value) => value.name).toSet(),
-          receiveTimeout: remaining,
+          receiveTimeout: kExternalPgnRequestTimeout,
           cancelToken: requestCancelToken,
+          stream: true,
+          onReceiveProgress:
+              (received, total) => _emitSourceSignal(
+                PlayerWorkspaceSourceSignal(
+                  key: signalKey,
+                  bytesReceived: received,
+                ),
+              ),
         );
         break;
       } on GamebaseExternalPlayerPgnPreparingException catch (preparing) {
         // The first request enqueues the requested refresh. Polls must not keep
         // force-refreshing the snapshot after that job has published it.
         requestRefresh = false;
-        final pollRemaining = preparationDeadline.difference(DateTime.now());
-        if (pollRemaining <= Duration.zero) {
-          throw _PlayerWorkspaceDownloadException(
-            '${externalSource.label} took too long to prepare '
-            '$historyDescription. Please try again.',
-          );
-        }
+        _emitSourceSignal(
+          PlayerWorkspaceSourceSignal(
+            key: signalKey,
+            preparing: true,
+            progressReported: preparing.progressReported,
+            prepared: preparing.preparedGameCount,
+            expected: preparing.expectedGameCount,
+            expectedIsEstimate: preparing.expectedGameCountIsEstimate,
+            monthsDone: preparing.monthsDone,
+            monthsTotal: preparing.monthsTotal,
+            queueAhead: preparing.queueAhead,
+            accountCreatedAtMs: preparing.accountCreatedAtMs,
+          ),
+        );
         final preparedGameCount = preparing.preparedGameCount;
         final expectedGameCount = preparing.expectedGameCount;
         final expectedCountMessage =
@@ -810,21 +886,21 @@ class PlayerWorkspaceRepository {
         final preparedCountMessage =
             preparedGameCount == null
                 ? ''
-                : ' — ${NumberFormat.decimalPattern('en_US').format(preparedGameCount)} '
+                : ' · ${NumberFormat.decimalPattern('en_US').format(preparedGameCount)} '
                     'games received so far$expectedCountMessage';
         onProgress?.call(
           preferences.isFiltered
               ? '${externalSource.label}: preparing selected games'
-                  '$preparedCountMessage. Larger selections can take a while...'
+                  '$preparedCountMessage.'
               : '${externalSource.label}: preparing the complete game history on '
-                  'ChessEver$preparedCountMessage. This one-time step can take a while '
-                  'for large accounts...',
+                  'ChessEver$preparedCountMessage.',
           null,
         );
         await _waitForExternalCachePoll(
-          preparing.retryAfter < pollRemaining
-              ? preparing.retryAfter
-              : pollRemaining,
+          externalPgnPollDelay(
+            preparing.retryAfter,
+            elapsed: DateTime.now().difference(pollStartedAt),
+          ),
           cancellationToken,
         );
       } on DioException catch (error) {
@@ -843,33 +919,44 @@ class PlayerWorkspaceRepository {
     // Old servers ignore unknown query parameters. Do not import a full
     // history while claiming the user's selection was honored.
     if (preferences.isFiltered && export.filterVersion != '1') {
+      unawaited(export.body?.listen(null).cancel());
       throw const _PlayerWorkspaceDownloadException(
         'Download options are not available on the server yet. Please try again after the server is updated.',
       );
     }
 
+    final body = export.body;
     final gameCount =
-        export.gameCount > 0 ? export.gameCount : countPgnGames(export.pgn);
+        export.gameCount > 0 || body != null
+            ? export.gameCount
+            : countPgnGames(export.pgn);
     final replaceExistingSource =
         export.snapshotStatus?.trim().toLowerCase() != 'delta';
     final remoteUnchanged =
         replaceExistingSource
             ? _pgnCacheStatusIsUnchanged(export.cacheStatus)
+            : body != null
+            ? export.gameCountKnown && gameCount == 0
             : gameCount == 0 && export.pgn.trim().isEmpty;
     onProgress?.call(
       remoteUnchanged
           ? '${externalSource.label}: source cache is already current '
               '($gameCount games).'
+          : body != null
+          ? '${externalSource.label}: receiving $gameCount games...'
           : replaceExistingSource
           ? '${externalSource.label}: received latest source snapshot '
               '($gameCount games).'
           : '${externalSource.label}: received incremental games '
               '($gameCount games).',
-      1,
+      body != null ? null : 1,
     );
     return PlayerWorkspaceDownloadedPgn(
       source: workspaceSource,
       pgn: export.pgn,
+      body: body,
+      etag: export.etag,
+      gameCountKnown: export.gameCountKnown || body == null,
       gameCount: gameCount,
       replaceExistingSource: replaceExistingSource,
       remoteUnchanged: remoteUnchanged,
@@ -1048,6 +1135,159 @@ class PlayerWorkspaceRepository {
     } finally {
       cacheGuard?.release();
     }
+  }
+
+  /// Commits a streamed PGN body batch by batch (hub import-progress
+  /// contract 4.2): each batch is cut by the shared splitter, deduped by the
+  /// shared key against what the file already holds, appended and flushed
+  /// (and saved to IndexedDB in the browser, [persistStorage]); only then is
+  /// [onCommit] told, which writes the cursor. A crash between the two
+  /// replays one batch on resume, and dedupe makes that a no-op.
+  ///
+  /// [replace] writes to `<path>.next.pgn` and swaps it in at the end, so the
+  /// old games stay readable until the new ones are all there
+  /// ([resumeStaging] keeps a staging file a resumed run already filled).
+  /// The first [skipGames] games are skipped unread (a resume against the
+  /// same ETag, 4.3).
+  Future<PlayerWorkspaceImportResult> commitStreamedPgn({
+    required String path,
+    required Stream<List<int>> body,
+    required Iterable<String> playerAliases,
+    String? playerFideId,
+    bool replace = false,
+    bool resumeStaging = false,
+    int skipGames = 0,
+    required Future<void> Function(PlayerWorkspaceStreamCommit commit) onCommit,
+    Future<bool> Function()? persistStorage,
+    OperationCancellationToken? cancellationToken,
+  }) async {
+    final aliases = playerAliases.toList(growable: false);
+    final stagingPath = '$path.next.pgn';
+    final targetPath = replace ? stagingPath : path;
+    final target = File(targetPath);
+    if (replace && !resumeStaging && await target.exists()) {
+      await target.delete();
+    }
+    await target.parent.create(recursive: true);
+    cancellationToken?.throwIfCanceled();
+
+    // What the file already holds: its keys (dedupe) and its stats.
+    final existingText = await target.exists() ? await target.readAsString() : '';
+    final existing = await _runStreamFileKeysAndStats(
+      existingText,
+      aliases,
+      playerFideId,
+    );
+    final keys = existing.keys;
+    var fileGames = existing.stats.gameCount;
+    var wins = existing.stats.winCount;
+    var draws = existing.stats.drawCount;
+    var losses = existing.stats.lossCount;
+    var newGames = 0;
+    var consumed = skipGames;
+
+    final splitter = PgnStreamSplitter(skipGames: skipGames);
+    final pending = <PgnStreamGame>[];
+    var pendingBytes = 0;
+    var openedAt = DateTime.now();
+    final sink = target.openWrite(mode: FileMode.append);
+    var sinkClosed = false;
+
+    Future<void> commitBatch(List<PgnStreamGame> batch) async {
+      if (batch.isEmpty) return;
+      final texts = [for (final game in batch) game.text];
+      final batchKeys = await _runImportGameKeys(texts);
+      final fresh = <String>[];
+      for (var i = 0; i < texts.length; i++) {
+        if (keys.add(batchKeys[i])) fresh.add(texts[i]);
+      }
+      if (fresh.isNotEmpty) {
+        for (final text in fresh) {
+          sink.writeln();
+          sink.writeln(text);
+        }
+        await sink.flush();
+        if (persistStorage != null && !await persistStorage()) {
+          throw const PlayerWorkspaceStorageFullException();
+        }
+        final stats = await _runPgnStats(fresh, aliases, playerFideId);
+        fileGames += stats.gameCount;
+        wins += stats.winCount;
+        draws += stats.drawCount;
+        losses += stats.lossCount;
+        newGames += fresh.length;
+      }
+      consumed += batch.length;
+      await onCommit(
+        PlayerWorkspaceStreamCommit(
+          gamesRead: consumed,
+          fileGames: fileGames,
+          newGames: newGames,
+          targetPath: targetPath,
+          stagingPath: replace ? stagingPath : null,
+        ),
+      );
+      cancellationToken?.throwIfCanceled();
+    }
+
+    Future<void> commitFull({bool force = false}) async {
+      while (pending.length >= kImportBatchMaxGames) {
+        final batch = pending.sublist(0, kImportBatchMaxGames);
+        pending.removeRange(0, kImportBatchMaxGames);
+        await commitBatch(batch);
+      }
+      final ageMs = DateTime.now().difference(openedAt).inMilliseconds;
+      if (force ||
+          importBatchIsFull(
+            games: pending.length,
+            bytes: pendingBytes,
+            ageMs: ageMs,
+          )) {
+        final batch = List<PgnStreamGame>.of(pending);
+        pending.clear();
+        pendingBytes = 0;
+        openedAt = DateTime.now();
+        await commitBatch(batch);
+      }
+    }
+
+    try {
+      await for (final chunk in body) {
+        cancellationToken?.throwIfCanceled();
+        for (final game in splitter.addBytes(chunk)) {
+          if (pending.isEmpty) openedAt = DateTime.now();
+          pending.add(game);
+          pendingBytes += game.endOffset - game.startOffset;
+        }
+        await commitFull();
+      }
+      cancellationToken?.throwIfCanceled();
+      pending.addAll(splitter.close());
+      await commitFull(force: true);
+      await sink.close();
+      sinkClosed = true;
+      if (replace) {
+        final live = File(path);
+        if (await live.exists()) await live.delete();
+        await File(stagingPath).rename(path);
+      }
+    } finally {
+      if (!sinkClosed) {
+        try {
+          await sink.close();
+        } catch (_) {}
+      }
+    }
+    return PlayerWorkspaceImportResult(
+      path: path,
+      stats: PlayerWorkspaceImportStats(
+        gameCount: fileGames,
+        newGameCount: newGames,
+        winCount: wins,
+        drawCount: draws,
+        lossCount: losses,
+      ),
+    );
   }
 
   Future<PlayerWorkspaceImportResult> rebuildCombinedDatabase({
@@ -1239,6 +1479,10 @@ class _ChessEverDownloadProgress {
     );
   }
 
+  void receiving(int gameCount) {
+    _emit('ChessEver: receiving $gameCount games...', null, force: true);
+  }
+
   void exportFinished(int gameCount) {
     _emit('ChessEver: downloaded $gameCount games as PGN.', 1, force: true);
   }
@@ -1256,11 +1500,26 @@ class PlayerWorkspaceDownloadedPgn {
     required this.gameCount,
     this.replaceExistingSource = false,
     this.remoteUnchanged = false,
+    this.body,
+    this.etag,
+    this.gameCountKnown = true,
   });
 
   final PlayerWorkspaceSource source;
+
+  /// The whole PGN, or empty when [body] streams it.
   final String pgn;
   final int gameCount;
+
+  /// The body as it arrives: committed batch by batch
+  /// ([PlayerWorkspaceRepository.commitStreamedPgn]).
+  final Stream<List<int>>? body;
+
+  /// The snapshot's ETag: a resume skips by count only against the same one.
+  final String? etag;
+
+  /// Whether the server sent the game count ([gameCount] is exact).
+  final bool gameCountKnown;
 
   /// True when the PGN is a complete source snapshot and should replace the
   /// previous per-player source file/database instead of appending to it.
@@ -2264,4 +2523,115 @@ String _workspaceFileToken(String value) {
       .replaceAll(RegExp(r'_+'), '_')
       .replaceAll(RegExp(r'^_|_$'), '')
       .toUpperCase();
+}
+
+/// The key of [PlayerWorkspaceRepository.sourceSignals] for an account.
+String sourceSignalKey(PlayerWorkspaceSource source, String username) =>
+    '${source.storageKey}:${username.trim().toLowerCase()}';
+
+String _sourceSignalKey(PlayerWorkspaceSource source, String username) =>
+    sourceSignalKey(source, username);
+
+/// One structured progress report from a source download.
+@immutable
+class PlayerWorkspaceSourceSignal {
+  const PlayerWorkspaceSourceSignal({
+    required this.key,
+    this.preparing = false,
+    this.progressReported = true,
+    this.prepared,
+    this.expected,
+    this.expectedIsEstimate = false,
+    this.monthsDone,
+    this.monthsTotal,
+    this.queueAhead,
+    this.accountCreatedAtMs,
+    this.bytesReceived,
+  });
+
+  final String key;
+
+  /// A 202 poll: the server is preparing the snapshot.
+  final bool preparing;
+
+  /// False for `progress: null`: the warm job waits in the queue.
+  final bool progressReported;
+  final int? prepared;
+  final int? expected;
+  final bool expectedIsEstimate;
+  final int? monthsDone;
+  final int? monthsTotal;
+  final int? queueAhead;
+  final int? accountCreatedAtMs;
+
+  /// Bytes of the body received so far (the browser receives it whole).
+  final int? bytesReceived;
+}
+
+/// One committed batch of [PlayerWorkspaceRepository.commitStreamedPgn].
+@immutable
+class PlayerWorkspaceStreamCommit {
+  const PlayerWorkspaceStreamCommit({
+    required this.gamesRead,
+    required this.fileGames,
+    required this.newGames,
+    required this.targetPath,
+    this.stagingPath,
+  });
+
+  /// Games read from the body so far (the cursor's `gamesConsumed`).
+  final int gamesRead;
+
+  /// Games in the file being written now.
+  final int fileGames;
+
+  /// Games this run added.
+  final int newGames;
+  final String targetPath;
+  final String? stagingPath;
+}
+
+/// The browser could not save a batch to IndexedDB (storage full).
+class PlayerWorkspaceStorageFullException implements Exception {
+  const PlayerWorkspaceStorageFullException();
+
+  @override
+  String toString() => 'Not enough space on this device to save the games.';
+}
+
+// Isolate hops of the streamed writer. Each closure is made here, apart from
+// the writer, so it carries only its arguments (a closure made inside the
+// writer would carry the writer's whole context to the isolate).
+Future<({Set<String> keys, PlayerWorkspaceImportStats stats})>
+_runStreamFileKeysAndStats(
+  String text,
+  List<String> aliases,
+  String? playerFideId,
+) => Isolate.run(() => _streamFileKeysAndStats(text, aliases, playerFideId));
+
+Future<List<String>> _runImportGameKeys(List<String> texts) =>
+    Isolate.run(() => [for (final text in texts) importGameKey(text)]);
+
+Future<PlayerWorkspaceImportStats> _runPgnStats(
+  List<String> games,
+  List<String> aliases,
+  String? playerFideId,
+) => Isolate.run(
+  () => analyzePgnStats(games, aliases, playerFideId: playerFideId),
+);
+
+Future<({Set<String> keys, PlayerWorkspaceImportStats stats})>
+_streamFileKeysAndStats(
+  String text,
+  List<String> aliases,
+  String? playerFideId,
+) async {
+  final keys = <String>{};
+  final counter = _PgnStatsCounter(aliases, playerFideId: playerFideId);
+  if (text.trim().isEmpty) return (keys: keys, stats: counter.toStats());
+  for (final game in splitPgnText(text)) {
+    if (keys.add(importGameKey(game))) counter.add(game);
+    if (pageYieldDue) await yieldToPage();
+  }
+  return (keys: keys, stats: counter.toStats());
 }

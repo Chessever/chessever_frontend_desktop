@@ -1675,7 +1675,7 @@ void main() {
     );
 
     test(
-      'sync requests online games from the latest stored game date',
+      'a refresh asks for games since an hour before the last sync',
       () async {
         final sourcePgns = <String, String>{
           'alpha': '$_mergeGameOne\n\n$_mergeGameTwo',
@@ -1713,11 +1713,13 @@ void main() {
             notifier.state.selectedPlayer!.account(
               PlayerWorkspaceSource.lichess,
             )!;
+        final lastSync = account.lastSyncAtMs!;
         await notifier.syncAccount(account);
 
+        // Hub import-progress contract 4.6: the same rule as the phone.
         expect(
           workspaceRepository.lichessSinceMsRequests.last,
-          DateTime.utc(2026, 6, 2).millisecondsSinceEpoch,
+          lastSync - const Duration(hours: 1).inMilliseconds,
         );
         expect(workspaceRepository.replaceExistingRequests.last, isFalse);
 
@@ -4560,8 +4562,8 @@ $_mergeGameOne
       expect(gamebaseRepository.externalSinceMs, <int?>[1782864000000, null]);
       expect(gamebaseRepository.externalRefresh, <bool>[true, false]);
       expect(gamebaseRepository.externalReceiveTimeouts, <Duration?>[
-        const Duration(hours: 3),
-        const Duration(hours: 3),
+        kExternalPgnRequestTimeout,
+        kExternalPgnRequestTimeout,
       ]);
       expect(directClientRequests, 0);
     });
@@ -4785,7 +4787,7 @@ $_mergeGameOne
         expect(gamebaseRepository.externalRequestCount, 1);
         expect(directRequests, 0);
         expect(gamebaseRepository.externalReceiveTimeouts, <Duration?>[
-          const Duration(hours: 3),
+          kExternalPgnRequestTimeout,
         ]);
       },
     );
@@ -4830,7 +4832,7 @@ $_mergeGameOne
 
         expect(gamebaseRepository.externalRequestCount, 1);
         expect(gamebaseRepository.externalReceiveTimeouts, <Duration?>[
-          const Duration(hours: 3),
+          kExternalPgnRequestTimeout,
         ]);
         expect(directRequests, 0);
       },
@@ -6061,6 +6063,8 @@ class _FakeGamebaseRepository extends GamebaseRepository {
     required String playerId,
     String? fideId,
     String? dateFrom,
+    bool stream = false,
+    CancelToken? cancelToken,
   }) async {
     exportPlayerIds.add(playerId);
     exportFideIds.add(fideId);
@@ -6087,6 +6091,8 @@ class _FakeGamebaseRepository extends GamebaseRepository {
     Set<String> timeControls = const {},
     Duration? receiveTimeout,
     CancelToken? cancelToken,
+    bool stream = false,
+    ProgressCallback? onReceiveProgress,
   }) async {
     externalSinceMs.add(sinceMs);
     externalRefresh.add(refresh);

@@ -1,4 +1,5 @@
 import 'package:chessever/desktop/services/import_jobs/import_job_model.dart';
+import 'package:chessever/desktop/services/player_workspace_repository.dart';
 
 /// What the Players workspace tells the app-level import jobs while it
 /// downloads (hub import-progress contract 2.1). Implemented by
@@ -56,4 +57,45 @@ abstract interface class PlayerImportReporter {
   /// The app is quitting: running tasks pause (`paused/quit`) and resume on
   /// the next launch instead of being cancelled.
   void shuttingDown();
+
+  /// The cursor of a task this run continues (contract 4.3), or null for a
+  /// fresh run.
+  Map<String, Object?>? resumeCursor({
+    required String profileId,
+    required String accountKey,
+  });
+
+  /// Cursor fields fixed at the start of a run (the request it sends).
+  void taskCursor({
+    required String profileId,
+    required String accountKey,
+    required Map<String, Object?> fields,
+  });
+
+  /// Structured counts, months, queue position or bytes from the source.
+  void taskSignal({
+    required String profileId,
+    required String accountKey,
+    required PlayerWorkspaceSourceSignal signal,
+  });
+
+  /// Headers are in: the body starts. [expected] is `X-Game-Count`;
+  /// [gamesRead] the games a resume skips.
+  void taskReceiving({
+    required String profileId,
+    required String accountKey,
+    required int? expected,
+    required int gamesRead,
+    required Map<String, Object?> cursor,
+  });
+
+  /// A batch is on disk; only now does the cursor move (contract 4.2).
+  void taskBatchCommitted({
+    required String profileId,
+    required String accountKey,
+    required int gamesRead,
+    required int fileGames,
+    required int newGames,
+    required Map<String, Object?> cursor,
+  });
 }
