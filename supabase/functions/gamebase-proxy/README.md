@@ -39,6 +39,25 @@ for all member/viewer operations. The route allowlist never exposes staff ingest
 or admin endpoints. Rewarded requests forward the user's bearer and short-lived
 rewarded session so the service can validate their bound access grant.
 
+## Player download previews
+
+Deploy the Gamebase preview access checks first. The edge function filters
+requests and forwards the bearer. Gamebase verifies it before looking up the
+player or reading the preview cache.
+
+- `GET /api/player/{uuid}/download-preview`
+- `GET /api/player/fide/{fideId}/download-preview` (6 to 10 digits, excluding all zeros)
+
+Send the project key in `apikey` and the signed-in user's Supabase access token
+in `Authorization`. No query parameters are accepted. The browser origin is
+`https://app.chessever.com`. Native requests omit Origin and require the same
+credentials. The origin check alone cannot authenticate a native app.
+
+The upstream requires the first-party key and a verified non-anonymous account
+from the primary project. Both paths share one Redis quota per account and an
+overall cap. Responses are private and clients should respect `Retry-After` on
+429 and 503. A signed-out client can skip the preview.
+
 ## Member routes
 
 Most routes are anonymous reads behind the server key. The book-publishing

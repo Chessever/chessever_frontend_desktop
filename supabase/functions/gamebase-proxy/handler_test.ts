@@ -204,17 +204,17 @@ Deno.test("an author's offer is PATCHed upstream with its body, as the member", 
   let seen: { url: string; method?: string; body?: string; auth?: string } = {
     url: "",
   };
-  const handle = proxy(async (input, init) => {
+  const handle = proxy((input, init) => {
     seen = {
       url: input,
       method: init.method,
       body: typeof init.body === "string" ? init.body : undefined,
       auth: new Headers(init.headers).get("authorization") ?? undefined,
     };
-    return new Response('{"status":"success","data":{}}', {
+    return Promise.resolve(new Response('{"status":"success","data":{}}', {
       status: 200,
       headers: { "content-type": "application/json" },
-    });
+    }));
   });
   const url =
     `https://edge.test/functions/v1/gamebase-proxy/api/superadmin/collections/${id}`;
@@ -246,4 +246,132 @@ Deno.test("an author's offer is PATCHed upstream with its body, as the member", 
     ),
     true,
   );
+});
+
+const previewBase = "https://edge.test/functions/v1/gamebase-proxy/api/player/";
+function previewToken(overrides: Record<string, unknown> = {}) {
+  const claims = {
+    sub: "account-a",
+    role: "authenticated",
+    exp: Math.floor(Date.now() / 1000) + 3600,
+    ...overrides,
+  };
+  return `Bearer e30.${
+    btoa(JSON.stringify(claims)).replaceAll("=", "")
+  }.signature`;
+}
+const previewBearer = previewToken();
+const appOrigin = "https://app.chessever.com";
+const fidePreview = previewBase + "fide/1503014/download-preview";
+
+Deno.test("preview rejects guests, third-party origins and query parameters at the edge", async () => {
+  let calls = 0;
+  const handle = proxy(() => {
+    calls++;
+    return Promise.resolve(new Response("{}"));
+  });
+  for (
+    const authorization of [
+      "",
+      "Bearer public",
+      "Bearer bad",
+      userToken,
+      previewToken({ is_anonymous: true }),
+      previewToken({ role: "anon" }),
+      previewToken({ exp: 1 }),
+    ]
+  ) {
+    const res = await handle(
+      new Request(fidePreview, {
+        headers: { apikey: "public", authorization },
+      }),
+    );
+    equal(res.status, 401);
+    equal(res.headers.get("access-control-allow-origin"), appOrigin);
+    equal(res.headers.get("cache-control"), "private, no-store");
+  }
+  const headers = { apikey: "public", authorization: previewBearer };
+  equal(
+    (await handle(
+      new Request(fidePreview, {
+        headers: { authorization: previewBearer },
+      }),
+    )).status,
+    401,
+  );
+  for (const origin of ["null", "https://app.chessever.com.example.org"]) {
+    for (const method of ["OPTIONS", "GET"]) {
+      const res = await handle(
+        new Request(fidePreview, {
+          method,
+          headers: { ...headers, origin },
+        }),
+      );
+      equal(res.status, 403);
+      equal(res.headers.has("access-control-allow-origin"), false);
+    }
+  }
+  equal(
+    (await handle(new Request(fidePreview + "?extra=1", { headers }))).status,
+    400,
+  );
+  equal(calls, 0);
+});
+
+Deno.test("web and native previews relay member identity, private results and retry hints", async () => {
+  const handle = proxy((url, init) => {
+    const headers = new Headers(init.headers);
+    equal(headers.get("authorization"), previewBearer);
+    equal(headers.get("x-api-key"), "server");
+    equal(init.redirect, "error");
+    equal(init.method, "GET");
+    if (
+      url === "https://upstream.test/api/player/fide/1503014/download-preview"
+    ) {
+      return Promise.resolve(
+        new Response("{}", {
+          status: 429,
+          headers: { "Retry-After": "9" },
+        }),
+      );
+    }
+    equal(
+      url,
+      "https://upstream.test/api/player/64b9496d-4b09-46e1-9999-8945ae6e65e8/download-preview",
+    );
+    return Promise.resolve(Response.json({ data: { totalGames: 7 } }));
+  });
+  const headers = {
+    apikey: "public",
+    authorization: previewBearer,
+    "x-api-key": "caller",
+  };
+  const preflight = await handle(
+    new Request(fidePreview, {
+      method: "OPTIONS",
+      headers: { origin: appOrigin },
+    }),
+  );
+  equal(preflight.status, 204);
+  equal(preflight.headers.get("access-control-allow-origin"), appOrigin);
+  equal(preflight.headers.get("access-control-allow-methods"), "GET,OPTIONS");
+  const web = await handle(
+    new Request(fidePreview, {
+      headers: { ...headers, origin: appOrigin },
+    }),
+  );
+  equal(web.status, 429);
+  equal(web.headers.get("access-control-allow-origin"), appOrigin);
+  equal(web.headers.get("retry-after"), "9");
+  equal(web.headers.get("cache-control"), "private, no-store");
+  equal(web.headers.get("vary"), "Authorization, Origin");
+  const native = await handle(
+    new Request(
+      previewBase + "64b9496d-4b09-46e1-9999-8945ae6e65e8/download-preview",
+      { headers },
+    ),
+  );
+  equal(native.status, 200);
+  equal(native.headers.get("cache-control"), "private, no-store");
+  equal((await native.json()).data.totalGames, 7);
 });
