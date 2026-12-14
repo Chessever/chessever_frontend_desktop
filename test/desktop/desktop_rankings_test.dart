@@ -4,6 +4,8 @@ import 'dart:io';
 import 'package:chessever/chat/botvinnik_provider.dart';
 import 'package:chessever/desktop/shell/compact_web_layout.dart';
 import 'package:chessever/desktop/shell/compact_web_chrome.dart';
+import 'package:chessever/desktop/events/phone_event_header.dart';
+import 'package:chessever/desktop/widgets/tempo_icon.dart';
 import 'package:chessever/desktop/shell/phone_web_home.dart';
 import 'package:chessever/theme/app_theme.dart' show kBackgroundColor;
 
@@ -142,6 +144,18 @@ void main() {
         final shots = Platform.environment['PHONE_SHOTS_DIR'];
         if (shots != null) await tester.runAsync(loadPhoneFonts);
         var playerLoads = 0;
+        var backs = 0;
+        var searches = 0;
+        Future<void> capture(String name) async {
+          if (shots != null) {
+            await capturePhoneShot(
+              tester,
+              shots,
+              '$name-${size.width.toInt()}',
+            );
+          }
+        }
+
         final client = MockClient((request) async {
           final endpoint = request.url.pathSegments.last;
           if (endpoint == 'NOR') playerLoads++;
@@ -193,12 +207,16 @@ void main() {
                       'name': name,
                       'title': 'GM',
                       'rating': 2800 - i * 15,
+                      'peak_rating': 2840 - i * 14,
+                      'peak_rating_period': '2025-10-01',
                       'rapid_rating': 2830 - i * 23,
                       'country': 'NOR',
                       'birthday': 1990 + i,
                       'rapid_peak_rating': 2860 - i * 18,
                       'rapid_peak_rating_period': '2025-10-01',
-                      if (i == 1) 'flag': 'i',
+                      if (i == 1 &&
+                          request.url.queryParameters['scope'] == 'all')
+                        'flag': 'i',
                     },
                 ],
                 'nextCursor': null,
@@ -244,26 +262,34 @@ void main() {
                           final tabs = ref.watch(desktopTabsProvider);
                           return Column(
                             children: [
-                              CompactWebToolbar(
-                                title: 'Rankings',
-                                onBack: back,
-                                onSearch: () {},
-                                onMenu: () {},
-                              ),
                               Expanded(
-                                child: DesktopWorkspaceStack(
-                                  tabs: tabs.tabs,
-                                  activeId: tabs.activeId,
-                                  feedbackScreenshotKey: key,
-                                  contentBuilder:
-                                      (tab) =>
-                                          tab.kind == TabKind.rankings
-                                              ? RankingsPane(tabId: tab.id)
-                                              : Text(tab.kind.name),
+                                child: PhoneWebActions(
+                                  onBack: () => backs++,
+                                  onSearch: () => searches++,
+                                  onPane: (_) {},
+                                  onProfile: ({onTodayOptions}) {},
+                                  onBotvinnik: () {},
+                                  child: DesktopWorkspaceStack(
+                                    tabs: tabs.tabs,
+                                    activeId: tabs.activeId,
+                                    feedbackScreenshotKey: key,
+                                    contentBuilder:
+                                        (tab) =>
+                                            tab.kind == TabKind.rankings
+                                                ? Stack(
+                                                  fit: StackFit.expand,
+                                                  children: [
+                                                    RankingsPane(tabId: tab.id),
+                                                    const PhoneWorkspaceSearch(),
+                                                  ],
+                                                )
+                                                : Text(tab.kind.name),
+                                  ),
                                 ),
                               ),
                               PhoneWorkspaceDock(
                                 tabs: tabs,
+                                onSearch: () => searches++,
                                 onEvents: () {},
                                 onProfile: () {},
                                 onBotvinnik: () {},
@@ -280,21 +306,46 @@ void main() {
           ),
         );
         await tester.pumpAndSettle();
-        if (shots != null) {
-          await capturePhoneShot(
-            tester,
-            shots,
-            'country-top-${size.width.toInt()}',
-          );
-        }
+        await capture('country-top');
         final dock = find.byKey(const ValueKey('phone-dock-Home'));
         expect(dock.hitTestable(), findsOneWidget);
-        final jump = find.text('Jump to players');
-        await tester.ensureVisible(jump);
+        expect(find.byType(CompactWebToolbar), findsNothing);
+        await tester.tap(find.byType(PhoneGlassButton));
         await tester.pumpAndSettle();
-        await tester.tap(jump);
-        await tester.pumpAndSettle();
+        expect(searches, 1);
+        final bar = find.text('Countries');
+        expect(bar.hitTestable(), findsOneWidget);
+        expect(find.text('Norway'), findsOneWidget);
+        expect(
+          find.textContaining('Follow players representing'),
+          findsNothing,
+        );
+        expect(find.text('Jump to players'), findsNothing);
+        expect(find.text('GRANDMASTERS'), findsNothing);
+        expect(
+          tester
+              .widgetList<TempoIcon>(find.byType(TempoIcon))
+              .map((i) => i.category),
+          ['classical', 'rapid', 'blitz'],
+        );
+        // Tinting flattens the owl's black face into a solid circle.
+        expect(
+          tester
+              .widgetList<TempoIcon>(find.byType(TempoIcon))
+              .every((icon) => icon.color == null),
+          isTrue,
+        );
         expect(find.text('2830').hitTestable(), findsOneWidget);
+        final top = tester.getCenter(bar);
+        final info = find.byIcon(FIcons.info);
+        await tester.tap(info);
+        await tester.pumpAndSettle();
+        expect(find.text('GRANDMASTERS'), findsOneWidget);
+        expect(find.text('Norway'), findsOneWidget);
+        await capture('country-info');
+        await tester.tap(find.byIcon(FIcons.chevronUp));
+        await tester.pumpAndSettle();
+        expect(find.text('GRANDMASTERS'), findsNothing);
         final list = find.byWidgetPredicate(
           (w) => w is Scrollable && w.axisDirection == AxisDirection.down,
         );
@@ -305,13 +356,8 @@ void main() {
           tester.getBottomRight(player).dy,
           lessThan(tester.getTopLeft(dock).dy),
         );
-        if (shots != null) {
-          await capturePhoneShot(
-            tester,
-            shots,
-            'country-list-${size.width.toInt()}',
-          );
-        }
+        await capture('country-list');
+        expect(tester.getCenter(bar), top);
         final before = tester.getCenter(player);
         await tester.tap(player);
         await tester.pumpAndSettle();
@@ -325,6 +371,51 @@ void main() {
         expect(container.read(desktopWebLocationProvider), path);
         expect(tester.getCenter(player), before);
         expect(playerLoads, 1);
+        await tester.tap(find.byType(PhoneEventButton).first);
+        await tester.pumpAndSettle();
+        expect(backs, 1);
+        await tester.tap(bar);
+        await tester.pumpAndSettle();
+        expect(
+          container.read(desktopWebLocationProvider),
+          '/chess-players/countries',
+        );
+        await capture('countries');
+        expect(
+          await openDesktopWebLocation(
+            Uri.parse('/chess-players/classical-rating-leaders'),
+            container,
+          ),
+          isTrue,
+        );
+        await tester.pumpAndSettle();
+        expect(find.text('Classical Rating Leaders'), findsOneWidget);
+        expect(find.text('INACTIVE'), findsNothing);
+        await capture('leaders');
+        await tester.ensureVisible(find.text('All players'));
+        await tester.tap(find.text('All players'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Rapid'));
+        await tester.pumpAndSettle();
+        expect(
+          container.read(desktopWebLocationProvider),
+          '/chess-players/rapid-rating-leaders?scope=all',
+        );
+        await tester.tap(find.text('Women'));
+        await tester.pumpAndSettle();
+        expect(
+          container.read(desktopWebLocationProvider),
+          '/chess-players/rapid-women-leaders?scope=all',
+        );
+        await tester.tap(find.text('Players'));
+        await tester.pumpAndSettle();
+        expect(container.read(desktopWebLocationProvider), '/chess-players');
+        await capture('players');
+        await tester.tap(find.text('Rankings'));
+        await tester.pumpAndSettle();
+        expect(container.read(desktopWebLocationProvider), '/rankings');
+        expect(find.text('Rankings'), findsOneWidget);
+        await capture('rankings');
         await tester.tap(dock);
         await tester.pumpAndSettle();
         expect(container.read(desktopTabsProvider).isHomeVisible, isTrue);
@@ -393,7 +484,7 @@ void main() {
         ),
       );
       await tester.pumpAndSettle();
-      expect(find.text('Classical Rating Leaders'), findsWidgets);
+      expect(find.text('Classical Rating Leaders'), findsOneWidget);
       final scope = find.byType(DesktopSegmentedTabs<bool>);
       expect(scope, findsOneWidget);
       final unselected = tester.widget<FButton>(
@@ -463,7 +554,7 @@ void main() {
         await tester.pumpAndSettle();
       }
 
-      Future<void> showNewsText(String label) => tester.scrollUntilVisible(
+      Future<void> showListText(String label) => tester.scrollUntilVisible(
         find.text(label),
         160,
         scrollable: find.byWidgetPredicate(
@@ -629,13 +720,14 @@ void main() {
       expect(find.text('1,200'), findsOneWidget);
       expect(find.text('17'), findsOneWidget);
       expect(find.text('FIDE TOP 10 AVERAGE'), findsOneWidget);
-      expect(find.text('Follow players representing Norway'), findsOneWidget);
+      expect(find.text('Follow players representing Norway'), findsNothing);
       final playerStatus = tester.widget<DesktopRankingsButton>(
         find.widgetWithText(DesktopRankingsButton, 'All players'),
       );
       expect(playerStatus.borderRadius, BorderRadius.zero);
       expect(playerStatus.outlined, isTrue);
-      await tapVisible('Browse players');
+      await showListText('PLAYER');
+      await tester.pumpAndSettle();
       expect(find.text('PLAYER').hitTestable(), findsOneWidget);
       expect(
         find.text('How many active rated chess players represent Norway?'),
@@ -659,11 +751,11 @@ void main() {
         '/chess-players/country/norway/news',
       );
       expect(container.read(desktopTabsProvider).active?.id, tabId);
-      await showNewsText('Could not load federation news.');
+      await showListText('Could not load federation news.');
       expect(find.text('Could not load federation news.'), findsOneWidget);
       expect(find.text('RATING LIST'), findsNothing);
       await tapVisible('Retry');
-      await showNewsText('Norwegian chess story');
+      await showListText('Norwegian chess story');
       expect(find.text('Norwegian chess story'), findsOneWidget);
       expect(find.text('News connected to Norway'), findsOneWidget);
       expect(find.text('25 stories'), findsOneWidget);
@@ -681,9 +773,9 @@ void main() {
         container.read(desktopWebLocationProvider),
         '/chess-players/country/norway/news?page=2',
       );
-      await showNewsText('Could not load federation news.');
+      await showListText('Could not load federation news.');
       await tapVisible('Retry');
-      await showNewsText('Older Norwegian chess story');
+      await showListText('Older Norwegian chess story');
       expect(calls.last.queryParameters, {'page': '2'});
       expect(find.text('Older Norwegian chess story'), findsOneWidget);
       expect(find.text('Next'), findsNothing);
@@ -736,7 +828,7 @@ void main() {
         container.read(desktopWebLocationProvider),
         '/chess-players/country/norway/news?page=2',
       );
-      await showNewsText('Older Norwegian chess story');
+      await showListText('Older Norwegian chess story');
       await tapVisible('Older Norwegian chess story');
       expect(container.read(desktopTabsProvider).active?.kind, TabKind.news);
       expect(

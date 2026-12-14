@@ -214,7 +214,8 @@ class DesktopShell extends HookConsumerWidget {
     });
     final tabsState = ref.watch(desktopTabsProvider);
     final paneHasPhoneHeader =
-        (tabsState.active?.kind == TabKind.tournamentDetail ||
+        (phonePaneHasFloatingSearch(tabsState.active?.kind) ||
+            tabsState.active?.kind == TabKind.tournamentDetail ||
             tabsState.active?.kind == TabKind.eventDetail ||
             tabsState.active?.kind == TabKind.board) &&
         !ref.watch(botvinnikDockVisibleProvider);
@@ -1031,14 +1032,15 @@ class DesktopShell extends HookConsumerWidget {
                               ),
                               content: Column(
                                 children: [
-                                  // Events and games have their own Back button,
+                                  // These panes have their own Back button,
                                   // including while loading or awaiting access.
                                   if (compactWeb &&
                                       !tabsState.isHomeVisible &&
                                       !paneHasPhoneHeader)
                                     CompactWebToolbar(
                                       title:
-                                          tabsState.active?.title ?? 'ChessEver',
+                                          tabsState.active?.title ??
+                                          'ChessEver',
                                       onBack: goBackFromCompactWorkspace,
                                       onSearch:
                                           () => unawaited(openCommandPalette()),
@@ -1087,6 +1089,8 @@ class DesktopShell extends HookConsumerWidget {
                                   if (compactWeb)
                                     PhoneWorkspaceDock(
                                       tabs: tabsState,
+                                      onSearch:
+                                          () => unawaited(openCommandPalette()),
                                       onEvents:
                                           () => openPane(DesktopPane.events),
                                       onBotvinnik:
@@ -1169,6 +1173,11 @@ class _ShellWorkspaces extends ConsumerWidget {
             child: workspace,
           ),
         ),
+        if (compact &&
+            !chatInForeground &&
+            !tabs.isHomeVisible &&
+            phonePaneHasFloatingSearch(tabs.active?.kind))
+          const PhoneWorkspaceSearch(),
         if (compact) const BotvinnikDockHost(compact: true),
       ],
     );

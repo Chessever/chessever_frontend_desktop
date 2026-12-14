@@ -1,12 +1,15 @@
 import 'dart:async';
 import 'dart:math' as math;
 
+import 'package:chessever/desktop/events/phone_event_header.dart';
 import 'package:chessever/desktop/news/news_cover.dart';
 import 'package:chessever/desktop/news/news_links.dart';
 import 'package:chessever/desktop/services/desktop_player_favorite_actions.dart';
 import 'package:chessever/desktop/services/desktop_web_navigation.dart';
 import 'package:chessever/desktop/shell/compact_web_layout.dart';
+import 'package:chessever/desktop/shell/phone_web_home.dart';
 import 'package:chessever/desktop/state/active_player.dart';
+import 'package:chessever/desktop/state/desktop_tabs.dart';
 import 'package:chessever/desktop/widgets/desktop_context_menu.dart';
 import 'package:chessever/desktop/widgets/desktop_rankings_button.dart';
 import 'package:chessever/desktop/widgets/desktop_search_field.dart';
@@ -14,6 +17,7 @@ import 'package:chessever/desktop/widgets/desktop_segmented_tabs.dart';
 import 'package:chessever/desktop/widgets/desktop_spinner.dart';
 import 'package:chessever/desktop/widgets/desktop_toolbar_metrics.dart';
 import 'package:chessever/desktop/widgets/new_tab_modifier.dart';
+import 'package:chessever/desktop/widgets/tempo_icon.dart';
 import 'package:chessever/providers/favorite_players_provider.dart';
 import 'package:chessever/theme/app_theme.dart';
 import 'package:chessever/widgets/federation_flag.dart';
@@ -50,25 +54,40 @@ class RankingsPane extends ConsumerWidget {
     void navigate(RankingsLocation next) =>
         setRankingsLocation(container, tabId, next);
 
+    final content = switch (location.page) {
+      RankingsPage.hub => _RankingsHub(
+        anchor: location.anchor,
+        navigate: navigate,
+      ),
+      RankingsPage.players => _CategoryDirectory(navigate: navigate),
+      RankingsPage.category => _CategoryPage(
+        location: location,
+        navigate: navigate,
+      ),
+      RankingsPage.federations => _FederationDirectory(navigate: navigate),
+      RankingsPage.memorial => _MemorialPage(navigate: navigate),
+      RankingsPage.country || RankingsPage.countryNews => _CountryPage(
+        location: location,
+        navigate: navigate,
+      ),
+    };
     return ColoredBox(
       color: kBackgroundColor,
-      child: switch (location.page) {
-        RankingsPage.hub => _RankingsHub(
-          anchor: location.anchor,
-          navigate: navigate,
-        ),
-        RankingsPage.players => _CategoryDirectory(navigate: navigate),
-        RankingsPage.category => _CategoryPage(
-          location: location,
-          navigate: navigate,
-        ),
-        RankingsPage.federations => _FederationDirectory(navigate: navigate),
-        RankingsPage.memorial => _MemorialPage(navigate: navigate),
-        RankingsPage.country || RankingsPage.countryNews => _CountryPage(
-          location: location,
-          navigate: navigate,
-        ),
-      },
+      child:
+          isCompactWebLayout(context)
+              ? Column(
+                children: [
+                  _PhoneRankingBar(
+                    page: location.page,
+                    navigate: navigate,
+                    onBack:
+                        PhoneWebActions.maybeOf(context)?.onBack ??
+                        () => ref.read(desktopTabsProvider.notifier).showHome(),
+                  ),
+                  Expanded(child: content),
+                ],
+              )
+              : content,
     );
   }
 }
@@ -118,6 +137,7 @@ class _RankingsHub extends HookWidget {
                   icon: FIcons.award,
                 );
                 final search = _RankingsSearch(navigate: navigate);
+                if (isCompactWebLayout(context)) return search;
                 if (constraints.maxWidth >= 760) {
                   return Row(
                     crossAxisAlignment: CrossAxisAlignment.start,
@@ -140,15 +160,23 @@ class _RankingsHub extends HookWidget {
               runSpacing: 8,
               children: [
                 for (final (section, label) in [
-                  ('players', 'Player rankings'),
-                  ('federations', 'Federation rankings'),
+                  (
+                    'players',
+                    isCompactWebLayout(context) ? 'Players' : 'Player rankings',
+                  ),
+                  (
+                    'federations',
+                    isCompactWebLayout(context)
+                        ? 'Countries'
+                        : 'Federation rankings',
+                  ),
                 ])
                   _Action(label, () {
                     navigate(
                       rankingsLocation(RankingsPage.hub, anchor: section),
                     );
                     goTo(section);
-                  }, selected: section == 'players'),
+                  }, selected: section == (anchor ?? 'players')),
                 _Action(
                   'Memorial',
                   () => navigate(rankingsLocation(RankingsPage.memorial)),
@@ -208,7 +236,10 @@ class _RankingsHub extends HookWidget {
                 ),
               ],
             ),
-            const SizedBox(height: 24),
+            if (isCompactWebLayout(context))
+              _rankingSearchClearance
+            else
+              const SizedBox(height: 24),
           ],
         ),
       ),
@@ -455,6 +486,7 @@ class _CategoryDirectory extends StatelessWidget {
           ),
           const SizedBox(height: 24),
         ],
+        if (isCompactWebLayout(context)) _rankingSearchClearance,
       ],
     ),
   );
@@ -523,22 +555,20 @@ class _CategoryPage extends StatelessWidget {
         all: location.all,
       ),
       heading:
-          (players, browsePlayers) => [
+          (players) => [
             _Breadcrumbs(
               navigate: navigate,
-              current: category.label,
               parent: ('Chess Player Rankings', RankingsPage.players),
             ),
             _RankingHero(
               title: category.label,
-              browsePlayers: browsePlayers,
               eyebrow: _ratingLabel(category.list, location.all),
               description: category.description,
               icon: _RatingIcon(category.list),
               players: players,
               list: category.list,
             ),
-            const SizedBox(height: 24),
+            SizedBox(height: isCompactWebLayout(context) ? 8 : 24),
             _RankingFilters(options),
           ],
       about:
@@ -654,6 +684,8 @@ class _FederationDirectory extends HookConsumerWidget {
                     childCount: rows.length,
                   ),
                 ),
+              if (isCompactWebLayout(context))
+                const SliverToBoxAdapter(child: _rankingSearchClearance),
             ],
           );
         },
@@ -779,10 +811,8 @@ class _CountryPage extends ConsumerWidget {
             ),
           );
 
-          List<Widget> heading(
-            List<RankedPlayer> players, [
-            VoidCallback? browse,
-          ]) => [
+          final phone = isCompactWebLayout(context);
+          List<Widget> heading(List<RankedPlayer> players) => [
             _Breadcrumbs(
               navigate: navigate,
               current: country.name,
@@ -811,13 +841,12 @@ class _CountryPage extends ConsumerWidget {
               list: location.list,
               federation: country,
               federationOverview: details,
-              browsePlayers: browse,
               showCountryFacts: true,
               allCountryPlayers: location.all,
               officialAverage:
                   location.list == RankingList.classical && !location.all,
             ),
-            const SizedBox(height: 16),
+            if (!phone) const SizedBox(height: 16),
             _FederationTabs(
               showingNews: showingNews,
               playersLabel: _labelWithCount('Players', details?.ratedPlayers),
@@ -832,7 +861,7 @@ class _CountryPage extends ConsumerWidget {
                 if (!showingNews) selectNews(1);
               },
             ),
-            const SizedBox(height: 20),
+            SizedBox(height: phone ? 8 : 20),
           ];
 
           if (news != null) {
@@ -851,8 +880,8 @@ class _CountryPage extends ConsumerWidget {
             key: ValueKey(location),
             query: query,
             heading:
-                (players, browsePlayers) => [
-                  ...heading(players, browsePlayers),
+                (players) => [
+                  ...heading(players),
                   if (overview.hasError)
                     _Message(
                       'Could not load federation statistics.',
@@ -861,16 +890,23 @@ class _CountryPage extends ConsumerWidget {
                         () => ref.invalidate(federationOverviewProvider(query)),
                       ),
                     ),
-                  _FollowFederationPlayers(
-                    countryName: country.name,
-                    browse: browsePlayers,
-                  ),
-                  const SizedBox(height: 20),
-                  _CountryRankingFilters(
-                    list: location.list,
-                    all: location.all,
-                    select: select,
-                  ),
+                  if (phone)
+                    _RankingFilters([
+                      _RatingListOptions(
+                        location.list,
+                        (list) => select(list, location.all),
+                      ),
+                      _ScopeOptions(
+                        location.all,
+                        (all) => select(location.list, all),
+                      ),
+                    ])
+                  else
+                    _CountryRankingFilters(
+                      list: location.list,
+                      all: location.all,
+                      select: select,
+                    ),
                 ],
             about:
                 (players) => _CountryRankingDetails(
@@ -902,7 +938,7 @@ class _RankingTable extends ConsumerStatefulWidget {
   });
 
   final RankingQuery query;
-  final List<Widget> Function(List<RankedPlayer>, VoidCallback) heading;
+  final List<Widget> Function(List<RankedPlayer>) heading;
   final Widget Function(List<RankedPlayer>) about;
   final Widget? footer;
 
@@ -912,7 +948,6 @@ class _RankingTable extends ConsumerStatefulWidget {
 
 class _RankingTableState extends ConsumerState<_RankingTable> {
   final _players = <RankedPlayer>[];
-  final _tableStart = GlobalKey();
   final _seenPlayers = <int>{};
   final _usedCursors = <String>{};
   String? _nextCursor;
@@ -955,11 +990,6 @@ class _RankingTableState extends ConsumerState<_RankingTable> {
     }
   }
 
-  void _browsePlayers() {
-    final target = _tableStart.currentContext;
-    if (target != null) Scrollable.ensureVisible(target);
-  }
-
   @override
   Widget build(BuildContext context) {
     final status =
@@ -994,7 +1024,7 @@ class _RankingTableState extends ConsumerState<_RankingTable> {
               SliverToBoxAdapter(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: widget.heading(_players, _browsePlayers),
+                  children: widget.heading(_players),
                 ),
               ),
               DecoratedSliver(
@@ -1006,18 +1036,15 @@ class _RankingTableState extends ConsumerState<_RankingTable> {
                 sliver: SliverMainAxisGroup(
                   slivers: [
                     SliverToBoxAdapter(
-                      child: KeyedSubtree(
-                        key: _tableStart,
-                        child: _Row(
-                          rank: '#',
-                          label: 'Player',
-                          value: 'Rating',
-                          extra:
-                              wide
-                                  ? const ['Born', 'Peak rating', 'Peak period']
-                                  : null,
-                          header: true,
-                        ),
+                      child: _Row(
+                        rank: '#',
+                        label: 'Player',
+                        value: 'Rating',
+                        extra:
+                            wide
+                                ? const ['Born', 'Peak rating', 'Peak period']
+                                : null,
+                        header: true,
                       ),
                     ),
                     SliverList.builder(
@@ -1050,6 +1077,8 @@ class _RankingTableState extends ConsumerState<_RankingTable> {
               ),
               if (widget.footer case final footer?)
                 SliverToBoxAdapter(child: footer),
+              if (isCompactWebLayout(context))
+                const SliverToBoxAdapter(child: _rankingSearchClearance),
             ],
           );
         },
@@ -1116,6 +1145,11 @@ class _PlayerRow extends ConsumerWidget {
         peak.period == null
             ? '–'
             : DateFormat('MMM yyyy', 'en_US').format(peak.period!);
+    final phoneDetails = [
+      if (player.birthYear != null) 'Born $born',
+      if (peak.rating != null) 'Peak $peakRating',
+      if (peak.period != null) peakPeriod,
+    ].join(' · ');
     final row = DesktopRankingsButton(
       onPress: open,
       child: _Row(
@@ -1126,9 +1160,11 @@ class _PlayerRow extends ConsumerWidget {
         value: player.rating(list)?.toString() ?? '–',
         inactive: showDetails && player.inactive,
         subtitle:
-            showDetails && !wide
-                ? 'Born $born  ·  Peak $peakRating  ·  $peakPeriod'
-                : null,
+            !showDetails || wide
+                ? null
+                : isCompactWebLayout(context)
+                ? (phoneDetails.isEmpty ? null : phoneDetails)
+                : 'Born $born  ·  Peak $peakRating  ·  $peakPeriod',
         extra: showDetails && wide ? [born, peakRating, peakPeriod] : null,
         compact: compact,
       ),
@@ -1255,8 +1291,18 @@ class _Row extends StatelessWidget {
     ),
     child: Padding(
       padding: EdgeInsets.symmetric(
-        horizontal: compact ? 14 : 16,
-        vertical: header || compact ? 10 : 12,
+        horizontal:
+            isCompactWebLayout(context)
+                ? 10
+                : compact
+                ? 14
+                : 16,
+        vertical:
+            isCompactWebLayout(context) && !compact
+                ? (header ? 3 : 7)
+                : header || compact
+                ? 10
+                : 12,
       ),
       child: ConstrainedBox(
         constraints: BoxConstraints(minHeight: compact ? 28 : 26),
@@ -1264,7 +1310,12 @@ class _Row extends StatelessWidget {
           children: [
             if (rank != null)
               SizedBox(
-                width: compact ? 26 : 48,
+                width:
+                    compact
+                        ? 26
+                        : isCompactWebLayout(context)
+                        ? 32
+                        : 48,
                 child: Text(
                   rank!,
                   style: TextStyle(
@@ -1309,11 +1360,16 @@ class _Row extends StatelessWidget {
                               ),
                             ],
                           ),
-                          maxLines: 1,
+                          maxLines:
+                              isCompactWebLayout(context) &&
+                                      !compact &&
+                                      !directory
+                                  ? 2
+                                  : 1,
                           overflow: TextOverflow.ellipsis,
                         ),
                       ),
-                      if (inactive) ...[
+                      if (inactive && !isCompactWebLayout(context)) ...[
                         const SizedBox(width: 6),
                         const _Eyebrow('Inactive', muted: true),
                       ],
@@ -1323,7 +1379,10 @@ class _Row extends StatelessWidget {
                     const SizedBox(height: 4),
                     Text(
                       subtitle!,
-                      maxLines: 1,
+                      maxLines:
+                          isCompactWebLayout(context) && !directory && !compact
+                              ? 2
+                              : 1,
                       overflow: TextOverflow.ellipsis,
                       style: const TextStyle(
                         color: kWhiteColor70,
@@ -1356,6 +1415,8 @@ class _Row extends StatelessWidget {
                                 fontSize: compact ? 14 : 16,
                               ),
                     ),
+                    if (inactive && isCompactWebLayout(context))
+                      const _Eyebrow('Inactive', muted: true),
                     if (directory) const _Eyebrow('Top 10 avg.', muted: true),
                   ],
                 ),

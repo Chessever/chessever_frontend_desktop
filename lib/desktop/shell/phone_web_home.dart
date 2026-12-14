@@ -55,6 +55,41 @@ class PhoneWebActions extends InheritedWidget {
       onPane != oldWidget.onPane;
 }
 
+/// These panes replace the generic toolbar with their own Back and title.
+/// Their global Search stays above the dock, separate from list filters.
+bool phonePaneHasFloatingSearch(TabKind? kind) =>
+    kind == TabKind.rankings || kind == TabKind.playerProfile;
+
+double _phoneSearchSize(Size size) =>
+    (52.0 * math.min(size.width / 393, size.height / 852)).clamp(50.0, 58.0);
+
+// Keep the first rating visible when the browser toolbars leave only one
+// player row on screen. The dock has room on either side in landscape.
+bool _searchBesideDock(Size size) => size.height < 500 && size.width >= 520;
+
+class PhoneWorkspaceSearch extends StatelessWidget {
+  const PhoneWorkspaceSearch({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    final search = PhoneWebActions.maybeOf(context)?.onSearch;
+    if (search == null ||
+        _searchBesideDock(MediaQuery.sizeOf(context)) ||
+        MediaQuery.viewInsetsOf(context).bottom > 0) {
+      return const SizedBox.shrink();
+    }
+    return PositionedDirectional(
+      end: 12,
+      bottom: 10,
+      child: PhoneGlassButton(
+        label: 'Search',
+        onPress: search,
+        disc: _phoneSearchSize(MediaQuery.sizeOf(context)),
+      ),
+    );
+  }
+}
+
 enum PhoneDockSection { home, events, profile, other }
 
 /// Direct links go through this same decision as in-app navigation.
@@ -98,12 +133,14 @@ class PhoneWorkspaceDock extends ConsumerWidget {
   const PhoneWorkspaceDock({
     super.key,
     required this.tabs,
+    required this.onSearch,
     required this.onEvents,
     required this.onProfile,
     required this.onBotvinnik,
   });
 
   final DesktopTabsState tabs;
+  final VoidCallback onSearch;
   final VoidCallback onEvents;
   final VoidCallback onProfile;
   final VoidCallback onBotvinnik;
@@ -125,12 +162,29 @@ class PhoneWorkspaceDock extends ConsumerWidget {
       keyboardVisible: MediaQuery.viewInsetsOf(context).bottom > 0,
     );
     if (section == null) return const SizedBox.shrink();
-    return PhoneRootDock(
+    final dock = PhoneRootDock(
       section: section,
       onHome: () => openPhoneHome(ref),
       onEvents: onEvents,
       onProfile: onProfile,
       onBotvinnik: onBotvinnik,
+    );
+    if (!phonePaneHasFloatingSearch(kind) ||
+        !_searchBesideDock(MediaQuery.sizeOf(context))) {
+      return dock;
+    }
+    return Stack(
+      alignment: Alignment.center,
+      children: [
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 48),
+          child: dock,
+        ),
+        PositionedDirectional(
+          end: 10,
+          child: PhoneGlassButton(label: 'Search', onPress: onSearch, disc: 44),
+        ),
+      ],
     );
   }
 }
@@ -495,10 +549,7 @@ class _HomeActions extends StatelessWidget {
   Widget build(BuildContext context) {
     // InkFabSize.regular in the phone app, adapted to the browser viewport.
     final size = MediaQuery.sizeOf(context);
-    final disc = (52.0 * math.min(size.width / 393, size.height / 852)).clamp(
-      50.0,
-      58.0,
-    );
+    final disc = _phoneSearchSize(size);
     return LayoutBuilder(
       builder: (context, bounds) {
         // Very short browser windows put the buttons side by side. Keep

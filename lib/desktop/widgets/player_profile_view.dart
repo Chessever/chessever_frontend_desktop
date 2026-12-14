@@ -18,6 +18,8 @@ import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:motor/motor.dart';
 
 import 'package:chessever/chat/chat_api.dart';
+import 'package:chessever/desktop/events/phone_event_header.dart'
+    show PhoneEventButton;
 import 'package:chessever/desktop/state/botvinnik_dock.dart';
 import 'package:chessever/desktop/widgets/botvinnik/botvinnik_launch_button.dart';
 import 'package:chessever/desktop/models/player_workspace_models.dart';
@@ -28,6 +30,9 @@ import 'package:chessever/desktop/services/desktop_board_window_service.dart';
 import 'package:chessever/desktop/services/desktop_game_library_saver.dart';
 import 'package:chessever/desktop/services/fide_rating_history_service.dart';
 import 'package:chessever/desktop/services/desktop_share_actions.dart';
+import 'package:chessever/desktop/shell/compact_web_layout.dart';
+import 'package:chessever/desktop/shell/phone_web_home.dart'
+    show PhoneWebActions;
 import 'package:chessever/desktop/state/active_board_game.dart';
 import 'package:chessever/desktop/state/active_player.dart';
 import 'package:chessever/desktop/state/active_tournament.dart';
@@ -52,6 +57,7 @@ import 'package:chessever/desktop/widgets/memorial_player_about_view.dart';
 import 'package:chessever/desktop/widgets/list_keyboard_scroll.dart';
 import 'package:chessever/desktop/widgets/spring_scroll_physics.dart';
 import 'package:chessever/desktop/widgets/spring_tokens.dart';
+import 'package:chessever/desktop/widgets/tempo_icon.dart';
 import 'package:chessever/desktop/widgets/notation_opening_panel.dart'
     show rightRailActivePageProvider;
 import 'package:chessever/desktop/widgets/tournament_games_view.dart'
@@ -93,6 +99,8 @@ import 'package:chessever/widgets/player_initials_avatar.dart';
 import 'package:chessever/desktop/widgets/desktop_spinner.dart';
 import 'package:chessever/desktop/widgets/desktop_linear_progress.dart';
 import 'motion_translate.dart';
+
+part 'phone_player_profile.dart';
 
 @visibleForTesting
 List<PlayerProfileSection> playerProfileSectionsFor({
@@ -538,6 +546,16 @@ class _PlayerProfileViewState extends ConsumerState<PlayerProfileView> {
     final memorialIdentity = widget.args.memorialSourceIdentity?.trim();
     final hasMemorialIdentity = memorialIdentity?.isNotEmpty == true;
 
+    void selectTimeControl(GameTimeControlFilter timeControl) {
+      final next =
+          gamesState.filter.timeControl == timeControl
+              ? GameTimeControlFilter.all
+              : timeControl;
+      ref
+          .read(playerProfileGamesKeyProvider(activeKey).notifier)
+          .mergeFilter(timeControl: next);
+    }
+
     return Container(
       color: kBackgroundColor,
       child: Column(
@@ -545,6 +563,9 @@ class _PlayerProfileViewState extends ConsumerState<PlayerProfileView> {
         children: [
           _Header(
             name: effectiveName,
+            ratings: ratings,
+            currentTimeControl: gamesState.filter.timeControl,
+            onSelectTimeControl: selectTimeControl,
             title: effectiveTitle,
             federation: effectiveFederation,
             fideId: effectiveFideId,
@@ -615,15 +636,7 @@ class _PlayerProfileViewState extends ConsumerState<PlayerProfileView> {
               ratings: ratings,
               memorialSourceIdentity: widget.args.memorialSourceIdentity,
               currentTimeControl: gamesState.filter.timeControl,
-              onSelectTimeControl: (timeControl) {
-                final next =
-                    gamesState.filter.timeControl == timeControl
-                        ? GameTimeControlFilter.all
-                        : timeControl;
-                ref
-                    .read(playerProfileGamesKeyProvider(activeKey).notifier)
-                    .mergeFilter(timeControl: next);
-              },
+              onSelectTimeControl: selectTimeControl,
             ),
           ),
         ],
@@ -676,6 +689,9 @@ class _ProfileRatings {
 class _Header extends StatelessWidget {
   const _Header({
     required this.name,
+    required this.ratings,
+    required this.currentTimeControl,
+    required this.onSelectTimeControl,
     required this.title,
     required this.federation,
     required this.fideId,
@@ -696,6 +712,9 @@ class _Header extends StatelessWidget {
   });
 
   final String name;
+  final _ProfileRatings ratings;
+  final GameTimeControlFilter currentTimeControl;
+  final ValueChanged<GameTimeControlFilter> onSelectTimeControl;
   final String? title;
   final String? federation;
   final int? fideId;
@@ -716,6 +735,7 @@ class _Header extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    if (isCompactWebLayout(context)) return _PhonePlayerHeader(this);
     final countryCode =
         federation == null ? '' : CountryUtils.toIso2Code(federation!);
     final showFlag =
@@ -866,8 +886,11 @@ class _Header extends StatelessWidget {
   static String _formatDisplayName(String name) {
     if (!name.contains(',')) return name;
     final parts = name.split(',');
-    if (parts.length < 2) return name;
-    return '${parts[1].trim()} ${parts[0].trim()}';
+    return [
+      parts[1],
+      parts[0],
+      ...parts.skip(2),
+    ].map((part) => part.trim()).where((part) => part.isNotEmpty).join(' ');
   }
 }
 
@@ -989,6 +1012,7 @@ class _RatingOverviewRow extends StatelessWidget {
     final classical = history?.cardTrend(FideRatingHistoryType.classical);
     final rapid = history?.cardTrend(FideRatingHistoryType.rapid);
     final blitz = history?.cardTrend(FideRatingHistoryType.blitz);
+    final gap = SizedBox(width: isCompactWebLayout(context) ? 6 : 10);
     return Row(
       children: [
         Expanded(
@@ -1005,7 +1029,7 @@ class _RatingOverviewRow extends StatelessWidget {
             onTap: () => onSelect(GameTimeControlFilter.classical),
           ),
         ),
-        const SizedBox(width: 10),
+        gap,
         Expanded(
           child: _OverviewRatingCard(
             label: 'Rapid',
@@ -1020,7 +1044,7 @@ class _RatingOverviewRow extends StatelessWidget {
             onTap: () => onSelect(GameTimeControlFilter.rapid),
           ),
         ),
-        const SizedBox(width: 10),
+        gap,
         Expanded(
           child: _OverviewRatingCard(
             label: 'Blitz',
@@ -1074,6 +1098,7 @@ class _OverviewRatingCardState extends State<_OverviewRatingCard> {
 
   @override
   Widget build(BuildContext context) {
+    if (isCompactWebLayout(context)) return _PhoneRatingCard(widget);
     final selected = widget.selected;
     return MouseRegion(
       onEnter: (_) => setState(() => _hover = true),
@@ -1520,9 +1545,16 @@ class _RatingHistoryPanelState extends State<_RatingHistoryPanel> {
         widget.history?.chartSeries(_type, months: _range.months) ?? const [];
     final accent = _ratingHistoryAccent(_type);
     final current = series.isEmpty ? null : series.last.rating;
+    final phone = isCompactWebLayout(context);
+    final landscape = phone && MediaQuery.sizeOf(context).width >= 640;
 
     return Container(
-      height: 292,
+      height:
+          !phone
+              ? 292
+              : landscape
+              ? 174
+              : 222,
       padding: const EdgeInsets.fromLTRB(16, 14, 14, 12),
       decoration: BoxDecoration(
         color: kBlack2Color,
@@ -1532,43 +1564,41 @@ class _RatingHistoryPanelState extends State<_RatingHistoryPanel> {
       child: BucketedLayoutBuilder<bool>(
         bucket: (constraints) => constraints.maxWidth >= 760,
         builder: (context, wide) {
-          final controls = <Widget>[
-            SizedBox(
-              width: 286,
-              child: DesktopSegmentedTabs<FideRatingHistoryType>(
-                tabs: const [
-                  DesktopSegmentedTab(
-                    value: FideRatingHistoryType.classical,
-                    label: 'Classical',
-                  ),
-                  DesktopSegmentedTab(
-                    value: FideRatingHistoryType.rapid,
-                    label: 'Rapid',
-                  ),
-                  DesktopSegmentedTab(
-                    value: FideRatingHistoryType.blitz,
-                    label: 'Blitz',
-                  ),
-                ],
-                selected: _type,
-                expand: true,
-                onChanged: (value) => setState(() => _type = value),
-              ),
+          final formats = SizedBox(
+            width: phone ? double.infinity : 286,
+            child: DesktopSegmentedTabs<FideRatingHistoryType>(
+              tabs: const [
+                DesktopSegmentedTab(
+                  value: FideRatingHistoryType.classical,
+                  label: 'Classical',
+                ),
+                DesktopSegmentedTab(
+                  value: FideRatingHistoryType.rapid,
+                  label: 'Rapid',
+                ),
+                DesktopSegmentedTab(
+                  value: FideRatingHistoryType.blitz,
+                  label: 'Blitz',
+                ),
+              ],
+              selected: _type,
+              expand: true,
+              onChanged: (value) => setState(() => _type = value),
             ),
-            const SizedBox(width: 8, height: 8),
-            SizedBox(
-              width: 226,
-              child: DesktopSegmentedTabs<_RatingHistoryRange>(
-                tabs: [
-                  for (final range in _RatingHistoryRange.values)
-                    DesktopSegmentedTab(value: range, label: range.label),
-                ],
-                selected: _range,
-                expand: true,
-                onChanged: (value) => setState(() => _range = value),
-              ),
+          );
+          final ranges = SizedBox(
+            width: phone ? double.infinity : 226,
+            child: DesktopSegmentedTabs<_RatingHistoryRange>(
+              tabs: [
+                for (final range in _RatingHistoryRange.values)
+                  DesktopSegmentedTab(value: range, label: range.label),
+              ],
+              selected: _range,
+              expand: true,
+              onChanged: (value) => setState(() => _range = value),
             ),
-          ];
+          );
+          final controls = [formats, const SizedBox(width: 8), ranges];
           final title = Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
@@ -1584,7 +1614,7 @@ class _RatingHistoryPanelState extends State<_RatingHistoryPanel> {
                       fontWeight: FontWeight.w800,
                     ),
                   ),
-                  if (current != null) ...[
+                  if (!phone && current != null) ...[
                     const SizedBox(width: 10),
                     Text(
                       '$current',
@@ -1598,19 +1628,60 @@ class _RatingHistoryPanelState extends State<_RatingHistoryPanel> {
                   ],
                 ],
               ),
-              const SizedBox(height: 2),
-              const Text(
-                'Official monthly FIDE ratings',
-                style: TextStyle(
-                  color: kLightGreyColor,
-                  fontSize: 9.5,
-                  fontWeight: FontWeight.w500,
+              if (!phone) ...[
+                const SizedBox(height: 2),
+                const Text(
+                  'Official monthly FIDE ratings',
+                  style: TextStyle(
+                    color: kLightGreyColor,
+                    fontSize: 9.5,
+                    fontWeight: FontWeight.w500,
+                  ),
                 ),
-              ),
+              ],
             ],
           );
           final header =
-              wide
+              landscape
+                  ? Row(
+                    children: [
+                      Expanded(
+                        flex: 2,
+                        child: FittedBox(
+                          alignment: Alignment.centerLeft,
+                          fit: BoxFit.scaleDown,
+                          child: title,
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(flex: 5, child: formats),
+                      const SizedBox(width: 8),
+                      Expanded(flex: 4, child: ranges),
+                    ],
+                  )
+                  : phone
+                  ? Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        children: [
+                          Expanded(
+                            flex: 4,
+                            child: FittedBox(
+                              alignment: Alignment.centerLeft,
+                              fit: BoxFit.scaleDown,
+                              child: title,
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+                          Expanded(flex: 7, child: ranges),
+                        ],
+                      ),
+                      const SizedBox(height: 6),
+                      formats,
+                    ],
+                  )
+                  : wide
                   ? Row(children: [title, const Spacer(), ...controls])
                   : Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
@@ -1712,34 +1783,43 @@ class _InteractiveRatingHistoryChartState
   Widget build(BuildContext context) {
     return LayoutBuilder(
       builder: (context, constraints) {
-        return MouseRegion(
+        final phone = isCompactWebLayout(context);
+        void highlight(double x) {
+          const plotLeft = 46.0;
+          final plotRight = constraints.maxWidth - 10;
+          final next =
+              x < plotLeft || x > plotRight
+                  ? null
+                  : closestRatingPointIndex(
+                    x,
+                    plotLeft,
+                    plotRight,
+                    widget.points.length,
+                  );
+          if (next != _hoveredIndex) setState(() => _hoveredIndex = next);
+        }
+
+        final chart = MouseRegion(
           onExit: (_) {
             if (_hoveredIndex != null) setState(() => _hoveredIndex = null);
           },
-          onHover: (event) {
-            const plotLeft = 46.0;
-            final plotRight = constraints.maxWidth - 10;
-            if (event.localPosition.dx < plotLeft ||
-                event.localPosition.dx > plotRight) {
-              if (_hoveredIndex != null) setState(() => _hoveredIndex = null);
-              return;
-            }
-            final next = closestRatingPointIndex(
-              event.localPosition.dx,
-              plotLeft,
-              plotRight,
-              widget.points.length,
-            );
-            if (next != _hoveredIndex) setState(() => _hoveredIndex = next);
-          },
+          onHover: (event) => highlight(event.localPosition.dx),
           child: CustomPaint(
             size: Size(constraints.maxWidth, constraints.maxHeight),
             painter: _RatingHistoryChartPainter(
+              fontFamily:
+                  phone ? DefaultTextStyle.of(context).style.fontFamily : null,
               points: widget.points,
               color: widget.color,
               hoveredIndex: _hoveredIndex,
             ),
           ),
+        );
+        if (!phone) return chart;
+        return GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTapUp: (details) => highlight(details.localPosition.dx),
+          child: chart,
         );
       },
     );
@@ -1760,11 +1840,13 @@ int closestRatingPointIndex(
 
 class _RatingHistoryChartPainter extends CustomPainter {
   const _RatingHistoryChartPainter({
+    required this.fontFamily,
     required this.points,
     required this.color,
     required this.hoveredIndex,
   });
 
+  final String? fontFamily;
   final List<FideRatingHistoryPoint> points;
   final Color color;
   final int? hoveredIndex;
@@ -1796,6 +1878,7 @@ class _RatingHistoryChartPainter extends CustomPainter {
         canvas,
         '$value',
         Offset(plot.left - 8, y),
+        fontFamily: fontFamily,
         alignRight: true,
         centerVertically: true,
       );
@@ -1856,6 +1939,7 @@ class _RatingHistoryChartPainter extends CustomPainter {
         canvas,
         _ratingMonthLabel(points[pointIndex].month, spansSeveralYears),
         Offset(x, plot.bottom + 8),
+        fontFamily: fontFamily,
         centerHorizontally: label > 0 && label < labelIndexes.length - 1,
         alignRight: label == labelIndexes.length - 1,
       );
@@ -1895,13 +1979,20 @@ class _RatingHistoryChartPainter extends CustomPainter {
         Paint()..color = kBackgroundColor.withValues(alpha: 0.92),
       );
       canvas.drawCircle(pointOffset, 3.5, Paint()..color = color);
-      _paintRatingTooltip(canvas, plot, pointOffset, point);
+      _paintRatingTooltip(
+        canvas,
+        plot,
+        pointOffset,
+        point,
+        fontFamily: fontFamily,
+      );
     }
   }
 
   @override
   bool shouldRepaint(covariant _RatingHistoryChartPainter oldDelegate) {
-    return oldDelegate.color != color ||
+    return oldDelegate.fontFamily != fontFamily ||
+        oldDelegate.color != color ||
         oldDelegate.points != points ||
         oldDelegate.hoveredIndex != hoveredIndex;
   }
@@ -1911,10 +2002,12 @@ void _paintRatingTooltip(
   Canvas canvas,
   Rect plot,
   Offset point,
-  FideRatingHistoryPoint rating,
-) {
+  FideRatingHistoryPoint rating, {
+  String? fontFamily,
+}) {
   final textPainter = TextPainter(
     text: TextSpan(
+      style: TextStyle(fontFamily: fontFamily),
       children: [
         TextSpan(
           text: _ratingMonthLabel(rating.month, false),
@@ -1963,6 +2056,7 @@ void _paintChartLabel(
   Canvas canvas,
   String text,
   Offset anchor, {
+  String? fontFamily,
   bool alignRight = false,
   bool centerHorizontally = false,
   bool centerVertically = false,
@@ -1970,7 +2064,8 @@ void _paintChartLabel(
   final painter = TextPainter(
     text: TextSpan(
       text: text,
-      style: const TextStyle(
+      style: TextStyle(
+        fontFamily: fontFamily,
         color: kLightGreyColor,
         fontSize: 9,
         fontWeight: FontWeight.w600,
@@ -2150,7 +2245,10 @@ class _RightPane extends ConsumerWidget {
                       isActive: currentTab == PlayerProfileSection.events,
                     ),
                     PlayerProfileSection.news => PlayerRelatedNewsView(
-                      playerName: playerName,
+                      playerName:
+                          isCompactWebLayout(context)
+                              ? _Header._formatDisplayName(playerName)
+                              : playerName,
                       editorial: editorial!,
                       onRetry: retryEditorial,
                     ),
@@ -2184,6 +2282,33 @@ class _TabStrip extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    if (isCompactWebLayout(context)) {
+      return Row(
+        children: [
+          for (final section in sections)
+            Expanded(
+              flex: section == PlayerProfileSection.overview ? 13 : 10,
+              child: Semantics(
+                selected: section == current,
+                button: true,
+                child: _TabUnderlineItem(
+                  label: section.label,
+                  badge:
+                      sections.length > 3 ||
+                              section != PlayerProfileSection.games
+                          ? null
+                          : gameCountLoading
+                          ? '…'
+                          : formatCompactCount(gameCount),
+                  emphasizeBadge: hasActiveFilter,
+                  selected: section == current,
+                  onTap: () => onSelect(section),
+                ),
+              ),
+            ),
+        ],
+      );
+    }
     return Container(
       decoration: const BoxDecoration(
         border: Border(bottom: BorderSide(color: kDividerColor)),
@@ -2284,8 +2409,10 @@ class _TabUnderlineItemState extends State<_TabUnderlineItem> {
   }
 
   Widget _tabUnderlineBody(bool selected, Color fg) {
+    final phone = isCompactWebLayout(context);
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+      padding: EdgeInsets.symmetric(horizontal: phone ? 3 : 14, vertical: 12),
+      height: phone ? 44 : null,
       decoration: BoxDecoration(
         border: Border(
           bottom: BorderSide(
@@ -2294,51 +2421,55 @@ class _TabUnderlineItemState extends State<_TabUnderlineItem> {
           ),
         ),
       ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Text(
-            widget.label,
-            style: TextStyle(
-              color: fg,
-              fontSize: 13,
-              fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
-              letterSpacing: 0.1,
+      child: FittedBox(
+        fit: BoxFit.scaleDown,
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text(
+              widget.label,
+              style: TextStyle(
+                color: fg,
+                fontSize: 13,
+                fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
+                letterSpacing: 0.1,
+              ),
             ),
-          ),
-          if (widget.badge != null) ...[
-            const SizedBox(width: 7),
-            AnimatedContainer(
-              duration: const Duration(milliseconds: 120),
-              curve: Curves.easeOutCubic,
-              constraints: const BoxConstraints(minWidth: 24),
-              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-              decoration: BoxDecoration(
-                color:
-                    widget.emphasizeBadge
-                        ? kPrimaryColor.withValues(alpha: 0.14)
-                        : kWhiteColor.withValues(alpha: 0.055),
-                borderRadius: BorderRadius.circular(8),
-                border: Border.all(
+            if (widget.badge != null) ...[
+              const SizedBox(width: 7),
+              AnimatedContainer(
+                duration: const Duration(milliseconds: 120),
+                curve: Curves.easeOutCubic,
+                constraints: const BoxConstraints(minWidth: 24),
+                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                decoration: BoxDecoration(
                   color:
                       widget.emphasizeBadge
-                          ? kPrimaryColor.withValues(alpha: 0.32)
-                          : kDividerColor,
+                          ? kPrimaryColor.withValues(alpha: 0.14)
+                          : kWhiteColor.withValues(alpha: 0.055),
+                  borderRadius: BorderRadius.circular(8),
+                  border: Border.all(
+                    color:
+                        widget.emphasizeBadge
+                            ? kPrimaryColor.withValues(alpha: 0.32)
+                            : kDividerColor,
+                  ),
+                ),
+                child: Text(
+                  widget.badge!,
+                  textAlign: TextAlign.center,
+                  style: TextStyle(
+                    color:
+                        widget.emphasizeBadge ? kPrimaryColor : kWhiteColor70,
+                    fontSize: 9.5,
+                    fontWeight: FontWeight.w800,
+                    fontFeatures: const [FontFeature.tabularFigures()],
+                  ),
                 ),
               ),
-              child: Text(
-                widget.badge!,
-                textAlign: TextAlign.center,
-                style: TextStyle(
-                  color: widget.emphasizeBadge ? kPrimaryColor : kWhiteColor70,
-                  fontSize: 9.5,
-                  fontWeight: FontWeight.w800,
-                  fontFeatures: const [FontFeature.tabularFigures()],
-                ),
-              ),
-            ),
+            ],
           ],
-        ],
+        ),
       ),
     );
   }
@@ -2417,6 +2548,7 @@ class _AboutBody extends ConsumerWidget {
                   ),
             );
     final analytics = analyticsAsync.valueOrNull;
+    final phone = isCompactWebLayout(context);
     final eventsAsync = ref.watch(playerEventsKeyProvider(activeKey));
     final historyAsync =
         fideId != null && fideId! > 0
@@ -2489,19 +2621,32 @@ class _AboutBody extends ConsumerWidget {
     return DesktopScrollHost(
       child: SingleChildScrollView(
         physics: const DesktopScrollPhysics(),
-        padding: const EdgeInsets.fromLTRB(20, 16, 20, 24),
+        padding:
+            phone
+                ? const EdgeInsets.fromLTRB(12, 10, 12, 76)
+                : const EdgeInsets.fromLTRB(20, 16, 20, 24),
         child: PlayerProfileStrayClickGuard(
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              _RatingOverviewRow(
-                ratings: ratings,
-                history: historyAsync?.valueOrNull,
-                historyLoading: historyAsync?.isLoading ?? false,
-                selected: currentTimeControl,
-                onSelect: onSelectTimeControl,
-              ),
-              const SizedBox(height: 14),
+              if (!phone) ...[
+                _RatingOverviewRow(
+                  ratings: ratings,
+                  history: historyAsync?.valueOrNull,
+                  historyLoading: historyAsync?.isLoading ?? false,
+                  selected: currentTimeControl,
+                  onSelect: onSelectTimeControl,
+                ),
+                const SizedBox(height: 14),
+              ] else if (analytics == null &&
+                  historyAsync?.valueOrNull != null) ...[
+                _RatingHistoryPanel(
+                  history: historyAsync!.valueOrNull,
+                  loading: false,
+                  initialTimeControl: currentTimeControl,
+                ),
+                const SizedBox(height: 12),
+              ],
               details,
             ],
           ),
@@ -3110,10 +3255,14 @@ class DesktopPlayerProfileResultSummary extends StatelessWidget {
             if ((avgOpponentRating ?? 0) > 0)
               _MicroStat(label: 'Avg opponent', value: '$avgOpponentRating'),
             const Spacer(),
-            if (recentForm.isNotEmpty)
+            if (recentForm.isNotEmpty && !isCompactWebLayout(context))
               _RecentFormStrip(form: recentForm.take(10).toList()),
           ],
         ),
+        if (recentForm.isNotEmpty && isCompactWebLayout(context)) ...[
+          const SizedBox(height: 8),
+          _RecentFormStrip(form: recentForm.take(10).toList()),
+        ],
       ],
     );
     if (embedded) return content;
@@ -3150,6 +3299,10 @@ class _ProfileResultDistribution extends StatelessWidget {
       child: SizedBox(
         height: 7,
         child: Row(
+          crossAxisAlignment:
+              isCompactWebLayout(context)
+                  ? CrossAxisAlignment.stretch
+                  : CrossAxisAlignment.center,
           children: [
             if (stats.wins > 0)
               Expanded(
@@ -3706,6 +3859,7 @@ class _OpeningRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final phone = isCompactWebLayout(context);
     final scorePct = stat.score;
     final scoreColor =
         scorePct >= 0.55
@@ -3740,7 +3894,7 @@ class _OpeningRow extends StatelessWidget {
               child: Row(
                 children: [
                   SizedBox(
-                    width: 56,
+                    width: phone ? 34 : 56,
                     child: Text(
                       stat.eco,
                       style: const TextStyle(
@@ -3779,10 +3933,13 @@ class _OpeningRow extends StatelessWidget {
                     ),
                   ),
                   const SizedBox(width: 10),
-                  SizedBox(width: 72, child: _OpeningResultBar(stat: stat)),
+                  SizedBox(
+                    width: phone ? 36 : 72,
+                    child: _OpeningResultBar(stat: stat),
+                  ),
                   const SizedBox(width: 10),
                   SizedBox(
-                    width: 44,
+                    width: phone ? 32 : 44,
                     child: Text(
                       '${(scorePct * 100).toStringAsFixed(0)}%',
                       textAlign: TextAlign.right,
@@ -3817,6 +3974,10 @@ class _OpeningResultBar extends StatelessWidget {
       child: SizedBox(
         height: 6,
         child: Row(
+          crossAxisAlignment:
+              isCompactWebLayout(context)
+                  ? CrossAxisAlignment.stretch
+                  : CrossAxisAlignment.center,
           children: [
             if (stat.wins > 0)
               Expanded(
@@ -3876,13 +4037,28 @@ class _SectionTitle extends StatelessWidget {
   }
 }
 
+/// In landscape a search field and the dock can leave less height than
+/// the status text, particularly while the keyboard is visible.
+class _ProfileStatus extends StatelessWidget {
+  const _ProfileStatus({required this.child});
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) => Center(
+    child:
+        isCompactWebLayout(context)
+            ? SingleChildScrollView(primary: false, child: child)
+            : child,
+  );
+}
+
 class _ErrorState extends StatelessWidget {
   const _ErrorState({required this.message});
   final String message;
 
   @override
   Widget build(BuildContext context) {
-    return Center(
+    return _ProfileStatus(
       child: Padding(
         padding: const EdgeInsets.all(32),
         child: Column(
@@ -4320,79 +4496,113 @@ class _GamesBodyState extends ConsumerState<_GamesBody> {
       );
     }
 
+    final phone = isCompactWebLayout(context);
+    void selectGames() {
+      _selectedGameIds.clear();
+      ref
+          .read(playerGamesSelectionModeProvider(widget.activeKey).notifier)
+          .state = true;
+    }
+
+    final modes = Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        _PlayerGamesTableToggle(
+          selected: _showDatabaseTable,
+          onTap: () {
+            if (!_showDatabaseTable) setState(() => _showDatabaseTable = true);
+          },
+        ),
+        const SizedBox(width: 8),
+        GameViewModeToggle(
+          showSelectedState: !_showDatabaseTable,
+          onSelected: (_) {
+            if (_showDatabaseTable) setState(() => _showDatabaseTable = false);
+          },
+        ),
+      ],
+    );
+
+    _PlayerGamesFilterRail filters() {
+      final controller = ref.read(
+        playerProfileGamesKeyProvider(widget.activeKey).notifier,
+      );
+      return _PlayerGamesFilterRail(
+        modes: phone ? modes : null,
+        onDismiss: phone ? () => setState(() => _showFilters = false) : null,
+        state: state,
+        showFormatFilter: widget.dataSource == PlayerProfileDataSource.twic,
+        onFilterChanged: controller.applyFilter,
+        onPlayerResultChanged: controller.setPlayerResultFilter,
+        onClear: controller.clearFilter,
+      );
+    }
+
+    if (phone && _showFilters) return filters();
+
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Padding(
-          padding: const EdgeInsets.fromLTRB(0, 12, 20, 8),
-          child: Row(
-            children: [
-              Expanded(
-                child: DesktopSearchField(
-                  controller: _searchController,
-                  focusNode: _searchFocusNode,
-                  hintText: 'Find a game by event, opponent, or opening',
-                  onChanged: _onSearchChanged,
-                  onClear: _clearSearch,
+        if (!phone || !selectionMode)
+          Padding(
+            padding:
+                phone
+                    ? const EdgeInsets.fromLTRB(12, 8, 12, 8)
+                    : const EdgeInsets.fromLTRB(0, 12, 20, 8),
+            child: Row(
+              children: [
+                Expanded(
+                  child: DesktopSearchField(
+                    controller: _searchController,
+                    focusNode: _searchFocusNode,
+                    hintText:
+                        phone
+                            ? 'Find a game'
+                            : 'Find a game by event, opponent, or opening',
+                    onChanged: _onSearchChanged,
+                    onClear: _clearSearch,
+                  ),
                 ),
-              ),
-              if (!selectionMode) ...[
+                if (!selectionMode) ...[
+                  const SizedBox(width: 8),
+                  if (phone)
+                    DesktopHeaderIconButton(
+                      icon: Icons.library_add_outlined,
+                      tooltip: 'Save to Library',
+                      onPress: selectGames,
+                    )
+                  else
+                    DesktopHeaderActionButton(
+                      label: 'Save to Library',
+                      icon: Icons.library_add_outlined,
+                      tooltip: 'Choose games to save to your library',
+                      onPress: selectGames,
+                    ),
+                ],
                 const SizedBox(width: 8),
-                DesktopHeaderActionButton(
-                  label: 'Save to Library',
-                  icon: Icons.library_add_outlined,
-                  tooltip: 'Choose games to save to your library',
-                  onPress: () {
-                    _selectedGameIds.clear();
-                    ref
-                        .read(
-                          playerGamesSelectionModeProvider(
-                            widget.activeKey,
-                          ).notifier,
-                        )
-                        .state = true;
-                  },
+                _FilterButton(
+                  hasActive: state.hasActiveFilters,
+                  count: state.activeFilterCount,
+                  onTap:
+                      () => setState(() {
+                        _showFilters = !_showFilters;
+                      }),
+                  onLongPress:
+                      state.hasActiveFilters
+                          ? () =>
+                              ref
+                                  .read(
+                                    playerProfileGamesKeyProvider(
+                                      widget.activeKey,
+                                    ).notifier,
+                                  )
+                                  .clearFilter()
+                          : null,
                 ),
+                if (!phone) ...[const SizedBox(width: 8), modes],
               ],
-              const SizedBox(width: 8),
-              _FilterButton(
-                hasActive: state.hasActiveFilters,
-                count: state.activeFilterCount,
-                onTap:
-                    () => setState(() {
-                      _showFilters = !_showFilters;
-                    }),
-                onLongPress:
-                    state.hasActiveFilters
-                        ? () =>
-                            ref
-                                .read(
-                                  playerProfileGamesKeyProvider(
-                                    widget.activeKey,
-                                  ).notifier,
-                                )
-                                .clearFilter()
-                        : null,
-              ),
-              const SizedBox(width: 8),
-              _PlayerGamesTableToggle(
-                selected: _showDatabaseTable,
-                onTap: () {
-                  if (_showDatabaseTable) return;
-                  setState(() => _showDatabaseTable = true);
-                },
-              ),
-              const SizedBox(width: 8),
-              GameViewModeToggle(
-                showSelectedState: !_showDatabaseTable,
-                onSelected: (_) {
-                  if (!_showDatabaseTable) return;
-                  setState(() => _showDatabaseTable = false);
-                },
-              ),
-            ],
+            ),
           ),
-        ),
         if (selectionMode)
           _SelectionToolbar(
             selectedCount: _selectedGameIds.length,
@@ -4419,41 +4629,7 @@ class _GamesBodyState extends ConsumerState<_GamesBody> {
                   thickness: 1,
                   color: kDividerColor,
                 ),
-                SizedBox(
-                  width: 304,
-                  child: _PlayerGamesFilterRail(
-                    state: state,
-                    showFormatFilter:
-                        widget.dataSource == PlayerProfileDataSource.twic,
-                    onFilterChanged: (filter) {
-                      ref
-                          .read(
-                            playerProfileGamesKeyProvider(
-                              widget.activeKey,
-                            ).notifier,
-                          )
-                          .applyFilter(filter);
-                    },
-                    onPlayerResultChanged: (result) {
-                      ref
-                          .read(
-                            playerProfileGamesKeyProvider(
-                              widget.activeKey,
-                            ).notifier,
-                          )
-                          .setPlayerResultFilter(result);
-                    },
-                    onClear: () {
-                      ref
-                          .read(
-                            playerProfileGamesKeyProvider(
-                              widget.activeKey,
-                            ).notifier,
-                          )
-                          .clearFilter();
-                    },
-                  ),
-                ),
+                SizedBox(width: 304, child: filters()),
               ],
             ],
           ),
@@ -4501,7 +4677,13 @@ class _GamesBodyState extends ConsumerState<_GamesBody> {
           widget.activeKey,
         ),
         controller: _scrollController,
-        footer: _twicFooter(state),
+        footer:
+            isCompactWebLayout(context)
+                ? Padding(
+                  padding: const EdgeInsets.only(bottom: 76),
+                  child: _twicFooter(state),
+                )
+                : _twicFooter(state),
         selectionMode: selectionMode,
         selectedIds: _selectedGameIds,
         onToggleSelection: _toggleGameSelection,
@@ -4718,6 +4900,36 @@ class _SelectionToolbar extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    if (isCompactWebLayout(context)) {
+      return Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+        child: Row(
+          children: [
+            Expanded(
+              child: Text(
+                '$selectedCount selected',
+                style: const TextStyle(color: kWhiteColor),
+              ),
+            ),
+            DesktopDialogIconButton(
+              tooltip: 'Select filtered games',
+              icon: Icons.select_all_rounded,
+              onPress: isLoadingAll ? null : onSelectAll,
+            ),
+            DesktopDialogIconButton(
+              tooltip: 'Save selected games',
+              icon: Icons.library_add_outlined,
+              onPress: selectedCount == 0 ? null : onAddSelected,
+            ),
+            DesktopDialogIconButton(
+              icon: Icons.close_rounded,
+              tooltip: 'Cancel selection',
+              onPress: onCancel,
+            ),
+          ],
+        ),
+      );
+    }
     return FTheme(
       data: FThemes.zinc.dark,
       child: Container(
@@ -4788,6 +5000,8 @@ class _SelectionToolbar extends StatelessWidget {
 
 class _PlayerGamesFilterRail extends StatelessWidget {
   const _PlayerGamesFilterRail({
+    this.modes,
+    this.onDismiss,
     required this.state,
     required this.showFormatFilter,
     required this.onFilterChanged,
@@ -4796,6 +5010,8 @@ class _PlayerGamesFilterRail extends StatelessWidget {
   });
 
   final PlayerProfileGamesState state;
+  final Widget? modes;
+  final VoidCallback? onDismiss;
   final bool showFormatFilter;
   final ValueChanged<GameFilter> onFilterChanged;
   final ValueChanged<PlayerResultFilter> onPlayerResultChanged;
@@ -4860,6 +5076,8 @@ class _PlayerGamesFilterRail extends StatelessWidget {
                       onPress: onClear,
                       child: const Text('Clear'),
                     ),
+                  if (onDismiss != null)
+                    FButton(onPress: onDismiss, child: const Text('Done')),
                 ],
               ),
             ),
@@ -4868,10 +5086,19 @@ class _PlayerGamesFilterRail extends StatelessWidget {
               child: DesktopScrollHost(
                 child: SingleChildScrollView(
                   physics: const DesktopScrollPhysics(),
-                  padding: const EdgeInsets.fromLTRB(14, 14, 14, 24),
+                  padding: EdgeInsets.fromLTRB(
+                    14,
+                    14,
+                    14,
+                    modes == null ? 24 : 76,
+                  ),
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
+                      if (modes != null) ...[
+                        _RailSection(title: 'View', child: modes!),
+                        const SizedBox(height: 16),
+                      ],
                       _RailSection(
                         title: 'Played as',
                         child: DesktopSegmentedTabs<GameColorFilter>(
@@ -5919,7 +6146,10 @@ class _GroupedGamesListState extends ConsumerState<_GroupedGamesList> {
         child: ListView.builder(
           controller: widget.controller,
           physics: const DesktopScrollPhysics(),
-          padding: const EdgeInsets.fromLTRB(20, 4, 20, 16),
+          padding:
+              isCompactWebLayout(context)
+                  ? const EdgeInsets.fromLTRB(12, 4, 12, 76)
+                  : const EdgeInsets.fromLTRB(20, 4, 20, 16),
           itemCount: widget.sections.length + (widget.footer == null ? 0 : 1),
           itemBuilder: (context, index) {
             if (index >= widget.sections.length) return widget.footer!;
@@ -6447,6 +6677,8 @@ class _FilterButtonState extends State<_FilterButton> {
       message:
           widget.hasActive
               ? '${widget.count} active filter${widget.count == 1 ? '' : 's'} · click to open/close, long-press to clear'
+              : isCompactWebLayout(context)
+              ? 'Filters and view'
               : 'Filters are shown in the right rail',
       child: ClickCursor(
         child: MouseRegion(
@@ -6551,7 +6783,7 @@ class _EmptyGames extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Center(
+    return _ProfileStatus(
       child: Padding(
         padding: const EdgeInsets.all(32),
         child: Column(
@@ -6585,7 +6817,7 @@ class _NoFilterResults extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Center(
+    return _ProfileStatus(
       child: Padding(
         padding: const EdgeInsets.all(32),
         child: Column(
@@ -6677,7 +6909,10 @@ class _EventsBodyState extends ConsumerState<_EventsBody> {
           child: ListView.separated(
             controller: _scrollController,
             physics: const DesktopScrollPhysics(),
-            padding: const EdgeInsets.fromLTRB(20, 12, 20, 24),
+            padding:
+                isCompactWebLayout(context)
+                    ? const EdgeInsets.fromLTRB(12, 12, 12, 76)
+                    : const EdgeInsets.fromLTRB(20, 12, 20, 24),
             itemCount: events.length,
             separatorBuilder: (_, __) => const SizedBox(height: 10),
             itemBuilder: (context, index) {
@@ -6702,7 +6937,7 @@ class _EmptyEvents extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Center(
+    return _ProfileStatus(
       child: Padding(
         padding: const EdgeInsets.all(32),
         child: Column(
@@ -6822,7 +7057,8 @@ class _EventRowState extends State<_EventRow> {
                           ),
                         ),
                         const SizedBox(height: 4),
-                        Row(
+                        Wrap(
+                          crossAxisAlignment: WrapCrossAlignment.center,
                           children: [
                             if (dates != null) ...[
                               const Icon(

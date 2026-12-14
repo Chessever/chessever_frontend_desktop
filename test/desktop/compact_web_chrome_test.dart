@@ -74,6 +74,57 @@ void main() {
     expect(isCompactWebViewport(const Size(1024, 768)), isFalse);
   });
 
+  testWidgets(
+    'ranking and player search uses the Home control above the dock',
+    (tester) async {
+      for (final kind in TabKind.values) {
+        expect(
+          phonePaneHasFloatingSearch(kind),
+          kind == TabKind.rankings || kind == TabKind.playerProfile,
+        );
+      }
+      await tester.binding.setSurfaceSize(const Size(320, 568));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+      var searches = 0;
+      Future<void> show(double keyboard) => tester.pumpWidget(
+        MaterialApp(
+          home: MediaQuery(
+            data: MediaQueryData(
+              size: const Size(320, 568),
+              viewInsets: EdgeInsets.only(bottom: keyboard),
+            ),
+            child: PhoneWebActions(
+              onSearch: () => searches++,
+              onPane: (_) {},
+              onProfile: ({onTodayOptions}) {},
+              onBotvinnik: () {},
+              child: const Column(
+                children: [
+                  Expanded(
+                    child: Stack(
+                      fit: StackFit.expand,
+                      children: [SizedBox.expand(), PhoneWorkspaceSearch()],
+                    ),
+                  ),
+                  SizedBox(height: 72),
+                ],
+              ),
+            ),
+          ),
+        ),
+      );
+      await show(0);
+      final search = find.byType(PhoneGlassButton);
+      expect(tester.getRect(search).bottomRight, const Offset(308, 486));
+      await tester.tap(search);
+      await tester.pumpAndSettle();
+      expect(searches, 1);
+      await tester.pump(const Duration(milliseconds: 250));
+    await show(220);
+      expect(search, findsNothing);
+    },
+  );
+
   testWidgets('phone header keeps Back, Search, and Menu in reach', (
     tester,
   ) async {

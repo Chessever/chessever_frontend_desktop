@@ -1,5 +1,65 @@
 part of '../panes/players_pane.dart';
 
+// Keep the last scrollable action clear of the shell's floating Search.
+const _rankingSearchClearance = SizedBox(height: 80);
+
+/// The page title below names the current destination. Only its ancestors
+/// belong in the phone bar, even while the ranking data is still loading.
+class _PhoneRankingBar extends StatelessWidget {
+  const _PhoneRankingBar({
+    required this.page,
+    required this.navigate,
+    required this.onBack,
+  });
+
+  final RankingsPage page;
+  final _Navigate navigate;
+  final VoidCallback onBack;
+
+  @override
+  Widget build(BuildContext context) {
+    final parent = switch (page) {
+      RankingsPage.category => ('Players', RankingsPage.players),
+      RankingsPage.country ||
+      RankingsPage.countryNews => ('Countries', RankingsPage.federations),
+      _ => null,
+    };
+    return SizedBox(
+      height: 48,
+      child: Row(
+        children: [
+          PhoneEventButton(
+            label: 'Back',
+            icon: const Icon(FIcons.chevronLeft, size: 26),
+            onPress: onBack,
+          ),
+          if (page == RankingsPage.hub)
+            const Expanded(child: _Title('Rankings'))
+          else ...[
+            Flexible(
+              child: _Action(
+                'Rankings',
+                () => navigate(rankingsHome),
+                link: true,
+              ),
+            ),
+            if (parent != null) ...[
+              const Icon(FIcons.chevronRight, size: 14, color: kWhiteColor70),
+              Flexible(
+                child: _Action(
+                  parent.$1,
+                  () => navigate(rankingsLocation(parent.$2)),
+                  link: true,
+                ),
+              ),
+            ],
+          ],
+        ],
+      ),
+    );
+  }
+}
+
 class _RankingPageFrame extends StatelessWidget {
   const _RankingPageFrame({required this.child, required this.maxWidth});
 
@@ -9,7 +69,13 @@ class _RankingPageFrame extends StatelessWidget {
   @override
   Widget build(BuildContext context) => LayoutBuilder(
     builder: (context, constraints) {
-      final gutter = constraints.maxWidth < 650 ? 16.0 : 24.0;
+      final phone = isCompactWebLayout(context);
+      final gutter =
+          phone
+              ? 12.0
+              : constraints.maxWidth < 650
+              ? 16.0
+              : 24.0;
       return Align(
         alignment: Alignment.topCenter,
         child: SizedBox(
@@ -19,7 +85,12 @@ class _RankingPageFrame extends StatelessWidget {
           ),
           child: Padding(
             padding: EdgeInsets.only(
-              top: constraints.maxWidth >= 940 ? 28 : 18,
+              top:
+                  phone
+                      ? 4
+                      : constraints.maxWidth >= 940
+                      ? 28
+                      : 18,
             ),
             child: child,
           ),
@@ -68,51 +139,60 @@ class _RankingGrid extends StatelessWidget {
 }
 
 class _Breadcrumbs extends StatelessWidget {
-  const _Breadcrumbs({
-    required this.navigate,
-    required this.current,
-    this.parent,
-  });
+  const _Breadcrumbs({required this.navigate, this.current, this.parent});
 
   final _Navigate navigate;
-  final String current;
+  final String? current;
   final (String, RankingsPage)? parent;
 
   @override
-  Widget build(BuildContext context) => Padding(
-    padding: const EdgeInsets.only(bottom: 14),
-    child: Wrap(
-      crossAxisAlignment: WrapCrossAlignment.center,
-      children: [
-        _Action(
-          'Rankings',
-          () => navigate(rankingsHome),
-          link: true,
-          compact: true,
-        ),
-        const Icon(FIcons.chevronRight, size: 13, color: kWhiteColor70),
-        if (parent case (final label, final page)?) ...[
-          _Action(
-            label,
-            () => navigate(rankingsLocation(page)),
-            link: true,
-            compact: true,
-          ),
-          const Icon(FIcons.chevronRight, size: 13, color: kWhiteColor70),
-        ],
-        Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 8),
-          child: Text(
-            current,
-            style: const TextStyle(color: kWhiteColor70, fontSize: 12),
-          ),
-        ),
-      ],
-    ),
-  );
+  Widget build(BuildContext context) =>
+      isCompactWebLayout(context)
+          ? const SizedBox.shrink()
+          : Padding(
+            padding: const EdgeInsets.only(bottom: 14),
+            child: Wrap(
+              crossAxisAlignment: WrapCrossAlignment.center,
+              children: [
+                _Action(
+                  'Rankings',
+                  () => navigate(rankingsHome),
+                  link: true,
+                  compact: true,
+                ),
+                const Icon(FIcons.chevronRight, size: 13, color: kWhiteColor70),
+                if (parent case (final label, final page)?) ...[
+                  _Action(
+                    label,
+                    () => navigate(rankingsLocation(page)),
+                    link: true,
+                    compact: true,
+                  ),
+                ],
+                if (current != null) ...[
+                  if (parent != null)
+                    const Icon(
+                      FIcons.chevronRight,
+                      size: 13,
+                      color: kWhiteColor70,
+                    ),
+                  Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 8),
+                    child: Text(
+                      current!,
+                      style: const TextStyle(
+                        color: kWhiteColor70,
+                        fontSize: 12,
+                      ),
+                    ),
+                  ),
+                ],
+              ],
+            ),
+          );
 }
 
-class _RankingHero extends StatelessWidget {
+class _RankingHero extends HookWidget {
   const _RankingHero({
     required this.title,
     required this.eyebrow,
@@ -123,7 +203,6 @@ class _RankingHero extends StatelessWidget {
     this.note,
     this.federation,
     this.federationOverview,
-    this.browsePlayers,
     this.showCountryFacts = false,
     this.allCountryPlayers = false,
     this.officialAverage = false,
@@ -138,7 +217,6 @@ class _RankingHero extends StatelessWidget {
   final RankingList list;
   final RankedFederation? federation;
   final FederationOverview? federationOverview;
-  final VoidCallback? browsePlayers;
   final bool showCountryFacts;
   final bool allCountryPlayers;
   final bool officialAverage;
@@ -146,6 +224,27 @@ class _RankingHero extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final phone = isCompactWebLayout(context);
+    final expanded = useState(false);
+    final header = Row(
+      children: [
+        if (federation != null) ...[
+          FederationFlag(federation: federation!.code, width: 34, height: 24),
+          const SizedBox(width: 10),
+        ],
+        Expanded(child: _Title(federation?.name ?? title)),
+        PhoneEventButton(
+          label:
+              expanded.value ? 'Hide ranking details' : 'Show ranking details',
+          icon: Icon(
+            expanded.value ? FIcons.chevronUp : FIcons.info,
+            size: 20,
+            color: kWhiteColor70,
+          ),
+          onPress: () => expanded.value = !expanded.value,
+        ),
+      ],
+    );
+    if (phone && !expanded.value) return header;
     final ratings =
         players.take(10).map((p) => p.rating(list)).whereType<int>().toList();
     final top = federationOverview?.topRating ?? ratings.firstOrNull;
@@ -180,7 +279,7 @@ class _RankingHero extends StatelessWidget {
         ('Under 20', federationOverview?.juniors),
       ],
     ];
-    return _Panel(
+    final details = _Panel(
       child: Padding(
         padding: const EdgeInsets.all(18),
         child: Column(
@@ -189,14 +288,12 @@ class _RankingHero extends StatelessWidget {
             Row(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                icon,
-                const SizedBox(width: 16),
+                if (!phone) ...[icon, const SizedBox(width: 16)],
                 Expanded(
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      _Title(title),
-                      const SizedBox(height: 5),
+                      if (!phone) ...[_Title(title), const SizedBox(height: 5)],
                       Text(
                         eyebrow,
                         style: const TextStyle(
@@ -205,34 +302,6 @@ class _RankingHero extends StatelessWidget {
                         ),
                       ),
                       const SizedBox(height: 8),
-                      if (phone && browsePlayers != null)
-                        DesktopRankingsButton(
-                          onPress: browsePlayers!,
-                          child: ConstrainedBox(
-                            constraints: const BoxConstraints(minHeight: 44),
-                            child: const Row(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                Flexible(
-                                  child: Text(
-                                    'Jump to players',
-                                    style: TextStyle(
-                                      color: kPrimaryColor,
-                                      fontWeight: FontWeight.w600,
-                                      fontSize: 14,
-                                    ),
-                                  ),
-                                ),
-                                SizedBox(width: 6),
-                                Icon(
-                                  FIcons.arrowDown,
-                                  size: 16,
-                                  color: kPrimaryColor,
-                                ),
-                              ],
-                            ),
-                          ),
-                        ),
                       _BodyCopy(description),
                       if (note != null) ...[
                         const SizedBox(height: 8),
@@ -311,6 +380,12 @@ class _RankingHero extends StatelessWidget {
         ),
       ),
     );
+    return phone
+        ? Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [header, details],
+        )
+        : details;
   }
 }
 
@@ -438,15 +513,7 @@ class _RatingIcon extends StatelessWidget {
       border: Border.all(color: kDividerColor),
       borderRadius: BorderRadius.circular(8),
     ),
-    child: Icon(
-      switch (list) {
-        RankingList.classical => FIcons.clock,
-        RankingList.rapid => FIcons.timer,
-        RankingList.blitz => FIcons.zap,
-      },
-      color: kPrimaryColor,
-      size: 20,
-    ),
+    child: Center(child: TempoIcon(category: list.name, size: 22)),
   );
 }
 
@@ -465,10 +532,21 @@ class _RankingFilters extends StatelessWidget {
   final List<Widget> groups;
 
   @override
-  Widget build(BuildContext context) => Padding(
-    padding: const EdgeInsets.only(bottom: 18),
-    child: Wrap(spacing: 24, runSpacing: 14, children: groups),
-  );
+  Widget build(BuildContext context) {
+    final phone = isCompactWebLayout(context);
+    return Padding(
+      padding: EdgeInsets.only(bottom: phone ? 10 : 18),
+      child:
+          phone
+              ? _RankingGrid(
+                columns: 2,
+                breakpoint: 580,
+                gap: 6,
+                children: groups,
+              )
+              : Wrap(spacing: 24, runSpacing: 14, children: groups),
+    );
+  }
 }
 
 class _FilterGroup<T> extends StatelessWidget {
@@ -487,35 +565,64 @@ class _FilterGroup<T> extends StatelessWidget {
   final bool wrap;
 
   @override
-  Widget build(BuildContext context) => Column(
-    mainAxisSize: MainAxisSize.min,
-    crossAxisAlignment: CrossAxisAlignment.start,
-    children: [
-      Text(
-        label,
-        style: const TextStyle(
-          color: kWhiteColor70,
-          fontSize: 12,
-          fontWeight: FontWeight.w600,
+  Widget build(BuildContext context) {
+    final phone = isCompactWebLayout(context);
+    if (phone && !wrap) {
+      return Semantics(
+        container: true,
+        label: label,
+        child: Row(
+          children: [
+            for (final (i, option) in options.indexed) ...[
+              if (i > 0) const SizedBox(width: 5),
+              Expanded(
+                child: _Action(
+                  option.label,
+                  () {
+                    if (selected != option.value) onChanged(option.value);
+                  },
+                  selected: selected == option.value,
+                  mark: option.mark,
+                  segment: true,
+                ),
+              ),
+            ],
+          ],
         ),
-      ),
-      const SizedBox(height: 6),
-      LayoutBuilder(
-        builder:
-            (context, constraints) => DesktopSegmentedTabs(
-              tabs: options,
-              selected: selected,
-              onChanged: (value) {
-                if (value != selected) onChanged(value);
-              },
-              wrap:
-                  wrap ||
-                  constraints.maxWidth <
-                      MediaQuery.textScalerOf(context).scale(280),
-            ),
-      ),
-    ],
-  );
+      );
+    }
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          label,
+          style: const TextStyle(
+            color: kWhiteColor70,
+            fontSize: 12,
+            fontWeight: FontWeight.w600,
+          ),
+        ),
+        const SizedBox(height: 6),
+        LayoutBuilder(
+          builder:
+              (context, constraints) => DesktopSegmentedTabs(
+                tabs: options,
+                selected: selected,
+                onChanged: (value) {
+                  if (value != selected) onChanged(value);
+                },
+                wrap:
+                    wrap ||
+                    constraints.maxWidth <
+                        MediaQuery.textScalerOf(
+                          context,
+                        ).scale(options.any((o) => o.mark != null) ? 330 : 280),
+              ),
+        ),
+      ],
+    );
+  }
 }
 
 class _RatingListOptions extends StatelessWidget {
@@ -529,7 +636,11 @@ class _RatingListOptions extends StatelessWidget {
     label: 'Rating list',
     options: [
       for (final option in RankingList.values)
-        DesktopSegmentedTab(value: option, label: option.label),
+        DesktopSegmentedTab(
+          value: option,
+          label: option.label,
+          mark: TempoIcon(category: option.name, size: 16),
+        ),
     ],
     selected: list,
     onChanged: select,
@@ -699,6 +810,8 @@ class _Action extends StatelessWidget {
     this.link = false,
     this.compact = false,
     this.square = false,
+    this.mark,
+    this.segment = false,
   });
   final String label;
   final VoidCallback onPress;
@@ -706,6 +819,8 @@ class _Action extends StatelessWidget {
   final bool link;
   final bool compact;
   final bool square;
+  final Widget? mark;
+  final bool segment;
 
   @override
   Widget build(BuildContext context) => DesktopRankingsButton(
@@ -715,25 +830,50 @@ class _Action extends StatelessWidget {
     borderRadius: square ? BorderRadius.zero : null,
     child: ConstrainedBox(
       constraints: BoxConstraints(
-        minHeight: compact ? 28 : desktopToolbarControlHeight,
+        minHeight:
+            isCompactWebLayout(context)
+                ? 44
+                : compact
+                ? 28
+                : desktopToolbarControlHeight,
       ),
       child: Padding(
         padding: EdgeInsets.symmetric(
-          horizontal: square ? 16 : (compact ? 9 : 12),
-          vertical: compact ? 7 : 9,
+          horizontal:
+              segment
+                  ? 2
+                  : square
+                  ? 16
+                  : (compact ? 9 : 12),
+          vertical:
+              segment
+                  ? 4
+                  : compact
+                  ? 7
+                  : 9,
         ),
-        child: Text(
-          label,
-          style: TextStyle(
-            color:
-                link
-                    ? kPrimaryColor
-                    : selected
-                    ? kWhiteColor
-                    : kWhiteColor70,
-            fontSize: compact ? 12 : 13,
-            fontWeight: FontWeight.w600,
-          ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            if (mark != null) ...[mark!, const SizedBox(width: 6)],
+            Flexible(
+              child: Text(
+                label,
+                textAlign: segment ? TextAlign.center : null,
+                style: TextStyle(
+                  color:
+                      link || (segment && selected)
+                          ? kPrimaryColor
+                          : selected
+                          ? kWhiteColor
+                          : kWhiteColor70,
+                  fontSize: compact ? 12 : 13,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+            ),
+          ],
         ),
       ),
     ),

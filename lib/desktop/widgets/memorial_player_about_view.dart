@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
 import 'package:chessever/desktop/widgets/desktop_scroll_controller.dart';
+import 'package:chessever/desktop/shell/compact_web_layout.dart';
 import 'package:chessever/repository/gamebase/memorial_player_about.dart';
 import 'package:chessever/screens/player_profile/provider/player_profile_provider.dart';
 import 'package:chessever/theme/app_theme.dart';
@@ -92,7 +93,10 @@ class _MemorialAboutContent extends StatelessWidget {
 
     return DesktopScrollHost(
       child: SingleChildScrollView(
-        padding: const EdgeInsets.fromLTRB(24, 24, 24, 32),
+        padding:
+            isCompactWebLayout(context)
+                ? const EdgeInsets.fromLTRB(12, 12, 12, 76)
+                : const EdgeInsets.fromLTRB(24, 24, 24, 32),
         child: Align(
           alignment: Alignment.topLeft,
           child: ConstrainedBox(

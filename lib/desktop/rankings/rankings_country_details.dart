@@ -28,6 +28,7 @@ class _CountryRankingFilters extends StatelessWidget {
                 if (list != option) select(option, all);
               },
               selected: list == option,
+              mark: TempoIcon(category: option.name, size: 16),
               square: true,
             ),
         ]),
@@ -69,60 +70,6 @@ class _CountryFilterGroup extends StatelessWidget {
       const SizedBox(height: 6),
       Wrap(spacing: 8, runSpacing: 8, children: options),
     ],
-  );
-}
-
-class _FollowFederationPlayers extends StatelessWidget {
-  const _FollowFederationPlayers({
-    required this.countryName,
-    required this.browse,
-  });
-
-  final String countryName;
-  final VoidCallback browse;
-
-  @override
-  Widget build(BuildContext context) => _Panel(
-    child: Padding(
-      padding: const EdgeInsets.all(16),
-      child: Wrap(
-        alignment: WrapAlignment.spaceBetween,
-        crossAxisAlignment: WrapCrossAlignment.center,
-        spacing: 16,
-        runSpacing: 12,
-        children: [
-          Row(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              const Padding(
-                padding: EdgeInsets.only(top: 1),
-                child: Icon(FIcons.bell, size: 20, color: kPrimaryColor),
-              ),
-              const SizedBox(width: 12),
-              Flexible(
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    _Title(
-                      'Follow players representing $countryName',
-                      small: true,
-                    ),
-                    const SizedBox(height: 4),
-                    const _BodyCopy(
-                      'Choose a player below and tap Follow on their profile '
-                      'to get notified when they play live.',
-                    ),
-                  ],
-                ),
-              ),
-            ],
-          ),
-          _Action('Browse players', browse),
-        ],
-      ),
-    ),
   );
 }
 

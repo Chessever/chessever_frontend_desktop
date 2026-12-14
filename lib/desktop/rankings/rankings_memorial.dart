@@ -191,7 +191,12 @@ class _MemorialPage extends HookConsumerWidget {
                   ],
                 ),
               ),
-              const SliverToBoxAdapter(child: SizedBox(height: 24)),
+              SliverToBoxAdapter(
+                child:
+                    isCompactWebLayout(context)
+                        ? _rankingSearchClearance
+                        : const SizedBox(height: 24),
+              ),
             ],
           );
         },

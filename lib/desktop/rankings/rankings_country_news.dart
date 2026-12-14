@@ -123,6 +123,7 @@ class _FederationNewsPage extends StatelessWidget {
                 ],
               ),
         ),
+        if (isCompactWebLayout(context)) _rankingSearchClearance,
       ],
     ),
   );

@@ -4,6 +4,7 @@ import 'package:chessever/desktop/news/news_cover.dart';
 import 'package:chessever/desktop/news/news_links.dart';
 import 'package:chessever/desktop/rankings/rankings_reader.dart';
 import 'package:chessever/desktop/services/desktop_web_navigation.dart';
+import 'package:chessever/desktop/shell/compact_web_layout.dart';
 import 'package:chessever/desktop/widgets/desktop_rankings_button.dart';
 import 'package:chessever/desktop/widgets/desktop_spinner.dart';
 import 'package:chessever/theme/app_theme.dart';
@@ -25,6 +26,11 @@ const _label = TextStyle(
 );
 const _body = TextStyle(color: kWhiteColor70, fontSize: 13, height: 1.5);
 
+EdgeInsets _editorialPadding(BuildContext context) =>
+    isCompactWebLayout(context)
+        ? const EdgeInsets.fromLTRB(16, 12, 16, 76)
+        : const EdgeInsets.all(20);
+
 class PlayerBiographyView extends StatelessWidget {
   const PlayerBiographyView({
     super.key,
@@ -45,7 +51,7 @@ class PlayerBiographyView extends StatelessWidget {
     ];
     return ListView(
       primary: false,
-      padding: const EdgeInsets.all(20),
+      padding: _editorialPadding(context),
       children: [
         const Text('Player biography', style: _heading),
         if (facts.isNotEmpty) ...[
@@ -132,7 +138,7 @@ class PlayerRelatedNewsView extends StatelessWidget {
     final site = Uri.https('chessever.com');
     return ListView(
       primary: false,
-      padding: const EdgeInsets.all(20),
+      padding: _editorialPadding(context),
       children: [
         Center(
           child: ConstrainedBox(
