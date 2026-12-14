@@ -289,7 +289,7 @@ void main() {
 
     expect(find.byIcon(Icons.arrow_back_rounded), findsOneWidget);
     expect(find.byIcon(Icons.arrow_forward_rounded), findsOneWidget);
-    expect(find.text('Players'), findsOneWidget);
+    expect(find.text('Prepare'), findsOneWidget);
 
     await tester.tap(find.byKey(const ValueKey('desktop-tab-back-button')));
     await tester.pump(const Duration(milliseconds: 200));
@@ -297,7 +297,7 @@ void main() {
 
     await tester.tap(find.byKey(const ValueKey('desktop-tab-forward-button')));
     await tester.pump(const Duration(milliseconds: 200));
-    expect(find.text('Players'), findsOneWidget);
+    expect(find.text('Prepare'), findsOneWidget);
   });
 }
 

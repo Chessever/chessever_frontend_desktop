@@ -971,15 +971,11 @@ class DesktopShell extends HookConsumerWidget {
                                 children: [
                                   if (compactWeb)
                                     CompactWebToolbar(
-                                      title: switch (tabsState.active?.kind) {
-                                        TabKind.tournaments => 'ChessEver',
-                                        TabKind.tournamentDetail ||
-                                        TabKind.eventDetail ||
-                                        TabKind.events => 'Events',
-                                        _ =>
-                                          tabsState.active?.title ??
-                                              'ChessEver',
-                                      },
+                                      title:
+                                          tabsState.isHomeVisible
+                                              ? 'ChessEver'
+                                              : tabsState.active?.title ??
+                                                  'ChessEver',
                                       onBack:
                                           tabsState.isHomeVisible
                                               ? null

@@ -19,6 +19,7 @@ import 'package:chessever/desktop/widgets/tournament_games_view.dart';
 import 'package:chessever/screens/tour_detail/games_tour/providers/live_tour_id_provider.dart';
 import 'package:chessever/desktop/services/desktop_web_location.dart';
 import 'package:chessever/desktop/services/desktop_web_navigation.dart';
+import 'package:chessever/desktop/state/desktop_page_title.dart';
 import 'package:chessever/desktop/state/desktop_tabs.dart';
 import 'package:chessever/repository/local_storage/tournament/games/games_local_storage.dart';
 import 'package:chessever/repository/supabase/game/games.dart';
@@ -78,6 +79,40 @@ void main() {
       '/events/open~TourId/results?edition=2026&tour=TourId',
     );
     expect(parseEventLocation(Uri.parse('/events/open/unknown')), isNull);
+  });
+
+  test('page titles follow the active workspace and event section', () {
+    final container = ProviderContainer();
+    addTearDown(container.dispose);
+    final tabs = container.read(desktopTabsProvider.notifier);
+    final directory = tabs.open(TabKind.events);
+    expect(container.read(desktopPageTitleProvider), 'Chess Events');
+
+    final event = openEventLocation(
+      container,
+      parseEventLocation(Uri.parse('/events/winter-open/games'))!,
+      card: EventCardData.preview(
+        slug: 'winter-open',
+        title: 'Winter Open',
+        state: 'live',
+      ),
+    );
+    expect(container.read(desktopTabsProvider).active?.title, 'Winter Open');
+    expect(container.read(desktopPageTitleProvider), 'Winter Open Games');
+
+    openEventLocation(
+      container,
+      parseEventLocation(Uri.parse('/events/winter-open/schedule'))!,
+    );
+    expect(container.read(desktopTabsProvider).activeId, event);
+    expect(container.read(desktopPageTitleProvider), 'Winter Open Schedule');
+
+    tabs.open(TabKind.players);
+    expect(container.read(desktopPageTitleProvider), 'Prepare');
+    tabs.activate(directory);
+    expect(container.read(desktopPageTitleProvider), 'Chess Events');
+    tabs.showHome();
+    expect(container.read(desktopPageTitleProvider), isNull);
   });
 
   test(
@@ -264,6 +299,7 @@ void main() {
     );
     await tester.pumpAndSettle();
     expect(find.text('Autumn Open'), findsOneWidget);
+    expect(container.read(desktopPageTitleProvider), 'Autumn Open');
     expect(find.text('An open tournament.'), findsOneWidget);
     expect(find.text('Players'), findsOneWidget);
     expect(find.text('Games'), findsNothing);
@@ -275,6 +311,7 @@ void main() {
     await tester.tap(find.text('Players'));
     await tester.pump();
     expect(sections, [null, 'players']);
+    expect(container.read(desktopPageTitleProvider), 'Autumn Open Players');
     expect(find.text('Autumn Open'), findsOneWidget);
     expect(find.text('An open tournament.'), findsNothing);
     roster.complete(

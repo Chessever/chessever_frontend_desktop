@@ -1199,7 +1199,7 @@ class _EventPage extends HookConsumerWidget {
                     if (loadingTabs) const _EventTabsPending(),
                     for (final item in visibleSections) ...[
                       _EventTextButton(
-                        label: _capitalized(item.name),
+                        label: item.label,
                         selected:
                             (section == item &&
                                 (!isGames || normalized.coverage == null)) ||
