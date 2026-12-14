@@ -737,6 +737,8 @@ void main() {
       );
       final title = switch (page) {
         SitePage.apps => 'Your chess workspace.\nRight in your browser.',
+        SitePage.desktop => 'Follow live chess.\nPrepare with confidence.',
+        SitePage.mobile => 'Follow live chess\nwith ChessEver',
         SitePage.watch || SitePage.watchAbout => 'CHESSEVER WATCH',
         _ => document.title,
       };

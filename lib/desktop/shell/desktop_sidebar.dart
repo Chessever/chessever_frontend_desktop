@@ -401,6 +401,10 @@ class _SidebarBodyState extends ConsumerState<_SidebarBody> {
                   if (showDownload)
                     DesktopSidebarDownloadButton(
                       expanded: widget.expanded,
+                      onPress:
+                          widget.readOnlyPreview
+                              ? null
+                              : () => _openSitePage(SitePage.desktop),
                       collapsedSize: density.rowHeight,
                       expandedHeight: density.premiumExpandedHeight,
                       topPadding: 0,

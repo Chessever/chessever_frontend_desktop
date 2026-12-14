@@ -6,6 +6,8 @@ import 'package:chessever/desktop/events/phone_event_header.dart'
 import 'package:chessever/desktop/shell/phone_web_home.dart';
 import 'package:chessever/desktop/site_pages/site_page_model.dart';
 import 'package:chessever/theme/app_theme.dart';
+import 'package:chessever/web/web_document_base.dart';
+import 'package:chessever/web/web_mount.dart';
 
 /// Keep visitor navigation outside the inert sign-in preview. A tap can
 /// browse a public address without starting an anonymous app session,
@@ -21,6 +23,11 @@ class PhoneVisitorDock extends StatelessWidget {
   final ValueChanged<Uri> open;
 
   void _menu(BuildContext context) {
+    final base = webDocumentBase();
+    final mobile =
+        base.scheme == 'https' || base.scheme == 'http'
+            ? webOwnUrl(base, SitePage.mobile.path, webMountPathOf(base))
+            : SitePage.mobile.webAppUri;
     showPhoneEventSheet(context, [
       const Padding(
         padding: EdgeInsets.fromLTRB(8, 16, 8, 8),
@@ -47,7 +54,7 @@ class PhoneVisitorDock extends StatelessWidget {
         (FIcons.gamepad2, 'Play', Uri.https('app.chessever.com', '/play')),
         (FIcons.video, SitePage.watch.label, SitePage.watch.webAppUri),
         (FIcons.users, SitePage.creators.label, SitePage.creators.webAppUri),
-        (FIcons.smartphone, 'Get the app', SitePage.apps.webAppUri),
+        (FIcons.smartphone, 'Get the app', mobile),
       ])
         PhoneEventAction(
           label: item.$2,

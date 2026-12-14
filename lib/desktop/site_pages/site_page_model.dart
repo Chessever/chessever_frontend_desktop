@@ -43,6 +43,8 @@ enum SitePage {
   static const marketingPages = [
     followchessAlternative,
     apps,
+    mobile,
+    desktop,
     chessbaseAlternative,
   ];
 

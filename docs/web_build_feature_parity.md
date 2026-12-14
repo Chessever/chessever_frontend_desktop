@@ -68,7 +68,13 @@ profiles, Opening Training, Game Analysis, MCP setup, and Terminal also open
 inside the native workspace. Website-only destinations, downloads, and external
 links retain their public addresses.
 The marketing layouts follow the website page bodies, with the original
-product screenshots bundled in `assets/marketing/`.
+product screenshots bundled in `assets/marketing/`. Download app opens
+`/mobile` from the compact menu and `/desktop` from the wide browser sidebar.
+Both pages support tapping or swiping between examples and enlarging a
+screenshot. `/download` and `/download/app` use the same installer list.
+Phones see store links first unless a `platform=windows|linux|macos` hint
+promotes a desktop option. The Apple Silicon and Intel DMGs stay separate.
+The four public installer links keep HTTPS and bypass the desktop updater.
 
 More in the sidebar and compact menu opens Watch, Chess Creators, How to use,
 and Feedback. Premium has a separate sidebar entry. Learn, Chess.com Events,

@@ -4,6 +4,7 @@ import 'package:forui/forui.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
 import 'package:chessever/chat/botvinnik_provider.dart';
+import 'package:chessever/desktop/services/desktop_web_location.dart';
 import 'package:chessever/desktop/services/editorial/inbox_provider.dart';
 import 'package:chessever/desktop/shell/compact_web_chrome.dart';
 import 'package:chessever/desktop/shell/compact_web_layout.dart';
@@ -242,6 +243,19 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(find.text('My profile'));
       await tester.pumpAndSettle();
+      expect(actions.last, 'profile');
+      final container = ProviderScope.containerOf(
+        tester.element(find.text('Open profile')),
+        listen: false,
+      );
+      await tester.tap(find.text('Open profile'));
+      await tester.pumpAndSettle();
+      final download = find.text('Download app');
+      await tester.scrollUntilVisible(download, 160);
+      await tester.tap(download);
+      await tester.pumpAndSettle();
+      expect(download, findsNothing);
+      expect(container.read(desktopWebLocationProvider), '/mobile');
       expect(actions.last, 'profile');
     },
   );

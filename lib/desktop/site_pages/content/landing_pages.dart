@@ -37,7 +37,7 @@ const kDesktopPage = SitePageDocument(
       'Follow tournaments, understand games with Game Report, and build your '
       'preparation from ChessEver, Chess.com, and Lichess—all in one desktop workspace.',
   blocks: [
-    SiteCallToAction(label: 'Download ChessEver Desktop', href: '/download'),
+    SiteCallToAction(label: 'Download ChessEver Desktop', href: '#download'),
     SiteHeading('Follow the game. Understand what changed it.'),
     SiteParagraph([
       SiteSpan(

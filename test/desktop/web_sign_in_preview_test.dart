@@ -105,6 +105,12 @@ void main() {
       'https://chessever.com/rankings',
     ]);
     expect(find.text('Explore ChessEver'), findsNothing);
+    await tester.tap(item('Menu'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Get the app'));
+    await tester.pumpAndSettle();
+    expect(opened.last, SitePage.mobile.webAppUri);
+    expect(find.text('Explore ChessEver'), findsNothing);
     tester.view.viewInsets = const FakeViewPadding(bottom: 220);
     await tester.pumpAndSettle();
     expect(item('Menu'), findsNothing);
@@ -161,6 +167,8 @@ void main() {
       expect(view.document.page, page);
       final title = switch (page) {
         SitePage.apps => 'Your chess workspace.\nRight in your browser.',
+        SitePage.desktop => 'Follow live chess.\nPrepare with confidence.',
+        SitePage.mobile => 'Follow live chess\nwith ChessEver',
         SitePage.watch => 'CHESSEVER WATCH',
         SitePage.watchAbout => 'Event coverage',
         _ => view.document.title,
