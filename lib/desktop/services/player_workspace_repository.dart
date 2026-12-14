@@ -1157,6 +1157,7 @@ class PlayerWorkspaceRepository {
     bool replace = false,
     bool resumeStaging = false,
     int skipGames = 0,
+    int startOffset = 0,
     required Future<void> Function(PlayerWorkspaceStreamCommit commit) onCommit,
     Future<bool> Function()? persistStorage,
     OperationCancellationToken? cancellationToken,
@@ -1186,7 +1187,12 @@ class PlayerWorkspaceRepository {
     var newGames = 0;
     var consumed = skipGames;
 
-    final splitter = PgnStreamSplitter(skipGames: skipGames);
+    // [startOffset]: a PGN file resumed at its saved byte offset.
+    final splitter = PgnStreamSplitter(
+      skipGames: skipGames,
+      startOffset: startOffset,
+    );
+    var byteOffset = startOffset;
     final pending = <PgnStreamGame>[];
     var pendingBytes = 0;
     var openedAt = DateTime.now();
@@ -1218,9 +1224,11 @@ class PlayerWorkspaceRepository {
         newGames += fresh.length;
       }
       consumed += batch.length;
+      byteOffset = batch.last.endOffset;
       await onCommit(
         PlayerWorkspaceStreamCommit(
           gamesRead: consumed,
+          byteOffset: byteOffset,
           fileGames: fileGames,
           newGames: newGames,
           targetPath: targetPath,
@@ -2573,6 +2581,7 @@ class PlayerWorkspaceSourceSignal {
 class PlayerWorkspaceStreamCommit {
   const PlayerWorkspaceStreamCommit({
     required this.gamesRead,
+    this.byteOffset = 0,
     required this.fileGames,
     required this.newGames,
     required this.targetPath,
@@ -2581,6 +2590,10 @@ class PlayerWorkspaceStreamCommit {
 
   /// Games read from the body so far (the cursor's `gamesConsumed`).
   final int gamesRead;
+
+  /// Where the next unread game starts in the source bytes: a PGN file
+  /// resumes here (contract 4.3, step 5).
+  final int byteOffset;
 
   /// Games in the file being written now.
   final int fileGames;

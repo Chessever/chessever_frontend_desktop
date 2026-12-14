@@ -687,4 +687,14 @@ class _NoRunner implements ImportJobRunner {
 
   @override
   Future<void> stop(String profileId, PlayerWorkspaceAccount account) async {}
+
+  @override
+  bool pgnFilesReachable(List<String> paths) => false;
+
+  @override
+  Future<void> resumePgnImport(
+    String profileId,
+    List<String> paths, {
+    required int byteOffset,
+  }) async {}
 }

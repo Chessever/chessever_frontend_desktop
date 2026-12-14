@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:io';
 import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
@@ -83,6 +84,17 @@ abstract interface class ImportJobRunner {
   });
 
   Future<void> stop(String profileId, PlayerWorkspaceAccount account);
+
+  /// Whether a PGN import's files can be read again (a browser tab, or a
+  /// file moved or deleted since, cannot).
+  bool pgnFilesReachable(List<String> paths);
+
+  /// Continues a PGN import at [byteOffset].
+  Future<void> resumePgnImport(
+    String profileId,
+    List<String> paths, {
+    required int byteOffset,
+  });
 }
 
 class WorkspaceImportJobRunner implements ImportJobRunner {
@@ -125,6 +137,30 @@ class WorkspaceImportJobRunner implements ImportJobRunner {
   @override
   Future<void> stop(String profileId, PlayerWorkspaceAccount account) {
     return _workspace.cancelAccountOperation(account, playerId: profileId);
+  }
+
+  @override
+  bool pgnFilesReachable(List<String> paths) {
+    if (kIsWeb || paths.isEmpty) return false;
+    try {
+      return paths.every((path) => File(path).existsSync());
+    } catch (_) {
+      return false;
+    }
+  }
+
+  @override
+  Future<void> resumePgnImport(
+    String profileId,
+    List<String> paths, {
+    required int byteOffset,
+  }) async {
+    if (!_workspace.canDownloadSourcesQuietly) throw const ImportNeedsPremium();
+    await _workspace.importManualPgnPaths(
+      paths: paths,
+      playerId: profileId,
+      resumeByteOffset: byteOffset,
+    );
   }
 }
 
@@ -367,7 +403,8 @@ class ImportJobsNotifier extends StateNotifier<ImportJobsState>
     final tasks = [
       for (final task in job.tasks)
         if (task.source == ImportSource.pgnFile &&
-            task.phase == ImportPhase.paused)
+            task.phase == ImportPhase.paused &&
+            !_runner.pgnFilesReachable(_pgnPaths(task)))
           () {
             changed = true;
             return task.copyWith(
@@ -918,11 +955,18 @@ class ImportJobsNotifier extends StateNotifier<ImportJobsState>
     final task = job?.task(accountKey);
     if (job == null || task == null) return;
     final now = _clock();
+    final byteOffset = cursor['byteOffset'];
+    final size = task.cursor.sizeBytes;
     final next = task.copyWith(
       counts: task.counts.copyWith(
         received: math.max(task.counts.received, gamesRead),
         committed: fileGames,
         newGames: newGames,
+        // A PGN file: how far through its bytes the import is.
+        readFraction:
+            byteOffset is int && size != null && size > 0
+                ? (byteOffset / size).clamp(0.0, 1.0).toDouble()
+                : null,
       ),
       cursor: task.cursor.merged(cursor),
       // A landed batch resets the retry budget (contract 7.2).
@@ -1048,6 +1092,10 @@ class ImportJobsNotifier extends StateNotifier<ImportJobsState>
     if (job == null || task == null || task.phase.isRunning) return;
     if (task.phase == ImportPhase.done) return;
     _cancelRetry(job.profileId, accountKey);
+    if (task.source == ImportSource.pgnFile) {
+      await _resumePgn(job, task);
+      return;
+    }
     final account = _runner.accountFor(job.profileId, accountKey);
     if (account == null) {
       // The account or the player was removed meanwhile.
@@ -1106,6 +1154,73 @@ class ImportJobsNotifier extends StateNotifier<ImportJobsState>
         immediate: true,
       );
       _maybeFinish(jobId);
+    }
+  }
+
+  Future<void> _resumePgn(ImportJob job, ImportTask task) async {
+    final paths = _pgnPaths(task);
+    if (!_runner.pgnFilesReachable(paths)) {
+      _put(
+        job.withTask(
+          task.copyWith(
+            phase: ImportPhase.failed,
+            phaseStartedAtMs: _clock(),
+            clearPauseReason: true,
+            error: const ImportTaskError(
+              code: ImportErrorCode.unknown,
+              message:
+                  'The file is no longer where it was. Import it again: '
+                  'saved games are kept and nothing is added twice.',
+            ),
+          ),
+        ),
+        immediate: true,
+      );
+      _maybeFinish(job.id);
+      return;
+    }
+    _put(
+      job
+          .withTask(task.moved(ImportPhase.queued, _clock()))
+          .copyWith(clearFinishedAt: true, clearNoticeSent: true, seen: false),
+    );
+    var needsPremium = false;
+    try {
+      await _runner.resumePgnImport(
+        job.profileId,
+        paths,
+        byteOffset: task.cursor.byteOffset,
+      );
+    } on ImportNeedsPremium {
+      needsPremium = true;
+    } catch (error) {
+      debugPrint('PGN import resume failed: $error');
+    }
+    final after = state.job(job.id)?.task(task.accountKey);
+    if (after != null && after.phase == ImportPhase.queued) {
+      _put(
+        state
+            .job(job.id)!
+            .withTask(
+              after.copyWith(
+                phase: ImportPhase.failed,
+                phaseStartedAtMs: _clock(),
+                error: ImportTaskError(
+                  code:
+                      needsPremium
+                          ? ImportErrorCode.needsPremium
+                          : ImportErrorCode.unknown,
+                  message:
+                      needsPremium
+                          ? 'Downloading games needs Premium'
+                          : "This import couldn't continue. Import the file "
+                              'again.',
+                ),
+              ),
+            ),
+        immediate: true,
+      );
+      _maybeFinish(job.id);
     }
   }
 
@@ -1308,6 +1423,11 @@ class ImportJobsNotifier extends StateNotifier<ImportJobsState>
 }
 
 String _key(String profileId, String accountKey) => '$profileId|$accountKey';
+
+List<String> _pgnPaths(ImportTask task) {
+  final raw = task.cursor.fields['paths'];
+  return raw is List ? [for (final path in raw) '$path'] : const [];
+}
 
 String _slug(String label) =>
     label.toLowerCase().replaceAll(RegExp(r'[^a-z0-9]+'), '_');

@@ -57,6 +57,22 @@ class _FakeRunner implements ImportJobRunner {
   Future<void> stop(String profileId, PlayerWorkspaceAccount account) async {
     stopped.add(profileId);
   }
+
+  final reachable = <String>{};
+  final pgnResumes = <(String, List<String>, int)>[];
+
+  @override
+  bool pgnFilesReachable(List<String> paths) =>
+      paths.isNotEmpty && paths.every(reachable.contains);
+
+  @override
+  Future<void> resumePgnImport(
+    String profileId,
+    List<String> paths, {
+    required int byteOffset,
+  }) async {
+    pgnResumes.add((profileId, paths, byteOffset));
+  }
 }
 
 const _lichess = PlayerWorkspaceAccount(
@@ -502,6 +518,65 @@ void main() {
         cursor: const {'etag': '"e"'},
       );
       expect(importJobsNeedQuitConfirm(jobs.state), isTrue);
+      jobs.dispose();
+    });
+  });
+
+  ImportJobsFile storedPgn() => ImportJobsFile(
+    jobs: [
+      ImportJob(
+        id: 'j_pgn',
+        kind: ImportJobKind.import,
+        profileId: 'p1',
+        profileName: 'Magnus Carlsen',
+        createdAtMs: now,
+        tasks: [
+          const ImportTask(
+            id: 't_pgn',
+            source: ImportSource.pgnFile,
+            accountKey: 'source:manual',
+            label: 'games',
+            phase: ImportPhase.parsing,
+            cursor: ImportCursor({
+              'paths': ['/data/games.pgn'],
+              'byteOffset': 40960,
+              'sizeBytes': 81920,
+            }),
+          ),
+        ],
+      ),
+    ],
+  );
+
+  test('a PGN import cut by a quit continues at its byte offset', () {
+    fakeAsync((async) {
+      store.file = storedPgn();
+      runner.reachable.add('/data/games.pgn');
+      final jobs = make();
+      async.flushMicrotasks();
+      expect(
+        jobs.state.open.single.tasks.single.pauseReason,
+        ImportPauseReason.quit,
+      );
+      async.elapse(const Duration(seconds: 6));
+      final resume = runner.pgnResumes.single;
+      expect(resume.$1, 'p1');
+      expect(resume.$2, ['/data/games.pgn']);
+      expect(resume.$3, 40960);
+      jobs.dispose();
+    });
+  });
+
+  test('a PGN whose file is gone asks to import it again', () {
+    fakeAsync((async) {
+      store.file = storedPgn();
+      final jobs = make();
+      async.flushMicrotasks();
+      final task = jobs.state.jobs.single.tasks.single;
+      expect(task.phase, ImportPhase.failed);
+      expect(task.error!.message, contains('Import the file again'));
+      async.elapse(const Duration(seconds: 6));
+      expect(runner.pgnResumes, isEmpty);
       jobs.dispose();
     });
   });

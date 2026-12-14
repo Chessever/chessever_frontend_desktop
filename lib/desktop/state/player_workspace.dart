@@ -1829,16 +1829,32 @@ class PlayerWorkspaceNotifier extends StateNotifier<PlayerWorkspaceState> {
     );
   }
 
-  Future<void> importManualPgnPaths({required List<String> paths}) async {
-    final importAllowed = await (_pgnImportGuard?.call() ?? Future.value(true));
-    if (!mounted) return;
-    if (!importAllowed) {
-      throw DesktopPremiumRequiredException(
-        DesktopAccessReason.premiumPgnImport.code,
-      );
+  /// Imports PGN files into the selected player (or [playerId], a resume
+  /// the import jobs start: quietly, never presenting a paywall). A single
+  /// plain `.pgn` file on desktop streams in batches from
+  /// [resumeByteOffset], so an import cut by a quit continues where it
+  /// stopped (hub import-progress contract 4.3, step 5).
+  Future<void> importManualPgnPaths({
+    required List<String> paths,
+    String? playerId,
+    int resumeByteOffset = 0,
+  }) async {
+    final interactive = playerId == null;
+    if (interactive) {
+      final importAllowed =
+          await (_pgnImportGuard?.call() ?? Future.value(true));
+      if (!mounted) return;
+      if (!importAllowed) {
+        throw DesktopPremiumRequiredException(
+          DesktopAccessReason.premiumPgnImport.code,
+        );
+      }
     }
-    if (!_admits(DesktopAction.acquireSource)) return;
-    final player = state.selectedPlayer;
+    if (!_admits(DesktopAction.acquireSource, interactive: interactive)) {
+      return;
+    }
+    final player =
+        playerId == null ? state.selectedPlayer : _playerById(playerId);
     if (player == null) return;
     final cleanLabel = localChessDatabaseDisplayNameForPaths(paths);
     const source = PlayerWorkspaceSource.manual;
@@ -1858,6 +1874,19 @@ class PlayerWorkspaceNotifier extends StateNotifier<PlayerWorkspaceState> {
     );
     _setOperation(operationKey, source, 'Scanning manual PGN...', null);
     try {
+      final streamPath = _streamablePgnFile(paths);
+      if (streamPath != null) {
+        await _importPgnFileStreamed(
+          player: player,
+          path: streamPath,
+          label: cleanLabel,
+          scope: scope,
+          operationKey: operationKey,
+          resumeByteOffset: resumeByteOffset,
+          select: interactive || state.selectedPlayerId == player.id,
+        );
+        return;
+      }
       final downloaded = await _workspaceRepository.readManualPgnPaths(
         paths: paths,
         cancellationToken: scope.token,
@@ -1888,6 +1917,127 @@ class PlayerWorkspaceNotifier extends StateNotifier<PlayerWorkspaceState> {
         await _drainPendingCombinedRebuilds();
       }
     }
+  }
+
+  /// One plain `.pgn` file this machine can read again: it streams, and its
+  /// byte offset is a resume point. Archives, databases, folders, several
+  /// files and the browser (whose picked files do not outlive the tab) use
+  /// the whole-file scan.
+  String? _streamablePgnFile(List<String> paths) {
+    if (kIsWeb || paths.length != 1) return null;
+    final path = paths.single.trim();
+    if (!path.toLowerCase().endsWith('.pgn')) return null;
+    try {
+      return File(path).existsSync() ? path : null;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  Future<void> _importPgnFileStreamed({
+    required PlayerWorkspacePlayer player,
+    required String path,
+    required String label,
+    required _PlayerWorkspaceOperationScope scope,
+    required String operationKey,
+    required int resumeByteOffset,
+    required bool select,
+  }) async {
+    const source = PlayerWorkspaceSource.manual;
+    final file = File(path);
+    final size = await file.length();
+    final start = resumeByteOffset.clamp(0, size);
+    _reportSourceCursor(operationKey, <String, Object?>{
+      'paths': <String>[path],
+      'sizeBytes': size,
+      'byteOffset': start,
+      'fileIndex': 0,
+      'fileCount': 1,
+    });
+    final account = PlayerWorkspaceAccount(
+      source: source,
+      username: label,
+      displayName: label,
+    );
+    final target = await _workspaceRepository.sourcePgnPath(
+      playerId: player.id,
+      playerName: player.displayName,
+      fideId: player.fideId,
+      source: source,
+      username: label,
+    );
+    scope.token.throwIfCanceled();
+    var lastShown = -1;
+    final imported = await _workspaceRepository.commitStreamedPgn(
+      path: target,
+      body: file.openRead(start),
+      startOffset: start,
+      playerAliases: _aliasesFor(player, account),
+      playerFideId: player.fideId,
+      persistStorage: persistImportStorage,
+      cancellationToken: scope.token,
+      onCommit: (commit) async {
+        _reportSourceBatch(
+          operationKey,
+          gamesRead: commit.fileGames,
+          fileGames: commit.fileGames,
+          newGames: commit.newGames,
+          cursor: <String, Object?>{
+            'byteOffset': commit.byteOffset,
+            'committed': commit.fileGames,
+            'targetPath': target,
+          },
+        );
+        _setOperation(
+          operationKey,
+          source,
+          'Importing manual PGN...',
+          size <= 0 ? null : commit.byteOffset / size,
+        );
+        if (commit.fileGames == lastShown || _isPlayerDeleted(player.id)) {
+          return;
+        }
+        lastShown = commit.fileGames;
+        // The games read so far are already in the library.
+        await _upsertPlayer(
+          _latestPlayer(player).withAccount(
+            (_matchingAccount(_latestPlayer(player), account) ?? account)
+                .copyWith(pgnPath: target, gameCount: commit.fileGames),
+          ),
+          select: select,
+        );
+      },
+    );
+    scope.token.throwIfCanceled();
+    if (_isPlayerDeleted(player.id)) return;
+    final now = DateTime.now().millisecondsSinceEpoch;
+    final nextAccount = account.copyWith(
+      pgnPath: imported.path,
+      lastSyncAtMs: now,
+      availableGameCount: imported.stats.gameCount,
+      gameCount: imported.stats.gameCount,
+      newGameCount: imported.stats.newGameCount,
+      winCount: imported.stats.winCount,
+      drawCount: imported.stats.drawCount,
+      lossCount: imported.stats.lossCount,
+      clearError: true,
+    );
+    final nextPlayer = _latestPlayer(player).withAccount(nextAccount);
+    await _upsertPlayer(nextPlayer, select: select);
+    await _registerPlayerDatabasePathBestEffort(
+      player: nextPlayer,
+      source: source,
+      path: imported.path,
+      gameCount: imported.stats.gameCount,
+      indexedAtMs: now,
+    );
+    _reportSourceCommitted(
+      operationKey,
+      gameCount: imported.stats.gameCount,
+      newGames: imported.stats.newGameCount,
+    );
+    _clearOperation(operationKey);
+    _pendingCombinedRebuildPlayerIds.add(player.id);
   }
 
   Future<void> _importManualDownloadedPgn({

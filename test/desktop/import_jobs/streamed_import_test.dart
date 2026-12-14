@@ -253,4 +253,30 @@ void main() {
     expect(await File('${account().pgnPath!}.next.pgn').exists(), isFalse);
     expect(account().gameCount, 120);
   });
+
+  test('a PGN file streams in and resumes at its byte offset', () async {
+    final source = File('${temp.path}/games.pgn');
+    final bytes = _pgn(2500);
+    await source.writeAsBytes(bytes);
+    final splitter = PgnStreamSplitter();
+    final cut = [...splitter.addBytes(bytes), ...splitter.close()];
+    final offset = cut[999].endOffset;
+
+    await workspace.importManualPgnPaths(
+      paths: [source.path],
+      playerId: workspace.state.players.single.id,
+      resumeByteOffset: offset,
+    );
+    PlayerWorkspaceAccount manual() =>
+        workspace.state.players.single.account(PlayerWorkspaceSource.manual)!;
+    expect(manual().gameCount, 1500, reason: 'only the rest of the file');
+
+    // The whole file again: dedupe keeps one copy of the 1,500.
+    await workspace.importManualPgnPaths(paths: [source.path]);
+    final games = splitPgnText(await File(manual().pgnPath!).readAsString());
+    expect(games, hasLength(2500));
+    expect(games.map(importGameKey).toSet(), hasLength(2500));
+    final task = jobs.state.jobs.first.tasks.single;
+    expect(task.cursor.byteOffset, bytes.length);
+  });
 }
