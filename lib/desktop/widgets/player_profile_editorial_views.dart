@@ -7,6 +7,7 @@ import 'package:chessever/desktop/services/desktop_web_navigation.dart';
 import 'package:chessever/desktop/shell/compact_web_layout.dart';
 import 'package:chessever/desktop/widgets/desktop_rankings_button.dart';
 import 'package:chessever/desktop/widgets/desktop_spinner.dart';
+import 'package:chessever/desktop/widgets/desktop_toast.dart';
 import 'package:chessever/theme/app_theme.dart';
 import 'package:flutter/widgets.dart';
 import 'package:forui/forui.dart';
@@ -24,11 +25,12 @@ const _label = TextStyle(
   fontWeight: FontWeight.w600,
   fontSize: 14,
 );
-const _body = TextStyle(color: kWhiteColor70, fontSize: 13, height: 1.5);
+const _body = TextStyle(color: kWhiteColor70, fontSize: 14, height: 1.5);
+const _paragraph = TextStyle(color: kWhiteColor, fontSize: 15, height: 1.6);
 
 EdgeInsets _editorialPadding(BuildContext context) =>
     isCompactWebLayout(context)
-        ? const EdgeInsets.fromLTRB(16, 12, 16, 76)
+        ? const EdgeInsets.fromLTRB(16, 12, 16, 128)
         : const EdgeInsets.all(20);
 
 class PlayerBiographyView extends StatelessWidget {
@@ -49,67 +51,91 @@ class PlayerBiographyView extends StatelessWidget {
       if (birthday != null && birthday!.trim().isNotEmpty) ('Born', birthday!),
       if (title != null && title!.trim().isNotEmpty) ('Chess title', title!),
     ];
-    return ListView(
+    return SingleChildScrollView(
       primary: false,
       padding: _editorialPadding(context),
-      children: [
-        const Text('Player biography', style: _heading),
-        if (facts.isNotEmpty) ...[
-          const SizedBox(height: 16),
-          Wrap(
-            spacing: 24,
-            runSpacing: 10,
+      child: Center(
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 720),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              for (final (label, value) in facts)
-                Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
+              const Text('Player biography', style: _heading),
+              if (facts.isNotEmpty) ...[
+                const SizedBox(height: 16),
+                Wrap(
+                  spacing: 24,
+                  runSpacing: 10,
                   children: [
-                    Text(label, style: _body),
-                    Text(value, style: _label),
+                    for (final (label, value) in facts)
+                      Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(label, style: _body),
+                          Text(value, style: _label),
+                        ],
+                      ),
                   ],
                 ),
-            ],
-          ),
-        ],
-        for (final paragraph in biography.summary) ...[
-          const SizedBox(height: 12),
-          Text(paragraph, style: _body),
-        ],
-        if (biography.achievements.isNotEmpty) ...[
-          const SizedBox(height: 24),
-          const Text('Career highlights', style: _heading),
-          for (final achievement in biography.achievements)
-            Padding(
-              padding: const EdgeInsets.only(top: 10),
-              child: Text(
-                [
-                  if (achievement.year case final year?) year,
-                  achievement.label,
-                ].join(' · '),
-                style: _body,
-              ),
-            ),
-        ],
-        if (biography.sources.isNotEmpty) ...[
-          const SizedBox(height: 24),
-          const Text('Sources', style: _heading),
-          const SizedBox(height: 8),
-          Wrap(
-            spacing: 8,
-            runSpacing: 8,
-            children: [
-              for (final source in biography.sources)
-                _EditorialAction(
-                  source.label,
-                  () => unawaited(
-                    launchUrl(source.url, mode: LaunchMode.externalApplication),
+              ],
+              for (final paragraph in biography.summary) ...[
+                const SizedBox(height: 12),
+                Text(paragraph, style: _paragraph),
+              ],
+              if (biography.achievements.isNotEmpty) ...[
+                const SizedBox(height: 24),
+                const Text('Career highlights', style: _heading),
+                for (final achievement in biography.achievements)
+                  Container(
+                    margin: const EdgeInsets.only(top: 12),
+                    padding: const EdgeInsetsDirectional.only(start: 12),
+                    decoration: const BoxDecoration(
+                      border: BorderDirectional(
+                        start: BorderSide(color: kPrimaryColor, width: 2),
+                      ),
+                    ),
+                    child: Text(
+                      [
+                        if (achievement.year case final year?) year,
+                        achievement.label,
+                      ].join(' · '),
+                      style: _paragraph,
+                    ),
                   ),
+              ],
+              if (biography.sources.isNotEmpty) ...[
+                const SizedBox(height: 24),
+                const Text('Sources', style: _heading),
+                const SizedBox(height: 8),
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
+                  children: [
+                    for (final source in biography.sources)
+                      _EditorialAction(
+                        source.label,
+                        () => unawaited(_openSource(context, source.url)),
+                        external: true,
+                      ),
+                  ],
                 ),
+              ],
             ],
           ),
-        ],
-      ],
+        ),
+      ),
     );
+  }
+
+  Future<void> _openSource(BuildContext context, Uri url) async {
+    try {
+      if (await launchUrl(url, mode: LaunchMode.externalApplication)) return;
+    } on Exception {
+      // Also handle browsers with a blocked or missing link handler.
+    }
+    if (context.mounted) {
+      showDesktopToast(context, "Couldn't open the source.", error: true);
+    }
   }
 }
 
@@ -136,65 +162,79 @@ class PlayerRelatedNewsView extends StatelessWidget {
       );
     }
     final site = Uri.https('chessever.com');
-    return ListView(
-      primary: false,
-      padding: _editorialPadding(context),
-      children: [
-        Center(
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 1024),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Text('News about $playerName', style: _heading),
-                const SizedBox(height: 4),
-                const Text(
-                  'Published stories linked to this player’s verified FIDE profile.',
-                  style: _body,
+    final padding = _editorialPadding(context);
+    // A player can have hundreds of stories. Build only the rows in and
+    // around the viewport, including their cover images and disclosures.
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final side = ((constraints.maxWidth - 1024) / 2).clamp(
+          padding.left,
+          double.infinity,
+        );
+        final columns = constraints.maxWidth - 2 * side >= 680 ? 2 : 1;
+        final rows = (groups.length + columns - 1) ~/ columns;
+        Widget card(int index) {
+          final group = groups[index];
+          return _PlayerNewsCard(
+            key: ValueKey(group.latest.path),
+            group: group,
+            site: site,
+          );
+        }
+
+        return ListView.builder(
+          primary: false,
+          padding: padding.copyWith(left: side, right: side),
+          itemCount: rows + 2,
+          itemBuilder: (_, index) {
+            if (index == 0) {
+              return Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text('News about $playerName', style: _heading),
+                  if (groups.isEmpty) ...[
+                    const SizedBox(height: 12),
+                    const Text('No related news yet.', style: _body),
+                  ],
+                ],
+              );
+            }
+            if (index == rows + 1) {
+              return Padding(
+                padding: const EdgeInsets.only(top: 16),
+                child: _EditorialAction(
+                  'More ChessEver News',
+                  () => _openNews(context, site.resolve('/news')),
                 ),
-                const SizedBox(height: 16),
-                if (groups.isEmpty)
-                  const Text('No related news yet.', style: _body)
-                else
-                  LayoutBuilder(
-                    builder: (_, constraints) {
-                      const gap = 16.0;
-                      final width = constraints.maxWidth;
-                      final cardWidth =
-                          width >= 680 ? (width - gap) / 2 : width;
-                      return Wrap(
-                        spacing: gap,
-                        runSpacing: gap,
+              );
+            }
+            final first = (index - 1) * columns;
+            return Padding(
+              padding: const EdgeInsets.only(top: 16),
+              child:
+                  columns == 1
+                      ? card(first)
+                      : Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          for (final group in groups)
-                            SizedBox(
-                              key: ValueKey(group.latest.path),
-                              width: cardWidth,
-                              child: _PlayerNewsCard(group: group, site: site),
-                            ),
+                          Expanded(child: card(first)),
+                          const SizedBox(width: 16),
+                          if (first + 1 < groups.length)
+                            Expanded(child: card(first + 1))
+                          else
+                            const Spacer(),
                         ],
-                      );
-                    },
-                  ),
-                const SizedBox(height: 18),
-                Align(
-                  alignment: Alignment.centerLeft,
-                  child: _EditorialAction(
-                    'More ChessEver News',
-                    () => _openNews(context, site.resolve('/news')),
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ),
-      ],
+                      ),
+            );
+          },
+        );
+      },
     );
   }
 }
 
 class _PlayerNewsCard extends StatelessWidget {
-  const _PlayerNewsCard({required this.group, required this.site});
+  const _PlayerNewsCard({super.key, required this.group, required this.site});
 
   final PlayerNewsGroup group;
   final Uri site;
@@ -205,15 +245,15 @@ class _PlayerNewsCard extends StatelessWidget {
     decoration: BoxDecoration(
       color: kBlack2Color,
       border: Border.all(color: kDividerColor),
-      borderRadius: BorderRadius.circular(8),
+      borderRadius: BorderRadius.circular(12),
     ),
     child: Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         _ArticleLink(article: group.latest, site: site, feature: group),
         if (group.articles.length > 1)
-          FTheme(
-            data: FThemes.zinc.dark,
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 12),
             child: FAccordion(
               children: [
                 FAccordionItem(
@@ -244,15 +284,20 @@ class _ArticleLink extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final uri = site.resolve(article.path);
+    final link = NewsLink.parse(uri);
+    if (link == null || link.id == null || link.publisher.isAuxiliary) {
+      return const SizedBox.shrink();
+    }
+    final ratio = link.publisher.coverAspectRatio ?? 16 / 9;
     final story = feature;
     final date = article.publishedAt;
-    final dateLabel =
-        date == null ? null : DateFormat.yMMMd('en_US').format(date.toUtc());
+    final credit = [
+      link.publisher.name,
+      if (date != null) DateFormat.yMMMd('en_US').format(date.toUtc()),
+    ].join(' · ');
 
     return DesktopRankingsButton(
-      onPress: () {
-        if (NewsLink.parse(uri)?.id != null) _openNews(context, uri);
-      },
+      onPress: () => _openNews(context, uri),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -260,11 +305,21 @@ class _ArticleLink extends StatelessWidget {
             LayoutBuilder(
               builder: (_, constraints) {
                 final width = constraints.maxWidth;
-                final image = story.imageUrl;
+                final image = story.imageUrl?.trim();
+                final source =
+                    image == null || image.isEmpty ? null : Uri.tryParse(image);
+                final cover = source == null ? null : site.resolveUri(source);
                 return NewsCoverImage(
-                  url: image == null ? null : site.resolve(image).toString(),
+                  url:
+                      cover != null &&
+                              cover.scheme == 'https' &&
+                              cover.host.isNotEmpty &&
+                              cover.userInfo.isEmpty
+                          ? cover.toString()
+                          : null,
                   width: width,
-                  height: width * 9 / 16,
+                  height: width / ratio,
+                  sourceAspectRatio: ratio,
                 );
               },
             ),
@@ -273,26 +328,22 @@ class _ArticleLink extends StatelessWidget {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                if (story != null) ...[
-                  if (story.articles.length > 1)
-                    Text(
-                      '${story.articles.length} articles · Latest',
-                      style: _body,
-                    ),
-                  if (dateLabel != null)
-                    Text(
-                      dateLabel,
-                      style: const TextStyle(
-                        color: kPrimaryColor,
-                        fontSize: 11,
-                        fontWeight: FontWeight.w600,
-                      ),
-                    ),
-                  const SizedBox(height: 4),
-                ],
-                Text(article.title, style: _label),
-                if (story == null && dateLabel != null)
-                  Text(dateLabel, style: _body),
+                Text(
+                  credit,
+                  style: const TextStyle(
+                    color: kPrimaryColor,
+                    fontSize: 12,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+                const SizedBox(height: 4),
+                Text(
+                  article.title,
+                  style:
+                      story == null
+                          ? _label
+                          : _heading.copyWith(fontSize: 16, height: 1.3),
+                ),
                 if (story != null && story.description.isNotEmpty) ...[
                   const SizedBox(height: 6),
                   Text(
@@ -333,32 +384,54 @@ class PlayerEditorialStatus extends StatelessWidget {
         loading
             ? const SizedBox.square(
               dimension: 20,
-              child: DesktopSpinner(strokeWidth: 2),
+              child: DesktopSpinner(strokeWidth: 2, semanticsLabel: 'Loading'),
             )
-            : Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Text(message, style: _body),
-                const SizedBox(height: 8),
-                _EditorialAction('Retry', onRetry),
-              ],
+            : SingleChildScrollView(
+              primary: false,
+              padding: const EdgeInsets.all(12),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(message, style: _body, textAlign: TextAlign.center),
+                  const SizedBox(height: 8),
+                  _EditorialAction('Retry', onRetry),
+                ],
+              ),
             ),
   );
 }
 
 class _EditorialAction extends StatelessWidget {
-  const _EditorialAction(this.label, this.onPress);
+  const _EditorialAction(this.label, this.onPress, {this.external = false});
 
   final String label;
   final VoidCallback onPress;
+  final bool external;
 
   @override
   Widget build(BuildContext context) => DesktopRankingsButton(
     outlined: true,
     onPress: onPress,
-    child: Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-      child: Text(label, style: _label),
+    child: ConstrainedBox(
+      constraints: BoxConstraints(
+        minHeight: isCompactWebLayout(context) ? 44 : 36,
+      ),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            Flexible(
+              child: Text(label, style: _label, textAlign: TextAlign.center),
+            ),
+            if (external) ...[
+              const SizedBox(width: 8),
+              const Icon(FIcons.externalLink, size: 14, color: kWhiteColor70),
+            ],
+          ],
+        ),
+      ),
     ),
   );
 }

@@ -24,6 +24,7 @@ import 'package:chessever/desktop/state/botvinnik_dock.dart';
 import 'package:chessever/desktop/widgets/botvinnik/botvinnik_launch_button.dart';
 import 'package:chessever/desktop/models/player_workspace_models.dart';
 import 'package:chessever/desktop/rankings/rankings_reader.dart';
+import 'package:chessever/desktop/widgets/player_links_button.dart';
 import 'package:chessever/desktop/widgets/player_profile_editorial_views.dart';
 import 'package:chessever/repository/gamebase/memorial_player.dart';
 import 'package:chessever/desktop/services/desktop_board_window_service.dart';
@@ -545,6 +546,13 @@ class _PlayerProfileViewState extends ConsumerState<PlayerProfileView> {
         _normalize(twicSummaryAsync.valueOrNull?.gamebasePlayerId);
     final memorialIdentity = widget.args.memorialSourceIdentity?.trim();
     final hasMemorialIdentity = memorialIdentity?.isNotEmpty == true;
+    final editorial =
+        !hasMemorialIdentity && hasFideId
+            ? ref.watch(playerEditorialProvider(effectiveFideId))
+            : null;
+    final published = editorial?.valueOrNull;
+    final birthday =
+        published?.birthYear?.toString() ?? activeProfile?.birthday;
 
     void selectTimeControl(GameTimeControlFilter timeControl) {
       final next =
@@ -570,7 +578,8 @@ class _PlayerProfileViewState extends ConsumerState<PlayerProfileView> {
             federation: effectiveFederation,
             fideId: effectiveFideId,
             memorialSourceIdentity: widget.args.memorialSourceIdentity,
-            birthday: activeProfile?.birthday,
+            birthday: birthday,
+            accounts: published?.accounts ?? const [],
             totalGames: twicSummaryAsync.valueOrNull?.totalGames,
             isSummaryLoading: twicSummaryAsync.isLoading,
             isFavorite: isFavorite,
@@ -630,7 +639,8 @@ class _PlayerProfileViewState extends ConsumerState<PlayerProfileView> {
               fideId: effectiveFideId,
               playerName: effectiveName,
               playerTitle: effectiveTitle,
-              birthday: activeProfile?.birthday,
+              birthday: birthday,
+              editorial: editorial,
               dataSource: _dataSource,
               gamebasePlayerId: _gamebasePlayerId,
               ratings: ratings,
@@ -697,6 +707,7 @@ class _Header extends StatelessWidget {
     required this.fideId,
     this.memorialSourceIdentity,
     required this.birthday,
+    required this.accounts,
     required this.totalGames,
     required this.isSummaryLoading,
     required this.isFavorite,
@@ -720,6 +731,7 @@ class _Header extends StatelessWidget {
   final int? fideId;
   final String? memorialSourceIdentity;
   final String? birthday;
+  final List<PlayerPublicAccount> accounts;
   final int? totalGames;
   final bool isSummaryLoading;
   final bool isFavorite;
@@ -741,7 +753,7 @@ class _Header extends StatelessWidget {
     final showFlag =
         (federation?.toUpperCase() == 'FID') || countryCode.isNotEmpty;
     return Container(
-      height: 98,
+      constraints: const BoxConstraints(minHeight: 98),
       padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
       decoration: const BoxDecoration(color: kBackgroundColor),
       child: Row(
@@ -839,6 +851,11 @@ class _Header extends StatelessWidget {
                           strokeWidth: 1.4,
                           valueColor: AlwaysStoppedAnimation(kPrimaryColor),
                         ),
+                      ),
+                    if (accounts.isNotEmpty)
+                      PlayerLinksButton(
+                        name: _formatDisplayName(name),
+                        accounts: accounts,
                       ),
                   ],
                 ),
@@ -2118,6 +2135,7 @@ class _RightPane extends ConsumerWidget {
     required this.playerName,
     required this.playerTitle,
     required this.birthday,
+    required this.editorial,
     required this.dataSource,
     required this.gamebasePlayerId,
     required this.ratings,
@@ -2138,6 +2156,7 @@ class _RightPane extends ConsumerWidget {
   final String playerName;
   final String? playerTitle;
   final String? birthday;
+  final AsyncValue<PlayerEditorial>? editorial;
   final PlayerProfileDataSource dataSource;
   final String? gamebasePlayerId;
   final _ProfileRatings ratings;
@@ -2150,21 +2169,18 @@ class _RightPane extends ConsumerWidget {
     final memorialIdentity = memorialSourceIdentity?.trim();
     final isMemorial = memorialIdentity?.isNotEmpty == true;
     final id = fideId;
-    final editorial =
-        !isMemorial && id != null && id > 0
-            ? ref.watch(playerEditorialProvider(id))
-            : null;
-    final biography = editorial?.valueOrNull?.about;
-    final newsCount = editorial?.valueOrNull?.newsCount ?? 0;
+    final publication = editorial?.valueOrNull;
+    final biography = publication?.about;
+    final newsCount = publication?.newsCount ?? 0;
     final sections = playerProfileSectionsFor(
       isMemorial: isMemorial,
       hasAbout:
           biography != null ||
           requestedTab == PlayerProfileSection.about &&
-              editorial != null &&
-              (editorial.isLoading || editorial.hasError),
+              (editorial?.isLoading == true || editorial?.hasError == true),
       showNews:
           newsCount > 0 ||
+          (publication != null && publication.news == null) ||
           (editorial != null && requestedTab == PlayerProfileSection.news),
     );
     final currentTab =
@@ -2245,10 +2261,7 @@ class _RightPane extends ConsumerWidget {
                       isActive: currentTab == PlayerProfileSection.events,
                     ),
                     PlayerProfileSection.news => PlayerRelatedNewsView(
-                      playerName:
-                          isCompactWebLayout(context)
-                              ? _Header._formatDisplayName(playerName)
-                              : playerName,
+                      playerName: _Header._formatDisplayName(playerName),
                       editorial: editorial!,
                       onRetry: retryEditorial,
                     ),
@@ -4106,6 +4119,8 @@ class _GamesBody extends ConsumerStatefulWidget {
   ConsumerState<_GamesBody> createState() => _GamesBodyState();
 }
 
+enum _ProfileGamesView { matchups, table, cards }
+
 class _GamesBodyState extends ConsumerState<_GamesBody> {
   final _scrollController = DesktopScrollController();
   final _searchController = TextEditingController();
@@ -4113,7 +4128,7 @@ class _GamesBodyState extends ConsumerState<_GamesBody> {
   Timer? _debounce;
   final Set<String> _selectedGameIds = <String>{};
   bool _isLoadingAllPagesForSelection = false;
-  bool _showDatabaseTable = true;
+  _ProfileGamesView _view = _ProfileGamesView.matchups;
   bool _showFilters = false;
 
   @override
@@ -4504,24 +4519,35 @@ class _GamesBodyState extends ConsumerState<_GamesBody> {
           .state = true;
     }
 
-    final modes = Row(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        _PlayerGamesTableToggle(
-          selected: _showDatabaseTable,
-          onTap: () {
-            if (!_showDatabaseTable) setState(() => _showDatabaseTable = true);
-          },
-        ),
-        const SizedBox(width: 8),
-        GameViewModeToggle(
-          showSelectedState: !_showDatabaseTable,
-          onSelected: (_) {
-            if (_showDatabaseTable) setState(() => _showDatabaseTable = false);
-          },
-        ),
-      ],
+    final matchups = phone && _view == _ProfileGamesView.matchups;
+    final table = _PlayerGamesTableToggle(
+      selected: !matchups && _view != _ProfileGamesView.cards,
+      onTap: () => setState(() => _view = _ProfileGamesView.table),
     );
+    final cards = GameViewModeToggle(
+      showSelectedState: _view == _ProfileGamesView.cards,
+      onSelected: (_) => setState(() => _view = _ProfileGamesView.cards),
+    );
+    final modes =
+        phone
+            ? Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: [
+                _PlayerGamesTableToggle(
+                  matchups: true,
+                  selected: matchups,
+                  onTap:
+                      () => setState(() => _view = _ProfileGamesView.matchups),
+                ),
+                table,
+                cards,
+              ],
+            )
+            : Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [table, const SizedBox(width: 8), cards],
+            );
 
     _PlayerGamesFilterRail filters() {
       final controller = ref.read(
@@ -4668,9 +4694,11 @@ class _GamesBodyState extends ConsumerState<_GamesBody> {
       return const _NoFilterResults();
     }
 
-    if (_showDatabaseTable) {
+    if (_view != _ProfileGamesView.cards) {
       return _PlayerGamesDatabaseTable(
         active: widget.isActive,
+        phoneMatchups:
+            _view == _ProfileGamesView.matchups && isCompactWebLayout(context),
         games: games,
         routeTitle: _currentRouteTitle(),
         routeGamesContinuation: BoardTabGamesContinuation.playerProfile(
@@ -5733,19 +5761,27 @@ String _humanizeLibrarySlug(String value) {
 }
 
 class _PlayerGamesTableToggle extends StatelessWidget {
-  const _PlayerGamesTableToggle({required this.selected, required this.onTap});
+  const _PlayerGamesTableToggle({
+    required this.selected,
+    required this.onTap,
+    this.matchups = false,
+  });
 
   final bool selected;
   final VoidCallback onTap;
+  final bool matchups;
 
   @override
   Widget build(BuildContext context) {
     final color = selected ? kPrimaryColor : kWhiteColor70;
+    final label = matchups ? 'Matchups' : 'Table';
     return DesktopTooltip(
       message:
-          selected
-              ? 'Database table view is active'
-              : 'Show sortable database table view',
+          matchups
+              ? (selected ? 'Matchups view is active' : 'Show matchups')
+              : (selected
+                  ? 'Database table view is active'
+                  : 'Show sortable database table view'),
       child: ClickCursor(
         child: GestureDetector(
           behavior: HitTestBehavior.opaque,
@@ -5769,10 +5805,16 @@ class _PlayerGamesTableToggle extends StatelessWidget {
             child: Row(
               mainAxisSize: MainAxisSize.min,
               children: [
-                Icon(Icons.table_rows_rounded, size: 16, color: color),
+                Icon(
+                  matchups
+                      ? Icons.view_agenda_outlined
+                      : Icons.table_rows_rounded,
+                  size: 16,
+                  color: color,
+                ),
                 const SizedBox(width: 7),
                 Text(
-                  'Table',
+                  label,
                   style: TextStyle(
                     color: color,
                     fontSize: 12,
@@ -5791,6 +5833,7 @@ class _PlayerGamesTableToggle extends StatelessWidget {
 class _PlayerGamesDatabaseTable extends ConsumerStatefulWidget {
   const _PlayerGamesDatabaseTable({
     required this.active,
+    required this.phoneMatchups,
     required this.games,
     required this.routeTitle,
     required this.routeGamesContinuation,
@@ -5804,6 +5847,7 @@ class _PlayerGamesDatabaseTable extends ConsumerStatefulWidget {
   });
 
   final bool active;
+  final bool phoneMatchups;
   final List<GamesTourModel> games;
   final String routeTitle;
   final BoardTabGamesContinuation? routeGamesContinuation;
@@ -5830,6 +5874,7 @@ class _PlayerGamesDatabaseTableState
   Widget build(BuildContext context) {
     return DefaultGamesTable(
       active: widget.active,
+      phoneMatchups: widget.phoneMatchups,
       games: widget.games,
       controller: widget.controller,
       routeTitle: widget.routeTitle,

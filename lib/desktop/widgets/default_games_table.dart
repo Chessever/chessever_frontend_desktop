@@ -8,7 +8,10 @@ import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:chessever/desktop/state/active_board_game.dart';
 import 'package:chessever/desktop/utils/library_multi_select.dart';
 import 'package:chessever/desktop/widgets/adaptive_games_table.dart';
+import 'package:chessever/desktop/widgets/cursor_mode.dart';
 import 'package:chessever/desktop/widgets/desktop_compact_player_identity.dart';
+import 'package:chessever/desktop/widgets/desktop_game_points.dart';
+import 'package:chessever/desktop/widgets/new_tab_modifier.dart';
 import 'package:chessever/desktop/widgets/table_display_value.dart';
 import 'package:chessever/desktop/widgets/tournament_games_view.dart'
     show openTournamentGameTab;
@@ -22,6 +25,8 @@ import 'package:chessever/screens/tour_detail/games_tour/widgets/game_card_wrapp
 import 'package:chessever/theme/app_theme.dart';
 import 'package:chessever/utils/country_utils.dart';
 import 'package:chessever/widgets/federation_flag.dart';
+
+part 'phone_player_games.dart';
 
 /// Shared desktop database-style games table.
 ///
@@ -47,6 +52,7 @@ class DefaultGamesTable extends ConsumerStatefulWidget {
     this.footer,
     this.rowKeyPrefix = 'default-game-table',
     this.hiddenColumnIds = const <String>{},
+    this.phoneMatchups = false,
   });
 
   final bool active;
@@ -70,13 +76,18 @@ class DefaultGamesTable extends ConsumerStatefulWidget {
   final String rowKeyPrefix;
   final Set<String> hiddenColumnIds;
 
+  /// The profile opts in so phone rows share the same live data, selection,
+  /// game-opening path and pagination as its sortable database table.
+  final bool phoneMatchups;
+
   @override
   ConsumerState<DefaultGamesTable> createState() => _DefaultGamesTableState();
 }
 
 class _DefaultGamesTableState extends ConsumerState<DefaultGamesTable> {
-  static const double _rowHeight = 34;
-  static const double _headerHeight = 26;
+  double get _rowHeight =>
+      widget.phoneMatchups ? _PhonePlayerGameRow.extent(context) : 34;
+  double get _headerHeight => widget.phoneMatchups ? 0 : 26;
 
   late final FocusNode _focusNode;
   AdaptiveSortState? _sortState;
@@ -255,6 +266,10 @@ class _DefaultGamesTableState extends ConsumerState<DefaultGamesTable> {
     } else if (key == LogicalKeyboardKey.enter ||
         key == LogicalKeyboardKey.numpadEnter) {
       final index = currentIndex < 0 ? 0 : currentIndex;
+      if (widget.phoneMatchups) {
+        _activateMatchup(rows[index], rows, routeGames);
+        return KeyEventResult.handled;
+      }
       _highlight(rows[index]);
       _openGame(rows[index], inNewTab: false, routeGames: routeGames);
       return KeyEventResult.handled;
@@ -288,7 +303,10 @@ class _DefaultGamesTableState extends ConsumerState<DefaultGamesTable> {
     if (!widget.controller.hasClients) return 10;
     final viewport = widget.controller.position.viewportDimension;
     if (!viewport.isFinite || viewport <= 0) return 10;
-    return (viewport / _rowHeight).floor().clamp(8, 30);
+    return (viewport / _rowHeight).floor().clamp(
+      widget.phoneMatchups ? 1 : 8,
+      30,
+    );
   }
 
   void _scrollIndexIntoView(int index) {
@@ -409,6 +427,27 @@ class _DefaultGamesTableState extends ConsumerState<DefaultGamesTable> {
     );
   }
 
+  void _activateMatchup(
+    GamesTourModel game,
+    List<GamesTourModel> rows,
+    List<GamesTourModel> routeGames,
+  ) {
+    if (widget.selectionMode) {
+      _selectRowInSelectionMode(
+        game,
+        rows,
+        shiftPressed: HardwareKeyboard.instance.isShiftPressed,
+      );
+      return;
+    }
+    _highlight(game);
+    _openGame(
+      game,
+      inNewTab: isNewTabModifierPressed(),
+      routeGames: routeGames,
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final liveRows = _mergeLiveRows(_baseRows);
@@ -417,12 +456,54 @@ class _DefaultGamesTableState extends ConsumerState<DefaultGamesTable> {
       widget.routeGames ?? widget.games,
       liveRows,
     );
-    return Focus(
+    Widget focused(Widget child) => Focus(
       focusNode: _focusNode,
       autofocus: widget.active,
       canRequestFocus: widget.active,
       onKeyEvent: (node, event) => _handleKey(node, event, rows, routeGames),
-      child: AdaptiveGamesTable<GamesTourModel>(
+      child: child,
+    );
+    if (widget.phoneMatchups) {
+      return focused(
+        CustomScrollView(
+          key: PageStorageKey((
+            widget.rowKeyPrefix,
+            widget.routeGamesContinuation?.argument,
+            widget.routeTitle,
+          )),
+          controller: widget.controller,
+          slivers: [
+            SliverFixedExtentList.builder(
+              itemExtent: _rowHeight,
+              itemCount: rows.length,
+              itemBuilder: (context, index) {
+                final game = rows[index];
+                final onContext = widget.onContext;
+                return _PhonePlayerGameRow(
+                  key: ValueKey('${widget.rowKeyPrefix}-${game.gameId}'),
+                  game: game,
+                  selectionMode: widget.selectionMode,
+                  selected:
+                      widget.selectionMode
+                          ? widget.selectedIds.contains(game.gameId)
+                          : _highlightedGameId == game.gameId,
+                  onTap: () => _activateMatchup(game, rows, routeGames),
+                  onContext:
+                      onContext == null || widget.selectionMode
+                          ? null
+                          : (position) => unawaited(
+                            onContext(globalPos: position, game: game),
+                          ),
+                );
+              },
+            ),
+            if (widget.footer != null) SliverToBoxAdapter(child: widget.footer),
+          ],
+        ),
+      );
+    }
+    return focused(
+      AdaptiveGamesTable<GamesTourModel>(
         columns: _buildColumns(rows),
         rows: rows,
         scrollController: widget.controller,

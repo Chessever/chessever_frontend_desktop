@@ -1,5 +1,6 @@
 import 'dart:convert';
 
+import 'package:chessever/desktop/news/news_links.dart';
 import 'package:chessever/web/web_mount.dart';
 import 'package:flutter/foundation.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
@@ -120,14 +121,76 @@ typedef PlayerNewsGroup =
       List<PlayerNewsArticle> articles,
     });
 
-typedef PlayerEditorial =
-    ({PlayerBiography? about, List<PlayerNewsGroup>? news, int newsCount});
+typedef PlayerPublicAccount = ({String provider, String label, Uri url});
 
-PlayerNewsArticle _playerArticle(Map<String, dynamic> data) => (
-  title: data['title'] as String,
-  path: data['path'] as String,
-  publishedAt: DateTime.tryParse(data['publishedAt'] as String? ?? ''),
-);
+typedef PlayerEditorial =
+    ({
+      PlayerBiography? about,
+      List<PlayerNewsGroup>? news,
+      int newsCount,
+      int? birthYear,
+      List<PlayerPublicAccount> accounts,
+    });
+
+// These links come from the published profile. Never substitute accounts
+// suggested for preparation or infer handles from a player's name.
+List<PlayerPublicAccount> _publicAccounts(Object? rows, int fideId) {
+  if (rows is! List) return const [];
+  final seen = <Uri>{};
+  final accounts = <PlayerPublicAccount>[];
+  for (final row in rows) {
+    if (row case {
+      'provider': final String provider,
+      'label': final String label,
+      'url': final String url,
+    }) {
+      final uri = Uri.tryParse(url);
+      if (uri == null ||
+          uri.scheme != 'https' ||
+          uri.userInfo.isNotEmpty ||
+          uri.port != 443 ||
+          label.trim().isEmpty) {
+        continue;
+      }
+      final host = uri.host.replaceFirst(RegExp(r'^www\.'), '');
+      final allowed = switch (provider) {
+        'fide' =>
+          uri.host == 'ratings.fide.com' && uri.path == '/profile/$fideId',
+        'chesscom' => host == 'chess.com' && uri.path.startsWith('/member/'),
+        'lichess' => host == 'lichess.org' && uri.path.startsWith('/@/'),
+        'youtube' => host == 'youtube.com',
+        'twitch' => host == 'twitch.tv',
+        'x' => host == 'x.com' || host == 'twitter.com',
+        'instagram' ||
+        'kick' ||
+        'facebook' ||
+        'tiktok' => host == '$provider.com',
+        _ => false,
+      };
+      if (allowed && seen.add(uri)) {
+        accounts.add((provider: provider, label: label.trim(), url: uri));
+      }
+    }
+  }
+  return accounts;
+}
+
+PlayerNewsArticle? _playerArticle(Map<String, dynamic> data) {
+  final path = data['path'];
+  final title = data['title'];
+  if (path is! String || title is! String || title.trim().isEmpty) return null;
+  final uri = Uri.tryParse(path);
+  if (uri == null || uri.hasAuthority || uri.hasScheme) return null;
+  final link = NewsLink.parse(Uri.https('chessever.com').resolveUri(uri));
+  if (link == null || link.id == null || link.publisher.isAuxiliary) {
+    return null;
+  }
+  return (
+    title: title,
+    path: link.path,
+    publishedAt: DateTime.tryParse(data['publishedAt']?.toString() ?? ''),
+  );
+}
 
 typedef FederationStory =
     ({
@@ -232,7 +295,33 @@ class RankingsReader {
     final data = await _get(['player', '$fideId', 'editorial']);
     final about = data['about'] as Map<String, dynamic>?;
     final news = data['news'] as Map<String, dynamic>?;
+    final year = data['birthYear'];
+    final items = news?['items'] as List?;
+    // This endpoint returns the complete group list. Count only stories that
+    // can actually be opened in the app.
+    final groups =
+        items == null
+            ? null
+            : <PlayerNewsGroup>[
+              for (final row in items.whereType<Map<String, dynamic>>())
+                if (_playerArticle(row) case final latest?)
+                  (
+                    latest: latest,
+                    imageUrl: row['imageUrl'] as String?,
+                    description: row['description'] as String? ?? '',
+                    articles: (row['articles'] as List? ?? const [])
+                        .whereType<Map<String, dynamic>>()
+                        .map(_playerArticle)
+                        .nonNulls
+                        .toList(growable: false),
+                  ),
+            ];
     return (
+      accounts: _publicAccounts(data['accounts'], fideId),
+      birthYear:
+          year is int && year >= 1000 && year <= DateTime.now().year
+              ? year
+              : null,
       about:
           about == null
               ? null
@@ -258,21 +347,8 @@ class RankingsReader {
                       (label: row['label'] as String, url: uri),
                 ],
               ),
-      news: (news?['items'] as List?)
-          ?.cast<Map<String, dynamic>>()
-          .map<PlayerNewsGroup>(
-            (row) => (
-              latest: _playerArticle(row),
-              imageUrl: row['imageUrl'] as String?,
-              description: row['description'] as String,
-              articles: (row['articles'] as List)
-                  .cast<Map<String, dynamic>>()
-                  .map(_playerArticle)
-                  .toList(growable: false),
-            ),
-          )
-          .toList(growable: false),
-      newsCount: news?['totalCount'] as int? ?? 0,
+      news: groups,
+      newsCount: groups?.length ?? 0,
     );
   }
 
