@@ -9,12 +9,11 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:chessever/desktop/auth/desktop_guest_gate.dart';
 import 'package:chessever/desktop/auth/desktop_guest_interaction_gate.dart';
 import 'package:chessever/desktop/auth/desktop_welcome_screen.dart';
-import 'package:chessever/desktop/auth/web_sign_in_preview_gate.dart';
 import 'package:chessever/web/auth_return_location.dart';
+import 'package:chessever/web/holiday_strip.dart';
 import 'package:chessever/web/web_url_sync_lifecycle.dart';
 import 'package:chessever/desktop/services/desktop_supabase_init.dart';
 import 'package:chessever/desktop/services/error_reporter.dart';
-import 'package:chessever/desktop/shell/compact_web_layout.dart';
 import 'package:chessever/desktop/shell/desktop_shell.dart';
 import 'package:chessever/desktop/widgets/mandatory_update_gate.dart';
 import 'package:chessever/desktop/widgets/desktop_window_frame.dart';
@@ -37,10 +36,9 @@ enum DesktopGuestBootstrap { idle, inFlight, failed }
 /// failure never swap the shell out for a wall.
 ///
 /// 1. **Restoring** the persisted session: a short loading frame.
-/// 2. **Native or permanent browser session** → [DesktopShell].
-/// 3. **No session on web** → sign-in through [DesktopWelcomeScreen].
-/// 4. **No session on native launch** → a guest session is created automatically.
-/// 5. **Native sign-out, or guest creation failed** → [DesktopWelcomeScreen],
+/// 2. **Any browser visitor or native session** → [DesktopShell].
+/// 3. **No session on native launch** → a guest session is created automatically.
+/// 4. **Native sign-out, or guest creation failed** → [DesktopWelcomeScreen],
 ///    which also offers "Continue as guest" on native builds.
 class DesktopAuthGate extends HookConsumerWidget {
   const DesktopAuthGate({super.key});
@@ -48,12 +46,6 @@ class DesktopAuthGate extends HookConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     if (!DesktopSupabaseInit.isInitialized) {
-      if (kIsWeb) {
-        return DesktopStandaloneWindowChrome(
-          framelessContent: isCompactWebLayout(context),
-          child: const WebSignInPreviewGate(),
-        );
-      }
       // No backend available: surface the shell so panes can still be
       // developed locally.
       return const DesktopGuestInteractionGate(child: DesktopShell());
@@ -154,14 +146,9 @@ class DesktopAuthGate extends HookConsumerWidget {
       };
     }, const []);
 
-    // Opening an incoming game URL hydrates event/game providers. Admit that
-    // work only after real browser authentication; stop history subscriptions
-    // again on sign-out. OAuth return hints are restored above, before start.
-    final browserAdmitted =
-        kIsWeb &&
-        !restoring.value &&
-        session.value != null &&
-        !session.value!.user.isAnonymous;
+    // Keep history attached across sign-in and sign-out. OAuth return hints
+    // are restored before the first incoming location is dispatched.
+    final browserAdmitted = kIsWeb && !restoring.value;
     useEffect(() {
       if (!kIsWeb) return null;
       if (!browserAdmitted) {
@@ -176,7 +163,7 @@ class DesktopAuthGate extends HookConsumerWidget {
         disposed = true;
         stopWebUrlSync();
       };
-    }, [browserAdmitted, session.value?.user.id, container]);
+    }, [browserAdmitted, container]);
 
     switch (resolveDesktopAuthGateView(
       restoring: restoring.value,
@@ -188,12 +175,6 @@ class DesktopAuthGate extends HookConsumerWidget {
       case DesktopAuthGateView.loading:
         return const DesktopStandaloneWindowChrome(child: _GateLoading());
       case DesktopAuthGateView.welcome:
-        if (kIsWeb) {
-          return DesktopStandaloneWindowChrome(
-            framelessContent: isCompactWebLayout(context),
-            child: const WebSignInPreviewGate(),
-          );
-        }
         return DesktopStandaloneWindowChrome(
           child: DesktopWelcomeScreen(
             onContinueAsGuest: kIsWeb ? null : startGuestSession,
@@ -201,9 +182,14 @@ class DesktopAuthGate extends HookConsumerWidget {
           ),
         );
       case DesktopAuthGateView.shell:
+        if (kIsWeb) {
+          return const MandatoryUpdateGate(
+            child: HolidayStripLayout(child: DesktopShell()),
+          );
+        }
         return const MandatoryUpdateGate(
           child: DesktopGuestGateListener(
-            promptOnFirstEntry: kIsWeb,
+            promptOnFirstEntry: false,
             child: DesktopGuestInteractionGate(child: DesktopShell()),
           ),
         );
@@ -218,16 +204,17 @@ DesktopAuthGateView resolveDesktopAuthGateView({
   required bool restoring,
   required bool hasSession,
   required DesktopGuestBootstrap bootstrap,
+  bool isWeb = kIsWeb,
 }) {
   if (restoring) return DesktopAuthGateView.loading;
-  if (hasSession) return DesktopAuthGateView.shell;
+  if (isWeb || hasSession) return DesktopAuthGateView.shell;
   if (bootstrap == DesktopGuestBootstrap.inFlight) {
     return DesktopAuthGateView.loading;
   }
   return DesktopAuthGateView.welcome;
 }
 
-/// Web visitors must sign in; anonymous account creation is disabled.
+/// Browser visitors can browse without creating an account.
 /// On native builds, a guest is created automatically only on launch with no user at
 /// all. After an explicit sign-out the user chose to leave, so the welcome
 /// screen is shown and a guest is created only if they ask for it.

@@ -1,3 +1,4 @@
+import 'package:chessever/desktop/auth/web_account.dart';
 import 'dart:async';
 import 'dart:convert';
 
@@ -32,17 +33,24 @@ Future<void> showGameVideoSubmission(
   required bool sendForReview,
   required String gameId,
   required String pgn,
-}) => showDesktopModal<void>(
-  context,
-  maxWidth: 600,
-  builder:
-      (_) => GameVideoSubmissionBody(
-        gameKey: gameKey,
-        sendForReview: sendForReview,
-        gameId: gameId,
-        pgn: pgn,
-      ),
-);
+}) async {
+  if (sendForReview &&
+      needsWebAccount &&
+      (!await requestWebAccount(context, 'submit a video') || !context.mounted)) {
+    return;
+  }
+  await showDesktopModal<void>(
+    context,
+    maxWidth: 600,
+    builder:
+        (_) => GameVideoSubmissionBody(
+          gameKey: gameKey,
+          sendForReview: sendForReview,
+          gameId: gameId,
+          pgn: pgn,
+        ),
+  );
+}
 
 /// Sends an added video to Gamebase's review queue, silently: it is on the
 /// game on this device whatever the answer. Sent (or already there), it is

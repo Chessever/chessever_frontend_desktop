@@ -208,6 +208,46 @@
 </head>
 <body>
   <div id="boot">Loading ChessEver…</div>
+  <!-- The Flutter shell mounts only the active holiday message. Native links
+       preserve keyboard navigation and the website's separate destinations. -->
+  <template id="holiday-strip">
+    <link rel="stylesheet" href="holiday/strip.css">
+    <span class="site-season__sky" aria-hidden="true">
+      <span class="site-season__lights site-season__lights--left"></span>
+      <span class="site-season__lights site-season__lights--right"></span>
+    </span>
+  </template>
+  <template id="holiday-sale">
+    <div class="site-season site-season--sale">
+      <span class="site-season__line">
+        <strong class="site-season__greeting">Happy Holidays</strong>
+        <a class="site-season__deal" href="https://chessever.com/premium">27% off<span class="site-season__deal-what"> Premium gifts</span> with <b>HOLIDAYS27</b></a>
+        <a class="site-season__cta" href="https://chessever.com/gift">Give Premium</a>
+      </span>
+    </div>
+  </template>
+  <template id="holiday-gift">
+    <a class="site-season site-season--gift" href="https://chessever.com/gift">
+      <span class="site-season__line">
+        <strong class="site-season__greeting">Happy Holidays<span class="site-season__from"> from ChessEver</span></strong>
+        <span class="site-season__news">New: gift a year of Premium</span>
+        <span class="site-season__cta">Send a gift</span>
+      </span>
+    </a>
+  </template>
+  <script>
+    for (const name of ['holiday-sale', 'holiday-gift']) {
+      customElements.define(name, class extends HTMLElement {
+        constructor() {
+          super();
+          const root = this.attachShadow({mode: 'open'});
+          root.append(document.getElementById('holiday-strip').content.cloneNode(true));
+          root.append(document.getElementById(name).content.cloneNode(true));
+          root.querySelector('.site-season').prepend(root.querySelector('.site-season__sky'));
+        }
+      });
+    }
+  </script>
   <!-- Inlined at build time: saves the round trip for flutter_bootstrap.js. -->
   <script>
     {{flutter_bootstrap_js}}

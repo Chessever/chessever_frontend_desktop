@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'package:chessever/web/account_window.dart';
 import 'dart:convert';
 import 'dart:math';
 
@@ -155,7 +156,15 @@ class DesktopAuthService {
     Future<bool> Function(Duration timeout) awaitRestore = awaitPageRestore,
   }) async {
     final bool launched;
-    if (kIsWeb) rememberWebAuthReturnLocation();
+    if (kIsWeb) {
+      final pending = openAccountWindow(
+        provider,
+        redirectTo ?? webOwnUrl(Uri.base, '/', webMountPath).toString(),
+        scopes,
+      );
+      if (pending != null) return pending;
+      rememberWebAuthReturnLocation();
+    }
     try {
       launched = await Supabase.instance.client.auth.signInWithOAuth(
         provider,

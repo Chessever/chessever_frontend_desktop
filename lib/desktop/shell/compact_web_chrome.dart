@@ -237,7 +237,10 @@ class _CompactWebMenu extends HookConsumerWidget {
                         if (profile) ...[
                           _MenuButton(
                             icon: Icons.account_circle_outlined,
-                            label: 'My profile',
+                            label:
+                                ref.watch(phoneHasAccountProvider)
+                                    ? 'My profile'
+                                    : 'Sign in',
                             onPress: () => select(onProfile),
                           ),
                           _MenuButton(
@@ -288,7 +291,10 @@ class _CompactWebMenu extends HookConsumerWidget {
                         if (!profile)
                           _MenuButton(
                             icon: Icons.account_circle_outlined,
-                            label: 'My profile',
+                            label:
+                                ref.watch(phoneHasAccountProvider)
+                                    ? 'My profile'
+                                    : 'Sign in',
                             onPress: () => select(onProfile),
                           ),
                         _MenuButton(

@@ -179,6 +179,20 @@ final _watchEvents = StreamProvider.autoDispose<
   if (events.isEmpty) yield (events: const [], partial: false);
 });
 
+/// Reuse the shared Watch index. A matching name is never evidence that
+/// two broadcasts are the same event.
+final watchGroupIdsProvider = Provider.autoDispose<AsyncValue<Set<String>>>(
+  (ref) => ref
+      .watch(_watchEvents)
+      .whenData(
+        (data) => {
+          for (final event in data.events)
+            if (event.id.startsWith('group/'))
+              event.id.substring('group/'.length),
+        },
+      ),
+);
+
 class SiteWatchDirectory extends HookConsumerWidget {
   const SiteWatchDirectory({
     super.key,

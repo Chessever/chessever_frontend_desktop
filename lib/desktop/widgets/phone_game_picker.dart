@@ -233,7 +233,12 @@ class _GameStripState extends State<_GameStrip> {
                                 ? const Text('Loading…')
                                 : FButton(
                                   onPress: picker.onLoadMore,
-                                  child: const Text('More games'),
+                                  child: const Flexible(
+                                    child: Text(
+                                      'More games',
+                                      textAlign: TextAlign.center,
+                                    ),
+                                  ),
                                 ),
                       );
                     }

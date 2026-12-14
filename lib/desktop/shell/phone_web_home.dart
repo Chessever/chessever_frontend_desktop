@@ -133,6 +133,7 @@ class PhoneWorkspaceDock extends ConsumerWidget {
   const PhoneWorkspaceDock({
     super.key,
     required this.tabs,
+    this.keyboardVisible = false,
     required this.onSearch,
     required this.onEvents,
     required this.onProfile,
@@ -140,6 +141,7 @@ class PhoneWorkspaceDock extends ConsumerWidget {
   });
 
   final DesktopTabsState tabs;
+  final bool keyboardVisible;
   final VoidCallback onSearch;
   final VoidCallback onEvents;
   final VoidCallback onProfile;
@@ -159,7 +161,8 @@ class PhoneWorkspaceDock extends ConsumerWidget {
             ),
           ),
       chatVisible: ref.watch(botvinnikDockVisibleProvider),
-      keyboardVisible: MediaQuery.viewInsetsOf(context).bottom > 0,
+      keyboardVisible:
+          keyboardVisible || MediaQuery.viewInsetsOf(context).bottom > 0,
     );
     if (section == null) return const SizedBox.shrink();
     final dock = PhoneRootDock(

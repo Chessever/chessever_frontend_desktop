@@ -5,7 +5,9 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
 import 'package:chessever/desktop/panes/board_pane.dart';
+import 'package:chessever/desktop/services/desktop_web_location.dart';
 import 'package:chessever/desktop/state/active_board_game.dart';
+import 'package:chessever/desktop/state/active_player.dart';
 import 'package:chessever/desktop/state/desktop_tabs.dart';
 import 'package:chessever/desktop/state/tournament_games.dart';
 import 'package:chessever/desktop/widgets/player_hover_preview.dart';
@@ -548,6 +550,98 @@ void main() {
     },
   );
 
+  for (final compact in [false, true]) {
+    testWidgets('board player name opens Overview with compact=$compact', (
+      tester,
+    ) async {
+      final container = ProviderContainer();
+      addTearDown(container.dispose);
+      final profileTabId = openPlayerProfileFromContainer(
+        container,
+        const PlayerProfileArgs(
+          playerName: 'Remizov, Yaroslav',
+          fideId: 34134015,
+        ),
+      );
+      container.read(playerProfileSectionByTabIdProvider.notifier).state = {
+        profileTabId: PlayerProfileSection.games,
+      };
+      container.read(desktopTabsProvider.notifier).open(TabKind.board);
+
+      await tester.pumpWidget(
+        UncontrolledProviderScope(
+          container: container,
+          child: MaterialApp(
+            home: Scaffold(
+              body: Align(
+                alignment: Alignment.topLeft,
+                child: SizedBox(
+                  width: compact ? 360 : 650,
+                  height: 48,
+                  child: DesktopBoardPlayerHeader(
+                    name: 'Remizov, Yaroslav',
+                    federation: '',
+                    title: '',
+                    rating: 0,
+                    fideId: null,
+                    result: null,
+                    isWhite: true,
+                    isToMove: false,
+                    compact: compact,
+                    sourceGame: GamesTourModel(
+                      gameId: 'game-1',
+                      whitePlayer: PlayerCard(
+                        name: 'Remizov, Yaroslav',
+                        federation: '',
+                        title: '',
+                        rating: 0,
+                        countryCode: '',
+                        team: null,
+                        fideId: 34134015,
+                      ),
+                      blackPlayer: PlayerCard(
+                        name: 'Opponent',
+                        federation: '',
+                        title: '',
+                        rating: 0,
+                        countryCode: '',
+                        team: null,
+                      ),
+                      whiteTimeDisplay: '',
+                      blackTimeDisplay: '',
+                      whiteClockCentiseconds: 0,
+                      blackClockCentiseconds: 0,
+                      gameStatus: GameStatus.ongoing,
+                      roundId: 'round-1',
+                      tourId: 'tour-1',
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+
+      await tester.tap(find.text('Remizov, Yaroslav'));
+      await tester.pump();
+      expect(container.read(desktopTabsProvider).activeId, profileTabId);
+      expect(
+        container.read(desktopWebLocationProvider),
+        '/player/yaroslav-remizov/34134015/overview',
+      );
+
+      final preview = tester.widget<PlayerHoverPreview>(
+        find.byType(PlayerHoverPreview),
+      );
+      preview.onOpenScoreCard!();
+      expect(
+        container.read(desktopTabsProvider).active?.kind,
+        TabKind.playerScoreCard,
+      );
+    });
+  }
+
   testWidgets(
     'board player header uses the current game context for an upward hover preview',
     (tester) async {
@@ -674,7 +768,7 @@ void main() {
         find.byType(PlayerHoverPreview),
       );
       expect(preview.openAbove, isTrue);
-      expect(preview.contextKey, 'game-1');
+      expect(preview.contextKey, startsWith('game-1|'));
       expect(preview.player.name, 'Tiviakov, Sergei');
       expect(preview.games, hasLength(3));
       final currentPreviewGame = preview.games.singleWhere(

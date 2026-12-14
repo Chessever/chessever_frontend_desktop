@@ -96,7 +96,6 @@ bool shouldShowTournamentLiveFirst(GroupEventCategory category) =>
 /// Same activity window the Live smart collection uses when it actually
 /// finds boards. The older two-hour badge window missed events the Live
 /// filter still treats as live.
-@visibleForTesting
 const Duration liveFirstGameActivityWindow = Duration(hours: 8);
 
 const _liveGameEventIdsRefreshInterval = Duration(minutes: 1);
@@ -279,7 +278,6 @@ Set<String> mergeTournamentLiveEventIds({
 }
 
 /// Whether a board row is an actual in-progress game with recent activity.
-@visibleForTesting
 bool isFreshLiveGame({
   required bool isOngoing,
   required DateTime? lastMoveTime,

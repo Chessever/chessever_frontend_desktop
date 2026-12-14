@@ -1,3 +1,4 @@
+import 'package:chessever/desktop/auth/web_account.dart';
 import 'package:chessever/desktop/auth/web_pgn_access.dart';
 import 'dart:async';
 import 'dart:convert';
@@ -260,6 +261,10 @@ class _BoardShareDialogState extends ConsumerState<BoardShareDialog> {
     }
     if (!_hasMoves) {
       _showToast('No moves to animate', isError: true);
+      return;
+    }
+    if (needsWebAccount &&
+        (!await requestWebAccount(context, 'generate a GIF') || !mounted)) {
       return;
     }
     setState(() {

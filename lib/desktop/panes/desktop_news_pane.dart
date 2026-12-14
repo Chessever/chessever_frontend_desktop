@@ -2,6 +2,8 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart'
+    show RenderAbstractViewport, ScrollCacheExtent;
 import 'package:flutter/services.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
@@ -9,6 +11,8 @@ import 'package:chessever/desktop/news/news_cover.dart';
 import 'package:chessever/desktop/news/news_models.dart';
 import 'package:chessever/desktop/news/news_providers.dart';
 import 'package:chessever/desktop/news/news_reader.dart';
+import 'package:chessever/desktop/news/phone_news_card.dart';
+import 'package:chessever/desktop/shell/compact_web_layout.dart';
 import 'package:chessever/desktop/widgets/desktop_keyboard_action.dart';
 import 'package:chessever/desktop/widgets/desktop_scroll_controller.dart';
 import 'package:chessever/desktop/widgets/desktop_spinner.dart';
@@ -57,6 +61,10 @@ class _DesktopNewsPaneState extends ConsumerState<DesktopNewsPane> {
   final Map<DesktopNewsFeed, ScrollController> _lists = {
     for (final feed in DesktopNewsFeed.values) feed: _FeedListController(),
   };
+  final Map<DesktopNewsFeed, ScrollController> _phoneLists = {
+    for (final feed in DesktopNewsFeed.values) feed: _FeedListController(),
+  };
+  final Map<String, GlobalKey> _phoneCardKeys = {};
 
   /// A new article starts at its top, never at the last one's offset.
   final ScrollController _reader = DesktopScrollController(
@@ -67,12 +75,13 @@ class _DesktopNewsPaneState extends ConsumerState<DesktopNewsPane> {
   /// The highlighted story on a narrow pane, before Enter opens it.
   String? _cursor;
   bool _narrow = false;
+  bool _phone = false;
 
   /// The list on screen, as the last build resolved it.
   DesktopNewsFeed _feed = DesktopNewsFeed.main;
   ValueListenable<TickerModeData>? _tickerMode;
 
-  ScrollController get _list => _lists[_feed]!;
+  ScrollController get _list => (_phone ? _phoneLists : _lists)[_feed]!;
 
   StateNotifierProvider<DesktopNewsCatalogNotifier, NewsCatalogState>
   get _catalog => newsCatalogProviderFor(_feed);
@@ -80,8 +89,13 @@ class _DesktopNewsPaneState extends ConsumerState<DesktopNewsPane> {
   @override
   void initState() {
     super.initState();
-    for (final MapEntry(key: feed, value: controller) in _lists.entries) {
-      controller.addListener(() => _nearEnd(feed));
+    for (final controllers in [_lists, _phoneLists]) {
+      for (final MapEntry(key: feed, value: controller)
+          in controllers.entries) {
+        controller.addListener(() {
+          if (controller == _list) _nearEnd(feed);
+        });
+      }
     }
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
@@ -143,7 +157,7 @@ class _DesktopNewsPaneState extends ConsumerState<DesktopNewsPane> {
   @override
   void dispose() {
     _tickerMode?.removeListener(_onTickerMode);
-    for (final controller in _lists.values) {
+    for (final controller in [..._lists.values, ..._phoneLists.values]) {
       controller.dispose();
     }
     _reader.dispose();
@@ -209,7 +223,7 @@ class _DesktopNewsPaneState extends ConsumerState<DesktopNewsPane> {
     setState(() => _cursor = selected);
     final index =
         selected == null ? null : ref.read(_catalog).indexByKey[selected];
-    if (index != null) {
+    if (index != null && !_phone) {
       WidgetsBinding.instance.addPostFrameCallback((_) => _reveal(index));
     }
   }
@@ -245,6 +259,10 @@ class _DesktopNewsPaneState extends ConsumerState<DesktopNewsPane> {
   /// Scrolls the list just enough to show row [index].
   void _reveal(int index) {
     if (!_list.hasClients) return;
+    if (_phone) {
+      _revealPhoneCard(index);
+      return;
+    }
     final position = _list.position;
     final top = _listTopPadding + index * kNewsRowExtent;
     final bottom = top + kNewsRowExtent;
@@ -257,6 +275,46 @@ class _DesktopNewsPaneState extends ConsumerState<DesktopNewsPane> {
     if (target == null) return;
     unawaited(
       _list.animateTo(
+        target.clamp(position.minScrollExtent, position.maxScrollExtent),
+        duration: const Duration(milliseconds: 120),
+        curve: Curves.easeOutCubic,
+      ),
+    );
+  }
+
+  void _revealPhoneCard(int index, {bool retry = true}) {
+    if (!mounted || !_phone || !_list.hasClients) return;
+    final items = ref.read(_catalog).items;
+    if (index >= items.length) return;
+    final position = _list.position;
+    final box =
+        _phoneCardKeys[items[index].key]?.currentContext?.findRenderObject();
+    if (box == null || !box.attached) {
+      if (!retry) return;
+      // Lazy cards only have geometry after they enter the viewport's cache.
+      final mountedIndex = items.indexWhere(
+        (item) => _phoneCardKeys[item.key]?.currentContext != null,
+      );
+      final target =
+          index == 0
+              ? position.minScrollExtent
+              : position.pixels +
+                  (mountedIndex > index ? -1 : 1) * position.viewportDimension;
+      position.jumpTo(
+        target.clamp(position.minScrollExtent, position.maxScrollExtent),
+      );
+      WidgetsBinding.instance.addPostFrameCallback(
+        (_) => _revealPhoneCard(index, retry: false),
+      );
+      return;
+    }
+    final viewport = RenderAbstractViewport.of(box);
+    final top = viewport.getOffsetToReveal(box, 0).offset;
+    final bottom = viewport.getOffsetToReveal(box, 1).offset;
+    final target = top < position.pixels || bottom > top ? top : bottom;
+    if (top >= position.pixels && bottom <= position.pixels) return;
+    unawaited(
+      position.animateTo(
         target.clamp(position.minScrollExtent, position.maxScrollExtent),
         duration: const Duration(milliseconds: 120),
         curve: Curves.easeOutCubic,
@@ -365,7 +423,8 @@ class _DesktopNewsPaneState extends ConsumerState<DesktopNewsPane> {
   }
 
   Widget _layout(BuildContext context) {
-    _narrow = DesktopWidthBreakpoint.isBelow(context);
+    _phone = isCompactWebLayout(context);
+    _narrow = _phone || DesktopWidthBreakpoint.isBelow(context);
     final selected = ref.watch(desktopNewsSelectedArticleIdProvider);
     // Only an offered list has a story here. An Auxiliary key left in a
     // restored tab reads as no story, never as an Auxiliary article, and the
@@ -399,8 +458,36 @@ class _DesktopNewsPaneState extends ConsumerState<DesktopNewsPane> {
       current: current,
       onSelect: _select,
       onRetry: () => unawaited(ref.read(catalog.notifier).loadNext()),
+      phoneCardKey:
+          _phone
+              ? (key) => _phoneCardKeys.putIfAbsent(key, GlobalKey.new)
+              : null,
     );
 
+    if (_phone) {
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          header,
+          Expanded(
+            child: IndexedStack(
+              index: reading ? 1 : 0,
+              sizing: StackFit.expand,
+              children: [
+                ExcludeFocus(
+                  excluding: reading,
+                  child: TickerMode(enabled: !reading, child: list),
+                ),
+                if (reading)
+                  _readerFor(articleKey)
+                else
+                  const SizedBox.shrink(),
+              ],
+            ),
+          ),
+        ],
+      );
+    }
     if (_narrow) {
       return Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -567,6 +654,7 @@ class _StoryList extends StatelessWidget {
     required this.current,
     required this.onSelect,
     required this.onRetry,
+    this.phoneCardKey,
   });
 
   final NewsCatalogState state;
@@ -574,9 +662,14 @@ class _StoryList extends StatelessWidget {
   final String? current;
   final ValueChanged<String> onSelect;
   final VoidCallback onRetry;
+  final GlobalKey Function(String)? phoneCardKey;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) => LayoutBuilder(
+    builder: (context, constraints) => _buildList(constraints.maxWidth),
+  );
+
+  Widget _buildList(double width) {
     final items = state.items;
     if (items.isEmpty && state.started && !state.loading && !state.refreshing) {
       return state.failed
@@ -593,38 +686,91 @@ class _StoryList extends StatelessWidget {
     }
     final skeleton = items.isEmpty;
     final now = DateTime.now();
+    final cardKey = phoneCardKey;
+    final columns = cardKey != null && width >= 768 ? 2 : 1;
+    final rowKeyPrefix = columns == 1 ? 'news_row_' : 'news_pair_';
+    final count = skeleton ? (cardKey == null ? 8 : columns * 3) : items.length;
+    Widget story(int index) {
+      if (skeleton) {
+        return cardKey == null
+            ? const _StorySkeleton()
+            : const _PhoneStorySkeleton();
+      }
+      final news = items[index];
+      final key = ValueKey('news_row_${news.key}');
+      if (cardKey != null) {
+        return Padding(
+          key: key,
+          padding: const EdgeInsets.only(bottom: 20),
+          child: PhoneNewsCard(
+            key: cardKey(news.key),
+            news: news,
+            selected: news.key == current,
+            onOpen: onSelect,
+          ),
+        );
+      }
+      return _StoryRow(
+        key: key,
+        news: news,
+        now: now,
+        selected: news.key == current,
+        onSelect: () => onSelect(news.key),
+      );
+    }
+
+    final delegate = SliverChildBuilderDelegate(
+      (context, index) {
+        if (columns == 1) return story(index);
+        final first = index * columns;
+        return Row(
+          key: skeleton ? null : ValueKey('$rowKeyPrefix${items[first].key}'),
+          crossAxisAlignment: CrossAxisAlignment.start,
+          spacing: 20,
+          children: [
+            Expanded(child: story(first)),
+            Expanded(
+              child:
+                  first + 1 < count
+                      ? story(first + 1)
+                      : const SizedBox.shrink(),
+            ),
+          ],
+        );
+      },
+      childCount: (count + columns - 1) ~/ columns,
+      findChildIndexCallback:
+          skeleton
+              ? null
+              : (key) {
+                if (key is! ValueKey<String>) return null;
+                final value = key.value;
+                if (!value.startsWith(rowKeyPrefix)) return null;
+                final itemIndex =
+                    state.indexByKey[value.substring(rowKeyPrefix.length)];
+                return itemIndex == null ? null : itemIndex ~/ columns;
+              },
+    );
     return CustomScrollView(
       controller: controller,
       physics: const DesktopScrollPhysics(),
+      scrollCacheExtent:
+          cardKey == null ? null : const ScrollCacheExtent.pixels(500),
       slivers: [
         SliverPadding(
-          padding: const EdgeInsets.fromLTRB(10, _listTopPadding, 10, 0),
-          sliver: SliverFixedExtentList(
-            itemExtent: kNewsRowExtent,
-            delegate: SliverChildBuilderDelegate(
-              (context, index) {
-                if (skeleton) return const _StorySkeleton();
-                final news = items[index];
-                return _StoryRow(
-                  key: ValueKey('news_row_${news.key}'),
-                  news: news,
-                  now: now,
-                  selected: news.key == current,
-                  onSelect: () => onSelect(news.key),
-                );
-              },
-              childCount: skeleton ? 8 : items.length,
-              findChildIndexCallback:
-                  skeleton
-                      ? null
-                      : (key) {
-                        if (key is! ValueKey<String>) return null;
-                        final value = key.value;
-                        if (!value.startsWith('news_row_')) return null;
-                        return state.indexByKey[value.substring(9)];
-                      },
-            ),
+          padding: EdgeInsets.fromLTRB(
+            cardKey == null ? 10 : 16,
+            _listTopPadding,
+            cardKey == null ? 10 : 16,
+            0,
           ),
+          sliver:
+              cardKey == null
+                  ? SliverFixedExtentList(
+                    itemExtent: kNewsRowExtent,
+                    delegate: delegate,
+                  )
+                  : SliverList(delegate: delegate),
         ),
         if (!skeleton)
           SliverToBoxAdapter(
@@ -633,6 +779,28 @@ class _StoryList extends StatelessWidget {
       ],
     );
   }
+}
+
+class _PhoneStorySkeleton extends StatelessWidget {
+  const _PhoneStorySkeleton();
+
+  @override
+  Widget build(BuildContext context) => const Padding(
+    padding: EdgeInsets.only(bottom: 20),
+    child: ClipRRect(
+      borderRadius: BorderRadius.all(Radius.circular(16)),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          AspectRatio(
+            aspectRatio: 16 / 9,
+            child: ColoredBox(color: kBlack3Color),
+          ),
+          SizedBox(height: 152, child: ColoredBox(color: kBlack2Color)),
+        ],
+      ),
+    ),
+  );
 }
 
 class _ListFooter extends StatelessWidget {

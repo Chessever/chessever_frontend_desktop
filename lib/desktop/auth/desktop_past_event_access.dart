@@ -214,39 +214,59 @@ bool desktopGameIsLiveNow(GamesTourModel game, {DateTime? now}) {
       !desktopEventWindowIsPast(start: day, end: day, now: at);
 }
 
-/// Source-specific gates (Favorites, Countrymen, Miniatures, Likes and Smart
-/// Events) remain intact. Ordinary event/profile/archive games are classified
-/// by their own event, never by whichever event was selected previously.
-///
-/// A game being played right now is never classified. That lookup is a network
-/// round trip whose pending state used to replace a live board with a
-/// membership surface, every time the game ticked.
-bool desktopGameNeedsEventClassification(
+const _recentGameReplayWindow = Duration(days: 3);
+
+bool _isRecentFinishedGame(GamesTourModel game, DateTime now) {
+  if (!game.gameStatus.isFinished && !game.isDoubleForfeit) return false;
+  // Broadcast rows have no separate completion timestamp. Use the last move
+  // when available and the round or game date when the feed omitted it.
+  final playedAt =
+      game.lastMoveTime ?? game.roundStartsAt ?? game.gameDay ?? game.dateStart;
+  return playedAt != null &&
+      !playedAt.isAfter(now) &&
+      !now.isAfter(playedAt.add(_recentGameReplayWindow));
+}
+
+/// Resolve access from the game alone when possible. Null means its event
+/// must be checked for archive membership. Source-specific gates stay intact.
+DesktopAccessContext? desktopGameEventAccessWithoutLookup(
   DesktopAccessContext access,
   GamesTourModel? game, {
   DateTime? now,
-}) =>
-    !access.ownershipCovers &&
-    game != null &&
-    !desktopGameIsLiveNow(game, now: now) &&
-    (access.isCollectionContent ||
-        (game.source == GameSource.supabase ||
-                game.source == GameSource.gamebase ||
-                game.source == GameSource.twic) &&
-            const {
-              DesktopFeature.broadcast,
-              DesktopFeature.eventDiscovery,
-              DesktopFeature.playerProfile,
-              DesktopFeature.gamebase,
-              DesktopFeature.twic,
-            }.contains(access.feature) &&
-            const {
-              DesktopDiscoveryOrigin.broadcast,
-              DesktopDiscoveryOrigin.deepLink,
-              DesktopDiscoveryOrigin.playerProfile,
-              DesktopDiscoveryOrigin.gamebase,
-              DesktopDiscoveryOrigin.twic,
-            }.contains(access.origin));
+}) {
+  if (access.ownershipCovers || game == null) return access;
+  final eventSource =
+      (game.source == GameSource.supabase ||
+          game.source == GameSource.gamebase ||
+          game.source == GameSource.twic) &&
+      const {
+        DesktopFeature.broadcast,
+        DesktopFeature.eventDiscovery,
+        DesktopFeature.playerProfile,
+        DesktopFeature.gamebase,
+        DesktopFeature.twic,
+      }.contains(access.feature) &&
+      const {
+        DesktopDiscoveryOrigin.broadcast,
+        DesktopDiscoveryOrigin.deepLink,
+        DesktopDiscoveryOrigin.playerProfile,
+        DesktopDiscoveryOrigin.gamebase,
+        DesktopDiscoveryOrigin.twic,
+      }.contains(access.origin);
+  if (!eventSource && !access.isCollectionContent) return access;
+
+  final at = now ?? DateTime.now();
+  if (desktopGameIsLiveNow(game, now: at)) return access;
+  if (const {
+        DesktopAction.view,
+        DesktopAction.openContent,
+        DesktopAction.previewNavigate,
+      }.contains(access.action) &&
+      _isRecentFinishedGame(game, at)) {
+    return desktopGameEventAccessContext(access, past: false);
+  }
+  return null;
+}
 
 Future<DesktopAccessContext> resolveDesktopGameEventAccess(
   ProviderContainer container, {
@@ -254,10 +274,9 @@ Future<DesktopAccessContext> resolveDesktopGameEventAccess(
   required DesktopAccessContext access,
   String? eventBroadcastId,
 }) async {
-  if (!container.read(desktopPastEventAccessEnabledProvider) ||
-      !desktopGameNeedsEventClassification(access, game)) {
-    return access;
-  }
+  if (!container.read(desktopPastEventAccessEnabledProvider)) return access;
+  final immediate = desktopGameEventAccessWithoutLookup(access, game);
+  if (immediate != null) return immediate;
   final subscription = container.listen(
     desktopGameIsPastProvider(desktopGameEventKey(game, access)).future,
     (_, _) {},

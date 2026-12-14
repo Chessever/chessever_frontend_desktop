@@ -1,3 +1,4 @@
+import 'package:chessever/desktop/widgets/compact_board_workspace.dart';
 import 'package:chessever/desktop/widgets/desktop_scroll_controller.dart';
 import 'package:chessever/desktop/auth/web_pgn_access.dart';
 import 'package:chessground/chessground.dart' show PieceAssets;
@@ -673,7 +674,7 @@ class _NotationLadderViewState extends State<NotationLadderView> {
       return;
     }
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!mounted) return;
+      if (!mounted || CompactBoardWorkspace.usesPageScrollOf(context)) return;
       final ctx = _activeSlotKey?.currentContext ?? _activeKey.currentContext;
       if (ctx == null) return;
       // Stepping through moves used to start a 180 ms centering scroll on
@@ -709,7 +710,11 @@ class _NotationLadderViewState extends State<NotationLadderView> {
 
   void _scrollToTop() {
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!mounted || !_scroll.hasClients) return;
+      if (!mounted ||
+          CompactBoardWorkspace.usesPageScrollOf(context) ||
+          !_scroll.hasClients) {
+        return;
+      }
       final minExtent = _scroll.position.minScrollExtent;
       if ((_scroll.offset - minExtent).abs() < 0.5) return;
       _scroll.animateTo(
@@ -844,6 +849,27 @@ class _NotationLadderViewState extends State<NotationLadderView> {
       displayActivePointer.isEmpty ? null : _activeKey,
     );
     final transpositions = _cachedTranspositions;
+    final pageScroll = CompactBoardWorkspace.usesPageScrollOf(context);
+
+    Widget moveList({
+      required EdgeInsets padding,
+      required Widget child,
+      ScrollPhysics physics = const DesktopScrollPhysics(),
+    }) =>
+        pageScroll
+            ? Padding(padding: padding, child: child)
+            : SingleChildScrollView(
+              controller: _scroll,
+              physics: physics,
+              padding: padding,
+              child: child,
+            );
+
+    final rootComments =
+        _effectiveAnnotationsHidden
+            ? const <String>[]
+            : _cleanPgnComments(widget.game.rootComments);
+    final emptyGameComments = _MoveComments(depth: 0, comments: rootComments);
 
     return _NotationPositionMarkers(
       phone: widget.phoneLayout,
@@ -873,10 +899,20 @@ class _NotationLadderViewState extends State<NotationLadderView> {
                   metadata: notationHeaderMetadataFromPgn(widget.game.metadata),
                   trailing: widget.headerTrailing,
                 ),
-              Expanded(
+              Flexible(
+                flex: pageScroll ? 0 : 1,
+                fit: FlexFit.tight,
                 child:
                     mainline.isEmpty
-                        ? widget.game.rootComments.isEmpty
+                        ? pageScroll
+                            ? _WithNotationFooter(
+                              footer: widget.footer,
+                              child:
+                                  widget.game.rootComments.isEmpty
+                                      ? const _EmptyLadderHint()
+                                      : emptyGameComments,
+                            )
+                            : widget.game.rootComments.isEmpty
                             ? widget.footer == null
                                 ? const _EmptyLadderHint()
                                 : SingleChildScrollView(
@@ -906,8 +942,7 @@ class _NotationLadderViewState extends State<NotationLadderView> {
                               ),
                             )
                         : _layoutMode == NotationLayoutMode.inline
-                        ? SingleChildScrollView(
-                          controller: _scroll,
+                        ? moveList(
                           physics:
                               widget.phoneLayout
                                   ? const ClampingScrollPhysics(
@@ -928,14 +963,8 @@ class _NotationLadderViewState extends State<NotationLadderView> {
                                 crossAxisAlignment: CrossAxisAlignment.stretch,
                                 mainAxisSize: MainAxisSize.min,
                                 children: [
-                                  if (!_effectiveAnnotationsHidden &&
-                                      widget.game.rootComments.isNotEmpty)
-                                    _MoveComments(
-                                      depth: 0,
-                                      comments: _cleanPgnComments(
-                                        widget.game.rootComments,
-                                      ),
-                                    ),
+                                  if (rootComments.isNotEmpty)
+                                    emptyGameComments,
                                   KeyedSubtree(
                                     key: _inlineNotationKey,
                                     child: _InlineNotationBlock(
@@ -980,9 +1009,7 @@ class _NotationLadderViewState extends State<NotationLadderView> {
                             ),
                           ),
                         )
-                        : SingleChildScrollView(
-                          controller: _scroll,
-                          physics: const DesktopScrollPhysics(),
+                        : moveList(
                           padding: const EdgeInsets.symmetric(vertical: 8),
                           child: _WithNotationFooter(
                             footer: widget.footer,
