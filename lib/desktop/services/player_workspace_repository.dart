@@ -426,6 +426,9 @@ class PlayerWorkspaceRepository {
       rawStats: Map.unmodifiable(<String, Object?>{
         'count': count.isEmpty ? json['count'] : count,
         'perfs': perfs,
+        // The account's start, for "since 2009" before a download.
+        if (_readInt(json['createdAt']) case final createdAt?)
+          'createdAt': createdAt,
       }),
       profileFetchedAtMs: DateTime.now().millisecondsSinceEpoch,
       availableGameCount: totalGames,
@@ -494,7 +497,11 @@ class PlayerWorkspaceRepository {
           _stringOrNull(profile['url']) ??
           'https://www.chess.com/member/$clean',
       ratings: Map.unmodifiable(ratings),
-      rawStats: Map.unmodifiable(stats),
+      rawStats: Map.unmodifiable(<String, Object?>{
+        ...stats,
+        // The account's start (seconds), for "since 2015" before a download.
+        if (_readInt(profile['joined']) case final joined?) 'joined': joined,
+      }),
       profileFetchedAtMs: DateTime.now().millisecondsSinceEpoch,
       availableGameCount: wins + draws + losses,
       winCount: wins,

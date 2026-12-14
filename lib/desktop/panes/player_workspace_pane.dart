@@ -47,6 +47,8 @@ import 'package:chessever/desktop/models/import_progress_copy.dart';
 import 'package:chessever/desktop/services/desktop_web_navigation.dart';
 import 'package:chessever/desktop/site_pages/site_page_model.dart';
 import 'package:chessever/desktop/state/import_jobs.dart';
+import 'package:chessever/desktop/state/player_source_preview.dart';
+import 'package:chessever/desktop/models/player_source_preview.dart';
 import 'package:chessever/desktop/widgets/import_progress/import_progress_widgets.dart';
 import 'package:chessever/desktop/state/player_workspace.dart';
 import 'package:chessever/desktop/widgets/cursor_mode.dart';
@@ -1811,13 +1813,14 @@ class _PlayerSourceRail extends ConsumerWidget {
   }
 }
 
-class _PlayerIdentityCard extends StatelessWidget {
+class _PlayerIdentityCard extends ConsumerWidget {
   const _PlayerIdentityCard({required this.player});
 
   final PlayerWorkspacePlayer player;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
+    final metrics = _identityMetrics(context, ref, player);
     final title = player.title?.trim();
     final country = player.country?.trim();
     final hasTitle = title != null && title.isNotEmpty;
@@ -1838,7 +1841,8 @@ class _PlayerIdentityCard extends StatelessWidget {
                 _PlayerAvatar(player: player, size: 58),
                 const SizedBox(width: 12),
                 Expanded(
-                  // Flag, then title chip, then name — all on one line.
+                  // Flag, then title chip, then the full name, which wraps
+                  // to a second line rather than being cut.
                   child: Row(
                     crossAxisAlignment: CrossAxisAlignment.center,
                     children: [
@@ -1858,13 +1862,13 @@ class _PlayerIdentityCard extends StatelessWidget {
                       Expanded(
                         child: Text(
                           playerWorkspaceDisplayName(player),
-                          maxLines: 1,
+                          maxLines: 2,
                           overflow: TextOverflow.ellipsis,
                           style: const TextStyle(
                             color: kWhiteColor,
                             fontSize: 16,
                             fontWeight: FontWeight.w800,
-                            height: 1.15,
+                            height: 1.2,
                           ),
                         ),
                       ),
@@ -1876,24 +1880,16 @@ class _PlayerIdentityCard extends StatelessWidget {
             const SizedBox(height: 14),
             Row(
               children: [
-                Expanded(
-                  child: _MiniMetric(
-                    label: 'Games',
-                    value: _formatInt(player.totalGames),
+                for (final metric in metrics)
+                  Expanded(
+                    child: _MiniMetric(
+                      label: metric.label,
+                      value: metric.value,
+                      count: metric.count,
+                      prefix: metric.prefix,
+                      tooltip: metric.tooltip,
+                    ),
                   ),
-                ),
-                Expanded(
-                  child: _MiniMetric(
-                    label: 'Sources',
-                    value: player.connectedSourceCount.toString(),
-                  ),
-                ),
-                Expanded(
-                  child: _MiniMetric(
-                    label: 'Win',
-                    value: _formatPercent(player.winRate),
-                  ),
-                ),
               ],
             ),
           ],
@@ -1962,26 +1958,58 @@ class _PlayerAvatar extends StatelessWidget {
 }
 
 class _MiniMetric extends StatelessWidget {
-  const _MiniMetric({required this.label, required this.value});
+  const _MiniMetric({
+    required this.label,
+    required this.value,
+    this.count,
+    this.prefix = '',
+    this.tooltip,
+  });
 
   final String label;
   final String value;
 
+  /// A count that ticks up to its new value as batches land (the text is
+  /// always readable; under reduced motion it jumps).
+  final int? count;
+  final String prefix;
+  final String? tooltip;
+
   @override
   Widget build(BuildContext context) {
-    return Column(
+    const style = TextStyle(
+      color: kWhiteColor,
+      fontSize: 15,
+      fontWeight: FontWeight.w800,
+      fontFeatures: [FontFeature.tabularFigures()],
+    );
+    final reduce = MediaQuery.maybeDisableAnimationsOf(context) ?? false;
+    final countValue = count;
+    final valueText =
+        countValue == null
+            ? Text(
+              value,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: style,
+            )
+            : TweenAnimationBuilder<double>(
+              tween: Tween(end: countValue.toDouble()),
+              duration:
+                  reduce ? Duration.zero : const Duration(milliseconds: 600),
+              curve: Curves.easeOutCubic,
+              builder:
+                  (context, shown, _) => Text(
+                    '$prefix${_formatInt(shown.round())}',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: style,
+                  ),
+            );
+    final column = Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Text(
-          value,
-          maxLines: 1,
-          overflow: TextOverflow.ellipsis,
-          style: const TextStyle(
-            color: kWhiteColor,
-            fontSize: 15,
-            fontWeight: FontWeight.w800,
-          ),
-        ),
+        valueText,
         const SizedBox(height: 3),
         Text(
           label,
@@ -1994,6 +2022,216 @@ class _MiniMetric extends StatelessWidget {
           ),
         ),
       ],
+    );
+    final tip = tooltip;
+    return tip == null ? column : DesktopTooltip(message: tip, child: column);
+  }
+}
+
+/// One cell of the identity card's stats row.
+typedef _IdentityMetric =
+    ({String label, String value, int? count, String prefix, String? tooltip});
+
+_IdentityMetric _metric(
+  String label,
+  String value, {
+  int? count,
+  String prefix = '',
+  String? tooltip,
+}) => (
+  label: label,
+  value: value,
+  count: count,
+  prefix: prefix,
+  tooltip: tooltip,
+);
+
+/// The stats row carries meaning before, during and after a download:
+///
+/// * Before: what is out there (`~1,842 Available`), how far back it goes
+///   (`2009 Since`) or the peak rating, never a bare `0 Games`.
+/// * During: the games arriving, ticking up as batches land, beside the
+///   known total.
+/// * After: games, sources and the win rate, as before.
+List<_IdentityMetric> _identityMetrics(
+  BuildContext context,
+  WidgetRef ref,
+  PlayerWorkspacePlayer player,
+) {
+  final sources = _metric('Sources', player.connectedSourceCount.toString());
+  final downloaded = player.totalGames;
+  final jobsRunning = ProviderScope.containerOf(
+    context,
+    listen: false,
+  ).exists(importJobsProvider);
+  final job =
+      jobsRunning
+          ? ref.watch(
+            importJobsProvider.select((state) {
+              final job = state.forProfile(player.id);
+              return job != null && job.isOpen ? job : null;
+            }),
+          )
+          : null;
+
+  // What the sources hold before their games are here.
+  var available = 0;
+  var estimate = false;
+  int? since;
+  (int, String)? peak;
+  for (final account in player.allAccounts) {
+    if (!account.isConnected || account.hasDownloadedGames) continue;
+    PlayerSourcePreview? preview;
+    if (account.source == PlayerWorkspaceSource.chessever) {
+      final id = account.externalId ?? player.chesseverPlayerId;
+      if (jobsRunning && id != null && id.trim().isNotEmpty) {
+        preview = ref.watch(chessEverSourcePreviewProvider(id)).valueOrNull;
+      }
+    } else {
+      preview = playerSourcePreviewFor(account);
+    }
+    if (preview == null || preview.isEmpty) continue;
+    available += preview.games!;
+    estimate = estimate || preview.estimate;
+    final year = preview.sinceYear;
+    if (year != null && (since == null || year < since)) since = year;
+    final p = preview.peak;
+    if (p != null && (peak == null || p.$1 > peak.$1)) peak = p;
+  }
+
+  if (job != null) {
+    var arriving = 0;
+    var total = 0;
+    var totalKnown = true;
+    for (final task in job.tasks) {
+      final c = task.counts;
+      arriving +=
+          c.committed > 0
+              ? c.committed
+              : (c.received > 0 ? c.received : (c.prepared ?? 0));
+      final expected = c.expected;
+      if (expected == null || expected <= 0) {
+        totalKnown = false;
+      } else {
+        total += expected;
+      }
+    }
+    final aboutTotal = totalKnown && total > 0 ? total : available;
+    return [
+      _metric(
+        'Arriving',
+        _formatInt(arriving),
+        count: arriving,
+        tooltip: 'Games received so far in this download',
+      ),
+      sources,
+      aboutTotal > 0
+          ? _metric(
+            totalKnown && total > 0 ? 'Expected' : 'Available',
+            _formatInt(aboutTotal),
+            count: aboutTotal,
+            prefix: totalKnown && total > 0 ? '' : (estimate ? '~' : ''),
+          )
+          : _metric('Win', _formatPercent(player.winRate)),
+    ];
+  }
+
+  if (downloaded <= 0 && available > 0) {
+    return [
+      _metric(
+        'Available',
+        _formatInt(available),
+        count: available,
+        prefix: estimate ? '~' : '',
+        tooltip:
+            estimate
+                ? 'Games the connected accounts list, before downloading'
+                : 'Games in the ChessEver database, before downloading',
+      ),
+      sources,
+      if (since != null)
+        _metric('Since', '$since', tooltip: 'The oldest account opened in $since')
+      else if (peak != null)
+        _metric('Peak', '${peak.$1}', tooltip: 'Best ${peak.$2.toLowerCase()} rating')
+      else
+        _metric('Win', _formatPercent(player.winRate)),
+    ];
+  }
+
+  return [
+    _metric('Games', _formatInt(downloaded), count: downloaded),
+    sources,
+    _metric('Win', _formatPercent(player.winRate)),
+  ];
+}
+
+/// The lines under a connected source that has no games here yet.
+class _SourcePreviewLines extends ConsumerWidget {
+  const _SourcePreviewLines({required this.account, this.fallback});
+
+  final PlayerWorkspaceAccount account;
+  final String? fallback;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    PlayerSourcePreview? preview;
+    // The ChessEver numbers are fetched only in the main window, where the
+    // shell runs (never from a pane in a test or another window).
+    final shellRunning = ProviderScope.containerOf(
+      context,
+      listen: false,
+    ).exists(importJobsProvider);
+    if (account.source == PlayerWorkspaceSource.chessever) {
+      final id = account.externalId;
+      if (shellRunning && id != null && id.trim().isNotEmpty) {
+        preview = ref.watch(chessEverSourcePreviewProvider(id)).valueOrNull;
+      }
+    } else {
+      preview = playerSourcePreviewFor(account);
+    }
+    final headline =
+        preview == null ? fallback : playerSourcePreviewHeadline(preview);
+    if (headline == null) return const SizedBox.shrink();
+    final details = <String>[
+      if (preview != null) ...[
+        if (playerSourcePreviewBreakdown(preview) case final line?) line,
+        if (playerSourcePreviewPeak(preview) case final line?) line,
+        if (playerSourcePreviewOpenings(preview) case final line?) line,
+      ],
+    ];
+    return Padding(
+      padding: const EdgeInsets.only(top: 8),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            headline,
+            maxLines: 2,
+            overflow: TextOverflow.ellipsis,
+            style: const TextStyle(
+              color: kWhiteColor,
+              fontSize: 12,
+              fontWeight: FontWeight.w700,
+              fontFeatures: [FontFeature.tabularFigures()],
+            ),
+          ),
+          for (final line in details)
+            Padding(
+              padding: const EdgeInsets.only(top: 3),
+              child: Text(
+                line,
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(
+                  color: kLightGreyColor,
+                  fontSize: 11,
+                  height: 1.3,
+                  fontFeatures: [FontFeature.tabularFigures()],
+                ),
+              ),
+            ),
+        ],
+      ),
     );
   }
 }
@@ -2140,18 +2378,24 @@ class _SourceCard extends StatelessWidget {
                 fontWeight: FontWeight.w600,
               ),
             ),
+            // Before a download: what the source holds (count, years, time
+            // controls, peak or openings), not a bare "not downloaded".
+            if (connected && !hasGames && currentAccount != null)
+              _SourcePreviewLines(account: currentAccount, fallback: gameLine),
             if (connected && gameLine != null) ...[
-              const SizedBox(height: 8),
-              Text(
-                gameLine,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: const TextStyle(
-                  color: kLightGreyColor,
-                  fontSize: 11,
-                  fontWeight: FontWeight.w600,
+              if (hasGames) ...[
+                const SizedBox(height: 8),
+                Text(
+                  gameLine,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                    color: kLightGreyColor,
+                    fontSize: 11,
+                    fontWeight: FontWeight.w600,
+                  ),
                 ),
-              ),
+              ],
               if (!working && showIdleDownloadProgress) ...[
                 const SizedBox(height: 7),
                 _DownloadProgress(account: currentAccount),
