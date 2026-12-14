@@ -1,3 +1,4 @@
+import 'package:chessever/desktop/position_search/position_search_location.dart';
 import 'package:chessever/desktop/rankings/rankings_location.dart';
 import 'package:chessever/desktop/head_to_head/versus_models.dart';
 import 'package:chessever/desktop/head_to_head/versus_provider.dart';
@@ -74,6 +75,7 @@ String desktopWebBasePath(TabKind kind) => switch (kind) {
 /// `search` are reserved words, never broadcast or game ids.
 TabKind? desktopWebListKind(Uri uri) {
   if (parseRankingsLocation(uri) != null) return TabKind.rankings;
+  if (isPositionSearchLocation(uri)) return TabKind.sitePage;
   final path = '/${uri.pathSegments.where((s) => s.isNotEmpty).join('/')}';
   if (path == '/analysis') {
     if (uri.queryParameters['editor'] == '1') return TabKind.boardEditor;

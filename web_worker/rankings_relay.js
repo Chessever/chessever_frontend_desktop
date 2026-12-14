@@ -1,5 +1,6 @@
 const PATH = /^\/_rankings(\/api\/chess-players\/(?:federations|search|memorial|player\/[1-9][0-9]{0,15}\/editorial|category\/[a-z0-9-]{1,64}|country\/[A-Z]{3}(?:\/(?:overview|news))?))$/;
 const ARTICLE_EVENTS = /^\/_rankings(\/api\/news\/[1-9][0-9]{0,15}\/events)$/;
+const POSITION_SEARCH = /^\/_rankings(\/api\/games\/search)$/;
 const WATCH_PATH = '/_rankings/watch';
 const CREATORS_PATH = /^\/_rankings(\/watch\/creators(?:\/language\/[a-z]+(?:-[a-z]+){0,4})?)$/;
 
@@ -42,11 +43,22 @@ export async function relayRankings(request, url, site) {
     return new Response(null, { status: 502 });
   }
   const articleEvents = ARTICLE_EVENTS.exec(url.pathname);
-  const match = articleEvents ?? PATH.exec(url.pathname);
+  const positionSearch = POSITION_SEARCH.exec(url.pathname);
+  const match = articleEvents ?? positionSearch ?? PATH.exec(url.pathname);
   if (!match) return new Response('Not found', { status: 404 });
   const destination = new URL(match[1], 'https://chessever.com');
   const route = destination.pathname.split('/')[3];
-  const allowed = articleEvents ? [] : {
+  if (positionSearch) {
+    const fen = url.searchParams.getAll('fen');
+    const pages = url.searchParams.getAll('page');
+    if (fen.length !== 1 || !fen[0].trim() || fen[0].length > 256 ||
+        pages.length > 1 || (pages.length && (!/^(0|[1-9]\d{0,2})$/.test(pages[0]) || Number(pages[0]) > 200))) {
+      return new Response('Invalid query', { status: 400 });
+    }
+    destination.searchParams.set('fen', fen[0]);
+    if (pages.length) destination.searchParams.set('page', pages[0]);
+  }
+  const allowed = articleEvents || positionSearch ? [] : {
     federations: [],
     memorial: [],
     player: [],

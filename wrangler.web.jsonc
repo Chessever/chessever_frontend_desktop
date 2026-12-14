@@ -1,7 +1,7 @@
 // app.chessever.com: the desktop shell compiled to the web (lib/web/web_main.dart).
 // Static assets from build/web; the script in web_worker/ runs only for the
 // /_img image relay, the /_broadcast/ and /_rankings/ relays, the sign-in
-// preview API, legacy Events redirects, /webapp, and the content-hashed build files (main.dart.*,
+// preview API, legacy Events redirects, /games/search, /webapp, and the content-hashed build files (main.dart.*,
 // assets/*), which it serves as immutable and answers with a 404 instead of
 // the SPA fallback when a name is not in this deploy. Build with
 // scripts/build_web.sh, deploy with scripts/deploy_web.sh.
@@ -25,7 +25,7 @@
       "/broadcast/*", "/broadcasts", "/broadcasts/", "/calendar", "/calendar/*", "/event",
       "/webapp", "/webapp/*", "/main.dart.*", "/assets/*", "/pricing",
       "/pricing/", "/watch-live-chess", "/watch-live-chess/",
-      "/events/*",
+      "/events/*", "/games/search", "/games/search/",
       "/chess-memorial", "/chess-memorial/", "/chess-players/*", "/board", "/board/", "/profile",
       "/profile/", "/app/home/discovery", "/app/home/discovery/", "/app/calendar", "/app/calendar/", "/app/news",
       "/app/news/*", "/app/books/*", "/app/player/*", "/app/games/*", "/app/collections/*",

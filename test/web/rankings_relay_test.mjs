@@ -183,3 +183,33 @@ test('published article events use a numeric, read-only path with no visitor hea
   }
   assert.deepEqual(seen, Array(2).fill('https://chessever.com/api/news/858/events'));
 });
+
+test('position search forwards only a bounded FEN and optional page', async () => {
+  const fen = '3r2k1/pb3ppp/1p2p1n1/1Pp1P1q1/8/P1Q1PPP1/1B1RB2P/6K1 w - - 0 1';
+  const seen = [];
+  const env = { RANKINGS_SITE: { async fetch(req) {
+    seen.push(req.url);
+    assert.equal(req.headers.get('Cookie'), null);
+    assert.equal(req.headers.get('Authorization'), null);
+    return Response.json({ games: [], hasMore: false });
+  } } };
+  for (const host of ['https://app.chessever.com', 'https://chessever.com/webapp']) {
+    const url = host + '/_rankings/api/games/search';
+    for (const page of ['', '&page=0', '&page=200']) {
+      const query = '?' + new URLSearchParams({ fen }) + page;
+      const reply = await worker.fetch(new Request(url + query + '&referral=unused&other=ignored', {
+        headers: { Cookie: 'unrelated=value', Authorization: 'unused' },
+      }), env);
+      assert.equal(reply.status, 200);
+      assert.deepEqual(await reply.json(), { games: [], hasMore: false });
+      assert.equal(seen.at(-1), 'https://chessever.com/api/games/search' + query);
+    }
+    for (const query of ['', 'fen=', 'fen=+', 'fen=' + '8'.repeat(257), 'fen=x&fen=y', 'fen=x&page=1&page=2',
+        'fen=x&page=-1', 'fen=x&page=1.5', 'fen=x&page=201', 'fen=x&page=00']) {
+      assert.equal((await worker.fetch(new Request(url + '?' + query), env)).status, 400);
+    }
+    assert.equal((await worker.fetch(new Request(url + '/extra'), env)).status, 404);
+    assert.equal((await worker.fetch(new Request(url, { method: 'POST' }), env)).status, 405);
+  }
+  assert.equal(seen.length, 6);
+});

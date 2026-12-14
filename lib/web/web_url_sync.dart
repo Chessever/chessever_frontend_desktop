@@ -7,6 +7,7 @@ import 'package:web/web.dart' as web;
 
 import 'package:chessever/desktop/events/desktop_events.dart';
 import 'package:chessever/desktop/news/news_links.dart';
+import 'package:chessever/desktop/position_search/position_search_location.dart';
 import 'package:chessever/desktop/shell/compact_web_layout.dart';
 import 'package:chessever/desktop/state/active_board_game.dart';
 import 'package:chessever/desktop/rankings/rankings_location.dart';
@@ -108,6 +109,7 @@ class WebUrlSync {
   static bool _usesCanonicalPath(String location) {
     final uri = Uri.parse(location);
     return _isEventsPath(location) ||
+        isPositionSearchLocation(uri) ||
         parseRankingsLocation(uri) != null ||
         SitePage.ofPath(uri.path) != null ||
         NewsLink.fromAppLocation(uri) != null;

@@ -5,6 +5,7 @@ import 'package:chessever/screens/group_event/widget/filter_popup/filter_popup_p
 
 import 'package:chessever/desktop/panes/repertoire_pane.dart'
     show RepertoireFocusRequest, repertoireFocusRequestProvider;
+import 'package:chessever/desktop/position_search/position_search_location.dart';
 import 'package:chessever/desktop/rankings/rankings_location.dart';
 import 'package:chessever/desktop/events/desktop_events.dart';
 
@@ -232,6 +233,41 @@ Future<bool> _openWorkspaceLocation(
     return true;
   }
   final path = current.path;
+  // Handle the form before generic board FEN validation so an invalid
+  // search stays editable. Reuse only its own tab, keeping Smart Games,
+  // other site pages and any analysis board intact.
+  if (isPositionSearchLocation(current)) {
+    final tabs = container.read(desktopTabsProvider.notifier);
+    final locations = container.read(
+      desktopSitePageLocationByTabIdProvider.notifier,
+    );
+    final existing =
+        container
+            .read(desktopTabsProvider)
+            .tabs
+            .where(
+              (tab) =>
+                  tab.kind == TabKind.sitePage &&
+                  isPositionSearchLocation(locations.state[tab.id]),
+            )
+            .firstOrNull;
+    final id =
+        existing?.id ??
+        tabs.open(
+          TabKind.sitePage,
+          title: 'Position search',
+          reuseExisting: false,
+        );
+    locations.state = {
+      ...locations.state,
+      id: positionSearchUri(
+        current.queryParameters['fen']!,
+        referral: current.queryParameters['referral'],
+      ),
+    };
+    if (existing != null) tabs.activate(id);
+    return true;
+  }
   final appSegments =
       segments.firstOrNull == 'app' ? segments.sublist(1) : segments;
   if (appSegments.firstOrNull case 'news' || 'auxnews') {

@@ -6,7 +6,7 @@ import { isApexAppPage, isDocumentRequest, publicRedirect, requiresWebsite } fro
 
 // app.chessever.com: the Flutter web build is served straight from static
 // assets; this script only runs for /_img, /_broadcast/, /_rankings/, the sign-in preview
-// API, legacy Events paths, /webapp and the content-hashed build files (run_worker_first in
+// API, legacy Events paths, /games/search, /webapp and the content-hashed build files (run_worker_first in
 // wrangler.web.jsonc).
 //
 // The same build is also served at chessever.com/webapp/. The chessever.com
@@ -102,7 +102,7 @@ async function serveApex(request, url, env, ctx) {
       if (path !== '/' && path.endsWith('/')) {
         return new Response(null, { status: 308, headers: { Location: path.slice(0, -1) + url.search } });
       }
-      return serveAsset(new Request(new URL('/index.html', url), request), env);
+      return serveAsset(new Request(new URL('/index.html', url), request), env, path);
     }
 
     // With SPA fallback disabled here, a real file can be served directly
@@ -138,10 +138,10 @@ async function route(request, url, env, ctx) {
   }
   return publicRedirect(request, url) ??
     await legacyEventsRedirect(request, url, env.RANKINGS_SITE) ??
-    serveAsset(request, env);
+    serveAsset(request, env, path);
 }
 
-async function serveAsset(request, env) {
+async function serveAsset(request, env, documentPath) {
   const asset = await env.ASSETS.fetch(request);
   const path = new URL(request.url).pathname;
   const build = BUILD_PATH.test(path);
@@ -155,6 +155,13 @@ async function serveAsset(request, env) {
   const response = new Response(asset.body, asset);
   for (const [name, value] of Object.entries(ASSET_HEADERS)) {
     response.headers.set(name, value);
+  }
+  // Keep the website's search policy across mounts. At apex the requested
+  // path is already mapped to /index.html for the asset fetch.
+  if (documentPath === '/games/search' && isDocumentRequest(request) &&
+      (asset.status === 304 || (asset.ok && asset.headers.get('Content-Type')?.startsWith('text/html')))) {
+    response.headers.set('X-Robots-Tag', 'noindex, follow');
+    response.headers.append('Link', '<https://chessever.com/games/search>; rel="canonical"');
   }
   // A 304 refreshes the stored headers, so it carries the policy too.
   if (build && HASHED_NAME.test(path) && (asset.ok || asset.status === 304)) {

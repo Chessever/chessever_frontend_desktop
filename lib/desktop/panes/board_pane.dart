@@ -15066,8 +15066,30 @@ String? _nonBlank(String? value) {
 }
 
 ChessMovePointer? _pointerForInitialFen(ChessGame game, String? initialFen) {
-  final targetKey = _nullableFenPositionKey(initialFen);
-  if (targetKey == null) return null;
+  final key = _nullableFenPositionKey(initialFen);
+  if (key == null) return null;
+  final exact = _pointerForPositionKey(game, key);
+  if (exact != null || key.endsWith(' -')) return exact;
+
+  // A shared FEN can record a double pawn push even when nobody can take
+  // en passant. The replay stores only legal captures. Let the chess rules
+  // decide whether the square matters, without changing the search URL.
+  try {
+    final position = Chess.fromSetup(
+      Setup.parseFen('$key 0 1'),
+      ignoreImpossibleCheck: true,
+    );
+    final replayKey = _fenPositionKey(position.fen);
+    if (replayKey.endsWith(' -')) {
+      return _pointerForPositionKey(game, replayKey);
+    }
+  } on Exception {
+    // An unrecognized setup still has its original exact-match behavior.
+  }
+  return null;
+}
+
+ChessMovePointer? _pointerForPositionKey(ChessGame game, String targetKey) {
   if (_fenPositionKey(game.startingFen) == targetKey) return const <int>[];
 
   for (var i = 0; i < game.mainline.length; i++) {

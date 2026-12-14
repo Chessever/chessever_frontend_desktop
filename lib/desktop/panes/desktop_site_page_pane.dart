@@ -1,6 +1,8 @@
 import 'package:flutter/widgets.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
+import 'package:chessever/desktop/position_search/position_search_location.dart';
+import 'package:chessever/desktop/position_search/position_search_view.dart';
 import 'package:chessever/desktop/site_pages/site_page_registry.dart';
 import 'package:chessever/desktop/site_pages/site_page_state.dart';
 import 'package:chessever/desktop/site_pages/site_page_view.dart';
@@ -15,6 +17,14 @@ class DesktopSitePagePane extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    final location = ref.watch(
+      desktopSitePageLocationByTabIdProvider.select(
+        (locations) => locations[tabId],
+      ),
+    );
+    if (location != null && isPositionSearchLocation(location)) {
+      return PositionSearchView(key: ValueKey(location), location: location);
+    }
     final tab = ref.watch(
       desktopTabsProvider.select((state) {
         for (final tab in state.tabs) {

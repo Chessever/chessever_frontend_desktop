@@ -23,7 +23,7 @@
       "/broadcast/*", "/broadcasts", "/broadcasts/", "/calendar", "/calendar/*", "/event",
       "/webapp", "/webapp/*", "/main.dart.*", "/assets/*", "/pricing",
       "/pricing/", "/watch-live-chess", "/watch-live-chess/",
-      "/events/*",
+      "/events/*", "/games/search", "/games/search/",
       "/chess-memorial", "/chess-memorial/", "/chess-players/*", "/board", "/board/", "/profile",
       "/profile/", "/app/home/discovery", "/app/home/discovery/", "/app/calendar", "/app/calendar/", "/app/news",
       "/app/news/*", "/app/books/*", "/app/player/*", "/app/games/*", "/app/collections/*",
