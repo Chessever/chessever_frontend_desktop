@@ -3,7 +3,9 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
+import 'package:chessever/desktop/auth/web_account.dart';
 import 'package:chessever/desktop/shell/desktop_tab_bar.dart';
+import 'package:chessever/providers/engine_settings_provider.dart';
 import 'package:chessever/desktop/state/active_board_game.dart';
 import 'package:chessever/desktop/state/desktop_tabs.dart';
 import 'package:chessever/repository/lichess/cloud_eval/cloud_eval.dart';
@@ -11,7 +13,37 @@ import 'package:chessever/screens/chessboard/provider/current_eval_provider.dart
 
 const _fen = 'rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq - 0 1';
 
+class _GaugeSettings extends EngineSettingsNotifierNew {
+  @override
+  Future<EngineSettings> build() async =>
+      const EngineSettings(showEngineGauge: true);
+}
+
 void main() {
+  testWidgets('signed-out web tab bar offers explicit sign-in', (tester) async {
+    var opened = 0;
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [webVisitorProvider.overrideWithValue(true)],
+        child: MaterialApp(
+          home: Scaffold(
+            body: SizedBox(
+              height: 46,
+              child: DesktopTabBar(onOpenUserProfile: () => opened++),
+            ),
+          ),
+        ),
+      ),
+    );
+    expect(opened, 0);
+    expect(find.text('Continue as guest'), findsNothing);
+    await tester.tap(find.text('Sign in'));
+    // Let forui's press timer expire even when no animation requests a frame.
+    await tester.pump(const Duration(milliseconds: 250));
+    await tester.pumpAndSettle();
+    expect(opened, 1);
+  });
+
   testWidgets('game tab eval strip never starts Stockfish fallback', (
     tester,
   ) async {
@@ -21,6 +53,7 @@ void main() {
     await tester.pumpWidget(
       ProviderScope(
         overrides: [
+          engineSettingsProviderNew.overrideWith(_GaugeSettings.new),
           gameCardEvalWithStockfishFallbackProvider.overrideWith((ref, fen) {
             fallbackCalls++;
             return _cloudEval(120);
@@ -62,7 +95,7 @@ void main() {
     );
 
     await tester.tap(find.text('seed-eval'));
-    await tester.pump(const Duration(milliseconds: 200));
+    await tester.pumpAndSettle();
 
     expect(cacheOnlyCalls, greaterThan(0));
     expect(fallbackCalls, 0);

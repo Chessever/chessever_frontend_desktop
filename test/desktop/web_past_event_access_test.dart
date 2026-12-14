@@ -246,6 +246,136 @@ void main() {
     ],
   );
 
+  test('finished replays stay free through the three-day boundary', () {
+    final boundary = now.subtract(const Duration(days: 3));
+    final game = _game().copyWith(
+      gameStatus: GameStatus.draw,
+      lastMoveTime: boundary,
+      gameDay: now.subtract(const Duration(days: 4)),
+    );
+    DesktopAccessContext? immediate(GamesTourModel game) =>
+        desktopGameEventAccessWithoutLookup(
+          desktopPastEventOpenContext,
+          game,
+          now: now,
+        );
+
+    expect(immediate(game)?.feature, DesktopFeature.broadcast);
+    expect(
+      immediate(
+        game.copyWith(
+          lastMoveTime: boundary.subtract(const Duration(seconds: 1)),
+        ),
+      ),
+      isNull,
+    );
+    expect(
+      immediate(
+        game.copyWith(clearLastMoveTime: true, roundStartsAt: boundary),
+      )?.feature,
+      DesktopFeature.broadcast,
+    );
+    expect(immediate(game.copyWith(gameStatus: GameStatus.unknown)), isNull);
+    expect(
+      desktopGameEventAccessWithoutLookup(
+        desktopPastEventOpenContext.copyWith(action: DesktopAction.insertMove),
+        game,
+        now: now,
+      ),
+      isNull,
+    );
+
+    final favorites = desktopPastEventOpenContext.copyWith(
+      feature: DesktopFeature.favorites,
+      origin: DesktopDiscoveryOrigin.favorites,
+    );
+    expect(
+      desktopGameEventAccessWithoutLookup(favorites, game, now: now),
+      favorites,
+    );
+  });
+
+  testWidgets('a live board stays open when its event moves to Past', (
+    tester,
+  ) async {
+    final lookup = _Lookup();
+    final container = containerFor(lookup);
+    addTearDown(container.dispose);
+    final liveGame = _game().copyWith(
+      gameStatus: GameStatus.ongoing,
+      lastMoveTime: DateTime.now().subtract(const Duration(minutes: 1)),
+    );
+    final args = BoardTabGameArgs(
+      gameId: liveGame.gameId,
+      pgn: '1. e4 e5 *',
+      label: 'Live game',
+      whiteName: 'White',
+      blackName: 'Black',
+      sourceGame: liveGame,
+      accessContext: desktopPastEventOpenContext.copyWith(
+        feature: DesktopFeature.broadcast,
+      ),
+    );
+    final boardArgs = container.read(boardTabGameArgsByTabIdProvider.notifier);
+    boardArgs.state = {'board': args};
+    await tester.pumpWidget(
+      UncontrolledProviderScope(
+        container: container,
+        child: const MaterialApp(
+          home: DesktopBoardAccessGate(
+            tabId: 'board',
+            child: Text('Broadcast board'),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('Broadcast board'), findsOneWidget);
+
+    lookup
+      ..past = true
+      ..event = GroupBroadcast(
+        id: 'event',
+        createdAt: now,
+        name: 'Event',
+        search: [],
+      );
+    final finishedGame = liveGame.copyWith(gameStatus: GameStatus.whiteWins);
+    boardArgs.state = {'board': args.copyWith(sourceGame: finishedGame)};
+    await tester.pumpAndSettle();
+    expect(find.text('Broadcast board'), findsOneWidget);
+    expect(lookup.broadcastCalls, 0);
+
+    // Direct openings and restored board tabs can already be tagged Past.
+    final access = await resolveDesktopGameEventAccess(
+      container,
+      game: finishedGame,
+      access: desktopPastEventOpenContext,
+    );
+    expect(access.feature, DesktopFeature.broadcast);
+    boardArgs.state = {
+      'board': args.copyWith(
+        sourceGame: finishedGame,
+        accessContext: desktopPastEventOpenContext,
+      ),
+    };
+    await tester.pumpAndSettle();
+    expect(find.text('Broadcast board'), findsOneWidget);
+    expect(lookup.broadcastCalls, 0);
+
+    boardArgs.state = {
+      'board': args.copyWith(
+        sourceGame: finishedGame.copyWith(
+          lastMoveTime: DateTime.now().subtract(const Duration(days: 4)),
+        ),
+        accessContext: desktopPastEventOpenContext,
+      ),
+    };
+    await tester.pumpAndSettle();
+    expect(find.text('Broadcast board'), findsNothing);
+    expect(find.text('Opening archived games is Premium'), findsOneWidget);
+  });
+
   for (final settled in ['premium', 'free', 'error']) {
     test(
       'game-link admission waits for $settled membership without a transient dialog',

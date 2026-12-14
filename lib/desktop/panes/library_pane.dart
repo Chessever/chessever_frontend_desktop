@@ -1,3 +1,4 @@
+import 'package:chessever/desktop/auth/web_account.dart';
 import 'package:chessever/desktop/widgets/desktop_compact_player_identity.dart';
 import 'package:chessever/desktop/widgets/desktop_scroll_controller.dart';
 import 'package:chessever/desktop/auth/web_pgn_access.dart';
@@ -173,8 +174,12 @@ class LibraryPane extends HookConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final foldersAsync = ref.watch(libraryFoldersStreamProvider);
-    final subscribedAsync = ref.watch(subscribedBooksProvider);
+    final visitor = ref.watch(webVisitorProvider);
+    const empty = AsyncValue.data(<LibraryFolder>[]);
+    final foldersAsync =
+        visitor ? empty : ref.watch(libraryFoldersStreamProvider);
+    final subscribedAsync =
+        visitor ? empty : ref.watch(subscribedBooksProvider);
     // The Likes collection is its own destination with its own access policy
     // (the seven-day window), so it never appears as a generic cloud folder,
     // database tile or preview. Identified by flag, never by name.
@@ -610,17 +615,19 @@ class LibraryPane extends HookConsumerWidget {
                             onSelectPath: openLocalFullView,
                           )
                           : selectedFolderId.value == kMyLikesDestinationId
-                          ? MyLikesView(
-                            databaseTargets: likesDatabaseTargets,
-                            onOpen:
-                                (analysis, openable, {newWindow = false}) =>
-                                    openLibraryLikedAnalysis(
-                                      ref,
-                                      analysis,
-                                      openable: openable,
-                                      newWindow: newWindow,
-                                    ),
-                          )
+                          ? visitor
+                              ? const WebAccountButton('see your liked games')
+                              : MyLikesView(
+                                databaseTargets: likesDatabaseTargets,
+                                onOpen:
+                                    (analysis, openable, {newWindow = false}) =>
+                                        openLibraryLikedAnalysis(
+                                          ref,
+                                          analysis,
+                                          openable: openable,
+                                          newWindow: newWindow,
+                                        ),
+                              )
                           : _MyDatabasesHomeView(
                             key: ValueKey(libraryHomeRevision.value),
                             folders: allFolders,

@@ -3248,15 +3248,34 @@ class GameRepository extends BaseRepository {
   }
 
   /// Get top live games globally, ordered by recency.
-  Future<List<Games>> getTopLiveGames({int limit = 200}) async {
+  /// With [activeSince], fetch Home previews for games with a recent move.
+  Future<List<Games>> getTopLiveGames({
+    int limit = 200,
+    DateTime? activeSince,
+  }) async {
     return handleApiCall(() async {
-      // Order by date_start first to group games by day, then by last_move_time
-      final response = await supabase
+      var query = supabase
           .from('games')
-          .select(_gameListSelectColumns)
-          .eq('status', '*')
-          .eq(kGameIsMirrorColumn, false)
-          .order('date_start', ascending: false, nullsFirst: false)
+          .select(
+            activeSince == null
+                ? _gameListSelectColumns
+                : _gameSummarySelectColumns,
+          )
+          .eq(kGameIsMirrorColumn, false);
+      if (activeSince == null) {
+        query = query.eq('status', '*');
+      } else {
+        query = query
+            .inFilter('status', smartEventLiveGameStatuses)
+            .gte('last_move_time', activeSince.toUtc().toIso8601String())
+            .not('last_move', 'is', null)
+            .neq('last_move', '');
+      }
+      final ordered =
+          activeSince == null
+              ? query.order('date_start', ascending: false, nullsFirst: false)
+              : query;
+      final response = await ordered
           .order('last_move_time', ascending: false, nullsFirst: false)
           .limit(limit);
 

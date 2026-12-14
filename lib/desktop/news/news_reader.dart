@@ -250,7 +250,7 @@ class _DesktopNewsReaderState extends ConsumerState<DesktopNewsReader> {
           ),
         ),
       if (!news.publisher.isPartner)
-        () => _RelatedArticles(
+        () => NewsRelatedArticles(
           key: ValueKey('news_related_${news.key}'),
           articleId: news.id,
           publisher: news.publisher,
@@ -409,12 +409,13 @@ class _FooterLink extends StatelessWidget {
 
 /// The other stories of this article's daily group, newest first, paged as
 /// on the phone. A click shows the story in this reader.
-class _RelatedArticles extends ConsumerStatefulWidget {
-  const _RelatedArticles({
+class NewsRelatedArticles extends ConsumerStatefulWidget {
+  const NewsRelatedArticles({
     super.key,
     required this.articleId,
     required this.publisher,
     required this.onOpen,
+    this.inline = false,
   });
 
   final int articleId;
@@ -422,14 +423,15 @@ class _RelatedArticles extends ConsumerStatefulWidget {
   /// ChessEver News or Auxiliary News: each has its own groups.
   final NewsPublisher publisher;
   final ValueChanged<String> onOpen;
+  final bool inline;
 
   @override
-  ConsumerState<_RelatedArticles> createState() => _RelatedArticlesState();
+  ConsumerState<NewsRelatedArticles> createState() => _RelatedArticlesState();
 }
 
 // Kept alive: the reader body is a lazy list, and recreating this section
 // after it scrolls out would refetch the group and drop loaded pages.
-class _RelatedArticlesState extends ConsumerState<_RelatedArticles>
+class _RelatedArticlesState extends ConsumerState<NewsRelatedArticles>
     with AutomaticKeepAliveClientMixin {
   @override
   bool get wantKeepAlive => true;
@@ -476,19 +478,21 @@ class _RelatedArticlesState extends ConsumerState<_RelatedArticles>
     if (!_loading && !_failed && _items.isEmpty) return const SizedBox.shrink();
     final time = DateFormat('MMM d · h:mm a');
     return Padding(
-      padding: const EdgeInsets.only(top: 40),
+      padding: EdgeInsets.only(top: widget.inline ? 0 : 40),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          const Text(
-            'More from this day',
-            style: TextStyle(
-              color: kWhiteColor,
-              fontSize: 17,
-              fontWeight: FontWeight.w600,
+          if (!widget.inline) ...[
+            const Text(
+              'More from this day',
+              style: TextStyle(
+                color: kWhiteColor,
+                fontSize: 17,
+                fontWeight: FontWeight.w600,
+              ),
             ),
-          ),
-          const SizedBox(height: 10),
+            const SizedBox(height: 10),
+          ],
           for (final item in _items)
             NewsLinkSurface(
               key: ValueKey('news_related_row_${item.key}'),
@@ -549,7 +553,11 @@ class _RelatedArticlesState extends ConsumerState<_RelatedArticles>
                 alignment: Alignment.centerLeft,
                 child: _ActionPill(
                   label:
-                      _failed ? "Couldn't load. Retry" : 'More from this day',
+                      _failed
+                          ? "Couldn't load. Retry"
+                          : widget.inline
+                          ? 'Load more articles'
+                          : 'More from this day',
                   icon:
                       _failed
                           ? Icons.refresh_rounded

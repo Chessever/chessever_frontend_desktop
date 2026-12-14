@@ -1,3 +1,4 @@
+import 'package:chessever/desktop/auth/web_account.dart';
 import 'dart:async';
 import 'dart:math' as math;
 import 'package:chessever/desktop/widgets/cut_item_fade.dart';
@@ -549,6 +550,13 @@ class _EnginePanelState extends ConsumerState<EnginePanel> {
   Future<void> _analyze() async {
     if (!widget.isForegroundTab || _requesting) return;
     final game = widget.game;
+    if (needsWebAccount &&
+        (!await requestWebAccount(context, 'analyze this game') ||
+            !mounted ||
+            !widget.isForegroundTab ||
+            !identical(game, widget.game))) {
+      return;
+    }
     final account = ref.read(desktopAccountIdentityProvider);
     bool ownsRequest() =>
         mounted &&

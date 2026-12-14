@@ -1184,7 +1184,7 @@ class _PlayBoardColumn extends ConsumerWidget {
     // (or stays out of the board's way) identically in both places. Arrow
     // keys, Home and End navigate regardless of this row.
     final showMoveNavigation =
-        compact ||
+        !compact &&
         ref.watch(
           boardSettingsProviderNew.select(
             (s) =>

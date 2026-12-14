@@ -37,9 +37,16 @@ String? safeWebAuthReturnDestination(Uri uri) {
   final appUri = webAppUri(uri, chesseverComWebAppMount);
   final event = parseEventLocation(appUri);
   final eventKeys = {
+    if (const {
+      '/events',
+      '/events/',
+      '/home',
+      '/broadcast',
+      '/broadcasts',
+      '/event',
+    }.contains(appUri.path)) ...const {'format', 'video', 'elo', 'status'},
     if (appUri.path == '/events' || appUri.path == '/events/') ...const {
       'filter',
-      'status',
       'page',
     },
     if (event != null) ...const {'edition', 'tour'},

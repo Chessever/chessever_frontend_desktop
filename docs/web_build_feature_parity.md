@@ -27,14 +27,39 @@ session in `chessever-app-session*` cookies on `Domain=chessever.com`
 (`lib/web/shared_auth_session.dart`). The marketing website manages its own
 sign-in separately.
 
-## Web sign-in policy (22.30.1)
+## Website holiday strip (23.6.44)
 
-The browser app requires Google or Apple sign-in for new sessions. Automatic
-guest bootstrap and the guest fallback are disabled, and the shared anonymous
-sign-in method rejects browser calls, including deep-link entry points. Existing
-guest sessions can still restore their data. Native desktop guest access is
-unchanged. This web-specific policy prevents fresh automated visits from
-creating anonymous accounts.
+The browser shell reserves 36 px above the workspace for the website's
+holiday strip. Both signed-out and signed-in visitors see it. The discount
+links to chessever.com/premium and the gift button links to chessever.com/gift.
+The gift-only strip replaces the sale at 05:59 UTC on January 1, 2027 and
+disappears at 05:59 UTC on January 8. Keep `lib/web/holiday_strip.dart`,
+the templates in `web/index.html` and `web/holiday/` in sync with the
+website's seasonal skin, Premium offer and header.
+
+## Optional browser sign-in (23.6.42)
+
+After session restoration the browser opens the interactive shell, including
+on deep links and after sign-out. It never creates a Supabase guest or starts
+a guest reminder clock. Native desktop keeps its guest flow. For You on Home
+shows current live broadcasts to visitors. Likes uses the public Worker
+projection until a permanent account is present.
+
+Signed-out visitors can open 100 distinct public games. A focused game counts
+after ten continuous seconds in the foreground. The next opening asks for
+sign-in without interrupting game 100. The website and app share the
+`chessever:guest-game-views:v1` localStorage key on the same origin, with a
+page-memory fallback. Local files, grids and previews do not spend views.
+
+Inbox, Library, cloud folders, Favorites (including the games feed), saved
+smart events, Repertoire and both Profile views show inline sign-in before
+loading personal content. Public smart events, local database workspaces,
+Play setup and locally recorded Play events remain available.
+
+Google and Apple sign-in is available from the profile menu. Account prompts
+also appear for event filters, remote opening statistics, study ply 20,
+personal writes, cloud saves, server analysis, GIFs and video submissions.
+Existing Premium checks still apply after sign-in.
 
 Public About, FAQ, Privacy, Terms, marketing, and directory pages are readable without a
 session. Settings → Important links shows four rows at a time and scrolls through
@@ -173,12 +198,12 @@ and the browser's compositor-thread scrolling never applies:
 | Edit a PGN file in place | Chrome, Edge, Opera | Import keeps a File System Access handle; saved changes are written back to the user's file (`lib/web/linked_files_web.dart`). Firefox and Safari edit an imported copy; Export saves it |
 | Show in folder, window position | Not applicable | Hidden on the web |
 | Updates | Reload | Nothing to install: the tab compares its compiled `appBuildName`+`appBuildNumber` with the deploy's `/version.json` every 5 min and on refocus (`lib/web/web_release_watcher.dart`); a newer build shows the top-bar chip "New update available", and tapping it reloads the page. Settings has no Updates section on the web |
-| Google and Apple sign-in | Same tab | Supabase-hosted OAuth redirecting back to the page (PKCE) instead of the loopback server; a pending guest merge waits in IndexedDB (`AppDatabaseGuestMergePendingStore`). The origin must be on the Supabase Auth redirect list |
+| Google and Apple sign-in | OAuth with PKCE | Shared-session hosts use a separate window to preserve pending actions. Blocked popups and preview hosts use the same-tab redirect and restore the safe return path. |
 | Addresses and history | Shared paths and exact page state | Every shell surface has an explicit address; games, player sections, event rounds/scorecards, collections, calendar details and Likes mirror public paths (Miniatures is native-only, its web addresses land on Home). `WebUrlSync` owns Back/Forward, including same-tab game changes and board cursor/orientation. Flutter URL reporting stays off. See the Browser URL contract below |
 | Windows analytics account attribution | Windows relay carries signed-in account UUIDs | Guest events use only the installation ID. macOS Firebase SDK and the browser analytics bootstrap keep their existing behavior |
 | Startup page and How to use | Events at the bare domain; direct links keep their destination | Automatic How to use opens in a background tab on the web; native desktop onboarding keeps its existing focus behavior |
-| Events membership | Event lists, rounds and standings stay free; opening archived games requires Premium in every edition | Each opening resolves canonical Past membership and broadcast dates. A game being played right now is current and never classified or membership-checked, so a live board never waits behind an access surface; finished games in current events remain free unless another protected source applies; restored boards recheck access |
-| Guest sign-up | First browser visit offers sign-in or Not now | The persisted guest clock survives reloads; reminders start at day 7, repeat weekly, and require sign-in at day 28. Signing in clears guest stamps |
+| Events membership | Event lists, rounds and standings stay free. Recently finished boards stay free for three days, and older archived games require Premium in every edition. | Live and recently finished boards bypass event archive classification. Other event boards use canonical Past membership and broadcast dates. Games in current events remain free where their source allows, and restored boards recheck access. |
+| Guest sign-up | No anonymous accounts | Public browsing starts immediately. Only account actions and viewing limits prompt for login. |
 | Phone rewarded features | Upgrade-only web paywall | My Likes/community games, PGN import/copy, every Game Report, Prep content, historical events and the other phone-gated surfaces require verified membership. Free browsing and the phone's latest-20 Likes export allowance remain available |
 | First monthly subscription | $0.99 first month for eligible new subscribers, then the existing monthly price | Checkout verifies purchase history, active USD price and one-time discount server-side. App pricing shows the offer only after a matching server quote. Web and direct-download desktop share the offer and plan selector; guests see explicit first-time-subscriber conditions. Annual and Mac App Store pricing are unchanged. The billing service must be deployed before advertising the offer |
 | Paid collections (22.61.0, Trello #1457) | Same, Stripe Checkout | A collection sold on its own (`offer.mode` `paid` or `paid_discount`) shows its price and one action, "Buy for $X", in the Premium paywall's frame (`collection_purchase_dialog.dart`). The `collection-purchase` edge function creates the Checkout Session and builds the return URLs. Desktop opens Checkout in the system browser after the `checkout.stripe.com` host check, sends `return_to` `desktop` (release) or `desktop-dev`, polls `confirm` every 3 s for up to 3 min while the dialog is open, offers "I've paid, check again", and takes `<urlScheme>://billing/collection-success|collection-cancel`. The browser leaves for Checkout in the same tab (`lib/web/collection_checkout_page*.dart`) and comes back to `/collections/<slug>?purchase=success&session_id=...`; `web_boot.dart` reads and strips those keys before `WebUrlSync` starts, and the signed-in shell confirms them. Only the server's `confirm` answer unlocks or celebrates ("It's yours."). Every collections read sends `offers=stripe`; the Mac App Store edition sends `offers=mac_app_store`, never sees a paid collection and never shows a price or a buy action |
@@ -247,8 +272,7 @@ enabled, and Menu. The three-line menu icon changes to the avatar for a
 signed-in, non-anonymous account. Both open Play, Watch and Chess Creators.
 Discovery → Tournaments opens the broadcast date browser. My Space and
 Discovery use existing workspace tabs. Feed and Stories are omitted.
-The sign-in preview remains read-only and the access policy is unchanged.
-The public preview request omits page filters. On return from sign-in,
+The signed-out feed is interactive. Its public request omits page filters. On return from sign-in,
 the browser restores supported event filters, competition and round.
 
 ## Phone game previews

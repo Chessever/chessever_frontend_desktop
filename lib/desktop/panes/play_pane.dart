@@ -1,4 +1,5 @@
 import 'dart:math' as math;
+import 'package:chessever/desktop/auth/desktop_guest_upgrade_dialog.dart';
 import 'package:chessever/desktop/auth/desktop_play_access.dart';
 
 import 'package:flutter/material.dart';
@@ -84,7 +85,10 @@ class PlayPane extends ConsumerWidget {
               PlayPaneTab.single => _PlaySetupScreen(tabId: tabId),
               PlayPaneTab.tournaments => PlayTournamentsPane(tabId: tabId),
               PlayPaneTab.events => const PlayEventsPane(),
-              PlayPaneTab.profile => PlayProfilePane(playTabId: tabId),
+              PlayPaneTab.profile => WebAccountSignInPane(
+                action: 'open your profile',
+                child: PlayProfilePane(playTabId: tabId),
+              ),
             };
     if (sessionActive) {
       content = PlaySessionLifecycleListener(tabId: tabId, child: content);

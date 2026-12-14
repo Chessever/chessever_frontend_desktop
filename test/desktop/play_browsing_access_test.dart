@@ -5,6 +5,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:forui/forui.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
+import 'package:chessever/desktop/auth/web_visitor.dart';
+import 'package:chessever/desktop/panes/play_profile_pane.dart';
 import 'package:chessever/desktop/auth/desktop_access_context.dart';
 import 'package:chessever/desktop/auth/desktop_access_decision.dart';
 import 'package:chessever/desktop/auth/desktop_access_providers.dart';
@@ -52,6 +54,7 @@ void main() {
     WidgetTester tester, {
     Widget? child,
     SubscriptionState? membership,
+    bool visitor = false,
     bool engineInstalled = true,
     Size size = const Size(1440, 1000),
   }) async {
@@ -60,6 +63,7 @@ void main() {
     addTearDown(tester.view.reset);
     final container = ProviderContainer(
       overrides: [
+        webVisitorProvider.overrideWithValue(visitor),
         subscriptionProvider.overrideWith(
           (_) => SubscriptionNotifier.stub(membership ?? SubscriptionState()),
         ),
@@ -106,6 +110,22 @@ void main() {
       await tester.pump(const Duration(milliseconds: 300));
     });
     return container;
+  }
+
+  for (final size in [const Size(320, 568), const Size(1440, 1000)]) {
+    testWidgets('Play only blocks the private profile at $size', (
+      tester,
+    ) async {
+      await pumpPlay(tester, visitor: true, size: size);
+      await _tap(tester, find.text('Profile'));
+      expect(find.text('Sign in to open your profile'), findsOneWidget);
+      expect(find.byType(PlayProfilePane), findsNothing);
+      await _tap(tester, find.text('Events'));
+      expect(find.text('No events played yet'), findsOneWidget);
+      await _tap(tester, find.text('Single game'));
+      expect(find.text('Play now'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
   }
 
   for (final (label, membership) in [

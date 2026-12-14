@@ -8950,7 +8950,10 @@ PeekedEventGameAccess watchPhoneGameAccess(
       _ => activeArgs?.sourceGame?.source ?? GameSource.supabase,
     };
     final model = gamesTourModelFromTournamentSummary(game, source: source);
-    if (desktopGameNeedsEventClassification(access, model)) {
+    final immediate = desktopGameEventAccessWithoutLookup(access, model);
+    if (immediate != null) {
+      access = immediate;
+    } else {
       final provider = desktopGameIsPastProvider(
         desktopGameEventKey(model, access),
       );

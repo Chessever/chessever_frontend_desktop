@@ -57,7 +57,7 @@ class GamebaseExplorerNotifier extends StateNotifier<GamebaseExplorerState> {
   static const String _kInitialFen =
       'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1';
 
-  GamebaseExplorerNotifier(this.ref, {this.accessCheck})
+  GamebaseExplorerNotifier(this.ref, {this.accessCheck, this.remoteAllowed})
     : super(
         GamebaseExplorerState(
           currentFen: _kInitialFen,
@@ -85,7 +85,14 @@ class GamebaseExplorerNotifier extends StateNotifier<GamebaseExplorerState> {
   /// mobile, which keeps its existing contract.
   final bool Function(GamebaseExplorerState state, int advance)? accessCheck;
 
-  bool _fetchDenied(int advance) => accessCheck?.call(state, advance) == false;
+  /// Remote statistics may need an account even when local trees do not.
+  final bool Function()? remoteAllowed;
+
+  bool _fetchDenied(int advance) =>
+      accessCheck?.call(state, advance) == false ||
+      (remoteAllowed?.call() == false &&
+          (_enabledLocalPlayerTreeId == null ||
+              _enabledLocalPlayerTreeId != _localTreePlayerId(state.filters)));
 
   /// Denied: drop statistics for the new position (never leave the previous
   /// position's numbers on screen) and start no request.
@@ -1149,7 +1156,9 @@ class GamebaseExplorerNotifier extends StateNotifier<GamebaseExplorerState> {
   /// from its memory cache, or null when it would have to ask the server,
   /// read a local player tree, or refuse the fetch.
   List<MoveAggregate>? _freshCachedAggregatesFor(GamebaseExplorerState next) {
-    if (accessCheck?.call(next, 0) == false) return null;
+    if (remoteAllowed?.call() == false || accessCheck?.call(next, 0) == false) {
+      return null;
+    }
     final localPlayerId = _localTreePlayerId(next.filters);
     if (localPlayerId != null && isLocalPlayerTreeEnabledFor(localPlayerId)) {
       return null;

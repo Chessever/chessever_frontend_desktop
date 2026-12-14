@@ -1,3 +1,4 @@
+import 'package:chessever/desktop/auth/web_account.dart';
 import 'dart:async';
 import 'package:chessever/desktop/widgets/desktop_scroll_controller.dart';
 import 'package:chessever/desktop/services/desktop_player_favorite_actions.dart';
@@ -531,6 +532,10 @@ class _CountryEventTileState extends ConsumerState<_CountryEventTile> {
   }
 
   Future<void> _toggleFavorite() async {
+    if (needsWebAccount &&
+        (!await requestWebAccount(context, 'save favorite events') || !mounted)) {
+      return;
+    }
     final event = widget.event;
     await ref
         .read(favoriteEventsProvider.notifier)

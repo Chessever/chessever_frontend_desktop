@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:forui/forui.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
+import 'package:chessever/desktop/auth/web_visitor.dart';
 import 'package:chessever/desktop/widgets/desktop_scroll_controller.dart';
 import 'package:chessever/desktop/services/auth/desktop_auth_browser.dart';
 import 'package:chessever/desktop/services/auth/desktop_guest_unsaved_work.dart';
@@ -139,12 +140,55 @@ Future<bool> ensureDesktopPermanentAccountForPurchase(
   return signedIn == true && desktopCurrentUserIsPermanent();
 }
 
+/// Replaces account-only pane content until the browser has signed in.
+class WebAccountSignInPane extends ConsumerWidget {
+  const WebAccountSignInPane({
+    super.key,
+    required this.action,
+    required this.child,
+  });
+
+  final String action;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    if (!ref.watch(webVisitorProvider)) return child;
+
+    return ColoredBox(
+      color: kBackgroundColor,
+      child: Center(
+        child: DesktopScrollHost(
+          child: SingleChildScrollView(
+            padding: const EdgeInsets.all(16),
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 380),
+              child: DecoratedBox(
+                decoration: BoxDecoration(
+                  color: kBlack2Color,
+                  border: Border.all(color: kDividerColor),
+                  borderRadius: BorderRadius.circular(12),
+                ),
+                child: _GuestAccountBody(
+                  surface: 'web_account_pane',
+                  title: 'Sign in to $action',
+                  message: 'Continue with a free ChessEver account.',
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
 class _GuestAccountBody extends ConsumerStatefulWidget {
   const _GuestAccountBody({
     required this.surface,
     required this.title,
     required this.message,
-    required this.onDone,
+    this.onDone,
     this.dismissLabel,
     this.offerUnsavedExport = false,
   });
@@ -154,7 +198,7 @@ class _GuestAccountBody extends ConsumerStatefulWidget {
   final String message;
   final String? dismissLabel;
   final bool offerUnsavedExport;
-  final ValueChanged<bool> onDone;
+  final ValueChanged<bool>? onDone;
 
   @override
   ConsumerState<_GuestAccountBody> createState() => _GuestAccountBodyState();
@@ -170,7 +214,7 @@ class _GuestAccountBodyState extends ConsumerState<_GuestAccountBody> {
   void _complete(bool signedIn) {
     if (_completed) return;
     _completed = true;
-    widget.onDone(signedIn);
+    widget.onDone?.call(signedIn);
   }
 
   List<DesktopUnsavedBoard> _unsavedBoards() {
@@ -231,17 +275,19 @@ class _GuestAccountBodyState extends ConsumerState<_GuestAccountBody> {
 
   @override
   Widget build(BuildContext context) {
-    ref.listen<DesktopAccountIdentity>(desktopAccountIdentityProvider, (
-      previous,
-      next,
-    ) {
-      if (!next.isPermanent) return;
-      final binding = WidgetsBinding.instance;
-      binding.addPostFrameCallback((_) {
-        if (mounted) _complete(true);
+    if (widget.onDone != null) {
+      ref.listen<DesktopAccountIdentity>(desktopAccountIdentityProvider, (
+        previous,
+        next,
+      ) {
+        if (!next.isPermanent) return;
+        final binding = WidgetsBinding.instance;
+        binding.addPostFrameCallback((_) {
+          if (mounted) _complete(true);
+        });
+        binding.ensureVisualUpdate();
       });
-      binding.ensureVisualUpdate();
-    });
+    }
     final busy = _busyProvider != null;
     final unsaved = _unsavedBoards();
     final exportedPath = _exportedPath;

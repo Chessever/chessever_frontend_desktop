@@ -1,3 +1,4 @@
+import 'package:chessever/desktop/auth/web_account.dart';
 import 'package:chessever/desktop/state/desktop_account_identity.dart';
 import 'package:chessever/desktop/auth/desktop_access_policy.dart';
 import 'package:chessever/revenue_cat_service/subscribe_state.dart';
@@ -9,7 +10,7 @@ import 'package:chessever/repository/freemium/freemium_quota_queue.dart';
 import 'package:chessever/repository/freemium/freemium_quota_repository.dart';
 import 'package:chessever/utils/favorite_constants.dart';
 import 'package:chessever/utils/freemium_quota_guard.dart';
-import 'package:chessever/widgets/auth/auth_upgrade_sheet.dart';
+
 import 'package:flutter/widgets.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
@@ -81,7 +82,10 @@ Future<void> setDesktopPlayerFavorite(
 }) async {
   final container = ProviderScope.containerOf(context, listen: false);
   final beforeAuth = container.read(desktopAccountIdentityProvider);
-  if (!await requireFullAuthGuard(context) || !context.mounted) return;
+  if (!await requestWebAccount(context, 'save favorite players') ||
+      !context.mounted) {
+    return;
+  }
   final account = container.read(desktopAccountIdentityProvider);
   if (account.staleSession ||
       (beforeAuth.isSignedIn && beforeAuth != account)) {

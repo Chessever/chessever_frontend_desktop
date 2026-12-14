@@ -1,4 +1,6 @@
+import 'package:chessever/desktop/auth/web_account.dart';
 import 'dart:async';
+import 'package:chessever/desktop/auth/web_sign_in_public_data.dart';
 
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
@@ -61,6 +63,11 @@ final communityLikesProvider = FutureProvider.autoDispose
       final expiry = Timer(const Duration(minutes: 5), link.close);
       ref.onDispose(expiry.cancel);
       try {
+        if (ref.watch(webVisitorProvider)) {
+          final client = WebSignInPublicDataClient();
+          ref.onDispose(client.close);
+          return (await client.likes(query)).result;
+        }
         return await ref.watch(communityLikesRepositoryProvider).fetch(query);
       } catch (_) {
         // A failure must be retried on the next watch, not cached.
@@ -93,7 +100,10 @@ final communityLikesPagesProvider = StateNotifierProvider.autoDispose.family<
   CommunityLikesQuery
 >((ref, query) {
   final first = ref.watch(communityLikesProvider(query));
-  final initial = first.isLoading || first.hasError ? null : first.valueOrNull;
+  final initial =
+      ref.watch(webVisitorProvider) || first.isLoading || first.hasError
+          ? null
+          : first.valueOrNull;
   return CommunityLikesPages(
     initial,
     (cursor) =>

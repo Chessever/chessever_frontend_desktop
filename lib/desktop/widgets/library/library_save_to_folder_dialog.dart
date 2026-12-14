@@ -1,3 +1,4 @@
+import 'package:chessever/desktop/auth/web_account.dart';
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'dart:async';
 import 'dart:math' as math;
@@ -392,7 +393,11 @@ Future<LibrarySaveOutcome?> showLibrarySaveToFolderDialog({
       );
     },
   );
-  return waitForLibrarySaveOutcome(route, pendingWrites, () => committedOutcome);
+  return waitForLibrarySaveOutcome(
+    route,
+    pendingWrites,
+    () => committedOutcome,
+  );
 }
 
 class _SaveToFolderDialog extends ConsumerStatefulWidget {
@@ -944,6 +949,12 @@ class _SaveToFolderDialogState extends ConsumerState<_SaveToFolderDialog> {
   ) async {
     if (_isSaving || _isUpdatingOriginal) return;
     if (selectedFolders.isEmpty && selectedLocalPaths.isEmpty) return;
+    if (selectedFolders.isNotEmpty &&
+        needsWebAccount &&
+        (!await requestWebAccount(context, 'save to your cloud library') ||
+            !mounted)) {
+      return;
+    }
 
     final effectiveGames = _gamesForSave();
     final gameCount = _gameCount;
@@ -1332,7 +1343,10 @@ class _SaveToFolderDialogState extends ConsumerState<_SaveToFolderDialog> {
 
   @override
   Widget build(BuildContext context) {
-    final foldersAsync = ref.watch(libraryFoldersStreamProvider);
+    final foldersAsync =
+        ref.watch(webVisitorProvider)
+            ? const AsyncValue.data(<LibraryFolder>[])
+            : ref.watch(libraryFoldersStreamProvider);
     final folders = foldersAsync.valueOrNull ?? const <LibraryFolder>[];
     final writable = librarySaveWritableCloudFolders(
       folders: folders,

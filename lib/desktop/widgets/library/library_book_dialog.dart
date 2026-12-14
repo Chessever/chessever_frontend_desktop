@@ -1,3 +1,4 @@
+import 'package:chessever/desktop/auth/web_account.dart';
 import 'dart:async';
 import 'dart:convert';
 import 'library_game_videos.dart';
@@ -31,6 +32,10 @@ Future<void> showLibraryBookDialog(
   BuildContext context, {
   required LibraryFolder folder,
 }) async {
+  if (needsWebAccount &&
+      (!await requestWebAccount(context, 'publish a book') || !context.mounted)) {
+    return;
+  }
   // The picture slots take file drops of their own: the chess-file zones
   // under the dialog stay quiet while it is open.
   chessFileDropHolds.value++;

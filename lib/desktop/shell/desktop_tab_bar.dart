@@ -1,3 +1,5 @@
+import 'package:chessever/desktop/auth/web_account.dart';
+import 'package:chessever/desktop/widgets/desktop_dialog_button.dart';
 import 'dart:async';
 import 'dart:math' as math;
 
@@ -549,11 +551,17 @@ class _DesktopTabBarState extends ConsumerState<DesktopTabBar>
                 if (!widget.readOnlyPresentation) const DesktopUpdateChip(),
                 if (widget.onOpenUserProfile != null) ...[
                   const SizedBox(width: 8),
-                  DesktopUserProfileButton(
-                    size: 30,
-                    tooltip: 'Open my player profile',
-                    onPress: widget.onOpenUserProfile,
-                  ),
+                  if (ref.watch(webVisitorProvider))
+                    DesktopDialogButton(
+                      label: 'Sign in',
+                      onPress: widget.onOpenUserProfile,
+                    )
+                  else
+                    DesktopUserProfileButton(
+                      size: 30,
+                      tooltip: 'Open my player profile',
+                      onPress: widget.onOpenUserProfile,
+                    ),
                 ],
                 const SizedBox(width: 8),
                 if (hostIsWindows || hostIsLinux)

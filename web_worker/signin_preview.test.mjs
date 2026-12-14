@@ -143,7 +143,12 @@ test('upstream errors, redirects, oversized responses and unknown schema never e
 });
 
 test('bad Likes upstream cannot replace a missing ranked row, invent counts, or reorder by non-SQL comparison',async()=>{
-  for(const mutate of [p=>p.games.push({...publicGame,id:'substitute'}),p=>p.rows[0].like_count=1,p=>p.rows.push(p.rows[0]),p=>p.rows.reverse(),p=>p.unresolvedGameIds=['not-in-ranking']]){
+  for(const mutate of [p=>p.games.push({...publicGame,id:'substitute'}),p=>p.rows[0].like_count=1,p=>p.rows.push(p.rows[0]),p=>{
+    p.rows.push({source_game_id:'gameB',like_count:3});
+    p.games.push({...publicGame,id:'gameB'});
+    p.missingPositionGameIds.push('gameB');
+    p.rows.reverse();
+  },p=>p.unresolvedGameIds=['not-in-ranking']]){
     const payload=structuredClone(likesPayload);mutate(payload);
     const handle=createSigninPreviewHandler({now:()=>now,fetchImpl:async()=>upstream(payload)});
     assert.equal((await handle(request(likesPath()),env)).status,502);
