@@ -5,8 +5,8 @@ export type AllowedRoute = {
   pattern: RegExp;
   /**
    * The route acts for the signed-in member: their own Supabase token is
-   * forwarded upstream (Gamebase verifies it and checks the folder is
-   * theirs), and the answer is never cached.
+   * forwarded upstream (Gamebase verifies it and checks their
+   * permissions), and the answer is never cached.
    */
   member?: true;
   /**
@@ -18,9 +18,14 @@ export type AllowedRoute = {
   viewer?: true;
 };
 
-// A folder id as the library stores it.
-const FOLDER =
+// Player, folder and collection IDs.
+const UUID =
   "[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}";
+
+// Matches Gamebase's UUID route and its FIDE ID rule (6-10 digits, not all zeros).
+export const downloadPreviewPath = new RegExp(
+  `^/api/player/(?:${UUID}|fide/(?!0+/)[0-9]{6,10})/download-preview$`,
+);
 
 // A published collection's slug, or its id.
 const COLLECTION = "[A-Za-z0-9][A-Za-z0-9_-]{0,159}";
@@ -40,13 +45,9 @@ const allowedRoutes: AllowedRoute[] = [
   { method: "GET", pattern: /^\/api\/player$/ },
   { method: "GET", pattern: /^\/api\/player\/[^/]+$/ },
   { method: "GET", pattern: /^\/api\/player\/[^/]+\/(?:events|games|stats)$/ },
+  { method: "GET", pattern: downloadPreviewPath, member: true },
   { method: "GET", pattern: /^\/api\/player\/[^/]+\/games\.pgn$/ },
   { method: "GET", pattern: /^\/api\/player\/fide\/[^/]+\/games\.pgn$/ },
-  // What a player's games download holds before it starts (Gamebase 1.36.0).
-  {
-    method: "GET",
-    pattern: /^\/api\/player\/(?:fide\/)?[^/]+\/download-preview$/,
-  },
   {
     method: "GET",
     pattern: /^\/api\/player\/(?:lichess|chesscom)\/[^/]+\/games\.pgn$/,
@@ -84,13 +85,13 @@ const allowedRoutes: AllowedRoute[] = [
   { method: "GET", pattern: /^\/api\/library\/authors$/, member: true },
   ...(["GET", "PUT", "DELETE"] as const).map((method): AllowedRoute => ({
     method,
-    pattern: new RegExp(`^/api/library/folders/${FOLDER}/book$`),
+    pattern: new RegExp(`^/api/library/folders/${UUID}/book$`),
     member: true,
   })),
   ...(["POST", "DELETE"] as const).map((method): AllowedRoute => ({
     method,
     pattern: new RegExp(
-      `^/api/library/folders/${FOLDER}/book/(?:cover|author-photo)$`,
+      `^/api/library/folders/${UUID}/book/(?:cover|author-photo)$`,
     ),
     member: true,
   })),
@@ -104,7 +105,7 @@ const allowedRoutes: AllowedRoute[] = [
   // `POST .../publish`, which is not on this list.
   ...(["GET", "PATCH"] as const).map((method): AllowedRoute => ({
     method,
-    pattern: new RegExp(`^/api/superadmin/collections/${FOLDER}$`),
+    pattern: new RegExp(`^/api/superadmin/collections/${UUID}$`),
     member: true,
   })),
   // The same book's games, read only, so its author can set what a copy of
@@ -112,7 +113,7 @@ const allowedRoutes: AllowedRoute[] = [
   // above). Moving or deleting games stays on the console.
   {
     method: "GET",
-    pattern: new RegExp(`^/api/superadmin/collections/${FOLDER}/games$`),
+    pattern: new RegExp(`^/api/superadmin/collections/${UUID}/games$`),
     member: true,
   },
 
@@ -187,13 +188,23 @@ const allowedRoutes: AllowedRoute[] = [
  * route forwards only a token that says who is asking. This only reads the
  * claim; Gamebase validates the token before authorizing account operations.
  */
-export function bearerNamesAccount(authorization: string): boolean {
+export function bearerNamesAccount(
+  authorization: string,
+  requireMemberSession = false,
+): boolean {
+  if (requireMemberSession && authorization.length > 16_384 + 7) return false;
   const match = /^Bearer [\w-]+\.([\w-]+)\.[\w-]+$/.exec(authorization);
   if (!match) return false;
   try {
     const base64 = match[1].replace(/-/g, "+").replace(/_/g, "/");
     const padded = base64.padEnd(Math.ceil(base64.length / 4) * 4, "=");
-    const subject = JSON.parse(atob(padded))?.sub;
+    const claims = JSON.parse(atob(padded));
+    if (
+      requireMemberSession &&
+      (claims?.is_anonymous === true || claims?.role !== "authenticated" ||
+        typeof claims?.exp !== "number" || claims.exp <= Date.now() / 1000)
+    ) return false;
+    const subject = claims?.sub;
     return typeof subject === "string" && subject.length > 0;
   } catch {
     return false;

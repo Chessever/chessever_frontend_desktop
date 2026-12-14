@@ -1,5 +1,6 @@
 import {
   bearerNamesAccount,
+  downloadPreviewPath,
   matchGamebaseProxyRoute,
 } from "./allowed_routes.ts";
 import { hasProjectClientKey, upstreamHeaders } from "./request_headers.ts";
@@ -22,6 +23,14 @@ export const preflightHeaders = {
   "Access-Control-Max-Age": "600",
 };
 
+const APP_ORIGIN = "https://app.chessever.com";
+const previewHeaders = {
+  ...corsHeaders,
+  "Access-Control-Allow-Origin": APP_ORIGIN,
+  "Access-Control-Allow-Methods": "GET,OPTIONS",
+  "Cache-Control": "private, no-store",
+  Vary: "Authorization, Origin",
+};
 const DEFAULT_GAMEBASE_API_BASE = "https://service.chessever.com";
 const UPSTREAM_TIMEOUT_MS = 240_000;
 
@@ -29,13 +38,6 @@ export type GamebaseProxyDeps = {
   env: (name: string) => string | undefined;
   fetch: (input: string, init: RequestInit) => Promise<Response>;
 };
-
-function jsonResponse(body: unknown, status = 200): Response {
-  return new Response(JSON.stringify(body), {
-    status,
-    headers: { ...corsHeaders, "Content-Type": "application/json" },
-  });
-}
 
 function upstreamApiPath(reqUrl: URL): string | null {
   const apiIndex = reqUrl.pathname.indexOf("/api/");
@@ -64,8 +66,33 @@ export function createGamebaseProxyHandler(
   deps: GamebaseProxyDeps,
 ): (req: Request) => Promise<Response> {
   return async (req: Request) => {
+    const requestUrl = new URL(req.url);
+    const apiPath = upstreamApiPath(requestUrl);
+    const preview = downloadPreviewPath.test(apiPath ?? "");
+    const responsePolicy = preview ? previewHeaders : corsHeaders;
+    function jsonResponse(body: unknown, status: number): Response {
+      return new Response(JSON.stringify(body), {
+        status,
+        headers: { ...responsePolicy, "Content-Type": "application/json" },
+      });
+    }
+
+    if (preview) {
+      // Native apps omit Origin. This browser restriction supplements the
+      // member check below and Gamebase's independent verification and quota.
+      const origin = req.headers.get("origin");
+      if (origin !== null && origin !== APP_ORIGIN) {
+        return new Response(null, { status: 403 });
+      }
+      if (requestUrl.search) {
+        return jsonResponse({ error: "unexpected_query" }, 400);
+      }
+    }
     if (req.method === "OPTIONS") {
-      return new Response(null, { status: 204, headers: preflightHeaders });
+      return new Response(null, {
+        status: 204,
+        headers: preview ? { ...preflightHeaders, ...previewHeaders } : preflightHeaders,
+      });
     }
 
     if (!["GET", "POST", "PUT", "PATCH", "DELETE"].includes(req.method)) {
@@ -82,8 +109,6 @@ export function createGamebaseProxyHandler(
       return jsonResponse({ error: "unauthorized" }, 401);
     }
 
-    const requestUrl = new URL(req.url);
-    const apiPath = upstreamApiPath(requestUrl);
     const route = apiPath ? matchGamebaseProxyRoute(req.method, apiPath) : null;
     if (!apiPath || !route) {
       return jsonResponse({ error: "route_not_allowed" }, 403);
@@ -92,7 +117,7 @@ export function createGamebaseProxyHandler(
     // Gamebase verifies the account token and its permissions. Gateway JWT
     // verification stays off to accept both project key formats.
     const authorization = req.headers.get("authorization") ?? "";
-    if (route.member && !bearerNamesAccount(authorization)) {
+    if (route.member && !bearerNamesAccount(authorization, preview)) {
       return jsonResponse({ error: "unauthorized" }, 401);
     }
 
@@ -127,6 +152,7 @@ export function createGamebaseProxyHandler(
         headers,
         body,
         signal: controller.signal,
+        ...(preview ? { redirect: "error" } : {}),
       });
     } catch {
       return jsonResponse({ error: "gamebase_upstream_unavailable" }, 502);
@@ -134,7 +160,7 @@ export function createGamebaseProxyHandler(
       clearTimeout(timeout);
     }
 
-    const responseHeaders = new Headers(corsHeaders);
+    const responseHeaders = new Headers(responsePolicy);
     const upstreamContentType = upstream.headers.get("content-type");
     responseHeaders.set(
       "Content-Type",
@@ -168,7 +194,7 @@ export function createGamebaseProxyHandler(
     // cached answer.
     if (route.member || route.viewer) {
       responseHeaders.set("Cache-Control", "private, no-store");
-      responseHeaders.set("Vary", "Authorization");
+      responseHeaders.set("Vary", preview ? previewHeaders.Vary : "Authorization");
     }
     return new Response(upstream.body, {
       status: upstream.status,

@@ -345,22 +345,29 @@ Deno.test("next move predictions accept POST and forward an optional viewer", ()
   assertEquals(isAllowedGamebaseProxyRoute("POST", "/api/toby-performance/admin"), false);
 });
 
-Deno.test("the pre-download preview is readable by player id and FIDE id", () => {
+Deno.test("only UUID and numeric FIDE previews are GET member routes", () => {
+  for (const id of ["64b9496d-4b09-46e1-9999-8945ae6e65e8", "fide/1503014"]) {
+    const path = `/api/player/${id}/download-preview`;
+    assertEquals(matchGamebaseProxyRoute("GET", path)?.member, true);
+    for (const method of ["HEAD", "POST", "PUT", "PATCH", "DELETE"]) {
+      assertEquals(matchGamebaseProxyRoute(method, path), null);
+    }
+    assertEquals(matchGamebaseProxyRoute("GET", path + "/more"), null);
+  }
   for (
-    const path of [
-      "/api/player/2000016/download-preview",
-      "/api/player/fide/1503014/download-preview",
+    const id of [
+      "invalid",
+      "fide/0",
+      "fide/000000",
+      "fide/12345678901",
+      "fide/1503014%2Fextra",
+      "lichess/username",
+      "chesscom/username",
     ]
-  ) assertEquals(isAllowedGamebaseProxyRoute("GET", path), true, path);
-  assertEquals(
-    isAllowedGamebaseProxyRoute("POST", "/api/player/2000016/download-preview"),
-    false,
-  );
-  assertEquals(
-    isAllowedGamebaseProxyRoute(
-      "GET",
-      "/api/player/fide/1503014/extra/download-preview",
-    ),
-    false,
-  );
+  ) {
+    assertEquals(
+      matchGamebaseProxyRoute("GET", `/api/player/${id}/download-preview`),
+      null,
+    );
+  }
 });
