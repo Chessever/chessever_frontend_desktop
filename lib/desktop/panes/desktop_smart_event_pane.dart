@@ -24,6 +24,7 @@ import 'package:chessever/desktop/widgets/desktop_search_field.dart';
 import 'package:chessever/desktop/widgets/desktop_segmented_tabs.dart';
 import 'package:chessever/desktop/widgets/desktop_toast.dart';
 import 'package:chessever/desktop/widgets/desktop_toolbar_pill_button.dart';
+import 'package:chessever/desktop/widgets/live_cards_scroll_pause.dart';
 import 'package:chessever/desktop/widgets/smart_event/smart_event_criteria_bar.dart';
 import 'package:chessever/desktop/widgets/spring_scroll_physics.dart';
 import 'package:chessever/desktop/widgets/tournament_games_view.dart'
@@ -93,8 +94,13 @@ class DesktopSmartEventPane extends ConsumerStatefulWidget {
       _DesktopSmartEventPaneState();
 }
 
-class _DesktopSmartEventPaneState extends ConsumerState<DesktopSmartEventPane> {
+class _DesktopSmartEventPaneState extends ConsumerState<DesktopSmartEventPane>
+    with LiveCardsScrollPause<DesktopSmartEventPane> {
   static const Duration _searchDebounceDuration = Duration(milliseconds: 350);
+
+  @override
+  late final String liveCardsPauseReason =
+      'desktop_smart_event_scroll_${widget.tabId}';
 
   final TextEditingController _searchController = TextEditingController();
   final ScrollController _gamesScroll = DesktopScrollController();
@@ -494,8 +500,10 @@ class _DesktopSmartEventPaneState extends ConsumerState<DesktopSmartEventPane> {
       smartCollectionContextMenuAllowedProvider(provenance),
     );
 
-    return NotificationListener<ScrollNotification>(
+    return NotificationListener<ScrollUpdateNotification>(
       onNotification: (notification) {
+        if (notification.depth != 0) return false;
+        markLiveCardsScrolling();
         if (notification.metrics.extentAfter < 900 &&
             event.hasMore &&
             !event.isLoadingMore) {
@@ -571,7 +579,10 @@ class _DesktopSmartEventPaneState extends ConsumerState<DesktopSmartEventPane> {
                           enableContextMenu: contextMenuAllowed,
                           onTap: () => _openGame(game, event, request),
                         );
-                      }, childCount: days[i].games.length),
+                      },
+                      childCount: days[i].games.length,
+                      addAutomaticKeepAlives: false,
+                    ),
                     ),
                   ),
               ],
@@ -935,8 +946,19 @@ class _EventRowState extends State<_EventRow> {
     );
     return ClickCursor(
       child: MouseRegion(
-        onEnter: (_) => setState(() => _hovered = true),
-        onExit: (_) => setState(() => _hovered = false),
+        onEnter: (_) {
+          if (!scrollHoverSuppressed && !_hovered) {
+            setState(() => _hovered = true);
+          }
+        },
+        onHover: (_) {
+          if (!scrollHoverSuppressed && !_hovered) {
+            setState(() => _hovered = true);
+          }
+        },
+        onExit: (_) {
+          if (_hovered) setState(() => _hovered = false);
+        },
         child: GestureDetector(
           behavior: HitTestBehavior.opaque,
           onTap: widget.onOpen,

@@ -767,6 +767,13 @@ class _EventGamesTableState extends ConsumerState<EventGamesTable>
   }
 
   void _onScroll() {
+    if (!mounted || !_scrollController.hasClients) return;
+    final position = _scrollController.position;
+    final nearBottom =
+        position.maxScrollExtent <= 0 ||
+        position.pixels >=
+            position.maxScrollExtent - _databaseScrollPrefetchExtent;
+    if (!nearBottom) return;
     unawaited(_maybeLoadMoreDatabaseGames());
     unawaited(_maybeLoadMoreContinuedGames());
     // Revealing rows we already hold is a pure render concern, so it must not
@@ -8196,12 +8203,24 @@ class _EventRoundHeaderState extends State<_EventRoundHeader> {
 
     return ClickCursor(
       child: MouseRegion(
-        onEnter: (_) => setState(() => _hovered = true),
-        onExit:
-            (_) => setState(() {
+        onEnter: (_) {
+          if (!scrollHoverSuppressed && !_hovered) {
+            setState(() => _hovered = true);
+          }
+        },
+        onHover: (_) {
+          if (!scrollHoverSuppressed && !_hovered) {
+            setState(() => _hovered = true);
+          }
+        },
+        onExit: (_) {
+          if (_hovered || _pressed) {
+            setState(() {
               _hovered = false;
               _pressed = false;
-            }),
+            });
+          }
+        },
         child: GestureDetector(
           behavior: HitTestBehavior.opaque,
           onTap: widget.onToggle,
@@ -8455,8 +8474,19 @@ class _EventMatchupHeaderState extends State<_EventMatchupHeader> {
           },
           child: ClickCursor(
             child: MouseRegion(
-              onEnter: (_) => setState(() => _hovered = true),
-              onExit: (_) => setState(() => _hovered = false),
+              onEnter: (_) {
+                if (!scrollHoverSuppressed && !_hovered) {
+                  setState(() => _hovered = true);
+                }
+              },
+              onHover: (_) {
+                if (!scrollHoverSuppressed && !_hovered) {
+                  setState(() => _hovered = true);
+                }
+              },
+              onExit: (_) {
+                if (_hovered) setState(() => _hovered = false);
+              },
               child: GestureDetector(
                 behavior: HitTestBehavior.opaque,
                 onTap: widget.onToggle,

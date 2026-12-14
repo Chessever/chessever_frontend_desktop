@@ -1,4 +1,4 @@
-import 'dart:async';
+import 'dart:collection';
 import 'dart:math' as math;
 
 import 'package:chessever/repository/lichess/cloud_eval/cloud_eval.dart';
@@ -223,35 +223,38 @@ class _EvaluationBarWidgetState extends State<EvaluationBarWidget> {
 }
 
 /// Provider to cache checkmate detection results to avoid expensive calculations during scroll
-final _checkmateCacheProvider = Provider.autoDispose.family<bool?, String>((
-  ref,
-  fen,
-) {
-  // Delay disposal by 3 seconds to prevent thrashing during fast scrolling
-  final link = ref.keepAlive();
-  final timer = Timer(const Duration(seconds: 3), () {
-    link.close();
-  });
-  ref.onDispose(() => timer.cancel());
+// Bounded synchronous LRU cache for checkmate detection on game cards.
+// Replaces an autoDispose Riverpod family + 3-second Timer per FEN, eliminating
+// per-card provider subscriptions, Timer churn, and repeated dartchess parsing
+// when scrolling cards back into view.
+final LinkedHashMap<String, bool?> _checkmateLru =
+    LinkedHashMap<String, bool?>();
+const int _kCheckmateLruMax = 1024;
 
+bool? _checkmateForFen(String fen) {
   if (fen.isEmpty) return null;
+  if (_checkmateLru.containsKey(fen)) {
+    final cached = _checkmateLru.remove(fen);
+    _checkmateLru[fen] = cached;
+    return cached;
+  }
+  bool? result;
   try {
     final setup = Setup.parseFen(fen);
     final position = Chess.fromSetup(setup);
-
-    // Fast path: if king is not in check, it cannot be checkmate.
-    if (!position.isCheck) return null;
-
-    if (position.isCheckmate) {
-      // The side to move is the one that got checkmated
+    if (position.isCheck && position.isCheckmate) {
       // If it's black's turn and checkmate, white won (true)
-      return setup.turn == Side.black;
+      result = setup.turn == Side.black;
     }
-    return null;
   } catch (_) {
-    return null;
+    result = null;
   }
-});
+  _checkmateLru[fen] = result;
+  while (_checkmateLru.length > _kCheckmateLruMax) {
+    _checkmateLru.remove(_checkmateLru.keys.first);
+  }
+  return result;
+}
 
 /// Evaluation widget used on game cards.
 /// Uses depth-aware local/Gamebase reuse first, then low-priority Stockfish.
@@ -293,8 +296,7 @@ class _EvaluationBarWidgetForGamesState
   @override
   Widget build(BuildContext context) {
     // First, check if position is checkmate - handle immediately without external eval
-    // Uses the cached provider for better scroll performance
-    final checkmateResult = ref.watch(_checkmateCacheProvider(widget.fen));
+    final checkmateResult = _checkmateForFen(widget.fen);
     if (checkmateResult != null) {
       // Checkmate detected - show definitive result
       // whiteWon = true means white delivered checkmate (eval +10.0)

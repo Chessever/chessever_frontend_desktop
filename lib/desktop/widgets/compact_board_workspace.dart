@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import 'package:chessever/desktop/widgets/desktop_header_action_button.dart';
 import 'package:chessever/theme/app_theme.dart';
+import 'package:chessever/widgets/persistent_tab_state.dart';
 
 typedef CompactBoardVideoBuilder =
     Widget Function(
@@ -101,16 +102,7 @@ class _CompactBoardWorkspaceState extends State<CompactBoardWorkspace> {
     });
   }
 
-  Widget _surface(_Surface surface, Widget? child) {
-    final selected = _selected == surface;
-    return TickerMode(
-      enabled: selected,
-      child: ExcludeFocus(
-        excluding: !selected,
-        child: child ?? const SizedBox.shrink(),
-      ),
-    );
-  }
+  Widget _surface(Widget? child) => child ?? const SizedBox.shrink();
 
   Widget _auxiliaryPage(String title, Widget child) => ColoredBox(
     color: kBackgroundColor,
@@ -139,12 +131,11 @@ class _CompactBoardWorkspaceState extends State<CompactBoardWorkspace> {
     final buildVideo = widget.buildVideo;
     final games = widget.games;
     final tools = widget.tools;
-    return IndexedStack(
+    return PersistentIndexedStack(
       sizing: StackFit.expand,
       index: _selected.index,
       children: [
         _surface(
-          _Surface.game,
           _CompactBoardFooter(
             pageScroll: pageScroll,
             actions: [
@@ -213,11 +204,9 @@ class _CompactBoardWorkspaceState extends State<CompactBoardWorkspace> {
           ),
         ),
         _surface(
-          _Surface.games,
           _openedGames && games != null ? _auxiliaryPage('Games', games) : null,
         ),
         _surface(
-          _Surface.watch,
           buildVideo == null
               ? null
               : _auxiliaryPage(
@@ -232,10 +221,7 @@ class _CompactBoardWorkspaceState extends State<CompactBoardWorkspace> {
                 ),
               ),
         ),
-        _surface(
-          _Surface.tools,
-          tools == null ? null : _auxiliaryPage('Tools', tools),
-        ),
+        _surface(tools == null ? null : _auxiliaryPage('Tools', tools)),
       ],
     );
   }

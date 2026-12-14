@@ -650,7 +650,10 @@ class _RankedGamesViewState extends ConsumerState<_RankedGamesView>
                                                 child: card,
                                               ),
                                     );
-                                  }, childCount: entries.length),
+                                  },
+                                  childCount: entries.length,
+                                  addAutomaticKeepAlives: false,
+                                ),
                                 ),
                               ),
                               SliverToBoxAdapter(
@@ -838,28 +841,36 @@ class _RankedPlayersView extends ConsumerWidget {
     final players = aggregateCommunityLikesPlayers(ranking.entries!);
 
     return DesktopScrollHost(
-      child: ListView(
+      child: ListView.builder(
         physics: const DesktopScrollPhysics(),
         padding: const EdgeInsets.fromLTRB(17, 0, 20, 24),
-        children: [
-          const _PlayerColumnsHeader(),
-          const SizedBox(height: 6),
-          for (final row in players)
-            _PlayerRow(
-              key: ValueKey('community_likes_player_${row.key}'),
-              row: row,
-              selected: selected?.key == row.key,
-              onPick: () => onPick(row),
-            ),
-          _LoadMore(
-            paging: ranking.paging,
-            onLoad:
-                () =>
-                    ref
-                        .read(communityLikesPagesProvider(query).notifier)
-                        .loadMore(),
-          ),
-        ],
+        addAutomaticKeepAlives: false,
+        itemCount: players.length + 2,
+        itemBuilder: (context, index) {
+          if (index == 0) {
+            return const Padding(
+              padding: EdgeInsets.only(bottom: 6),
+              child: _PlayerColumnsHeader(),
+            );
+          }
+          if (index == players.length + 1) {
+            return _LoadMore(
+              paging: ranking.paging,
+              onLoad:
+                  () =>
+                      ref
+                          .read(communityLikesPagesProvider(query).notifier)
+                          .loadMore(),
+            );
+          }
+          final row = players[index - 1];
+          return _PlayerRow(
+            key: ValueKey('community_likes_player_${row.key}'),
+            row: row,
+            selected: selected?.key == row.key,
+            onPick: () => onPick(row),
+          );
+        },
       ),
     );
   }
@@ -960,8 +971,19 @@ class _PlayerRowState extends ConsumerState<_PlayerRow> {
           '${communityLikesLabel(row.likes)}. Shows their games.',
       child: MouseRegion(
         cursor: SystemMouseCursors.click,
-        onEnter: (_) => setState(() => _hovered = true),
-        onExit: (_) => setState(() => _hovered = false),
+        onEnter: (_) {
+          if (!scrollHoverSuppressed && !_hovered) {
+            setState(() => _hovered = true);
+          }
+        },
+        onHover: (_) {
+          if (!scrollHoverSuppressed && !_hovered) {
+            setState(() => _hovered = true);
+          }
+        },
+        onExit: (_) {
+          if (_hovered) setState(() => _hovered = false);
+        },
         child: DesktopKeyboardAction(
           excludeChildFocus: false,
           onPress: widget.onPick,

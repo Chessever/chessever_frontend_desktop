@@ -10,6 +10,7 @@ import 'package:chessever/desktop/services/shared_books.dart';
 import 'package:chessever/desktop/services/library_book_publication.dart';
 import 'package:chessever/desktop/services/desktop_env.dart';
 import 'package:chessever/desktop/widgets/bucketed_layout_builder.dart';
+import 'package:chessever/widgets/persistent_tab_state.dart';
 import 'package:chessever/desktop/widgets/library/library_book_dialog.dart';
 import 'package:chessever/desktop/widgets/library/shared_book_dialogs.dart';
 import 'package:chessever/desktop/services/local_pgn_source.dart';
@@ -2169,7 +2170,7 @@ class _MyDatabasesHomeView extends HookConsumerWidget {
             Expanded(
               child:
                   compact
-                      ? IndexedStack(
+                      ? PersistentIndexedStack(
                         index: section.value.index,
                         sizing: StackFit.expand,
                         children: [
@@ -7207,8 +7208,19 @@ class _LocalMiniPreviewTableRowState extends State<_LocalMiniPreviewTableRow>
 
     return ClickCursor(
       child: MouseRegion(
-        onEnter: (_) => setStateAfterPointerEvent(() => _hovered = true),
-        onExit: (_) => setStateAfterPointerEvent(() => _hovered = false),
+        onEnter: (_) {
+          if (!scrollHoverSuppressed && !_hovered) {
+            setStateAfterPointerEvent(() => _hovered = true);
+          }
+        },
+        onHover: (_) {
+          if (!scrollHoverSuppressed && !_hovered) {
+            setStateAfterPointerEvent(() => _hovered = true);
+          }
+        },
+        onExit: (_) {
+          if (_hovered) setStateAfterPointerEvent(() => _hovered = false);
+        },
         child: GestureDetector(
           behavior: HitTestBehavior.opaque,
           onTap: widget.onTap,
@@ -8411,6 +8423,7 @@ class _GamesGrid extends StatelessWidget {
           child: GridView.builder(
             physics: const DesktopScrollPhysics(),
             padding: const EdgeInsets.fromLTRB(20, 4, 20, 20),
+            addAutomaticKeepAlives: false,
             itemCount: rows.length,
             gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
               crossAxisCount: columns,
@@ -9225,8 +9238,19 @@ class _GamesTableRowState extends State<_GamesTableRow>
       onAction: widget.onAction,
       child: ClickCursor(
         child: MouseRegion(
-          onEnter: (_) => setStateAfterPointerEvent(() => _hovered = true),
-          onExit: (_) => setStateAfterPointerEvent(() => _hovered = false),
+          onEnter: (_) {
+            if (!scrollHoverSuppressed && !_hovered) {
+              setStateAfterPointerEvent(() => _hovered = true);
+            }
+          },
+          onHover: (_) {
+            if (!scrollHoverSuppressed && !_hovered) {
+              setStateAfterPointerEvent(() => _hovered = true);
+            }
+          },
+          onExit: (_) {
+            if (_hovered) setStateAfterPointerEvent(() => _hovered = false);
+          },
           child: LongPressDraggable<GameTabDragPayload>(
             data: card,
             delay: const Duration(milliseconds: 220),
@@ -12009,8 +12033,19 @@ class _TwicTableRowState extends State<_TwicTableRow>
 
     return ClickCursor(
       child: MouseRegion(
-        onEnter: (_) => setStateAfterPointerEvent(() => _hovered = true),
-        onExit: (_) => setStateAfterPointerEvent(() => _hovered = false),
+        onEnter: (_) {
+          if (!scrollHoverSuppressed && !_hovered) {
+            setStateAfterPointerEvent(() => _hovered = true);
+          }
+        },
+        onHover: (_) {
+          if (!scrollHoverSuppressed && !_hovered) {
+            setStateAfterPointerEvent(() => _hovered = true);
+          }
+        },
+        onExit: (_) {
+          if (_hovered) setStateAfterPointerEvent(() => _hovered = false);
+        },
         child: Listener(
           behavior: HitTestBehavior.opaque,
           onPointerDown: (event) {

@@ -11,10 +11,10 @@ import 'package:chessever/desktop/widgets/desktop_scroll_controller.dart'
 import 'package:chessever/desktop/widgets/desktop_favorites_mosaic.dart';
 import 'package:chessever/desktop/widgets/desktop_tappable.dart';
 import 'package:chessever/desktop/widgets/desktop_tooltip.dart';
-import 'package:chessever/screens/group_event/widget/premium_collection_cards.dart'
-    show FlagFullBackground;
+import 'package:chessever/providers/country_dropdown_provider.dart';
 import 'package:chessever/screens/premium_games/providers/premium_games_provider.dart';
 import 'package:chessever/theme/app_theme.dart';
+import 'package:chessever/widgets/raster_country_flag.dart';
 
 /// Where each Discovery entry on Home leads. One set of actions drives both
 /// the tile grid and the toolbar dock it folds into, so they never disagree.
@@ -69,16 +69,6 @@ class DesktopDiscoveryActions {
 /// above the page ([kBackgroundColor]), so Discovery and the cards below it
 /// read as one family.
 const Color _kTileSurface = kBlack2Color;
-
-/// The phone art is drawn on #0A0A0A. This lifts that ground to exactly
-/// [_kTileSurface] (0x0A→0x1A, 0x0A→0x1C) and leaves white where it is, so
-/// a picture sits on the tile with no darker rectangle behind it.
-const ColorFilter _kArtOnTileSurface = ColorFilter.matrix(<double>[
-  0.9347, 0, 0, 0, 16.65, //
-  0, 0.9347, 0, 0, 16.65, //
-  0, 0, 0.9265, 0, 18.73, //
-  0, 0, 0, 1, 0, //
-]);
 
 /// Tile height and the gap between tiles (Home v3).
 const double kDiscoveryTileHeight = 100;
@@ -623,7 +613,9 @@ class _TileArt extends ConsumerWidget {
           bottom: 0,
           width: width * 0.66,
           child: _FeatherLeft(
-            child: FlagFullBackground(readOnlyPresentation: readOnly),
+            child: _DesktopCountryFlagBackground(
+              readOnlyPresentation: readOnly,
+            ),
           ),
         );
       default:
@@ -646,16 +638,17 @@ class _TileArt extends ConsumerWidget {
               duration: const Duration(milliseconds: 260),
               curve: Curves.easeOutCubic,
               alignment: Alignment.centerRight,
-              child: ColorFiltered(
-                colorFilter: _kArtOnTileSurface,
-                child: Image.asset(
-                  entry.art!,
-                  fit: BoxFit.cover,
-                  alignment: Alignment.topCenter,
-                  filterQuality: FilterQuality.medium,
-                  // Decoded at the drawn width, not the asset's full size.
-                  cacheWidth: (artWidth * 1.1 * dpr).round(),
-                ),
+              child: Image.asset(
+                entry.art!,
+                fit: BoxFit.cover,
+                alignment: Alignment.topCenter,
+                filterQuality: FilterQuality.medium,
+                // Lifts the art's #0A0A0A ground to _kTileSurface directly in
+                // the image paint with zero offscreen ColorFiltered saveLayer.
+                color: _kTileSurface,
+                colorBlendMode: BlendMode.lighten,
+                // Decoded at the drawn width, not the asset's full size.
+                cacheWidth: (artWidth * 1.1 * dpr).round(),
               ),
             ),
           ),
@@ -664,33 +657,96 @@ class _TileArt extends ConsumerWidget {
   }
 }
 
-/// Fades a picture's own pixels out toward its left edge over a long, eased
-/// ramp, so it dissolves into the tile's ground with no line where it
-/// begins (a mask, not a veil laid over it).
+/// Fades a picture into the opaque [_kTileSurface] toward its left edge using
+/// a foreground gradient instead of a `ShaderMask(BlendMode.dstIn)` saveLayer.
 class _FeatherLeft extends StatelessWidget {
   const _FeatherLeft({required this.child});
 
   final Widget child;
 
-  static const _ramp = LinearGradient(
+  static const _gradient = LinearGradient(
     colors: [
-      Color(0x00FFFFFF),
-      Color(0x0DFFFFFF),
-      Color(0x33FFFFFF),
-      Color(0x73FFFFFF),
-      Color(0xB3FFFFFF),
-      Color(0xE6FFFFFF),
-      Color(0xFFFFFFFF),
+      _kTileSurface,
+      Color(0xF21A1A1C),
+      Color(0xCC1A1A1C),
+      Color(0x8C1A1A1C),
+      Color(0x4D1A1A1C),
+      Color(0x1A1A1A1C),
+      Color(0x001A1A1C),
     ],
     stops: [0, 0.08, 0.18, 0.3, 0.42, 0.54, 0.66],
   );
 
   @override
   Widget build(BuildContext context) {
-    return ShaderMask(
-      blendMode: BlendMode.dstIn,
-      shaderCallback: _ramp.createShader,
-      child: child,
+    return Stack(
+      fit: StackFit.expand,
+      children: [
+        child,
+        const IgnorePointer(
+          child: DecoratedBox(decoration: BoxDecoration(gradient: _gradient)),
+        ),
+      ],
+    );
+  }
+}
+
+/// Rasterized country flag blended onto [_kTileSurface] without an Opacity
+/// saveLayer or raw vector flag replay (used in the Countrymen tile & sticky
+/// toolbar dock chip).
+class _DesktopCountryFlagBackground extends ConsumerWidget {
+  const _DesktopCountryFlagBackground({this.readOnlyPresentation = false});
+
+  final bool readOnlyPresentation;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    if (readOnlyPresentation) return const _FlagPlaceholderArt();
+    final country = ref.watch(effectiveCountryProvider).valueOrNull;
+    if (country == null || country.countryCode.length != 2) {
+      return const _FlagPlaceholderArt();
+    }
+    return Stack(
+      fit: StackFit.expand,
+      children: [
+        FittedBox(
+          fit: BoxFit.cover,
+          child: RasterCountryFlag(
+            country.countryCode,
+            width: 120,
+            height: 80,
+            borderRadius: BorderRadius.zero,
+          ),
+        ),
+        ColoredBox(color: _kTileSurface.withValues(alpha: 0.75)),
+      ],
+    );
+  }
+}
+
+class _FlagPlaceholderArt extends StatelessWidget {
+  const _FlagPlaceholderArt();
+
+  @override
+  Widget build(BuildContext context) {
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        gradient: LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: [
+            kWhiteColor.withValues(alpha: 0.1),
+            kWhiteColor.withValues(alpha: 0.05),
+          ],
+        ),
+      ),
+      child: Center(
+        child: Icon(
+          Icons.public_rounded,
+          size: 32,
+          color: kWhiteColor.withValues(alpha: 0.15),
+        ),
+      ),
     );
   }
 }
@@ -837,7 +893,7 @@ class _DockChipState extends State<_DockChip> {
           targetCell: 14,
         );
       case _DiscoveryEntry.countrymen:
-        return FlagFullBackground(
+        return _DesktopCountryFlagBackground(
           readOnlyPresentation:
               SignedOutEventsPresentationScope.maybeOf(context) != null,
         );
@@ -849,15 +905,14 @@ class _DockChipState extends State<_DockChip> {
           maxWidth: double.infinity,
           child: Transform.translate(
             offset: const Offset(-size * 0.3, 0),
-            child: ColorFiltered(
-              colorFilter: _kArtOnTileSurface,
-              child: Image.asset(
-                widget.entry.art!,
-                height: size,
-                fit: BoxFit.fitHeight,
-                filterQuality: FilterQuality.medium,
-                cacheHeight: (size * dpr).round(),
-              ),
+            child: Image.asset(
+              widget.entry.art!,
+              height: size,
+              fit: BoxFit.fitHeight,
+              filterQuality: FilterQuality.medium,
+              color: _kTileSurface,
+              colorBlendMode: BlendMode.lighten,
+              cacheHeight: (size * dpr).round(),
             ),
           ),
         );

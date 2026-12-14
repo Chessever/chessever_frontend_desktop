@@ -2,6 +2,7 @@ import 'dart:math' as math;
 import 'package:chessever/desktop/widgets/editorial/inbox_unread_anchor.dart';
 
 import 'package:cached_network_image/cached_network_image.dart';
+import 'package:cached_network_image_platform_interface/cached_network_image_platform_interface.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_hooks/flutter_hooks.dart';
 import 'package:forui/forui.dart';
@@ -159,14 +160,7 @@ class DesktopUserAvatar extends HookConsumerWidget {
       decoration: BoxDecoration(
         color: effectiveAvatarUrl == null ? kPrimaryColor : kBlack3Color,
         borderRadius: BorderRadius.circular(radius),
-        border: Border.all(color: kWhiteColor.withValues(alpha: 0.12)),
-        boxShadow: [
-          BoxShadow(
-            color: kPrimaryColor.withValues(alpha: 0.10),
-            blurRadius: 14,
-            offset: const Offset(0, 6),
-          ),
-        ],
+        border: Border.all(color: kWhiteColor.withValues(alpha: 0.14)),
       ),
       clipBehavior: Clip.antiAlias,
       child:
@@ -177,6 +171,7 @@ class DesktopUserAvatar extends HookConsumerWidget {
                 // display the previous account's photo while another loads.
                 key: ValueKey(user?.id ?? lastAvatar.value?.$1),
                 imageUrl: effectiveAvatarUrl,
+                imageRenderMethodForWeb: ImageRenderMethodForWeb.HttpGet,
                 fit: BoxFit.cover,
                 // The browser build has no disk cache, so a re-resolve would
                 // otherwise replay the placeholder and a 500ms fade each time.

@@ -162,7 +162,11 @@ class _PhoneBoard extends StatelessWidget {
                             child: Stack(
                               fit: StackFit.expand,
                               children: [
-                                _BoardPreview(data: data, flipped: topIsWhite),
+                                _BoardPreview(
+                                  data: data,
+                                  size: side,
+                                  flipped: topIsWhite,
+                                ),
                                 if (lockedReason != null)
                                   Center(
                                     child: DesktopLockGlyph(

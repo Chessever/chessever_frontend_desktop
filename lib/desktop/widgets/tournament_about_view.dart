@@ -1,5 +1,7 @@
+import 'dart:async';
+
 import 'package:cached_network_image/cached_network_image.dart';
-import 'package:country_flags/country_flags.dart';
+import 'package:cached_network_image_platform_interface/cached_network_image_platform_interface.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
@@ -18,6 +20,7 @@ import 'package:chessever/screens/tour_detail/provider/tour_detail_screen_provid
 import 'package:chessever/theme/app_theme.dart';
 import 'package:chessever/utils/location_service_provider.dart';
 import 'package:chessever/utils/url_launcher_provider.dart';
+import 'package:chessever/widgets/federation_flag.dart';
 import 'package:chessever/widgets/logo_pattern_fallback.dart';
 import 'package:chessever/desktop/widgets/desktop_spinner.dart';
 
@@ -254,32 +257,39 @@ class _AboutContent extends ConsumerStatefulWidget {
 
 class _AboutContentState extends ConsumerState<_AboutContent> {
   late final ScrollController _controller;
+  late final StateController<double> _savedOffsetController;
+  double _lastOffset = 0;
 
   @override
   void initState() {
     super.initState();
+    _savedOffsetController = ref.read(
+      tournamentDetailAboutScrollByTabIdProvider(widget.tabId).notifier,
+    );
     final initial = ref.read(
       tournamentDetailAboutScrollByTabIdProvider(widget.tabId),
     );
+    _lastOffset = initial;
     _controller = DesktopScrollController(initialScrollOffset: initial);
-    _controller.addListener(_persistOffset);
   }
 
-  void _persistOffset() {
-    if (!_controller.hasClients) return;
-    final offset = _controller.offset;
-    final current = ref.read(
-      tournamentDetailAboutScrollByTabIdProvider(widget.tabId),
-    );
-    if ((current - offset).abs() < 0.5) return;
-    ref
-        .read(tournamentDetailAboutScrollByTabIdProvider(widget.tabId).notifier)
-        .state = offset;
+  void _persistOffset(double offset) {
+    _lastOffset = offset;
+    if (!_savedOffsetController.mounted) return;
+    if ((_savedOffsetController.state - offset).abs() < 0.5) return;
+    _savedOffsetController.state = offset;
   }
 
   @override
   void dispose() {
-    _controller.removeListener(_persistOffset);
+    final finalOffset =
+        _controller.hasClients ? _controller.offset : _lastOffset;
+    final notifier = _savedOffsetController;
+    scheduleMicrotask(() {
+      if (notifier.mounted && (notifier.state - finalOffset).abs() >= 0.5) {
+        notifier.state = finalOffset;
+      }
+    });
     _controller.dispose();
     super.dispose();
   }
@@ -287,16 +297,23 @@ class _AboutContentState extends ConsumerState<_AboutContent> {
   @override
   Widget build(BuildContext context) {
     final about = widget.about;
-    return SingleChildScrollView(
-      controller: _controller,
-      physics: const DesktopScrollPhysics(),
-      padding: const EdgeInsets.all(24),
-      child: Align(
-        alignment: Alignment.topLeft,
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 940),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
+    return NotificationListener<ScrollEndNotification>(
+      onNotification: (notification) {
+        if (notification.depth == 0) {
+          _persistOffset(notification.metrics.pixels);
+        }
+        return false;
+      },
+      child: SingleChildScrollView(
+        controller: _controller,
+        physics: const DesktopScrollPhysics(),
+        padding: const EdgeInsets.all(24),
+        child: Align(
+          alignment: Alignment.topLeft,
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 940),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               _HeroImage(about: about, loading: widget.loading),
               const SizedBox(height: 22),
@@ -332,6 +349,7 @@ class _AboutContentState extends ConsumerState<_AboutContent> {
             ],
           ),
         ),
+      ),
       ),
     );
   }
@@ -385,6 +403,8 @@ class _HeroImage extends StatelessWidget {
                             alignment: Alignment.topCenter,
                             memCacheWidth: cacheWidth,
                             memCacheHeight: cacheHeight,
+                            imageRenderMethodForWeb:
+                                ImageRenderMethodForWeb.HttpGet,
                             fadeInDuration: const Duration(milliseconds: 220),
                             fadeOutDuration: const Duration(milliseconds: 120),
                             placeholder: (_, __) => const _HeroFallback(),
@@ -441,9 +461,11 @@ class _DetailsPanel extends StatelessWidget {
                   )
                   : (about.countryCode.isEmpty
                       ? null
-                      : CountryFlag.fromCountryCode(
-                        about.countryCode,
-                        theme: const ImageTheme(width: 18, height: 13),
+                      : FederationFlag(
+                        federation: about.countryCode,
+                        width: 18,
+                        height: 13,
+                        borderRadius: BorderRadius.circular(2),
                       )),
         ),
     ];

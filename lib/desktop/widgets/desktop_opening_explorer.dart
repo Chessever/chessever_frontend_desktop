@@ -1,5 +1,6 @@
 import 'package:chessever/desktop/auth/web_account.dart';
 import 'dart:async';
+import 'dart:collection';
 import 'dart:math' as math;
 
 import 'package:chessground/chessground.dart' show PieceAssets;
@@ -1537,9 +1538,55 @@ class _MoveRow extends ConsumerStatefulWidget {
   ConsumerState<_MoveRow> createState() => _MoveRowState();
 }
 
+final RegExp _kExplorerWhitespacePattern = RegExp(r'\s+');
+const int _kExplorerFenPositionCacheCapacity = 32;
+final LinkedHashMap<String, Position?> _explorerFenPositionCache =
+    LinkedHashMap<String, Position?>();
+
+Position? _cachedExplorerPositionForFen(String fen) {
+  if (_explorerFenPositionCache.containsKey(fen)) {
+    final cached = _explorerFenPositionCache.remove(fen);
+    _explorerFenPositionCache[fen] = cached;
+    return cached;
+  }
+  Position? parsed;
+  try {
+    parsed = Chess.fromSetup(Setup.parseFen(fen), ignoreImpossibleCheck: true);
+  } catch (_) {
+    parsed = null;
+  }
+  _explorerFenPositionCache[fen] = parsed;
+  while (_explorerFenPositionCache.length > _kExplorerFenPositionCacheCapacity) {
+    _explorerFenPositionCache.remove(_explorerFenPositionCache.keys.first);
+  }
+  return parsed;
+}
+
 class _MoveRowState extends ConsumerState<_MoveRow> {
   bool _hovered = false;
   final _HoverWarm _hoverWarm = _HoverWarm();
+  late String _cachedSan;
+  late String _cachedPrefix;
+
+  @override
+  void initState() {
+    super.initState();
+    _recomputeLabels();
+  }
+
+  @override
+  void didUpdateWidget(covariant _MoveRow oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.fen != widget.fen ||
+        oldWidget.aggregate.uci != widget.aggregate.uci) {
+      _recomputeLabels();
+    }
+  }
+
+  void _recomputeLabels() {
+    _cachedSan = _computeSan();
+    _cachedPrefix = _computeMoveNumberPrefix();
+  }
 
   @override
   void dispose() {
@@ -1551,10 +1598,10 @@ class _MoveRowState extends ConsumerState<_MoveRow> {
   /// the raw UCI string if the position can't be parsed (the explorer
   /// occasionally returns moves illegal for the synced FEN — e.g. a stale
   /// cache during rapid scrubbing).
-  String _san() {
+  String _computeSan() {
     try {
-      final setup = Setup.parseFen(widget.fen);
-      final position = Chess.fromSetup(setup, ignoreImpossibleCheck: true);
+      final position = _cachedExplorerPositionForFen(widget.fen);
+      if (position == null) return widget.aggregate.uci;
       final move = Move.parse(widget.aggregate.uci);
       if (move == null) return widget.aggregate.uci;
       return position.makeSan(move).$2;
@@ -1567,9 +1614,9 @@ class _MoveRowState extends ConsumerState<_MoveRow> {
   /// (e.g. `1.` when white is to move, `1…` when black is). Mirrors how
   /// the mobile explorer prefixes rows so the table reads as a numbered
   /// candidate list rather than a flat blob of SAN tokens.
-  String _moveNumberPrefix() {
+  String _computeMoveNumberPrefix() {
     try {
-      final parts = widget.fen.trim().split(RegExp(r'\s+'));
+      final parts = widget.fen.trim().split(_kExplorerWhitespacePattern);
       final fullMove = parts.length >= 6 ? int.tryParse(parts[5]) ?? 1 : 1;
       final whiteToMove = parts.length >= 2 ? parts[1] == 'w' : true;
       return whiteToMove ? '$fullMove.' : '$fullMove…';
@@ -1581,8 +1628,8 @@ class _MoveRowState extends ConsumerState<_MoveRow> {
   @override
   Widget build(BuildContext context) {
     final agg = widget.aggregate;
-    final san = _san();
-    final prefix = _moveNumberPrefix();
+    final san = _cachedSan;
+    final prefix = _cachedPrefix;
     final dims = widget.dims;
 
     final useFigurine = ref.watch(
@@ -1609,8 +1656,16 @@ class _MoveRowState extends ConsumerState<_MoveRow> {
     return ClickCursor(
       child: MouseRegion(
         onEnter: (_) {
+          if (scrollHoverSuppressed) return;
           // Warming is independent of the visual hover feedback: the board
           // rail keeps rows visually passive but still warms them.
+          _hoverWarm.enter(() => mounted ? widget.onWarmMove : null);
+          if (!widget.enableHoverFeedback) return;
+          if (!_hovered) setState(() => _hovered = true);
+          widget.onFocus?.call();
+        },
+        onHover: (_) {
+          if (scrollHoverSuppressed || _hovered) return;
           _hoverWarm.enter(() => mounted ? widget.onWarmMove : null);
           if (!widget.enableHoverFeedback) return;
           setState(() => _hovered = true);
@@ -1618,7 +1673,9 @@ class _MoveRowState extends ConsumerState<_MoveRow> {
         },
         onExit: (_) {
           _hoverWarm.exit();
-          if (widget.enableHoverFeedback) setState(() => _hovered = false);
+          if (widget.enableHoverFeedback && _hovered) {
+            setState(() => _hovered = false);
+          }
         },
         child: Listener(
           onPointerDown: warm == null ? null : (_) => warm.press(),

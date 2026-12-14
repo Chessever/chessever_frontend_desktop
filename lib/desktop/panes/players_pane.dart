@@ -12,11 +12,13 @@ import 'package:chessever/desktop/state/active_player.dart';
 import 'package:chessever/desktop/state/desktop_tabs.dart';
 import 'package:chessever/desktop/widgets/desktop_context_menu.dart';
 import 'package:chessever/desktop/widgets/desktop_rankings_button.dart';
+import 'package:chessever/desktop/widgets/desktop_scroll_controller.dart';
 import 'package:chessever/desktop/widgets/desktop_search_field.dart';
 import 'package:chessever/desktop/widgets/desktop_segmented_tabs.dart';
 import 'package:chessever/desktop/widgets/desktop_spinner.dart';
 import 'package:chessever/desktop/widgets/desktop_toolbar_metrics.dart';
 import 'package:chessever/desktop/widgets/new_tab_modifier.dart';
+import 'package:chessever/desktop/widgets/spring_scroll_physics.dart';
 import 'package:chessever/desktop/widgets/tempo_icon.dart';
 import 'package:chessever/providers/favorite_players_provider.dart';
 import 'package:chessever/theme/app_theme.dart';
@@ -102,7 +104,7 @@ class _RankingsHub extends HookWidget {
   Widget build(BuildContext context) {
     final players = useMemoized(GlobalKey.new);
     final federations = useMemoized(GlobalKey.new);
-    final scroll = useScrollController();
+    final scroll = useDesktopScrollController();
 
     void goTo(String section) {
       final target =
@@ -124,9 +126,11 @@ class _RankingsHub extends HookWidget {
 
     return _RankingPageFrame(
       maxWidth: 1280,
-      child: SingleChildScrollView(
-        controller: scroll,
-        child: Column(
+      child: DesktopScrollHost(
+        child: SingleChildScrollView(
+          controller: scroll,
+          physics: const DesktopScrollPhysics(),
+          child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             LayoutBuilder(
@@ -241,6 +245,7 @@ class _RankingsHub extends HookWidget {
             else
               const SizedBox(height: 24),
           ],
+        ),
         ),
       ),
     );

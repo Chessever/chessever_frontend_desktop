@@ -3405,30 +3405,50 @@ class _FadingScrollState extends State<_FadingScroll> {
         _measure();
         return false;
       },
-      child: ShaderMask(
-        blendMode: BlendMode.dstIn,
-        shaderCallback: (bounds) {
-          final edge =
-              bounds.height <= 0
-                  ? 0.0
-                  : (_fade / bounds.height).clamp(0.0, 0.5);
-          return LinearGradient(
-            begin: Alignment.topCenter,
-            end: Alignment.bottomCenter,
-            colors: [
-              _above ? Colors.transparent : Colors.black,
-              Colors.black,
-              Colors.black,
-              _below ? Colors.transparent : Colors.black,
-            ],
-            stops: [0, edge, 1 - edge, 1],
-          ).createShader(bounds);
-        },
-        child: SingleChildScrollView(
-          controller: _controller,
-          padding: widget.padding,
-          child: widget.child,
-        ),
+      child: Stack(
+        children: [
+          SingleChildScrollView(
+            controller: _controller,
+            padding: widget.padding,
+            child: widget.child,
+          ),
+          if (_above)
+            Positioned(
+              top: 0,
+              left: 0,
+              right: 0,
+              height: _fade,
+              child: IgnorePointer(
+                child: DecoratedBox(
+                  decoration: BoxDecoration(
+                    gradient: LinearGradient(
+                      begin: Alignment.topCenter,
+                      end: Alignment.bottomCenter,
+                      colors: [kBlack2Color, kBlack2Color.withValues(alpha: 0)],
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          if (_below)
+            Positioned(
+              bottom: 0,
+              left: 0,
+              right: 0,
+              height: _fade,
+              child: IgnorePointer(
+                child: DecoratedBox(
+                  decoration: BoxDecoration(
+                    gradient: LinearGradient(
+                      begin: Alignment.bottomCenter,
+                      end: Alignment.topCenter,
+                      colors: [kBlack2Color, kBlack2Color.withValues(alpha: 0)],
+                    ),
+                  ),
+                ),
+              ),
+            ),
+        ],
       ),
     );
   }

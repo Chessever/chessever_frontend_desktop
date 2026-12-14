@@ -61,7 +61,6 @@ class _BoardAnnotationLayerState extends ConsumerState<BoardAnnotationLayer> {
   Square? _origSquare;
   Square? _hoverSquare;
   AnnotationColor _activeColor = AnnotationColor.green;
-  Offset? _liveCursor;
   Offset? _downLocal;
   bool _plainSecondaryGesture = false;
   bool _secondaryDragStarted = false;
@@ -106,7 +105,6 @@ class _BoardAnnotationLayerState extends ConsumerState<BoardAnnotationLayer> {
             _origSquare = sq;
             _hoverSquare = sq;
             _activeColor = color;
-            _liveCursor = hasModifier ? local : null;
             _downLocal = local;
             _plainSecondaryGesture = !hasModifier;
             _secondaryDragStarted = false;
@@ -125,12 +123,9 @@ class _BoardAnnotationLayerState extends ConsumerState<BoardAnnotationLayer> {
             sq != _origSquare ||
             (_downLocal != null &&
                 (local - _downLocal!).distance >= _plainDragThreshold);
-        if (sq != _hoverSquare ||
-            local != _liveCursor ||
-            dragStarted != _secondaryDragStarted) {
+        if (sq != _hoverSquare || dragStarted != _secondaryDragStarted) {
           setState(() {
             _hoverSquare = sq;
-            _liveCursor = local;
             _secondaryDragStarted = dragStarted;
           });
         }
@@ -175,14 +170,16 @@ class _BoardAnnotationLayerState extends ConsumerState<BoardAnnotationLayer> {
             // In-flight preview — we paint a translucent ghost arrow / ring
             // on top of the board so the user sees what they're drawing
             // before lifting the right mouse button.
-            IgnorePointer(
-              child: CustomPaint(
-                painter: _InFlightShapePainter(
-                  size: widget.size,
-                  orientation: widget.orientation,
-                  orig: _origSquare!,
-                  dest: _hoverSquare!,
-                  color: _activeColor.color,
+            RepaintBoundary(
+              child: IgnorePointer(
+                child: CustomPaint(
+                  painter: _InFlightShapePainter(
+                    size: widget.size,
+                    orientation: widget.orientation,
+                    orig: _origSquare!,
+                    dest: _hoverSquare!,
+                    color: _activeColor.color,
+                  ),
                 ),
               ),
             ),
@@ -195,7 +192,6 @@ class _BoardAnnotationLayerState extends ConsumerState<BoardAnnotationLayer> {
     setState(() {
       _origSquare = null;
       _hoverSquare = null;
-      _liveCursor = null;
       _downLocal = null;
       _plainSecondaryGesture = false;
       _secondaryDragStarted = false;

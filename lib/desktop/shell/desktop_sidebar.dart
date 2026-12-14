@@ -546,14 +546,36 @@ class _SidebarNavViewportState extends State<_SidebarNavViewport> {
 
   bool _moreAbove = false;
   bool _moreBelow = false;
+  bool _pendingMoreAbove = false;
+  bool _pendingMoreBelow = false;
+  bool _metricsUpdateScheduled = false;
 
-  bool _onMetrics(ScrollMetrics metrics) {
+  bool _onMetrics(ScrollMetrics metrics, {bool defer = false}) {
     final moreAbove = metrics.extentBefore > 0.5;
     final moreBelow = metrics.extentAfter > 0.5;
-    if (moreAbove != _moreAbove || moreBelow != _moreBelow) {
+    if (moreAbove == _moreAbove && moreBelow == _moreBelow) return false;
+    if (!defer) {
       setState(() {
         _moreAbove = moreAbove;
         _moreBelow = moreBelow;
+      });
+      return false;
+    }
+    _pendingMoreAbove = moreAbove;
+    _pendingMoreBelow = moreBelow;
+    if (!_metricsUpdateScheduled) {
+      _metricsUpdateScheduled = true;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        _metricsUpdateScheduled = false;
+        if (!mounted) return;
+        if (_pendingMoreAbove == _moreAbove &&
+            _pendingMoreBelow == _moreBelow) {
+          return;
+        }
+        setState(() {
+          _moreAbove = _pendingMoreAbove;
+          _moreBelow = _pendingMoreBelow;
+        });
       });
     }
     return false;
@@ -562,9 +584,14 @@ class _SidebarNavViewportState extends State<_SidebarNavViewport> {
   @override
   Widget build(BuildContext context) {
     return NotificationListener<ScrollMetricsNotification>(
-      onNotification: (notification) => _onMetrics(notification.metrics),
-      child: NotificationListener<ScrollNotification>(
-        onNotification: (notification) => _onMetrics(notification.metrics),
+      onNotification:
+          (notification) =>
+              notification.depth == 0 &&
+              _onMetrics(notification.metrics, defer: true),
+      child: NotificationListener<ScrollUpdateNotification>(
+        onNotification:
+            (notification) =>
+                notification.depth == 0 && _onMetrics(notification.metrics),
         child: Stack(
           children: [
             Positioned.fill(

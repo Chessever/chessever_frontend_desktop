@@ -6,7 +6,7 @@ import 'package:chessever/desktop/auth/desktop_access_admission.dart';
 import 'package:chessever/desktop/auth/desktop_access_context.dart';
 import 'dart:math';
 
-import 'package:country_flags/country_flags.dart';
+import 'package:chessever/widgets/raster_country_flag.dart';
 import 'package:chessground/chessground.dart' as cg;
 import 'package:dartchess/dartchess.dart' hide File;
 import 'package:flutter/material.dart';
@@ -1069,13 +1069,18 @@ class _PairingLine extends StatelessWidget {
         SizedBox(
           width: 18,
           height: 12,
-          child: ClipRRect(
-            borderRadius: BorderRadius.circular(2),
-            child:
-                part == null || part.identity.countryCode.isEmpty
-                    ? Container(color: kBlack3Color)
-                    : CountryFlag.fromCountryCode(part.identity.countryCode),
-          ),
+          child:
+              part == null || part.identity.countryCode.isEmpty
+                  ? ClipRRect(
+                    borderRadius: BorderRadius.circular(2),
+                    child: Container(color: kBlack3Color),
+                  )
+                  : RasterCountryFlag(
+                    part.identity.countryCode,
+                    width: 18,
+                    height: 12,
+                    borderRadius: BorderRadius.circular(2),
+                  ),
         ),
         const SizedBox(width: 8),
         Container(
@@ -1588,15 +1593,18 @@ class _ParticipantRow extends StatelessWidget {
         SizedBox(
           width: 36,
           height: 24,
-          child: ClipRRect(
-            borderRadius: BorderRadius.circular(3),
-            child:
-                participant == null || participant!.identity.countryCode.isEmpty
-                    ? Container(color: kBlack3Color)
-                    : CountryFlag.fromCountryCode(
-                      participant!.identity.countryCode,
-                    ),
-          ),
+          child:
+              participant == null || participant!.identity.countryCode.isEmpty
+                  ? ClipRRect(
+                    borderRadius: BorderRadius.circular(3),
+                    child: Container(color: kBlack3Color),
+                  )
+                  : RasterCountryFlag(
+                    participant!.identity.countryCode,
+                    width: 36,
+                    height: 24,
+                    borderRadius: BorderRadius.circular(3),
+                  ),
         ),
         const SizedBox(width: 12),
         Expanded(

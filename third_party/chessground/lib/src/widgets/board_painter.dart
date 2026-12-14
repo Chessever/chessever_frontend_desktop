@@ -2,7 +2,8 @@ import 'dart:math' show pi;
 import 'dart:ui' as ui;
 
 import 'package:dartchess/dartchess.dart';
-import 'package:flutter/foundation.dart' show ValueListenable, mapEquals;
+import 'package:flutter/foundation.dart'
+    show ValueListenable, mapEquals, setEquals;
 import 'package:flutter/widgets.dart';
 
 import '../board_settings.dart';
@@ -36,7 +37,8 @@ class BoardHighlightNotifier extends ChangeNotifier {
   /// The square of the king in check, if any.
   Square? checkSquare;
 
-  /// Updates all highlight state in one batch and notifies listeners once.
+  /// Updates all highlight state in one batch and notifies listeners once when
+  /// any highlight value actually changed.
   void update({
     required Square? selected,
     required Set<Square> moveDests,
@@ -46,6 +48,15 @@ class BoardHighlightNotifier extends ChangeNotifier {
     required Move? premove,
     required Square? checkSquare,
   }) {
+    if (this.selected == selected &&
+        this.lastMove == lastMove &&
+        this.premove == premove &&
+        this.checkSquare == checkSquare &&
+        setEquals(this.moveDests, moveDests) &&
+        setEquals(this.premoveDests, premoveDests) &&
+        setEquals(this.occupiedSquares, occupiedSquares)) {
+      return;
+    }
     this.selected = selected;
     this.moveDests = moveDests;
     this.premoveDests = premoveDests;
@@ -214,22 +225,21 @@ class HighlightsPainter extends CustomPainter {
 
   void _drawCheck(Canvas canvas, Square square) {
     final rect = _squareRect(square, squareSize, orientation);
-    final layerPaint =
-        Paint()..imageFilter = ui.ImageFilter.blur(sigmaX: 10.0, sigmaY: 10.0);
-    canvas.saveLayer(rect, layerPaint);
+    // Draw a soft radial gradient directly without saveLayer + ImageFilter.blur:
+    // on Skwasm (WebGL, no raster cache), saveLayer + blur allocates an
+    // offscreen FBO and runs a 2-pass blur shader on every frame.
     const gradient = RadialGradient(
-      radius: 0.6,
+      radius: 0.72,
       colors: [
         Color(0xFFFF0000),
-        Color(0xFFE70000),
-        Color(0x00A90000),
+        Color(0xE6E70000),
+        Color(0x55A90000),
         Color(0x009E0000),
       ],
-      stops: [0.0, 0.25, 0.90, 1.0],
+      stops: [0.0, 0.28, 0.68, 1.0],
     );
     final paint = Paint()..shader = gradient.createShader(rect);
     canvas.drawRect(rect, paint);
-    canvas.restore();
   }
 
   @override
@@ -653,8 +663,9 @@ class TranslatingPiecesPainter extends CustomPainter {
 
 /// Paints the piece being dragged, following the pointer position.
 ///
-/// Repaints are driven by [positionNotifier] so the dragged piece tracks the
-/// pointer without triggering a widget rebuild.
+/// When [useLocalOrigin] is true, the piece is painted once at (0, 0) inside a
+/// piece-sized [RepaintBoundary] and translated by the overlay transform, so
+/// pointer moves never re-rasterize the piece or a full-viewport layer.
 class DragPiecePainter extends CustomPainter {
   /// Creates a painter for the piece currently being dragged.
   DragPiecePainter({
@@ -663,7 +674,8 @@ class DragPiecePainter extends CustomPainter {
     required this.feedbackOffset,
     required this.upsideDown,
     required this.positionNotifier,
-  }) : super(repaint: positionNotifier);
+    this.useLocalOrigin = false,
+  }) : super(repaint: useLocalOrigin ? null : positionNotifier);
 
   /// The image of the dragged piece, or null if not yet loaded.
   final ui.Image? image;
@@ -680,17 +692,25 @@ class DragPiecePainter extends CustomPainter {
   /// The current pointer position the dragged piece follows.
   final ValueNotifier<Offset> positionNotifier;
 
+  /// When true, paints at local (0, 0) for a transform-positioned layer.
+  final bool useLocalOrigin;
+
   @override
   void paint(Canvas canvas, Size size) {
     final img = image;
     if (img == null) return;
-    final pos = positionNotifier.value;
-    final dst = Rect.fromLTWH(
-      pos.dx + feedbackOffset.dx,
-      pos.dy + feedbackOffset.dy,
-      feedbackSize,
-      feedbackSize,
-    );
+    final Rect dst;
+    if (useLocalOrigin) {
+      dst = Rect.fromLTWH(0, 0, feedbackSize, feedbackSize);
+    } else {
+      final pos = positionNotifier.value;
+      dst = Rect.fromLTWH(
+        pos.dx + feedbackOffset.dx,
+        pos.dy + feedbackOffset.dy,
+        feedbackSize,
+        feedbackSize,
+      );
+    }
     final src = Rect.fromLTWH(
       0,
       0,
@@ -715,21 +735,23 @@ class DragPiecePainter extends CustomPainter {
     return image != oldDelegate.image ||
         feedbackSize != oldDelegate.feedbackSize ||
         feedbackOffset != oldDelegate.feedbackOffset ||
-        upsideDown != oldDelegate.upsideDown;
+        upsideDown != oldDelegate.upsideDown ||
+        useLocalOrigin != oldDelegate.useLocalOrigin;
   }
 }
 
 /// Paints the highlight marking the square a dragged piece would land on.
 ///
-/// Repaints are driven by [positionNotifier] so the target tracks the pointer
-/// without triggering a widget rebuild.
+/// When [useLocalOrigin] is true, the target is painted once at (0, 0) inside a
+/// target-sized [RepaintBoundary] and translated by the overlay transform.
 class DragSquareTargetPainter extends CustomPainter {
   /// Creates a painter for the drag target highlight.
   DragSquareTargetPainter({
     required this.squareSize,
     required this.targetKind,
     required this.positionNotifier,
-  }) : super(repaint: positionNotifier);
+    this.useLocalOrigin = false,
+  }) : super(repaint: useLocalOrigin ? null : positionNotifier);
 
   /// The size of a single square in logical pixels.
   final double squareSize;
@@ -740,24 +762,34 @@ class DragSquareTargetPainter extends CustomPainter {
   /// The current target position, or null when there is no target.
   final ValueNotifier<Offset?> positionNotifier;
 
+  /// When true, paints at local (0, 0) for a transform-positioned layer.
+  final bool useLocalOrigin;
+
   @override
   void paint(Canvas canvas, Size size) {
-    final pos = positionNotifier.value;
-    if (pos == null || targetKind == DragTargetKind.none) return;
+    if (targetKind == DragTargetKind.none) return;
+    final Offset origin;
+    if (useLocalOrigin) {
+      origin = Offset.zero;
+    } else {
+      final pos = positionNotifier.value;
+      if (pos == null) return;
+      origin = pos;
+    }
     final paint =
         Paint()
           ..color = const Color(0x33000000)
           ..style = PaintingStyle.fill;
     if (targetKind == DragTargetKind.circle) {
-      // pos is already offset by -squareSize/2 so the circle is centered on the square
+      // origin is already offset by -squareSize/2 so the circle is centered on the square
       canvas.drawCircle(
-        Offset(pos.dx + squareSize, pos.dy + squareSize),
+        Offset(origin.dx + squareSize, origin.dy + squareSize),
         squareSize,
         paint,
       );
     } else {
       canvas.drawRect(
-        Rect.fromLTWH(pos.dx, pos.dy, squareSize, squareSize),
+        Rect.fromLTWH(origin.dx, origin.dy, squareSize, squareSize),
         paint,
       );
     }
@@ -766,7 +798,8 @@ class DragSquareTargetPainter extends CustomPainter {
   @override
   bool shouldRepaint(DragSquareTargetPainter oldDelegate) {
     return squareSize != oldDelegate.squareSize ||
-        targetKind != oldDelegate.targetKind;
+        targetKind != oldDelegate.targetKind ||
+        useLocalOrigin != oldDelegate.useLocalOrigin;
   }
 }
 

@@ -78,6 +78,23 @@ class _ScrollEdgeArrowsState extends State<ScrollEdgeArrows> {
   final DesktopScrollController _controller = DesktopScrollController();
   bool _before = false;
   bool _after = false;
+  bool _layoutCheckScheduled = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _checkAfterLayout();
+  }
+
+  @override
+  void didUpdateWidget(covariant ScrollEdgeArrows oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.child != widget.child ||
+        oldWidget.builder != widget.builder ||
+        oldWidget.axis != widget.axis) {
+      _checkAfterLayout();
+    }
+  }
 
   @override
   void dispose() {
@@ -135,7 +152,10 @@ class _ScrollEdgeArrowsState extends State<ScrollEdgeArrows> {
   /// The first layout sends no metrics notification: read the position
   /// once the frame is laid out (it only rebuilds when an arrow changes).
   void _checkAfterLayout() {
+    if (_layoutCheckScheduled) return;
+    _layoutCheckScheduled = true;
     WidgetsBinding.instance.addPostFrameCallback((_) {
+      _layoutCheckScheduled = false;
       if (!mounted || !_controller.hasClients) return;
       final position = _controller.position;
       if (position.hasContentDimensions) _onMetrics(position, now: true);
@@ -144,7 +164,6 @@ class _ScrollEdgeArrowsState extends State<ScrollEdgeArrows> {
 
   @override
   Widget build(BuildContext context) {
-    _checkAfterLayout();
     final axis = _axis;
     final horizontal = axis == Axis.horizontal;
     final builder = widget.builder;
@@ -161,7 +180,7 @@ class _ScrollEdgeArrowsState extends State<ScrollEdgeArrows> {
       behavior: ScrollConfiguration.of(context).copyWith(scrollbars: false),
       child: NotificationListener<ScrollMetricsNotification>(
         onNotification: (n) => n.depth == 0 && _onMetrics(n.metrics),
-        child: NotificationListener<ScrollNotification>(
+        child: NotificationListener<ScrollUpdateNotification>(
           onNotification: (n) => n.depth == 0 && _onMetrics(n.metrics),
           child: view,
         ),

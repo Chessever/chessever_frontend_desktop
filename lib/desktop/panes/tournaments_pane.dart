@@ -64,7 +64,10 @@ import 'package:chessever/desktop/widgets/new_tab_modifier.dart';
 import 'package:chessever/desktop/widgets/spring_scroll_physics.dart';
 import 'package:chessever/desktop/widgets/tournament_live_first_toggle.dart';
 import 'package:chessever/desktop/widgets/live_cards_scroll_pause.dart'
-    show holdGameCardEvalScrollGate, releaseGameCardEvalScrollGate;
+    show
+        ScrollIdleTimer,
+        holdGameCardEvalScrollGate,
+        releaseGameCardEvalScrollGate;
 import 'package:chessever/desktop/widgets/scroll_settled_entrance.dart';
 import 'package:chessever/desktop/widgets/tournament_games_view.dart'
     show LiveDesktopGameCard, openTournamentGameTab;
@@ -1017,74 +1020,86 @@ class _SearchResultsBody extends StatelessWidget {
     final tournaments = result.tournamentResults;
     final players = result.playerResults;
     final compact = isCompactWebLayout(context);
-    // Slivers, so the grids build only the tiles near the viewport.
+    // Slivers, so the grids build only the tiles near the viewport. Measure
+    // width outside CustomScrollView so scrolling never triggers
+    // SliverLayoutBuilder delegate recreation and child rebuild storms.
     return DesktopScrollHost(
-      child: CustomScrollView(
-        physics: const DesktopScrollPhysics(),
-        slivers: [
-          SliverPadding(
-            padding: EdgeInsets.fromLTRB(
-              compact ? 12 : 20,
-              4,
-              compact ? 12 : 20,
-              24,
-            ),
-            sliver: SliverMainAxisGroup(
-              slivers: [
-                SliverToBoxAdapter(
-                  child: _SearchResultsHeader(
-                    query: query,
-                    onClear: onClearSearch,
-                  ),
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          final horizontalPadding = compact ? 12.0 : 20.0;
+          final width = math.max(0.0, constraints.maxWidth - horizontalPadding * 2);
+          final playerCols =
+              compact && width < 480
+                  ? 1
+                  : width >= 1100
+                  ? 4
+                  : (width >= 800 ? 3 : 2);
+          final eventCols =
+              compact && width < 520
+                  ? 1
+                  : width >= 1280
+                  ? 4
+                  : (width >= 960 ? 3 : 2);
+          return CustomScrollView(
+            physics: const DesktopScrollPhysics(),
+            slivers: [
+              SliverPadding(
+                padding: EdgeInsets.fromLTRB(
+                  horizontalPadding,
+                  4,
+                  horizontalPadding,
+                  24,
                 ),
-                const SliverToBoxAdapter(child: SizedBox(height: 12)),
-                if (isPending)
-                  const SliverToBoxAdapter(
-                    child: Padding(
-                      padding: EdgeInsets.symmetric(vertical: 8),
-                      child: Row(
-                        children: [
-                          SizedBox(
-                            width: 12,
-                            height: 12,
-                            child: DesktopSpinner(
-                              strokeWidth: 2,
-                              valueColor: AlwaysStoppedAnimation(kPrimaryColor),
-                            ),
-                          ),
-                          SizedBox(width: 8),
-                          Text(
-                            'Refreshing…',
-                            style: TextStyle(
-                              color: kLightGreyColor,
-                              fontSize: 11,
-                            ),
-                          ),
-                        ],
+                sliver: SliverMainAxisGroup(
+                  slivers: [
+                    SliverToBoxAdapter(
+                      child: _SearchResultsHeader(
+                        query: query,
+                        onClear: onClearSearch,
                       ),
                     ),
-                  ),
-                if (players.isNotEmpty) ...[
-                  SliverToBoxAdapter(
-                    child: _SectionHeading(
-                      label: 'Players',
-                      icon: Icons.person_rounded,
-                      count: players.length,
-                    ),
-                  ),
-                  const SliverToBoxAdapter(child: SizedBox(height: 8)),
-                  SliverLayoutBuilder(
-                    builder: (context, constraints) {
-                      final width = constraints.crossAxisExtent;
-                      final cols =
-                          compact && width < 480
-                              ? 1
-                              : width >= 1100
-                              ? 4
-                              : (width >= 800 ? 3 : 2);
-                      return SliverGrid.builder(
+                    const SliverToBoxAdapter(child: SizedBox(height: 12)),
+                    if (isPending)
+                      const SliverToBoxAdapter(
+                        child: Padding(
+                          padding: EdgeInsets.symmetric(vertical: 8),
+                          child: Row(
+                            children: [
+                              SizedBox(
+                                width: 12,
+                                height: 12,
+                                child: DesktopSpinner(
+                                  strokeWidth: 2,
+                                  valueColor: AlwaysStoppedAnimation(
+                                    kPrimaryColor,
+                                  ),
+                                ),
+                              ),
+                              SizedBox(width: 8),
+                              Text(
+                                'Refreshing…',
+                                style: TextStyle(
+                                  color: kLightGreyColor,
+                                  fontSize: 11,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    if (players.isNotEmpty) ...[
+                      SliverToBoxAdapter(
+                        child: _SectionHeading(
+                          label: 'Players',
+                          icon: Icons.person_rounded,
+                          count: players.length,
+                        ),
+                      ),
+                      const SliverToBoxAdapter(child: SizedBox(height: 8)),
+                      SliverGrid.builder(
+                        addAutomaticKeepAlives: false,
                         gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-                          crossAxisCount: cols,
+                          crossAxisCount: playerCols,
                           mainAxisSpacing: 12,
                           crossAxisSpacing: 12,
                           childAspectRatio: 3.4,
@@ -1100,32 +1115,22 @@ class _SearchResultsBody extends StatelessWidget {
                             onTap: () => onOpenPlayer(p),
                           );
                         },
-                      );
-                    },
-                  ),
-                  const SliverToBoxAdapter(child: SizedBox(height: 24)),
-                ],
-                if (tournaments.isNotEmpty) ...[
-                  SliverToBoxAdapter(
-                    child: _SectionHeading(
-                      label: 'Events',
-                      icon: Icons.emoji_events_rounded,
-                      count: tournaments.length,
-                    ),
-                  ),
-                  const SliverToBoxAdapter(child: SizedBox(height: 8)),
-                  SliverLayoutBuilder(
-                    builder: (context, constraints) {
-                      final width = constraints.crossAxisExtent;
-                      final cols =
-                          compact && width < 520
-                              ? 1
-                              : width >= 1280
-                              ? 4
-                              : (width >= 960 ? 3 : 2);
-                      return SliverGrid.builder(
+                      ),
+                      const SliverToBoxAdapter(child: SizedBox(height: 24)),
+                    ],
+                    if (tournaments.isNotEmpty) ...[
+                      SliverToBoxAdapter(
+                        child: _SectionHeading(
+                          label: 'Events',
+                          icon: Icons.emoji_events_rounded,
+                          count: tournaments.length,
+                        ),
+                      ),
+                      const SliverToBoxAdapter(child: SizedBox(height: 8)),
+                      SliverGrid.builder(
+                        addAutomaticKeepAlives: false,
                         gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-                          crossAxisCount: cols,
+                          crossAxisCount: eventCols,
                           mainAxisSpacing: 16,
                           crossAxisSpacing: 16,
                           childAspectRatio: 1.35,
@@ -1148,14 +1153,14 @@ class _SearchResultsBody extends StatelessWidget {
                             onTap: () => onOpenTournament(r.tournament),
                           );
                         },
-                      );
-                    },
-                  ),
-                ],
-              ],
-            ),
-          ),
-        ],
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+            ],
+          );
+        },
       ),
     );
   }
@@ -1278,8 +1283,17 @@ class _PlayerSearchCardState extends State<_PlayerSearchCard> {
     ];
     return ClickCursor(
       child: MouseRegion(
-        onEnter: (_) => setState(() => _hovered = true),
-        onExit: (_) => setState(() => _hovered = false),
+        onEnter: (_) {
+          if (!scrollHoverSuppressed) setState(() => _hovered = true);
+        },
+        onHover: (_) {
+          if (!_hovered && !scrollHoverSuppressed) {
+            setState(() => _hovered = true);
+          }
+        },
+        onExit: (_) {
+          if (_hovered) setState(() => _hovered = false);
+        },
         child: GestureDetector(
           behavior: HitTestBehavior.opaque,
           onTap: widget.onTap,
@@ -1425,8 +1439,17 @@ class _DesktopEventCardShellState extends State<_DesktopEventCardShell> {
 
     return ClickCursor(
       child: MouseRegion(
-        onEnter: (_) => setState(() => _hovered = true),
-        onExit: (_) => setState(() => _hovered = false),
+        onEnter: (_) {
+          if (!scrollHoverSuppressed) setState(() => _hovered = true);
+        },
+        onHover: (_) {
+          if (!_hovered && !scrollHoverSuppressed) {
+            setState(() => _hovered = true);
+          }
+        },
+        onExit: (_) {
+          if (_hovered) setState(() => _hovered = false);
+        },
         child: GestureDetector(
           behavior: HitTestBehavior.opaque,
           onTap: widget.onTap,
@@ -1835,12 +1858,10 @@ class _EventFallbackVisual extends StatelessWidget {
       child: Stack(
         fit: StackFit.expand,
         children: [
-          Opacity(
+          const LogoPatternFallback(
+            batchTiles: true,
             opacity: 0.16,
-            child: ColoredBox(
-              color: accent,
-              child: const LogoPatternFallback(batchTiles: true),
-            ),
+            backgroundOpacity: 0.16,
           ),
           Positioned(
             right: -34,
@@ -3452,7 +3473,10 @@ class _ForYouFeedState extends ConsumerState<_ForYouFeed> {
   final Map<String, GlobalKey> _selectionItemKeys = <String, GlobalKey>{};
   final Map<String, List<String>> _visibleGameIds = <String, List<String>>{};
   final Map<String, bool> _eventVisibility = <String, bool>{};
-  Timer? _scrollIdleTimer;
+  late final ScrollIdleTimer _scrollIdleTimer = ScrollIdleTimer(
+    _kScrollIdleDelay,
+    _markLiveCardsIdle,
+  );
 
   /// True while the feed scrolls. Game strips that mount then build their
   /// cards across frames instead of all in one.
@@ -3517,7 +3541,7 @@ class _ForYouFeedState extends ConsumerState<_ForYouFeed> {
       });
     }
     releaseGameCardEvalScrollGate(this);
-    _scrollIdleTimer?.cancel();
+    _scrollIdleTimer.cancel();
     _scroll.removeListener(_onScroll);
     if (!widget.readOnlyPresentation) {
       HardwareKeyboard.instance.removeHandler(_handleGlobalKeyboardScroll);
@@ -3574,8 +3598,7 @@ class _ForYouFeedState extends ConsumerState<_ForYouFeed> {
     // WEB PARITY: cards that mount mid-fling read only the local eval cache;
     // a miss must not fan out to Gamebase while the feed is moving.
     holdGameCardEvalScrollGate(this);
-    _scrollIdleTimer?.cancel();
-    _scrollIdleTimer = Timer(_kScrollIdleDelay, _markLiveCardsIdle);
+    _scrollIdleTimer.ping();
   }
 
   void _markLiveCardsIdle() {

@@ -7,6 +7,8 @@ import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:motor/motor.dart';
 
 import 'package:chessever/providers/board_settings_provider_new.dart';
+import 'package:chessever/desktop/widgets/desktop_scroll_controller.dart'
+    show scrollHoverSuppressed;
 import 'package:chessever/desktop/widgets/spring_tokens.dart';
 import 'package:chessever/theme/app_theme.dart';
 
@@ -279,12 +281,21 @@ class _MoveHoverPreviewState extends State<MoveHoverPreview> {
       active: _hovered || _entry != null,
       child: MouseRegion(
         onEnter: (_) {
+          if (scrollHoverSuppressed) return;
           setState(() => _hovered = true);
           _schedulePopupVisibilitySync();
         },
+        onHover: (_) {
+          if (!_hovered && !scrollHoverSuppressed) {
+            setState(() => _hovered = true);
+            _schedulePopupVisibilitySync();
+          }
+        },
         onExit: (_) {
-          setState(() => _hovered = false);
-          _schedulePopupVisibilitySync();
+          if (_hovered) {
+            setState(() => _hovered = false);
+            _schedulePopupVisibilitySync();
+          }
         },
         child: widget.child,
       ),

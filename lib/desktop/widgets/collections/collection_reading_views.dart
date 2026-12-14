@@ -7,6 +7,7 @@ import 'package:chessever/desktop/widgets/desktop_scroll_controller.dart';
 import 'dart:async';
 
 import 'package:cached_network_image/cached_network_image.dart';
+import 'package:cached_network_image_platform_interface/cached_network_image_platform_interface.dart';
 import 'package:flutter/material.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
@@ -555,6 +556,8 @@ class _AboutCover extends StatelessWidget {
         imageUrl: url,
         width: width,
         height: height,
+        memCacheWidth: collectionThumbDecodeWidth(context, width),
+        imageRenderMethodForWeb: ImageRenderMethodForWeb.HttpGet,
         fit: portrait ? BoxFit.contain : BoxFit.cover,
         fadeInDuration: const Duration(milliseconds: 120),
         placeholder: (_, _) => blank,

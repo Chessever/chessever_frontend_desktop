@@ -359,19 +359,31 @@ class _PlayerHoverPreviewState extends ConsumerState<PlayerHoverPreview>
             ),
         child: MouseRegion(
           key: _triggerRegionKey,
-          onEnter:
-              (_) => runAfterPointerEvent(() {
-                if (!mounted) return;
-                _hoveringTrigger = true;
-                _scheduleOpen();
-              }),
-          onExit:
-              (event) => runAfterPointerEvent(() {
-                if (!mounted) return;
-                _lastPointerPosition = event.position;
-                _hoveringTrigger = false;
-                _scheduleDismiss();
-              }),
+          onEnter: (_) {
+            if (scrollHoverSuppressed) return;
+            runAfterPointerEvent(() {
+              if (!mounted || scrollHoverSuppressed) return;
+              _hoveringTrigger = true;
+              _scheduleOpen();
+            });
+          },
+          onHover: (_) {
+            if (_hoveringTrigger || scrollHoverSuppressed) return;
+            runAfterPointerEvent(() {
+              if (!mounted || _hoveringTrigger || scrollHoverSuppressed) return;
+              _hoveringTrigger = true;
+              _scheduleOpen();
+            });
+          },
+          onExit: (event) {
+            if (!_hoveringTrigger && !_active) return;
+            runAfterPointerEvent(() {
+              if (!mounted) return;
+              _lastPointerPosition = event.position;
+              _hoveringTrigger = false;
+              _scheduleDismiss();
+            });
+          },
           child: AnimatedContainer(
             key: const ValueKey<String>('player-hover-preview-trigger'),
             duration: const Duration(milliseconds: 120),

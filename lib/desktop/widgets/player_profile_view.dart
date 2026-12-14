@@ -56,6 +56,11 @@ import 'package:chessever/desktop/widgets/game_view_mode_toggle.dart';
 import 'package:chessever/desktop/widgets/library/library_save_to_folder_dialog.dart';
 import 'package:chessever/desktop/widgets/memorial_player_about_view.dart';
 import 'package:chessever/desktop/widgets/list_keyboard_scroll.dart';
+import 'package:chessever/desktop/widgets/live_cards_scroll_pause.dart'
+    show
+        ScrollIdleTimer,
+        holdGameCardEvalScrollGate,
+        releaseGameCardEvalScrollGate;
 import 'package:chessever/desktop/widgets/spring_scroll_physics.dart';
 import 'package:chessever/desktop/widgets/spring_tokens.dart';
 import 'package:chessever/desktop/widgets/tempo_icon.dart';
@@ -2380,12 +2385,24 @@ class _TabUnderlineItemState extends State<_TabUnderlineItem> {
     final selected = widget.selected;
     return ClickCursor(
       child: MouseRegion(
-        onEnter: (_) => setState(() => _hover = true),
-        onExit:
-            (_) => setState(() {
+        onEnter: (_) {
+          if (!scrollHoverSuppressed && !_hover) {
+            setState(() => _hover = true);
+          }
+        },
+        onHover: (_) {
+          if (!scrollHoverSuppressed && !_hover) {
+            setState(() => _hover = true);
+          }
+        },
+        onExit: (_) {
+          if (_hover || _pressed) {
+            setState(() {
               _hover = false;
               _pressed = false;
-            }),
+            });
+          }
+        },
         child: GestureDetector(
           behavior: HitTestBehavior.opaque,
           onTap: widget.onTap,
@@ -5965,7 +5982,10 @@ class _GroupedGamesListState extends ConsumerState<_GroupedGamesList> {
   );
   final Map<int, GlobalKey> _sectionKeys = <int, GlobalKey>{};
   final Map<String, GlobalKey> _gameKeys = <String, GlobalKey>{};
-  Timer? _scrollIdleTimer;
+  late final ScrollIdleTimer _scrollIdleTimer = ScrollIdleTimer(
+    _scrollIdleDelay,
+    _markLiveCardsIdle,
+  );
   EventGameCardFocus? _focus;
   bool _liveCardsPausedForScroll = false;
 
@@ -6008,8 +6028,21 @@ class _GroupedGamesListState extends ConsumerState<_GroupedGamesList> {
   @override
   void dispose() {
     widget.controller.removeListener(_onScroll);
-    _scrollIdleTimer?.cancel();
-    _setLiveCardsPausedForScroll(false);
+    _scrollIdleTimer.cancel();
+    releaseGameCardEvalScrollGate(this);
+    final controller = _liveCardsPauseReasonsController;
+    if (_liveCardsPausedForScroll) {
+      _liveCardsPausedForScroll = false;
+      scheduleMicrotask(() {
+        if (controller.mounted) {
+          setLiveGameCardsPausedWithNotifier(
+            controller,
+            reason: _liveCardsPauseReason,
+            paused: false,
+          );
+        }
+      });
+    }
     _focusNode.dispose();
     super.dispose();
   }
@@ -6021,12 +6054,13 @@ class _GroupedGamesListState extends ConsumerState<_GroupedGamesList> {
 
   void _markLiveCardsScrolling() {
     _setLiveCardsPausedForScroll(true);
-    _scrollIdleTimer?.cancel();
-    _scrollIdleTimer = Timer(_scrollIdleDelay, _markLiveCardsIdle);
+    holdGameCardEvalScrollGate(this);
+    _scrollIdleTimer.ping();
   }
 
   void _markLiveCardsIdle() {
     if (!mounted) return;
+    releaseGameCardEvalScrollGate(this);
     _setLiveCardsPausedForScroll(false);
   }
 
@@ -6188,128 +6222,87 @@ class _GroupedGamesListState extends ConsumerState<_GroupedGamesList> {
         onTapDown: (_) {
           if (!_focusNode.hasFocus) _focusNode.requestFocus();
         },
-        child: ListView.builder(
+        child: CustomScrollView(
           controller: widget.controller,
           physics: const DesktopScrollPhysics(),
-          padding:
-              isCompactWebLayout(context)
-                  ? const EdgeInsets.fromLTRB(12, 4, 12, 76)
-                  : const EdgeInsets.fromLTRB(20, 4, 20, 16),
-          itemCount: widget.sections.length + (widget.footer == null ? 0 : 1),
-          itemBuilder: (context, index) {
-            if (index >= widget.sections.length) return widget.footer!;
-            final section = widget.sections[index];
-            final selected = _focus?.eventIndex == index ? _focus : null;
-            return KeyedSubtree(
-              key: _sectionKey(index),
-              child: Padding(
-                padding: EdgeInsets.only(
-                  bottom: index == widget.sections.length - 1 ? 0 : 18,
-                ),
-                child: _PlayerGamesEventBlock(
-                  section: section,
-                  routeTitle: widget.routeTitle,
-                  routeGames: widget.routeGames,
-                  routeGamesContinuation: widget.routeGamesContinuation,
-                  layout: widget.layout,
-                  keyboardFocus: selected,
-                  gameKeyFor: (gameIndex) => _gameKey(index, gameIndex),
-                  onContext: widget.onContext,
-                  selectionMode: widget.selectionMode,
-                  selectedIds: widget.selectedIds,
-                  onToggleSelection: widget.onToggleSelection,
-                  profilePlayerName: widget.profilePlayerName,
-                  profileFederationFallback: widget.profileFederationFallback,
-                  streamingEnabled: cardStreamingEnabled,
-                ),
+          slivers: [
+            SliverPadding(
+              padding:
+                  isCompactWebLayout(context)
+                      ? const EdgeInsets.fromLTRB(12, 4, 12, 76)
+                      : const EdgeInsets.fromLTRB(20, 4, 20, 16),
+              sliver: SliverMainAxisGroup(
+                slivers: [
+                  for (var index = 0; index < widget.sections.length; index++)
+                    ..._buildSectionSlivers(
+                      index: index,
+                      section: widget.sections[index],
+                      isLast: index == widget.sections.length - 1,
+                      cardStreamingEnabled: cardStreamingEnabled,
+                    ),
+                  if (widget.footer != null)
+                    SliverToBoxAdapter(child: widget.footer!),
+                ],
               ),
-            );
-          },
+            ),
+          ],
         ),
       ),
     );
   }
-}
 
-class _PlayerGamesEventBlock extends StatelessWidget {
-  const _PlayerGamesEventBlock({
-    required this.section,
-    required this.routeTitle,
-    required this.routeGames,
-    required this.routeGamesContinuation,
-    required this.layout,
-    required this.keyboardFocus,
-    required this.gameKeyFor,
-    required this.onContext,
-    required this.selectionMode,
-    required this.selectedIds,
-    required this.onToggleSelection,
-    required this.profilePlayerName,
-    required this.profileFederationFallback,
-    required this.streamingEnabled,
-  });
-
-  final _PlayerGameEventSection section;
-  final String routeTitle;
-  final List<GamesTourModel> routeGames;
-  final BoardTabGamesContinuation? routeGamesContinuation;
-  final DesktopCardLayout layout;
-  final EventGameCardFocus? keyboardFocus;
-  final GlobalKey Function(int gameIndex) gameKeyFor;
-  final Future<void> Function({
-    required Offset globalPos,
-    required GamesTourModel game,
-  })
-  onContext;
-  final bool selectionMode;
-  final Set<String> selectedIds;
-  final ValueChanged<String> onToggleSelection;
-  final String profilePlayerName;
-  final String? profileFederationFallback;
-  final bool streamingEnabled;
-
-  @override
-  Widget build(BuildContext context) {
-    final title = section.card?.title ?? section.title;
+  List<Widget> _buildSectionSlivers({
+    required int index,
+    required _PlayerGameEventSection section,
+    required bool isLast,
+    required bool cardStreamingEnabled,
+  }) {
+    final selected = _focus?.eventIndex == index ? _focus : null;
     final selectedGameIndex =
-        keyboardFocus?.isGame == true ? keyboardFocus!.gameIndex : null;
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        _PlayerGamesEventHeader(
-          section: section,
-          selected: keyboardFocus?.isEvent ?? false,
+        selected?.isGame == true ? selected!.gameIndex : null;
+    final title = section.card?.title ?? section.title;
+    return [
+      SliverToBoxAdapter(
+        child: KeyedSubtree(
+          key: _sectionKey(index),
+          child: Padding(
+            padding: const EdgeInsets.only(bottom: 10),
+            child: _PlayerGamesEventHeader(
+              section: section,
+              selected: selected?.isEvent ?? false,
+            ),
+          ),
         ),
-        const SizedBox(height: 10),
-        DesktopGameCardsFlow(
-          layout: layout,
-          embedded: true,
-          itemCount: section.games.length,
-          itemBuilder: (context, index) {
-            return KeyedSubtree(
-              key: gameKeyFor(index),
-              child: _ContextGameCard(
-                game: section.games[index],
-                tournamentTitle: title,
-                routeTitle: routeTitle,
-                routeGames: routeGames,
-                routeGamesContinuation: routeGamesContinuation,
-                layout: layout,
-                onContext: onContext,
-                selectionMode: selectionMode,
-                selected:
-                    selectedIds.contains(section.games[index].gameId) ||
-                    selectedGameIndex == index,
-                onToggleSelection: onToggleSelection,
-                profilePlayerName: profilePlayerName,
-                profileFederationFallback: profileFederationFallback,
-                streamingEnabled: streamingEnabled,
-              ),
-            );
-          },
-        ),
-      ],
-    );
+      ),
+      DesktopGameCardsSliverFlow(
+        layout: widget.layout,
+        padding: EdgeInsets.only(bottom: isLast ? 0 : 18),
+        itemCount: section.games.length,
+        itemBuilder: (context, gameIndex) {
+          final game = section.games[gameIndex];
+          return KeyedSubtree(
+            key: _gameKey(index, gameIndex),
+            child: _ContextGameCard(
+              game: game,
+              tournamentTitle: title,
+              routeTitle: widget.routeTitle,
+              routeGames: widget.routeGames,
+              routeGamesContinuation: widget.routeGamesContinuation,
+              layout: widget.layout,
+              onContext: widget.onContext,
+              selectionMode: widget.selectionMode,
+              selected:
+                  widget.selectedIds.contains(game.gameId) ||
+                  selectedGameIndex == gameIndex,
+              onToggleSelection: widget.onToggleSelection,
+              profilePlayerName: widget.profilePlayerName,
+              profileFederationFallback: widget.profileFederationFallback,
+              streamingEnabled: cardStreamingEnabled,
+            ),
+          );
+        },
+      ),
+    ];
   }
 }
 
@@ -6486,12 +6479,24 @@ class _PlayerGamesEventHeaderState
     return ClickCursor(
       enabled: canOpen,
       child: MouseRegion(
-        onEnter: (_) => setState(() => _hover = true),
-        onExit:
-            (_) => setState(() {
+        onEnter: (_) {
+          if (!scrollHoverSuppressed && !_hover) {
+            setState(() => _hover = true);
+          }
+        },
+        onHover: (_) {
+          if (!scrollHoverSuppressed && !_hover) {
+            setState(() => _hover = true);
+          }
+        },
+        onExit: (_) {
+          if (_hover || _pressed) {
+            setState(() {
               _hover = false;
               _pressed = false;
-            }),
+            });
+          }
+        },
         child: GestureDetector(
           behavior: HitTestBehavior.opaque,
           onTap: canOpen ? () => setActiveTournament(ref, card) : null,
@@ -7042,12 +7047,24 @@ class _EventRowState extends State<_EventRow> {
     return ClickCursor(
       enabled: widget.onTap != null,
       child: MouseRegion(
-        onEnter: (_) => setState(() => _hover = true),
-        onExit:
-            (_) => setState(() {
+        onEnter: (_) {
+          if (!scrollHoverSuppressed && !_hover) {
+            setState(() => _hover = true);
+          }
+        },
+        onHover: (_) {
+          if (!scrollHoverSuppressed && !_hover) {
+            setState(() => _hover = true);
+          }
+        },
+        onExit: (_) {
+          if (_hover || _pressed) {
+            setState(() {
               _hover = false;
               _pressed = false;
-            }),
+            });
+          }
+        },
         child: GestureDetector(
           behavior: HitTestBehavior.opaque,
           onTap: widget.onTap,

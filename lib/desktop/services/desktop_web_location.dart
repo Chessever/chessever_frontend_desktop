@@ -137,7 +137,7 @@ String _pathOf(String url) {
 /// A single derived dependency graph replaces the old four hand-maintained
 /// listeners. Identity and subview changes now update the address as well.
 final desktopWebLocationProvider = Provider<String>((ref) {
-  final tab = ref.watch(desktopTabsProvider).active;
+  final tab = ref.watch(desktopTabsProvider.select((state) => state.active));
   if (tab == null) return '/home';
   switch (tab.kind) {
     case TabKind.board:
@@ -177,11 +177,11 @@ final desktopWebLocationProvider = Provider<String>((ref) {
               ? session
               : null;
       if (currentSession != null) {
-        final navigator = ChessGameNavigatorState(
-          game: currentSession.game,
-          movePointer: currentSession.pointer,
-        );
         if (url == null || currentSession.pointer.length > 1) {
+          final navigator = ChessGameNavigatorState(
+            game: currentSession.game,
+            movePointer: currentSession.pointer,
+          );
           query['fen'] = navigator.currentFen;
         } else {
           final ply =

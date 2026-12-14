@@ -6,7 +6,7 @@ import 'package:chessever/desktop/combined/tour_category_ordering.dart';
 import 'package:chessever/desktop/state/active_tournament.dart';
 import 'package:chessever/desktop/state/desktop_tabs.dart';
 import 'package:chessever/desktop/widgets/desktop_header_action_button.dart';
-import 'package:country_flags/country_flags.dart';
+import 'package:chessever/widgets/raster_country_flag.dart';
 import 'package:flutter/material.dart';
 import 'package:forui/forui.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
@@ -502,13 +502,11 @@ class _CategoryRowState extends State<_CategoryRow> {
                 if (flagCode != null && flagCode.isNotEmpty)
                   Padding(
                     padding: const EdgeInsets.only(left: 8),
-                    child: ClipRRect(
+                    child: RasterCountryFlag(
+                      flagCode,
+                      width: 18,
+                      height: 12,
                       borderRadius: BorderRadius.circular(2),
-                      child: SizedBox(
-                        width: 18,
-                        height: 12,
-                        child: CountryFlag.fromCountryCode(flagCode),
-                      ),
                     ),
                   ),
               ],

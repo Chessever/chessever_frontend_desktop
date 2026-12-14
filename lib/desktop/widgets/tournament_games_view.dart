@@ -46,7 +46,10 @@ import 'package:chessever/desktop/state/active_tournament.dart';
 import 'package:chessever/desktop/state/desktop_tabs.dart';
 import 'package:chessever/desktop/state/tournament_games.dart';
 import 'package:chessever/desktop/widgets/live_cards_scroll_pause.dart'
-    show holdGameCardEvalScrollGate, releaseGameCardEvalScrollGate;
+    show
+        ScrollIdleTimer,
+        holdGameCardEvalScrollGate,
+        releaseGameCardEvalScrollGate;
 import 'package:chessever/desktop/widgets/cursor_mode.dart';
 import 'package:chessever/desktop/widgets/desktop_compact_player_identity.dart';
 import 'package:chessever/desktop/widgets/desktop_context_menu.dart';
@@ -549,7 +552,10 @@ class _TournamentGamesViewState extends ConsumerState<TournamentGamesView> {
   late final TextEditingController _searchController;
   late final ScrollController _scrollController;
   Timer? _debounce;
-  Timer? _scrollIdleTimer;
+  late final ScrollIdleTimer _scrollIdleTimer = ScrollIdleTimer(
+    _scrollIdleDelay,
+    _markLiveCardsIdle,
+  );
   bool _liveCardsPausedForScroll = false;
   bool _headerCollapsed = false;
   bool _phoneSearch = false;
@@ -616,7 +622,7 @@ class _TournamentGamesViewState extends ConsumerState<TournamentGamesView> {
     // Unmounted mid-scroll: release the eval gate so other card surfaces
     // are not left cache-only.
     releaseGameCardEvalScrollGate(this);
-    _scrollIdleTimer?.cancel();
+    _scrollIdleTimer.cancel();
     for (final notifier in _pollingNotifiersByTourId.values) {
       if (notifier.mounted) {
         notifier.removeDesktopPollingConsumer(widget.tabId);
@@ -627,7 +633,22 @@ class _TournamentGamesViewState extends ConsumerState<TournamentGamesView> {
     _phoneSearchFocus.dispose();
     _scrollController.dispose();
     _setHeaderCollapsed(false);
-    _setLiveCardsPausedForScroll(false);
+    if (_liveCardsPausedForScroll) {
+      _liveCardsPausedForScroll = false;
+      final controller = _liveCardsPauseReasonsController;
+      final reason = _liveCardsPauseReason;
+      // Unmounts can happen during tree finalization, when providers must
+      // not be written synchronously.
+      scheduleMicrotask(() {
+        if (controller.mounted) {
+          setLiveGameCardsPausedWithNotifier(
+            controller,
+            reason: reason,
+            paused: false,
+          );
+        }
+      });
+    }
     super.dispose();
   }
 
@@ -718,13 +739,11 @@ class _TournamentGamesViewState extends ConsumerState<TournamentGamesView> {
     // WEB PARITY: while this surface scrolls, a card whose eval is not cached
     // locally does no evaluation I/O at all.
     holdGameCardEvalScrollGate(this);
-    _scrollIdleTimer?.cancel();
-    _scrollIdleTimer = Timer(_scrollIdleDelay, _markLiveCardsIdle);
+    _scrollIdleTimer.ping();
   }
 
   void _scheduleLiveCardsIdle() {
-    _scrollIdleTimer?.cancel();
-    _scrollIdleTimer = Timer(_scrollIdleDelay, _markLiveCardsIdle);
+    _scrollIdleTimer.ping();
   }
 
   void _markLiveCardsIdle() {
@@ -2061,23 +2080,27 @@ class _TournamentGamesSliverGrid extends StatelessWidget {
       // Centre sparse groups with the same tile width as a full phone row.
       return _buildGrid(crossAxisCount: games.length);
     }
+
+    // Build the grid and child delegate once outside SliverLayoutBuilder so
+    // scroll-offset changes don't recreate SliverChildBuilderDelegate and
+    // force RenderSliverMultiBoxAdaptor.performRebuild() on every mounted card.
+    final sparseColumns = desktopCenteredSparseRowColumns(
+      itemCount: games.length,
+      columns: columns,
+    );
+    final grid = _buildGrid(crossAxisCount: sparseColumns);
+    final spacing = DesktopGameCardsFlow.metricsFor(layout).spacing;
     return SliverLayoutBuilder(
       builder: (context, constraints) {
-        final metrics = DesktopGameCardsFlow.metricsFor(layout);
         final padding = desktopCenteredSparseRowPadding(
           availableWidth: constraints.crossAxisExtent,
           itemCount: games.length,
           columns: columns,
-          spacing: metrics.spacing,
+          spacing: spacing,
         );
         return SliverPadding(
           padding: EdgeInsets.symmetric(horizontal: padding),
-          sliver: _buildGrid(
-            crossAxisCount: desktopCenteredSparseRowColumns(
-              itemCount: games.length,
-              columns: columns,
-            ),
-          ),
+          sliver: grid,
         );
       },
     );
@@ -2753,8 +2776,17 @@ class _MatchSectionHeaderState extends State<_MatchSectionHeader> {
     final startsAt = widget.showSchedule ? h.startsAt : null;
     return ClickCursor(
       child: MouseRegion(
-        onEnter: (_) => setState(() => _hovered = true),
-        onExit: (_) => setState(() => _hovered = false),
+        onEnter: (_) {
+          if (!scrollHoverSuppressed) setState(() => _hovered = true);
+        },
+        onHover: (_) {
+          if (!_hovered && !scrollHoverSuppressed) {
+            setState(() => _hovered = true);
+          }
+        },
+        onExit: (_) {
+          if (_hovered) setState(() => _hovered = false);
+        },
         child: GestureDetector(
           behavior: HitTestBehavior.opaque,
           onTap: widget.onToggle,

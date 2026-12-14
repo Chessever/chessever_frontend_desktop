@@ -12,11 +12,13 @@ class DesktopIcon extends StatelessWidget {
     super.key,
     this.size = 18,
     this.color,
+    this.colorFilter,
   });
 
   final String assetPath;
   final double size;
   final Color? color;
+  final ColorFilter? colorFilter;
 
   @override
   Widget build(BuildContext context) {
@@ -30,7 +32,8 @@ class DesktopIcon extends StatelessWidget {
         fit: BoxFit.contain,
         alignment: Alignment.center,
         colorFilter:
-            color == null ? null : ColorFilter.mode(color!, BlendMode.srcIn),
+            colorFilter ??
+            (color == null ? null : ColorFilter.mode(color!, BlendMode.srcIn)),
       ),
     );
   }

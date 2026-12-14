@@ -969,8 +969,16 @@ class _WhatTobyThinksState extends ConsumerState<WhatTobyThinks> {
                 for (var i = 0; i < listed.length; i++)
                   MouseRegion(
                     cursor: SystemMouseCursors.click,
-                    onEnter: (_) => _hoverRow(positionKey, listed[i].uci),
-                    onHover: (_) => _hoverRow(positionKey, listed[i].uci),
+                    onEnter: (_) {
+                      if (!scrollHoverSuppressed) {
+                        _hoverRow(positionKey, listed[i].uci);
+                      }
+                    },
+                    onHover: (_) {
+                      if (!scrollHoverSuppressed) {
+                        _hoverRow(positionKey, listed[i].uci);
+                      }
+                    },
                     child: GestureDetector(
                       behavior: HitTestBehavior.opaque,
                       onTap: () => _pressRow(i, listed[i].uci),
@@ -1078,8 +1086,9 @@ class _WhatTobyThinksState extends ConsumerState<WhatTobyThinks> {
     if (!widget.compactPredictions &&
         !busy &&
         inputs == null &&
-        verdict == null)
+        verdict == null) {
       return null;
+    }
 
     final room = width - 2 * _kContentInset;
     final leftWidth =

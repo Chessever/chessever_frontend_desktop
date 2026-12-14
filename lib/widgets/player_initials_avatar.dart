@@ -1,4 +1,5 @@
 import 'package:cached_network_image/cached_network_image.dart';
+import 'package:cached_network_image_platform_interface/cached_network_image_platform_interface.dart';
 import 'package:chessever/theme/app_theme.dart';
 import 'package:chessever/utils/app_typography.dart';
 import 'package:chessever/utils/responsive_helper.dart';
@@ -119,6 +120,34 @@ class _ValidatedNetworkImage extends StatefulWidget {
 class _ValidatedNetworkImageState extends State<_ValidatedNetworkImage> {
   bool _imageValidated = false;
   bool _showFallback = false;
+  ImageStream? _validationStream;
+  ImageStreamListener? _validationListener;
+
+  void _detachValidationListener() {
+    final stream = _validationStream;
+    final listener = _validationListener;
+    if (stream != null && listener != null) {
+      stream.removeListener(listener);
+    }
+    _validationStream = null;
+    _validationListener = null;
+  }
+
+  @override
+  void didUpdateWidget(covariant _ValidatedNetworkImage oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.imageUrl != widget.imageUrl) {
+      _detachValidationListener();
+      _imageValidated = false;
+      _showFallback = false;
+    }
+  }
+
+  @override
+  void dispose() {
+    _detachValidationListener();
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -137,6 +166,7 @@ class _ValidatedNetworkImageState extends State<_ValidatedNetworkImage> {
       fit: BoxFit.cover,
       memCacheWidth: cacheSize,
       memCacheHeight: cacheSize,
+      imageRenderMethodForWeb: ImageRenderMethodForWeb.HttpGet,
       fadeInDuration: const Duration(milliseconds: 200),
       fadeOutDuration: const Duration(milliseconds: 200),
       placeholder:
@@ -181,31 +211,34 @@ class _ValidatedNetworkImageState extends State<_ValidatedNetworkImage> {
     );
   }
 
-  Future<void> _validateImage(ImageProvider imageProvider) async {
+  void _validateImage(ImageProvider imageProvider) {
     _imageValidated = true;
+    _detachValidationListener();
 
     try {
       final ImageStream stream = imageProvider.resolve(
         ImageConfiguration.empty,
       );
-      stream.addListener(
-        ImageStreamListener(
-          (ImageInfo info, bool synchronousCall) async {
-            final image = info.image;
-            final width = image.width;
-            final height = image.height;
+      late final ImageStreamListener listener;
+      listener = ImageStreamListener(
+        (ImageInfo info, bool synchronousCall) {
+          final width = info.image.width;
+          final height = info.image.height;
+          _detachValidationListener();
 
-            // Very small images are placeholders
-            if (width < 10 || height < 10) {
-              _setFallback();
-              return;
-            }
-          },
-          onError: (exception, stackTrace) {
+          // Very small images are placeholders
+          if (width < 10 || height < 10) {
             _setFallback();
-          },
-        ),
+          }
+        },
+        onError: (exception, stackTrace) {
+          _detachValidationListener();
+          _setFallback();
+        },
       );
+      _validationStream = stream;
+      _validationListener = listener;
+      stream.addListener(listener);
     } catch (e) {
       // If we can't validate, keep showing the image
     }
@@ -318,6 +351,34 @@ class _ValidatedNetworkImageCompactState
     extends State<_ValidatedNetworkImageCompact> {
   bool _imageValidated = false;
   bool _showFallback = false;
+  ImageStream? _validationStream;
+  ImageStreamListener? _validationListener;
+
+  void _detachValidationListener() {
+    final stream = _validationStream;
+    final listener = _validationListener;
+    if (stream != null && listener != null) {
+      stream.removeListener(listener);
+    }
+    _validationStream = null;
+    _validationListener = null;
+  }
+
+  @override
+  void didUpdateWidget(covariant _ValidatedNetworkImageCompact oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.imageUrl != widget.imageUrl) {
+      _detachValidationListener();
+      _imageValidated = false;
+      _showFallback = false;
+    }
+  }
+
+  @override
+  void dispose() {
+    _detachValidationListener();
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -338,6 +399,7 @@ class _ValidatedNetworkImageCompactState
       fit: BoxFit.cover,
       memCacheWidth: cacheSize,
       memCacheHeight: cacheSize,
+      imageRenderMethodForWeb: ImageRenderMethodForWeb.HttpGet,
       fadeInDuration: const Duration(milliseconds: 150),
       fadeOutDuration: const Duration(milliseconds: 150),
       placeholder:
@@ -380,31 +442,34 @@ class _ValidatedNetworkImageCompactState
     );
   }
 
-  Future<void> _validateImage(ImageProvider imageProvider) async {
+  void _validateImage(ImageProvider imageProvider) {
     _imageValidated = true;
+    _detachValidationListener();
 
     try {
       final ImageStream stream = imageProvider.resolve(
         ImageConfiguration.empty,
       );
-      stream.addListener(
-        ImageStreamListener(
-          (ImageInfo info, bool synchronousCall) async {
-            final image = info.image;
-            final width = image.width;
-            final height = image.height;
+      late final ImageStreamListener listener;
+      listener = ImageStreamListener(
+        (ImageInfo info, bool synchronousCall) {
+          final width = info.image.width;
+          final height = info.image.height;
+          _detachValidationListener();
 
-            // Very small images are placeholders
-            if (width < 10 || height < 10) {
-              _setFallback();
-              return;
-            }
-          },
-          onError: (exception, stackTrace) {
+          // Very small images are placeholders
+          if (width < 10 || height < 10) {
             _setFallback();
-          },
-        ),
+          }
+        },
+        onError: (exception, stackTrace) {
+          _detachValidationListener();
+          _setFallback();
+        },
       );
+      _validationStream = stream;
+      _validationListener = listener;
+      stream.addListener(listener);
     } catch (e) {
       // If we can't validate, keep showing the image
     }

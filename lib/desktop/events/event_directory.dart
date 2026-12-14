@@ -581,7 +581,7 @@ class _DirectoryResults extends HookConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final provider = eventDirectoryPageProvider(selection);
     final first = ref.watch(provider);
-    final scroll = useScrollController();
+    final scroll = useDesktopScrollController();
     final storage = PageStorage.maybeOf(context);
     final loading = useState(false);
     final failed = useState(false);
@@ -706,6 +706,7 @@ class _DirectoryResults extends HookConsumerWidget {
           return CustomScrollView(
             key: PageStorageKey((tabId, selection, byActivity)),
             controller: scroll,
+            physics: const DesktopScrollPhysics(),
             keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
             slivers: [
               if (selection.date case final day?)
@@ -763,6 +764,7 @@ class _DirectoryResults extends HookConsumerWidget {
                     ),
                   ),
                 SliverList.builder(
+                  addAutomaticKeepAlives: false,
                   itemCount: (value.length / columns).ceil(),
                   itemBuilder:
                       (context, index) => Padding(

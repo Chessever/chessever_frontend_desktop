@@ -80,24 +80,30 @@ class SharedAuthCookieCodec {
     return true;
   }
 
-  /// The shared state: [SharedAuthCookieState.absent] when no address has
-  /// written it, `signedOut` after a sign-out, otherwise the session JSON.
-  /// A half-written or damaged cookie reads as [SharedAuthCookieState.absent]
-  /// so the caller falls back to its own copy instead of signing out.
-  SharedAuthCookieState read(SharedAuthCookieJar jar) {
+  /// Reads the raw cookie chunks without base64 or GZip decoding.
+  /// Returns `null` when absent/invalid, `''` when signed out (`count == 0`),
+  /// or the concatenated encoded payload string when present.
+  String? readRawPayload(SharedAuthCookieJar jar) {
     final count = _count(jar);
     if (count == null || count < 0 || count > maxChunks) {
-      return SharedAuthCookieState.absent;
+      return null;
     }
-    if (count == 0) return SharedAuthCookieState.signedOut;
+    if (count == 0) return '';
     final buffer = StringBuffer();
     for (var i = 0; i < count; i++) {
       final part = jar.read(partName(i));
-      if (part == null || part.isEmpty) return SharedAuthCookieState.absent;
+      if (part == null || part.isEmpty) return null;
       buffer.write(part);
     }
+    return buffer.toString();
+  }
+
+  /// Decodes a non-null payload previously returned by [readRawPayload].
+  SharedAuthCookieState decodeRawPayload(String? rawPayload) {
+    if (rawPayload == null) return SharedAuthCookieState.absent;
+    if (rawPayload.isEmpty) return SharedAuthCookieState.signedOut;
     try {
-      final text = base64Url.normalize(buffer.toString());
+      final text = base64Url.normalize(rawPayload);
       final json = utf8.decode(
         const GZipDecoder().decodeBytes(base64Url.decode(text)),
       );
@@ -107,6 +113,13 @@ class SharedAuthCookieCodec {
       return SharedAuthCookieState.absent;
     }
   }
+
+  /// The shared state: [SharedAuthCookieState.absent] when no address has
+  /// written it, `signedOut` after a sign-out, otherwise the session JSON.
+  /// A half-written or damaged cookie reads as [SharedAuthCookieState.absent]
+  /// so the caller falls back to its own copy instead of signing out.
+  SharedAuthCookieState read(SharedAuthCookieJar jar) =>
+      decodeRawPayload(readRawPayload(jar));
 
   int? _count(SharedAuthCookieJar jar) {
     final raw = jar.read(prefix);
@@ -168,9 +181,21 @@ class SharedAuthSessionStorage extends LocalStorage {
   /// The session this page last read from or wrote to the cookie.
   SharedAuthCookieState get lastShared => _lastShared;
   SharedAuthCookieState _lastShared = SharedAuthCookieState.absent;
+  bool _hasRawCache = false;
+  String? _lastRawPayload;
 
   /// Reads the cookie now and remembers it as [lastShared].
-  SharedAuthCookieState readShared() => _lastShared = codec.read(jar);
+  /// Skips base64 and pure-Dart GZip inflation when the raw cookie payload has
+  /// not changed since the previous read (the 99.9% case on the 2s poll).
+  SharedAuthCookieState readShared() {
+    final raw = codec.readRawPayload(jar);
+    if (_hasRawCache && raw == _lastRawPayload) {
+      return _lastShared;
+    }
+    _hasRawCache = true;
+    _lastRawPayload = raw;
+    return _lastShared = codec.decodeRawPayload(raw);
+  }
 
   @override
   Future<void> initialize() => mirror.initialize();
@@ -207,6 +232,8 @@ class SharedAuthSessionStorage extends LocalStorage {
 
   void _share(String? sessionJson) {
     if (codec.write(jar, sessionJson)) {
+      _hasRawCache = true;
+      _lastRawPayload = codec.readRawPayload(jar);
       _lastShared =
           sessionJson == null
               ? SharedAuthCookieState.signedOut

@@ -1140,6 +1140,8 @@ class _ChoiceAvatar extends StatelessWidget {
                   : Image.network(
                     url,
                     fit: BoxFit.cover,
+                    cacheWidth: (_size * 2).round(),
+                    cacheHeight: (_size * 2).round(),
                     errorBuilder: (_, __, ___) => initials,
                   ),
         ),

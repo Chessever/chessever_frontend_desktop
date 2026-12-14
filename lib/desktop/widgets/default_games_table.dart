@@ -89,6 +89,33 @@ class _DefaultGamesTableState extends ConsumerState<DefaultGamesTable> {
       widget.phoneMatchups ? _PhonePlayerGameRow.extent(context) : 34;
   double get _headerHeight => widget.phoneMatchups ? 0 : 26;
 
+  static const Map<String, double> _lazyColumnWidths = <String, double>{
+    'number': 38,
+    'white': 184,
+    'whiteElo': 58,
+    'black': 184,
+    'blackElo': 58,
+    'result': 54,
+    'date': 98,
+    'event': 250,
+    'round': 106,
+    'eco': 54,
+    'opening': 270,
+    'site': 170,
+  };
+
+  Map<String, double> get _scaledLazyColumnWidths {
+    final scale = MediaQuery.textScalerOf(context).scale(12) / 12;
+    if (scale == 1) return _lazyColumnWidths;
+    return {
+      for (final entry in _lazyColumnWidths.entries)
+        entry.key: entry.value * scale,
+    };
+  }
+
+  double get _lazyRowExtent =>
+      12 + MediaQuery.textScalerOf(context).scale(_rowHeight - 12);
+
   late final FocusNode _focusNode;
   AdaptiveSortState? _sortState;
   String? _highlightedGameId;
@@ -509,6 +536,8 @@ class _DefaultGamesTableState extends ConsumerState<DefaultGamesTable> {
         scrollController: widget.controller,
         rowMinHeight: _rowHeight,
         headerHeight: _headerHeight,
+        lazyRowExtent: _lazyRowExtent,
+        lazyColumnWidths: _scaledLazyColumnWidths,
         minTableWidth: 1280,
         padding: const EdgeInsets.only(right: 6),
         sortState: _sortState,
@@ -571,6 +600,10 @@ class _DefaultGamesTableState extends ConsumerState<DefaultGamesTable> {
   List<AdaptiveColumn<GamesTourModel>> _buildColumns(
     List<GamesTourModel> rows,
   ) {
+    final rowNumberById = <String, int>{};
+    for (var i = 0; i < rows.length; i++) {
+      rowNumberById.putIfAbsent(rows[i].gameId, () => i + 1);
+    }
     final columns = [
       AdaptiveColumn<GamesTourModel>(
         id: 'number',
@@ -579,9 +612,8 @@ class _DefaultGamesTableState extends ConsumerState<DefaultGamesTable> {
         headerAlignment: Alignment.centerRight,
         cellAlignment: Alignment.centerRight,
         cellBuilder:
-            (_, game) => _DefaultGamesNumberCell(
-              value: rows.indexWhere((row) => row.gameId == game.gameId) + 1,
-            ),
+            (_, game) =>
+                _DefaultGamesNumberCell(value: rowNumberById[game.gameId]),
       ),
       AdaptiveColumn<GamesTourModel>(
         id: 'white',

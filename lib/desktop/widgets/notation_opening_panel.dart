@@ -690,6 +690,7 @@ class _NotationOpeningPanelState extends ConsumerState<NotationOpeningPanel> {
 
   void _focusActivePage() {
     final node = _page == 0 ? _notationFocusNode : _pageScopes[1];
+    if (_page == 0 && node.hasPrimaryFocus) return;
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
       node.requestFocus();

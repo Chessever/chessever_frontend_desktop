@@ -58,69 +58,93 @@ class _SolidColorChessboardPainter extends CustomPainter {
 
   @override
   void paint(Canvas canvas, Size size) {
-    final squareSize = size.shortestSide / 8;
+    final boardSide = size.shortestSide;
+    final squareSize = boardSide / 8;
+    // Draw 1 light background rect + 1 Path of 32 dark squares (2 draw calls
+    // instead of 64 separate drawRect + Paint allocations per board).
+    final lightPaint = Paint()
+      ..color = lightSquare
+      ..isAntiAlias = false;
+    final darkPaint = Paint()
+      ..color = darkSquare
+      ..isAntiAlias = false;
+    canvas.drawRect(Rect.fromLTWH(0, 0, boardSide, boardSide), lightPaint);
+    final darkPath = Path();
     for (var rank = 0; rank < 8; rank++) {
+      final y = rank * squareSize;
       for (var file = 0; file < 8; file++) {
-        final square = Rect.fromLTWH(
-          file * squareSize,
-          rank * squareSize,
-          squareSize,
-          squareSize,
-        );
-        final paint = Paint()
-          ..color = (rank + file).isEven ? lightSquare : darkSquare;
-        canvas.drawRect(square, paint);
-        if (coordinates && (file == 7 || rank == 7)) {
-          final coordStyle = TextStyle(
-            inherit: false,
-            fontWeight: FontWeight.bold,
-            fontSize: 10.0,
-            color: (rank + file).isEven ? darkSquare : lightSquare,
-            fontFamily: 'Roboto',
-            height: 1.0,
+        if ((rank + file).isOdd) {
+          darkPath.addRect(
+            Rect.fromLTWH(file * squareSize, y, squareSize, squareSize),
           );
-          if (file == 7) {
-            final coord = TextPainter(
-              text: TextSpan(
-                text: orientation == Side.white ? '${8 - rank}' : '${rank + 1}',
-                style: coordStyle,
-              ),
-              textDirection: TextDirection.ltr,
-            );
-            coord.layout();
-            const edgeOffset = 2.0;
-            final offset = Offset(
-              file * squareSize + (squareSize - coord.width) - edgeOffset,
-              rank * squareSize + edgeOffset,
-            );
-            coord.paint(canvas, offset);
-          }
-          if (rank == 7) {
-            final coord = TextPainter(
-              text: TextSpan(
-                text: orientation == Side.white
-                    ? String.fromCharCode(97 + file)
-                    : String.fromCharCode(97 + 7 - file),
-                style: coordStyle,
-              ),
-              textDirection: TextDirection.ltr,
-            );
-            coord.layout();
-            const edgeOffset = 2.0;
-            final offset = Offset(
-              file * squareSize + edgeOffset,
-              rank * squareSize + (squareSize - coord.height) - edgeOffset,
-            );
-            coord.paint(canvas, offset);
-          }
         }
       }
+    }
+    canvas.drawPath(darkPath, darkPaint);
+
+    if (!coordinates) return;
+
+    final onLightStyle = TextStyle(
+      inherit: false,
+      fontWeight: FontWeight.bold,
+      fontSize: 10.0,
+      color: darkSquare,
+      fontFamily: 'Roboto',
+      height: 1.0,
+    );
+    final onDarkStyle = TextStyle(
+      inherit: false,
+      fontWeight: FontWeight.bold,
+      fontSize: 10.0,
+      color: lightSquare,
+      fontFamily: 'Roboto',
+      height: 1.0,
+    );
+    const edgeOffset = 2.0;
+    for (var rank = 0; rank < 8; rank++) {
+      final coord = TextPainter(
+        text: TextSpan(
+          text: orientation == Side.white ? '${8 - rank}' : '${rank + 1}',
+          style: (rank + 7).isEven ? onLightStyle : onDarkStyle,
+        ),
+        textDirection: TextDirection.ltr,
+      )..layout();
+      coord.paint(
+        canvas,
+        Offset(
+          7 * squareSize + (squareSize - coord.width) - edgeOffset,
+          rank * squareSize + edgeOffset,
+        ),
+      );
+      coord.dispose();
+    }
+    for (var file = 0; file < 8; file++) {
+      final coord = TextPainter(
+        text: TextSpan(
+          text: orientation == Side.white
+              ? String.fromCharCode(97 + file)
+              : String.fromCharCode(97 + 7 - file),
+          style: (7 + file).isEven ? onLightStyle : onDarkStyle,
+        ),
+        textDirection: TextDirection.ltr,
+      )..layout();
+      coord.paint(
+        canvas,
+        Offset(
+          file * squareSize + edgeOffset,
+          7 * squareSize + (squareSize - coord.height) - edgeOffset,
+        ),
+      );
+      coord.dispose();
     }
   }
 
   @override
-  bool shouldRepaint(covariant CustomPainter oldDelegate) {
-    return false;
+  bool shouldRepaint(covariant _SolidColorChessboardPainter oldDelegate) {
+    return lightSquare != oldDelegate.lightSquare ||
+        darkSquare != oldDelegate.darkSquare ||
+        coordinates != oldDelegate.coordinates ||
+        orientation != oldDelegate.orientation;
   }
 }
 
@@ -176,66 +200,65 @@ class _ImageBackgroundCoordinatePainter extends CustomPainter {
   @override
   void paint(Canvas canvas, Size size) {
     final squareSize = size.shortestSide / 8;
+    final onLightStyle = TextStyle(
+      inherit: false,
+      fontWeight: FontWeight.bold,
+      fontSize: 10.0,
+      color: darkSquare,
+      fontFamily: 'Roboto',
+      height: 1.0,
+    );
+    final onDarkStyle = TextStyle(
+      inherit: false,
+      fontWeight: FontWeight.bold,
+      fontSize: 10.0,
+      color: lightSquare,
+      fontFamily: 'Roboto',
+      height: 1.0,
+    );
+    const edgeOffset = 2.0;
     for (var rank = 0; rank < 8; rank++) {
-      for (var file = 0; file < 8; file++) {
-        if (file == 7 || rank == 7) {
-          final coordStyle = TextStyle(
-            inherit: false,
-            fontWeight: FontWeight.bold,
-            fontSize: 10.0,
-            color: (rank + file).isEven ? darkSquare : lightSquare,
-            fontFamily: 'Roboto',
-            height: 1.0,
-          );
-          final square = Rect.fromLTWH(
-            file * squareSize,
-            rank * squareSize,
-            squareSize,
-            squareSize,
-          );
-          final paint = Paint()..color = const Color(0x00000000);
-          canvas.drawRect(square, paint);
-          if (file == 7) {
-            final coord = TextPainter(
-              text: TextSpan(
-                text: orientation == Side.white ? '${8 - rank}' : '${rank + 1}',
-                style: coordStyle,
-              ),
-              textDirection: TextDirection.ltr,
-            );
-            coord.layout();
-            const edgeOffset = 2.0;
-            final offset = Offset(
-              file * squareSize + (squareSize - coord.width) - edgeOffset,
-              rank * squareSize + edgeOffset,
-            );
-            coord.paint(canvas, offset);
-          }
-          if (rank == 7) {
-            final coord = TextPainter(
-              text: TextSpan(
-                text: orientation == Side.white
-                    ? String.fromCharCode(97 + file)
-                    : String.fromCharCode(97 + 7 - file),
-                style: coordStyle,
-              ),
-              textDirection: TextDirection.ltr,
-            );
-            coord.layout();
-            const edgeOffset = 2.0;
-            final offset = Offset(
-              file * squareSize + edgeOffset,
-              rank * squareSize + (squareSize - coord.height) - edgeOffset,
-            );
-            coord.paint(canvas, offset);
-          }
-        }
-      }
+      final coord = TextPainter(
+        text: TextSpan(
+          text: orientation == Side.white ? '${8 - rank}' : '${rank + 1}',
+          style: (rank + 7).isEven ? onLightStyle : onDarkStyle,
+        ),
+        textDirection: TextDirection.ltr,
+      )..layout();
+      coord.paint(
+        canvas,
+        Offset(
+          7 * squareSize + (squareSize - coord.width) - edgeOffset,
+          rank * squareSize + edgeOffset,
+        ),
+      );
+      coord.dispose();
+    }
+    for (var file = 0; file < 8; file++) {
+      final coord = TextPainter(
+        text: TextSpan(
+          text: orientation == Side.white
+              ? String.fromCharCode(97 + file)
+              : String.fromCharCode(97 + 7 - file),
+          style: (7 + file).isEven ? onLightStyle : onDarkStyle,
+        ),
+        textDirection: TextDirection.ltr,
+      )..layout();
+      coord.paint(
+        canvas,
+        Offset(
+          file * squareSize + edgeOffset,
+          7 * squareSize + (squareSize - coord.height) - edgeOffset,
+        ),
+      );
+      coord.dispose();
     }
   }
 
   @override
-  bool shouldRepaint(covariant CustomPainter oldDelegate) {
-    return false;
+  bool shouldRepaint(covariant _ImageBackgroundCoordinatePainter oldDelegate) {
+    return lightSquare != oldDelegate.lightSquare ||
+        darkSquare != oldDelegate.darkSquare ||
+        orientation != oldDelegate.orientation;
   }
 }
