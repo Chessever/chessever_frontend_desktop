@@ -11,7 +11,10 @@ import 'package:motor/motor.dart';
 import 'package:chessever/chat/botvinnik_provider.dart';
 import 'package:chessever/chat/chat_api.dart';
 import 'package:chessever/desktop/shell/compact_web_chrome.dart';
+import 'package:chessever/desktop/shell/compact_web_layout.dart';
 import 'package:chessever/desktop/shell/desktop_pane.dart';
+import 'package:chessever/desktop/state/desktop_tabs.dart';
+import 'package:chessever/desktop/widgets/botvinnik/botvinnik_dock.dart';
 import 'package:chessever/desktop/widgets/desktop_tappable.dart';
 import 'package:chessever/desktop/widgets/desktop_tooltip.dart';
 import 'package:chessever/desktop/widgets/desktop_user_profile_button.dart';
@@ -49,17 +52,63 @@ class PhoneWebActions extends InheritedWidget {
       onPane != oldWidget.onPane;
 }
 
-class PhoneRootDock extends ConsumerWidget {
-  const PhoneRootDock({
+enum PhoneDockDestination { home, events }
+
+/// Reserves space below the mobile workspace for the same dock Home uses.
+class PhoneWorkspaceDock extends ConsumerWidget {
+  const PhoneWorkspaceDock({
     super.key,
-    required this.events,
+    required this.activeTab,
+    required this.keyboardVisible,
     required this.onHome,
     required this.onEvents,
     required this.onProfile,
     required this.onBotvinnik,
   });
 
-  final bool events;
+  final TabKind? activeTab;
+  final bool keyboardVisible;
+  final VoidCallback onHome;
+  final VoidCallback onEvents;
+  final VoidCallback onProfile;
+  final VoidCallback onBotvinnik;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final showDock = switch (activeTab) {
+      TabKind.events => MediaQuery.sizeOf(context).height >= 500,
+      TabKind.rankings || TabKind.players || TabKind.news => true,
+      _ => false,
+    };
+    if (!showDock ||
+        !isCompactWebLayout(context) ||
+        keyboardVisible ||
+        ref.watch(botvinnikDockVisibleProvider)) {
+      return const SizedBox.shrink();
+    }
+
+    return PhoneRootDock(
+      selected:
+          activeTab == TabKind.events ? PhoneDockDestination.events : null,
+      onHome: onHome,
+      onEvents: onEvents,
+      onProfile: onProfile,
+      onBotvinnik: onBotvinnik,
+    );
+  }
+}
+
+class PhoneRootDock extends ConsumerWidget {
+  const PhoneRootDock({
+    super.key,
+    required this.selected,
+    required this.onHome,
+    required this.onEvents,
+    required this.onProfile,
+    required this.onBotvinnik,
+  });
+
+  final PhoneDockDestination? selected;
   final VoidCallback onHome;
   final VoidCallback onEvents;
   final VoidCallback onProfile;
@@ -71,7 +120,7 @@ class PhoneRootDock extends ConsumerWidget {
         ChatApi.buildEnabled &&
         (ref.watch(botvinnikEnabledProvider).valueOrNull ?? true);
     return PhoneDock(
-      events: events,
+      selected: selected,
       onHome: onHome,
       onEvents: onEvents,
       onBotvinnik: enabled ? onBotvinnik : null,
@@ -86,7 +135,7 @@ class PhoneRootDock extends ConsumerWidget {
 class PhoneDock extends StatelessWidget {
   const PhoneDock({
     super.key,
-    required this.events,
+    required this.selected,
     required this.onHome,
     required this.onEvents,
     required this.onBotvinnik,
@@ -94,7 +143,7 @@ class PhoneDock extends StatelessWidget {
     this.showProfile = false,
   });
 
-  final bool events;
+  final PhoneDockDestination? selected;
   final VoidCallback onHome;
   final VoidCallback onEvents;
   final VoidCallback? onBotvinnik;
@@ -103,6 +152,8 @@ class PhoneDock extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final homeSelected = selected == PhoneDockDestination.home;
+    final eventsSelected = selected == PhoneDockDestination.events;
     Widget item(
       String label,
       Widget mark,
@@ -166,16 +217,16 @@ class PhoneDock extends StatelessWidget {
                       Icon(
                         FIcons.house,
                         size: 32,
-                        color: events ? kWhiteColor70 : kWhiteColor,
+                        color: homeSelected ? kWhiteColor : kWhiteColor70,
                       ),
                       onHome,
-                      selected: !events,
+                      selected: homeSelected,
                     ),
                     item(
                       'Events',
-                      svg('events', events),
+                      svg('events', eventsSelected),
                       onEvents,
-                      selected: events,
+                      selected: eventsSelected,
                     ),
                     if (onBotvinnik != null)
                       item('Botvinnik', svg('botvinnik', false), onBotvinnik!),

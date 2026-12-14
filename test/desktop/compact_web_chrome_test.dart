@@ -10,6 +10,7 @@ import 'package:chessever/desktop/shell/compact_web_layout.dart';
 import 'package:chessever/desktop/shell/desktop_pane.dart';
 import 'package:chessever/desktop/shell/phone_web_home.dart';
 import 'package:chessever/desktop/state/desktop_tabs.dart';
+import 'package:chessever/desktop/widgets/botvinnik/botvinnik_dock.dart';
 import 'package:chessever/revenue_cat_service/subscribe_state.dart';
 
 void main() {
@@ -72,6 +73,93 @@ void main() {
     expect(isCompactWebViewport(const Size(852, 393)), isTrue);
     expect(isCompactWebViewport(const Size(768, 1024)), isFalse);
     expect(isCompactWebViewport(const Size(1024, 768)), isFalse);
+  });
+
+  testWidgets('phone Rankings, Players and News share Home’s bottom dock', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(375, 690);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final actions = <String>[];
+    var activeTab = TabKind.rankings;
+    late StateSetter navigate;
+
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          phoneHasAccountProvider.overrideWithValue(false),
+          botvinnikEnabledProvider.overrideWith(_DisabledBotvinnik.new),
+          botvinnikDockVisibleProvider.overrideWithValue(false),
+        ],
+        child: MaterialApp(
+          home: Builder(
+            builder:
+                (context) => Scaffold(
+                  body: CompactWebLayout(
+                    enabled: true,
+                    child: StatefulBuilder(
+                      builder: (_, setState) {
+                        navigate = setState;
+                        return Column(
+                          children: [
+                            const Expanded(child: Text('Workspace')),
+                            PhoneWorkspaceDock(
+                              activeTab: activeTab,
+                              keyboardVisible:
+                                  MediaQuery.viewInsetsOf(context).bottom > 0,
+                              onHome: () => actions.add('home'),
+                              onEvents: () => actions.add('events'),
+                              onProfile: () => actions.add('menu'),
+                              onBotvinnik: () => actions.add('chat'),
+                            ),
+                          ],
+                        );
+                      },
+                    ),
+                  ),
+                ),
+          ),
+        ),
+      ),
+    );
+
+    final dock = find.byType(PhoneDock);
+    for (final kind in [TabKind.rankings, TabKind.players, TabKind.news]) {
+      navigate(() => activeTab = kind);
+      await tester.pump();
+      expect(dock.hitTestable(), findsOneWidget, reason: kind.name);
+      expect(tester.widget<PhoneDock>(dock).selected, isNull);
+    }
+    for (final label in ['Home', 'Events', 'Menu']) {
+      await tester.tap(find.byKey(ValueKey('phone-dock-$label')));
+      await tester.pump(const Duration(milliseconds: 250));
+    }
+    expect(actions, ['home', 'events', 'menu']);
+
+    tester.view.viewInsets = const FakeViewPadding(bottom: 200);
+    await tester.pump();
+    expect(dock, findsNothing);
+    tester.view.resetViewInsets();
+
+    tester.view.physicalSize = const Size(852, 393);
+    await tester.pump();
+    expect(dock.hitTestable(), findsOneWidget);
+
+    tester.view.physicalSize = const Size(1100, 700);
+    await tester.pump();
+    expect(dock, findsNothing);
+
+    tester.view.physicalSize = const Size(375, 690);
+    navigate(() => activeTab = TabKind.events);
+    await tester.pump();
+    expect(
+      tester.widget<PhoneDock>(dock).selected,
+      PhoneDockDestination.events,
+    );
+    navigate(() => activeTab = TabKind.board);
+    await tester.pump();
+    expect(dock, findsNothing);
   });
 
   testWidgets('phone header keeps Back, Search, and Menu in reach', (

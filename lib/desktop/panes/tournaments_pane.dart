@@ -759,14 +759,14 @@ class TournamentsPane extends HookConsumerWidget {
             (onHome) =>
                 phone == null
                     ? PhoneDock(
-                      events: false,
+                      selected: PhoneDockDestination.home,
                       onHome: () {},
                       onEvents: () {},
                       onBotvinnik: () {},
                       onProfile: () {},
                     )
                     : PhoneRootDock(
-                      events: false,
+                      selected: PhoneDockDestination.home,
                       onHome: onHome,
                       onEvents: () => phone.onPane(DesktopPane.events),
                       onBotvinnik: phone.onBotvinnik,

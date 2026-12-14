@@ -492,6 +492,9 @@ class DesktopShell extends HookConsumerWidget {
         builder: (context) {
           final autoCollapsed = DesktopWidthBreakpoint.isBelow(context);
           final compactWeb = isCompactWebLayout(context);
+          // The Scaffold body already consumes the keyboard inset.
+          final compactKeyboardVisible =
+              compactWeb && MediaQuery.viewInsetsOf(context).bottom > 0;
           final sidebarExpanded =
               autoCollapsed
                   ? compactSidebarExpanded.value
@@ -1085,36 +1088,17 @@ class DesktopShell extends HookConsumerWidget {
                                       ),
                                     ),
                                   ),
-                                  if (compactWeb &&
-                                      tabsState.active?.kind == TabKind.events)
-                                    Consumer(
-                                      builder: (context, ref, _) {
-                                        if (ref.watch(
-                                              botvinnikDockVisibleProvider,
-                                            ) ||
-                                            MediaQuery.viewInsetsOf(
-                                                  context,
-                                                ).bottom >
-                                                0 ||
-                                            MediaQuery.sizeOf(context).height <
-                                                500) {
-                                          return const SizedBox.shrink();
-                                        }
-                                        return PhoneRootDock(
-                                          events: true,
-                                          onHome: tabsNotifier.showHome,
-                                          onEvents:
-                                              () =>
-                                                  openPane(DesktopPane.events),
-                                          onBotvinnik:
-                                              () => toggleBotvinnikDock(ref),
-                                          onProfile:
-                                              () => unawaited(
-                                                openCompactMenu(profile: true),
-                                              ),
-                                        );
-                                      },
-                                    ),
+                                  PhoneWorkspaceDock(
+                                    activeTab: tabsState.active?.kind,
+                                    keyboardVisible: compactKeyboardVisible,
+                                    onHome: tabsNotifier.showHome,
+                                    onEvents: () => openPane(DesktopPane.events),
+                                    onBotvinnik: () => toggleBotvinnikDock(ref),
+                                    onProfile:
+                                        () => unawaited(
+                                          openCompactMenu(profile: true),
+                                        ),
+                                  ),
                                 ],
                               ),
                             ),
