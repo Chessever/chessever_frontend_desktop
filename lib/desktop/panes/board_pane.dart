@@ -12665,7 +12665,7 @@ class DesktopBoardPlayerHeader extends HookConsumerWidget {
             fontWeight: FontWeight.w600,
           ),
           onOpenPlayerInNewTab: (player) => _openProfileInNewTab(ref, player),
-          onOpenScoreCard: () => _openPlayer(ref, name),
+          onOpenScoreCard: () => _openPlayer(ref, showEventScoreCard: true),
           onOpenOpponentInNewTab:
               (opponent) => _openProfileInNewTab(ref, opponent),
           onOpenGameInNewTab:
@@ -12836,7 +12836,7 @@ class DesktopBoardPlayerHeader extends HookConsumerWidget {
     return ClickCursor(
       child: GestureDetector(
         behavior: HitTestBehavior.opaque,
-        onTap: () => _openPlayer(ref, name),
+        onTap: () => _openPlayer(ref),
         child: body,
       ),
     );
@@ -13166,15 +13166,12 @@ class DesktopBoardPlayerHeader extends HookConsumerWidget {
     );
   }
 
-  void _openPlayer(WidgetRef ref, String playerName) {
-    // Event-backed board tabs open the player's score card. Individual
-    // library/saved-PGN boards have no event performance context, so their
-    // player-name taps go straight to the player profile.
-    final game = sourceGame;
+  void _openPlayer(WidgetRef ref, {bool showEventScoreCard = false}) {
+    final game = sourceGame ?? boardArgs?.sourceGame;
     final sideCard =
         game == null ? null : (isWhite ? game.whitePlayer : game.blackPlayer);
     final player = synthesizePlayerStandingModel(
-      name: playerName,
+      name: name,
       title:
           title.isNotEmpty
               ? title
@@ -13189,20 +13186,16 @@ class DesktopBoardPlayerHeader extends HookConsumerWidget {
       fideId: sideCard?.fideId ?? fideId,
     );
     final eventGame =
-        boardPlayerTapEventContextGame(game) ??
-        _boardArgsEventContextGame(boardArgs);
-    final profileSource =
-        eventGame == null
-            ? PlayerProfileDataSource.supabase
-            : _profileSourceFor(eventGame.source);
+        showEventScoreCard
+            ? boardPlayerTapEventContextGame(game) ??
+                _boardArgsEventContextGame(boardArgs)
+            : null;
+    final profileSource = _profileSourceFor(
+      eventGame?.source ?? game?.source ?? GameSource.supabase,
+    );
 
     if (eventGame == null) {
-      ref.read(selectedBroadcastModelProvider.notifier).state = null;
-      ref.read(scoreCardGamesContextProvider.notifier).state = null;
-      ref.read(scoreCardHasEventContextProvider.notifier).state = false;
-      ref.read(scoreCardPlayerProfileDataSourceProvider.notifier).state =
-          profileSource;
-      openPlayerProfile(
+      final tabId = openPlayerProfile(
         ref,
         PlayerProfileArgs(
           playerName: player.name,
@@ -13211,9 +13204,14 @@ class DesktopBoardPlayerHeader extends HookConsumerWidget {
           federation: player.countryCode.isEmpty ? null : player.countryCode,
           rating: player.score > 0 ? player.score : null,
           dataSource: profileSource,
-          gamebasePlayerId: player.gamebasePlayerId,
+          gamebasePlayerId: sideCard?.gamebasePlayerId,
         ),
       );
+      ref
+          .read(playerProfileSectionByTabIdProvider.notifier)
+          .update(
+            (sections) => {...sections, tabId: PlayerProfileSection.overview},
+          );
       return;
     }
 
