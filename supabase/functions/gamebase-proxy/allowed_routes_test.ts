@@ -344,3 +344,23 @@ Deno.test("next move predictions accept POST and forward an optional viewer", ()
   assertEquals(isAllowedGamebaseProxyRoute("GET", "/api/toby-performance"), false);
   assertEquals(isAllowedGamebaseProxyRoute("POST", "/api/toby-performance/admin"), false);
 });
+
+Deno.test("the pre-download preview is readable by player id and FIDE id", () => {
+  for (
+    const path of [
+      "/api/player/2000016/download-preview",
+      "/api/player/fide/1503014/download-preview",
+    ]
+  ) assertEquals(isAllowedGamebaseProxyRoute("GET", path), true, path);
+  assertEquals(
+    isAllowedGamebaseProxyRoute("POST", "/api/player/2000016/download-preview"),
+    false,
+  );
+  assertEquals(
+    isAllowedGamebaseProxyRoute(
+      "GET",
+      "/api/player/fide/1503014/extra/download-preview",
+    ),
+    false,
+  );
+});

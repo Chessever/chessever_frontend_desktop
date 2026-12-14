@@ -42,6 +42,11 @@ const allowedRoutes: AllowedRoute[] = [
   { method: "GET", pattern: /^\/api\/player\/[^/]+\/(?:events|games|stats)$/ },
   { method: "GET", pattern: /^\/api\/player\/[^/]+\/games\.pgn$/ },
   { method: "GET", pattern: /^\/api\/player\/fide\/[^/]+\/games\.pgn$/ },
+  // What a player's games download holds before it starts (Gamebase 1.36.0).
+  {
+    method: "GET",
+    pattern: /^\/api\/player\/(?:fide\/)?[^/]+\/download-preview$/,
+  },
   {
     method: "GET",
     pattern: /^\/api\/player\/(?:lichess|chesscom)\/[^/]+\/games\.pgn$/,

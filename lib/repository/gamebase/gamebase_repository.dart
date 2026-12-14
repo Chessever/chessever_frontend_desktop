@@ -2477,6 +2477,33 @@ class GamebaseRepository {
     return Map<String, dynamic>.from(response.data);
   }
 
+  /// What a player's games download holds before it starts (Gamebase
+  /// 1.36.0): `totalGames` (the download's X-Game-Count), first and last
+  /// game, games per time control, the peak game rating, current ratings
+  /// and the top openings. Null when the server does not have the endpoint
+  /// yet (404, 405, 501); a 503 (slow read, Retry-After) throws.
+  Future<Map<String, dynamic>?> getPlayerDownloadPreview({
+    String? playerId,
+    String? fideId,
+  }) async {
+    final fide = fideId?.trim();
+    final path =
+        fide != null && fide.isNotEmpty
+            ? '$_baseUrl/api/player/fide/${Uri.encodeComponent(fide)}/download-preview'
+            : '$_baseUrl/api/player/${Uri.encodeComponent(playerId ?? '')}/download-preview';
+    try {
+      final response = await _dio.get(path, options: _requestOptions());
+      final data = response.data;
+      return data is Map ? Map<String, dynamic>.from(data) : null;
+    } on DioException catch (e) {
+      final code = e.response?.statusCode;
+      if (code == 403 || code == 404 || code == 405 || code == 501) {
+        return null;
+      }
+      rethrow;
+    }
+  }
+
   /// Fetch exact aggregated stats for a specific player with server-side filters.
   /// Maps to GET /api/player/{playerId}/stats.
   Future<Map<String, dynamic>> getPlayerStats({

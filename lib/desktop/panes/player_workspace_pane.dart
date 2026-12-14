@@ -2098,7 +2098,9 @@ List<_IdentityMetric> _identityMetrics(
     estimate = estimate || preview.estimate;
     final year = preview.sinceYear;
     if (year != null && (since == null || year < since)) since = year;
-    final p = preview.peak;
+    final p =
+        preview.peak ??
+        (preview.peakRating == null ? null : (preview.peakRating!, 'game'));
     if (p != null && (peak == null || p.$1 > peak.$1)) peak = p;
   }
 
@@ -2155,7 +2157,14 @@ List<_IdentityMetric> _identityMetrics(
       if (since != null)
         _metric('Since', '$since', tooltip: 'The oldest account opened in $since')
       else if (peak != null)
-        _metric('Peak', '${peak.$1}', tooltip: 'Best ${peak.$2.toLowerCase()} rating')
+        _metric(
+          'Peak',
+          '${peak.$1}',
+          tooltip:
+              peak.$2 == 'game'
+                  ? 'Highest rating in a stored game'
+                  : 'Best ${peak.$2.toLowerCase()} rating',
+        )
       else
         _metric('Win', _formatPercent(player.winRate)),
     ];

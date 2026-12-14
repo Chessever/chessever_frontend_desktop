@@ -92,4 +92,35 @@ void main() {
     );
     expect(playerSourcePreviewFor(pgn), isNull);
   });
+
+  test('ChessEver download preview: years, time controls and peak', () {
+    final preview =
+        playerSourcePreviewFromGamebaseDownloadPreview({
+          'status': 'success',
+          'data': {
+            'totalGames': 1842,
+            'firstYear': 2009,
+            'lastYear': 2026,
+            'timeControls': {'classical': 412, 'rapid': 389, 'blitz': 1041},
+            'peakGameRating': 2851,
+            'topOpenings': [
+              {'eco': 'B90', 'name': 'Sicilian Defense', 'games': 120},
+              {'eco': 'C65', 'name': null, 'games': 80},
+            ],
+          },
+        })!;
+    expect(
+      playerSourcePreviewHeadline(preview),
+      '1,842 games available · since 2009',
+    );
+    expect(
+      playerSourcePreviewBreakdown(preview),
+      'Blitz 1,041 · Classical 412 · Rapid 389',
+    );
+    expect(playerSourcePreviewPeak(preview), 'Peak rating 2851');
+    expect(
+      playerSourcePreviewOpenings(preview),
+      'Most played: Sicilian Defense 120 · C65 80',
+    );
+  });
 }

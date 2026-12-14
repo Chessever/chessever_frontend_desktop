@@ -27,6 +27,7 @@ class PlayerSourcePreview {
     this.sinceYear,
     this.byTimeControl = const [],
     this.peak,
+    this.peakRating,
     this.topOpenings = const [],
     this.wins,
     this.draws,
@@ -42,6 +43,9 @@ class PlayerSourcePreview {
 
   /// The best rating and its time control.
   final (int, String)? peak;
+
+  /// The best rating when its time control is not known (ChessEver).
+  final int? peakRating;
 
   /// (opening name, games), most played first.
   final List<(String, int)> topOpenings;
@@ -164,38 +168,65 @@ PlayerSourcePreview? playerSourcePreviewFromGamebaseStats(Object? body) {
   );
 }
 
-/// "About 1,842 games available · since 2009", "912 games available".
-String? playerSourcePreviewHeadline(PlayerSourcePreview preview) {
-  final games = preview.games;
+/// A Gamebase `/api/player/{id}/download-preview` body (1.36.0) as a
+/// preview: the exact total, the first year, games per time control, the
+/// peak game rating and the most played openings.
+PlayerSourcePreview? playerSourcePreviewFromGamebaseDownloadPreview(
+  Object? body,
+) {
+  final data = _map(_map(body)['data']);
+  final games = _int(data['totalGames']);
   if (games == null || games <= 0) return null;
-  final noun = games == 1 ? 'game' : 'games';
-  final count = importCount(games);
-  final head =
-      preview.estimate
-          ? 'About $count $noun available'
-          : '$count $noun available';
-  final since = preview.sinceYear;
-  return since == null ? head : '$head · since $since';
+  final tcs = _map(data['timeControls']);
+  final byTc = <(String, int)>[
+    for (final (key, label) in const [
+      ('classical', 'Classical'),
+      ('rapid', 'Rapid'),
+      ('blitz', 'Blitz'),
+    ])
+      if ((_int(tcs[key]) ?? 0) > 0) (label, _int(tcs[key])!),
+  ]..sort((a, b) => b.$2.compareTo(a.$2));
+  final openings = <(String, int)>[];
+  final rawOpenings = data['topOpenings'];
+  if (rawOpenings is List) {
+    for (final entry in rawOpenings) {
+      final opening = _map(entry);
+      final name = (opening['name'] as String?)?.trim();
+      final eco = (opening['eco'] as String?)?.trim() ?? '';
+      final count = _int(opening['games']) ?? 0;
+      final label = name != null && name.isNotEmpty ? name : eco;
+      if (label.isEmpty || count <= 0) continue;
+      openings.add((label, count));
+    }
+  }
+  return PlayerSourcePreview(
+    games: games,
+    estimate: false,
+    sinceYear: _int(data['firstYear']),
+    byTimeControl: byTc,
+    peakRating: _int(data['peakGameRating']),
+    topOpenings: openings.take(3).toList(),
+  );
 }
 
-/// "Blitz 1,041 · Rapid 389 · Classical 412", the three largest.
-String? playerSourcePreviewBreakdown(PlayerSourcePreview preview) {
-  if (preview.byTimeControl.length < 2) return null;
-  return preview.byTimeControl
-      .take(3)
-      .map((entry) => '${entry.$1} ${importCount(entry.$2)}')
-      .join(' · ');
-}
+/// The shared copy (hub import-progress contract 13), from a preview.
+String? playerSourcePreviewHeadline(PlayerSourcePreview preview) =>
+    importPreviewHeadline(
+      preview.games,
+      estimate: preview.estimate,
+      sinceYear: preview.sinceYear,
+    );
 
-/// "Peak 2851 in blitz".
+String? playerSourcePreviewBreakdown(PlayerSourcePreview preview) =>
+    importPreviewBreakdown(preview.byTimeControl);
+
+/// "Peak 3400 in bullet", or "Peak rating 2851" without a time control.
 String? playerSourcePreviewPeak(PlayerSourcePreview preview) {
   final peak = preview.peak;
-  if (peak == null) return null;
-  return 'Peak ${peak.$1} in ${peak.$2.toLowerCase()}';
+  if (peak != null) return importPreviewPeak(peak.$1, peak.$2);
+  final rating = preview.peakRating;
+  return rating == null ? null : importPreviewPeakRating(rating);
 }
 
-/// "Most played: Sicilian Defense 212 · Ruy Lopez 180".
-String? playerSourcePreviewOpenings(PlayerSourcePreview preview) {
-  if (preview.topOpenings.isEmpty) return null;
-  return 'Most played: ${preview.topOpenings.take(2).map((o) => '${o.$1} ${importCount(o.$2)}').join(' · ')}';
-}
+String? playerSourcePreviewOpenings(PlayerSourcePreview preview) =>
+    importPreviewOpenings(preview.topOpenings);
