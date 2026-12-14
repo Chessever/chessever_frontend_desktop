@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -9,6 +11,7 @@ import 'package:chessever/desktop/panes/play_profile_pane.dart';
 import 'package:chessever/desktop/services/play/play_achievements.dart';
 import 'package:chessever/desktop/services/play/play_elo.dart';
 import 'package:chessever/desktop/services/play/play_profile_repository.dart';
+import 'package:chessever/desktop/state/current_user_profile.dart';
 import 'package:chessever/desktop/state/desktop_account_identity.dart';
 import 'package:chessever/desktop/state/my_prep_profile.dart';
 import 'package:chessever/desktop/state/player_workspace.dart';
@@ -25,7 +28,11 @@ void main() {
     await font.load();
   });
 
-  Future<_MyPrep> pumpProfile(WidgetTester tester) async {
+  Future<_MyPrep> pumpProfile(
+    WidgetTester tester, {
+    Future<PlayUserProfile> Function()? profile,
+    bool openOnPrep = false,
+  }) async {
     tester.view.physicalSize = const Size(1600, 1100);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
@@ -34,7 +41,11 @@ void main() {
       ProviderScope(
         overrides: [
           desktopAccountIdentityProvider.overrideWith(() => _Identity()),
-          playUserProfileProvider.overrideWith((ref) async => _profile),
+          playUserProfileProvider.overrideWith(
+            (ref) => profile?.call() ?? Future.value(_profile),
+          ),
+          if (openOnPrep)
+            playProfileShowPrepRequestProvider.overrideWith((ref) => true),
           playRecentGamesProvider.overrideWith((ref) async => []),
           playAchievementsProvider.overrideWith((ref) => _Achievements()),
           playRatingHistoryProvider.overrideWith(
@@ -70,6 +81,17 @@ void main() {
     await tester.pump();
 
     expect(myPrep.linked, ['p1']);
+    await tester.pump(const Duration(milliseconds: 700));
+  });
+
+  testWidgets('My Games shows Prep while the play profile still loads', (
+    tester,
+  ) async {
+    // The bot-play profile never answers: Prep must not wait on it.
+    final never = Completer<PlayUserProfile>();
+    await pumpProfile(tester, profile: () => never.future, openOnPrep: true);
+    await tester.pump();
+    expect(find.text('This is me'), findsWidgets);
     await tester.pump(const Duration(milliseconds: 700));
   });
 

@@ -201,12 +201,27 @@ class _PlayProfilePaneState extends ConsumerState<PlayProfilePane> {
               ),
             Expanded(
               child: profileAsync.when(
-                loading: () => const _Loading(),
+                // My Games (Prep) never waits on the bot-play profile: its
+                // games and downloads show at once (hub import-progress
+                // contract 5.3).
+                loading:
+                    () =>
+                        _section == _ProfileSection.prep
+                            ? _PrepSection(
+                              hostTabId: widget.hostTabId ?? widget.playTabId,
+                            )
+                            : const _Loading(),
                 error:
-                    (e, _) => _ErrorState(
-                      message: 'Profile could not load: $e',
-                      onRetry: () => ref.invalidate(playUserProfileProvider),
-                    ),
+                    (e, _) =>
+                        _section == _ProfileSection.prep
+                            ? _PrepSection(
+                              hostTabId: widget.hostTabId ?? widget.playTabId,
+                            )
+                            : _ErrorState(
+                              message: 'Profile could not load: $e',
+                              onRetry:
+                                  () => ref.invalidate(playUserProfileProvider),
+                            ),
                 data: (profile) {
                   final games =
                       gamesAsync.valueOrNull ?? const <PlayGameRecord>[];
@@ -766,9 +781,17 @@ class _PrepSection extends ConsumerWidget {
       playerWorkspaceProvider.select((state) => state.isLoading),
     );
     final linkedId = ref.watch(myPrepPlayerIdIfPresentProvider);
-    if (pointer.isLoading ||
-        (workspaceLoading && pointer.valueOrNull != null)) {
-      return const _Loading();
+    if (pointer.isLoading) return const _Loading();
+    // While the roster loads, the pinned pane is already up and shows the
+    // one loading state; it keeps its key, so nothing remounts once the
+    // roster is in (one spinner, not three in a row).
+    final pending = pointer.valueOrNull;
+    if (workspaceLoading && pending != null) {
+      return PlayerWorkspacePane(
+        key: ValueKey('my-prep-$pending'),
+        pinnedPlayerId: pending,
+        hostTabId: hostTabId,
+      );
     }
     if (linkedId != null) {
       return PlayerWorkspacePane(
