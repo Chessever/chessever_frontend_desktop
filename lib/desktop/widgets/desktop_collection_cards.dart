@@ -1,5 +1,6 @@
 import 'dart:math' as math;
 
+import 'package:chessever/desktop/shell/desktop_activity_row.dart';
 import 'package:chessever/desktop/state/signed_out_events_presentation.dart';
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
@@ -257,7 +258,13 @@ class PhoneHomeTiles extends StatelessWidget {
       alignment: Alignment.topCenter,
       cacheWidth: (220 * MediaQuery.devicePixelRatioOf(context)).round(),
     );
-    Widget tile(String name, String caption, Widget art, VoidCallback onTap) =>
+    Widget tile(
+      String name,
+      String caption,
+      Widget art,
+      VoidCallback onTap, {
+      bool myGames = false,
+    }) =>
         DesktopTappable(
           onPress: onTap,
           semanticsLabel: '$name, $caption',
@@ -308,16 +315,26 @@ class PhoneHomeTiles extends StatelessWidget {
                         SizedBox(
                           height:
                               MediaQuery.textScalerOf(context).scale(12) * 2.5,
-                          child: Text(
-                            caption,
-                            maxLines: 2,
-                            overflow: TextOverflow.ellipsis,
-                            style: const TextStyle(
-                              fontSize: 12,
-                              height: 1.2,
-                              color: kWhiteColor70,
-                            ),
-                          ),
+                          child:
+                              myGames
+                                  ? MyGamesJobLine(
+                                    fallback: caption,
+                                    style: const TextStyle(
+                                      fontSize: 12,
+                                      height: 1.2,
+                                      color: kWhiteColor70,
+                                    ),
+                                  )
+                                  : Text(
+                                    caption,
+                                    maxLines: 2,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: const TextStyle(
+                                      fontSize: 12,
+                                      height: 1.2,
+                                      color: kWhiteColor70,
+                                    ),
+                                  ),
                         ),
                       ],
                     ),
@@ -354,6 +371,7 @@ class PhoneHomeTiles extends StatelessWidget {
                 'Your playing history',
                 art('my_games_simple'),
                 actions.onMyGamesTap,
+                myGames: true,
               ),
               tile(
                 'Library',
@@ -503,16 +521,32 @@ class _DiscoveryTileState extends State<_DiscoveryTile> {
                         left: 16,
                         bottom: 13,
                         right: 16,
-                        child: Text(
-                          widget.entry.title,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(
-                            color: kWhiteColor,
-                            fontSize: 16,
-                            fontWeight: FontWeight.w700,
-                            letterSpacing: 0.2,
-                          ),
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              widget.entry.title,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(
+                                color: kWhiteColor,
+                                fontSize: 16,
+                                fontWeight: FontWeight.w700,
+                                letterSpacing: 0.2,
+                              ),
+                            ),
+                            // Your download, while it runs (contract 5.1).
+                            if (widget.entry == _DiscoveryEntry.myGames)
+                              const MyGamesJobLine(
+                                style: TextStyle(
+                                  color: kWhiteColor70,
+                                  fontSize: 11.5,
+                                  height: 1.25,
+                                  fontWeight: FontWeight.w600,
+                                ),
+                              ),
+                          ],
                         ),
                       ),
                     ],

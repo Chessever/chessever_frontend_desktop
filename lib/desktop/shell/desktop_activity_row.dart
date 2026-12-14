@@ -12,6 +12,7 @@ import 'package:chessever/desktop/state/desktop_tabs.dart';
 import 'package:chessever/desktop/services/desktop_web_navigation.dart';
 import 'package:chessever/desktop/site_pages/site_page_model.dart';
 import 'package:chessever/desktop/state/import_jobs.dart';
+import 'package:chessever/desktop/state/my_prep_profile.dart';
 import 'package:chessever/desktop/state/player_workspace.dart';
 import 'package:chessever/desktop/widgets/cursor_mode.dart';
 import 'package:chessever/desktop/widgets/desktop_dialog.dart';
@@ -652,4 +653,54 @@ Future<bool> showImportQuitConfirm(BuildContext context) async {
         ),
   );
   return quit ?? false;
+}
+
+/// The reader's own download (My Games) as one line, for the Home "My
+/// Games" tile (contract 5.1). [fallback] shows while nothing downloads;
+/// nothing at all when it is null.
+class MyGamesJobLine extends ConsumerWidget {
+  const MyGamesJobLine({super.key, this.fallback, required this.style});
+
+  final String? fallback;
+  final TextStyle style;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final container = ProviderScope.containerOf(context, listen: false);
+    final ownId =
+        container.exists(importJobsProvider)
+            ? ref.watch(myPrepPlayerIdProvider).valueOrNull
+            : null;
+    final job =
+        ownId == null
+            ? null
+            : ref.watch(
+              importJobsProvider.select((state) {
+                final job = state.forProfile(ownId);
+                return job != null && job.isOpen ? job : null;
+              }),
+            );
+    if (job == null) {
+      final text = fallback;
+      if (text == null) return const SizedBox.shrink();
+      return Text(
+        text,
+        maxLines: 2,
+        overflow: TextOverflow.ellipsis,
+        style: style,
+      );
+    }
+    return ImportClock(
+      active: true,
+      builder:
+          (context, nowMs) => Text(
+            importJobLine(job, nowMs: nowMs),
+            maxLines: 2,
+            overflow: TextOverflow.ellipsis,
+            style: style.copyWith(
+              fontFeatures: const [FontFeature.tabularFigures()],
+            ),
+          ),
+    );
+  }
 }
