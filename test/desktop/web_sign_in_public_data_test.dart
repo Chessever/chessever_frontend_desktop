@@ -28,7 +28,7 @@ Map<String, dynamic> _response(CommunityLikesQuery query) => {
   'from': query.start.toUtc().toIso8601String(),
   'to': query.end.toUtc().toIso8601String(),
   'generatedAt': '2026-11-08T18:00:00Z',
-  'rows': [
+  'rows': <Map<String, Object?>>[
     {'source_game_id': 'fixture-z', 'like_count': 3},
     {'source_game_id': 'fixture-a', 'like_count': 7},
   ],
@@ -105,19 +105,55 @@ void main() {
   });
 
   test(
+    'event previews never inherit link parameters or fragments on either mount',
+    () async {
+      for (final (base, mount) in [
+        ('https://app.chessever.com', '/'),
+        ('https://chessever.com', '/webapp/'),
+      ]) {
+        final client = WebSignInPublicDataClient(
+          origin: Uri.parse(
+            '$base${mount}events/cup/games?tab=standings&round=R1&edition=2026#moves',
+          ),
+          mount: mount,
+          client: MockClient((request) async {
+            expect(
+              request.url.toString(),
+              '$base${mount}api/signin-preview/events',
+            );
+            return http.Response(
+              jsonEncode({
+                'schemaVersion': 1,
+                'dataset': 'for-you',
+                'generatedAt': '2026-11-08T18:00:00Z',
+                'events': [],
+                'games': [],
+              }),
+              200,
+            );
+          }),
+        );
+        addTearDown(client.close);
+        expect((await client.events())['events'], isEmpty);
+      }
+    },
+  );
+
+  test(
     'signed-out requests use the bounded same-origin API without auth',
     () async {
       final client = WebSignInPublicDataClient(
-        origin: Uri.parse('https://app.chessever.com/app/likes'),
+        origin: Uri.parse('https://app.chessever.com/app/likes?tab=day#top'),
         timeZone: () => 'America/Chicago',
         client: MockClient((request) async {
           expect(request.url.path, '/api/signin-preview/likes');
-          expect(request.url.queryParameters['period'], 'week');
-          expect(request.url.queryParameters['timeZone'], 'America/Chicago');
-          expect(
-            request.url.queryParameters['from'],
-            query.start.toUtc().toIso8601String(),
-          );
+          expect(request.url.hasFragment, isFalse);
+          expect(request.url.queryParameters, {
+            'period': 'week',
+            'timeZone': 'America/Chicago',
+            'from': query.start.toUtc().toIso8601String(),
+            'to': query.end.toUtc().toIso8601String(),
+          });
           expect(
             request.headers.keys.map((s) => s.toLowerCase()),
             isNot(contains('authorization')),

@@ -4453,11 +4453,10 @@ class _ForYouEventSection extends ConsumerWidget {
                       ? AsyncValue.data(cachedSnapshot)
                       : AsyncValue.error(error, stack),
         );
-    final layout =
-        (readOnlyPresentation
-                ? presentationData?.viewMode ?? GamesListViewMode.chessBoardGrid
-                : ref.watch(gamesListViewModeProvider))
-            .desktopLayout;
+    final viewMode =
+        readOnlyPresentation
+            ? presentationData?.viewMode ?? GamesListViewMode.chessBoardGrid
+            : ref.watch(gamesListViewModeProvider);
 
     final shouldHide =
         event.pinnedAt == null &&
@@ -4475,7 +4474,7 @@ class _ForYouEventSection extends ConsumerWidget {
       child:
           shouldHide
               ? const SizedBox.shrink()
-              : _buildContent(context, ref, snapshotAsync, layout),
+              : _buildContent(context, ref, snapshotAsync, viewMode),
     );
   }
 
@@ -4483,9 +4482,10 @@ class _ForYouEventSection extends ConsumerWidget {
     BuildContext context,
     WidgetRef ref,
     AsyncValue<ForYouEventGamesSnapshot> snapshotAsync,
-    DesktopCardLayout layout,
+    GamesListViewMode viewMode,
   ) {
     final compact = isCompactWebLayout(context);
+    final layout = compact ? viewMode.phoneLayout : viewMode.desktopLayout;
     final games = _GamesStrip(
       eventId: event.id,
       tournamentTitle: event.title,
@@ -4498,7 +4498,7 @@ class _ForYouEventSection extends ConsumerWidget {
       gameItemKeyFor: gameItemKeyFor,
       onSelectGame: onSelectGame,
       onVisibleGameIdsChanged: onVisibleGameIdsChanged,
-      phoneGrid: compact && layout == DesktopCardLayout.grid,
+      phoneMode: compact ? viewMode : null,
     );
     if (compact) {
       return Padding(
@@ -4515,22 +4515,7 @@ class _ForYouEventSection extends ConsumerWidget {
                 onTap: onOpen,
               ),
             ),
-            if (layout == DesktopCardLayout.grid)
-              Padding(padding: const EdgeInsets.only(top: 12), child: games)
-            else
-              LayoutBuilder(
-                builder: (context, constraints) {
-                  final height = _compactPreviewHeight(
-                    constraints.maxWidth,
-                    layout,
-                    snapshotAsync,
-                  );
-                  return Padding(
-                    padding: EdgeInsets.only(top: height > 0 ? 6 : 0),
-                    child: SizedBox(height: height, child: games),
-                  );
-                },
-              ),
+            Padding(padding: const EdgeInsets.only(top: 12), child: games),
           ],
         ),
       );
@@ -4571,36 +4556,6 @@ class _ForYouEventSection extends ConsumerWidget {
 
   static double _rowHeightFor(DesktopCardLayout layout) {
     return DesktopForYouStripLayout.heightFor(layout);
-  }
-
-  static double _compactPreviewHeight(
-    double width,
-    DesktopCardLayout layout,
-    AsyncValue<ForYouEventGamesSnapshot> state,
-  ) {
-    if (state.hasError) return 44;
-    final snapshot = state.valueOrNull;
-    final gameCount = snapshot?.visibleGames.length ?? 1;
-    if (gameCount == 0) return 0;
-    if (snapshot?.isGroupEvent == true ||
-        snapshot?.isKnockoutTournament == true) {
-      return _rowHeightFor(layout);
-    }
-    final fit = DesktopForYouStripLayout.compute(
-      available: width,
-      gameCount: gameCount,
-      layout: layout,
-    );
-    if (fit.columns == 0) return 0;
-    final rows = (fit.visibleCount / fit.columns).ceil();
-    final metrics = DesktopGameCardsFlow.metricsFor(layout);
-    // List rows sit in one panel, padded top and bottom, as on desktop
-    // (DesktopForYouStripLayout.heightFor).
-    final panelPadding =
-        layout == DesktopCardLayout.list ? kGameListPanelPadding * 2 : 0.0;
-    return rows * (metrics.tileHeight + metrics.spacing) -
-        metrics.spacing +
-        panelPadding;
   }
 }
 
@@ -4845,7 +4800,7 @@ class _GamesStrip extends ConsumerWidget {
     required this.gameItemKeyFor,
     required this.onSelectGame,
     required this.onVisibleGameIdsChanged,
-    this.phoneGrid = false,
+    this.phoneMode,
   });
 
   final String eventId;
@@ -4858,7 +4813,7 @@ class _GamesStrip extends ConsumerWidget {
   final Key Function(String gameId) gameItemKeyFor;
   final ValueChanged<String> onSelectGame;
   final ValueChanged<List<String>> onVisibleGameIdsChanged;
-  final bool phoneGrid;
+  final GamesListViewMode? phoneMode;
 
   /// The empty card slot: the loading state, and a card a strip has not
   /// built yet.
@@ -4890,7 +4845,7 @@ class _GamesStrip extends ConsumerWidget {
           return const SizedBox.shrink();
         }
         final gameContext = _forYouGameContext(snapshot);
-        if (layout != DesktopCardLayout.grid) {
+        if (phoneMode == null && layout != DesktopCardLayout.grid) {
           if (snapshot.isGroupEvent &&
               desktopRoundHasTeamPairings(snapshot.visibleGames)) {
             return _TeamGamesStrip(
@@ -4934,7 +4889,8 @@ class _GamesStrip extends ConsumerWidget {
           key: const ValueKey<String>('for-you-games'),
           layout: layout,
           itemCount: games.length,
-          phoneGrid: phoneGrid,
+          phoneMode: phoneMode,
+          pinnedIds: snapshot.pinnedIds,
           deferBuildWhile: scrollBusy,
           placeholderBuilder: _cardPlaceholder,
           priorityIndex: selectedGameIndex,
@@ -4971,7 +4927,7 @@ class _GamesStrip extends ConsumerWidget {
           () => DesktopForYouGamesPreview(
             layout: layout,
             itemCount: kDesktopForYouGamesPerEvent,
-            phoneGrid: phoneGrid,
+            phoneMode: phoneMode,
             itemBuilder: _cardPlaceholder,
           ),
       error:

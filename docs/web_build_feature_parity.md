@@ -186,9 +186,9 @@ In a browser under 700 logical pixels wide, or under 1000 wide and 500
 high, Home opens on Today between My Space and Discovery. Tap a heading
 or swipe the content to switch pages. Horizontal lists handle their own
 drags. Tap Today again to scroll to the top. Favorites and Countrymen sit
-above the broadcasts on Today. The grid shows up to four
-games per broadcast and opens the existing game workspace with the round
-context. Search floats above the dock across all three pages. On Today,
+above the broadcasts on Today. Today shows up to four games per broadcast
+in the same view as Event → Games. Opening a preview keeps the full round
+available in the game picker. Search floats above the dock across all three pages. On Today,
 Live first floats above Search when events are live or the setting is on.
 Scrolling down hides the buttons with the dock. In short landscape windows
 the buttons fit beside the dock. The three tab headings stay pinned as the
@@ -200,6 +200,18 @@ signed-in, non-anonymous account. Both open Play, Watch and Chess Creators.
 Discovery → Tournaments opens the broadcast date browser. My Space and
 Discovery use existing workspace tabs. Feed and Stories are omitted.
 The sign-in preview remains read-only and the access policy is unchanged.
+The public preview request omits page filters. On return from sign-in,
+the browser restores supported event filters, competition and round.
+
+## Phone game previews
+
+Use Game view in the Home menu or the board button on Games to cycle
+through the two-column grid, single boards and compact pairings. Both
+screens use the same saved mode. A board has a single player line above
+and below it. Compact pairings show the last move between the clocks.
+On phones, the initial board palette for previews is Grey. On larger
+screens it remains Blue. An explicit palette, including Blue, takes
+precedence on both. Older saved settings keep their stored palette.
 
 ## Phone events
 

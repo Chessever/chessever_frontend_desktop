@@ -10,6 +10,7 @@ import 'package:chessever/desktop/services/desktop_web_navigation.dart';
 import 'package:chessever/desktop/state/active_tournament.dart';
 import 'package:chessever/desktop/state/desktop_tabs.dart';
 import 'package:chessever/screens/group_event/model/tour_event_card_model.dart';
+import 'package:chessever/web/auth_return_location.dart';
 import 'package:chessever/web/web_url_sync.dart';
 
 void main() {
@@ -86,6 +87,27 @@ void main() {
       expect(path(), standings);
       await headerBack();
       expect(path(), directory);
+    },
+  );
+
+  test(
+    'OAuth return restores the shared tournament section and round before sync',
+    () async {
+      const destination =
+          '/events/cup/games?edition=2026&tour=open&round=R1&tab=standings&combined=1';
+      history.replaceState(null, '', destination);
+      rememberWebAuthReturnLocation();
+      addTearDown(clearWebAuthReturnLocation);
+      history.replaceState(null, '', '/auth/callback?code=discard');
+      restoreWebAuthReturnLocation();
+      expect(path(), destination);
+      await WebUrlSync.start(container);
+      expect(path(), destination);
+      final id = container.read(desktopTabsProvider).activeId;
+      expect(
+        container.read(eventLocationByTabProvider)[id],
+        parseEventLocation(Uri.parse(destination)),
+      );
     },
   );
 

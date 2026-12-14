@@ -89,7 +89,10 @@ void main() {
       expect(find.byType(PhonePreviewGrid), findsNothing);
       await tester.tap(mode);
       await tester.pump();
-      expect(tester.getSize(cards.first).height, 86);
+      expect(
+        tester.getSize(cards.first).height,
+        PhoneCardMetrics.pairingHeight,
+      );
       expect(
         tester.widget<LiveDesktopGameCard>(cards.first).game.gameId,
         'r2-0',

@@ -18,6 +18,7 @@ import 'package:chessever/desktop/widgets/desktop_endgame_board_overlay.dart';
 import 'package:chessever/desktop/widgets/desktop_like_count_heart.dart';
 import 'package:chessever/desktop/widgets/desktop_locked_content.dart';
 import 'package:chessever/desktop/widgets/game_card_data.dart';
+import 'package:chessever/desktop/widgets/phone_card_player_row.dart';
 import 'package:chessever/desktop/widgets/match_play_color_mark.dart';
 import 'package:chessever/desktop/widgets/game_tab_drag_payload.dart';
 import 'package:chessever/desktop/widgets/motion_card.dart';
@@ -41,6 +42,8 @@ import 'package:chessever/theme/app_theme.dart';
 import 'package:chessever/widgets/atomic_countdown_text.dart';
 import 'package:chessever/widgets/backfilled_federation_flag.dart';
 
+part 'phone_game_card.dart';
+
 const String _kStartFen =
     'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1';
 
@@ -57,6 +60,11 @@ enum DesktopCardLayout { compact, list, grid }
 /// toggle stays in sync everywhere — purely a persistence/dispatch
 /// helper, not a styling contract with mobile.
 extension GamesListViewModeDesktopX on GamesListViewMode {
+  DesktopCardLayout get phoneLayout =>
+      this == GamesListViewMode.chessBoard
+          ? DesktopCardLayout.grid
+          : desktopLayout;
+
   DesktopCardLayout get desktopLayout {
     switch (this) {
       case GamesListViewMode.gamesCard:
@@ -900,6 +908,7 @@ class _HorizontalEvalBar extends StatelessWidget {
     required this.height,
     this.allowStockfishFallback = true,
     this.scrollGated = true,
+    this.showMidpoint = true,
   });
 
   final String? fen;
@@ -910,6 +919,7 @@ class _HorizontalEvalBar extends StatelessWidget {
   /// already gates once for the bar and something beside it (the list
   /// eval's score) sharing the same decision.
   final bool scrollGated;
+  final bool showMidpoint;
 
   @override
   Widget build(BuildContext context) {
@@ -942,19 +952,17 @@ class _HorizontalEvalBar extends StatelessWidget {
             allowStockfishFallback: allowFallback,
             showText: false,
           );
+          final bar =
+              scrollGated
+                  ? _ScrollGatedEvalFallback(
+                    fen: f,
+                    allowed: allowStockfishFallback,
+                    builder: (context, allowFallback) => evalBar(allowFallback),
+                  )
+                  : evalBar(allowStockfishFallback);
           return RotatedBox(
             quarterTurns: 1,
-            child: DesktopEvalMidpoint(
-              child:
-                  scrollGated
-                      ? _ScrollGatedEvalFallback(
-                        fen: f,
-                        allowed: allowStockfishFallback,
-                        builder:
-                            (context, allowFallback) => evalBar(allowFallback),
-                      )
-                      : evalBar(allowStockfishFallback),
-            ),
+            child: showMidpoint ? DesktopEvalMidpoint(child: bar) : bar,
           );
         },
       ),
@@ -1373,202 +1381,6 @@ class _CardPlayerLine extends StatelessWidget {
   }
 }
 
-/// Limit the phone pairing and large-board typography to tournament Games.
-/// The board's game rail and the Home preview have their own sizing.
-class PhoneTournamentCards extends InheritedWidget {
-  const PhoneTournamentCards({super.key, required super.child});
-
-  static bool of(BuildContext context) =>
-      context.dependOnInheritedWidgetOfExactType<PhoneTournamentCards>() !=
-      null;
-
-  @override
-  bool updateShouldNotify(PhoneTournamentCards oldWidget) => false;
-}
-
-/// The phone card's 60-point player strip and 24-point clock strip.
-/// The same result, eval, match identity and clock sources feed all modes.
-class _PhonePairing extends StatelessWidget {
-  const _PhonePairing({
-    required this.data,
-    required this.selected,
-    required this.showEvaluationBar,
-    required this.allowStockfishFallback,
-    this.lockedReason,
-  });
-
-  final GameCardData data;
-  final bool selected;
-  final bool showEvaluationBar;
-  final bool allowStockfishFallback;
-  final String? lockedReason;
-
-  Widget _player(bool white) {
-    final name = desktopTablePlayerValue(
-      white ? data.whiteName : data.blackName,
-    );
-    final title = white ? data.whiteTitle : data.blackTitle;
-    final rating = _ratingFor(data, isWhite: white);
-    return Expanded(
-      child: Column(
-        mainAxisAlignment: MainAxisAlignment.center,
-        children: [
-          Text(
-            name.isEmpty
-                ? 'Unknown'
-                : desktopCompactPlayerNameParts(name).displayLabel,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: const TextStyle(
-              color: kWhiteColor,
-              fontSize: 14,
-              fontWeight: FontWeight.w600,
-            ),
-          ),
-          const SizedBox(height: 3),
-          FittedBox(
-            fit: BoxFit.scaleDown,
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              spacing: 5,
-              children: [
-                if (data.matchPlayAnchorIsWhite != null)
-                  MatchPlayColorMark(isWhite: white),
-                BackfilledFederationFlag(
-                  federation:
-                      white ? data.whiteFederation : data.blackFederation,
-                  fideId: white ? data.whiteFideId : data.blackFideId,
-                  width: 16,
-                  height: 12,
-                  borderRadius: BorderRadius.circular(2),
-                ),
-                if (title.isNotEmpty)
-                  DesktopPlainPlayerTitle(
-                    title: title,
-                    compact: true,
-                    color: kPrimaryColor,
-                  ),
-                if (rating > 0)
-                  Text(
-                    '$rating',
-                    style: const TextStyle(fontSize: 12, color: kWhiteColor70),
-                  ),
-              ],
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final left = _firstSideIsWhite(data);
-    final move = data.lastMove?.trim() ?? '';
-    final running = data.hasStarted && !data.status.isFinished;
-    final opening = desktopTableDisplayValue(data.openingName);
-    final footer =
-        (running || opening.isEmpty) && move.isNotEmpty
-            ? move
-            : opening.isNotEmpty
-            ? opening
-            : data.status.isFinished
-            ? 'Finished'
-            : 'Upcoming';
-    return MediaQuery.withClampedTextScaling(
-      maxScaleFactor: 1.2,
-      child: DecoratedBox(
-        decoration: BoxDecoration(
-          color: kBlack2Color,
-          borderRadius: BorderRadius.circular(10),
-          border: Border.all(color: selected ? kPrimaryColor : kDividerColor),
-        ),
-        child: DesktopDesaturated(
-          enabled: lockedReason != null,
-          child: Column(
-            children: [
-              Expanded(
-                child: Container(
-                  margin: const EdgeInsets.all(1),
-                  padding: const EdgeInsets.symmetric(horizontal: 8),
-                  decoration: const BoxDecoration(
-                    color: kBlack3Color,
-                    borderRadius: BorderRadius.vertical(
-                      top: Radius.circular(9),
-                    ),
-                  ),
-                  child: Row(
-                    children: [
-                      _player(left),
-                      Expanded(
-                        child: Center(
-                          child: FittedBox(
-                            fit: BoxFit.scaleDown,
-                            child:
-                                lockedReason != null
-                                    ? DesktopLockGlyph(reason: lockedReason!)
-                                    : running && showEvaluationBar
-                                    ? _ListEval(
-                                      data: data,
-                                      allowStockfishFallback:
-                                          allowStockfishFallback,
-                                    )
-                                    : _ListResult(data: data),
-                          ),
-                        ),
-                      ),
-                      _player(!left),
-                    ],
-                  ),
-                ),
-              ),
-              SizedBox(
-                height: 24,
-                child: Row(
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  children: [
-                    if (running)
-                      Expanded(
-                        child: Center(child: _listClock(data, isWhite: left)),
-                      ),
-                    Expanded(
-                      child: Text(
-                        footer,
-                        textAlign: TextAlign.center,
-                        overflow: TextOverflow.ellipsis,
-                        maxLines: 1,
-                        style: const TextStyle(
-                          color: kWhiteColor70,
-                          fontSize: 12,
-                        ),
-                      ),
-                    ),
-                    if (running)
-                      Expanded(
-                        child: Center(child: _listClock(data, isWhite: !left)),
-                      ),
-                  ],
-                ),
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-/// Today's miniature boards and tournament grid share half-phone identities.
-class PhonePreviewGrid extends InheritedWidget {
-  const PhonePreviewGrid({super.key, required super.child});
-
-  static bool of(BuildContext context) =>
-      context.dependOnInheritedWidgetOfExactType<PhonePreviewGrid>() != null;
-
-  @override
-  bool updateShouldNotify(PhonePreviewGrid oldWidget) => false;
-}
-
 class _GridLayout extends StatelessWidget {
   const _GridLayout({
     required this.data,
@@ -1586,8 +1398,17 @@ class _GridLayout extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final miniature = PhonePreviewGrid.of(context);
-    final largePhone = !miniature && PhoneTournamentCards.of(context);
-    final inset = miniature ? 6.0 : _kGridCardPadding;
+    if (miniature || PhoneTournamentCards.of(context)) {
+      return _PhoneBoard(
+        data: data,
+        grid: miniature,
+        selected: selected,
+        allowStockfishFallback: allowStockfishFallback,
+        showEvaluationBar: showEvaluationBar,
+        lockedReason: lockedReason,
+      );
+    }
+    const inset = _kGridCardPadding;
     return MotionCard(
       borderRadius: 12,
       // Hover eases fill and border from the [MotionCard]'s own 140 ms
@@ -1646,12 +1467,12 @@ class _GridLayout extends StatelessWidget {
                   data: data,
                   isWhite: _gridTopIsWhite(data),
                   result: _resultFor(data, isWhite: _gridTopIsWhite(data)),
-                  compact: !largePhone,
+                  compact: true,
                   locked: lockedReason != null,
                 ),
               ),
             ),
-            SizedBox(height: miniature ? 5 : 10),
+            const SizedBox(height: 10),
             Expanded(
               // Build the eval-bar + board-preview square *off the cell
               // width*, not via AspectRatio inside the Expanded. The
@@ -1759,7 +1580,7 @@ class _GridLayout extends StatelessWidget {
                 },
               ),
             ),
-            SizedBox(height: miniature ? 5 : 10),
+            const SizedBox(height: 10),
             Padding(
               padding: EdgeInsets.symmetric(horizontal: inset),
               child: DesktopDesaturated(
@@ -1768,7 +1589,7 @@ class _GridLayout extends StatelessWidget {
                   data: data,
                   isWhite: !_gridTopIsWhite(data),
                   result: _resultFor(data, isWhite: !_gridTopIsWhite(data)),
-                  compact: !largePhone,
+                  compact: true,
                   locked: lockedReason != null,
                 ),
               ),
@@ -1927,9 +1748,13 @@ class _BoardPreview extends ConsumerWidget {
     }
     // Pull the same colour scheme + piece set the main board uses so a
     // theme change in Settings re-skins these grid previews too.
-    final settings =
+    final preferences =
         ref.watch(boardSettingsProviderNew).valueOrNull ??
         const BoardSettingsNew();
+    final settings =
+        PhoneTournamentCards.of(context)
+            ? phonePreviewSettings(preferences)
+            : preferences;
     final likes = DesktopBoardLikeBadge.maybeOf(context);
     return LayoutBuilder(
       builder: (context, constraints) {
@@ -2028,88 +1853,6 @@ class _PlayerRow extends StatelessWidget {
         ((isWhite && data.activePlayer == Side.white) ||
             (!isWhite && data.activePlayer == Side.black));
     final isClockRunning = isOngoing && isOnMove && data.lastMoveTime != null;
-
-    if (PhonePreviewGrid.of(context)) {
-      return MediaQuery.withClampedTextScaling(
-        maxScaleFactor: 1.15,
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
-              children: [
-                if (data.matchPlayAnchorIsWhite != null) ...[
-                  MatchPlayColorMark(isWhite: isWhite),
-                  const SizedBox(width: 4),
-                ],
-                BackfilledFederationFlag(
-                  federation: fed,
-                  fideId: fideId,
-                  width: 15,
-                  height: 11,
-                  borderRadius: BorderRadius.circular(2),
-                ),
-                const SizedBox(width: 4),
-                if (title.isNotEmpty) ...[
-                  DesktopPlainPlayerTitle(
-                    title: title,
-                    compact: true,
-                    color: kPrimaryColor,
-                  ),
-                  const SizedBox(width: 4),
-                ],
-                Expanded(
-                  child: Text(
-                    displayName.isEmpty
-                        ? 'Unknown'
-                        : desktopCompactPlayerNameParts(
-                          displayName,
-                        ).displayLabel,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(
-                      fontSize: 12,
-                      height: 1.2,
-                      color: kWhiteColor,
-                      fontWeight: FontWeight.w600,
-                    ),
-                  ),
-                ),
-              ],
-            ),
-            SizedBox(
-              height: 20,
-              child: Row(
-                children: [
-                  if (rating > 0)
-                    Text(
-                      '$rating',
-                      style: const TextStyle(
-                        color: kWhiteColor70,
-                        fontSize: 11,
-                      ),
-                    ),
-                  const Spacer(),
-                  if (hasClockData && isOngoing)
-                    _ClockPill(
-                      clockSeconds: clockSeconds,
-                      clockCentiseconds: clockCentiseconds,
-                      lastMoveTime: data.lastMoveTime,
-                      isActive: isClockRunning,
-                      compact: true,
-                    )
-                  else if (result.isNotEmpty)
-                    _ResultBadge(
-                      label: result,
-                      compact: true,
-                      color: _resultBadgeColor(data.status, isWhite),
-                    ),
-                ],
-              ),
-            ),
-          ],
-        ),
-      );
-    }
 
     return Row(
       children: [

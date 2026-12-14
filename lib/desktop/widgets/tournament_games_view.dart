@@ -890,10 +890,7 @@ class _TournamentGamesViewState extends ConsumerState<TournamentGamesView> {
     // record, so every desktop pane stays in sync. See `desktop_game_card.dart`
     // for the GamesListViewMode → DesktopCardLayout mapping.
     final viewMode = ref.watch(gamesListViewModeProvider);
-    final layout =
-        compact && viewMode == GamesListViewMode.chessBoard
-            ? DesktopCardLayout.grid
-            : viewMode.desktopLayout;
+    final layout = compact ? viewMode.phoneLayout : viewMode.desktopLayout;
     final page = 'tournament-detail-games:${widget.tabId}';
     final phonePage =
         '$page:${widget.tournamentId}:${combinedSelected ? 'combined' : canonicalTourId}:${widget.selectedRoundId}';
@@ -1343,10 +1340,10 @@ class _TournamentGamesViewState extends ConsumerState<TournamentGamesView> {
                 bucket:
                     (constraints) =>
                         compact
-                            ? (viewMode == GamesListViewMode.chessBoardGrid &&
-                                    constraints.maxWidth >= 300
-                                ? 2
-                                : 1)
+                            ? PhoneCardMetrics.columnsFor(
+                              viewMode,
+                              constraints.maxWidth - gutter * 2,
+                            )
                             : DesktopGameCardsFlow.columnCountForWidth(
                               layout,
                               (constraints.maxWidth - gutter * 2)
@@ -2031,6 +2028,10 @@ class _TournamentGamesSliverGrid extends StatelessWidget {
       return _buildGrid(crossAxisCount: columns);
     }
 
+    if (isCompactWebLayout(context)) {
+      // Centre sparse groups with the same tile width as a full phone row.
+      return _buildGrid(crossAxisCount: games.length);
+    }
     return SliverLayoutBuilder(
       builder: (context, constraints) {
         final metrics = DesktopGameCardsFlow.metricsFor(layout);
@@ -2162,31 +2163,31 @@ class _TournamentGamesSliverGrid extends StatelessWidget {
           return SliverGrid(gridDelegate: gridDelegate, delegate: delegate);
         }
         final miniature = columns > 1;
-        final boards = layout == DesktopCardLayout.grid;
-        final screen = MediaQuery.sizeOf(context);
-        final limit =
-            screen.height < 500
-                ? (screen.height - 88).clamp(240.0, 400.0)
-                : 480.0;
+        final screenHeight = MediaQuery.sizeOf(context).height;
         return SliverLayoutBuilder(
           builder: (context, constraints) {
             final available = constraints.crossAxisExtent;
-            final width =
-                (available - metrics.spacing * (crossAxisCount - 1)) /
-                crossAxisCount;
-            final tile = boards ? width.clamp(0.0, limit) : width;
+            final tile = PhoneCardMetrics.fit(
+              available: available,
+              screenHeight: screenHeight,
+              layout: layout,
+              columns: columns,
+            );
             final grid = SliverGrid(
               gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
                 crossAxisCount: crossAxisCount,
-                mainAxisSpacing: metrics.spacing,
-                crossAxisSpacing: metrics.spacing,
-                mainAxisExtent: boards ? tile + (miniature ? 66 : 58) : 86,
+                mainAxisSpacing: PhoneCardMetrics.gap,
+                crossAxisSpacing: PhoneCardMetrics.gap,
+                mainAxisExtent: tile.height,
               ),
               delegate: delegate,
             );
+            final used =
+                tile.width * crossAxisCount +
+                PhoneCardMetrics.gap * (crossAxisCount - 1);
             return SliverPadding(
               padding: EdgeInsets.symmetric(
-                horizontal: (width - tile) * crossAxisCount / 2,
+                horizontal: ((available - used) / 2).clamp(0.0, available),
               ),
               sliver: miniature ? PhonePreviewGrid(child: grid) : grid,
             );

@@ -325,6 +325,56 @@ void main() {
     },
   );
 
+  test('sign-in returns to the selected event or directory on either mount', () {
+    for (final prefix in ['', '/webapp']) {
+      for (final destination in [
+        '$prefix/events/cup/games?edition=2026&tour=open&round=R1&tab=standings&combined=1',
+        '$prefix/events?filter=fide&status=past&q=London&date=2026-11-08&page=2',
+      ]) {
+        final url = Uri.parse(
+          'https://chessever.com$destination&code=discard&access_token=discard'
+          '&redirect=https://example.com#discard',
+        );
+        final saved = safeWebAuthReturnDestination(url);
+        expect(saved, destination);
+        // The OAuth callback validates the saved browser path a second time.
+        expect(safeWebAuthReturnDestination(Uri.parse(saved!)), destination);
+      }
+    }
+    expect(
+      safeWebAuthReturnDestination(
+        Uri.parse('/events/cup/games?page=2&status=past&tab=standings'),
+      ),
+      '/events/cup/games?tab=standings',
+    );
+    expect(
+      safeWebAuthReturnDestination(Uri.parse('/events?tour=open')),
+      '/events',
+    );
+    expect(
+      safeWebAuthReturnDestination(Uri.parse('/events-other?round=R1')),
+      '/events-other',
+    );
+    expect(
+      safeWebAuthReturnDestination(
+        Uri.parse('/events/cup/about?edition=2026&round=R1&combined=1'),
+      ),
+      '/events/cup/about?edition=2026',
+    );
+    expect(
+      safeWebAuthReturnDestination(
+        Uri.parse('/events/cup/unknown?edition=2026&tour=open'),
+      ),
+      '/events/cup/unknown',
+    );
+    expect(
+      safeWebAuthReturnDestination(
+        Uri.parse('//example.com/events?filter=all'),
+      ),
+      isNull,
+    );
+  });
+
   test(
     'return destination preserves app state without storing OAuth credentials',
     () {

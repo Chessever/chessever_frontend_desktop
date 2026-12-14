@@ -30,6 +30,8 @@ import 'package:chessever/desktop/state/desktop_tabs.dart';
 import 'package:chessever/desktop/state/event_artwork_provider.dart';
 import 'package:chessever/desktop/state/tournament_live_first.dart';
 import 'package:chessever/desktop/widgets/desktop_game_card.dart';
+import 'package:chessever/desktop/widgets/game_view_mode_toggle.dart';
+import 'package:chessever/desktop/widgets/phone_card_player_row.dart';
 import 'package:chessever/desktop/widgets/tournament_games_view.dart';
 import 'package:chessever/providers/board_settings_provider_new.dart';
 import 'package:chessever/providers/engine_settings_provider.dart';
@@ -40,6 +42,7 @@ import 'package:chessever/repository/supabase/game/game_stream_repository.dart';
 import 'package:chessever/screens/chessboard/provider/current_eval_provider.dart';
 import 'package:chessever/screens/group_event/model/tour_event_card_model.dart';
 import 'package:chessever/screens/tour_detail/games_tour/models/games_tour_model.dart';
+import 'package:chessever/screens/tour_detail/games_tour/providers/games_list_view_mode_provider.dart';
 import 'package:chessever/utils/responsive_helper.dart';
 import 'package:chessever/widgets/event_card/event_image_provider.dart';
 
@@ -330,6 +333,114 @@ void main() {
     );
     expect(tester.takeException(), isNull);
   });
+
+  for (final size in const [Size(320, 568), Size(390, 790), Size(844, 390)]) {
+    testWidgets(
+      'phone Today switches four previews without losing event games at $size',
+      (tester) async {
+        tester.view.physicalSize = size;
+        tester.view.devicePixelRatio = 1;
+        addTearDown(tester.view.reset);
+        final actions = <Object>[];
+        await tester.pumpWidget(
+          harness(phoneActions: actions, feedEvents: [events.first]),
+        );
+        await tester.pumpAndSettle();
+        final scope = ProviderScope.containerOf(
+          tester.element(find.byType(TournamentsPane)),
+        );
+        final cards = find.byType(LiveDesktopGameCard);
+        final ids = snapshots[events.first.id]!.visibleGames.map(
+          (game) => game.gameId,
+        );
+
+        Future<void> choose(IconData icon) async {
+          await tester.tap(find.byKey(const ValueKey('phone-dock-Menu')));
+          (actions.removeLast() as VoidCallback)();
+          await tester.pumpAndSettle();
+          final button = find.descendant(
+            of: find.byType(GameViewModeToggle),
+            matching: find.byIcon(icon),
+          );
+          await tester.ensureVisible(button);
+          await tester.tap(button);
+          await tester.pumpAndSettle();
+          await tester.tap(find.text('Close'));
+          await tester.pumpAndSettle();
+        }
+
+        void check(GamesListViewMode mode) {
+          expect(tester.takeException(), isNull);
+          expect(scope.read(gamesListViewModeProvider), mode);
+          expect(cards, findsNWidgets(4));
+          final grid = mode == GamesListViewMode.chessBoardGrid;
+          final compact = mode == GamesListViewMode.gamesCard;
+          expect(
+            find.byType(PhonePreviewGrid),
+            grid ? findsOneWidget : findsNothing,
+          );
+          final live = tester.widgetList<LiveDesktopGameCard>(cards);
+          expect(
+            live.map((card) => card.game.gameId),
+            orderedEquals(ids.take(4)),
+          );
+          for (final card in live) {
+            expect(
+              card.layout,
+              compact ? DesktopCardLayout.compact : DesktopCardLayout.grid,
+            );
+            expect(card.tournamentTitle, events.first.title);
+            // The game picker must still receive the hidden fifth game.
+            expect(
+              card.eventGames.map((game) => game.gameId),
+              orderedEquals(ids),
+            );
+          }
+          final first = tester.getRect(cards.first);
+          final next = tester.getRect(cards.at(1));
+          expect(first.left, greaterThanOrEqualTo(0));
+          expect(next.right, lessThanOrEqualTo(size.width));
+          expect(next.size, first.size);
+          if (grid) {
+            expect(first.top, next.top);
+            expect(next.left - first.right, closeTo(PhoneCardMetrics.gap, .01));
+          } else {
+            expect(first.left, next.left);
+            expect(next.top - first.bottom, closeTo(PhoneCardMetrics.gap, .01));
+            expect(first.width, greaterThan(220));
+          }
+          final rows = find.byType(PhoneCardPlayerRow);
+          if (compact) {
+            expect(rows, findsNothing);
+            expect(first.height, PhoneCardMetrics.pairingHeight);
+            final clocks = tester.widgetList<PhoneCardClock>(
+              find.byType(PhoneCardClock),
+            );
+            expect(clocks, hasLength(8));
+            expect(clocks.every((clock) => clock.compactPairing), isTrue);
+          } else {
+            expect(rows, findsNWidgets(8));
+            for (final row in tester.widgetList<PhoneCardPlayerRow>(rows)) {
+              expect(row.grid, grid);
+            }
+            final boardSide = first.width - PhoneCardMetrics.gaugeWidth(grid);
+            final rowsHeight =
+                2 *
+                (PhoneCardMetrics.playerHeight(grid) + PhoneCardMetrics.rowGap);
+            expect(first.height - rowsHeight, closeTo(boardSide, .01));
+          }
+        }
+
+        check(GamesListViewMode.chessBoardGrid);
+        await choose(Icons.view_list_rounded);
+        check(GamesListViewMode.chessBoard);
+        await choose(Icons.view_agenda_outlined);
+        check(GamesListViewMode.gamesCard);
+        await choose(Icons.grid_view_rounded);
+        check(GamesListViewMode.chessBoardGrid);
+      },
+    );
+  }
 
   testWidgets('phone Menu becomes Profile only for registered accounts', (
     tester,
@@ -682,6 +793,13 @@ class _SilentGameStreamRepository extends GameStreamRepository {
 }
 
 class _BoardSettings extends BoardSettingsNotifierNew {
+  @override
+  Future<void> setGamesListViewModeIndex(int index) async {
+    state = AsyncData(
+      state.requireValue.copyWith(gamesListViewModeIndex: index),
+    );
+  }
+
   @override
   Future<BoardSettingsNew> build() async {
     const settings = BoardSettingsNew();

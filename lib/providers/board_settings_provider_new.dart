@@ -26,7 +26,7 @@ enum BoardColor {
 class BoardSettingsNew {
   const BoardSettingsNew({
     this.boardColorIndex = 6,
-    this.boardThemeIndex = 1, // New: chessground theme index
+    int? boardThemeIndex,
     this.showEvaluationBar = true,
     this.soundEnabled = true,
     this.soundThemeIndex = 0,
@@ -41,13 +41,18 @@ class BoardSettingsNew {
     this.notationInline = true,
     this.showMoveNavigation = false,
     this.rawPgnMode = false,
-  });
+  }) : boardThemeIndex = boardThemeIndex ?? 1,
+       hasBoardThemePreference = boardThemeIndex != null;
 
   /// DEPRECATED: Kept for backwards compatibility migration only
   final int boardColorIndex;
 
   /// New: Index into kBoardThemes list (chessground themes)
   final int boardThemeIndex;
+
+  /// An explicit Blue must remain distinguishable from the desktop default.
+  /// Saving a different setting (e.g. list mode) does not choose a palette.
+  final bool hasBoardThemePreference;
   final bool showEvaluationBar;
   final bool soundEnabled;
   final int soundThemeIndex;
@@ -154,7 +159,9 @@ class BoardSettingsNew {
   }) {
     return BoardSettingsNew(
       boardColorIndex: boardColorIndex ?? this.boardColorIndex,
-      boardThemeIndex: boardThemeIndex ?? this.boardThemeIndex,
+      boardThemeIndex:
+          boardThemeIndex ??
+          (hasBoardThemePreference ? this.boardThemeIndex : null),
       showEvaluationBar: showEvaluationBar ?? this.showEvaluationBar,
       soundEnabled: soundEnabled ?? this.soundEnabled,
       soundThemeIndex: soundThemeIndex ?? this.soundThemeIndex,
@@ -425,6 +432,7 @@ class BoardSettingsNotifierNew extends AsyncNotifier<BoardSettingsNew> {
       final json = jsonEncode({
         'boardColorIndex': settings.boardColorIndex,
         'boardThemeIndex': settings.boardThemeIndex,
+        'hasBoardThemePreference': settings.hasBoardThemePreference,
         'showEvaluationBar': settings.showEvaluationBar,
         'soundEnabled': settings.soundEnabled,
         'soundThemeIndex': settings.soundThemeIndex,
@@ -476,7 +484,9 @@ class BoardSettingsNotifierNew extends AsyncNotifier<BoardSettingsNew> {
 
       final settings = BoardSettingsNew(
         boardColorIndex: boardColorIndex,
-        boardThemeIndex: boardThemeIndex,
+        // Older caches do not carry this flag. Keep their stored palette.
+        boardThemeIndex:
+            map['hasBoardThemePreference'] == false ? null : boardThemeIndex,
         showEvaluationBar:
             map['showEvaluationBar'] as bool? ?? defaults.showEvaluationBar,
         soundEnabled: map['soundEnabled'] as bool? ?? defaults.soundEnabled,
