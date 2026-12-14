@@ -1,5 +1,8 @@
 import 'dart:async';
 import 'dart:math' as math;
+
+import 'package:chessever/desktop/auth/web_visitor.dart';
+import 'package:chessever/desktop/events/visitor_live_feed.dart';
 import 'package:chessever/desktop/state/current_user_profile.dart'
     show openMyGamesTab;
 import 'package:chessever/desktop/state/signed_out_events_presentation.dart';
@@ -123,12 +126,21 @@ String _smartCollectionTitle(PremiumGamesType type) {
   };
 }
 
-/// The For You feed, rendered exactly as the provider published it.
-///
-/// Live first is applied by the query in `ForYouNotifier`, so there is nothing
-/// left to re-sort here. Kept as a named alias because several call sites read
-/// the feed and a single name documents that this pane never reorders rows.
 final _desktopForYouEventsProvider = Provider.autoDispose<ForYouState>((ref) {
+  if (ref.watch(webVisitorProvider)) {
+    return ref
+        .watch(visitorLiveFeedProvider)
+        .when(
+          skipError: true,
+          data: (data) => data.forYouState,
+          error:
+              (_, _) => const ForYouState(
+                error: 'Live games are temporarily unavailable.',
+                hasMore: false,
+              ),
+          loading: () => const ForYouState(isLoading: true, hasMore: false),
+        );
+  }
   return ref.watch(forYouEventsProvider);
 });
 
@@ -138,10 +150,6 @@ final _desktopForYouEventsProvider = Provider.autoDispose<ForYouState>((ref) {
 /// difference is purely presentational: instead of a swipable PageView of
 /// large cards, we render top Forui tabs, search, a For You feed, and a
 /// responsive Current/Past event-card grid for desktop tournament discovery.
-///
-/// This is the first pane fed by real Supabase data; until the user is
-/// signed in (or the provider can fetch anonymously) the list shows the
-/// loading or empty state coming straight off the existing AsyncValue.
 class TournamentsPane extends HookConsumerWidget {
   const TournamentsPane({
     super.key,
@@ -171,6 +179,7 @@ class TournamentsPane extends HookConsumerWidget {
     final access = ref.watch(
       desktopEventDiscoveryAccessProvider(selectedCategory),
     );
+    final visitor = ref.watch(webVisitorProvider);
     final forYouFilterState =
         readOnlyPresentation
             ? defaultFilterPopupState
@@ -191,6 +200,7 @@ class TournamentsPane extends HookConsumerWidget {
     // queries behind this poll every minute. They are autoDispose, so they
     // stop when hidden and query again on reveal.
     if (!readOnlyPresentation &&
+        !visitor &&
         access.isAllowed &&
         TickerMode.valuesOf(context).enabled) {
       ref.watch(tournamentLiveEventPrefetchProvider);
@@ -224,6 +234,7 @@ class TournamentsPane extends HookConsumerWidget {
     useEffect(() {
       var disposed = false;
       if (!readOnlyPresentation &&
+          !visitor &&
           access.isAllowed &&
           selectedCategory == ge.GroupEventCategory.forYou) {
         Future<void>(() async {
@@ -232,7 +243,7 @@ class TournamentsPane extends HookConsumerWidget {
         });
       }
       return () => disposed = true;
-    }, [selectedCategory, access.isAllowed, readOnlyPresentation]);
+    }, [selectedCategory, access.isAllowed, readOnlyPresentation, visitor]);
     useEffect(() {
       selectedTournamentId.value = null;
       return null;
@@ -647,13 +658,16 @@ class TournamentsPane extends HookConsumerWidget {
                     () => selectCategory(ge.GroupEventCategory.current),
               );
       final liveFirst =
-          !readOnlyPresentation && ref.watch(tournamentLiveFirstProvider);
+          !readOnlyPresentation &&
+          !visitor &&
+          ref.watch(tournamentLiveFirstProvider);
       // Share the existing live sweep with the feed. Do not wake it behind
       // the sign-in barrier, an access gate or another workspace.
       final showLiveFirst =
           liveFirst ||
           readOnlyPresentation ||
-          (access.isAllowed &&
+          (!visitor &&
+              access.isAllowed &&
               TickerMode.valuesOf(context).enabled &&
               ref.watch(
                 tournamentLiveGameEventIdsProvider.select(
@@ -3476,7 +3490,7 @@ class _ForYouFeedState extends ConsumerState<_ForYouFeed> {
     _markScrolling();
     final max = _scroll.position.maxScrollExtent;
     final cur = _scroll.position.pixels;
-    if (max - cur <= 300) {
+    if (max - cur <= 300 && !ref.read(webVisitorProvider)) {
       ref.read(forYouEventsProvider.notifier).loadMore();
     }
   }
@@ -3676,6 +3690,9 @@ class _ForYouFeedState extends ConsumerState<_ForYouFeed> {
     // the auto-disposed snapshot provider is being re-established after
     // returning from an event/game tab. Keyboard navigation and activation
     // must use the same snapshot the user can already see.
+    if (ref.read(webVisitorProvider)) {
+      return ref.read(visitorLiveFeedProvider).valueOrNull?.snapshots[eventId];
+    }
     return ref.read(forYouEventSnapshotProvider(eventId)).valueOrNull ??
         ref.read(forYouTopGamesSnapshotCacheProvider)[eventId];
   }
@@ -3907,7 +3924,8 @@ class _ForYouFeedState extends ConsumerState<_ForYouFeed> {
     });
     _persistNavigationBookmark();
     if (!_focusNode.hasFocus) _focusNode.requestFocus();
-    if (nextFocus.eventIndex >= visibleEvents.length - 2) {
+    if (nextFocus.eventIndex >= visibleEvents.length - 2 &&
+        !ref.read(webVisitorProvider)) {
       ref.read(forYouEventsProvider.notifier).loadMore();
     }
     _ensureSelectionVisible(nextSelection, navigationKey: key);
@@ -4089,6 +4107,8 @@ class _ForYouFeedState extends ConsumerState<_ForYouFeed> {
       });
     }
     final compact = isCompactWebLayout(context);
+    final visitor =
+        !widget.readOnlyPresentation && ref.watch(webVisitorProvider);
     final state =
         widget.readOnlyPresentation
             ? widget.presentationData?.forYouState ??
@@ -4116,13 +4136,27 @@ class _ForYouFeedState extends ConsumerState<_ForYouFeed> {
         message: state.error!,
         onRetry: () {
           if (!widget.readOnlyPresentation) {
+            if (ref.read(webVisitorProvider)) {
+              ref.invalidate(visitorLiveFeedProvider);
+              return;
+            }
             ref.read(forYouEventsProvider.notifier).refresh();
           }
         },
       );
+    } else if (visitor && state.events.isEmpty) {
+      status = const Center(
+        child: Padding(
+          padding: EdgeInsets.all(24),
+          child: Text(
+            'No games are live right now',
+            style: TextStyle(color: kWhiteColor70),
+          ),
+        ),
+      );
     }
 
-    if (status != null && cards == null) return status;
+    if (status != null && cards == null && !visitor) return status;
     final events = state.events;
     // Initial sync for first build: ref.listen only fires on subsequent
     // state changes, so we still need to seed the selection on mount.
@@ -4178,6 +4212,12 @@ class _ForYouFeedState extends ConsumerState<_ForYouFeed> {
             child: RefreshIndicator(
               onRefresh: () async {
                 if (!widget.readOnlyPresentation) {
+                  if (ref.read(webVisitorProvider)) {
+                    await AsyncValue.guard(
+                      () => ref.refresh(visitorLiveFeedProvider.future),
+                    );
+                    return;
+                  }
                   await ref.read(forYouEventsProvider.notifier).refresh();
                 }
               },
@@ -4219,6 +4259,7 @@ class _ForYouFeedState extends ConsumerState<_ForYouFeed> {
                       child: DesktopSmartEventShelf(),
                     );
                     if (cards == null) {
+                      if (visitor) return status ?? const SizedBox.shrink();
                       return widget.readOnlyPresentation
                           ? const SizedBox.shrink()
                           : shelf;
@@ -4235,7 +4276,7 @@ class _ForYouFeedState extends ConsumerState<_ForYouFeed> {
                             padding: const EdgeInsets.only(top: 20),
                             child: status,
                           )
-                        else if (!widget.readOnlyPresentation)
+                        else if (!widget.readOnlyPresentation && !visitor)
                           shelf,
                       ],
                     );
@@ -4413,8 +4454,9 @@ class _ForYouEventSection extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    final visitor = ref.watch(webVisitorProvider);
     final cachedSnapshot =
-        readOnlyPresentation
+        readOnlyPresentation || visitor
             ? null
             : ref.watch(
               forYouTopGamesSnapshotCacheProvider.select(
@@ -4424,6 +4466,12 @@ class _ForYouEventSection extends ConsumerWidget {
     final watchedSnapshotAsync =
         readOnlyPresentation
             ? presentationData?.snapshotFor(event.id) ??
+                const AsyncValue<ForYouEventGamesSnapshot>.loading()
+            : visitor
+            ? ref
+                    .watch(visitorLiveFeedProvider)
+                    .valueOrNull
+                    ?.snapshotFor(event.id) ??
                 const AsyncValue<ForYouEventGamesSnapshot>.loading()
             : ref.watch(
               streamingEnabled
