@@ -1332,15 +1332,10 @@ class _PlayerSearchCardState extends State<_PlayerSearchCard> {
 /// the mobile app — which has no cursor — keeps using its existing
 /// `TappableScale`-only treatment unchanged.
 class _DesktopEventCardShell extends StatefulWidget {
-  const _DesktopEventCardShell({
-    required this.child,
-    required this.onTap,
-    this.onDoubleTap,
-  });
+  const _DesktopEventCardShell({required this.child, required this.onTap});
 
   final Widget child;
   final VoidCallback onTap;
-  final VoidCallback? onDoubleTap;
 
   // Matches the event card's own corner radius so the hover halo overlays
   // cleanly without a visible square edge.
@@ -1364,7 +1359,6 @@ class _DesktopEventCardShellState extends State<_DesktopEventCardShell> {
         child: GestureDetector(
           behavior: HitTestBehavior.opaque,
           onTap: widget.onTap,
-          onDoubleTap: widget.onDoubleTap,
           child: MotionCard(
             borderRadius: _DesktopEventCardShell._borderRadius,
             child: Stack(
@@ -1417,7 +1411,6 @@ class _TournamentSearchTile extends StatelessWidget {
       onOpen: onTap,
       child: _DesktopEventCardShell(
         onTap: onTap,
-        onDoubleTap: onTap,
         child: _EventPosterCard(event: tournament),
       ),
     );
@@ -4915,6 +4908,7 @@ class _GamesStrip extends ConsumerWidget {
                   layout: layout,
                   selected: selectedGameIndex == i,
                   onSelect: () => onSelectGame(games[i].gameId),
+                  openOnSingleClick: true,
                   viewSource: ChessboardView.forYou,
                   liveBatchKey: liveBatchKey,
                   streamingEnabled: cardStreamingEnabled,
@@ -5332,6 +5326,7 @@ class _ForYouGroupedPanelFrame extends StatelessWidget {
                     layout: DesktopCardLayout.compact,
                     selected: selectedGameId == games[i].gameId,
                     onSelect: () => onSelectGame(games[i].gameId),
+                    openOnSingleClick: true,
                     viewSource: ChessboardView.forYou,
                     liveBatchKey: liveBatchKey,
                     streamingEnabled: streamingEnabled,

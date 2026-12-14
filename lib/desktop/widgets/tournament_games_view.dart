@@ -2103,9 +2103,6 @@ class _TournamentGamesSliverGrid extends StatelessWidget {
                   eventGames: eventGames,
                   tournamentTitle: tournamentTitle,
                   matchPlayAnchorIsWhite: matchPlayAnchors?[game.gameId],
-                  // DesktopGameKeyboardItem selects immediately on pointer-down;
-                  // the child reserves activation for double-click.
-                  selectionHandledByAncestor: true,
                   layout: layout,
                   selected: selectedGameId == game.gameId,
                   roundStartsAtById: roundStartsAtById,
@@ -3894,7 +3891,7 @@ class LiveDesktopGameCard extends ConsumerWidget {
     this.selected = false,
     this.onTap,
     this.onSelect,
-    this.selectionHandledByAncestor = false,
+    this.openOnSingleClick = false,
     this.enableContextMenu = true,
     this.viewSource = ChessboardView.tour,
     this.liveBatchKey,
@@ -3951,15 +3948,12 @@ class LiveDesktopGameCard extends ConsumerWidget {
   /// player score-card pane) when needed.
   final VoidCallback? onTap;
 
-  /// When supplied, a normal click only selects the card and a double-click
-  /// performs the usual game-open action. Other game-card surfaces keep their
-  /// existing single-click behavior by leaving this null.
+  /// Optional card selection, used before opening or on a standalone click
+  /// on surfaces that retain a separate double-click action.
   final VoidCallback? onSelect;
 
-  /// The surrounding keyboard item owns immediate pointer-down selection.
-  /// In this mode a plain child tap has no action, while double-click keeps
-  /// the usual game-open behavior and modifier-click still opens a new tab.
-  final bool selectionHandledByAncestor;
+  /// Open on the same click that selects the card.
+  final bool openOnSingleClick;
 
   /// When set together with [federationFallback], any side whose name
   /// matches and whose federation is empty inherits the fallback ISO2 code.
@@ -4050,6 +4044,11 @@ class LiveDesktopGameCard extends ConsumerWidget {
       );
     }
 
+    void selectAndOpen() {
+      onSelect?.call();
+      openGame();
+    }
+
     // The feed-scrolling pause is deliberately not part of this value: the
     // card's eval leaves apply it themselves (`_ScrollGatedEvalFallback` in
     // desktop_game_card.dart). Folding it in here put it in the memo
@@ -4069,6 +4068,7 @@ class LiveDesktopGameCard extends ConsumerWidget {
         layout: layout,
         lockedReason: lockedReason,
         compact: compact,
+        openOnSingleClick: openOnSingleClick,
       ),
       builder:
           () => DesktopGameCard(
@@ -4078,20 +4078,13 @@ class LiveDesktopGameCard extends ConsumerWidget {
             onTap:
                 compact
                     ? openGame
-                    : selectionHandledByAncestor
-                    ? null
+                    : openOnSingleClick
+                    ? selectAndOpen
                     : onSelect ?? openGame,
             onDoubleTap:
-                compact
+                compact || openOnSingleClick || onSelect == null
                     ? null
-                    : selectionHandledByAncestor
-                    ? openGame
-                    : onSelect == null
-                    ? null
-                    : () {
-                      onSelect!();
-                      openGame();
-                    },
+                    : selectAndOpen,
             onContextMenu:
                 enableContextMenu
                     ? (position) {
@@ -4148,6 +4141,7 @@ Object _liveCardSignature({
   required DesktopCardLayout layout,
   required String? lockedReason,
   required bool compact,
+  required bool openOnSingleClick,
 }) {
   return Object.hashAll(<Object?>[
     data.id,
@@ -4183,6 +4177,7 @@ Object _liveCardSignature({
     layout,
     lockedReason,
     compact,
+    openOnSingleClick,
   ]);
 }
 

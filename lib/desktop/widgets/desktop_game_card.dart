@@ -1085,9 +1085,7 @@ Widget? _listClock(
       isWhite ? data.whiteClockSeconds : data.blackClockSeconds;
   final clockCentiseconds =
       isWhite ? data.whiteClockCentiseconds : data.blackClockCentiseconds;
-  if (clockSeconds == null &&
-      clockCentiseconds <= 0 &&
-      data.lastMoveTime == null) {
+  if (clockSeconds == null && clockCentiseconds <= 0) {
     return null;
   }
   final onMove =
@@ -1843,10 +1841,7 @@ class _PlayerRow extends StatelessWidget {
         isWhite ? data.whiteClockSeconds : data.blackClockSeconds;
     final clockCentiseconds =
         isWhite ? data.whiteClockCentiseconds : data.blackClockCentiseconds;
-    final hasClockData =
-        clockSeconds != null ||
-        clockCentiseconds > 0 ||
-        data.lastMoveTime != null;
+    final hasClockData = clockSeconds != null || clockCentiseconds > 0;
     final isOngoing = !data.status.isFinished;
     final isOnMove =
         data.activePlayer != null &&

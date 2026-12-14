@@ -1663,7 +1663,7 @@ void main() {
 
 
   testWidgets(
-    'event rail uses neutral placeholders when clocks are unavailable',
+    'event rail hides clocks when they are unavailable',
     (tester) async {
       await tester.pumpWidget(
         _wrap(
@@ -1687,16 +1687,10 @@ void main() {
       );
       await tester.pump();
 
-      expect(find.text('--:--'), findsNWidgets(2));
+      expect(find.text('--:--'), findsNothing);
       expect(find.text('1'), findsNothing);
       expect(find.text('0'), findsNothing);
-      final clocks =
-          tester
-              .widgetList<AtomicCountdownText>(find.byType(AtomicCountdownText))
-              .toList();
-      expect(clocks, hasLength(2));
-      expect(clocks.map((clock) => clock.clockSeconds), everyElement(isNull));
-      expect(clocks.where((clock) => clock.isActive), isEmpty);
+      expect(find.byType(AtomicCountdownText), findsNothing);
     },
   );
 
@@ -2357,8 +2351,6 @@ void main() {
     await tester.tap(
       find.byKey(const ValueKey('database-player-white-unnamed-1')),
     );
-    await tester.pump(const Duration(milliseconds: 400));
-    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
     await tester.pump();
     final container = ProviderScope.containerOf(
       tester.element(find.byType(EventGamesTable)),
@@ -2455,22 +2447,11 @@ void main() {
       await tester.tap(find.text('Only Two'));
       await tester.pump();
 
-      var container = ProviderScope.containerOf(
+      final container = ProviderScope.containerOf(
         tester.element(find.byType(EventGamesTable)),
       );
-      var args = container.read(boardTabGameArgsByTabIdProvider).values.single;
-      expect(args.gameId, 'db-game-1');
-      expect(args.gameListSelectedId, 'db-game-1');
-
-      await tester.tap(find.text('Only Two'));
-      await tester.pump(const Duration(milliseconds: 50));
-      await tester.tap(find.text('Only Two'));
-      await tester.pump(const Duration(milliseconds: 100));
-
-      container = ProviderScope.containerOf(
-        tester.element(find.byType(EventGamesTable)),
-      );
-      args = container.read(boardTabGameArgsByTabIdProvider).values.single;
+      final args =
+          container.read(boardTabGameArgsByTabIdProvider).values.single;
       expect(args.gameId, 'db-game-2');
       expect(args.gameListSelectedId, 'db-game-2');
       expect(args.pgn, headerOnlyPgn);
@@ -2537,8 +2518,6 @@ void main() {
     await tester.pump();
 
     await tester.tap(find.text('Local Three'));
-    await tester.pump(const Duration(milliseconds: 400));
-    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
     await tester.pump();
 
     final container = ProviderScope.containerOf(
@@ -3188,7 +3167,7 @@ void main() {
     expect(find.text('Finished White'), findsOneWidget);
   });
 
-  testWidgets('event game rows are tappable in the fixed table rail', (
+  testWidgets('one click opens an event game in the fixed table rail', (
     tester,
   ) async {
     await tester.pumpWidget(
@@ -3220,8 +3199,6 @@ void main() {
     );
     await tester.pump();
 
-    await tester.tap(find.text('Black Two'));
-    await tester.pump(const Duration(milliseconds: 50));
     await tester.tap(find.text('Black Two'));
     await tester.pump(const Duration(milliseconds: 100));
 
@@ -3285,8 +3262,6 @@ void main() {
     await tester.pump();
 
     await tester.tap(find.text('Black Two'));
-    await tester.pump(const Duration(milliseconds: 50));
-    await tester.tap(find.text('Black Two'));
     await tester.pump(const Duration(milliseconds: 100));
 
     final args = container.read(boardTabGameArgsByTabIdProvider);
@@ -3297,7 +3272,7 @@ void main() {
   });
 
 
-  testWidgets('single click moves the only highlighted game row', (
+  testWidgets('single click opens and highlights the selected game row', (
     tester,
   ) async {
     await tester.pumpWidget(
@@ -3348,8 +3323,8 @@ void main() {
       tester.element(find.byType(EventGamesTable)),
     );
     final args = container.read(boardTabGameArgsByTabIdProvider).values.single;
-    expect(args.gameId, 'event-game-1');
-    expect(args.gameListSelectedId, 'event-game-1');
+    expect(args.gameId, 'event-game-2');
+    expect(args.gameListSelectedId, 'event-game-2');
   });
 
   testWidgets('Shift click ranges from the active event game in the open round', (

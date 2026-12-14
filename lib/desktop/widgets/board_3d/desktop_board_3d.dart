@@ -30,6 +30,7 @@ enum _StudioPanel { theme, lighting, camera }
 
 typedef Board3DPlayer = ({String name, String detail, String clock});
 typedef Board3DPlayers = ({Board3DPlayer white, Board3DPlayer black});
+typedef BoardPictureInPictureControl = ({VoidCallback onPress, bool selected});
 
 final _viewControlPointers = Expando<bool>();
 
@@ -209,6 +210,7 @@ class DesktopBoardPresentation extends ConsumerStatefulWidget {
     this.onNextBoard,
     this.onFlip,
     this.onPlayPause,
+    this.pictureInPictureControl,
     this.badge,
     this.badgeSquare,
     this.players,
@@ -236,6 +238,7 @@ class DesktopBoardPresentation extends ConsumerStatefulWidget {
   final VoidCallback? onNextBoard;
   final VoidCallback? onFlip;
   final VoidCallback? onPlayPause;
+  final BoardPictureInPictureControl? pictureInPictureControl;
   final String? badge;
   final Square? badgeSquare;
   final Board3DPlayers? players;
@@ -1830,6 +1833,7 @@ class _DesktopBoardPresentationState
     final step = widget.onStep;
     final previous = widget.onPreviousBoard;
     final next = widget.onNextBoard;
+    final pictureInPicture = widget.pictureInPictureControl;
     return boardViewControlRegion(
       DecoratedBox(
         decoration: _studioDecoration,
@@ -1965,6 +1969,15 @@ class _DesktopBoardPresentationState
                       immersive: !_immersive,
                     ),
                   ),
+                  if (_immersive && pictureInPicture != null)
+                    _toolbarAction(
+                      Icons.picture_in_picture_alt_rounded,
+                      pictureInPicture.selected
+                          ? 'Close picture in picture'
+                          : 'Open picture in picture',
+                      pictureInPicture.onPress,
+                      selected: pictureInPicture.selected,
+                    ),
                 ],
               ),
             ],

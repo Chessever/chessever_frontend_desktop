@@ -694,7 +694,7 @@ void main() {
     },
   );
 
-  testWidgets('tournament grid cards reserve opening for double click', (
+  testWidgets('tournament grid cards use a single click to open', (
     tester,
   ) async {
     tester.view.physicalSize = const Size(1000, 700);
@@ -737,18 +737,15 @@ void main() {
     await tester.pump();
 
     final card = tester.widget<DesktopGameCard>(find.byType(DesktopGameCard));
-    expect(card.onTap, isNull);
-    expect(
-      card.onDoubleTap,
-      isNotNull,
-      reason:
-          'The keyboard item owns single-click selection, so the card must '
-          'reserve game opening for double click.',
-    );
+    expect(card.onTap, isNotNull);
+    expect(card.onDoubleTap, isNull);
     expect(card.dragPayload, isNotNull);
 
-    await tester.tap(find.byType(DesktopGameCard));
-    await tester.pump(const Duration(milliseconds: 400));
+    final pointer = await tester.startGesture(
+      tester.getCenter(find.byType(DesktopGameCard)),
+    );
+    await pointer.cancel();
+    await tester.pump();
     expect(selectedGameIds, <String>['game-0']);
 
     await tester.pumpWidget(const SizedBox.shrink());

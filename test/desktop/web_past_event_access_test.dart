@@ -768,8 +768,6 @@ void main() {
     );
     await tester.pump();
     await tester.tap(find.text('Archive Black'));
-    await tester.pump(const Duration(milliseconds: 50));
-    await tester.tap(find.text('Archive Black'));
     await tester.pump(const Duration(milliseconds: 100));
     expect(prompts, 1);
     expect(

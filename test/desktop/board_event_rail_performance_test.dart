@@ -24,6 +24,7 @@ import 'package:chessever/desktop/state/board_pane_session.dart';
 import 'package:chessever/desktop/state/board_keyboard_shortcuts.dart';
 import 'package:chessever/desktop/state/tournament_games.dart';
 import 'package:chessever/desktop/state/desktop_tabs.dart';
+import 'package:chessever/desktop/widgets/board_3d/desktop_board_3d.dart';
 import 'package:chessever/desktop/widgets/desktop_chess_board.dart';
 import 'package:chessever/desktop/widgets/event_games_table.dart';
 import 'package:chessever/desktop/widgets/notation_ladder_view.dart';
@@ -1071,7 +1072,7 @@ void main() {
   });
 
   testWidgets(
-    'picture-in-picture renders the board without a one-child split',
+    'picture-in-picture uses a flat board without the view selector or split',
     (tester) async {
       SharedPreferences.setMockInitialValues(const <String, Object>{});
       tester.view.devicePixelRatio = 1;
@@ -1107,6 +1108,9 @@ void main() {
           overrides: [
             currentBroadcastGames,
             boardPictureInPictureModeProvider.overrideWith((ref) => true),
+            boardPresentationProvider('board:pip').overrideWith(
+              (ref) => BoardPresentation.threeD,
+            ),
             boardTabGameArgsByTabIdProvider.overrideWith(
               (ref) => <String, BoardTabGameArgs>{'pip': args},
             ),
@@ -1138,6 +1142,9 @@ void main() {
 
       expect(tester.takeException(), isNull);
       expect(find.byType(DesktopChessBoard), findsOneWidget);
+      expect(find.byType(cg.Chessboard), findsOneWidget);
+      expect(find.byType(DesktopBoardPresentation), findsNothing);
+      expect(find.byType(DesktopBoardViewSelector), findsNothing);
       // The exception check above only proves the debug-mode assert is gone.
       // Release builds strip asserts, so pin the actual structural claim as
       // well: PiP must not construct a splitter at all, in any build mode.

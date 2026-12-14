@@ -223,9 +223,8 @@ class AdaptiveGamesTable<T> extends StatelessWidget {
   /// should keep the table readable via horizontal scroll.
   final double? minTableWidth;
 
-  /// Single-click row handler. In table view this should select/highlight the
-  /// row only. Opening a game belongs to [onRowDoubleTap] or caller-owned
-  /// Enter-key handling.
+  /// Single-click row handler. The caller decides whether to select or open
+  /// the row.
   final void Function(
     T row, {
     required bool inNewTab,

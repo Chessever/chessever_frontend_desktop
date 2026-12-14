@@ -6,6 +6,8 @@ import 'package:chessever/theme/app_theme.dart';
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 
+const _narrowGuideWidth = 520.0;
+
 class DesktopWhatsNewHomePane extends StatelessWidget {
   const DesktopWhatsNewHomePane({
     super.key,
@@ -16,12 +18,16 @@ class DesktopWhatsNewHomePane extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final narrow = MediaQuery.sizeOf(context).width < _narrowGuideWidth;
     return Container(
       color: kBackgroundColor,
       alignment: Alignment.center,
       child: DesktopScrollHost(
         child: SingleChildScrollView(
-          padding: const EdgeInsets.symmetric(horizontal: 40, vertical: 32),
+          padding: EdgeInsets.symmetric(
+            horizontal: narrow ? 16 : 40,
+            vertical: 32,
+          ),
           child: ConstrainedBox(
             constraints: const BoxConstraints(maxWidth: 760),
             child: Column(
@@ -47,7 +53,7 @@ class DesktopWhatsNewHomePane extends StatelessWidget {
                 _FeedbackIntro(feedbackScreenshotKey: feedbackScreenshotKey),
                 const SizedBox(height: 28),
                 const Text(
-                  'Quick start / power tips',
+                  'Quick start and shortcuts',
                   style: TextStyle(
                     color: kWhiteColor,
                     fontSize: 17,
@@ -127,6 +133,41 @@ class _PowerTipsList extends StatelessWidget {
 
   static const _tips = [
     _PowerTipData(
+      shortcut: 'Home and Events',
+      text:
+          'Click or tap an event or game once to open it. You can also open a game with one click from the board’s game list.',
+    ),
+    _PowerTipData(
+      shortcut: 'Follow a tournament',
+      text:
+          'Browse the Event Hub, Major Events, or the Full FIDE Calendar in Events. Open a tournament and choose Games, Standings, or Schedule when available. Game cards show each player’s clock when a time is available.',
+    ),
+    _PowerTipData(
+      shortcut: 'Phone browsers',
+      text:
+          'Use Today to browse live events. Swipe between event sections and tap the event’s back arrow to return to where you opened it. In Standings, choose Detailed table from the event menu to see round results and tiebreaks.',
+    ),
+    _PowerTipData(
+      shortcut: 'Phone game views',
+      text:
+          'Use Game view in the Home menu or the board button on an event’s Games tab to switch between a two-column grid, single boards, and compact pairings.',
+    ),
+    _PowerTipData(
+      shortcut: 'Open tabs',
+      text:
+          'Find an open workspace by its page or event name in the tab strip, or under Open tabs in the phone menu. Browser tab titles can also show the event section, such as Games or Schedule.',
+    ),
+    _PowerTipData(
+      shortcut: 'Watch and creators',
+      text:
+          'Use More → Watch to filter broadcasts by language and expand a card for viewing links. In More → Chess Creators, filter the rankings and expand a creator to see their accounts.',
+    ),
+    _PowerTipData(
+      shortcut: 'Guides and archives',
+      text:
+          'Open Settings → Important links for Learn guides and the Chess.com Events results and prize archive.',
+    ),
+    _PowerTipData(
       shortcut: 'Right-drag',
       text:
           'Draw an arrow. Hold Ctrl or Shift for red, Alt or Cmd for blue, or combine them for yellow. Board actions are in ⋯.',
@@ -141,8 +182,12 @@ class _PowerTipsList extends StatelessWidget {
       text: 'Open a game or tab separately, where supported.',
     ),
     _PowerTipData(
+      shortcut: 'Ctrl/Cmd + Shift + F',
+      text: 'Search for games, players, or events from any workspace.',
+    ),
+    _PowerTipData(
       shortcut: 'Ctrl/Cmd + F',
-      text: 'Search — useful when preparing for opponents.',
+      text: 'Search within the current view where available.',
     ),
     _PowerTipData(shortcut: 'O', text: 'Open Explorer from the board.'),
     _PowerTipData(
@@ -189,6 +234,15 @@ class _PowerTip extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final narrow = MediaQuery.sizeOf(context).width < _narrowGuideWidth;
+    final description = Text(
+      tip.text,
+      style: const TextStyle(
+        color: kWhiteColor70,
+        fontSize: 13,
+        height: 1.45,
+      ),
+    );
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
       decoration: BoxDecoration(
@@ -196,21 +250,13 @@ class _PowerTip extends StatelessWidget {
         borderRadius: BorderRadius.circular(10),
         border: Border.all(color: kDividerColor),
       ),
-      child: Row(
+      child: Flex(
+        direction: narrow ? Axis.vertical : Axis.horizontal,
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           _ShortcutPill(shortcut: tip.shortcut),
-          const SizedBox(width: 12),
-          Expanded(
-            child: Text(
-              tip.text,
-              style: const TextStyle(
-                color: kWhiteColor70,
-                fontSize: 13,
-                height: 1.45,
-              ),
-            ),
-          ),
+          const SizedBox(width: 12, height: 6),
+          if (narrow) description else Expanded(child: description),
         ],
       ),
     );

@@ -5740,6 +5740,8 @@ class _EventGamePlayerLine extends StatelessWidget {
                       textAlign: TextAlign.right,
                       style: trailingStyle,
                     )
+                    : clockSeconds == null
+                    ? const SizedBox.shrink()
                     : Align(
                       alignment: Alignment.centerRight,
                       child: FittedBox(
@@ -5749,7 +5751,7 @@ class _EventGamePlayerLine extends StatelessWidget {
                           clockSeconds: clockSeconds,
                           clockCentiseconds: 0,
                           lastMoveTime: game.lastMoveTime,
-                          isActive: clockSeconds != null && clockActive,
+                          isActive: clockActive,
                           style: trailingStyle,
                         ),
                       ),
@@ -6972,15 +6974,8 @@ class _DatabaseGamesList extends ConsumerWidget {
                 return;
               }
               onHighlightGame(game);
-              if (compact) unawaited(openGame(inNewTab: false));
+              unawaited(openGame(inNewTab: false));
             },
-            onDoubleTap:
-                compact
-                    ? null
-                    : ({required bool inNewTab}) {
-                      onHighlightGame(game);
-                      unawaited(openGame(inNewTab: inNewTab));
-                    },
             onSecondaryTap: (position) async {
               final action = await showDesktopContextMenu<_GameRowAction>(
                 context: context,
@@ -7099,7 +7094,6 @@ class _DatabaseGameRow extends StatefulWidget {
     required this.game,
     required this.selected,
     required this.onTap,
-    required this.onDoubleTap,
     required this.onSecondaryTap,
     required this.openContextMenuOnLongPress,
     this.dragPayload,
@@ -7112,7 +7106,6 @@ class _DatabaseGameRow extends StatefulWidget {
   final GameTabDragPayload? dragPayload;
   final void Function({required bool inNewTab, required bool shiftPressed})
   onTap;
-  final void Function({required bool inNewTab})? onDoubleTap;
   final ValueChanged<Offset> onSecondaryTap;
   final bool openContextMenuOnLongPress;
 
@@ -7181,11 +7174,6 @@ class _DatabaseGameRowState extends State<_DatabaseGameRow> {
                     inNewTab: _newTabForGesture(),
                     shiftPressed: _shiftForGesture(),
                   ),
-              onDoubleTap:
-                  widget.onDoubleTap == null
-                      ? null
-                      : () =>
-                          widget.onDoubleTap!(inNewTab: _newTabForGesture()),
               onSecondaryTapUp:
                   (details) => widget.onSecondaryTap(details.globalPosition),
               onLongPressStart:
@@ -7414,17 +7402,8 @@ class _EventRoundTable extends StatelessWidget {
                 return;
               }
               onHighlightGame(game);
-              if (compact || inNewTab) {
-                unawaited(onOpenGame(game, inNewTab: inNewTab));
-              }
+              unawaited(onOpenGame(game, inNewTab: inNewTab));
             },
-            onRowDoubleTap:
-                compact
-                    ? null
-                    : (game, {required bool inNewTab}) {
-                      onHighlightGame(game);
-                      unawaited(onOpenGame(game, inNewTab: inNewTab));
-                    },
             onRowSecondaryTap: (game, position) async {
               final action = await showDesktopContextMenu<_GameRowAction>(
                 context: context,
