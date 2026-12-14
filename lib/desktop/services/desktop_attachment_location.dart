@@ -90,11 +90,13 @@ DesktopAttachment? _attachmentLocation(Uri original) {
   // News and Reports are workspace tabs; the path keeps the article or the
   // report type for the navigator to select.
   if (root == 'news' || root == 'auxnews') {
-    return local(['app', ...path].join('/'));
+    return local(page);
   }
   // The website's content pages (About, FAQ, legal, marketing) open in a
   // site-page tab.
-  if (!prefixed && SitePage.ofPath('/$page') != null) return local(page);
+  if (!prefixed && SitePage.ofPath('/$page') != null) {
+    return SitePage.usesWebsite(uri) ? handoff(path) : local(page);
+  }
   if (root == 'reports') return local(['app', ...path].join('/'));
   if (root == 'repertoire') return local(['app', ...path].join('/'));
   if (page == 'home/my-space') return handoff(['app', 'my-space']);

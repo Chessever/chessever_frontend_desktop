@@ -2,9 +2,9 @@
 <html lang="en">
 <head>
   <!--
-    The browser build is served from the root of app.chessever.com and under
-    /webapp/ on chessever.com. The build sets this to "/"; web_worker/index.js
-    rewrites it to "/webapp/" for chessever.com, so every relative URL below
+    The build uses the root mount on app.chessever.com and for the apex cutover.
+    web_worker/index.js rewrites the base to "/webapp/" when the website
+    serves the legacy mount, so every relative URL below
     (and the app's own, through lib/web/web_mount.dart) follows the mount.
   -->
   <base href="$FLUTTER_BASE_HREF">

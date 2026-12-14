@@ -7,6 +7,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:chessever/desktop/services/broadcast_video_streams.dart';
 import 'package:chessever/desktop/state/broadcast_video_streams_provider.dart';
 import 'package:chessever/desktop/widgets/broadcast_video_panel.dart';
+import 'package:chessever/desktop/widgets/broadcast_video_toolbar.dart';
 import 'package:chessever/widgets/persistent_tab_state.dart';
 import 'package:country_flags/country_flags.dart';
 import 'package:flutter/material.dart';
@@ -164,6 +165,77 @@ void main() {
     final load = _FakeWebViewPlatform.controllers.single.loads.single;
     expect(load.path, startsWith('/embed/video/round/event-round/'));
     expect(load.queryParameters['autoplay'], '1');
+  });
+
+  testWidgets('Watch loads the URL-selected stream and keeps click-to-play', (
+    tester,
+  ) async {
+    addTearDown(() => disposeTree(tester));
+    const playlist = ResolvedBroadcastVideoStreams(
+      source: BroadcastVideoSourceRef(scope: 'round', id: 'watch-round'),
+      streams: [
+        BroadcastVideoStream(
+          id: 'first',
+          label: 'First channel',
+          provider: BroadcastVideoProvider.kick,
+          sourceId: 'first-channel',
+          url: 'https://kick.com/first-channel',
+        ),
+        BroadcastVideoStream(
+          id: 'second',
+          label: 'Second channel',
+          provider: BroadcastVideoProvider.kick,
+          sourceId: 'second-channel',
+          url: 'https://kick.com/second-channel',
+        ),
+      ],
+    );
+    var selected = 'second';
+    await tester.pumpWidget(
+      ProviderScope(
+        child: MaterialApp(
+          home: Scaffold(
+            body: StatefulBuilder(
+              builder: (context, setState) {
+                return BroadcastVideoPanel(
+                  tourId: '',
+                  tournamentStorageId: 'round/watch-round',
+                  watch: (
+                    playlist: playlist,
+                    streamId: selected,
+                    onSelect: (stream) => setState(() => selected = stream.id),
+                  ),
+                );
+              },
+            ),
+          ),
+        ),
+      ),
+    );
+    await _pumpUntilLoads(tester, 1);
+    expect(
+      _FakeWebViewPlatform.controllers.single.loads.single.path,
+      '/embed/video/round/watch-round/second',
+    );
+    expect(
+      _FakeWebViewPlatform
+          .controllers
+          .single
+          .loads
+          .single
+          .queryParameters['autoplay'],
+      '0',
+    );
+    tester
+        .widget<BroadcastVideoToolbar>(find.byType(BroadcastVideoToolbar))
+        .onSelect(playlist.streams.first);
+    await tester.pumpAndSettle();
+    expect(_FakeWebViewPlatform.controllers, hasLength(1));
+    expect(_FakeWebViewPlatform.controllers.single.loads, hasLength(2));
+    expect(
+      _FakeWebViewPlatform.controllers.single.loads.last.path,
+      '/embed/video/round/watch-round/first',
+    );
   });
 
   testWidgets('analysis-only panels show flags and play without a link row', (

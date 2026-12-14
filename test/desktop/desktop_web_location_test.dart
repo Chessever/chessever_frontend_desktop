@@ -58,9 +58,8 @@ void main() {
     expect(desktopWebListKind(Uri.parse('/collections/chess-classics')), null);
   });
 
-  test('Discovery News and Reports use the website app paths', () {
-    // chessever_web_frontend lib/discovery.ts links /app/news and /app/reports.
-    expect(desktopWebBasePath(TabKind.news), '/app/news');
+  test('News uses the public path and old app links still open', () {
+    expect(desktopWebBasePath(TabKind.news), '/news');
     expect(desktopWebBasePath(TabKind.reports), '/app/reports');
     for (final path in ['/app/news', '/news']) {
       expect(desktopWebListKind(Uri.parse(path)), TabKind.news);

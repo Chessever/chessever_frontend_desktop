@@ -28,6 +28,10 @@ class NewsLink {
     return '$root$source/$id${slug == null ? '' : '/${Uri.encodeComponent(slug!)}'}';
   }
 
+  /// Reads an internal browser location, including legacy /app/news paths.
+  static NewsLink? fromAppLocation(Uri uri) =>
+      parse(uri.replace(scheme: 'https', host: 'chessever.com', port: 443));
+
   static NewsLink? parse(Uri uri) {
     if (uri.userInfo.isNotEmpty) return null;
     final List<String> parts;
@@ -40,7 +44,11 @@ class NewsLink {
     }
     if (parts.lastOrNull == '') parts.removeLast();
     if (uri.scheme == 'https') {
-      if (!const {'chessever.com', 'www.chessever.com'}.contains(uri.host) ||
+      if (!const {
+            'chessever.com',
+            'www.chessever.com',
+            'app.chessever.com',
+          }.contains(uri.host) ||
           uri.port != 443) {
         return null;
       }

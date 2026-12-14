@@ -38,9 +38,10 @@ creating anonymous accounts.
 
 Public About, FAQ, Privacy, Terms, marketing, and directory pages are readable without a
 session. Settings → Important links shows four rows at a time and scrolls through
-the marketing and website footer links. Web app destinations open inside the
-browser workspace or in the default browser from desktop. Website-only
-destinations, downloads, and external links retain their public addresses.
+the marketing and website footer links. Desktop, Mobile, Download, FIDE player
+profiles, Opening Training, Game Analysis, MCP setup, and Terminal also open
+inside the native workspace. Website-only destinations, downloads, and external
+links retain their public addresses.
 The marketing layouts follow the website page bodies, with the original
 product screenshots bundled in `assets/marketing/`.
 
@@ -49,12 +50,17 @@ and Feedback. Premium has a separate sidebar entry. Learn, Chess.com Events,
 and Premium also open app pages from Important links. Watch uses the website's
 section tabs, language filter, and expandable thumbnail cards. The public
 broadcast index supplies videos as results arrive and the website supplies
-event artwork where available. The expanded cards link to the public Watch
-player and the provider. Chess Creators uses the website's filters, statistics,
-and horizontally scrollable rankings and account rows through the app's
+event artwork where available. The expanded cards open the in-app player at
+the public Watch URL, with a separate link to the provider. Playback uses the
+existing video panel. Where the Watch catalog identifies a round, the player
+also shows its boards, lets readers switch rounds and boards, and opens a
+selected game in the existing board workspace. Chess Creators uses the
+website's filters, statistics, and horizontally scrollable rankings and account rows through the app's
 read-only Worker relay. Learn uses the website's published guides and
-Chess.com Events uses its bundled prize archive. Official videos, detailed event sources, and
-Premium pricing and checkout retain their public website destinations.
+Chess.com Events uses its bundled prize archive for competition overviews,
+results, earnings, edition details, and player prize histories. Official
+videos, event sources, and Premium pricing and checkout keep their public
+destinations.
 
 Give Premium opens the public `/gift` composer from Premium and Important
 links. Recipient details, the card preview, and delivery scheduling work in
@@ -275,9 +281,9 @@ Opening a board uses the existing event game list and access rules.
   detached`), unconfirmed in Safari.
 - Leela in the browser would need an ONNX-converted network and a search
   written in Dart.
-- Discovery News and Reports are signed-in workspace tabs. Their public
-  website versions remain available without a session. The app currently
-  maps `/app/auxnews` to its main News feed.
+- News and its articles are readable without a session at the website's
+  `/news` paths. Reports remains a signed-in workspace tab. Auxiliary News
+  on the public domain is still served by the website Worker.
 
 ## Service dependencies for the ticket fixes
 
@@ -310,7 +316,7 @@ Deploy the matching services before releasing the updated browser client:
 The Flutter shell uses the same paths as chessever.com wherever the two sites
 have the same destination. `app.` changes the renderer, not the game, player,
 event, collection or calendar identity. Flutter's Navigator URL reporting stays
-disabled; `WebUrlSync` is the sole browser-history owner.
+disabled. `WebUrlSync` owns workspace browser history.
 
 | Surface | Path |
 | --- | --- |
@@ -325,6 +331,7 @@ disabled; `WebUrlSync` is the sole browser-history owner.
 | Event player and team scorecards | `/broadcast/<slug>/<id>/player/<fideId>`, `/team/<teamName>` |
 | Legacy event indexes | The web Worker redirects `/broadcast` to Major Events, `/broadcast/hubs` to Event Hub, and `/calendar` to Full FIDE Calendar before serving the Flutter app. All three use `/events` |
 | Legacy calendar details | `/calendar/<slug>/fide-<id>` or `/calendar/<slug>/date-YYYY-MM-DD` opens the matching unified Events page |
+| News | `/news`, `/news/<id>/<slug>`, `/news/partners/<source>/<id>/<slug>` |
 | Published collection | `/collections/<slug>` |
 | Database | `/databases/<folderId>`, `/databases/twic` |
 | Likes | `/app/likes` (About), `/app/likes/<period>[?date=YYYY-MM-DD&view=players]` |
@@ -335,6 +342,7 @@ disabled; `WebUrlSync` is the sole browser-history owner.
 | Marketing pages | `/followchess-alternative`, `/apps`, `/chessbase-alternative` |
 | Rankings | `/rankings`, `/chess-players`, `/chess-players/<category>`, `/chess-players/countries`, `/chess-players/country/<federation>` |
 | Watch, Creators, Learn, Chess.com Events, Premium | `/watch`, `/watch/creators`, `/learn`, `/events/chesscom`, `/premium` |
+| Watch playback | `/watch/<group\|tour\|round>/<scopeId>/<streamId>` |
 | Give Premium | `/gift` |
 | Play, Inbox, account, help | `/play`, `/app/inbox`, `/account`, `/how-to-use` |
 
@@ -360,6 +368,46 @@ Tests: `flutter test test/desktop/desktop_web_location_test.dart
  test/desktop/desktop_tabs_test.dart test/desktop/desktop_deep_link_router_test.dart
  test/desktop/desktop_deep_link_incoming_test.dart`.
 
+
+## Public-domain cutover
+
+`wrangler.web.apex.jsonc` is the separate configuration for moving the
+migrated web app pages to `chessever.com`. The normal
+`scripts/deploy_web.sh` invocation still targets `app.chessever.com`. The
+apex route serves Flutter at the original public paths, including Watch
+About and playback, creator language pages, Learn, the Chess.com Events
+archive and detail pages, Premium, Give Premium, the News feed and articles,
+and the migrated marketing and legal pages. The public landing pages include
+`/desktop`, `/mobile`, `/download`, `/download/app`,
+`/fide-chess-player-profiles`, `/use-cases/chess-opening-training`,
+`/use-cases/game-analysis`, `/mcp/setup`, and `/tui`.
+Legacy Chess.com `series` and `view` selectors redirect to the corresponding
+archive path with year and search filters preserved.
+
+The Worker handles the site's legacy routes for migrated destinations before
+serving Flutter. Examples include `/watch-live-chess`, `/watch/streamers`
+and its language routes, `/pricing`, `/chess-memorial`, earlier ranking
+categories, event and calendar aliases, old mobile share links and
+`/webapp/*`. Calendar and broadcast links use the bound website's Events
+resolver to identify the destination when a catalog lookup is required.
+
+Keep the `chessever-web` Worker deployed. The apex app Worker forwards
+requests the app does not handle through its service binding. This preserves
+site redirects and real 404s for unported routes, including Auxiliary News,
+Discovery, gift receipts and claims, pricing and account checkout, sitemaps,
+robots.txt, feeds, app association files, downloads and website APIs. The
+Flutter shell still requires sign-in for protected workspaces. Public pages
+that the app serves render in Flutter, so matching URLs and retaining the
+sitemap do not establish server-rendered SEO parity.
+
+For the release, move the existing `chessever.com/*` route from
+`chessever-web` to the apex app Worker and remove that route from the old
+Worker's deployment config so a later website deploy cannot reclaim it.
+The existing `www` and Memorial host redirects can stay on the website
+Worker. Before moving production traffic, verify the apex OAuth return URL
+allowlist and check anonymous visits, sign-in return, and HTTP status and
+redirect chains for representative sitemap URLs. The current app and website
+hosts can continue to run during the cutover.
 
 ## Local preview of an existing web build
 

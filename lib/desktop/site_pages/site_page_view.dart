@@ -8,6 +8,7 @@ import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
+import 'package:chessever/desktop/services/broadcast_watch.dart';
 import 'package:chessever/desktop/news/news_rich_blocks.dart'
     show NewsLinkSurface, NewsOutArrow;
 import 'package:chessever/desktop/services/desktop_web_link_launcher.dart';
@@ -17,8 +18,10 @@ import 'package:chessever/desktop/site_pages/site_page_state.dart';
 import 'package:chessever/desktop/site_pages/widgets/site_blocks.dart';
 import 'package:chessever/desktop/site_pages/widgets/site_marketing_layout.dart';
 import 'package:chessever/desktop/site_pages/widgets/site_public_directory.dart';
+import 'package:chessever/desktop/site_pages/widgets/site_chesscom_archive.dart';
 import 'package:chessever/desktop/site_pages/widgets/site_watch_page.dart';
 import 'package:chessever/desktop/site_pages/widgets/site_gift_page.dart';
+import 'package:chessever/desktop/site_pages/widgets/site_fide_player_search.dart';
 import 'package:chessever/desktop/site_pages/widgets/site_page_toc.dart';
 import 'package:chessever/desktop/site_pages/widgets/site_rich_text.dart';
 import 'package:chessever/desktop/widgets/desktop_keyboard_action.dart';
@@ -148,6 +151,7 @@ class SitePageView extends ConsumerStatefulWidget {
     required this.document,
     this.tabId,
     this.initialAnchor,
+    this.location,
     this.onOpenLink,
   });
 
@@ -159,6 +163,9 @@ class SitePageView extends ConsumerStatefulWidget {
 
   /// The URL fragment when the page is shown outside the workspace.
   final String? initialAnchor;
+
+  /// Address when the page is shown outside a workspace tab.
+  final Uri? location;
 
   /// Navigation for links that leave this page. Workspace tabs use the
   /// editorial opener by default.
@@ -354,20 +361,50 @@ class _SitePageViewState extends ConsumerState<SitePageView> {
 
   // --------------------------------------------------------------- sections
 
+  Uri? _siteLocation(WidgetRef ref) {
+    final tabId = widget.tabId;
+    return tabId == null
+        ? widget.location
+        : ref.watch(
+          desktopSitePageLocationByTabIdProvider.select(
+            (locations) => locations[tabId],
+          ),
+        );
+  }
+
   List<_Section> _layoutSections(SitePageDocument document) {
     if (isSiteWatchPage(document.page)) {
       return [
         _Section(
           null,
           marketing:
-              (context) => SiteWatchPage(
-                key: ValueKey(document.page),
-                page: document.page,
-                onLink: _openHref,
-                onOpenWebsite:
-                    () => unawaited(
-                      openSitePageInBrowser(context, document.page.websiteUri),
-                    ),
+              (_) => Consumer(
+                builder: (context, ref, child) {
+                  final location = _siteLocation(ref);
+                  final website = document.page.websiteUri.resolveUri(
+                    location == null
+                        ? Uri(path: document.page.path)
+                        : Uri(path: location.path, query: location.query),
+                  );
+                  return SiteWatchPage(
+                    key: ValueKey(document.page),
+                    page: document.page,
+                    location: location,
+                    onLink: _openHref,
+                    onOpenWebsite:
+                        () => unawaited(
+                          openSitePageInBrowser(
+                            context,
+                            website.replace(
+                              queryParameters: {
+                                ...website.queryParameters,
+                                'view': 'website',
+                              },
+                            ),
+                          ),
+                        ),
+                  );
+                },
               ),
         ),
       ];
@@ -385,6 +422,11 @@ class _SitePageViewState extends ConsumerState<SitePageView> {
       }
     }
     final sections = <_Section>[_Section(null)];
+    if (document.page == SitePage.fidePlayerProfiles) {
+      sections.first.entries.add(
+        _Entry(18, (_) => SiteFidePlayerSearch(onLink: _openHref)),
+      );
+    }
     SitePageBlock? previous;
     // Consecutive calls to action share one row.
     List<SiteCallToAction>? actionRow;
@@ -700,6 +742,38 @@ class _SitePageViewState extends ConsumerState<SitePageView> {
   @override
   Widget build(BuildContext context) {
     _watchPendingAnchor();
+    final tabId = widget.tabId;
+    if (tabId != null && widget.document.page == SitePage.watch) {
+      ref.listen(
+        desktopSitePageLocationByTabIdProvider.select(
+          (locations) =>
+              parseBroadcastWatchPath(locations[tabId]?.path ?? '')?.source,
+        ),
+        (previous, next) {
+          if (previous == next) return;
+          WidgetsBinding.instance.addPostFrameCallback((_) {
+            if (mounted && _scroll.hasClients) {
+              _scroll.jumpTo(_scroll.position.minScrollExtent);
+            }
+          });
+        },
+      );
+    }
+    if (tabId != null && widget.document.page == SitePage.chesscomEvents) {
+      ref.listen(
+        desktopSitePageLocationByTabIdProvider.select(
+          (locations) => locations[tabId]?.path,
+        ),
+        (previous, next) {
+          if (previous == next) return;
+          WidgetsBinding.instance.addPostFrameCallback((_) {
+            if (mounted && _scroll.hasClients) {
+              _scroll.jumpTo(_scroll.position.minScrollExtent);
+            }
+          });
+        },
+      );
+    }
     return _buildPage(context);
   }
 
@@ -753,11 +827,21 @@ class _SitePageViewState extends ConsumerState<SitePageView> {
                 SliverPadding(
                   padding: EdgeInsets.fromLTRB(left, 24, right, 80),
                   sliver: SliverToBoxAdapter(
-                    child: SitePublicDirectory(
-                      key: ValueKey(widget.document.page),
-                      page: widget.document.page,
-                      onLink: _openHref,
-                    ),
+                    child:
+                        widget.document.page == SitePage.chesscomEvents
+                            ? Consumer(
+                              builder:
+                                  (context, ref, _) => SiteChesscomArchive(
+                                    uri:
+                                        _siteLocation(ref) ??
+                                        SitePage.chesscomEvents.websiteUri,
+                                    onLink: _openHref,
+                                  ),
+                            )
+                            : SitePublicDirectory(
+                              key: ValueKey(widget.document.page),
+                              onLink: _openHref,
+                            ),
                   ),
                 ),
             ],

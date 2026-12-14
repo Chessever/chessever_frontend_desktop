@@ -9,6 +9,7 @@ import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:motor/motor.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
+import 'package:chessever/desktop/site_pages/site_page_model.dart';
 import 'package:chessever/desktop/services/desktop_web_navigation.dart';
 import 'package:chessever/desktop/site_pages/site_page_view.dart';
 import 'package:chessever/desktop/widgets/desktop_scroll_controller.dart';
@@ -704,7 +705,7 @@ class SettingsImportantLinks extends HookConsumerWidget {
 
   // Root-relative links open an existing workspace destination. Absolute
   // links retain the website footer's external destinations.
-  static const _links = [
+  static final _links = [
     ('Followchess alternative', '/followchess-alternative'),
     ('ChessEver on every platform', '/apps'),
     ('ChessBase alternative', '/chessbase-alternative'),
@@ -721,6 +722,7 @@ class SettingsImportantLinks extends HookConsumerWidget {
     ('Learn', '/learn'),
     ('Premium', '/premium'),
     ('Give Premium', '/gift'),
+    for (final page in SitePage.landingPages) (page.label, page.path),
     ('X', 'https://x.com/chesseverapp'),
     ('YouTube', 'https://www.youtube.com/channel/UCCUf6cM0bguhTJzgFsx0H7g'),
     ('Discord', 'https://discord.gg/XA3rSgadJR'),
@@ -783,15 +785,19 @@ class SettingsImportantLinks extends HookConsumerWidget {
               itemBuilder: (context, index) {
                 final (label, href) = _links[index];
                 final inWebApp = href.startsWith('/');
+                final opensInApp =
+                    inWebApp &&
+                    (kIsWeb ||
+                        SitePage.landingPages.any((page) => page.path == href));
                 return _SettingsLinkRow(
                   icon: Icons.link_rounded,
                   title: label,
                   trailingIcon:
-                      kIsWeb && inWebApp
+                      opensInApp
                           ? Icons.chevron_right_rounded
                           : Icons.open_in_new_rounded,
                   onTap: () {
-                    if (kIsWeb && inWebApp) {
+                    if (opensInApp) {
                       unawaited(
                         openDesktopWebLocation(
                           Uri.parse(href),

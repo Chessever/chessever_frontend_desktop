@@ -3,6 +3,8 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
+import 'package:chessever/desktop/auth/web_sign_in_preview_gate.dart';
+import 'package:chessever/desktop/news/news_content.dart';
 import 'package:chessever/desktop/news/news_providers.dart';
 import 'package:chessever/desktop/news/news_repository.dart';
 import 'package:chessever/desktop/panes/desktop_news_pane.dart';
@@ -39,24 +41,30 @@ final _rows = [
   ),
 ];
 
-Widget _app() => ProviderScope(
-  overrides: [
-    desktopNewsCatalogFactoryProvider.overrideWithValue(
-      () => NewsCatalogRepository(
-        fetchOwn:
-            (offset, limit) async => _rows.skip(offset).take(limit).toList(),
-        fetchPartners: (_, _) async => const [],
-      ),
-    ),
-    desktopNewsGroupRepositoryProvider.overrideWithValue(
-      NewsGroupRepository(
-        fetchAnchor: (_) async => null,
-        fetchRows: (_, _, _, _) async => const [],
-      ),
-    ),
-  ],
-  child: const MaterialApp(home: DesktopNewsPane(tabId: 'news')),
-);
+Widget _app({Widget home = const DesktopNewsPane(tabId: 'news')}) =>
+    ProviderScope(
+      overrides: [
+        desktopNewsCatalogFactoryProvider.overrideWithValue(
+          () => NewsCatalogRepository(
+            fetchOwn:
+                (offset, limit) async =>
+                    _rows.skip(offset).take(limit).toList(),
+            fetchPartners: (_, _) async => const [],
+          ),
+        ),
+        desktopNewsArticleLoaderProvider.overrideWithValue((link) async {
+          final row = _rows.where((row) => row['id'] == link.id).firstOrNull;
+          return row == null ? null : normalizeNewsRow(row);
+        }),
+        desktopNewsGroupRepositoryProvider.overrideWithValue(
+          NewsGroupRepository(
+            fetchAnchor: (_) async => null,
+            fetchRows: (_, _, _, _) async => const [],
+          ),
+        ),
+      ],
+      child: MaterialApp(home: home),
+    );
 
 Future<void> _pumpAt(WidgetTester tester, Size size) async {
   tester.view.physicalSize = size;
@@ -68,6 +76,24 @@ Future<void> _pumpAt(WidgetTester tester, Size size) async {
 }
 
 void main() {
+  testWidgets('an indexed News article opens the reader while signed out', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      _app(
+        home: WebSignInPreviewGate(
+          location: Uri.parse('/news/2/oro-reaches-5-5'),
+          loadPreview:
+              () async => throw StateError('Unexpected sign-in preview'),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Body of the Oro story.'), findsOneWidget);
+    expect(find.byKey(const ValueKey('web-sign-in-barrier')), findsNothing);
+    expect(find.text('Open on chessever.com'), findsNothing);
+  });
+
   testWidgets('wide: the list renders and selecting a story shows it', (
     tester,
   ) async {
@@ -96,7 +122,11 @@ void main() {
     await tester.pump();
     expect(container.read(desktopNewsSelectedArticleIdProvider), '1');
     expect(find.textContaining('Body of the Svane story.'), findsOneWidget);
-    expect(find.text('Open on chessever.com'), findsWidgets);
+    expect(find.text('Open on chessever.com'), findsNothing);
+    expect(find.text('Copy link'), findsOneWidget);
+    final url = container.listen(desktopNewsBrowserPathProvider, (_, _) {});
+    addTearDown(url.close);
+    expect(url.read(), '/news/1/svane-clinches-the-masters');
   });
 
   testWidgets('narrow: Enter opens the reader in place, Escape goes back', (

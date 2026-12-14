@@ -1,5 +1,8 @@
 import 'package:flutter/foundation.dart';
 
+import 'package:chessever/desktop/services/broadcast_watch.dart';
+import 'package:chessever/desktop/services/chesscom_archive.dart';
+
 /// The chessever.com content pages the app carries (the website footer's
 /// About, FAQ, Privacy and Terms, plus its marketing pages), so the browser
 /// app can stand in for the website.
@@ -14,9 +17,21 @@ enum SitePage {
   privacy('/privacy-policy', 'Privacy policy'),
   terms('/terms-of-use', 'Terms of use'),
   apps('/apps', 'Apps'),
+  desktop('/desktop', 'ChessEver Desktop'),
+  mobile('/mobile', 'ChessEver Mobile'),
+  download('/download', 'Download ChessEver'),
+  fidePlayerProfiles('/fide-chess-player-profiles', 'FIDE player profiles'),
+  openingTraining(
+    '/use-cases/chess-opening-training',
+    'Chess opening training',
+  ),
+  gameAnalysis('/use-cases/game-analysis', 'Chess game analysis'),
+  mcpSetup('/mcp/setup', 'Public MCP setup'),
+  tui('/tui', 'ChessEver Terminal'),
   followchessAlternative('/followchess-alternative', 'Followchess alternative'),
   chessbaseAlternative('/chessbase-alternative', 'ChessBase alternative'),
   watch('/watch', 'Watch'),
+  watchAbout('/watch/about', 'About ChessEver Watch'),
   creators('/watch/creators', 'Chess Creators'),
   learn('/learn', 'Learn'),
   chesscomEvents('/events/chesscom', 'Chess.com Events'),
@@ -31,6 +46,17 @@ enum SitePage {
     chessbaseAlternative,
   ];
 
+  static const landingPages = [
+    desktop,
+    mobile,
+    download,
+    fidePlayerProfiles,
+    openingTraining,
+    gameAnalysis,
+    mcpSetup,
+    tui,
+  ];
+
   /// The website path, which is also the app's address for the page.
   final String path;
 
@@ -43,11 +69,43 @@ enum SitePage {
   /// The same page in the browser app.
   Uri get webAppUri => Uri.https('app.chessever.com', path);
 
+  /// Explicit links to the website's pricing, installation and Watch pages.
+  static bool usesWebsite(Uri uri) {
+    const promo = {'promo_code', 'promo', 'discount_code', 'af_sub2'};
+    final query = uri.queryParameters;
+    return switch (ofPath(uri.path)) {
+      premium =>
+        query['view'] == 'plans' ||
+            query.keys.any(
+              const {
+                'action',
+                'interval',
+                'return_to',
+                'currency',
+                ...promo,
+              }.contains,
+            ),
+      apps => query.keys.any(
+        const {...promo, 'affiliate_code', 'af_sub1'}.contains,
+      ),
+      watch || watchAbout || creators => query['view'] == 'website',
+      _ => false,
+    };
+  }
+
   static SitePage? ofPath(String path) {
     final normalized =
         path.length > 1 && path.endsWith('/')
             ? path.substring(0, path.length - 1)
             : path;
+    if (RegExp(
+      r'^/watch/creators/language/[a-z]+(?:-[a-z]+){0,4}$',
+    ).hasMatch(normalized)) {
+      return creators;
+    }
+    if (parseBroadcastWatchPath(normalized) != null) return watch;
+    if (parseChesscomArchivePath(normalized) != null) return chesscomEvents;
+    if (normalized == '/download/app') return download;
     for (final page in values) {
       if (page.path == normalized) return page;
     }

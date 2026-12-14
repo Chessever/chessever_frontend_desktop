@@ -473,8 +473,14 @@ class BroadcastVideoStreamsClient {
     return baseUrl.replace(pathSegments: segments);
   }
 
-  Future<ResolvedBroadcastVideoStreams> fetch(BroadcastVideoScope scope) async {
-    final uri = endpointFor(scope);
+  Future<ResolvedBroadcastVideoStreams> fetch(
+    BroadcastVideoScope scope,
+  ) async => ResolvedBroadcastVideoStreams.fromJson(
+    await readJson(endpointFor(scope)),
+  );
+
+  /// Reads JSON from this client's public broadcast API.
+  Future<Object?> readJson(Uri uri) async {
     final http.Response response;
     try {
       response = await _http
@@ -493,9 +499,7 @@ class BroadcastVideoStreamsClient {
       );
     }
     try {
-      return ResolvedBroadcastVideoStreams.fromJson(
-        jsonDecode(utf8.decode(response.bodyBytes)),
-      );
+      return jsonDecode(utf8.decode(response.bodyBytes));
     } on FormatException catch (error) {
       throw BroadcastVideoStreamsException(
         'Invalid broadcast video payload: ${error.message}',

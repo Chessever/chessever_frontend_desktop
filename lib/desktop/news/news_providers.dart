@@ -13,13 +13,26 @@ import 'package:chessever/desktop/news/news_repository.dart';
 /// article 828, `rookreview:170140` for a partner's, `auxnews:623` for
 /// Auxiliary News' article 623), or null for none.
 ///
-/// Top level so the shell can mirror it in the web address
-/// (`/app/news/<id>/<slug>`, `/app/auxnews/<id>/<slug>`) and open a shared
-/// article by setting it. An Auxiliary News key also switches the pane to
-/// [DesktopNewsFeed.auxiliary], and a News key back to the main feed.
+/// The selection is shared by the reader and the browser address bar.
 final desktopNewsSelectedArticleIdProvider = StateProvider<String?>(
   (_) => null,
 );
+
+/// Keeps a published slug from the incoming link while the article loads.
+final desktopNewsArrivalLinkProvider = StateProvider<NewsLink?>((_) => null);
+
+final desktopNewsBrowserPathProvider = Provider<String>((ref) {
+  final key = ref.watch(desktopNewsSelectedArticleIdProvider);
+  if (key == null || DesktopNewsFeed.shownOfKey(key) == null) return '/news';
+  final loaded =
+      ref.watch(
+        desktopNewsCatalogProvider.select((state) => state.byKey(key)),
+      ) ??
+      ref.watch(desktopNewsArticleProvider(key)).valueOrNull;
+  if (loaded != null) return newsPath(loaded);
+  final arrival = ref.watch(desktopNewsArrivalLinkProvider);
+  return (arrival?.key == key ? arrival : newsLinkOfKey(key))?.path ?? '/news';
+});
 
 /// The lists of the News pane: ChessEver News (with partners), the website's
 /// `/news`, and Auxiliary News, its `/auxnews`.
@@ -57,7 +70,7 @@ enum DesktopNewsFeed {
 }
 
 /// The list the News pane shows. Top level so the shell can mirror it in the
-/// web address (`/app/news`); Auxiliary News is not offered, so it stays
+/// web address (`/news`); Auxiliary News is not offered, so it stays
 /// [DesktopNewsFeed.main].
 final desktopNewsFeedProvider = StateProvider<DesktopNewsFeed>(
   (_) => DesktopNewsFeed.main,

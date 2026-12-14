@@ -8,7 +8,8 @@
 // (web_worker/index.js). Everything the app does with its own address (the
 // address bar, OAuth return, the release check, same-origin relays) works in
 // mount-free "app paths" and converts at the edge with these helpers, so both
-// addresses show the same page for the same app path.
+// addresses show the same page for the same app path. At apex cutover the
+// Worker also serves migrated pages with the root mount on chessever.com.
 //
 // Not /app: chessever.com/app/... is the phone app's link format
 // (chessever-frontend docs/mobile-app-routes.md) and stays exactly as it is.
@@ -16,7 +17,7 @@
 // chessever_web_frontend's src/lib/web-app-mount.ts.
 import 'package:chessever/web/web_document_base.dart';
 
-/// Host that serves the browser build under [chesseverComWebAppMount].
+/// Public host for the browser build, at the legacy mount or at the root.
 const String chesseverComHost = 'chessever.com';
 
 /// Path prefix of the browser build on [chesseverComHost].

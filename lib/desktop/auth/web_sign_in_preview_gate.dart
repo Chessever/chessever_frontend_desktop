@@ -1,10 +1,17 @@
+import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:chessever/desktop/auth/web_sign_in_public_data.dart';
 import 'package:chessever/desktop/auth/web_sign_in_events_data.dart';
+import 'package:chessever/desktop/news/news_content.dart';
+import 'package:chessever/desktop/news/news_links.dart';
+import 'package:chessever/desktop/news/news_providers.dart';
+import 'package:chessever/desktop/panes/desktop_news_pane.dart';
 import 'package:chessever/desktop/panes/tournaments_pane.dart';
+import 'package:chessever/desktop/services/editorial/editorial_links.dart';
 import 'package:chessever/desktop/state/signed_out_events_presentation.dart';
 import 'package:chessever/desktop/panes/desktop_likes_pane.dart';
+import 'package:chessever/desktop/services/broadcast_watch.dart';
 import 'package:chessever/desktop/services/desktop_web_link_launcher.dart';
 import 'package:chessever/desktop/services/likes/community_likes_models.dart';
 import 'package:chessever/desktop/shell/desktop_tab_bar.dart';
@@ -28,6 +35,7 @@ import 'package:chessever/screens/tour_detail/games_tour/providers/games_list_vi
 import 'package:chessever/theme/app_theme.dart';
 import 'package:chessever/widgets/federation_flag.dart';
 import 'package:chessever/web/web_mount.dart';
+import 'package:chessever/web/web_url_sync_lifecycle.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
@@ -49,6 +57,72 @@ class WebSignInPreviewGate extends StatefulWidget {
 
   @override
   State<WebSignInPreviewGate> createState() => _WebSignInPreviewGateState();
+}
+
+class _PublicNewsPage extends StatelessWidget {
+  const _PublicNewsPage({super.key, required this.link});
+
+  final NewsLink link;
+
+  @override
+  Widget build(BuildContext context) => ProviderScope(
+    overrides: [
+      desktopNewsSelectedArticleIdProvider.overrideWith((_) => link.key),
+      desktopEditorialLinkOpenerProvider.overrideWithValue(
+        (context, uri) => openSitePageInBrowser(context, uri),
+      ),
+    ],
+    child: SafeArea(
+      child: Consumer(
+        builder: (context, ref, _) {
+          final key = link.key;
+          if (key != null) {
+            final article =
+                ref.watch(
+                  desktopNewsCatalogProvider.select(
+                    (state) => state.byKey(key),
+                  ),
+                ) ??
+                ref.watch(desktopNewsArticleProvider(key)).valueOrNull;
+            if (article != null) {
+              final canonicalPath = newsPath(article);
+              if (canonicalPath != link.path) {
+                WidgetsBinding.instance.addPostFrameCallback((_) {
+                  if (context.mounted) {
+                    replacePublicNewsArticlePath(link, canonicalPath);
+                  }
+                });
+              }
+            }
+          }
+          return DesktopNewsPane(
+            tabId: 'public-news',
+            onNavigate: (key) => unawaited(_navigate(context, ref, key)),
+          );
+        },
+      ),
+    ),
+  );
+
+  Future<void> _navigate(
+    BuildContext context,
+    WidgetRef ref,
+    String? key,
+  ) async {
+    if (key == link.key) return;
+    var path = '/news';
+    if (key != null) {
+      final target = newsLinkOfKey(key);
+      if (target == null || target.publisher.isAuxiliary) return;
+      final listed = ref.read(desktopNewsCatalogProvider).byKey(key);
+      path = listed == null ? target.path : newsPath(listed);
+    }
+    await openSitePageInBrowser(
+      context,
+      webOwnUrl(Uri.base, path, webMountPath),
+      sameTab: true,
+    );
+  }
 }
 
 class _WebSignInPreviewGateState extends State<WebSignInPreviewGate> {
@@ -110,15 +184,33 @@ class _WebSignInPreviewGateState extends State<WebSignInPreviewGate> {
   @override
   Widget build(BuildContext context) {
     final appUri = widget.location ?? webAppUri(Uri.base, webMountPath);
+    final news = NewsLink.fromAppLocation(appUri);
+    if (news != null && !news.publisher.isAuxiliary) {
+      return _PublicNewsPage(key: ValueKey(appUri.path), link: news);
+    }
     final page = SitePage.ofPath(appUri.path);
+    final watchPlayback = parseBroadcastWatchPath(appUri.path) != null;
     if (page != null) {
       return SafeArea(
         child: SitePageView(
           key: ValueKey(appUri),
           document: sitePageDocument(page),
+          location: appUri,
           initialAnchor: appUri.hasFragment ? appUri.fragment : null,
           onOpenLink: (context, uri) {
-            if (isChesseverWebUri(uri) && SitePage.ofPath(uri.path) != null) {
+            if (isChesseverWebUri(uri) &&
+                !SitePage.usesWebsite(uri) &&
+                (SitePage.ofPath(uri.path) != null ||
+                    (watchPlayback || page == SitePage.chesscomEvents) &&
+                        const {
+                          'games',
+                          'broadcast',
+                        }.contains(uri.pathSegments.firstOrNull) ||
+                    page == SitePage.fidePlayerProfiles &&
+                        const {
+                          'player',
+                          'chess-players',
+                        }.contains(uri.pathSegments.firstOrNull))) {
               final destination = webOwnUrl(
                 Uri.base,
                 uri.path,

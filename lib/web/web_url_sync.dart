@@ -5,9 +5,11 @@ import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:web/web.dart' as web;
 
 import 'package:chessever/desktop/events/desktop_events.dart';
+import 'package:chessever/desktop/news/news_links.dart';
 import 'package:chessever/desktop/rankings/rankings_location.dart';
 import 'package:chessever/desktop/services/desktop_web_location.dart';
 import 'package:chessever/desktop/services/desktop_web_navigation.dart';
+import 'package:chessever/desktop/site_pages/site_page_model.dart';
 import 'package:chessever/web/web_mount.dart';
 import 'package:chessever/desktop/state/desktop_tabs.dart';
 import 'package:chessever/desktop/state/active_tournament.dart';
@@ -98,16 +100,17 @@ class WebUrlSync {
   }
 
   static bool _usesCanonicalPath(String location) {
+    final uri = Uri.parse(location);
     return _isEventsPath(location) ||
-        parseRankingsLocation(Uri.parse(location)) != null;
+        parseRankingsLocation(uri) != null ||
+        SitePage.ofPath(uri.path) != null ||
+        NewsLink.fromAppLocation(uri) != null;
   }
 
   static String _browserPath() {
     final location = web.window.location;
     final path = webAppPath('${location.pathname}${location.search}', _mount);
-    return parseRankingsLocation(Uri.parse(path)) == null
-        ? path
-        : '$path${location.hash}';
+    return _usesCanonicalPath(path) ? '$path${location.hash}' : path;
   }
 
   static Uri _currentUri() =>
@@ -187,7 +190,8 @@ class WebUrlSync {
     final arrival = _currentUri();
     try {
       if (await openDesktopWebLocation(arrival, container) &&
-          arrival.path != '/' &&
+          (arrival.path != '/' ||
+              arrival.host == chesseverComHost && _mount == '/') &&
           !_usesCanonicalPath(container.read(desktopWebLocationProvider))) {
         _pin(
           container,
@@ -225,6 +229,16 @@ class WebUrlSync {
               redirect.from == previous.path &&
               redirect.to == path) {
             container.read(eventCanonicalizationProvider.notifier).state = null;
+            _pages[_index] = _capture(container, path, previous.workspaceStart);
+            _stamp(path, replace: true);
+            return;
+          }
+          final previousNews = NewsLink.fromAppLocation(
+            Uri.parse(previous.path),
+          );
+          final nextNews = NewsLink.fromAppLocation(Uri.parse(path));
+          if (previousNews?.key != null && previousNews?.key == nextNews?.key) {
+            // Changing only the slug is canonicalization, not another story.
             _pages[_index] = _capture(container, path, previous.workspaceStart);
             _stamp(path, replace: true);
             return;

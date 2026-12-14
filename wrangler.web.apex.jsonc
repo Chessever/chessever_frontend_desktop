@@ -1,0 +1,21 @@
+// Use for the explicit chessever.com cutover. The normal app deploys do not
+// use this file. Keep the chessever-web Worker deployed as the fallback.
+{
+  "$schema": "https://unpkg.com/wrangler/config-schema.json",
+  "name": "chessever-app-apex",
+  "main": "web_worker/index.js",
+  "compatibility_date": "2026-08-20",
+  "assets": {
+    "directory": "./build/web",
+    "binding": "ASSETS",
+    "html_handling": "none",
+    "not_found_handling": "none",
+    "run_worker_first": true
+  },
+  "vars": { "WEB_APEX_CUTOVER": "1" },
+  "services": [{ "binding": "RANKINGS_SITE", "service": "chessever-web" }],
+  "routes": [{ "pattern": "chessever.com/*", "zone_name": "chessever.com" }],
+  "ratelimits": [{ "name": "SIGNIN_PREVIEW_RATE_LIMIT", "namespace_id": "1364546360", "simple": { "limit": 30, "period": 60 } }],
+  "workers_dev": false,
+  "preview_urls": false
+}

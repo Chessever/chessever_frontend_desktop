@@ -1,0 +1,221 @@
+// Canonical destinations carried by Flutter. The apex Worker sends the other
+// requests to the website so indexed detail pages, feeds and APIs stay live.
+const SITE_PAGES = new Set([
+  '/about', '/faq', '/privacy-policy', '/terms-of-use', '/apps',
+  '/followchess-alternative', '/chessbase-alternative', '/watch',
+  '/watch/about', '/watch/creators', '/learn', '/events/chesscom', '/premium',
+  '/gift', '/desktop', '/mobile', '/download', '/download/app',
+  '/fide-chess-player-profiles', '/use-cases/chess-opening-training',
+  '/use-cases/game-analysis', '/mcp/setup', '/tui',
+]);
+
+const WORKSPACE_PAGES = new Set([
+  '/', '/home', '/events', '/analysis', '/games/search', '/collections',
+  '/books', '/folders', '/databases', '/players', '/favorites', '/countrymen',
+  '/rankings', '/chess-players', '/memorial', '/library', '/settings', '/news',
+  '/broadcast/settings', '/how-to-use', '/play', '/reports', '/repertoire',
+  '/my-likes', '/inbox', '/app/inbox', '/app/likes', '/app/reports', '/app/collections',
+  '/app/repertoire', '/app/library', '/app/my-likes',
+]);
+
+const CHESSCOM_ARCHIVE = '/events/chesscom';
+const CHESSCOM_SERIES = new Set([
+  'titled-tuesday', 'thursday', 'freestyle-friday', 'bullet-brawl', 'chesscom-open',
+]);
+const ARCHIVE_VIEWS = new Set(['results', 'earnings']);
+
+function chesscomArchivePath(path) {
+  if (path === CHESSCOM_ARCHIVE) return { series: null, view: null };
+  if (!path.startsWith(CHESSCOM_ARCHIVE + '/')) return null;
+  const [first, second, ...rest] = path.slice(CHESSCOM_ARCHIVE.length + 1).split('/');
+  if (rest.length) return null;
+  if (['editions', 'players'].includes(first) && /^[a-z0-9][a-z0-9-]*$/.test(second ?? '')) {
+    return { detail: second };
+  }
+  if (second === undefined && ARCHIVE_VIEWS.has(first)) return { series: null, view: first };
+  if (CHESSCOM_SERIES.has(first) && (second === undefined || ARCHIVE_VIEWS.has(second))) {
+    return { series: first, view: second ?? null };
+  }
+  return null;
+}
+
+const MIGRATED_DETAILS = [
+  /^\/watch\/(?:group|tour|round)\/[A-Za-z0-9_-]{1,200}\/[A-Za-z0-9_-]{1,80}$/,
+  /^\/news\/(?:partners\/rookreview\/)?[1-9][0-9]{0,15}\/[a-z0-9-]+$/,
+  /^\/watch\/creators\/language\/[a-z]+(?:-[a-z]+){0,4}$/,
+  /^\/events\/(?!chesscom(?:\/|$))[\w~.-]+(?:\/(?:about|games|players|results|schedule|news))?$/,
+  /^\/chess-players\/[a-z0-9-]+$/,
+  /^\/chess-players\/country\/[a-z0-9-]+(?:\/news)?$/,
+  /^\/player\/[^/]+\/(?:\d+(?:-reused)?|memorial-[a-f0-9]{16})(?:\/(?:about|games|events|news))?$/,
+  /^\/games\/[\w-]+$/,
+  /^\/(?:collections|books|databases|folders)\/[^/]+$/,
+  /^\/broadcast\/[\w~-]+\/[\w~-]+(?:\/(?:round|player|team)\/[^/]+)?$/,
+  /^\/(?:favorites|countrymen|players)\/[^/]+$/,
+  /^\/app\/(?:inbox|likes|reports)\/[^/]+$/,
+];
+
+const APEX_HUB_ALIASES = new Set([
+  '/feed', '/miniatures', '/reports', '/my-prep', '/library', '/my-likes',
+  '/collections', '/inbox',
+]);
+
+const PROMO_QUERY = ['promo_code', 'promo', 'discount_code', 'af_sub2'];
+const ALIASES = new Map([
+  ['/pricing', '/premium'],
+  ['/watch-live-chess', '/watch'],
+  ['/watch/streamers', '/watch/creators'],
+  ['/chess-memorial', '/memorial'],
+  ['/chess-players/active-player-leaders', '/chess-players/classical-rating-leaders'],
+  ['/chess-players/junior-watchlist', '/chess-players/classical-junior-prospects'],
+  ['/chess-players/india-rating-leaders', '/chess-players/country/india'],
+  ['/chess-players/usa-rating-leaders', '/chess-players/country/united-states'],
+  ['/calendar/total-chess-world-championship-tour-pilot-2026/fide-21440',
+    '/calendar/total-chess-2026-pilot/fide-17694'],
+  ['/calendar/fdie-world-junior-u20-championships-2027/fide-21433',
+    '/calendar/fide-world-junior-u20-championships-2027/fide-21433'],
+  ['/board', '/analysis'],
+  ['/profile', '/account'],
+  ['/app/home/discovery', '/discovery'],
+]);
+
+const TRACKING_QUERY = new Set([
+  '_ga', 'dclid', 'fbclid', 'gbraid', 'gclid', 'igshid', 'mc_cid', 'mc_eid',
+  'msclkid', 'srsltid', 'ttclid', 'twclid', 'wbraid', 'yclid',
+]);
+const LEGACY_CACHED_PAGES =
+  /^\/(?:player|rankings|chess-players|news|calendar|about|faq|watch-live-chess|chessbase-alternative|followchess-alternative|privacy-policy|terms-of-use)(?:\/|$)/;
+
+function cleanApexQuery(path, original) {
+  if (original.has('code') || (path !== '/' && !LEGACY_CACHED_PAGES.test(path))) {
+    return original;
+  }
+  const tracking = [...original.keys()].filter(key => {
+    const normalized = key.toLowerCase();
+    return normalized.startsWith('utm_') || TRACKING_QUERY.has(normalized);
+  });
+  if (!tracking.length) return original;
+  const cleaned = new URLSearchParams(original);
+  for (const key of tracking) cleaned.delete(key);
+  return cleaned;
+}
+
+export function isDocumentRequest(request) {
+  return request.method === 'GET' || request.method === 'HEAD';
+}
+
+export function publicRedirect(request, url, { apex = false } = {}) {
+  if (!isDocumentRequest(request)) return null;
+  const path = url.pathname.replace(/\/$/, '') || '/';
+  let query = apex ? cleanApexQuery(path, url.searchParams) : url.searchParams;
+  let location = ALIASES.get(path);
+  let status = ['/profile', '/app/home/discovery', '/app/calendar'].includes(path) ? 307 : 308;
+
+  if (apex && (path === '/webapp' || path.startsWith('/webapp/'))) {
+    const inner = path.slice('/webapp'.length);
+    // Keep the redirect on this origin even with encoded or repeated slashes.
+    location = '/' + inner.replace(/^\/+/, '');
+  } else if (apex && APEX_HUB_ALIASES.has(path)) {
+    location = '/app' + path;
+  } else if (path === '/app/calendar' && !query.has('date')) {
+    location = '/calendar';
+  } else if (/^\/watch\/streamers\/language\/[a-z]+(?:-[a-z]+){0,4}$/.test(path)) {
+    location = path.replace('/watch/streamers/', '/watch/creators/');
+  } else if (/^\/app\/games\/[\w-]+$/.test(path) &&
+      !query.has('fen') && !query.has('src')) {
+    location = path.slice('/app'.length);
+  } else if (/^\/app\/collections\/[^/]+$/.test(path) && !query.has('tab')) {
+    location = path.slice('/app'.length);
+  } else if (/^\/app\/(?:news(?:\/.*)?|books\/[^/]+|player\/.+|broadcast\/.+)$/.test(path)) {
+    location = path.replace(/^\/app\/broadcast\/([\w~-]+)$/, '/broadcast/event/$1');
+    if (location === path) location = path.slice('/app'.length);
+  } else if (/^\/event\/[\w~.-]+(?:\/(?:about|games|players|results|schedule|news))?$/.test(path)) {
+    location = path.replace('/event/', '/events/');
+  } else if (!apex && /^\/player\/[^/]+\/[^/]+\/streaming$/.test(path)) {
+    location = path.slice(0, -'/streaming'.length);
+  } else if (/^\/news\/page\/[^/]+$/.test(path)) {
+    location = '/news';
+    status = 307;
+  }
+
+  const archive = chesscomArchivePath(path);
+  if (archive && !archive.detail) {
+    const legacySeries = query.get('series');
+    const legacyView = query.get('view');
+    const series = archive.series ?? (CHESSCOM_SERIES.has(legacySeries) ? legacySeries : null);
+    const view = archive.view ?? (ARCHIVE_VIEWS.has(legacyView) ? legacyView : null);
+    if (series !== archive.series || view !== archive.view) {
+      location = [CHESSCOM_ARCHIVE, series, view].filter(Boolean).join('/');
+      const filters = new URLSearchParams();
+      if (query.has('year') && query.get('year') !== '2026') filters.set('year', query.get('year'));
+      if (query.has('q')) filters.set('q', query.get('q'));
+      query = filters;
+      status = 307;
+    }
+  }
+
+  const legacyEventTab = /^\/events\/((?!chesscom(?:\/|$))[\w~.-]+)(?:\/(home|games))?$/.exec(path);
+  if (legacyEventTab && (
+    legacyEventTab[2] === 'home' ||
+    (!legacyEventTab[2] && ['home', 'about'].includes(query.get('tab'))) ||
+    (legacyEventTab[2] === 'games' && query.get('tab') === 'about')
+  )) {
+    location = `/events/${legacyEventTab[1]}/about`;
+    query = new URLSearchParams(query);
+    query.delete('tab');
+    status = 307;
+  }
+
+  // The former website also accepts the Lichess broadcast share format.
+  const parts = path.split('/');
+  const shortId = /^[A-Za-z0-9]{8}$/;
+  if (parts[1] === 'broadcast') {
+    if (parts.length === 6 && shortId.test(parts[4]) && shortId.test(parts[5])) {
+      location = `/games/${parts[5]}`;
+    } else if (parts.length === 5 && shortId.test(parts[4]) &&
+        parts[3] !== 'player' && parts[3] !== 'team' &&
+        (/round/i.test(parts[3]) || !shortId.test(parts[3]))) {
+      location = `/broadcast/${parts[2]}/${parts[4]}`;
+    }
+  }
+
+  const sameQuery = query === url.searchParams;
+  if (!location && sameQuery) return null;
+  const search = sameQuery ? url.search : query.size ? `?${query}` : '';
+  return new Response(null, {
+    status,
+    headers: { Location: (location ?? url.pathname) + search },
+  });
+}
+
+export function isApexAppPage(url) {
+  const path = url.pathname.replace(/\/$/, '') || '/';
+  const query = url.searchParams;
+  if (requiresWebsite(path, query)) return false;
+  // The website owns the old player-game filters until the Flutter profile
+  // can restore them from a URL. It also resolves malformed legacy FIDE IDs.
+  if (path.startsWith('/player/') && path.endsWith('/games') &&
+      ['time', 'result', 'color', 'eco', 'page', 'sort', 'dir'].some(key => query.has(key))) {
+    return false;
+  }
+  // Query-based board links still need the spectator page that interprets them.
+  if (path.startsWith('/broadcast/') &&
+      ['game', 'view', 'embed', 'board'].some(key => query.has(key))) {
+    return false;
+  }
+  return SITE_PAGES.has(path) || WORKSPACE_PAGES.has(path) || chesscomArchivePath(path) !== null ||
+    MIGRATED_DETAILS.some(pattern => pattern.test(path)) ||
+    /^\/app\/(?:games|collections)\/[^/]+$/.test(path);
+}
+
+// Pricing and player-provider fallbacks use the currently published site.
+export function requiresWebsite(path, query) {
+  if (path === '/premium') {
+    return query.get('view') === 'plans' ||
+      ['action', 'interval', 'return_to', 'promo_code', 'af_sub2', 'currency']
+        .concat(PROMO_QUERY).some(key => query.has(key));
+  }
+  if (path === '/apps') {
+    return [...PROMO_QUERY, 'affiliate_code', 'af_sub1'].some(key => query.has(key));
+  }
+  return path.startsWith('/watch') && query.get('view') === 'website';
+}

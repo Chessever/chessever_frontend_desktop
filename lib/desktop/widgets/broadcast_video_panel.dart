@@ -66,7 +66,17 @@ class BroadcastVideoPanel extends ConsumerStatefulWidget {
     this.analysisLookup,
     this.localVideoKey,
     this.localVideosSendForReview = false,
+    this.watch,
   });
+
+  /// A public Watch route owns its stream selection, independently of the
+  /// Board pane's per-event playback preferences.
+  final ({
+    ResolvedBroadcastVideoStreams playlist,
+    String streamId,
+    ValueChanged<BroadcastVideoStream> onSelect,
+  })?
+  watch;
 
   /// Tournament that owns the game on the board.
   final String tourId;
@@ -129,6 +139,7 @@ class _BroadcastVideoPanelState extends ConsumerState<BroadcastVideoPanel> {
   WebViewController? _controller;
   String? _loadedEmbedUrl;
   bool _overviewVideoVisible = false;
+  bool _watchVideoVisible = true;
 
   /// A stream / pin menu is painted over the player. The web player is a
   /// real iframe DOM element under that Flutter canvas, so it must ignore
@@ -611,6 +622,7 @@ class _BroadcastVideoPanelState extends ConsumerState<BroadcastVideoPanel> {
   }
 
   bool _visibilityAllowsPlayback() {
+    if (widget.watch != null) return _watchVideoVisible;
     if (widget.eventOverview) return _overviewVideoVisible;
     if (widget.onClose != null) return true;
     final visibility = ref.read(
@@ -663,6 +675,11 @@ class _BroadcastVideoPanelState extends ConsumerState<BroadcastVideoPanel> {
   }
 
   void _selectStream(BroadcastVideoStream stream) {
+    if (widget.watch case final watch?) {
+      _setVisible(true);
+      watch.onSelect(stream);
+      return;
+    }
     if (widget.onClose == null) _setVisible(true);
     ref
         .read(broadcastVideoSessionPreferencesProvider.notifier)
@@ -689,6 +706,10 @@ class _BroadcastVideoPanelState extends ConsumerState<BroadcastVideoPanel> {
       _retryTimer = null;
       _cancelStopGrace();
       _stopPlaybackNow();
+    }
+    if (widget.watch != null) {
+      setState(() => _watchVideoVisible = visible);
+      return;
     }
     if (widget.eventOverview) {
       setState(() => _overviewVideoVisible = visible);
@@ -722,6 +743,10 @@ class _BroadcastVideoPanelState extends ConsumerState<BroadcastVideoPanel> {
   }
 
   void _toggleVisible() {
+    if (widget.watch != null) {
+      _setVisible(!_watchVideoVisible);
+      return;
+    }
     if (widget.eventOverview) {
       _setVisible(!_overviewVideoVisible);
       return;
@@ -826,6 +851,7 @@ class _BroadcastVideoPanelState extends ConsumerState<BroadcastVideoPanel> {
     // A tab switch or a hidden window ends the Windows fullscreen overlay
     // at once; the stop grace below still applies to playback.
     if (!widget.active || !windowVisible) _scheduleExitWindowsFullscreen();
+    if (widget.watch != null) return _buildWatchPlayer(windowVisible);
     final streamsState =
         widget.tourId.isEmpty
             ? const AsyncValue<ResolvedBroadcastVideoStreams>.data(
@@ -1014,6 +1040,40 @@ class _BroadcastVideoPanelState extends ConsumerState<BroadcastVideoPanel> {
     );
   }
 
+  Widget _buildWatchPlayer(bool windowVisible) {
+    final watch = widget.watch!;
+    final streams = _supportedStreams(watch.playlist);
+    final stream =
+        streams.where((item) => item.id == watch.streamId).firstOrNull;
+    final showPlayer =
+        _watchVideoVisible && stream?.publication?.sessionMismatch != true;
+    final active = widget.active && windowVisible;
+    if (stream == null || !showPlayer) {
+      _retryTimer?.cancel();
+      _retryTimer = null;
+      _cancelStopGrace();
+      _scheduleStopPlayback();
+    } else if (active) {
+      _cancelStopGrace();
+    } else {
+      _scheduleStopPlaybackAfterGrace();
+    }
+    if (stream == null || (!active && !_hasPreservedPlayer)) {
+      return const SizedBox.shrink();
+    }
+    return _playerSkeleton(
+      stream: stream,
+      source: watch.playlist.source,
+      mayLoad: active && showPlayer,
+      showPlayer: showPlayer,
+      toolbar: _toolbar(
+        streams: streams,
+        selected: stream,
+        expanded: showPlayer,
+      ),
+    );
+  }
+
   void _reportAvailability(bool available) {
     if (widget.onAvailabilityChanged == null ||
         _reportedAvailability == available) {
@@ -1144,7 +1204,7 @@ class _BroadcastVideoPanelState extends ConsumerState<BroadcastVideoPanel> {
               scope: source.scope,
               scopeId: source.id,
               streamId: stream.id,
-              play: true,
+              play: widget.watch == null,
             );
     return LayoutBuilder(
       builder: (context, constraints) {
