@@ -4,6 +4,7 @@ import 'dart:convert';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:http/http.dart' as http;
 
+import 'package:chessever/desktop/events/event_players.dart';
 import 'package:chessever/desktop/state/desktop_tabs.dart';
 
 enum EventDirectoryFilter {
@@ -447,6 +448,9 @@ class EventDetails {
       tours = _objects(json['tours']),
       rounds = _objects(json['rounds']),
       entries = _objects(json['entries']),
+      players = EventPlayers.parse(json['players']),
+      hasPlayerRoster = json['hasPlayerRoster'] == true,
+      partnerNewsUnavailable = json['partnerNewsUnavailable'] == true,
       edition = json['edition'] as String?,
       tour = json['tour'] as String?,
       canCombine = json['canCombine'] == true,
@@ -471,6 +475,9 @@ class EventDetails {
        tours = const [],
        rounds = const [],
        entries = const [],
+       players = null,
+       hasPlayerRoster = false,
+       partnerNewsUnavailable = false,
        coverage = const [],
        canCombine = false,
        isSeries = false,
@@ -488,6 +495,9 @@ class EventDetails {
   final List<Map<String, dynamic>> tours;
   final List<Map<String, dynamic>> rounds;
   final List<Map<String, dynamic>> entries;
+  final EventPlayers? players;
+  final bool hasPlayerRoster;
+  final bool partnerNewsUnavailable;
   final String? edition;
   final String? tour;
   final List<String> coverage;

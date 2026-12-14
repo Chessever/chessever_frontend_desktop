@@ -6,6 +6,7 @@ import 'package:flutter/services.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:intl/intl.dart';
 
+import 'package:chessever/desktop/news/article_event_links.dart';
 import 'package:chessever/desktop/news/news_content.dart';
 import 'package:chessever/desktop/news/news_cover.dart';
 import 'package:chessever/desktop/news/news_links.dart';
@@ -219,6 +220,12 @@ class _DesktopNewsReaderState extends ConsumerState<DesktopNewsReader> {
             ),
             style: const TextStyle(color: kWhiteColor70, fontSize: 13.5),
           ),
+        ),
+      if (news.publisher == NewsPublisher.chessever)
+        () => ArticleEventLinks(
+          key: ValueKey('article_events_${news.key}'),
+          articleKey: news.key,
+          onOpen: _openLink,
         ),
       if (document.showLead)
         () => gap(

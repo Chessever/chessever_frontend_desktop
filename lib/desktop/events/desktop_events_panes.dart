@@ -13,6 +13,9 @@ import 'package:url_launcher/url_launcher.dart';
 
 import 'package:chessever/desktop/events/desktop_events.dart';
 import 'package:chessever/desktop/events/event_month_filter.dart';
+import 'package:chessever/desktop/events/event_news.dart';
+import 'package:chessever/desktop/events/event_players.dart';
+import 'package:chessever/desktop/events/event_players_view.dart';
 import 'package:chessever/desktop/events/event_directory_card.dart';
 import 'package:chessever/desktop/shell/phone_web_home.dart';
 import 'package:chessever/desktop/widgets/desktop_context_menu.dart';
@@ -474,7 +477,12 @@ class _EventPage extends HookConsumerWidget {
     final visibleSections = [
       if (!loadingTabs)
         for (final item in details.sections)
-          if (item != EventSection.players || !hasStandings) item,
+          // A published field can coexist with standings. A broadcast
+          // participant count alone does not need a second tab.
+          if (item != EventSection.players ||
+              !hasStandings ||
+              details.hasPlayerRoster)
+            item,
     ];
     const combinedOption = '';
     final normalized =
@@ -533,8 +541,18 @@ class _EventPage extends HookConsumerWidget {
     Widget directoryContent(EventDetails data, EventLocation target) =>
         target.coverage == 'board-prizes'
             ? _EventBoardPrizes(snapshot: data.boardPrizes)
+            : (target.section ?? data.initialSection) == EventSection.news
+            ? EventNewsView(
+              entries: data.entries,
+              partnerUnavailable: data.partnerNewsUnavailable,
+              onRetry:
+                  () => ref.invalidate(
+                    eventDetailsProvider(_detailsFor(location)),
+                  ),
+            )
             : _EventEntries(
               entries: data.entries,
+              players: data.players,
               section: target.section ?? data.initialSection,
               nextEditionLabel: data.nextEditionLabel,
               nextEditionHref: data.nextEditionHref,
@@ -1535,6 +1553,7 @@ class _EventEntries extends StatelessWidget {
     required this.entries,
     required this.section,
     required this.onRound,
+    this.players,
     this.nextEditionLabel,
     this.nextEditionHref,
     this.latestSeriesWinner,
@@ -1546,6 +1565,7 @@ class _EventEntries extends StatelessWidget {
   final String? selectedEditionLabel;
   final List<Map<String, dynamic>> entries;
   final EventSection section;
+  final EventPlayers? players;
   final ValueChanged<String> onRound;
 
   Future<void> _open(BuildContext context, String href) async {
@@ -1563,6 +1583,12 @@ class _EventEntries extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    if (section == EventSection.players && players != null) {
+      return EventPlayersView(
+        players: players!,
+        onOpen: (href) => unawaited(_open(context, href)),
+      );
+    }
     final hasHighlights =
         section == EventSection.about &&
         (nextEditionLabel != null || latestSeriesWinner != null);
