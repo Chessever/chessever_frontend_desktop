@@ -289,12 +289,12 @@ void main() {
       );
       expect(desktopGameIsLiveNow(game, now: now), isTrue);
       expect(
-        desktopGameNeedsEventClassification(
+        desktopGameEventAccessWithoutLookup(
           _liveBroadcastAccess,
           game,
           now: now,
         ),
-        isFalse,
+        _liveBroadcastAccess,
       );
     });
 
@@ -304,12 +304,12 @@ void main() {
       ).copyWith(clearLastMoveTime: true, dateStart: now);
       expect(desktopGameIsLiveNow(game, now: now), isTrue);
       expect(
-        desktopGameNeedsEventClassification(
+        desktopGameEventAccessWithoutLookup(
           _liveBroadcastAccess,
           game,
           now: now,
         ),
-        isFalse,
+        _liveBroadcastAccess,
       );
     });
 
@@ -322,12 +322,12 @@ void main() {
       );
       expect(desktopGameIsLiveNow(game, now: now), isFalse);
       expect(
-        desktopGameNeedsEventClassification(
+        desktopGameEventAccessWithoutLookup(
           _liveBroadcastAccess,
           game,
           now: now,
         ),
-        isTrue,
+        isNull,
       );
     });
 
@@ -337,12 +337,12 @@ void main() {
       ).copyWith(dateStart: DateTime(2026, 9, 1));
       expect(desktopGameIsLiveNow(game, now: now), isFalse);
       expect(
-        desktopGameNeedsEventClassification(
+        desktopGameEventAccessWithoutLookup(
           _liveBroadcastAccess,
           game,
           now: now,
         ),
-        isTrue,
+        isNull,
       );
     });
   });

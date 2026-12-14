@@ -266,7 +266,7 @@ DesktopPaywallCopy _premiumCopy(
       return const DesktopPaywallCopy(
         title: 'Opening archived games is Premium',
         body:
-            'Get Premium to open games from past events. '
+            'Get Premium to open older games from past events. '
             'Browsing events, rounds and standings stays free.',
       );
     case DesktopAccessReason.premiumPaidSource when context == null:

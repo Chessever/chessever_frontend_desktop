@@ -99,10 +99,16 @@ class _DesktopBoardAccessGateState
 
     var accessContext = args.admissionContext;
     final admitted = _admittedKey == key || latched;
-    final classifyEvent =
-        ref.watch(desktopPastEventAccessEnabledProvider) &&
-        desktopGameNeedsEventClassification(accessContext, args.sourceGame);
-    if (classifyEvent) {
+    final immediateAccess =
+        ref.watch(desktopPastEventAccessEnabledProvider)
+            ? desktopGameEventAccessWithoutLookup(
+              accessContext,
+              args.sourceGame,
+            )
+            : accessContext;
+    if (immediateAccess != null) {
+      accessContext = immediateAccess;
+    } else {
       final resolved = ref.watch(
         desktopGameIsPastProvider(
           desktopGameEventKey(args.sourceGame!, accessContext),
