@@ -17,6 +17,7 @@ enum SitePage {
   followchessAlternative('/followchess-alternative', 'Followchess alternative'),
   chessbaseAlternative('/chessbase-alternative', 'ChessBase alternative'),
   watch('/watch', 'Watch'),
+  watchAbout('/watch/about', 'About ChessEver Watch'),
   creators('/watch/creators', 'Chess Creators'),
   learn('/learn', 'Learn'),
   chesscomEvents('/events/chesscom', 'Chess.com Events'),
@@ -43,11 +44,40 @@ enum SitePage {
   /// The same page in the browser app.
   Uri get webAppUri => Uri.https('app.chessever.com', path);
 
+  /// Explicit links to the website's pricing, installation and Watch pages.
+  static bool usesWebsite(Uri uri) {
+    const promo = {'promo_code', 'promo', 'discount_code', 'af_sub2'};
+    final query = uri.queryParameters;
+    return switch (ofPath(uri.path)) {
+      premium =>
+        query['view'] == 'plans' ||
+            query.keys.any(
+              const {
+                'action',
+                'interval',
+                'return_to',
+                'currency',
+                ...promo,
+              }.contains,
+            ),
+      apps => query.keys.any(
+        const {...promo, 'affiliate_code', 'af_sub1'}.contains,
+      ),
+      watch || watchAbout || creators => query['view'] == 'website',
+      _ => false,
+    };
+  }
+
   static SitePage? ofPath(String path) {
     final normalized =
         path.length > 1 && path.endsWith('/')
             ? path.substring(0, path.length - 1)
             : path;
+    if (RegExp(
+      r'^/watch/creators/language/[a-z]+(?:-[a-z]+){0,4}$',
+    ).hasMatch(normalized)) {
+      return creators;
+    }
     for (final page in values) {
       if (page.path == normalized) return page;
     }

@@ -58,20 +58,45 @@ class SiteCreatorsDirectory extends HookConsumerWidget {
     super.key,
     required this.onLink,
     required this.onOpenWebsite,
+    this.location,
   });
 
+  final Uri? location;
   final SiteHrefHandler onLink;
   final VoidCallback onOpenWebsite;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final language = useState('All languages');
-    final gender = useState('all');
-    final all = useState(false);
-    final liveFirst = useState(true);
-    final sort = useState((metric: CreatorMetric.average, ascending: false));
-    final query = useState('');
-    final serverQuery = useState('');
+    final params = location?.queryParameters ?? const <String, String>{};
+    final segments = location?.pathSegments ?? const <String>[];
+    final slug = segments.elementAtOrNull(3);
+    final initialLanguage =
+        slug == null || slug.isEmpty
+            ? 'All languages'
+            : _languages.firstWhere(
+              (value) => value.toLowerCase().replaceAll(' ', '-') == slug,
+              orElse:
+                  () => slug
+                      .split('-')
+                      .map((part) => part[0].toUpperCase() + part.substring(1))
+                      .join(' '),
+            );
+    final language = useState(initialLanguage);
+    final genderParam = params['gender'];
+    final gender = useState(
+      genderParam == 'women' || genderParam == 'men' ? genderParam! : 'all',
+    );
+    final all = useState(params['activity'] == 'all');
+    final liveFirst = useState(params['live'] != '0');
+    final sort = useState((
+      metric:
+          CreatorMetric.values.asNameMap()[params['metric']] ??
+          CreatorMetric.average,
+      ascending: params['asc'] == '1',
+    ));
+    final initialQuery = (params['q'] ?? '').characters.take(160).toString();
+    final query = useState(initialQuery);
+    final serverQuery = useState(initialQuery);
     final expanded = useState<Set<String>?>(null);
     final limit = useState(40);
     final filter = (
@@ -150,10 +175,33 @@ class SiteCreatorsDirectory extends HookConsumerWidget {
           gender: gender.value,
           all: all.value,
           liveFirst: liveFirst.value,
+          initialQuery: initialQuery,
           onSearch: (value) => query.value = value.trim(),
           onLanguage: (value) {
-            language.value = value;
-            resetListing();
+            if (location != null) {
+              final languagePath =
+                  value == 'All languages'
+                      ? ''
+                      : '/language/${value.toLowerCase().replaceAll(' ', '-')}';
+              final filters = {
+                if (query.value.isNotEmpty) 'q': query.value,
+                if (gender.value != 'all') 'gender': gender.value,
+                if (all.value) 'activity': 'all',
+                if (!liveFirst.value) 'live': '0',
+                if (sort.value.metric != CreatorMetric.average)
+                  'metric': sort.value.metric.name,
+                if (sort.value.ascending) 'asc': '1',
+              };
+              onLink(
+                Uri(
+                  path: '${SitePage.creators.path}$languagePath',
+                  queryParameters: filters.isEmpty ? null : filters,
+                ).toString(),
+              );
+            } else {
+              language.value = value;
+              resetListing();
+            }
           },
           onGender: (value) {
             gender.value = value;
@@ -477,6 +525,7 @@ class _CreatorFilters extends StatelessWidget {
     required this.gender,
     required this.all,
     required this.liveFirst,
+    required this.initialQuery,
     required this.onSearch,
     required this.onLanguage,
     required this.onGender,
@@ -486,6 +535,7 @@ class _CreatorFilters extends StatelessWidget {
 
   final String language, gender;
   final bool all, liveFirst;
+  final String initialQuery;
   final ValueChanged<String> onSearch, onLanguage, onGender;
   final ValueChanged<bool> onActivity, onLiveFirst;
 
@@ -529,7 +579,11 @@ class _CreatorFilters extends StatelessWidget {
             width: searchWidth,
             child: SiteWatchField(
               label: 'Search creators',
-              child: FTextField(hint: 'Creator name', onChange: onSearch),
+              child: FTextField(
+                initialText: initialQuery,
+                hint: 'Creator name',
+                onChange: onSearch,
+              ),
             ),
           ),
           SizedBox(
@@ -538,7 +592,9 @@ class _CreatorFilters extends StatelessWidget {
               label: 'Commentary language',
               child: FSelect<String>.search(
                 initialValue: language,
-                items: {for (final item in _languages) item: item},
+                items: {
+                  for (final item in {..._languages, language}) item: item,
+                },
                 searchFieldProperties: const FSelectSearchFieldProperties(
                   hint: 'Search languages',
                 ),

@@ -26,7 +26,9 @@ FTextFieldStyle _watchFieldStyle(FTextFieldStyle style) => style.copyWith(
 );
 
 bool isSiteWatchPage(SitePage page) =>
-    page == SitePage.watch || page == SitePage.creators;
+    page == SitePage.watch ||
+    page == SitePage.watchAbout ||
+    page == SitePage.creators;
 
 class SiteWatchPage extends HookWidget {
   const SiteWatchPage({
@@ -34,18 +36,23 @@ class SiteWatchPage extends HookWidget {
     required this.page,
     required this.onLink,
     required this.onOpenWebsite,
+    this.location,
   });
 
   final SitePage page;
+  final Uri? location;
   final SiteHrefHandler onLink;
   final VoidCallback onOpenWebsite;
 
   @override
   Widget build(BuildContext context) {
-    final showAbout = useState(false);
+    final embeddedAbout = useState(false);
+    final showAbout = page == SitePage.watchAbout || embeddedAbout.value;
     void select(SitePage destination) {
-      if (destination == page) {
-        showAbout.value = false;
+      if (location == null && destination == SitePage.watchAbout) {
+        embeddedAbout.value = true;
+      } else if (destination == page) {
+        embeddedAbout.value = false;
       } else {
         onLink(destination.path);
       }
@@ -70,9 +77,9 @@ class SiteWatchPage extends HookWidget {
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
                       Semantics(
-                        header: showAbout.value || page == SitePage.watch,
+                        header: showAbout || page == SitePage.watch,
                         label:
-                            showAbout.value
+                            showAbout
                                 ? 'About ChessEver Watch'
                                 : page == SitePage.watch
                                 ? 'Watch'
@@ -100,17 +107,17 @@ class SiteWatchPage extends HookWidget {
                             for (final (label, selected, onPress) in [
                               (
                                 'About',
-                                showAbout.value,
-                                () => showAbout.value = true,
+                                showAbout,
+                                () => select(SitePage.watchAbout),
                               ),
                               (
                                 'Streams',
-                                !showAbout.value && page == SitePage.watch,
+                                !showAbout && page == SitePage.watch,
                                 () => select(SitePage.watch),
                               ),
                               (
                                 'Creators',
-                                !showAbout.value && page == SitePage.creators,
+                                !showAbout && page == SitePage.creators,
                                 () => select(SitePage.creators),
                               ),
                             ])
@@ -153,21 +160,27 @@ class SiteWatchPage extends HookWidget {
                           ],
                         ),
                       ),
-                      Visibility(
-                        visible: !showAbout.value,
-                        maintainState: true,
-                        child:
-                            page == SitePage.watch
-                                ? SiteWatchDirectory(
-                                  onLink: onLink,
-                                  onOpenWebsite: onOpenWebsite,
-                                )
-                                : SiteCreatorsDirectory(
-                                  onLink: onLink,
-                                  onOpenWebsite: onOpenWebsite,
-                                ),
-                      ),
-                      if (showAbout.value)
+                      if (page == SitePage.watch)
+                        Visibility(
+                          visible: !showAbout,
+                          maintainState: true,
+                          child: SiteWatchDirectory(
+                            onLink: onLink,
+                            onOpenWebsite: onOpenWebsite,
+                          ),
+                        ),
+                      if (page == SitePage.creators)
+                        Visibility(
+                          visible: !showAbout,
+                          maintainState: true,
+                          child: SiteCreatorsDirectory(
+                            key: ValueKey(location),
+                            location: location,
+                            onLink: onLink,
+                            onOpenWebsite: onOpenWebsite,
+                          ),
+                        ),
+                      if (showAbout)
                         _WatchAbout(
                           onStreams: () => select(SitePage.watch),
                           onCreators: () => select(SitePage.creators),

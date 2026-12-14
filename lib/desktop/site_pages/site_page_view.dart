@@ -148,6 +148,7 @@ class SitePageView extends ConsumerStatefulWidget {
     required this.document,
     this.tabId,
     this.initialAnchor,
+    this.location,
     this.onOpenLink,
   });
 
@@ -159,6 +160,9 @@ class SitePageView extends ConsumerStatefulWidget {
 
   /// The URL fragment when the page is shown outside the workspace.
   final String? initialAnchor;
+
+  /// Address when the page is shown outside a workspace tab.
+  final Uri? location;
 
   /// Navigation for links that leave this page. Workspace tabs use the
   /// editorial opener by default.
@@ -354,20 +358,50 @@ class _SitePageViewState extends ConsumerState<SitePageView> {
 
   // --------------------------------------------------------------- sections
 
+  Uri? _watchLocation(WidgetRef ref) {
+    final tabId = widget.tabId;
+    return tabId == null
+        ? widget.location
+        : ref.watch(
+          desktopSitePageLocationByTabIdProvider.select(
+            (locations) => locations[tabId],
+          ),
+        );
+  }
+
   List<_Section> _layoutSections(SitePageDocument document) {
     if (isSiteWatchPage(document.page)) {
       return [
         _Section(
           null,
           marketing:
-              (context) => SiteWatchPage(
-                key: ValueKey(document.page),
-                page: document.page,
-                onLink: _openHref,
-                onOpenWebsite:
-                    () => unawaited(
-                      openSitePageInBrowser(context, document.page.websiteUri),
-                    ),
+              (_) => Consumer(
+                builder: (context, ref, child) {
+                  final location = _watchLocation(ref);
+                  final website = document.page.websiteUri.resolveUri(
+                    location == null
+                        ? Uri(path: document.page.path)
+                        : Uri(path: location.path, query: location.query),
+                  );
+                  return SiteWatchPage(
+                    key: ValueKey(document.page),
+                    page: document.page,
+                    location: location,
+                    onLink: _openHref,
+                    onOpenWebsite:
+                        () => unawaited(
+                          openSitePageInBrowser(
+                            context,
+                            website.replace(
+                              queryParameters: {
+                                ...website.queryParameters,
+                                'view': 'website',
+                              },
+                            ),
+                          ),
+                        ),
+                  );
+                },
               ),
         ),
       ];

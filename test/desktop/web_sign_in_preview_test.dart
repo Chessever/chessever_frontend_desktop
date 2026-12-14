@@ -46,10 +46,12 @@ void main() {
       );
       final view = tester.widget<SitePageView>(find.byType(SitePageView));
       expect(view.document.page, page);
-      final title =
-          page == SitePage.apps
-              ? 'Your chess workspace.\nRight in your browser.'
-              : view.document.title;
+      final title = switch (page) {
+        SitePage.apps => 'Your chess workspace.\nRight in your browser.',
+        SitePage.watch => 'CHESSEVER WATCH',
+        SitePage.watchAbout => 'Event coverage',
+        _ => view.document.title,
+      };
       expect(find.text(title).hitTestable(), findsOneWidget);
       expect(find.byKey(const ValueKey('web-sign-in-barrier')), findsNothing);
     });

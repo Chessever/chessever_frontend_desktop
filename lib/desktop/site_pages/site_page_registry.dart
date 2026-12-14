@@ -21,6 +21,7 @@ SitePageDocument sitePageDocument(SitePage page) => switch (page) {
   SitePage.followchessAlternative => kFollowchessAlternativePage,
   SitePage.chessbaseAlternative => kChessbaseAlternativePage,
   SitePage.watch => kWatchPage,
+  SitePage.watchAbout => kWatchAboutPage,
   SitePage.creators => kCreatorsPage,
   SitePage.learn => kLearnPage,
   SitePage.chesscomEvents => kChesscomEventsPage,

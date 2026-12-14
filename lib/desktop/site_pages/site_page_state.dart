@@ -8,10 +8,16 @@ final desktopSitePageByTabIdProvider = StateProvider<Map<String, SitePage>>(
   (ref) => const {},
 );
 
+/// Address of a carried page, including the requested filters and fragment.
+final desktopSitePageLocationByTabIdProvider = StateProvider<Map<String, Uri>>(
+  (ref) => const {},
+);
+
 /// A section a site-page tab should scroll to (the `#fragment` of the link
 /// that opened it), by tab id. The page view consumes and clears its entry.
-final desktopSitePageAnchorByTabIdProvider =
-    StateProvider<Map<String, String>>((ref) => const {});
+final desktopSitePageAnchorByTabIdProvider = StateProvider<Map<String, String>>(
+  (ref) => const {},
+);
 
 /// The page a site-page tab shows. A tab restored from a previous session
 /// has no map entry, so its title (the page's label) names it.

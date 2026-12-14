@@ -131,6 +131,32 @@ void main() {
     );
   });
 
+  test(
+    'creator cohort paths and queries survive tab and browser restores',
+    () async {
+      final container = ProviderContainer();
+      addTearDown(container.dispose);
+      const selected = '/watch/creators/language/french?gender=women&q=Botez';
+      expect(
+        await openDesktopWebLocation(Uri.parse(selected), container),
+        isTrue,
+      );
+      expect(container.read(desktopWebLocationProvider), selected);
+      final restore = captureDesktopWebPage(container);
+
+      const other = '/watch/creators/language/german?activity=all';
+      expect(await openDesktopWebLocation(Uri.parse(other), container), isTrue);
+      expect(container.read(desktopWebLocationProvider), other);
+      restore();
+      expect(container.read(desktopWebLocationProvider), selected);
+    },
+  );
+
+  test('links to interactive pricing can leave the Premium overview', () {
+    final uri = Uri.parse('https://chessever.com/premium?view=plans');
+    expect(desktopAttachmentLocation(uri), (location: uri, website: true));
+  });
+
   test('a restored tab finds its page by title', () {
     const tab = DesktopTab(id: 't9', kind: TabKind.sitePage, title: 'FAQ');
     expect(sitePageForTab(tab, const {}), SitePage.faq);

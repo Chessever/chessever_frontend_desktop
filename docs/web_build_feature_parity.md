@@ -361,6 +361,41 @@ Tests: `flutter test test/desktop/desktop_web_location_test.dart
  test/desktop/desktop_deep_link_incoming_test.dart`.
 
 
+## Public-domain cutover
+
+`wrangler.web.apex.jsonc` is the separate configuration for moving the
+migrated web app pages to `chessever.com`. The normal
+`scripts/deploy_web.sh` invocation still targets `app.chessever.com`. The
+apex route serves Flutter at the original public paths, including Watch
+About, creator language pages, Learn, the Chess.com Events overview,
+Premium, Give Premium, and the migrated marketing and legal pages.
+
+The Worker handles the site's legacy routes for migrated destinations before
+serving Flutter. Examples include `/watch-live-chess`, `/watch/streamers`
+and its language routes, `/pricing`, `/chess-memorial`, earlier ranking
+categories, event and calendar aliases, old mobile share links and
+`/webapp/*`. Calendar and broadcast links use the bound website's Events
+resolver to identify the destination when a catalog lookup is required.
+
+Keep the `chessever-web` Worker deployed. The apex app Worker forwards
+requests the app does not handle through its service binding. This preserves
+site redirects and real 404s for unported routes, including editorial articles,
+Discovery, individual Watch players, individual Chess.com competitions and
+editions, gift receipts and claims, pricing and account checkout, sitemaps,
+robots.txt, feeds, app association files, downloads and website APIs. The
+Flutter shell still requires sign-in for protected workspaces. Public pages
+that the app serves render in Flutter, so matching URLs and retaining the
+sitemap do not establish server-rendered SEO parity.
+
+For the release, move the existing `chessever.com/*` route from
+`chessever-web` to the apex app Worker and remove that route from the old
+Worker's deployment config so a later website deploy cannot reclaim it.
+The existing `www` and Memorial host redirects can stay on the website
+Worker. Before moving production traffic, verify the apex OAuth return URL
+allowlist and check anonymous visits, sign-in return, and HTTP status and
+redirect chains for representative sitemap URLs. The current app and website
+hosts can continue to run during the cutover.
+
 ## Local preview of an existing web build
 
 Use the app Worker or run `python3 scripts/preview_web.py` to preview

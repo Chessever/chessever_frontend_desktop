@@ -17,7 +17,7 @@ const kPremiumPage = SitePageDocument(
     ]),
     SiteCallToAction(
       label: 'Compare plans and subscribe',
-      href: 'https://chessever.com/pricing',
+      href: 'https://chessever.com/premium?view=plans',
     ),
     SiteCallToAction(label: 'Give a year of Premium', href: '/gift'),
     SiteHeading('Built around the chess you care about.', anchor: 'features'),

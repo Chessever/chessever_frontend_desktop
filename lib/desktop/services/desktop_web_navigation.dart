@@ -229,6 +229,14 @@ Future<bool> _openWorkspaceLocation(
       container.read(desktopTabsProvider).tabs,
       page,
     );
+    final pageUri = Uri(
+      path: path.endsWith('/') ? path.substring(0, path.length - 1) : path,
+      query: current.hasQuery ? current.query : null,
+      fragment: current.hasFragment ? current.fragment : null,
+    );
+    container
+        .read(desktopSitePageLocationByTabIdProvider.notifier)
+        .update((locations) => {...locations, tabId: pageUri});
     // `#section` lands on that heading once the page is laid out.
     final anchor = current.hasFragment ? current.fragment : null;
     final anchors = container.read(

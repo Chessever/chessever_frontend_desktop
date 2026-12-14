@@ -7,8 +7,13 @@ const CALENDAR = /^\/calendar\/[a-z\d_~-]+\/[a-z\d_~-]+$/i;
 const EVENT = /^\/events\/[a-z\d_~.-]+(?:\/(?:about|games|players|results|schedule|news))?$/i;
 const COVERAGE = new Set(['standings', 'bracket', 'players', 'board-prizes']);
 
-function redirect(location) {
-  return new Response(null, { status: 307, headers: { Location: location, 'Cache-Control': 'no-store' } });
+function redirect(location, permanent = false) {
+  return new Response(null, {
+    status: permanent ? 308 : 307,
+    headers: permanent ? { Location: location } : {
+      Location: location, 'Cache-Control': 'no-store',
+    },
+  });
 }
 
 function directoryLocation(path, query) {
@@ -29,11 +34,13 @@ function directoryLocation(path, query) {
   return params.size ? `/events?${params}` : '/events';
 }
 
-export async function legacyEventsRedirect(request, url) {
+export async function legacyEventsRedirect(request, url, site, { apex = false } = {}) {
   if (request.method !== 'GET' && request.method !== 'HEAD') return null;
   const path = url.pathname.replace(/\/$/, '');
   const query = url.searchParams;
-  if (DIRECTORY_ALIASES.has(path)) return redirect(directoryLocation(path, query));
+  if (DIRECTORY_ALIASES.has(path)) {
+    return redirect(directoryLocation(path, query), apex);
+  }
 
   const broadcast = BROADCAST.exec(path);
   if (!broadcast && !CALENDAR.test(path)) return null;
@@ -44,7 +51,9 @@ export async function legacyEventsRedirect(request, url) {
   const endpoint = new URL('https://chessever.com/api/events/resolve');
   endpoint.search = new URLSearchParams(id ? { slug, id } : { path });
   try {
-    const response = await fetch(endpoint, { redirect: 'manual', signal: AbortSignal.timeout(5000) });
+    const response = site
+      ? await site.fetch(new Request(endpoint, { redirect: 'manual', signal: AbortSignal.timeout(5000) }))
+      : await fetch(endpoint, { redirect: 'manual', signal: AbortSignal.timeout(5000) });
     if (!response.ok) return null;
     const { path: resolved } = await response.json();
     if (typeof resolved !== 'string' || !resolved.startsWith('/events/')) return null;

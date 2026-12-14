@@ -315,7 +315,15 @@ final desktopWebLocationProvider = Provider<String>((ref) {
         tab,
         ref.watch(desktopSitePageByTabIdProvider),
       );
-      return page?.path ?? '/about';
+      return ref
+              .watch(
+                desktopSitePageLocationByTabIdProvider.select(
+                  (locations) => locations[tab.id],
+                ),
+              )
+              ?.toString() ??
+          page?.path ??
+          '/about';
     case TabKind.inbox:
       final selected = ref.watch(desktopInboxSelectionProvider(tab.id));
       final owner = ref.watch(inboxProvider.select((s) => s.ownerId));
@@ -399,6 +407,7 @@ void Function() captureDesktopWebPage(ProviderContainer container) {
   final events = container.read(tournamentByTabIdProvider);
   final directorySelections = container.read(eventDirectoryByTabProvider);
   final rankings = container.read(rankingsLocationByTabProvider);
+  final siteLocations = container.read(desktopSitePageLocationByTabIdProvider);
   final eventLocations = container.read(eventLocationByTabProvider);
   final eventPreviews = container.read(eventPreviewByTabProvider);
   final event = tab == null ? null : events[tab.id];
@@ -458,6 +467,13 @@ void Function() captureDesktopWebPage(ProviderContainer container) {
           );
     }
 
+    restore(desktopSitePageLocationByTabIdProvider, siteLocations);
+    final siteLocation = siteLocations[tab.id];
+    if (tab.kind == TabKind.sitePage && siteLocation?.hasFragment == true) {
+      container
+          .read(desktopSitePageAnchorByTabIdProvider.notifier)
+          .update((anchors) => {...anchors, tab.id: siteLocation!.fragment});
+    }
     restore(boardTabGameArgsByTabIdProvider, boards);
     restore(boardPaneSessionByTabIdProvider, sessions);
     final session = sessions[tab.id];

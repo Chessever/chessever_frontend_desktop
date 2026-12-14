@@ -2,6 +2,7 @@ import { GIFT_CHECKOUT_PATH, relayGiftCheckout } from './gift_checkout.js';
 import { relayRankings } from './rankings_relay.js';
 import { handleSignInPreview } from './signin_preview.js';
 import { legacyEventsRedirect } from './legacy_events_redirect.js';
+import { isApexAppPage, isDocumentRequest, publicRedirect, requiresWebsite } from './public_routes.js';
 
 // app.chessever.com: the Flutter web build is served straight from static
 // assets; this script only runs for /_img, /_broadcast/, /_rankings/, the sign-in preview
@@ -74,12 +75,47 @@ const IMMUTABLE = 'public, max-age=31536000, immutable';
 export default {
   async fetch(request, env, ctx) {
     const url = new URL(request.url);
+    if (env.WEB_APEX_CUTOVER === '1' && url.hostname === MOUNT_HOST) {
+      return serveApex(request, url, env, ctx);
+    }
     if (url.hostname === MOUNT_HOST) {
       return serveMounted(request, url, env, ctx);
     }
     return route(request, url, env, ctx);
   },
 };
+
+async function serveApex(request, url, env, ctx) {
+  const alias = publicRedirect(request, url, { apex: true });
+  if (alias) return alias;
+
+  const path = url.pathname;
+  if (path === GIFT_CHECKOUT_PATH || path.startsWith('/api/signin-preview/') ||
+      path.startsWith('/_rankings/') || path === '/_img' ||
+      path.startsWith(BROADCAST_RELAY_PREFIX) || BUILD_PATH.test(path)) {
+    return route(request, url, env, ctx);
+  }
+  if (isDocumentRequest(request)) {
+    const event = await legacyEventsRedirect(request, url, env.RANKINGS_SITE, { apex: true });
+    if (event) return event;
+    if (isApexAppPage(url)) {
+      if (path !== '/' && path.endsWith('/')) {
+        return new Response(null, { status: 308, headers: { Location: path.slice(0, -1) + url.search } });
+      }
+      return serveAsset(new Request(new URL('/index.html', url), request), env);
+    }
+
+    // With SPA fallback disabled here, a real file can be served directly
+    // and a missing asset can reach the website's own static assets or 404.
+    const asset = await serveAsset(request, env);
+    if (asset.status !== 404) return asset;
+    await asset.body?.cancel();
+  }
+
+  // A service binding bypasses the public apex route, including for sitemap,
+  // robots, billing, embeds and older pages with no Flutter screen yet.
+  return env.RANKINGS_SITE.fetch(request);
+}
 
 async function route(request, url, env, ctx) {
   if (url.pathname === GIFT_CHECKOUT_PATH) {
@@ -95,14 +131,22 @@ async function route(request, url, env, ctx) {
   if (url.pathname.startsWith(BROADCAST_RELAY_PREFIX)) {
     return relayBroadcastStreams(request, url);
   }
-  return await legacyEventsRedirect(request, url) ?? serveAsset(request, env);
+  const path = url.pathname.replace(/\/$/, '');
+  if (url.hostname !== MOUNT_HOST && isDocumentRequest(request) &&
+      requiresWebsite(path, url.searchParams)) {
+    return Response.redirect(`https://${MOUNT_HOST}${path}${url.search}`, 307);
+  }
+  return publicRedirect(request, url) ??
+    await legacyEventsRedirect(request, url, env.RANKINGS_SITE) ??
+    serveAsset(request, env);
 }
 
 async function serveAsset(request, env) {
   const asset = await env.ASSETS.fetch(request);
   const path = new URL(request.url).pathname;
   const build = BUILD_PATH.test(path);
-  if (build && asset.headers.get('Content-Type')?.startsWith('text/html')) {
+  if (build && (asset.status === 404 || asset.headers.get('Content-Type')?.startsWith('text/html'))) {
+    await asset.body?.cancel();
     return new Response('Not found', {
       status: 404,
       headers: { 'Content-Type': 'text/plain', 'Cache-Control': 'no-store' },

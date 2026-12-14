@@ -20,7 +20,18 @@
     "directory": "./build/web",
     "binding": "ASSETS",
     "not_found_handling": "single-page-application",
-    "run_worker_first": ["/_img", "/_broadcast/*", "/_rankings/*", "/api/gift/checkout", "/api/signin-preview/*", "/broadcast", "/broadcast/*", "/broadcasts", "/broadcasts/", "/calendar", "/calendar/*", "/event", "/event/", "/webapp", "/webapp/*", "/main.dart.*", "/assets/*"]
+    "run_worker_first": [
+      "/_img", "/_broadcast/*", "/_rankings/*", "/api/gift/checkout", "/api/signin-preview/*", "/broadcast",
+      "/broadcast/*", "/broadcasts", "/broadcasts/", "/calendar", "/calendar/*", "/event",
+      "/event/", "/webapp", "/webapp/*", "/main.dart.*", "/assets/*", "/pricing",
+      "/pricing/", "/watch-live-chess", "/watch-live-chess/",
+      "/events/*",
+      "/chess-memorial", "/chess-memorial/", "/chess-players/*", "/board", "/board/", "/profile",
+      "/profile/", "/app/home/discovery", "/app/home/discovery/", "/app/calendar", "/app/calendar/", "/app/news",
+      "/app/news/", "/app/news/*", "/app/books/*", "/app/player/*", "/app/games/*", "/app/collections/*",
+      "/app/broadcast/*", "/news/page/*", "/premium", "/premium/", "/watch", "/watch/*",
+      "/player/*", "/event/*", "/apps", "/apps/"
+    ]
   },
   "services": [{ "binding": "RANKINGS_SITE", "service": "chessever-web" }],
   "routes": [{ "pattern": "app.chessever.com", "custom_domain": true }],

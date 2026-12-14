@@ -116,9 +116,12 @@ class _WebSignInPreviewGateState extends State<WebSignInPreviewGate> {
         child: SitePageView(
           key: ValueKey(appUri),
           document: sitePageDocument(page),
+          location: appUri,
           initialAnchor: appUri.hasFragment ? appUri.fragment : null,
           onOpenLink: (context, uri) {
-            if (isChesseverWebUri(uri) && SitePage.ofPath(uri.path) != null) {
+            if (isChesseverWebUri(uri) &&
+                SitePage.ofPath(uri.path) != null &&
+                !SitePage.usesWebsite(uri)) {
               final destination = webOwnUrl(
                 Uri.base,
                 uri.path,

@@ -1,0 +1,178 @@
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import test from 'node:test';
+import worker from '../../web_worker/index.js';
+
+const apex = 'https://chessever.com';
+const app = 'https://app.chessever.com';
+const request = (path, { origin = apex, method = 'GET' } = {}) =>
+  new Request(origin + path, { method });
+
+function environment({ website, assets, cutover = true } = {}) {
+  return {
+    WEB_APEX_CUTOVER: cutover ? '1' : undefined,
+    ASSETS: { fetch: assets ?? (() => new Response(null, { status: 404 })) },
+    RANKINGS_SITE: { fetch: website ?? (() => assert.fail('Unexpected website request')) },
+  };
+}
+
+test('every carried SitePage loads Flutter on its exact public path', async () => {
+  const model = readFileSync(new URL(
+    '../../lib/desktop/site_pages/site_page_model.dart', import.meta.url,
+  ), 'utf8');
+  const paths = [...model.matchAll(/^  \w+\('([^']+)', /gm)].map(match => match[1]);
+  assert.ok(paths.includes('/watch/about'));
+  assert.ok(paths.includes('/events/chesscom'));
+  for (const path of [...paths, '/', '/watch/creators/language/french?gender=women&q=Botez',
+    '/events/example/games?round=round-2', '/chess-players/country/india/news?page=2',
+    '/player/magnus-carlsen/1503014/games']) {
+    for (const method of ['GET', 'HEAD']) {
+      const res = await worker.fetch(request(path, { method }), environment({
+        assets: input => {
+          assert.equal(input.method, method);
+          assert.equal(input.url, apex + '/index.html', path);
+          return new Response(method === 'HEAD' ? null : 'Flutter');
+        },
+      }));
+      assert.equal(res.status, 200, path);
+      assert.equal(await res.text(), method === 'HEAD' ? '' : 'Flutter');
+    }
+  }
+});
+
+test('legacy links redirect with their query intact on both app hosts', async () => {
+  const urls = [
+    ['/pricing?interval=year&promo_code=WINTER', '/premium?interval=year&promo_code=WINTER'],
+    ['/watch-live-chess?q=World+Cup', '/watch?q=World+Cup'],
+    ['/watch/streamers/', '/watch/creators'],
+    ['/watch/streamers/language/french?q=a&q=b', '/watch/creators/language/french?q=a&q=b'],
+    ['/chess-memorial', '/memorial'],
+    ['/chess-players/junior-watchlist', '/chess-players/classical-junior-prospects'],
+    ['/chess-players/india-rating-leaders?list=rapid&scope=all',
+      '/chess-players/country/india?list=rapid&scope=all'],
+    ['/board?flip=1', '/analysis?flip=1'],
+    ['/app/books/token123', '/books/token123'],
+    ['/app/games/game1234?tour=slug&round=round', '/games/game1234?tour=slug&round=round'],
+    ['/app/broadcast/abcdefgh', '/broadcast/event/abcdefgh'],
+    ['/broadcast/chess-cup/round-one/abcdefgh/12345678?flip=1', '/games/12345678?flip=1'],
+    ['/broadcast/chess-cup/round-one/abcdefgh', '/broadcast/chess-cup/abcdefgh'],
+    ['/event/titled-tuesday/games?edition=2026', '/events/titled-tuesday/games?edition=2026'],
+    ['/calendar/fdie-world-junior-u20-championships-2027/fide-21433',
+      '/calendar/fide-world-junior-u20-championships-2027/fide-21433'],
+    ['/app/news/123/old-news-slug', '/news/123/old-news-slug'],
+  ];
+  for (const origin of [apex, app]) {
+    for (const [path, expected] of urls) {
+      const res = await worker.fetch(request(path, { origin }), environment());
+      assert.equal(res.status, 308, path);
+      assert.equal(res.headers.get('Location'), expected, path);
+    }
+    const response = await worker.fetch(request('/app/calendar?k=v', { origin }), environment());
+    assert.equal(response.status, 307);
+    assert.equal(response.headers.get('Location'), '/calendar?k=v');
+  }
+});
+
+test('old mounts and trailing slashes redirect within the apex origin', async () => {
+  for (const [path, expected] of [
+    ['/webapp?x=1', '/?x=1'],
+    ['/webapp/watch/about?ref=old', '/watch/about?ref=old'],
+    ['/webapp//elsewhere.example', '/elsewhere.example'],
+    ['/watch/about/?ref=old', '/watch/about?ref=old'],
+    ['/collections', '/app/collections'],
+    ['/miniatures', '/app/miniatures'],
+  ]) {
+    const response = await worker.fetch(request(path), environment());
+    assert.equal(response.status, 308);
+    assert.equal(response.headers.get('Location'), expected);
+  }
+});
+
+test('apex canonicalization preserves functional queries and OAuth returns', async () => {
+  const cases = [
+    ['/about?UTM_medium=example', '/about', 308],
+    ['/chess-players/country/india?list=rapid&scope=all&gclid=sample',
+      '/chess-players/country/india?list=rapid&scope=all', 308],
+    ['/events/titled-tuesday/home?edition=2026&tab=home',
+      '/events/titled-tuesday/about?edition=2026', 307],
+    ['/events/titled-tuesday/games?tour=abc&tab=about',
+      '/events/titled-tuesday/about?tour=abc', 307],
+    ['/calendar?date=2026-12-14&utm_medium=example', '/calendar?date=2026-12-14', 308],
+    ['/calendar?date=2026-12-14', '/events?filter=fide&date=2026-12-14', 308],
+  ];
+  for (const [path, target, status] of cases) {
+    const response = await worker.fetch(request(path), environment());
+    assert.equal(response.status, status);
+    assert.equal(response.headers.get('Location'), target);
+  }
+
+  const res = await worker.fetch(request('/about?code=auth&gclid=sample'),
+    environment({ assets: () => new Response('Flutter') }));
+  assert.equal(await res.text(), 'Flutter');
+});
+
+test('dynamic broadcast redirects use the bound catalog and preserve context', async () => {
+  const response = await worker.fetch(
+    request('/broadcast/cup/abcdefgh/round/round-2?tab=standings&combined=1'),
+    environment({
+      website: input => {
+        assert.equal(input.url, apex + '/api/events/resolve?slug=cup&id=abcdefgh');
+        return Response.json({ path: '/events/chess-cup/games?edition=2026&tour=abcdefgh' });
+      },
+    }),
+  );
+  assert.equal(response.status, 307);
+  assert.equal(response.headers.get('Location'),
+    '/events/chess-cup/games?edition=2026&tour=abcdefgh&round=round-2&tab=standings&combined=1');
+});
+
+test('website-only indexed pages, system files and transactions keep their original destinations', async () => {
+  for (const path of [
+    '/sitemap.xml', '/video-sitemap.xml', '/robots.txt', '/rss.xml',
+    '/.well-known/assetlinks.json', '/_next/static/image.png',
+    '/watch/round/round-123/stream-456', '/watch/creators?view=website',
+    '/embed/video/round/round-123/stream-456', '/events/chesscom/titled-tuesday',
+    '/events/chesscom/results', '/events/chesscom/earnings', '/events/chesscom/editions/example',
+    '/broadcast/name/tour1234?game=abcdefgh', '/broadcast/name/tour1234/teams',
+    '/news/123/old-slug', '/discovery', '/gift/claim?code=GIFT', '/gift/sent',
+    '/download/macos', '/app', '/app/calendar?date=2026-12-14',
+    '/premium?view=plans', '/premium?interval=month', '/account',
+    '/premium?promo=WINTER', '/apps?promo_code=PARTNER&af_sub1=affiliate',
+    '/player/magnus-carlsen/1503014/streaming', '/player/1503014',
+    '/player/magnus-carlsen/1503014-2',
+    '/player/magnus-carlsen/1503014/games?color=black&eco=C65',
+    '/api/events/resolve?slug=event&id=tour',
+  ]) {
+    const res = await worker.fetch(request(path), environment({
+      website: input => {
+        assert.equal(input.url, apex + path);
+        return new Response('Website');
+      },
+    }));
+    assert.equal(await res.text(), 'Website', path);
+  }
+
+  const notFound = await worker.fetch(request('/this-page-does-not-exist'), environment({
+    website: () => new Response('The website 404', { status: 404 }),
+  }));
+  assert.equal(notFound.status, 404);
+  assert.equal(await notFound.text(), 'The website 404');
+  const post = await worker.fetch(request('/pricing', { method: 'POST' }), environment({
+    website: input => {
+      assert.equal(input.method, 'POST');
+      return new Response(null, { status: 405 });
+    },
+  }));
+  assert.equal(post.status, 405);
+});
+
+test('the normal app deploy leaves apex takeover disabled', async () => {
+  const assets = () => assert.fail('Unexpected asset request');
+  const response = await worker.fetch(request('/watch'), environment({ assets, cutover: false }));
+  assert.equal(response.status, 404);
+  const checkout = await worker.fetch(request('/premium?action=checkout', {
+    origin: app,
+  }), environment({ assets, cutover: false }));
+  assert.equal(checkout.status, 307);
+  assert.equal(checkout.headers.get('Location'), apex + '/premium?action=checkout');
+});

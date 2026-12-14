@@ -650,6 +650,47 @@ void main() {
     });
   }
 
+  testWidgets('an indexed creator cohort opens with its website filters', (
+    tester,
+  ) async {
+    final requests = <Uri>[];
+    final opened = <Uri>[];
+    final uri = Uri.parse(
+      '/watch/creators/language/french?q=Botez&gender=women&activity=all',
+    );
+    await http.runWithClient(
+      () async {
+        await _pump(
+          tester,
+          SitePageView(
+            document: sitePageDocument(SitePage.creators),
+            location: uri,
+          ),
+          opened,
+        );
+        await tester.pumpAndSettle();
+        expect(find.text('French-speaking Chess Creators'), findsOneWidget);
+        expect(find.text('Botez'), findsOneWidget);
+        expect(
+          requests.single.path,
+          '/_rankings/watch/creators/language/french',
+        );
+        expect(requests.single.queryParameters, uri.queryParameters);
+
+        await tester.tap(find.text('About'));
+        await tester.pumpAndSettle();
+        expect(opened.single.path, '/watch/about');
+      },
+      () => MockClient((request) async {
+        requests.add(request.url);
+        return http.Response(
+          '<section class="sr-directory"><p class="wh-empty">No creators</p></section>',
+          200,
+        );
+      }),
+    );
+  });
+
   testWidgets('a failed public directory offers retry and the website', (
     tester,
   ) async {
@@ -687,7 +728,7 @@ void main() {
       );
       final title = switch (page) {
         SitePage.apps => 'Your chess workspace.\nRight in your browser.',
-        SitePage.watch => 'CHESSEVER WATCH',
+        SitePage.watch || SitePage.watchAbout => 'CHESSEVER WATCH',
         _ => document.title,
       };
       expect(find.text(title), findsOneWidget, reason: page.name);

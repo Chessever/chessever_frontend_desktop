@@ -7,6 +7,13 @@ const kWatchPage = SitePageDocument(
   blocks: [SiteCallToAction(label: 'Chess Creators', href: '/watch/creators')],
 );
 
+const kWatchAboutPage = SitePageDocument(
+  page: SitePage.watchAbout,
+  title: 'About ChessEver Watch',
+  description: 'Live streams and video coverage alongside chess games.',
+  blocks: [],
+);
+
 const kCreatorsPage = SitePageDocument(
   page: SitePage.creators,
   title: 'Chess Creators',
