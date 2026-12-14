@@ -799,7 +799,8 @@ void main() {
       await rootBundle.loadString('assets/site_pages/chesscom_events.json');
     });
     await tester.pumpAndSettle();
-    expect(find.textContaining('277 recorded editions'), findsOneWidget);
+    expect(find.textContaining('recorded editions'), findsOneWidget);
+    expect(find.textContaining('Latest saved result'), findsOneWidget);
     expect(find.text('Player earnings'), findsWidgets);
     expect(find.textContaining('Winner: Hikaru Nakamura'), findsWidgets);
     expect(find.text('Coverage & sources'), findsOneWidget);

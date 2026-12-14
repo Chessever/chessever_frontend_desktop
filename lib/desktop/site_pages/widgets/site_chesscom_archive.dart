@@ -1,6 +1,5 @@
-import 'dart:convert';
+import 'dart:async';
 
-import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_hooks/flutter_hooks.dart';
 import 'package:forui/forui.dart';
@@ -8,24 +7,20 @@ import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:intl/intl.dart';
 
 import 'package:chessever/desktop/services/chesscom_archive.dart';
+import 'package:chessever/desktop/services/chesscom_archive_feed.dart';
 import 'package:chessever/desktop/services/desktop_web_location.dart';
 import 'package:chessever/desktop/site_pages/site_page_model.dart';
 import 'package:chessever/desktop/site_pages/widgets/site_blocks.dart';
 import 'package:chessever/desktop/site_pages/widgets/site_rich_text.dart';
 import 'package:chessever/desktop/widgets/desktop_dialog_button.dart';
 
-final _archive = FutureProvider.autoDispose<List<ChesscomEdition>>((ref) async {
-  final content = await rootBundle.loadString(
-    'assets/site_pages/chesscom_events.json',
+final _archive = FutureProvider.autoDispose<ChesscomArchiveData>((ref) async {
+  final refresh = Timer(
+    const Duration(minutes: 30),
+    () => ref.invalidateSelf(),
   );
-  final data = jsonDecode(content) as Map<String, dynamic>;
-  return [
-    for (final row in (data['editions'] as List).cast<Map<String, dynamic>>())
-      ChesscomEdition.fromJson(row),
-  ]..sort((a, b) {
-    final date = b.date.compareTo(a.date);
-    return date == 0 ? a.id.compareTo(b.id) : date;
-  });
+  ref.onDispose(refresh.cancel);
+  return loadChesscomArchive();
 });
 
 final _usd = NumberFormat.currency(symbol: '\$', decimalDigits: 2);
@@ -58,24 +53,48 @@ class SiteChesscomArchive extends HookConsumerWidget {
             label: 'Retry loading the archive',
             onPress: () => ref.invalidate(_archive),
           ),
-      data:
-          (editions) => switch (location.view) {
-            ChesscomArchiveView.edition => _editionPage(
-              editions
-                  .where((edition) => edition.id == location.detail)
-                  .firstOrNull,
-            ),
-            ChesscomArchiveView.player => _playerPage(
-              chesscomEarnings(editions)[location.detail],
-            ),
-            _ => _ArchiveList(
-              key: ValueKey(uri),
-              location: location,
-              uri: uri,
-              editions: editions,
-              onLink: onLink,
-            ),
-          },
+      data: (archive) {
+        final editions = archive.editions;
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          spacing: 12,
+          children: [
+            if (archive.fallback)
+              Wrap(
+                spacing: 12,
+                runSpacing: 8,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                children: [
+                  Text(
+                    'Some updates are unavailable. Latest saved result: ${_date(editions.first.date)}.',
+                    style: kSiteBodyStyle,
+                  ),
+                  DesktopDialogButton(
+                    label: 'Retry',
+                    onPress: () => ref.invalidate(_archive),
+                  ),
+                ],
+              ),
+            switch (location.view) {
+              ChesscomArchiveView.edition => _editionPage(
+                editions
+                    .where((edition) => edition.id == location.detail)
+                    .firstOrNull,
+              ),
+              ChesscomArchiveView.player => _playerPage(
+                chesscomEarnings(editions)[location.detail],
+              ),
+              _ => _ArchiveList(
+                key: ValueKey(uri),
+                location: location,
+                uri: uri,
+                editions: editions,
+                onLink: onLink,
+              ),
+            },
+          ],
+        );
+      },
     );
   }
 
@@ -276,7 +295,10 @@ class _ArchiveList extends HookWidget {
       for (final edition in editions) '${edition.date.year}',
     };
     final initialYear = uri.queryParameters['year'];
-    final year = useState(years.contains(initialYear) ? initialYear! : '2026');
+    final defaultYear = '${editions.first.date.year}';
+    final year = useState(
+      years.contains(initialYear) ? initialYear! : defaultYear,
+    );
     final search = useTextEditingController(text: uri.queryParameters['q']);
     useListenable(search);
     final query = search.text.trim().toLowerCase();
@@ -319,7 +341,7 @@ class _ArchiveList extends HookWidget {
           });
     void navigate(ChesscomArchiveView next, String? competition) {
       final params = {
-        if (year.value != '2026') 'year': year.value,
+        if (year.value != defaultYear) 'year': year.value,
         if (search.text.trim().isNotEmpty) 'q': search.text.trim(),
       };
       onLink(
@@ -391,7 +413,7 @@ class _ArchiveList extends HookWidget {
                     (item == 'all' ? 'Since 2026' : item): item,
                 },
                 onChange: (value) {
-                  year.value = value ?? '2026';
+                  year.value = value ?? defaultYear;
                   limit.value = 20;
                 },
               ),
