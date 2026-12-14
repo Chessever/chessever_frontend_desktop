@@ -612,8 +612,12 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
-    expect(find.text('Players'), findsOneWidget);
+    expect(find.text('Players'), findsNothing);
     expect(find.text('Standings'), findsOneWidget);
+    expect(
+      container.read(eventLocationByTabProvider)[tabId]?.coverage,
+      'players',
+    );
     final games = tester.getCenter(find.text('Games'));
     final roundPicker = find.byKey(
       const ValueKey<(String, String?)>(('Round', '')),

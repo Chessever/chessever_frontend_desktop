@@ -1082,8 +1082,12 @@ class _EventPage extends HookConsumerWidget {
     final card = details.card;
     final isGames = section == EventSection.games;
     final canSelectCombined = isGames && details.canCombine;
-    final visibleSections =
-        loadingTabs ? const <EventSection>[] : details.sections;
+    final hasStandings = details.coverage.contains('standings');
+    final visibleSections = [
+      if (!loadingTabs)
+        for (final item in details.sections)
+          if (item != EventSection.players || !hasStandings) item,
+    ];
     const combinedOption = '';
     final normalized =
         loadingTabs || pendingContent != null
@@ -1209,7 +1213,10 @@ class _EventPage extends HookConsumerWidget {
                       if (item == EventSection.games)
                         for (final tab in details.coverage)
                           if (tab != 'players' ||
-                              !details.sections.contains(EventSection.players))
+                              (!hasStandings &&
+                                  !details.sections.contains(
+                                    EventSection.players,
+                                  )))
                             _EventTextButton(
                               label:
                                   tab == 'board-prizes'
