@@ -9,11 +9,13 @@ class SiteWatchUnavailable extends StatelessWidget {
   const SiteWatchUnavailable({
     super.key,
     required this.message,
+    this.detail,
     required this.onRetry,
     required this.onOpenWebsite,
   });
 
   final String message;
+  final String? detail;
   final VoidCallback onRetry;
   final VoidCallback onOpenWebsite;
 
@@ -25,6 +27,7 @@ class SiteWatchUnavailable extends StatelessWidget {
       spacing: 12,
       children: [
         Text(message, style: kSiteBodyStyle),
+        if (detail case final text?) Text(text, style: kSiteBodyStyle),
         Wrap(
           spacing: 8,
           runSpacing: 8,

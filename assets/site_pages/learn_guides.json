@@ -287,7 +287,12 @@
       "Profile icon → Rankings"
     ],
     "video": "https://chessever-web.young-sun-69a8.workers.dev/videos/learn/player-rankings.mp4",
-    "note": "You can change the time control in the rankings view."
+    "note": "You can change the time control in the rankings view.",
+    "routes": [
+      "Home → Favorites → Rankings",
+      "Home → Countrymen → Rankings → choose a country",
+      "Profile icon → Rankings"
+    ]
   },
   {
     "category": "Understand",

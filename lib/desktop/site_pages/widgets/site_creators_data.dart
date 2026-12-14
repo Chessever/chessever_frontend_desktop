@@ -29,6 +29,8 @@ class CreatorRow {
     required this.path,
     required this.title,
     required this.country,
+    this.countryRanking,
+    this.sharedNote,
     required this.metrics,
     required this.live,
     required this.accounts,
@@ -36,17 +38,27 @@ class CreatorRow {
 
   final String name, path, title;
   final String? country;
+  final SiteLink? countryRanking;
+  final String? sharedNote;
   final Map<CreatorMetric, ({String label, num? value, String? description})>
   metrics;
   final List<SiteLink> live;
   final CreatorAccounts? accounts;
 }
 
-class CreatorAccounts {
-  const CreatorAccounts(this.links, this.languages);
+class CreatorAccount {
+  const CreatorAccount(this.link, {this.observed, this.shared, this.audience});
 
-  final List<({SiteLink link, String? observed})> links;
+  final SiteLink link;
+  final String? observed, shared, audience;
+}
+
+class CreatorAccounts {
+  const CreatorAccounts(this.links, {this.languages, this.watch});
+
+  final List<CreatorAccount> links;
   final String? languages;
+  final SiteLink? watch;
 }
 
 class CreatorDirectoryData {
@@ -163,6 +175,7 @@ CreatorRow? _creatorRow(Element entry) {
   if (path == null || !_creatorPath.hasMatch(path) || name.isEmpty) return null;
   final title = profile?.querySelector('span > span')?.text.trim() ?? '';
   final flag = entry.querySelector('[role="img"]')?.attributes['style'] ?? '';
+  final countryRanking = entry.querySelector('a.sr-country-link');
   final metrics =
       <CreatorMetric, ({String label, num? value, String? description})>{};
   for (final metric in CreatorMetric.values) {
@@ -178,6 +191,8 @@ CreatorRow? _creatorRow(Element entry) {
     path: path,
     title: _title.hasMatch(title) ? title : '',
     country: _countryFlag.firstMatch(flag)?.group(1)?.toUpperCase(),
+    countryRanking: _creatorSiteLink(countryRanking, '/rankings'),
+    sharedNote: _creatorText(entry.querySelector('.sr-shared-tooltip')),
     metrics: metrics,
     live: [
       for (final channel in entry.querySelectorAll('a.sr-live-channel'))
@@ -193,19 +208,50 @@ CreatorRow? _creatorRow(Element entry) {
 
 CreatorAccounts? _creatorAccounts(Element? details) {
   if (details == null) return null;
-  return CreatorAccounts([
-    for (final account in details.querySelectorAll('.sr-accounts li'))
-      if (account.querySelector('.sr-account-link a') case final anchor?)
-        if (_creatorChannel(anchor.attributes['href']) case final href?)
-          (
-            link: SiteLink(
-              label: anchor.attributes['aria-label'] ?? anchor.text.trim(),
-              href: href,
+  final facts = <String, Element>{
+    for (final label in details.querySelectorAll('.sr-facts dt'))
+      if (label.nextElementSibling case final value?)
+        if (value.localName == 'dd') label.text.trim(): value,
+  };
+  return CreatorAccounts(
+    [
+      for (final account in details.querySelectorAll('.sr-accounts li'))
+        if (account.querySelector('.sr-account-link a') case final anchor?)
+          if (_creatorChannel(anchor.attributes['href']) case final href?)
+            CreatorAccount(
+              SiteLink(
+                label: anchor.attributes['aria-label'] ?? anchor.text.trim(),
+                href: href,
+              ),
+              observed: _creatorText(
+                account.querySelector('.sr-account-observed'),
+              ),
+              shared: _creatorText(account.querySelector('.sr-account-shared')),
+              audience: anchor.attributes['title'],
             ),
-            observed:
-                account.querySelector('.sr-account-observed')?.text.trim(),
-          ),
-  ], details.querySelector('.sr-facts dd')?.text.trim());
+    ],
+    languages: _creatorText(facts['Commentary languages']),
+    watch: _creatorSiteLink(facts['Watch']?.querySelector('a'), '/watch/'),
+  );
+}
+
+String? _creatorText(Element? element) {
+  final text = element?.text.trim();
+  return text == null || text.isEmpty ? null : text;
+}
+
+SiteLink? _creatorSiteLink(Element? anchor, String pathPrefix) {
+  final href = anchor?.attributes['href'];
+  final uri = href == null ? null : Uri.tryParse(href);
+  final label = anchor?.attributes['title'] ?? _creatorText(anchor);
+  if (uri == null ||
+      uri.hasScheme ||
+      uri.hasAuthority ||
+      !uri.path.startsWith(pathPrefix) ||
+      label == null) {
+    return null;
+  }
+  return SiteLink(label: label, href: href!);
 }
 
 String? _creatorChannel(String? value) {

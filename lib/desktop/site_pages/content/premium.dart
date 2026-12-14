@@ -1,6 +1,6 @@
 import 'package:chessever/desktop/site_pages/site_page_model.dart';
 
-/// The public Premium overview. Chessever.com/pricing owns verified prices,
+/// The public Premium overview. Chessever.com owns verified prices,
 /// regional availability, gift purchases, and checkout.
 const kPremiumPage = SitePageDocument(
   page: SitePage.premium,
@@ -15,7 +15,10 @@ const kPremiumPage = SitePageDocument(
       SiteFact('Annual', 'Recurring access with annual billing.'),
       SiteFact('Lifetime', 'One payment for permanent access.'),
     ]),
-    SiteCallToAction(label: 'Compare plans and subscribe', href: '/pricing'),
+    SiteCallToAction(
+      label: 'Compare plans and subscribe',
+      href: 'https://chessever.com/pricing',
+    ),
     SiteCallToAction(label: 'Give a year of Premium', href: '/gift'),
     SiteHeading('Built around the chess you care about.', anchor: 'features'),
     SiteParagraph([
@@ -24,8 +27,37 @@ const kPremiumPage = SitePageDocument(
         'tools can also be unlocked by watching an ad.',
       ),
     ]),
+    SiteFacts([
+      SiteFact(
+        'Favorites',
+        'Add a player to Favorites to keep their games together across different events.',
+      ),
+      SiteFact(
+        'Countrymen',
+        'Open Countrymen to see games featuring players who represent your federation.',
+      ),
+      SiteFact(
+        'Player Preparation',
+        'Search for a player, build their opening tree, and open the games behind any position.',
+      ),
+      SiteFact(
+        'Opening search',
+        'Search for an opening to bring matching games from different events into one list.',
+      ),
+      SiteFact(
+        'Smart Events',
+        'Choose a status, time control, or player level to see matching games from different tournaments in one place.',
+      ),
+      SiteFact(
+        'Game Report',
+        'Review accuracy, estimated game ratings, and critical moments, then inspect any moment on the board.',
+      ),
+    ]),
     SiteCallToAction(label: 'Explore all features', href: '/learn'),
     SiteHeading('What Premium adds.'),
+    SiteParagraph([
+      SiteSpan('Less interruption. More space. A workspace that is yours.'),
+    ]),
     SiteFacts([
       SiteFact(
         'Ad-free experience',
@@ -99,6 +131,7 @@ const kPremiumPage = SitePageDocument(
         ),
       ]),
     ]),
-    SiteCallToAction(label: 'See Premium plans', href: '/pricing'),
+    SiteHeading('More chess. Fewer interruptions.'),
+    SiteCallToAction(label: 'Get Premium', href: '#plans'),
   ],
 );
