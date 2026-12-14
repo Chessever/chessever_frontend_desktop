@@ -25,7 +25,8 @@ test('every carried SitePage loads Flutter on its exact public path', async () =
   assert.ok(paths.includes('/events/chesscom'));
   for (const path of [...paths, '/', '/watch/creators/language/french?gender=women&q=Botez',
     '/events/example/games?round=round-2', '/chess-players/country/india/news?page=2',
-    '/player/magnus-carlsen/1503014/games']) {
+    '/player/magnus-carlsen/1503014/games', '/news', '/news/123/old-slug',
+    '/news/partners/rookreview/456/story-title']) {
     for (const method of ['GET', 'HEAD']) {
       const res = await worker.fetch(request(path, { method }), environment({
         assets: input => {
@@ -134,7 +135,7 @@ test('website-only indexed pages, system files and transactions keep their origi
     '/embed/video/round/round-123/stream-456', '/events/chesscom/titled-tuesday',
     '/events/chesscom/results', '/events/chesscom/earnings', '/events/chesscom/editions/example',
     '/broadcast/name/tour1234?game=abcdefgh', '/broadcast/name/tour1234/teams',
-    '/news/123/old-slug', '/discovery', '/gift/claim?code=GIFT', '/gift/sent',
+    '/news/123', '/news/partners/rookreview/456', '/auxnews/123/article', '/discovery', '/gift/claim?code=GIFT', '/gift/sent',
     '/download/macos', '/app', '/app/calendar?date=2026-12-14',
     '/premium?view=plans', '/premium?interval=month', '/account',
     '/premium?promo=WINTER', '/apps?promo_code=PARTNER&af_sub1=affiliate',

@@ -51,8 +51,15 @@ String newsWebUrl(int id, String slug) =>
 
 /// Shares always return to this article in ChessEver, including partners.
 /// [FeedNews.webUrl] remains the credited publisher's original URL.
-String newsShareUrl(FeedNews news) =>
-    '$kChesseverSiteUrl${NewsLink(id: news.id, publisher: news.publisher, slug: newsSlug(news.title)).path}';
+String newsShareUrl(FeedNews news) => '$kChesseverSiteUrl${newsPath(news)}';
+
+/// The canonical browser path, shared by the website, reader and Share action.
+String newsPath(FeedNews news) =>
+    NewsLink(
+      id: news.id,
+      publisher: news.publisher,
+      slug: newsSlug(news.title),
+    ).path;
 
 /// `cleanText` from news.ts: collapse whitespace runs, trim.
 String cleanNewsText(Object? value) {

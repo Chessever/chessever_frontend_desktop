@@ -124,6 +124,9 @@ void main() {
     await tester.tap(find.text('Earlier profile story'));
     await tester.pump(const Duration(milliseconds: 250));
     await tester.pumpAndSettle();
-    expect(container.read(desktopWebLocationProvider), '/app/news/41');
+    expect(
+      container.read(desktopWebLocationProvider),
+      '/news/41/earlier-profile-story',
+    );
   });
 }

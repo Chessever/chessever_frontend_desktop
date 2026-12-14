@@ -41,9 +41,8 @@ Future<void> copyNewsLink(BuildContext context, FeedNews news) async {
   }
 }
 
-/// Opens the credited original in the browser: chessever.com for
-/// ChessEver's articles, the partner's own page for a partner's.
-Future<void> openNewsOriginal(BuildContext context, FeedNews news) async {
+/// Opens the partner’s credited original in the browser.
+Future<void> _openNewsOriginal(BuildContext context, FeedNews news) async {
   final uri = newsReaderDocument(news).webUri;
   var opened = false;
   if (uri != null) {
@@ -59,10 +58,7 @@ Future<void> openNewsOriginal(BuildContext context, FeedNews news) async {
 }
 
 /// The label of [openNewsOriginal] for [news].
-String newsOriginalLabel(FeedNews news) =>
-    news.publisher.isPartner
-        ? 'Read on ${news.publisher.name}'
-        : 'Open on chessever.com';
+String _newsOriginalLabel(FeedNews news) => 'Read on ${news.publisher.name}';
 
 /// One article, typeset for reading: cover, headline, byline, the body's
 /// rich blocks, the story's source and its related articles. The body is a
@@ -245,12 +241,12 @@ class _DesktopNewsReaderState extends ConsumerState<DesktopNewsReader> {
             onPress: () => _openLink(source),
           ),
         ),
-      if (document.webUri != null)
+      if (news.publisher.isPartner && document.webUri != null)
         () => Padding(
           padding: EdgeInsets.only(top: document.sourceUri == null ? 16 : 8),
           child: _FooterLink(
-            label: newsOriginalLabel(news),
-            onPress: () => unawaited(openNewsOriginal(context, news)),
+            label: _newsOriginalLabel(news),
+            onPress: () => unawaited(_openNewsOriginal(context, news)),
           ),
         ),
       if (!news.publisher.isPartner)
@@ -321,7 +317,8 @@ class _ReaderActions extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final hasOriginal = newsReaderDocument(news).webUri != null;
+    final hasOriginal =
+        news.publisher.isPartner && newsReaderDocument(news).webUri != null;
     return Padding(
       padding: const EdgeInsets.fromLTRB(20, 10, 20, 6),
       child: Row(
@@ -335,9 +332,9 @@ class _ReaderActions extends StatelessWidget {
           if (hasOriginal) ...[
             const SizedBox(width: 8),
             _ActionPill(
-              label: newsOriginalLabel(news),
+              label: _newsOriginalLabel(news),
               icon: Icons.north_east_rounded,
-              onPress: () => unawaited(openNewsOriginal(context, news)),
+              onPress: () => unawaited(_openNewsOriginal(context, news)),
             ),
           ],
         ],

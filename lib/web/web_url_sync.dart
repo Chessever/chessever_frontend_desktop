@@ -5,6 +5,7 @@ import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:web/web.dart' as web;
 
 import 'package:chessever/desktop/events/desktop_events.dart';
+import 'package:chessever/desktop/news/news_links.dart';
 import 'package:chessever/desktop/rankings/rankings_location.dart';
 import 'package:chessever/desktop/services/desktop_web_location.dart';
 import 'package:chessever/desktop/services/desktop_web_navigation.dart';
@@ -102,7 +103,8 @@ class WebUrlSync {
     final uri = Uri.parse(location);
     return _isEventsPath(location) ||
         parseRankingsLocation(uri) != null ||
-        SitePage.ofPath(uri.path) != null;
+        SitePage.ofPath(uri.path) != null ||
+        NewsLink.fromAppLocation(uri) != null;
   }
 
   static String _browserPath() {
@@ -227,6 +229,16 @@ class WebUrlSync {
               redirect.from == previous.path &&
               redirect.to == path) {
             container.read(eventCanonicalizationProvider.notifier).state = null;
+            _pages[_index] = _capture(container, path, previous.workspaceStart);
+            _stamp(path, replace: true);
+            return;
+          }
+          final previousNews = NewsLink.fromAppLocation(
+            Uri.parse(previous.path),
+          );
+          final nextNews = NewsLink.fromAppLocation(Uri.parse(path));
+          if (previousNews?.key != null && previousNews?.key == nextNews?.key) {
+            // Changing only the slug is canonicalization, not another story.
             _pages[_index] = _capture(container, path, previous.workspaceStart);
             _stamp(path, replace: true);
             return;

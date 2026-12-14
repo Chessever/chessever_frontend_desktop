@@ -41,7 +41,10 @@ const double _thumbHeight = 63;
 /// one on a narrow pane, Escape goes back to the list there, and PageUp /
 /// PageDown scroll the article.
 class DesktopNewsPane extends ConsumerStatefulWidget {
-  const DesktopNewsPane({super.key, required this.tabId});
+  const DesktopNewsPane({super.key, required this.tabId, this.onNavigate});
+
+  /// Public browser pages open the next article at its own address.
+  final ValueChanged<String?>? onNavigate;
 
   final String tabId;
 
@@ -186,15 +189,23 @@ class _DesktopNewsPaneState extends ConsumerState<DesktopNewsPane> {
 
   // --------------------------------------------------------------- selection
 
-  void _select(String key) {
+  void _openSelection(String? key) {
+    if (widget.onNavigate case final navigate?) {
+      navigate(key);
+      return;
+    }
     ref.read(desktopNewsSelectedArticleIdProvider.notifier).state = key;
+  }
+
+  void _select(String key) {
+    _openSelection(key);
     setState(() => _cursor = key);
     if (!_focus.hasFocus) _focus.requestFocus();
   }
 
   void _back() {
     final selected = ref.read(desktopNewsSelectedArticleIdProvider);
-    ref.read(desktopNewsSelectedArticleIdProvider.notifier).state = null;
+    _openSelection(null);
     setState(() => _cursor = selected);
     final index =
         selected == null ? null : ref.read(_catalog).indexByKey[selected];
@@ -224,7 +235,7 @@ class _DesktopNewsPaneState extends ConsumerState<DesktopNewsPane> {
     if (_narrow) {
       setState(() => _cursor = key);
     } else {
-      ref.read(desktopNewsSelectedArticleIdProvider.notifier).state = key;
+      _openSelection(key);
       setState(() => _cursor = key);
     }
     _reveal(index);

@@ -10,13 +10,14 @@ const SITE_PAGES = new Set([
 const WORKSPACE_PAGES = new Set([
   '/', '/home', '/events', '/analysis', '/games/search', '/collections',
   '/books', '/folders', '/databases', '/players', '/favorites', '/countrymen',
-  '/rankings', '/chess-players', '/memorial', '/library', '/settings',
+  '/rankings', '/chess-players', '/memorial', '/library', '/settings', '/news',
   '/broadcast/settings', '/how-to-use', '/play', '/reports', '/repertoire',
   '/my-likes', '/inbox', '/app/inbox', '/app/likes', '/app/reports', '/app/collections',
   '/app/repertoire', '/app/library', '/app/my-likes',
 ]);
 
 const MIGRATED_DETAILS = [
+  /^\/news\/(?:partners\/rookreview\/)?[1-9][0-9]{0,15}\/[a-z0-9-]+$/,
   /^\/watch\/creators\/language\/[a-z]+(?:-[a-z]+){0,4}$/,
   /^\/events\/(?!chesscom(?:\/|$))[\w~.-]+(?:\/(?:about|games|players|results|schedule|news))?$/,
   /^\/chess-players\/[a-z0-9-]+$/,
@@ -58,7 +59,7 @@ const TRACKING_QUERY = new Set([
   'msclkid', 'srsltid', 'ttclid', 'twclid', 'wbraid', 'yclid',
 ]);
 const LEGACY_CACHED_PAGES =
-  /^\/(?:player|rankings|chess-players|calendar|about|faq|watch-live-chess|chessbase-alternative|followchess-alternative|privacy-policy|terms-of-use)(?:\/|$)/;
+  /^\/(?:player|rankings|chess-players|news|calendar|about|faq|watch-live-chess|chessbase-alternative|followchess-alternative|privacy-policy|terms-of-use)(?:\/|$)/;
 
 function cleanApexQuery(path, original) {
   if (original.has('code') || (path !== '/' && !LEGACY_CACHED_PAGES.test(path))) {

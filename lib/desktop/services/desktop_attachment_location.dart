@@ -90,7 +90,7 @@ DesktopAttachment? _attachmentLocation(Uri original) {
   // News and Reports are workspace tabs; the path keeps the article or the
   // report type for the navigator to select.
   if (root == 'news' || root == 'auxnews') {
-    return local(['app', ...path].join('/'));
+    return local(page);
   }
   // The website's content pages (About, FAQ, legal, marketing) open in a
   // site-page tab.

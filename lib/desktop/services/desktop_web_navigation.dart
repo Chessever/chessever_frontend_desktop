@@ -11,6 +11,7 @@ import 'package:chessever/desktop/news/news_links.dart';
 import 'package:chessever/desktop/news/news_providers.dart'
     show
         DesktopNewsFeed,
+        desktopNewsArrivalLinkProvider,
         desktopNewsFeedProvider,
         desktopNewsSelectedArticleIdProvider;
 import 'package:chessever/desktop/reports/report_game_type.dart';
@@ -210,14 +211,13 @@ Future<bool> _openWorkspaceLocation(
     // a News article opens in the reader; a bare `/news` opens the list.
     // Auxiliary News is not offered in the app, so `/auxnews` and its
     // articles open the News list.
-    final link = NewsLink.parse(
-      Uri.https('chessever.com', '/${appSegments.join('/')}'),
-    );
-    if (appSegments.length > 1 && link?.key == null) return false;
-    final key = link?.key;
+    final link = NewsLink.fromAppLocation(current);
+    if (link == null) return false;
+    final key = link.key;
     container.read(desktopTabsProvider.notifier).open(TabKind.news);
     container.read(desktopNewsFeedProvider.notifier).state =
         DesktopNewsFeed.main;
+    container.read(desktopNewsArrivalLinkProvider.notifier).state = link;
     container.read(desktopNewsSelectedArticleIdProvider.notifier).state =
         key == null || DesktopNewsFeed.shownOfKey(key) == null ? null : key;
     return true;

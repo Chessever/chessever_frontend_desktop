@@ -2,7 +2,10 @@ import 'package:chessever/desktop/rankings/rankings_location.dart';
 import 'package:chessever/desktop/head_to_head/versus_models.dart';
 import 'package:chessever/desktop/head_to_head/versus_provider.dart';
 import 'package:chessever/desktop/news/news_providers.dart'
-    show desktopNewsSelectedArticleIdProvider, newsLinkOfKey;
+    show
+        desktopNewsArrivalLinkProvider,
+        desktopNewsBrowserPathProvider,
+        desktopNewsSelectedArticleIdProvider;
 import 'package:chessever/desktop/reports/reports_providers.dart'
     show reportsDateProvider, reportsGameTypeProvider;
 import 'package:chessever/desktop/site_pages/site_page_state.dart';
@@ -59,8 +62,7 @@ String desktopWebBasePath(TabKind kind) => switch (kind) {
   TabKind.collections || TabKind.collectionWorkspace => '/collections',
   TabKind.inbox => '/app/inbox',
   TabKind.likes => '/app/likes',
-  // The website's Discovery links these app paths (lib/discovery.ts).
-  TabKind.news => '/app/news',
+  TabKind.news => '/news',
   TabKind.reports => '/app/reports',
   TabKind.repertoire => '/app/repertoire',
   TabKind.events || TabKind.eventDetail => '/events',
@@ -285,14 +287,7 @@ final desktopWebLocationProvider = Provider<String>((ref) {
       if (team == null || event == null) return '/broadcast';
       return '${_pathOf(buildDesktopEventShareUrl(id: event.id, title: event.name))}/team/${Uri.encodeComponent(team.teamName)}';
     case TabKind.news:
-      // Under /app so a reload stays in the app (the website owns /news).
-      final key = ref.watch(desktopNewsSelectedArticleIdProvider);
-      final link = key == null ? null : newsLinkOfKey(key);
-      // Auxiliary News is not offered here, so it has no address of its own.
-      if (link != null && !link.publisher.isAuxiliary) {
-        return '/app${link.path}';
-      }
-      return '/app/news';
+      return ref.watch(desktopNewsBrowserPathProvider);
     case TabKind.headToHead:
       return ref.watch(versusKindProvider) == VersusKind.countries
           ? '/app/head-to-head/countries'
@@ -407,6 +402,8 @@ void Function() captureDesktopWebPage(ProviderContainer container) {
   final events = container.read(tournamentByTabIdProvider);
   final directorySelections = container.read(eventDirectoryByTabProvider);
   final rankings = container.read(rankingsLocationByTabProvider);
+  final newsKey = container.read(desktopNewsSelectedArticleIdProvider);
+  final newsArrival = container.read(desktopNewsArrivalLinkProvider);
   final siteLocations = container.read(desktopSitePageLocationByTabIdProvider);
   final eventLocations = container.read(eventLocationByTabProvider);
   final eventPreviews = container.read(eventPreviewByTabProvider);
@@ -533,6 +530,12 @@ void Function() captureDesktopWebPage(ProviderContainer container) {
                     ? ({...current}..remove(tab.id))
                     : {...current, tab.id: detail},
           );
+    }
+    if (tab.kind == TabKind.news) {
+      container.read(desktopNewsArrivalLinkProvider.notifier).state =
+          newsArrival;
+      container.read(desktopNewsSelectedArticleIdProvider.notifier).state =
+          newsKey;
     }
     if (tab.kind == TabKind.likes) {
       container.read(communityLikesPeriodProvider.notifier).state = period;

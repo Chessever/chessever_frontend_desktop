@@ -275,9 +275,9 @@ Opening a board uses the existing event game list and access rules.
   detached`), unconfirmed in Safari.
 - Leela in the browser would need an ONNX-converted network and a search
   written in Dart.
-- Discovery News and Reports are signed-in workspace tabs. Their public
-  website versions remain available without a session. The app currently
-  maps `/app/auxnews` to its main News feed.
+- News and its articles are readable without a session at the website's
+  `/news` paths. Reports remains a signed-in workspace tab. Auxiliary News
+  on the public domain is still served by the website Worker.
 
 ## Service dependencies for the ticket fixes
 
@@ -310,7 +310,7 @@ Deploy the matching services before releasing the updated browser client:
 The Flutter shell uses the same paths as chessever.com wherever the two sites
 have the same destination. `app.` changes the renderer, not the game, player,
 event, collection or calendar identity. Flutter's Navigator URL reporting stays
-disabled; `WebUrlSync` is the sole browser-history owner.
+disabled. `WebUrlSync` owns workspace browser history.
 
 | Surface | Path |
 | --- | --- |
@@ -325,6 +325,7 @@ disabled; `WebUrlSync` is the sole browser-history owner.
 | Event player and team scorecards | `/broadcast/<slug>/<id>/player/<fideId>`, `/team/<teamName>` |
 | Legacy event indexes | The web Worker redirects `/broadcast` to Major Events, `/broadcast/hubs` to Event Hub, and `/calendar` to Full FIDE Calendar before serving the Flutter app. All three use `/events` |
 | Legacy calendar details | `/calendar/<slug>/fide-<id>` or `/calendar/<slug>/date-YYYY-MM-DD` opens the matching unified Events page |
+| News | `/news`, `/news/<id>/<slug>`, `/news/partners/<source>/<id>/<slug>` |
 | Published collection | `/collections/<slug>` |
 | Database | `/databases/<folderId>`, `/databases/twic` |
 | Likes | `/app/likes` (About), `/app/likes/<period>[?date=YYYY-MM-DD&view=players]` |
@@ -368,7 +369,8 @@ migrated web app pages to `chessever.com`. The normal
 `scripts/deploy_web.sh` invocation still targets `app.chessever.com`. The
 apex route serves Flutter at the original public paths, including Watch
 About, creator language pages, Learn, the Chess.com Events overview,
-Premium, Give Premium, and the migrated marketing and legal pages.
+Premium, Give Premium, the News feed and articles, and the migrated marketing
+and legal pages.
 
 The Worker handles the site's legacy routes for migrated destinations before
 serving Flutter. Examples include `/watch-live-chess`, `/watch/streamers`
@@ -379,8 +381,8 @@ resolver to identify the destination when a catalog lookup is required.
 
 Keep the `chessever-web` Worker deployed. The apex app Worker forwards
 requests the app does not handle through its service binding. This preserves
-site redirects and real 404s for unported routes, including editorial articles,
-Discovery, individual Watch players, individual Chess.com competitions and
+site redirects and real 404s for unported routes, including Auxiliary News,
+Discovery, Watch video playback pages, individual Chess.com competitions and
 editions, gift receipts and claims, pricing and account checkout, sitemaps,
 robots.txt, feeds, app association files, downloads and website APIs. The
 Flutter shell still requires sign-in for protected workspaces. Public pages
