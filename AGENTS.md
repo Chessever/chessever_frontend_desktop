@@ -386,7 +386,15 @@ downloads them. Manual PGN and Combined sources stay local.
 - Mobile's own profile is the My Prep pointer (`myPrepPlayerIdProvider`).
 - Mobile's rolling date ranges read here as all dates and are written back
   untouched unless the reader changes the options here.
-- **Never drop a key you do not understand when writing a row**, never
+- A profile holding only imported PGN files has no row and is never written
+  as an empty one. When its row already exists (the same id, or the reader's
+  own profile made on another device) it takes that row's sources and keeps
+  its id and its files.
+- The sync of the account that was signed in is stopped
+  (`PrepCloudSync.stop`) before the next one starts and when the shell
+  closes: a read still in flight claims no profile and applies no row.
+- **Never drop a key you do not understand when writing a row** (download
+  options included, when the reader changes them here), never
   change a player's id, never delete rows (a deleted profile keeps its row
   with `deleted_at`), and never sync before `isRosterLoaded`.
 

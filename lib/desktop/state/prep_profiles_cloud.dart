@@ -507,7 +507,8 @@ final prepCloudSyncProvider = Provider<void>((ref) {
       // The roster is read from disk first: a look before it is there
       // would find nothing to compare.
       await ref.read(playerWorkspaceProvider.notifier).rosterReady;
-      if (disposed) return;
+      // The account may have changed while the roster was read.
+      if (disposed || engine != sync) return;
       await engine.pass();
     } catch (error) {
       debugPrint('[Prepare] sync pass failed: $error');
@@ -522,6 +523,9 @@ final prepCloudSyncProvider = Provider<void>((ref) {
   }
 
   Future<void> start(String? userId) async {
+    // The previous account's sync claims nothing more: a read still in
+    // flight applies no row to the next reader's roster (prep_cloud_sync).
+    sync?.stop();
     sync = null;
     if (userId == null) return;
     final PrepCloudStore opened;
@@ -576,6 +580,7 @@ final prepCloudSyncProvider = Provider<void>((ref) {
   final tick = Timer.periodic(kPrepCloudEvery, (_) => unawaited(run()));
   ref.onDispose(() {
     disposed = true;
+    sync?.stop();
     soon?.cancel();
     launch.cancel();
     tick.cancel();

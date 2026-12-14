@@ -388,6 +388,40 @@ void main() {
     expect(account['playerAliases'], <String>['YagizKaan']);
   });
 
+  test('a PGN-only own profile takes the phone\'s sources, keeps its id and '
+      'file, and is never written as an empty row', () async {
+    const pgn = PlayerWorkspaceAccount(
+      source: PlayerWorkspaceSource.manual,
+      username: 'club.pgn',
+    );
+    server.rows['mine-phone'] = PrepCloudRow(
+      id: 'mine-phone',
+      profile: _mobileRow('Me', <PrepJson>[
+        _mobileAccount('chesscom', 'me_cc'),
+      ], kind: 'mine'),
+    );
+    await desktop(
+      players: <PlayerWorkspacePlayer>[
+        _player('mine-local', 'Me', <PlayerWorkspaceAccount>[pgn]),
+      ],
+      own: 'mine-local',
+    );
+    final own = held().single;
+    expect(own.id, 'mine-local');
+    expect(
+      own.allAccounts.map((account) => account.source),
+      containsAll(<PlayerWorkspaceSource>[
+        PlayerWorkspaceSource.manual,
+        PlayerWorkspaceSource.chesscom,
+      ]),
+    );
+    expect(server.rows.keys, <String>['mine-phone']);
+    expect(
+      jsonEncode(server.rows['mine-phone']!.profile),
+      isNot(contains('club.pgn')),
+    );
+  });
+
   test('a profile deleted in the mobile app is removed here; one holding '
       'PGN files stays', () async {
     await desktop(
