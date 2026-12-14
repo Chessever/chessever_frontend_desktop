@@ -76,7 +76,7 @@ class _WatchVideo {
   final String title;
   final BroadcastStreamLanguage language;
   final Uri? thumbnail;
-  final String? source;
+  final ({BroadcastVideoProvider provider, String url})? source;
   final DateTime? session;
 
   factory _WatchVideo.fromIndex(String path, String title, Map video) {
@@ -572,7 +572,7 @@ class _WatchDetails extends HookWidget {
                 child: DesktopKeyboardAction(
                   label: video.title,
                   focusRingRadius: 0,
-                  onPress: () => onLink(video.source ?? video.path),
+                  onPress: () => onLink(video.source?.url ?? video.path),
                   child: _Poster(
                     image: video.thumbnail,
                     width: frameWidth,
@@ -601,9 +601,9 @@ class _WatchDetails extends HookWidget {
               ),
               if (video.source case final source?)
                 DesktopDialogButton(
-                  label: 'Open on provider',
+                  label: 'Open on ${source.provider.displayName}',
                   icon: FIcons.arrowUpRight,
-                  onPress: () => onLink(source),
+                  onPress: () => onLink(source.url),
                 ),
             ],
           ),
@@ -677,7 +677,9 @@ class _Poster extends StatelessWidget {
   );
 }
 
-String? _watchProviderLink(Object? value) {
+({BroadcastVideoProvider provider, String url})? _watchProviderLink(
+  Object? value,
+) {
   final uri = value is String ? Uri.tryParse(value) : null;
   if (uri == null ||
       uri.scheme != 'https' ||
@@ -691,19 +693,32 @@ String? _watchProviderLink(Object? value) {
         when segments.length == 2 &&
             segments.first == 'embed' &&
             RegExp(r'^[A-Za-z0-9_-]{11}$').hasMatch(segments.last) =>
-      Uri.https('www.youtube.com', '/watch', {'v': segments.last}).toString(),
+      (
+        provider: BroadcastVideoProvider.youtube,
+        url:
+            Uri.https('www.youtube.com', '/watch', {
+              'v': segments.last,
+            }).toString(),
+      ),
     'player.twitch.tv'
         when RegExp(
           r'^[A-Za-z0-9_]{1,25}$',
         ).hasMatch(uri.queryParameters['channel'] ?? '') =>
-      Uri.https(
-        'www.twitch.tv',
-        '/${uri.queryParameters['channel']}',
-      ).toString(),
+      (
+        provider: BroadcastVideoProvider.twitch,
+        url:
+            Uri.https(
+              'www.twitch.tv',
+              '/${uri.queryParameters['channel']}',
+            ).toString(),
+      ),
     'player.kick.com'
         when segments.length == 1 &&
             RegExp(r'^[A-Za-z0-9_-]{1,50}$').hasMatch(segments.single) =>
-      Uri.https('kick.com', '/${segments.single}').toString(),
+      (
+        provider: BroadcastVideoProvider.kick,
+        url: Uri.https('kick.com', '/${segments.single}').toString(),
+      ),
     _ => null,
   };
 }
