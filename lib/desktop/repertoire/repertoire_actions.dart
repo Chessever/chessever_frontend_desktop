@@ -6,6 +6,7 @@ import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:chessever/desktop/auth/desktop_access_decision.dart';
 import 'package:chessever/desktop/auth/desktop_access_policy.dart';
 import 'package:chessever/desktop/repertoire/my_repertoire_provider.dart';
+import 'package:chessever/desktop/repertoire/repertoire_entry.dart';
 import 'package:chessever/desktop/repertoire/repertoire_positions_provider.dart';
 import 'package:chessever/desktop/widgets/desktop_toast.dart';
 import 'package:chessever/desktop/widgets/repertoire/repertoire_add_dialogs.dart';
@@ -282,6 +283,113 @@ Future<bool> removeRepertoirePosition(
     },
   );
   return true;
+}
+
+/// Removes several entries at once, each through the notifier a single
+/// removal uses (so account sync reports every one), under one toast whose
+/// Undo saves them all again in their order and gives back a star the
+/// removal took. One entry takes the single path and its own toast.
+/// Resolves to the ids that left.
+Future<Set<String>> removeRepertoireEntries(
+  BuildContext context,
+  WidgetRef ref,
+  List<RepertoireEntry> entries,
+) async {
+  if (entries.isEmpty) return const {};
+  if (entries.length == 1) {
+    final entry = entries.single;
+    final opening = entry.opening;
+    final position = entry.position;
+    final removed =
+        opening != null
+            ? await removeRepertoireOpening(context, ref, opening)
+            : position != null
+            ? await removeRepertoirePosition(context, ref, position)
+            : false;
+    return removed ? {entry.id} : const {};
+  }
+  final scope = repertoireScope(ref);
+  final container = ProviderScope.containerOf(context, listen: false);
+  final openingsProvider = myRepertoireProvider(scope);
+  final positionsProvider = repertoirePositionsProvider(scope);
+  final star = container.read(openingsProvider).star;
+  final openings = <RepertoireOpening>[];
+  final positions = <RepertoirePosition>[];
+  // One at a time: each notifier refuses a write while its last is open.
+  for (final entry in entries) {
+    final opening = entry.opening;
+    final position = entry.position;
+    if (opening != null &&
+        await container.read(openingsProvider.notifier).remove(opening.id)) {
+      openings.add(opening);
+    } else if (position != null &&
+        await container.read(positionsProvider.notifier).remove(position.id)) {
+      positions.add(position);
+    }
+  }
+  final removed = openings.length + positions.length;
+  if (!context.mounted) {
+    return {for (final o in openings) o.id, for (final p in positions) p.id};
+  }
+  final failed = entries.length - removed;
+  if (failed > 0) {
+    showDesktopToast(
+      context,
+      failed == 1
+          ? 'Couldn’t remove one entry.'
+          : 'Couldn’t remove $failed entries.',
+      error: true,
+    );
+  }
+  if (removed == 0) return const {};
+  showDesktopToast(
+    context,
+    repertoireRemovedMessage(
+      openings: openings.length,
+      positions: positions.length,
+    ),
+    actionLabel: 'Undo',
+    onAction: () async {
+      var restored = false;
+      for (final opening in openings) {
+        final result = await container
+            .read(openingsProvider.notifier)
+            .save(
+              opening.selection,
+              premium: container.read(subscriptionProvider).isSubscribed,
+            );
+        restored |= result == RepertoireSave.saved;
+      }
+      for (final position in positions) {
+        final result = await container
+            .read(positionsProvider.notifier)
+            .save(
+              position,
+              premium: container.read(subscriptionProvider).isSubscribed,
+            );
+        restored |= result == PositionSave.saved;
+      }
+      if (restored &&
+          star != RepertoireStarChoice.off &&
+          container.read(openingsProvider).star == RepertoireStarChoice.off) {
+        await container.read(openingsProvider.notifier).setStar(star);
+      }
+    },
+  );
+  return {for (final o in openings) o.id, for (final p in positions) p.id};
+}
+
+/// "2 openings removed", "1 opening and 2 positions removed".
+String repertoireRemovedMessage({
+  required int openings,
+  required int positions,
+}) {
+  String count(int n, String one, String many) => '$n ${n == 1 ? one : many}';
+  final parts = [
+    if (openings > 0) count(openings, 'opening', 'openings'),
+    if (positions > 0) count(positions, 'position', 'positions'),
+  ];
+  return '${parts.join(' and ')} removed';
 }
 
 /// Opens a Premium ask for opening games without waiting on it.

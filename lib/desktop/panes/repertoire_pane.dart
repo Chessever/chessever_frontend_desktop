@@ -218,6 +218,14 @@ class _RepertoireViewState extends ConsumerState<_RepertoireView> {
     }
   }
 
+  /// The saved list's checked entries, under one Undo.
+  Future<void> _removeMany(List<RepertoireEntry> entries) async {
+    final removed = await removeRepertoireEntries(context, ref, entries);
+    if (mounted && removed.contains(_selected)) {
+      setState(() => _selected = null);
+    }
+  }
+
   KeyEventResult _onKey(FocusNode _, KeyEvent event) {
     if (event is! KeyDownEvent) return KeyEventResult.ignored;
     if (event.logicalKey == LogicalKeyboardKey.escape && _selected != null) {
@@ -318,7 +326,8 @@ class _RepertoireViewState extends ConsumerState<_RepertoireView> {
               subscribed: subscribed,
               unionOpen: unionOpen,
               onSelect: _select,
-              onRemove: _remove,
+              onRemove: (entry) => unawaited(_remove(entry)),
+              onRemoveMany: (list) => unawaited(_removeMany(list)),
             );
             if (split) {
               return Column(

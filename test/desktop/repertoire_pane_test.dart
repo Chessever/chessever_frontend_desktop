@@ -1,5 +1,8 @@
+import 'dart:ui' show CheckedState;
+
 import 'package:chessever/desktop/panes/repertoire_pane.dart';
 import 'package:chessever/desktop/repertoire/my_repertoire_provider.dart';
+import 'package:chessever/desktop/repertoire/repertoire_actions.dart';
 import 'package:chessever/desktop/repertoire/repertoire_feed.dart';
 import 'package:chessever/desktop/repertoire/repertoire_match.dart';
 import 'package:chessever/desktop/repertoire/repertoire_positions_provider.dart';
@@ -10,7 +13,9 @@ import 'package:chessever/repository/authentication/model/app_user.dart';
 import 'package:chessever/repository/local_storage/local_storage_repository.dart';
 import 'package:chessever/revenue_cat_service/subscribe_state.dart';
 import 'package:chessever/utils/responsive_helper.dart';
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:forui/forui.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
@@ -38,6 +43,23 @@ RepertoireOpening get _najdorf =>
         'a6',
       ],
       'aggregate': false,
+    })!;
+
+RepertoirePosition get _carlsbad =>
+    RepertoirePosition.fromJson({
+      'fen':
+          repertoireLineEnd([
+            'd4',
+            'd5',
+            'c4',
+            'e6',
+            'Nc3',
+            'Nf6',
+            'cxd5',
+            'exd5',
+          ])!.fen,
+      'title': 'Carlsbad',
+      'moves': ['d4', 'd5', 'c4', 'e6', 'Nc3', 'Nf6', 'cxd5', 'exd5'],
     })!;
 
 RepertoirePosition get _iqp =>
@@ -329,6 +351,203 @@ void main() {
     expect(saved, 1);
     // The shortcut map's own load settles before the test ends.
     await tester.pump(const Duration(seconds: 5));
+  });
+
+  Finder row(String id) => find.byKey(ValueKey('repertoire_row:$id'));
+
+  double moreOpacity(WidgetTester tester, String id) =>
+      tester
+          .widget<AnimatedOpacity>(
+            find
+                .ancestor(
+                  of: find.descendant(
+                    of: row(id),
+                    matching: find.byIcon(Icons.more_vert_rounded),
+                  ),
+                  matching: find.byType(AnimatedOpacity),
+                )
+                .first,
+          )
+          .opacity;
+
+  /// The row's own focus node: the one its tap target holds.
+  FocusNode rowFocus(WidgetTester tester, String title) =>
+      Focus.of(tester.element(find.text(title).first));
+
+  testWidgets('More is drawn on touch, and with a mouse on hover or focus', (
+    tester,
+  ) async {
+    await _prefs(openings: [_najdorf], positions: [_iqp]);
+    await _pump(tester, size: const Size(1400, 900), premium: true);
+
+    // No mouse: nothing to hover with, so every row shows its More button.
+    expect(moreOpacity(tester, _najdorf.id), 1);
+    expect(moreOpacity(tester, _iqp.id), 1);
+
+    final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+    await mouse.addPointer(location: const Offset(1300, 850));
+    addTearDown(mouse.removePointer);
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(moreOpacity(tester, _najdorf.id), 0);
+
+    // The keyboard reaching the row draws it.
+    rowFocus(tester, 'Sicilian Najdorf').requestFocus();
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(moreOpacity(tester, _najdorf.id), 1);
+    expect(moreOpacity(tester, _iqp.id), 0);
+
+    // So does the pointer.
+    await mouse.moveTo(tester.getCenter(row(_iqp.id)));
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(moreOpacity(tester, _iqp.id), 1);
+
+    // Screen readers can remove from the row itself.
+    expect(find.bySemanticsLabel('More for My IQP'), findsOneWidget);
+  });
+
+  testWidgets('Delete removes the focused row, Undo brings it back', (
+    tester,
+  ) async {
+    await _prefs(openings: [_najdorf], positions: [_iqp, _carlsbad]);
+    final container = await _pump(
+      tester,
+      size: const Size(1400, 900),
+      premium: true,
+    );
+
+    rowFocus(tester, 'My IQP').requestFocus();
+    await tester.pump();
+    await tester.sendKeyEvent(LogicalKeyboardKey.delete);
+    await tester.pumpAndSettle(const Duration(milliseconds: 50));
+
+    expect(
+      container
+          .read(repertoirePositionsProvider(_account))
+          .map((position) => position.title),
+      ['Carlsbad'],
+    );
+    expect(find.text('Position removed'), findsOneWidget);
+    // The keyboard moves on to the next row, so Delete can go again.
+    expect(rowFocus(tester, 'Carlsbad').hasFocus, isTrue);
+
+    await tester.tap(find.text('Undo'));
+    await tester.pumpAndSettle(const Duration(milliseconds: 50));
+    expect(
+      container
+          .read(repertoirePositionsProvider(_account))
+          .map((position) => position.title),
+      ['Carlsbad', 'My IQP'],
+    );
+  });
+
+  testWidgets('Select checks several rows and removes them under one Undo', (
+    tester,
+  ) async {
+    await _prefs(openings: [_najdorf], positions: [_iqp, _carlsbad]);
+    final container = await _pump(
+      tester,
+      size: const Size(1400, 900),
+      premium: true,
+    );
+
+    await tester.tap(find.byKey(const ValueKey('repertoire_select')));
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(find.text('Remove'), findsOneWidget);
+    // Checking replaces the More buttons.
+    expect(find.byIcon(Icons.more_vert_rounded), findsNothing);
+
+    await tester.tap(row(_najdorf.id));
+    await tester.tap(row(_iqp.id));
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(find.text('Remove 2'), findsOneWidget);
+    expect(
+      tester.getSemantics(row(_iqp.id)).flagsCollection.isChecked,
+      CheckedState.isTrue,
+    );
+
+    await tester.tap(find.text('Remove 2'));
+    await tester.pumpAndSettle(const Duration(milliseconds: 50));
+    expect(container.read(myRepertoireProvider(_account)).openings, isEmpty);
+    expect(
+      container
+          .read(repertoirePositionsProvider(_account))
+          .map((position) => position.title),
+      ['Carlsbad'],
+    );
+    expect(find.text('1 opening and 1 position removed'), findsOneWidget);
+    // Back out of selecting once the rows left.
+    expect(find.text('Remove 2'), findsNothing);
+
+    await tester.tap(find.text('Undo'));
+    await tester.pumpAndSettle(const Duration(milliseconds: 50));
+    expect(
+      container.read(myRepertoireProvider(_account)).openings.single.id,
+      _najdorf.id,
+    );
+    expect(container.read(repertoirePositionsProvider(_account)), hasLength(2));
+  });
+
+  testWidgets('Cmd or Ctrl click starts a selection; Esc leaves it', (
+    tester,
+  ) async {
+    await _prefs(openings: [_najdorf], positions: [_iqp, _carlsbad]);
+    final container = await _pump(
+      tester,
+      size: const Size(1400, 900),
+      premium: true,
+    );
+
+    await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+    await tester.tap(row(_iqp.id));
+    await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(find.text('Remove 1'), findsOneWidget);
+
+    await tester.sendKeyDownEvent(LogicalKeyboardKey.shiftLeft);
+    await tester.tap(row(_carlsbad.id));
+    await tester.sendKeyUpEvent(LogicalKeyboardKey.shiftLeft);
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(find.text('Remove 2'), findsOneWidget);
+
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(find.text('Remove 2'), findsNothing);
+    expect(find.byKey(const ValueKey('repertoire_select')), findsOneWidget);
+
+    // Delete with rows checked removes the checked rows, not the focused one.
+    await tester.sendKeyDownEvent(LogicalKeyboardKey.metaLeft);
+    await tester.tap(row(_najdorf.id));
+    await tester.sendKeyUpEvent(LogicalKeyboardKey.metaLeft);
+    await tester.pump();
+    await tester.sendKeyEvent(LogicalKeyboardKey.backspace);
+    await tester.pumpAndSettle(const Duration(milliseconds: 50));
+    expect(container.read(myRepertoireProvider(_account)).openings, isEmpty);
+    expect(container.read(repertoirePositionsProvider(_account)), hasLength(2));
+    expect(find.text('Opening removed'), findsOneWidget);
+  });
+
+  testWidgets('the row menu offers Select several and Remove', (tester) async {
+    await _prefs(openings: [_najdorf], positions: [_iqp]);
+    await _pump(tester, size: const Size(1400, 900), premium: true);
+
+    await tester.tap(find.bySemanticsLabel('More for Sicilian Najdorf'));
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(find.text('See games'), findsOneWidget);
+    expect(find.text('Remove opening'), findsOneWidget);
+    await tester.tap(find.text('Select several…'));
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(find.text('Remove 1'), findsOneWidget);
+  });
+
+  test('a mixed removal names both kinds', () {
+    expect(
+      repertoireRemovedMessage(openings: 2, positions: 0),
+      '2 openings removed',
+    );
+    expect(
+      repertoireRemovedMessage(openings: 1, positions: 3),
+      '1 opening and 3 positions removed',
+    );
   });
 
   test('every match the pane keys a feed by is stable', () {

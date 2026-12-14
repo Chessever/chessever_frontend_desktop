@@ -29,6 +29,7 @@ class DesktopTappable extends StatelessWidget {
     this.borderRadius,
     this.hoverColor,
     this.semanticsLabel,
+    this.focusNode,
   });
 
   /// Tap callback. When `null`, the tappable is disabled: no click cursor,
@@ -44,6 +45,11 @@ class DesktopTappable extends StatelessWidget {
   final Color? hoverColor;
 
   final String? semanticsLabel;
+
+  /// The tappable's own focus node, for a caller that moves focus to it
+  /// (a list row that takes the keyboard when clicked).
+  final FocusNode? focusNode;
+
   final Widget child;
 
   @override
@@ -53,6 +59,7 @@ class DesktopTappable extends StatelessWidget {
       child: FTappable.static(
         onPress: onPress,
         semanticsLabel: semanticsLabel,
+        focusNode: focusNode,
         style:
             (style) => style.copyWith(
               cursor: const FWidgetStateMap({
