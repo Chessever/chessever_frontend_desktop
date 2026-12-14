@@ -184,6 +184,7 @@ class ImportJobsNotifier extends StateNotifier<ImportJobsState>
   final double Function() _jitter;
   late final Future<void> _loaded;
   final Map<String, Timer> _retryTimers = {};
+  final Map<String, Timer> _lingerTimers = {};
   final Map<String, ImportEtaTracker> _eta = {};
   final Map<String, Duration?> _etaShown = {};
   final StreamController<ImportJobFinished> _finished =
@@ -210,6 +211,10 @@ class ImportJobsNotifier extends StateNotifier<ImportJobsState>
       timer.cancel();
     }
     _retryTimers.clear();
+    for (final timer in _lingerTimers.values) {
+      timer.cancel();
+    }
+    _lingerTimers.clear();
     _persistTimer?.cancel();
     unawaited(_finished.close());
     super.dispose();
@@ -227,7 +232,12 @@ class ImportJobsNotifier extends StateNotifier<ImportJobsState>
     final now = _clock();
     _cursors = stored.cursors;
     final restored = <ImportJob>[
-      for (final job in stored.jobs) _restorePgnTasks(job.restoredAfterRestart(now)),
+      for (final job in stored.jobs)
+        () {
+          final restoredJob = _restorePgnTasks(job.restoredAfterRestart(now));
+          // A run that ended before the quit has had its moment.
+          return restoredJob.isOpen ? restoredJob : restoredJob.copyWith(seen: true);
+        }(),
     ];
     // Jobs started while we were loading win over their stored copies.
     final live = {for (final job in state.jobs) job.profileId};
@@ -823,6 +833,13 @@ class ImportJobsNotifier extends StateNotifier<ImportJobsState>
     _persist(immediate: true);
   }
 
+  void _markJobSeen(String jobId) {
+    if (_disposed) return;
+    final job = state.job(jobId);
+    if (job == null || job.isOpen || job.seen) return;
+    _put(job.copyWith(seen: true), immediate: true);
+  }
+
   void dismiss(String jobId) {
     final job = state.job(jobId);
     if (job == null || job.isOpen) return;
@@ -912,6 +929,13 @@ class ImportJobsNotifier extends StateNotifier<ImportJobsState>
       noticeSentAtMs: now,
     );
     _put(finished, immediate: true);
+    // The activity row shows the final line for 6 s, then the job moves to
+    // the popover's Recent list (contract 5.4).
+    _lingerTimers.remove(jobId)?.cancel();
+    _lingerTimers[jobId] = Timer(kImportFinishedLinger, () {
+      _lingerTimers.remove(jobId);
+      _markJobSeen(jobId);
+    });
     if (!worthNotice) return;
     if (!_finished.isClosed) _finished.add(ImportJobFinished(finished));
     unawaited(_notifications?.jobFinished(finished, nowMs: now));

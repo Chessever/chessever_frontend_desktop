@@ -3,6 +3,10 @@ import 'package:chessever/desktop/repertoire/repertoire_sync.dart'
 import 'package:chessever/desktop/services/desktop_web_navigation.dart'
     show desktopAttachmentDeliveryProvider;
 import 'package:chessever/desktop/state/prep_profiles_cloud.dart';
+import 'package:chessever/desktop/models/import_job.dart';
+import 'package:chessever/desktop/models/import_progress_copy.dart';
+import 'package:chessever/desktop/shell/desktop_activity_row.dart';
+import 'package:chessever/desktop/state/import_jobs.dart';
 import 'package:chessever/desktop/state/desktop_web_board_position.dart';
 import 'package:chessever/desktop/panes/inbox_pane.dart';
 import 'dart:async';
@@ -150,6 +154,38 @@ class DesktopShell extends HookConsumerWidget {
     // Mac App Store edition only: a collection purchase the server has not
     // credited yet is claimed once per account, a few seconds after start.
     ref.watch(storeCollectionPurchaseRecoveryProvider);
+    // Prep and My Games downloads outlive their pane (main window only):
+    // the jobs resume after a quit and tell the reader when they end.
+    ref.listen(importJobsProvider.select((s) => s.loaded), (_, _) {});
+    useEffect(() {
+      final container = ProviderScope.containerOf(context, listen: false);
+      final notifications = ref.read(importNotificationsProvider);
+      notifications.onOpen = (profileId) {
+        final job = container.read(importJobsProvider).forProfile(profileId);
+        if (job != null) openImportJobProfile(container, job);
+      };
+      final subscription = ref
+          .read(importJobsProvider.notifier)
+          .finished
+          .listen((event) {
+            if (!context.mounted) return;
+            final job = event.job;
+            // On the job's own profile the panel shows the moment instead.
+            if (importJobIsOnScreen(container, job)) return;
+            showDesktopToast(
+              context,
+              importToastText(job),
+              error: job.state != ImportJobState.done,
+              duration: const Duration(seconds: 8),
+              actionLabel: importToastAction(job),
+              onAction: () => openImportJobProfile(container, job),
+            );
+          });
+      return () {
+        subscription.cancel();
+        notifications.onOpen = null;
+      };
+    }, const []);
     // A game against a bot starts without the Botvinnik chat beside it,
     // however it was started (setup, rematch, tournament, Play from here).
     // The player can still open it during the game.

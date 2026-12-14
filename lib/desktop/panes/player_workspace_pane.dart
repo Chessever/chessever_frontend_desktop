@@ -42,6 +42,10 @@ import 'package:chessever/desktop/utils/player_build_tree_filters.dart';
 import 'package:chessever/screens/gamebase/models/gamebase_player.dart';
 import 'package:chessever/desktop/state/local_chess_library.dart';
 import 'package:chessever/desktop/state/local_library_registry.dart';
+import 'package:chessever/desktop/models/import_job.dart';
+import 'package:chessever/desktop/models/import_progress_copy.dart';
+import 'package:chessever/desktop/state/import_jobs.dart';
+import 'package:chessever/desktop/widgets/import_progress/import_progress_widgets.dart';
 import 'package:chessever/desktop/state/player_workspace.dart';
 import 'package:chessever/desktop/widgets/cursor_mode.dart';
 import 'package:chessever/desktop/widgets/library/local_chess_files_view.dart';
@@ -1113,6 +1117,7 @@ class _PlayerLibraryRowState extends State<_PlayerLibraryRow>
                           ),
                           const SizedBox(height: 5),
                           _PlayerFacets(player: player),
+                          _PlayerJobLine(playerId: player.id),
                         ],
                       ),
                     ),
@@ -2125,34 +2130,43 @@ class _SourceCard extends StatelessWidget {
                   ),
                 ),
             ],
-            if (operation != null) ...[
-              const SizedBox(height: 10),
-              _OperationProgress(operation: operation!),
-              if (showInitialLichessDownloadNotice) ...[
-                const SizedBox(height: 7),
-                Text(
-                  playerWorkspaceLichessDownloadNotice(
-                    currentAccount!,
-                    operation!,
-                  ),
-                  style: const TextStyle(
-                    color: kLightGreyColor,
-                    fontSize: 10.5,
-                    height: 1.3,
-                  ),
-                ),
-              ],
-              if (onCancelOperation != null) ...[
-                const SizedBox(height: 8),
-                DesktopDialogButton(
-                  label: 'Stop',
-                  icon: Icons.stop_rounded,
-                  tone: DesktopDialogButtonTone.danger,
-                  fillWidth: true,
-                  onPress: onCancelOperation,
-                ),
-              ],
-            ],
+            _SourceImportProgress(
+              account: currentAccount,
+              topGap: 10,
+              fallback:
+                  operation == null
+                      ? null
+                      : Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          _OperationProgress(operation: operation!),
+                          if (showInitialLichessDownloadNotice) ...[
+                            const SizedBox(height: 7),
+                            Text(
+                              playerWorkspaceLichessDownloadNotice(
+                                currentAccount!,
+                                operation!,
+                              ),
+                              style: const TextStyle(
+                                color: kLightGreyColor,
+                                fontSize: 10.5,
+                                height: 1.3,
+                              ),
+                            ),
+                          ],
+                          if (onCancelOperation != null) ...[
+                            const SizedBox(height: 8),
+                            DesktopDialogButton(
+                              label: 'Stop',
+                              icon: Icons.stop_rounded,
+                              tone: DesktopDialogButtonTone.danger,
+                              fillWidth: true,
+                              onPress: onCancelOperation,
+                            ),
+                          ],
+                        ],
+                      ),
+            ),
             if (!working && error != null) ...[
               const SizedBox(height: 8),
               Text(
@@ -2234,6 +2248,129 @@ class _AddSourceAccountButton extends StatelessWidget {
       icon: manual ? Icons.note_add_outlined : Icons.add_link_outlined,
       fillWidth: true,
       onPress: onPress,
+    );
+  }
+}
+
+/// The player's running download under the name in the Players list
+/// (contract 5.1), from any pane. Nothing while no job runs.
+class _PlayerJobLine extends ConsumerWidget {
+  const _PlayerJobLine({required this.playerId});
+
+  final String playerId;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final jobsRunning = ProviderScope.containerOf(
+      context,
+      listen: false,
+    ).exists(importJobsProvider);
+    if (!jobsRunning) return const SizedBox.shrink();
+    final job = ref.watch(
+      importJobsProvider.select((state) {
+        final job = state.forProfile(playerId);
+        return job != null && job.isOpen ? job : null;
+      }),
+    );
+    if (job == null) return const SizedBox.shrink();
+    return ImportClock(
+      active: true,
+      builder:
+          (context, nowMs) => Padding(
+            padding: const EdgeInsets.only(top: 4),
+            child: Text(
+              importJobLine(job, nowMs: nowMs),
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(
+                color: kWhiteColor70,
+                fontSize: 11.5,
+                fontWeight: FontWeight.w600,
+                fontFeatures: [FontFeature.tabularFigures()],
+              ),
+            ),
+          ),
+    );
+  }
+}
+
+/// A source's import task (contract 5.1: the source card's progress is the
+/// task row), so a wait, retry or failure stays visible on the card after
+/// the request itself has ended. Falls back to [fallback] (the workspace's
+/// own operation line) where no job owns the work, as in tests or a window
+/// that does not run the jobs.
+class _SourceImportProgress extends ConsumerWidget {
+  const _SourceImportProgress({
+    required this.account,
+    required this.topGap,
+    this.fallback,
+  });
+
+  final PlayerWorkspaceAccount? account;
+  final double topGap;
+  final Widget? fallback;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final current = account;
+    // Only the main window's shell runs the jobs; never start them from a
+    // pane (tests, other windows), where the workspace line stays.
+    final jobsRunning = ProviderScope.containerOf(
+      context,
+      listen: false,
+    ).exists(importJobsProvider);
+    final key =
+        current == null || !jobsRunning
+            ? null
+            : playerWorkspaceAccountOperationKey(current);
+    final found = key == null ? null : ref.watch(
+      importJobsProvider.select((state) {
+        for (final job in state.jobs) {
+          if (!job.isOpen && job.seen) continue;
+          final task = job.task(key);
+          if (task != null) return (job: job, task: task);
+        }
+        return null;
+      }),
+    );
+    if (found == null) {
+      final fallbackWidget = fallback;
+      if (fallbackWidget == null) return const SizedBox.shrink();
+      return Padding(
+        padding: EdgeInsets.only(top: topGap),
+        child: fallbackWidget,
+      );
+    }
+    final notifier = ref.read(importJobsProvider.notifier);
+    final job = found.job;
+    final task = found.task;
+    return Padding(
+      padding: EdgeInsets.only(top: topGap),
+      child: ImportClock(
+        active: task.phase.isOpen || job.combining,
+        builder:
+            (context, nowMs) => ImportTaskRow(
+              task: task,
+              nowMs: nowMs,
+              eta: notifier.etaFor(job.profileId, task.accountKey),
+              building: job.combining && task.phase == ImportPhase.done,
+              buildFraction: job.combineFraction,
+              showTitle: false,
+              onAction: (action) {
+                switch (action) {
+                  case ImportTaskAction.stop:
+                    unawaited(notifier.stop(job.id, task.accountKey));
+                  case ImportTaskAction.tryNow:
+                  case ImportTaskAction.tryAgain:
+                  case ImportTaskAction.downloadTheRest:
+                    unawaited(notifier.tryNow(job.id, task.accountKey));
+                  case ImportTaskAction.downloadOptions:
+                  case ImportTaskAction.none:
+                    break;
+                }
+              },
+            ),
+      ),
     );
   }
 }
@@ -3387,19 +3524,28 @@ class _AccountDetailCard extends StatelessWidget {
                 ),
             ],
           ),
-          if (operation != null) ...[
-            const SizedBox(height: 12),
-            _OperationProgress(operation: operation!),
-            if (onCancelOperation != null) ...[
-              const SizedBox(height: 8),
-              DesktopDialogButton(
-                label: 'Stop',
-                icon: Icons.stop_rounded,
-                tone: DesktopDialogButtonTone.danger,
-                onPress: onCancelOperation,
-              ),
-            ],
-          ],
+          _SourceImportProgress(
+            account: currentAccount,
+            topGap: 12,
+            fallback:
+                operation == null
+                    ? null
+                    : Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        _OperationProgress(operation: operation!),
+                        if (onCancelOperation != null) ...[
+                          const SizedBox(height: 8),
+                          DesktopDialogButton(
+                            label: 'Stop',
+                            icon: Icons.stop_rounded,
+                            tone: DesktopDialogButtonTone.danger,
+                            onPress: onCancelOperation,
+                          ),
+                        ],
+                      ],
+                    ),
+          ),
           if (ratings.isNotEmpty) ...[
             const SizedBox(height: 12),
             Wrap(

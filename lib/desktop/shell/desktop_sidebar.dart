@@ -28,6 +28,8 @@ import 'package:chessever/desktop/widgets/desktop_sidebar_premium_button.dart';
 import 'package:chessever/desktop/widgets/desktop_tooltip.dart';
 import 'package:chessever/desktop/widgets/spring_tokens.dart';
 import 'package:chessever/providers/app_version_provider.dart';
+import 'package:chessever/desktop/shell/desktop_activity_row.dart';
+import 'package:chessever/desktop/state/import_jobs.dart';
 import 'package:chessever/theme/app_theme.dart';
 import 'package:chessever/utils/host_platform.dart';
 import '../widgets/motion_translate.dart';
@@ -91,9 +93,14 @@ class DesktopSidebarDensity {
   /// Height of the pinned footer: Get Premium, Download app (web only),
   /// divider, Settings, version. The button terms use [rowHeight], which is
   /// never shorter than either the collapsed or the expanded button.
-  double footerExtent({required bool showPremium, bool showDownload = false}) =>
+  double footerExtent({
+    required bool showPremium,
+    bool showDownload = false,
+    bool showActivity = false,
+  }) =>
       (showPremium ? rowHeight + premiumGap * 2 : 0) +
       (showDownload ? downloadExtent(showPremium: showPremium) : 0) +
+      (showActivity ? activityExtent : 0) +
       1 +
       rowExtent +
       versionTopGap +
@@ -105,13 +112,21 @@ class DesktopSidebarDensity {
   double downloadExtent({required bool showPremium}) =>
       rowHeight + premiumGap * (showPremium ? 1 : 2);
 
+  /// The import activity row (contract 5.1) while a download runs.
+  double get activityExtent => kDesktopActivityRowHeight + 4;
+
   double bodyExtent({
     required int navRows,
     required bool showPremium,
     bool showDownload = false,
+    bool showActivity = false,
   }) =>
       navExtent(navRows) +
-      footerExtent(showPremium: showPremium, showDownload: showDownload);
+      footerExtent(
+        showPremium: showPremium,
+        showDownload: showDownload,
+        showActivity: showActivity,
+      );
 
   /// Gaps scale with the row height so every density keeps the regular
   /// proportions.
@@ -139,6 +154,7 @@ DesktopSidebarDensity desktopSidebarDensityFor({
   required int navRows,
   required bool showPremium,
   bool showDownload = false,
+  bool showActivity = false,
 }) {
   for (
     var rowHeight = DesktopSidebarDensity.maxRowHeight;
@@ -151,6 +167,7 @@ DesktopSidebarDensity desktopSidebarDensityFor({
           navRows: navRows,
           showPremium: showPremium,
           showDownload: showDownload,
+          showActivity: showActivity,
         )) {
       return density;
     }
@@ -320,11 +337,20 @@ class _SidebarBodyState extends ConsumerState<_SidebarBody> {
       botvinnikVisible: botvinnikVisible,
       moreExpanded: _moreExpanded,
     );
+    // Downloads run from any pane; the row shows while one runs (main
+    // window only: other windows never build the jobs).
+    final activityVisible =
+        !widget.readOnlyPreview &&
+        ProviderScope.containerOf(context, listen: false).exists(
+          importJobsProvider,
+        ) &&
+        ref.watch(importJobsProvider.select((s) => s.visible.isNotEmpty));
     return FutureBuilder<EntitlementSnapshot?>(
       future: _entitlementFuture,
       builder: (context, snapshot) {
         final showPremium = !(snapshot.data?.isActive ?? false);
         final showDownload = widget.showDownloadButton;
+        final showActivity = !widget.readOnlyPreview && activityVisible;
         // Rebuilds only when the density tier flips, not on every frame of a
         // window resize.
         return BucketedLayoutBuilder<DesktopSidebarDensity>(
@@ -334,6 +360,7 @@ class _SidebarBodyState extends ConsumerState<_SidebarBody> {
                 navRows: entries.length,
                 showPremium: true,
                 showDownload: showDownload,
+                showActivity: showActivity,
               ),
           builder:
               (context, density) => Column(
@@ -378,6 +405,11 @@ class _SidebarBodyState extends ConsumerState<_SidebarBody> {
                       expandedHeight: density.premiumExpandedHeight,
                       topPadding: 0,
                       bottomPadding: density.premiumGap,
+                    ),
+                  if (showActivity)
+                    Padding(
+                      padding: const EdgeInsets.only(bottom: 4),
+                      child: DesktopActivityRow(expanded: widget.expanded),
                     ),
                   const Divider(height: 1, color: kDividerColor),
                   _SidebarItem(
