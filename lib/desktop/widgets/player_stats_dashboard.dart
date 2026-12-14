@@ -2,7 +2,6 @@ import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
-import 'package:flutter_svg/flutter_svg.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
 import 'package:chessever/desktop/widgets/desktop_scroll_controller.dart';
@@ -15,6 +14,7 @@ import 'package:chessever/desktop/state/player_stats_provider.dart';
 import 'package:chessever/desktop/widgets/cursor_mode.dart';
 import 'package:chessever/desktop/widgets/desktop_tooltip.dart';
 import 'package:chessever/desktop/widgets/play_rating_chart.dart';
+import 'package:chessever/desktop/widgets/player_source_selector.dart';
 import 'package:chessever/desktop/widgets/tempo_icon.dart';
 import 'package:chessever/theme/app_theme.dart';
 import 'package:chessever/desktop/widgets/desktop_spinner.dart';
@@ -37,11 +37,19 @@ class PlayerStatsSource {
     required this.path,
     required this.gameCount,
     required this.kind,
+    String? description,
     this.preferredTimeControl = 'classical',
     this.unclassifiedTimeControlCategory,
-  });
+  }) : _description = description;
 
+  /// The source's short name beside its mark (`@hikaru`, `ChessEver`,
+  /// `sadler games`, `All`). Derived by `player_source_label.dart`.
   final String label;
+
+  /// The source with its platform (`@hikaru on Chess.com`), for the
+  /// selector's caption, tooltip and screen-reader label.
+  String get description => _description ?? label;
+  final String? _description;
   final Color accent;
   final String path;
   final int gameCount;
@@ -199,7 +207,7 @@ class _PlayerStatsDashboardState extends ConsumerState<PlayerStatsDashboard> {
               icon: Icons.filter_alt_off_outlined,
               title: 'No games in this view',
               subtitle:
-                  'No games match “${source.label}”'
+                  'No games match ${source.description}'
                   '${timeControl == null ? '' : ' · ${_titleCase(timeControl)}'}'
                   '${_outcome == PlayerStatsOutcomeFilter.all ? '' : ' · ${_outcomeLabel(_outcome)}'}'
                   '${_playerColor == null ? '' : (_playerColor == 'w' ? ' · As White' : ' · As Black')}'
@@ -317,30 +325,13 @@ class _PrepToolbar extends StatelessWidget {
                       color: kPrimaryColor,
                     ),
                   ),
-                const Spacer(),
-                Text(
-                  '${_formatInt(sources[selectedIndex].gameCount)} games',
-                  style: const TextStyle(
-                    color: kSecondaryTextColor,
-                    fontSize: 11,
-                    fontWeight: FontWeight.w800,
-                    fontFeatures: [FontFeature.tabularFigures()],
-                  ),
-                ),
               ],
             ),
             const SizedBox(height: 9),
-            Wrap(
-              spacing: 6,
-              runSpacing: 6,
-              children: [
-                for (var i = 0; i < sources.length; i++)
-                  PlayerSourceChip(
-                    source: sources[i],
-                    selected: i == selectedIndex,
-                    onTap: () => onSource(i),
-                  ),
-              ],
+            PlayerSourceSelector(
+              sources: sources,
+              selectedIndex: selectedIndex,
+              onSelected: onSource,
             ),
             const SizedBox(height: 12),
             const _Eyebrow('Date range'),
@@ -438,122 +429,6 @@ String? _canonicalTimeControlKey(String raw) {
       return 'ultrabullet';
     default:
       return raw.trim().toLowerCase();
-  }
-}
-
-/// Source chip — like [_Pill] but carries the platform brand mark (same logos
-/// as the player-list source icons on the left). Shared by the Overview
-/// toolbar and the Games tab source bar.
-class PlayerSourceChip extends StatelessWidget {
-  const PlayerSourceChip({
-    super.key,
-    required this.source,
-    required this.selected,
-    required this.onTap,
-  });
-
-  final PlayerStatsSource source;
-  final bool selected;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    final accent = source.accent;
-    return ClickCursor(
-      child: GestureDetector(
-        behavior: HitTestBehavior.opaque,
-        onTap: onTap,
-        child: _SelectionFade(
-          selected: selected,
-          child: _PlayerSourceBrandMark(kind: source.kind, size: 14),
-          builder:
-              (context, t, mark) => Container(
-                padding: const EdgeInsets.fromLTRB(8, 6, 11, 6),
-                decoration: BoxDecoration(
-                  color: Color.lerp(
-                    kBlack3Color,
-                    accent.withValues(alpha: 0.16),
-                    t,
-                  ),
-                  borderRadius: BorderRadius.circular(999),
-                  border: Border.all(
-                    color:
-                        Color.lerp(
-                          kDividerColor,
-                          accent.withValues(alpha: 0.6),
-                          t,
-                        )!,
-                  ),
-                ),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    mark!,
-                    const SizedBox(width: 7),
-                    Text(
-                      source.label,
-                      style: TextStyle(
-                        color: Color.lerp(kWhiteColor70, kWhiteColor, t),
-                        fontSize: 11,
-                        fontWeight: FontWeight.w800,
-                        letterSpacing: 0.2,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-        ),
-      ),
-    );
-  }
-}
-
-/// Mini platform logo / icon — same assets as the left player-list source tiles.
-class _PlayerSourceBrandMark extends StatelessWidget {
-  const _PlayerSourceBrandMark({required this.kind, this.size = 14});
-
-  final PlayerWorkspaceSource kind;
-  final double size;
-
-  @override
-  Widget build(BuildContext context) {
-    return ExcludeSemantics(
-      child: switch (kind) {
-        PlayerWorkspaceSource.lichess => SvgPicture.asset(
-          'assets/svgs/lichess_logo.svg',
-          width: size,
-          height: size,
-          colorFilter: const ColorFilter.mode(kWhiteColor, BlendMode.srcIn),
-        ),
-        PlayerWorkspaceSource.chesscom => Image.asset(
-          'assets/pngs/chesscom_pawn.png',
-          width: size,
-          height: size,
-          fit: BoxFit.contain,
-          filterQuality: FilterQuality.high,
-        ),
-        PlayerWorkspaceSource.chessever => ClipRRect(
-          borderRadius: BorderRadius.circular(size * 0.28),
-          child: Image.asset(
-            'assets/pngs/new_app_logo.png',
-            width: size,
-            height: size,
-            fit: BoxFit.cover,
-            filterQuality: FilterQuality.high,
-          ),
-        ),
-        PlayerWorkspaceSource.manual => Icon(
-          Icons.note_add_outlined,
-          size: size,
-          color: kPrimaryColor,
-        ),
-        PlayerWorkspaceSource.combined => Icon(
-          Icons.hub_outlined,
-          size: size,
-          color: kPrimaryColor,
-        ),
-      },
-    );
   }
 }
 

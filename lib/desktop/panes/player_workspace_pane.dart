@@ -20,6 +20,7 @@ import 'package:flutter_svg/flutter_svg.dart';
 import 'package:forui/forui.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
+import 'package:chessever/desktop/models/player_source_label.dart';
 import 'package:chessever/desktop/models/player_workspace_models.dart';
 import 'package:chessever/desktop/panes/library_pane.dart'
     show
@@ -44,6 +45,7 @@ import 'package:chessever/desktop/state/local_library_registry.dart';
 import 'package:chessever/desktop/state/player_workspace.dart';
 import 'package:chessever/desktop/widgets/cursor_mode.dart';
 import 'package:chessever/desktop/widgets/library/local_chess_files_view.dart';
+import 'package:chessever/desktop/widgets/player_source_selector.dart';
 import 'package:chessever/desktop/widgets/player_stats_dashboard.dart';
 import 'package:chessever/desktop/widgets/desktop_dialog_button.dart';
 import 'package:chessever/desktop/widgets/deferred_pointer_state.dart';
@@ -2072,9 +2074,7 @@ class _SourceCard extends StatelessWidget {
             const SizedBox(height: 10),
             Text(
               connected
-                  ? (currentAccount?.displayName ??
-                      currentAccount?.username ??
-                      '')
+                  ? currentAccount?.sourceIdentityLine ?? ''
                   : 'Not connected',
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
@@ -2353,6 +2353,9 @@ class _StatusDot extends StatelessWidget {
   }
 }
 
+/// A source's mark in a 28px slot: the same bare, optically sized mark as
+/// the source selector, so the rail, the Accounts tab and Build Tree show
+/// one mark per platform at one size. No tile sits behind it.
 class _SourceIcon extends StatelessWidget {
   const _SourceIcon({required this.source});
 
@@ -2360,53 +2363,9 @@ class _SourceIcon extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    // Chessever gets its own self-contained dark app-logo tile (blue mark on
-    // black), not the shared white pill lichess/chess.com marks need.
-    if (source == PlayerWorkspaceSource.chessever) {
-      return Container(
-        width: 28,
-        height: 28,
-        decoration: BoxDecoration(
-          borderRadius: BorderRadius.circular(8),
-          border: Border.all(color: kWhiteColor.withValues(alpha: 0.12)),
-        ),
-        child: const _SourceBrandMark(
-          source: PlayerWorkspaceSource.chessever,
-          size: 28,
-        ),
-      );
-    }
-    final branded =
-        source == PlayerWorkspaceSource.lichess ||
-        source == PlayerWorkspaceSource.chesscom;
-    final icon = switch (source) {
-      PlayerWorkspaceSource.chessever => Icons.diamond_outlined,
-      PlayerWorkspaceSource.lichess => Icons.flash_on_outlined,
-      PlayerWorkspaceSource.chesscom => Icons.public_outlined,
-      PlayerWorkspaceSource.manual => Icons.note_add_outlined,
-      PlayerWorkspaceSource.combined => Icons.hub_outlined,
-    };
-    return Container(
-      width: 28,
-      height: 28,
-      alignment: Alignment.center,
-      decoration: BoxDecoration(
-        color:
-            branded
-                ? kWhiteColor.withValues(alpha: 0.94)
-                : kPrimaryColor.withValues(alpha: 0.10),
-        borderRadius: BorderRadius.circular(8),
-        border: Border.all(
-          color:
-              branded
-                  ? kWhiteColor.withValues(alpha: 0.35)
-                  : kPrimaryColor.withValues(alpha: 0.24),
-        ),
-      ),
-      child:
-          branded
-              ? _SourceBrandMark(source: source, size: 18)
-              : Icon(icon, size: 16, color: kPrimaryColor),
+    return SizedBox.square(
+      dimension: 28,
+      child: Center(child: PlayerSourceBrandMark(kind: source, box: 20)),
     );
   }
 }
@@ -2676,24 +2635,24 @@ List<PlayerStatsSource> playerOverviewStatsSources(
       .toList(growable: false);
 }
 
-/// Selectable local databases. Labels disambiguate same-source accounts (e.g.
-/// two Lichess usernames) by title. Combined remains available to Games and
-/// Build Tree, but the Overview intentionally uses only real source databases.
+/// Selectable local databases, named by `player_source_label.dart`: the
+/// `@handle` for an online account (so two Lichess usernames are told apart
+/// by name), `ChessEver`, a PGN's clean name, and `All` for Combined.
+/// Combined remains available to Games and Build Tree, but the Overview
+/// intentionally uses only real source databases.
+@visibleForTesting
+List<PlayerStatsSource> playerWorkspaceStatsSources(
+  PlayerWorkspacePlayer player,
+) => _statsSources(player);
+
 List<PlayerStatsSource> _statsSources(PlayerWorkspacePlayer player) {
   final targets = _databaseTargets(player);
-  final sourceCounts = <PlayerWorkspaceSource, int>{};
-  for (final target in targets) {
-    sourceCounts[target.source] = (sourceCounts[target.source] ?? 0) + 1;
-  }
   return <PlayerStatsSource>[
     for (final target in targets)
       PlayerStatsSource(
-        label:
-            target.source == PlayerWorkspaceSource.combined
-                ? 'Combined'
-                : (sourceCounts[target.source] ?? 0) > 1
-                ? target.title
-                : target.source.label,
+        label: target.account?.sourceName ?? kPlayerSourceAllLabel,
+        description:
+            target.account?.sourceDescription ?? playerSourceAllDescription,
         accent: _sourceAccentColor(target.source),
         path: target.path,
         gameCount: target.gameCount,
@@ -2874,19 +2833,15 @@ class _GamesTab extends HookConsumerWidget {
         Padding(
           padding: const EdgeInsets.fromLTRB(18, 16, 18, 10),
           child: Row(
+            // Buttons line up with the first row of sources, not with the
+            // middle of the sources plus their caption.
+            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Expanded(
-                child: Wrap(
-                  spacing: 6,
-                  runSpacing: 6,
-                  children: [
-                    for (var i = 0; i < sources.length; i++)
-                      PlayerSourceChip(
-                        source: sources[i],
-                        selected: i == index,
-                        onTap: () => selected.value = i,
-                      ),
-                  ],
+                child: PlayerSourceSelector(
+                  sources: sources,
+                  selectedIndex: index,
+                  onSelected: (i) => selected.value = i,
                 ),
               ),
               const SizedBox(width: 12),
@@ -2898,7 +2853,7 @@ class _GamesTab extends HookConsumerWidget {
                       ref,
                       DatabaseWorkspaceArgs.local(
                         localPath: source.path,
-                        title: source.label,
+                        title: source.description,
                       ),
                     ),
               ),
@@ -3378,8 +3333,9 @@ class _AccountDetailCard extends StatelessWidget {
                     Text(
                       currentAccount == null
                           ? 'Not connected'
-                          : currentAccount.displayName ??
-                              currentAccount.username,
+                          : currentAccount.sourceIdentityLine,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
                       style: const TextStyle(
                         color: kWhiteColor70,
                         fontSize: 12,
@@ -3950,12 +3906,16 @@ class _DatabaseTarget {
     required this.title,
     required this.path,
     required this.gameCount,
+    this.account,
   });
 
   final PlayerWorkspaceSource source;
   final String title;
   final String path;
   final int gameCount;
+
+  /// The account this database was downloaded for; null for Combined.
+  final PlayerWorkspaceAccount? account;
 }
 
 class _TreeChoice {
@@ -4139,6 +4099,7 @@ List<_DatabaseTarget> _databaseTargets(PlayerWorkspacePlayer player) {
           title: _databaseTargetTitle(player, account),
           path: account.pgnPath!,
           gameCount: account.gameCount,
+          account: account,
         ),
   ];
 }
@@ -4193,20 +4154,23 @@ _DatabaseTarget? _firstDatabaseTarget(
   return null;
 }
 
+/// A source database's title in Build Tree and on the board tabs it opens:
+/// `Lichess · @hikaru`, `ChessEver · GM Magnus Carlsen`, `sadler games`.
+/// Never a raw stored label (see `player_source_label.dart`).
 String _databaseTargetTitle(
   PlayerWorkspacePlayer player,
   PlayerWorkspaceAccount account,
 ) {
-  final label =
-      account.displayName?.trim().isNotEmpty == true
-          ? account.displayName!.trim()
-          : account.username.trim();
-  if (account.source == PlayerWorkspaceSource.manual) {
-    return label.isEmpty ? '${player.displayName} Manual PGN' : label;
-  }
-  return label.isEmpty
-      ? '${player.displayName} ${account.source.label}'
-      : '${account.source.label}: $label';
+  return switch (account.source) {
+    PlayerWorkspaceSource.lichess || PlayerWorkspaceSource.chesscom =>
+      account.username.trim().isEmpty
+          ? '${player.displayName} · ${account.source.label}'
+          : '${account.source.label} · ${account.sourceName}',
+    PlayerWorkspaceSource.chessever =>
+      'ChessEver · ${account.sourceIdentityLine}',
+    PlayerWorkspaceSource.manual => account.sourceName,
+    PlayerWorkspaceSource.combined => '${player.displayName} Combined',
+  };
 }
 
 List<_TreeChoice> _treeChoicesForSource(
@@ -5252,7 +5216,7 @@ class _ConfirmRemoveAccountDialog extends StatelessWidget {
     final title =
         currentAccount == null
             ? 'Remove ${source.label}'
-            : 'Remove ${currentAccount.displayName ?? currentAccount.username}';
+            : 'Remove ${currentAccount.sourceIdentityLine}';
     return FDialog.raw(
       animation: animation,
       constraints: const BoxConstraints(maxWidth: 430),
