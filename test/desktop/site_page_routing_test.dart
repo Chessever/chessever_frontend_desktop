@@ -1,3 +1,4 @@
+import 'package:chessever/desktop/services/chesscom_archive.dart';
 import 'package:chessever/desktop/site_pages/site_page_model.dart';
 import 'package:chessever/desktop/site_pages/site_page_registry.dart';
 import 'package:chessever/desktop/site_pages/site_page_state.dart';
@@ -49,6 +50,60 @@ void main() {
           .tabs
           .where((tab) => tab.kind == TabKind.sitePage),
       hasLength(SitePage.values.length),
+    );
+  });
+
+  test(
+    'archive URLs and the download alias retain their full app location',
+    () async {
+      final container = ProviderContainer();
+      addTearDown(container.dispose);
+      for (final (path, page) in [
+        ('/events/chesscom/titled-tuesday', SitePage.chesscomEvents),
+        (
+          '/events/chesscom/thursday/results?year=all&q=Hikaru',
+          SitePage.chesscomEvents,
+        ),
+        ('/events/chesscom/earnings', SitePage.chesscomEvents),
+        (
+          '/events/chesscom/editions/titled-tuesday-2026-12-01',
+          SitePage.chesscomEvents,
+        ),
+        ('/events/chesscom/players/hikaru-nakamura', SitePage.chesscomEvents),
+        ('/download/app', SitePage.download),
+      ]) {
+        final uri = Uri.parse(path);
+        expect(SitePage.ofPath(uri.path), page);
+        expect(await openDesktopWebLocation(uri, container), isTrue);
+        expect(container.read(desktopWebLocationProvider), path);
+        expect(
+          container.read(desktopTabsProvider).active?.kind,
+          TabKind.sitePage,
+        );
+      }
+      expect(SitePage.ofPath('/events/chesscom/unknown-series'), isNull);
+      expect(SitePage.ofPath('/download/windows'), isNull);
+    },
+  );
+
+  test('archive resolves legacy selectors and keeps explicit path selectors', () {
+    expect(
+      chesscomArchiveLocation(
+        Uri.parse('/events/chesscom?series=titled-tuesday&view=earnings'),
+      ),
+      (
+        view: ChesscomArchiveView.earnings,
+        series: 'titled-tuesday',
+        detail: null,
+      ),
+    );
+    expect(
+      chesscomArchiveLocation(
+        Uri.parse(
+          '/events/chesscom/thursday/results?series=bullet-brawl&view=earnings',
+        ),
+      ),
+      (view: ChesscomArchiveView.results, series: 'thursday', detail: null),
     );
   });
 

@@ -10,6 +10,7 @@ import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 
 import 'package:chessever/desktop/panes/desktop_site_page_pane.dart';
+import 'package:chessever/desktop/rankings/rankings_reader.dart';
 import 'package:chessever/desktop/services/editorial/editorial_links.dart';
 import 'package:chessever/desktop/site_pages/site_page_model.dart';
 import 'package:chessever/desktop/site_pages/site_page_registry.dart';
@@ -803,6 +804,85 @@ void main() {
     expect(find.textContaining('Winner: Hikaru Nakamura'), findsWidgets);
     expect(find.text('Coverage & sources'), findsOneWidget);
   });
+
+  testWidgets(
+    'Chess.com archive opens edition games and player prize histories',
+    (tester) async {
+      final opened = <Uri>[];
+      await tester.runAsync(() async {
+        await rootBundle.loadString('assets/site_pages/chesscom_events.json');
+        await _pump(
+          tester,
+          SitePageView(
+            document: sitePageDocument(SitePage.chesscomEvents),
+            location: Uri.parse(
+              '/events/chesscom/editions/freestyle-friday-2026-11-13',
+            ),
+          ),
+          opened,
+        );
+      });
+      await tester.pumpAndSettle();
+      expect(find.text('Prize recipients'), findsOneWidget);
+      final games = find.textContaining('481 games');
+      expect(games, findsOneWidget);
+      await tester.ensureVisible(games);
+      await tester.pumpAndSettle();
+      await tester.tap(games.hitTestable());
+      await tester.pumpAndSettle();
+      expect(
+        opened.single.path,
+        '/broadcast/freestyle-friday-november-13-2026/rXBkZYjg',
+      );
+
+      await _pump(
+        tester,
+        SitePageView(
+          document: sitePageDocument(SitePage.chesscomEvents),
+          location: Uri.parse('/events/chesscom/players/hikaru-nakamura'),
+        ),
+        opened,
+      );
+      await tester.pumpAndSettle();
+      expect(
+        find.textContaining('Hikaru Nakamura prize money'),
+        findsOneWidget,
+      );
+      expect(find.text('Prize history'), findsOneWidget);
+    },
+  );
+
+  testWidgets(
+    'the FIDE landing page searches by ID and opens the result profile',
+    (tester) async {
+      final opened = <Uri>[];
+      const path = '/player/magnus-carlsen/1503014';
+      await _pump(
+        tester,
+        SitePageView(document: sitePageDocument(SitePage.fidePlayerProfiles)),
+        opened,
+        extra: [
+          rankingSearchProvider('1503014').overrideWith(
+            (_) async => [
+              RankedPlayer.fromJson({
+                'fideId': 1503014,
+                'name': 'Magnus Carlsen',
+                'title': 'GM',
+                'rating': 2837,
+                'profilePath': path,
+              }),
+            ],
+          ),
+        ],
+      );
+      await tester.enterText(find.byType(EditableText), '1503014');
+      await tester.pump(const Duration(milliseconds: 300));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Magnus Carlsen'));
+      await tester.pumpAndSettle();
+      expect(opened.single.path, path);
+    },
+  );
 
   testWidgets('marketing pages render their original bundled hero images', (
     tester,

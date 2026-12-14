@@ -11,6 +11,9 @@ import 'package:chessever/desktop/site_pages/content/learn.dart';
 import 'package:chessever/desktop/site_pages/content/premium.dart';
 import 'package:chessever/desktop/site_pages/content/gift.dart';
 
+import 'package:chessever/desktop/site_pages/content/landing_guides.dart';
+import 'package:chessever/desktop/site_pages/content/landing_pages.dart';
+
 /// Every carried website page's copy.
 SitePageDocument sitePageDocument(SitePage page) => switch (page) {
   SitePage.about => kAboutPage,
@@ -18,6 +21,14 @@ SitePageDocument sitePageDocument(SitePage page) => switch (page) {
   SitePage.privacy => kPrivacyPage,
   SitePage.terms => kTermsPage,
   SitePage.apps => kAppsPage,
+  SitePage.desktop => kDesktopPage,
+  SitePage.mobile => kMobilePage,
+  SitePage.download => kDownloadPage,
+  SitePage.fidePlayerProfiles => kFidePlayerProfilesPage,
+  SitePage.openingTraining => kOpeningTrainingPage,
+  SitePage.gameAnalysis => kGameAnalysisPage,
+  SitePage.mcpSetup => kMcpSetupPage,
+  SitePage.tui => kTuiPage,
   SitePage.followchessAlternative => kFollowchessAlternativePage,
   SitePage.chessbaseAlternative => kChessbaseAlternativePage,
   SitePage.watch => kWatchPage,

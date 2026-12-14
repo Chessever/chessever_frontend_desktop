@@ -4,7 +4,9 @@ const SITE_PAGES = new Set([
   '/about', '/faq', '/privacy-policy', '/terms-of-use', '/apps',
   '/followchess-alternative', '/chessbase-alternative', '/watch',
   '/watch/about', '/watch/creators', '/learn', '/events/chesscom', '/premium',
-  '/gift',
+  '/gift', '/desktop', '/mobile', '/download', '/download/app',
+  '/fide-chess-player-profiles', '/use-cases/chess-opening-training',
+  '/use-cases/game-analysis', '/mcp/setup', '/tui',
 ]);
 
 const WORKSPACE_PAGES = new Set([
@@ -15,6 +17,27 @@ const WORKSPACE_PAGES = new Set([
   '/my-likes', '/inbox', '/app/inbox', '/app/likes', '/app/reports', '/app/collections',
   '/app/repertoire', '/app/library', '/app/my-likes',
 ]);
+
+const CHESSCOM_ARCHIVE = '/events/chesscom';
+const CHESSCOM_SERIES = new Set([
+  'titled-tuesday', 'thursday', 'freestyle-friday', 'bullet-brawl', 'chesscom-open',
+]);
+const ARCHIVE_VIEWS = new Set(['results', 'earnings']);
+
+function chesscomArchivePath(path) {
+  if (path === CHESSCOM_ARCHIVE) return { series: null, view: null };
+  if (!path.startsWith(CHESSCOM_ARCHIVE + '/')) return null;
+  const [first, second, ...rest] = path.slice(CHESSCOM_ARCHIVE.length + 1).split('/');
+  if (rest.length) return null;
+  if (['editions', 'players'].includes(first) && /^[a-z0-9][a-z0-9-]*$/.test(second ?? '')) {
+    return { detail: second };
+  }
+  if (second === undefined && ARCHIVE_VIEWS.has(first)) return { series: null, view: first };
+  if (CHESSCOM_SERIES.has(first) && (second === undefined || ARCHIVE_VIEWS.has(second))) {
+    return { series: first, view: second ?? null };
+  }
+  return null;
+}
 
 const MIGRATED_DETAILS = [
   /^\/watch\/(?:group|tour|round)\/[A-Za-z0-9_-]{1,200}\/[A-Za-z0-9_-]{1,80}$/,
@@ -114,6 +137,22 @@ export function publicRedirect(request, url, { apex = false } = {}) {
     status = 307;
   }
 
+  const archive = chesscomArchivePath(path);
+  if (archive && !archive.detail) {
+    const legacySeries = query.get('series');
+    const legacyView = query.get('view');
+    const series = archive.series ?? (CHESSCOM_SERIES.has(legacySeries) ? legacySeries : null);
+    const view = archive.view ?? (ARCHIVE_VIEWS.has(legacyView) ? legacyView : null);
+    if (series !== archive.series || view !== archive.view) {
+      location = [CHESSCOM_ARCHIVE, series, view].filter(Boolean).join('/');
+      const filters = new URLSearchParams();
+      if (query.has('year') && query.get('year') !== '2026') filters.set('year', query.get('year'));
+      if (query.has('q')) filters.set('q', query.get('q'));
+      query = filters;
+      status = 307;
+    }
+  }
+
   const legacyEventTab = /^\/events\/((?!chesscom(?:\/|$))[\w~.-]+)(?:\/(home|games))?$/.exec(path);
   if (legacyEventTab && (
     legacyEventTab[2] === 'home' ||
@@ -163,7 +202,7 @@ export function isApexAppPage(url) {
       ['game', 'view', 'embed', 'board'].some(key => query.has(key))) {
     return false;
   }
-  return SITE_PAGES.has(path) || WORKSPACE_PAGES.has(path) ||
+  return SITE_PAGES.has(path) || WORKSPACE_PAGES.has(path) || chesscomArchivePath(path) !== null ||
     MIGRATED_DETAILS.some(pattern => pattern.test(path)) ||
     /^\/app\/(?:games|collections)\/[^/]+$/.test(path);
 }

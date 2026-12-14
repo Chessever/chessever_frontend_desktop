@@ -38,9 +38,10 @@ creating anonymous accounts.
 
 Public About, FAQ, Privacy, Terms, marketing, and directory pages are readable without a
 session. Settings → Important links shows four rows at a time and scrolls through
-the marketing and website footer links. Web app destinations open inside the
-browser workspace or in the default browser from desktop. Website-only
-destinations, downloads, and external links retain their public addresses.
+the marketing and website footer links. Desktop, Mobile, Download, FIDE player
+profiles, Opening Training, Game Analysis, MCP setup, and Terminal also open
+inside the native workspace. Website-only destinations, downloads, and external
+links retain their public addresses.
 The marketing layouts follow the website page bodies, with the original
 product screenshots bundled in `assets/marketing/`.
 
@@ -56,8 +57,10 @@ also shows its boards, lets readers switch rounds and boards, and opens a
 selected game in the existing board workspace. Chess Creators uses the
 website's filters, statistics, and horizontally scrollable rankings and account rows through the app's
 read-only Worker relay. Learn uses the website's published guides and
-Chess.com Events uses its bundled prize archive. Official videos, detailed event sources, and
-Premium pricing and checkout retain their public website destinations.
+Chess.com Events uses its bundled prize archive for competition overviews,
+results, earnings, edition details, and player prize histories. Official
+videos, event sources, and Premium pricing and checkout keep their public
+destinations.
 
 Give Premium opens the public `/gift` composer from Premium and Important
 links. Recipient details, the card preview, and delivery scheduling work in
@@ -372,9 +375,14 @@ Tests: `flutter test test/desktop/desktop_web_location_test.dart
 migrated web app pages to `chessever.com`. The normal
 `scripts/deploy_web.sh` invocation still targets `app.chessever.com`. The
 apex route serves Flutter at the original public paths, including Watch
-About and playback, creator language pages, Learn, the Chess.com Events overview,
-Premium, Give Premium, the News feed and articles, and the migrated marketing
-and legal pages.
+About and playback, creator language pages, Learn, the Chess.com Events
+archive and detail pages, Premium, Give Premium, the News feed and articles,
+and the migrated marketing and legal pages. The public landing pages include
+`/desktop`, `/mobile`, `/download`, `/download/app`,
+`/fide-chess-player-profiles`, `/use-cases/chess-opening-training`,
+`/use-cases/game-analysis`, `/mcp/setup`, and `/tui`.
+Legacy Chess.com `series` and `view` selectors redirect to the corresponding
+archive path with year and search filters preserved.
 
 The Worker handles the site's legacy routes for migrated destinations before
 serving Flutter. Examples include `/watch-live-chess`, `/watch/streamers`
@@ -386,8 +394,7 @@ resolver to identify the destination when a catalog lookup is required.
 Keep the `chessever-web` Worker deployed. The apex app Worker forwards
 requests the app does not handle through its service binding. This preserves
 site redirects and real 404s for unported routes, including Auxiliary News,
-Discovery, individual Chess.com competitions and
-editions, gift receipts and claims, pricing and account checkout, sitemaps,
+Discovery, gift receipts and claims, pricing and account checkout, sitemaps,
 robots.txt, feeds, app association files, downloads and website APIs. The
 Flutter shell still requires sign-in for protected workspaces. Public pages
 that the app serves render in Flutter, so matching URLs and retaining the

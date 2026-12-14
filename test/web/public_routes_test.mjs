@@ -23,7 +23,12 @@ test('every carried SitePage loads Flutter on its exact public path', async () =
   const paths = [...model.matchAll(/^  \w+\('([^']+)', /gm)].map(match => match[1]);
   assert.ok(paths.includes('/watch/about'));
   assert.ok(paths.includes('/events/chesscom'));
-  for (const path of [...paths, '/', '/watch/creators/language/french?gender=women&q=Botez',
+  for (const path of [...paths, '/', '/download/app', '/use-cases/chess-opening-training',
+    '/events/chesscom/titled-tuesday', '/events/chesscom/results',
+    '/events/chesscom/earnings', '/events/chesscom/thursday/results?year=all',
+    '/events/chesscom/titled-tuesday/earnings?q=Nakamura',
+    '/events/chesscom/editions/titled-tuesday-2026-12-01',
+    '/events/chesscom/players/hikaru-nakamura', '/watch/creators/language/french?gender=women&q=Botez',
     '/events/example/games?round=round-2', '/chess-players/country/india/news?page=2',
     '/player/magnus-carlsen/1503014/games', '/news', '/news/123/old-slug',
     '/news/partners/rookreview/456/story-title',
@@ -73,6 +78,23 @@ test('legacy links redirect with their query intact on both app hosts', async ()
     const response = await worker.fetch(request('/app/calendar?k=v', { origin }), environment());
     assert.equal(response.status, 307);
     assert.equal(response.headers.get('Location'), '/calendar?k=v');
+  }
+});
+
+test('Chess.com archive selectors redirect to public archive paths on both hosts', async () => {
+  for (const origin of [apex, app]) {
+    for (const [path, expected] of [
+      ['/events/chesscom?series=titled-tuesday&view=earnings&year=all&q=Hikaru',
+        '/events/chesscom/titled-tuesday/earnings?year=all&q=Hikaru'],
+      ['/events/chesscom/results?series=thursday&year=2026&q=Search+Term',
+        '/events/chesscom/thursday/results?q=Search+Term'],
+      ['/events/chesscom/freestyle-friday?view=results',
+        '/events/chesscom/freestyle-friday/results'],
+    ]) {
+      const response = await worker.fetch(request(path, { origin }), environment());
+      assert.equal(response.status, 307, path);
+      assert.equal(response.headers.get('Location'), expected, path);
+    }
   }
 });
 
@@ -134,8 +156,8 @@ test('website-only indexed pages, system files and transactions keep their origi
     '/sitemap.xml', '/video-sitemap.xml', '/robots.txt', '/rss.xml',
     '/.well-known/assetlinks.json', '/_next/static/image.png',
     '/watch/round/round-123/stream-456?view=website', '/watch/creators?view=website',
-    '/embed/video/round/round-123/stream-456', '/events/chesscom/titled-tuesday',
-    '/events/chesscom/results', '/events/chesscom/earnings', '/events/chesscom/editions/example',
+    '/embed/video/round/round-123/stream-456', '/events/chesscom/unknown-series',
+    '/events/chesscom/titled-tuesday/unknown-view', '/events/chesscom/editions/invalid_id',
     '/broadcast/name/tour1234?game=abcdefgh', '/broadcast/name/tour1234/teams',
     '/news/123', '/news/partners/rookreview/456', '/auxnews/123/article', '/discovery', '/gift/claim?code=GIFT', '/gift/sent',
     '/download/macos', '/app', '/app/calendar?date=2026-12-14',

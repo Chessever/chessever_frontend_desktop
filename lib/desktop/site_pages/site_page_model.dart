@@ -1,6 +1,7 @@
 import 'package:flutter/foundation.dart';
 
 import 'package:chessever/desktop/services/broadcast_watch.dart';
+import 'package:chessever/desktop/services/chesscom_archive.dart';
 
 /// The chessever.com content pages the app carries (the website footer's
 /// About, FAQ, Privacy and Terms, plus its marketing pages), so the browser
@@ -16,6 +17,17 @@ enum SitePage {
   privacy('/privacy-policy', 'Privacy policy'),
   terms('/terms-of-use', 'Terms of use'),
   apps('/apps', 'Apps'),
+  desktop('/desktop', 'ChessEver Desktop'),
+  mobile('/mobile', 'ChessEver Mobile'),
+  download('/download', 'Download ChessEver'),
+  fidePlayerProfiles('/fide-chess-player-profiles', 'FIDE player profiles'),
+  openingTraining(
+    '/use-cases/chess-opening-training',
+    'Chess opening training',
+  ),
+  gameAnalysis('/use-cases/game-analysis', 'Chess game analysis'),
+  mcpSetup('/mcp/setup', 'Public MCP setup'),
+  tui('/tui', 'ChessEver Terminal'),
   followchessAlternative('/followchess-alternative', 'Followchess alternative'),
   chessbaseAlternative('/chessbase-alternative', 'ChessBase alternative'),
   watch('/watch', 'Watch'),
@@ -32,6 +44,17 @@ enum SitePage {
     followchessAlternative,
     apps,
     chessbaseAlternative,
+  ];
+
+  static const landingPages = [
+    desktop,
+    mobile,
+    download,
+    fidePlayerProfiles,
+    openingTraining,
+    gameAnalysis,
+    mcpSetup,
+    tui,
   ];
 
   /// The website path, which is also the app's address for the page.
@@ -81,6 +104,8 @@ enum SitePage {
       return creators;
     }
     if (parseBroadcastWatchPath(normalized) != null) return watch;
+    if (parseChesscomArchivePath(normalized) != null) return chesscomEvents;
+    if (normalized == '/download/app') return download;
     for (final page in values) {
       if (page.path == normalized) return page;
     }

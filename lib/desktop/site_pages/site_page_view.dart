@@ -18,8 +18,10 @@ import 'package:chessever/desktop/site_pages/site_page_state.dart';
 import 'package:chessever/desktop/site_pages/widgets/site_blocks.dart';
 import 'package:chessever/desktop/site_pages/widgets/site_marketing_layout.dart';
 import 'package:chessever/desktop/site_pages/widgets/site_public_directory.dart';
+import 'package:chessever/desktop/site_pages/widgets/site_chesscom_archive.dart';
 import 'package:chessever/desktop/site_pages/widgets/site_watch_page.dart';
 import 'package:chessever/desktop/site_pages/widgets/site_gift_page.dart';
+import 'package:chessever/desktop/site_pages/widgets/site_fide_player_search.dart';
 import 'package:chessever/desktop/site_pages/widgets/site_page_toc.dart';
 import 'package:chessever/desktop/site_pages/widgets/site_rich_text.dart';
 import 'package:chessever/desktop/widgets/desktop_keyboard_action.dart';
@@ -359,7 +361,7 @@ class _SitePageViewState extends ConsumerState<SitePageView> {
 
   // --------------------------------------------------------------- sections
 
-  Uri? _watchLocation(WidgetRef ref) {
+  Uri? _siteLocation(WidgetRef ref) {
     final tabId = widget.tabId;
     return tabId == null
         ? widget.location
@@ -378,7 +380,7 @@ class _SitePageViewState extends ConsumerState<SitePageView> {
           marketing:
               (_) => Consumer(
                 builder: (context, ref, child) {
-                  final location = _watchLocation(ref);
+                  final location = _siteLocation(ref);
                   final website = document.page.websiteUri.resolveUri(
                     location == null
                         ? Uri(path: document.page.path)
@@ -420,6 +422,11 @@ class _SitePageViewState extends ConsumerState<SitePageView> {
       }
     }
     final sections = <_Section>[_Section(null)];
+    if (document.page == SitePage.fidePlayerProfiles) {
+      sections.first.entries.add(
+        _Entry(18, (_) => SiteFidePlayerSearch(onLink: _openHref)),
+      );
+    }
     SitePageBlock? previous;
     // Consecutive calls to action share one row.
     List<SiteCallToAction>? actionRow;
@@ -752,6 +759,21 @@ class _SitePageViewState extends ConsumerState<SitePageView> {
         },
       );
     }
+    if (tabId != null && widget.document.page == SitePage.chesscomEvents) {
+      ref.listen(
+        desktopSitePageLocationByTabIdProvider.select(
+          (locations) => locations[tabId]?.path,
+        ),
+        (previous, next) {
+          if (previous == next) return;
+          WidgetsBinding.instance.addPostFrameCallback((_) {
+            if (mounted && _scroll.hasClients) {
+              _scroll.jumpTo(_scroll.position.minScrollExtent);
+            }
+          });
+        },
+      );
+    }
     return _buildPage(context);
   }
 
@@ -805,11 +827,21 @@ class _SitePageViewState extends ConsumerState<SitePageView> {
                 SliverPadding(
                   padding: EdgeInsets.fromLTRB(left, 24, right, 80),
                   sliver: SliverToBoxAdapter(
-                    child: SitePublicDirectory(
-                      key: ValueKey(widget.document.page),
-                      page: widget.document.page,
-                      onLink: _openHref,
-                    ),
+                    child:
+                        widget.document.page == SitePage.chesscomEvents
+                            ? Consumer(
+                              builder:
+                                  (context, ref, _) => SiteChesscomArchive(
+                                    uri:
+                                        _siteLocation(ref) ??
+                                        SitePage.chesscomEvents.websiteUri,
+                                    onLink: _openHref,
+                                  ),
+                            )
+                            : SitePublicDirectory(
+                              key: ValueKey(widget.document.page),
+                              onLink: _openHref,
+                            ),
                   ),
                 ),
             ],

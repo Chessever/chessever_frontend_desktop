@@ -201,10 +201,15 @@ class _WebSignInPreviewGateState extends State<WebSignInPreviewGate> {
             if (isChesseverWebUri(uri) &&
                 !SitePage.usesWebsite(uri) &&
                 (SitePage.ofPath(uri.path) != null ||
-                    watchPlayback &&
+                    (watchPlayback || page == SitePage.chesscomEvents) &&
                         const {
                           'games',
                           'broadcast',
+                        }.contains(uri.pathSegments.firstOrNull) ||
+                    page == SitePage.fidePlayerProfiles &&
+                        const {
+                          'player',
+                          'chess-players',
                         }.contains(uri.pathSegments.firstOrNull))) {
               final destination = webOwnUrl(
                 Uri.base,
