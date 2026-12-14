@@ -12,12 +12,15 @@ import 'package:flutter/foundation.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:path/path.dart' as p;
 
+import 'package:chessever/desktop/models/player_source_label.dart';
 import 'package:chessever/desktop/models/player_workspace_models.dart';
 import 'package:chessever/desktop/models/player_download_preferences.dart';
 import 'package:chessever/desktop/services/local_chess_database_repository.dart';
 import 'package:chessever/desktop/services/local_chess_diagnostics.dart';
 import 'package:chessever/desktop/services/local_chess_file_scanner.dart';
+import 'package:chessever/desktop/models/import_job.dart';
 import 'package:chessever/desktop/services/operation_cancellation.dart';
+import 'package:chessever/desktop/services/player_import_reporter.dart';
 import 'package:chessever/desktop/services/player_workspace_repository.dart';
 import 'package:chessever/desktop/state/desktop_tabs.dart';
 import 'package:chessever/desktop/state/local_library_registry.dart';
@@ -311,6 +314,14 @@ class PlayerWorkspaceNotifier extends StateNotifier<PlayerWorkspaceState> {
   bool _admits(DesktopAction action, {bool interactive = true}) =>
       _accessGuard?.call(action, interactive: interactive) ?? true;
 
+  /// The app-level import jobs (`importJobsProvider`) attach here so a
+  /// download outlives the pane that started it. Null in tests and in
+  /// windows that do not own the jobs.
+  PlayerImportReporter? importReporter;
+
+  /// Operation key -> player id of the job row it reports to.
+  final Map<String, String> _operationJobIds = <String, String>{};
+
   final PlayerWorkspaceRepository _workspaceRepository;
   final GamebaseRepository _gamebaseRepository;
   final LocalChessDatabaseRepository _localRepository;
@@ -366,6 +377,9 @@ class PlayerWorkspaceNotifier extends StateNotifier<PlayerWorkspaceState> {
   Future<void> cancelAllOperations({
     Duration timeout = const Duration(seconds: 8),
   }) {
+    // Quitting pauses downloads (`paused/quit`) instead of cancelling them,
+    // so they continue on the next launch.
+    importReporter?.shuttingDown();
     final scopes = _inFlightOperationScopes.toList(growable: false);
     for (final scope in scopes) {
       scope.cancel();
@@ -384,9 +398,11 @@ class PlayerWorkspaceNotifier extends StateNotifier<PlayerWorkspaceState> {
 
   Future<void> cancelAccountOperation(
     PlayerWorkspaceAccount account, {
+    String? playerId,
     Duration timeout = const Duration(seconds: 8),
   }) async {
-    final player = state.selectedPlayer;
+    final player =
+        playerId == null ? state.selectedPlayer : _playerById(playerId);
     if (player == null) return;
     final existing = _matchingAccount(player, account);
     if (existing == null) return;
@@ -1278,14 +1294,23 @@ class PlayerWorkspaceNotifier extends StateNotifier<PlayerWorkspaceState> {
     return syncAccount(account, reinstall: true);
   }
 
+  /// Downloads [account]'s games. [playerId] targets a player other than the
+  /// selected one without changing the selection (a background resume from
+  /// the import jobs); [interactive] false never presents a paywall.
   Future<void> syncAccount(
     PlayerWorkspaceAccount account, {
     bool reinstall = false,
     PlayerDownloadPreferences? downloadPreferences,
+    String? playerId,
+    bool interactive = true,
   }) async {
-    if (!_admits(DesktopAction.acquireSource)) return;
-    final player = state.selectedPlayer;
+    if (!_admits(DesktopAction.acquireSource, interactive: interactive)) {
+      return;
+    }
+    final player =
+        playerId == null ? state.selectedPlayer : _playerById(playerId);
     if (player == null) return;
+    final select = playerId == null || state.selectedPlayerId == player.id;
     final storedAccount = _matchingAccount(player, account);
     if (storedAccount == null) return;
     var existing = storedAccount;
@@ -1303,6 +1328,24 @@ class PlayerWorkspaceNotifier extends StateNotifier<PlayerWorkspaceState> {
     _cancelCombinedRebuildForPlayer(player.id);
     final scope = _startOperationScope(player.id, operationKey);
     _activeAccountSyncOperationKeys.add(operationKey);
+    _reportSourceStarted(
+      player,
+      existing,
+      operationKey,
+      reinstall: reinstall,
+      firstDownload:
+          reinstall ||
+          preferencesChanged ||
+          existing.pgnPath?.trim().isNotEmpty != true,
+      // A filtered download (dates, time controls) has no known total until
+      // the server lists it; the profile count would overstate it.
+      expectedGames:
+          source == PlayerWorkspaceSource.chessever
+              ? _expectedChessEverDownloadGameCount(existing)
+              : preferences.isFiltered
+              ? null
+              : _expectedDownloadGameCount(existing, reinstall: reinstall),
+    );
     _setOperation(
       operationKey,
       source,
@@ -1320,7 +1363,7 @@ class PlayerWorkspaceNotifier extends StateNotifier<PlayerWorkspaceState> {
         existing = existing.copyWith(downloadPreferences: preferences);
         await _upsertPlayer(
           _latestPlayer(player).withAccount(existing),
-          select: true,
+          select: select,
         );
         scope.token.throwIfCanceled();
       }
@@ -1426,10 +1469,15 @@ class PlayerWorkspaceNotifier extends StateNotifier<PlayerWorkspaceState> {
         final latest = _latestPlayer(player);
         if (_isPlayerDeleted(player.id)) return;
         final nextPlayer = latest.withAccount(nextAccount);
-        await _upsertPlayer(nextPlayer, select: true);
+        await _upsertPlayer(nextPlayer, select: select);
         if (!_scopeCanUpdateOperation(scope) || _isPlayerDeleted(player.id)) {
           return;
         }
+        _reportSourceCommitted(
+          operationKey,
+          gameCount: nextAccount.gameCount,
+          newGames: 0,
+        );
         _clearOperationForScope(scope);
       } else {
         final importPhaseStart =
@@ -1509,7 +1557,7 @@ class PlayerWorkspaceNotifier extends StateNotifier<PlayerWorkspaceState> {
               combinedDownloadOptionsChanged:
                   preferencesChanged || latest.combinedDownloadOptionsChanged,
             );
-        await _upsertPlayer(nextPlayer, select: true);
+        await _upsertPlayer(nextPlayer, select: select);
         if (!_scopeCanUpdateOperation(scope) || _isPlayerDeleted(player.id)) {
           return;
         }
@@ -1520,25 +1568,38 @@ class PlayerWorkspaceNotifier extends StateNotifier<PlayerWorkspaceState> {
           gameCount: imported.stats.gameCount,
           indexedAtMs: now,
         );
+        _reportSourceCommitted(
+          operationKey,
+          gameCount: imported.stats.gameCount,
+          newGames: imported.stats.newGameCount,
+        );
         _clearOperationForScope(scope);
         sourceChanged = true;
       }
     } catch (error, stackTrace) {
+      final ownsKey = _scopeOwnsOperationKey(scope);
       _clearOperationForScope(scope);
       if (isOperationCanceled(error) || _isPlayerDeleted(player.id)) {
+        if (ownsKey) _reportSourceCancelled(operationKey);
+        caughtError = null;
+        caughtStackTrace = null;
+      } else if (ownsKey && _reportSourceFailed(operationKey, error)) {
+        // The import job retries this source itself and shows the wait in
+        // its row; keep the error off the account and out of the caller.
         caughtError = null;
         caughtStackTrace = null;
       } else {
         final latest = _latestPlayer(player);
         await _upsertPlayer(
           latest.withAccount(existing.copyWith(error: error.toString())),
-          select: true,
+          select: select,
         );
         caughtError = error;
         caughtStackTrace = stackTrace;
       }
     } finally {
       if (_scopeOwnsOperationKey(scope)) {
+        _operationJobIds.remove(operationKey);
         _activeAccountSyncOperationKeys.remove(operationKey);
         if (sourceChanged && !_isPlayerDeleted(player.id)) {
           _pendingCombinedRebuildPlayerIds.add(player.id);
@@ -1616,14 +1677,26 @@ class PlayerWorkspaceNotifier extends StateNotifier<PlayerWorkspaceState> {
     final operationKey = _sourceOperationKey(source);
     _cancelCombinedRebuildForPlayer(player.id);
     final scope = _startOperationScope(player.id, operationKey);
+    _reportSourceStarted(
+      player,
+      PlayerWorkspaceAccount(
+        source: source,
+        username: cleanLabel,
+        displayName: cleanLabel,
+      ),
+      operationKey,
+      reinstall: false,
+      firstDownload: true,
+    );
     _setOperation(operationKey, source, 'Scanning manual PGN...', null);
     try {
       final downloaded = await _workspaceRepository.readManualPgnPaths(
         paths: paths,
         cancellationToken: scope.token,
-        onProgress:
-            (message, progress) =>
-                _setOperation(operationKey, source, message, progress),
+        onProgress: (message, progress) {
+          _reportSourceProgress(operationKey, message, progress);
+          _setOperation(operationKey, source, message, progress);
+        },
       );
       scope.token.throwIfCanceled();
       await _importManualDownloadedPgn(
@@ -1633,8 +1706,15 @@ class PlayerWorkspaceNotifier extends StateNotifier<PlayerWorkspaceState> {
       );
     } catch (error) {
       _clearOperation(operationKey);
-      if (!isOperationCanceled(error)) rethrow;
+      if (isOperationCanceled(error)) {
+        _reportSourceCancelled(operationKey);
+      } else {
+        // A file read is not retried: the row says it could not finish.
+        _reportSourceFailed(operationKey, error);
+        rethrow;
+      }
     } finally {
+      _operationJobIds.remove(operationKey);
       _finishOperationScope(scope);
       if (!_hasActiveSourceOperations(player.id)) {
         await _drainPendingCombinedRebuilds();
@@ -1678,9 +1758,10 @@ class PlayerWorkspaceNotifier extends StateNotifier<PlayerWorkspaceState> {
         pgn: downloaded.pgn,
         playerAliases: _aliasesFor(player, account),
         playerFideId: player.fideId,
-        onProgress:
-            (message, progress) =>
-                _setOperation(operationKey, source, message, progress),
+        onProgress: (message, progress) {
+          _reportSourceProgress(operationKey, message, progress);
+          _setOperation(operationKey, source, message, progress);
+        },
         cancellationToken: scope.token,
       );
       scope.token.throwIfCanceled();
@@ -1705,6 +1786,11 @@ class PlayerWorkspaceNotifier extends StateNotifier<PlayerWorkspaceState> {
         path: imported.path,
         gameCount: imported.stats.gameCount,
         indexedAtMs: now,
+      );
+      _reportSourceCommitted(
+        operationKey,
+        gameCount: imported.stats.gameCount,
+        newGames: imported.stats.newGameCount,
       );
       _clearOperation(operationKey);
       _pendingCombinedRebuildPlayerIds.add(player.id);
@@ -1883,6 +1969,7 @@ class PlayerWorkspaceNotifier extends StateNotifier<PlayerWorkspaceState> {
     final operationKey = _sourceOperationKey(source);
     final scope = _startOperationScope(player.id, operationKey);
     _setOperation(operationKey, source, 'Combining games...', null);
+    importReporter?.combining(profileId: player.id, active: true);
     try {
       scope.token.throwIfCanceled();
       final result = await _workspaceRepository.rebuildCombinedDatabase(
@@ -1894,9 +1981,14 @@ class PlayerWorkspaceNotifier extends StateNotifier<PlayerWorkspaceState> {
         sources: combinedSources,
         invalidateExistingCache: player.combinedDownloadOptionsChanged,
         playerAliases: _aliasesFor(player, null),
-        onProgress:
-            (message, progress) =>
-                _setOperation(operationKey, source, message, progress),
+        onProgress: (message, progress) {
+          importReporter?.combining(
+            profileId: player.id,
+            active: true,
+            fraction: progress,
+          );
+          _setOperation(operationKey, source, message, progress);
+        },
         cancellationToken: scope.token,
       );
       scope.token.throwIfCanceled();
@@ -1916,7 +2008,13 @@ class PlayerWorkspaceNotifier extends StateNotifier<PlayerWorkspaceState> {
         combinedBuiltAtMs: now,
         combinedDownloadOptionsChanged: false,
       );
-      await _upsertPlayer(nextPlayer, select: true);
+      // A background rebuild (a resumed import) never moves the selection.
+      await _upsertPlayer(
+        nextPlayer,
+        select:
+            state.selectedPlayerId == null ||
+            state.selectedPlayerId == player.id,
+      );
       await _registerPlayerDatabasePathBestEffort(
         player: nextPlayer,
         source: source,
@@ -1934,6 +2032,7 @@ class PlayerWorkspaceNotifier extends StateNotifier<PlayerWorkspaceState> {
       );
       rethrow;
     } finally {
+      importReporter?.combining(profileId: player.id, active: false);
       _finishOperationScope(scope);
     }
   }
@@ -2600,6 +2699,79 @@ class PlayerWorkspaceNotifier extends StateNotifier<PlayerWorkspaceState> {
     if (combinedPath != null && combinedPath.isNotEmpty) yield combinedPath;
   }
 
+  void _reportSourceStarted(
+    PlayerWorkspacePlayer player,
+    PlayerWorkspaceAccount account,
+    String key, {
+    required bool reinstall,
+    bool? firstDownload,
+    int? expectedGames,
+    ImportExpectedKind expectedKind = ImportExpectedKind.about,
+  }) {
+    final reporter = importReporter;
+    final source = importSourceFor(account.source);
+    if (reporter == null || source == null) return;
+    _operationJobIds[key] = player.id;
+    // The same name every other surface shows for this source.
+    final label = account.sourceIdentityLine;
+    reporter.taskStarted(
+      profileId: player.id,
+      profileName: player.displayName,
+      accountKey: key,
+      source: source,
+      label: label,
+      reinstall: reinstall,
+      firstDownload:
+          firstDownload ?? (account.pgnPath?.trim().isNotEmpty != true),
+      expectedGames:
+          expectedGames != null && expectedGames > 0 ? expectedGames : null,
+      expectedKind: expectedKind,
+    );
+  }
+
+  void _reportSourceProgress(String key, String message, double? fraction) {
+    final profileId = _operationJobIds[key];
+    if (profileId == null) return;
+    importReporter?.taskProgress(
+      profileId: profileId,
+      accountKey: key,
+      message: message,
+      fraction: fraction,
+    );
+  }
+
+  void _reportSourceCommitted(
+    String key, {
+    required int gameCount,
+    required int newGames,
+  }) {
+    final profileId = _operationJobIds[key];
+    if (profileId == null) return;
+    importReporter?.taskCommitted(
+      profileId: profileId,
+      accountKey: key,
+      gameCount: gameCount,
+      newGames: newGames,
+    );
+  }
+
+  void _reportSourceCancelled(String key) {
+    final profileId = _operationJobIds[key];
+    if (profileId == null) return;
+    importReporter?.taskCancelled(profileId: profileId, accountKey: key);
+  }
+
+  bool _reportSourceFailed(String key, Object error) {
+    final profileId = _operationJobIds[key];
+    if (profileId == null) return false;
+    return importReporter?.taskFailed(
+          profileId: profileId,
+          accountKey: key,
+          error: error,
+        ) ??
+        false;
+  }
+
   void _setOperation(
     String key,
     PlayerWorkspaceSource source,
@@ -2667,6 +2839,7 @@ class PlayerWorkspaceNotifier extends StateNotifier<PlayerWorkspaceState> {
     bool indeterminateWhenNull = false,
   }) {
     if (!_scopeCanUpdateOperation(scope)) return;
+    _reportSourceProgress(key, message, progress);
     if (progress == null && indeterminateWhenNull) {
       _setOperation(key, source, message, null);
       return;
@@ -3243,3 +3416,14 @@ String? _invertPlainName(String raw) {
   if (parts.length < 2) return null;
   return '${parts.last} ${parts.take(parts.length - 1).join(' ')}';
 }
+
+/// The import-progress contract's source for a workspace source; null for
+/// Combined, which is the job's own Build step, not a source.
+ImportSource? importSourceFor(PlayerWorkspaceSource source) =>
+    switch (source) {
+      PlayerWorkspaceSource.lichess => ImportSource.lichess,
+      PlayerWorkspaceSource.chesscom => ImportSource.chesscom,
+      PlayerWorkspaceSource.chessever => ImportSource.chessever,
+      PlayerWorkspaceSource.manual => ImportSource.pgnFile,
+      PlayerWorkspaceSource.combined => null,
+    };
