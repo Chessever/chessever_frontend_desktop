@@ -9,6 +9,8 @@ import 'package:chessever/desktop/models/import_progress_copy.dart';
 import 'package:chessever/desktop/models/player_workspace_models.dart';
 import 'package:chessever/desktop/state/current_user_profile.dart';
 import 'package:chessever/desktop/state/desktop_tabs.dart';
+import 'package:chessever/desktop/services/desktop_web_navigation.dart';
+import 'package:chessever/desktop/site_pages/site_page_model.dart';
 import 'package:chessever/desktop/state/import_jobs.dart';
 import 'package:chessever/desktop/state/player_workspace.dart';
 import 'package:chessever/desktop/widgets/cursor_mode.dart';
@@ -123,8 +125,13 @@ class _DesktopActivityRowState extends ConsumerState<DesktopActivityRow>
                     return ImportDownloadsPanel(
                       state: live,
                       etaFor: notifier.etaFor,
-                      onAction: (job, task, action) =>
-                          _runAction(notifier, job, task, action),
+                      onAction: (job, task, action) => _runAction(
+                        ProviderScope.containerOf(context, listen: false),
+                        notifier,
+                        job,
+                        task,
+                        action,
+                      ),
                       onOpen: (job) {
                         _popover.hide();
                         openImportJobProfile(
@@ -166,6 +173,7 @@ class _DesktopActivityRowState extends ConsumerState<DesktopActivityRow>
 }
 
 void _runAction(
+  ProviderContainer container,
   ImportJobsNotifier notifier,
   ImportJob job,
   ImportTask task,
@@ -178,6 +186,8 @@ void _runAction(
     case ImportTaskAction.tryAgain:
     case ImportTaskAction.downloadTheRest:
       unawaited(notifier.tryNow(job.id, task.accountKey));
+    case ImportTaskAction.seePremium:
+      unawaited(openDesktopWebLocation(SitePage.premium.webAppUri, container));
     case ImportTaskAction.downloadOptions:
     case ImportTaskAction.none:
       break;

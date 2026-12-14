@@ -314,6 +314,12 @@ class PlayerWorkspaceNotifier extends StateNotifier<PlayerWorkspaceState> {
   bool _admits(DesktopAction action, {bool interactive = true}) =>
       _accessGuard?.call(action, interactive: interactive) ?? true;
 
+  /// Whether downloading games is allowed, asked without presenting a
+  /// paywall: a resume the reader did not start must never open one (hub
+  /// import-progress contract 2.1).
+  bool get canDownloadSourcesQuietly =>
+      _admits(DesktopAction.acquireSource, interactive: false);
+
   /// The app-level import jobs (`importJobsProvider`) attach here so a
   /// download outlives the pane that started it. Null in tests and in
   /// windows that do not own the jobs.

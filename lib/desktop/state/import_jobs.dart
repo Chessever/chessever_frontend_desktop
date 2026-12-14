@@ -39,6 +39,11 @@ class ImportJobStore {
   }
 }
 
+/// Thrown by [ImportJobRunner.resume] when the quiet Premium check says no.
+class ImportNeedsPremium implements Exception {
+  const ImportNeedsPremium();
+}
+
 /// What the jobs need from the Players workspace. An interface so the state
 /// machine is testable without the whole workspace.
 abstract interface class ImportJobRunner {
@@ -84,7 +89,8 @@ class WorkspaceImportJobRunner implements ImportJobRunner {
     String profileId,
     PlayerWorkspaceAccount account, {
     required bool reinstall,
-  }) {
+  }) async {
+    if (!_workspace.canDownloadSourcesQuietly) throw const ImportNeedsPremium();
     return _workspace.syncAccount(
       account,
       playerId: profileId,
@@ -514,6 +520,7 @@ class ImportJobsNotifier extends StateNotifier<ImportJobsState>
       cursor: next.cursor.merged({
         'committed': gameCount,
         'offlineStreak': false,
+        'gatherCut': false,
       }),
       attempts: 0,
       clearPauseReason: true,
@@ -589,6 +596,33 @@ class ImportJobsNotifier extends StateNotifier<ImportJobsState>
       _scheduleRetry(job.id, accountKey, 20000);
       return true;
     }
+    // The proxy stops waiting for headers after about 240 s while ChessEver
+    // builds a big export: transient once, then serverTimeout (7.1).
+    final gatheringCut =
+        task.source == ImportSource.chessever &&
+        task.fetchStep == ImportFetchStep.gathering &&
+        failure == ImportFailureClass.serverBusy;
+    if (gatheringCut && task.cursor.fields['gatherCut'] == true) {
+      _put(
+        job
+            .withTask(
+              task.copyWith(
+                phase: ImportPhase.failed,
+                phaseStartedAtMs: now,
+                clearPauseReason: true,
+                clearNextTry: true,
+                error: ImportTaskError(
+                  code: ImportErrorCode.serverTimeout,
+                  message: message,
+                ),
+              ),
+            )
+            .copyWith(updatedAtMs: now),
+        immediate: true,
+      );
+      _maybeFinish(job.id);
+      return false;
+    }
     final attempts = task.attempts + 1;
     if (attempts >= kImportMaxAttempts && job.userVisible) {
       _put(
@@ -639,7 +673,8 @@ class ImportJobsNotifier extends StateNotifier<ImportJobsState>
                     permanent: false,
                   ),
                 )
-                .withOfflineStreak(failure == ImportFailureClass.offline),
+                .withOfflineStreak(failure == ImportFailureClass.offline)
+                .withGatherCut(gatheringCut),
           )
           .copyWith(updatedAtMs: now),
       immediate: true,
@@ -784,8 +819,11 @@ class ImportJobsNotifier extends StateNotifier<ImportJobsState>
           .withTask(task.moved(ImportPhase.queued, _clock()))
           .copyWith(clearFinishedAt: true, clearNoticeSent: true, seen: false),
     );
+    var needsPremium = false;
     try {
       await _runner.resume(job.profileId, account, reinstall: task.reinstall);
+    } on ImportNeedsPremium {
+      needsPremium = true;
     } catch (error) {
       // Recorded on the task through taskFailed.
       debugPrint('Import resume failed: $error');
@@ -801,12 +839,18 @@ class ImportJobsNotifier extends StateNotifier<ImportJobsState>
               after.copyWith(
                 phase: ImportPhase.failed,
                 phaseStartedAtMs: _clock(),
-                error: const ImportTaskError(
-                  code: ImportErrorCode.unknown,
-                  message:
-                      "This download couldn't continue. Start it again from "
-                      'the profile.',
-                ),
+                error:
+                    needsPremium
+                        ? const ImportTaskError(
+                          code: ImportErrorCode.needsPremium,
+                          message: 'Downloading games needs Premium',
+                        )
+                        : const ImportTaskError(
+                          code: ImportErrorCode.unknown,
+                          message:
+                              "This download couldn't continue. Start it "
+                              'again from the profile.',
+                        ),
               ),
             ),
         immediate: true,
@@ -1034,6 +1078,9 @@ extension on ImportTask {
 
   ImportTask withOfflineStreak(bool offline) =>
       copyWith(cursor: cursor.merged({'offlineStreak': offline}));
+
+  ImportTask withGatherCut(bool cut) =>
+      copyWith(cursor: cursor.merged({'gatherCut': cut}));
 }
 
 final importJobStoreProvider = Provider<ImportJobStore>((_) => ImportJobStore());

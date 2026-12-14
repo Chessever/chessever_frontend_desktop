@@ -156,7 +156,10 @@ class DesktopShell extends HookConsumerWidget {
     ref.watch(storeCollectionPurchaseRecoveryProvider);
     // Prep and My Games downloads outlive their pane (main window only):
     // the jobs resume after a quit and tell the reader when they end.
-    ref.listen(importJobsProvider.select((s) => s.loaded), (_, _) {});
+    ref.listen<ImportJobsState>(importJobsProvider, (_, next) {
+      // Browser: tab title prefix and the close warning; nothing on desktop.
+      ref.read(importNotificationsProvider).reflectJobs(next.open);
+    });
     useEffect(() {
       final container = ProviderScope.containerOf(context, listen: false);
       final notifications = ref.read(importNotificationsProvider);

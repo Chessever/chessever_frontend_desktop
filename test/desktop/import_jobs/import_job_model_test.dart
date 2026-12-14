@@ -347,6 +347,55 @@ void main() {
     });
   });
 
+  test('a 202 without counts is the server queue, with counts collecting', () {
+    expect(
+      importSignalForMessage(
+        ImportSource.lichess,
+        'Lichess: preparing selected games. Larger selections can take a while...',
+      ).fetchStep,
+      ImportFetchStep.serverQueue,
+    );
+    expect(
+      importSignalForMessage(
+        ImportSource.lichess,
+        'Lichess: checking source cache...',
+      ).fetchStep,
+      ImportFetchStep.serverQueue,
+    );
+    expect(importStepNames(ImportSource.lichess), ['Collect', 'Download', 'Build']);
+    expect(importStepNames(ImportSource.pgnFile), ['Read', 'Build']);
+    expect(
+      importStepNames(ImportSource.chessever),
+      ['Gather', 'Download', 'Build'],
+    );
+    final saving = _task(phase: ImportPhase.parsing);
+    expect(importTaskStep(saving).step, 1, reason: 'saving is Download');
+  });
+
+  test('the server step says you can leave after 60 s', () {
+    final task = _task().copyWith(
+      fetchStep: ImportFetchStep.serverPreparing,
+      phaseStartedAtMs: 1000,
+    );
+    expect(importTaskSecondLine(task, nowMs: 30000), isNull);
+    expect(
+      importTaskSecondLine(task, nowMs: 62000),
+      'This runs on our server. You can leave, it keeps going.',
+    );
+    expect(
+      importTaskLine(
+        _task(phase: ImportPhase.failed).copyWith(
+          error: const ImportTaskError(
+            code: ImportErrorCode.needsPremium,
+            message: 'x',
+          ),
+        ),
+        nowMs: 0,
+      ),
+      'Downloading games needs Premium',
+    );
+  });
+
   group('ETA (contract 3.3)', () {
     test('no ETA before 3 samples over 20 s, then a stable one', () {
       final eta = ImportEtaTracker();

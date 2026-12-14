@@ -47,3 +47,9 @@ Future<void> showImportNotification({
 }
 
 bool importNotificationPermissionAskable() => false;
+
+/// Browser only (contract 5.1): no tab title on desktop.
+void setImportTitlePrefix(String? prefix) {}
+
+/// Browser only (contract 6.6): desktop asks through the shutdown path.
+void setImportUnloadGuard(bool active) {}

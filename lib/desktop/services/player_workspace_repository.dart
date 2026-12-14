@@ -33,13 +33,6 @@ const String _httpUserAgent =
 const Duration _importStatsTimeout = Duration(seconds: 8);
 // The API may be building a shared 50k-game Lichess cache on a cold request.
 const Duration _externalGamebaseSourceTimeout = Duration(hours: 3);
-const double _chessEverExportInitialProgress = 0.05;
-const List<double> _chessEverSnapshotWaitProgressSteps = <double>[
-  0.18,
-  0.28,
-  0.35,
-  0.38,
-];
 
 typedef PlayerWorkspaceProgress =
     void Function(String message, double? progress);
@@ -709,17 +702,11 @@ class PlayerWorkspaceRepository {
   }) async {
     cancellationToken?.throwIfCanceled();
     progress.exportStarted();
-    final exportWaitTimer = progress.startExportWaitTimer();
-    final GamebasePlayerPgnExport? export;
-    try {
-      export = await repository.getPlayerGamesPgn(
-        playerId: playerId,
-        fideId: fideId,
-        dateFrom: dateFrom,
-      );
-    } finally {
-      exportWaitTimer?.cancel();
-    }
+    final export = await repository.getPlayerGamesPgn(
+      playerId: playerId,
+      fideId: fideId,
+      dateFrom: dateFrom,
+    );
     cancellationToken?.throwIfCanceled();
     if (export == null) return null;
 
@@ -1237,24 +1224,12 @@ class _ChessEverDownloadProgress {
   void exportStarted() {
     _emit(
       'ChessEver: downloading PGN export...',
-      _chessEverExportInitialProgress,
+      // No made-up fraction while the server builds the export (hub
+      // import-progress contract 3.6): the bar is indeterminate until the
+      // games are in hand.
+      null,
       force: true,
     );
-  }
-
-  Timer? startExportWaitTimer() {
-    if (onProgress == null) return null;
-    var step = 0;
-    return Timer.periodic(const Duration(seconds: 5), (_) {
-      final index =
-          step.clamp(0, _chessEverSnapshotWaitProgressSteps.length - 1).toInt();
-      _emit(
-        'ChessEver: preparing source snapshot...',
-        _chessEverSnapshotWaitProgressSteps[index],
-        force: true,
-      );
-      if (step < _chessEverSnapshotWaitProgressSteps.length - 1) step += 1;
-    });
   }
 
   void exportFinished(int gameCount) {

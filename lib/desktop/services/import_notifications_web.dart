@@ -51,3 +51,42 @@ bool importNotificationPermissionAskable() {
     return false;
   }
 }
+
+String? _titlePrefix;
+
+/// Prefixes the tab title while the tab is hidden (contract 5.1): `(62%) `
+/// for a determinate single phase, `Downloading · ` otherwise. Null clears.
+void setImportTitlePrefix(String? prefix) {
+  try {
+    final document = web.document;
+    var base = document.title;
+    final current = _titlePrefix;
+    if (current != null && base.startsWith(current)) {
+      base = base.substring(current.length);
+    }
+    final next = prefix != null && document.hidden ? prefix : null;
+    _titlePrefix = next;
+    document.title = next == null ? base : '$next$base';
+  } catch (_) {}
+}
+
+JSFunction? _unloadListener;
+
+/// Warns before the tab closes while games are being received or saved
+/// (contract 6.6). Browsers show their own text; the job resumes on the
+/// next visit either way.
+void setImportUnloadGuard(bool active) {
+  try {
+    if (active && _unloadListener == null) {
+      final listener =
+          ((web.Event event) {
+            event.preventDefault();
+          }).toJS;
+      _unloadListener = listener;
+      web.window.addEventListener('beforeunload', listener);
+    } else if (!active && _unloadListener != null) {
+      web.window.removeEventListener('beforeunload', _unloadListener);
+      _unloadListener = null;
+    }
+  } catch (_) {}
+}

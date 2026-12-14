@@ -500,6 +500,18 @@ class ImportTaskRow extends StatelessWidget {
             fontFeatures: _kTabular,
           ),
         ),
+        if (importTaskSecondLine(task, nowMs: nowMs) case final second?)
+          Padding(
+            padding: const EdgeInsets.only(top: 2),
+            child: Text(
+              second,
+              style: const TextStyle(
+                color: kLightGreyColor,
+                fontSize: 11,
+                height: 1.3,
+              ),
+            ),
+          ),
         const SizedBox(height: 7),
         ImportStepTrack(
           steps: steps.length,

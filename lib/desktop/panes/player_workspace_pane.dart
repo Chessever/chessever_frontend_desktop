@@ -44,6 +44,8 @@ import 'package:chessever/desktop/state/local_chess_library.dart';
 import 'package:chessever/desktop/state/local_library_registry.dart';
 import 'package:chessever/desktop/models/import_job.dart';
 import 'package:chessever/desktop/models/import_progress_copy.dart';
+import 'package:chessever/desktop/services/desktop_web_navigation.dart';
+import 'package:chessever/desktop/site_pages/site_page_model.dart';
 import 'package:chessever/desktop/state/import_jobs.dart';
 import 'package:chessever/desktop/widgets/import_progress/import_progress_widgets.dart';
 import 'package:chessever/desktop/state/player_workspace.dart';
@@ -2364,6 +2366,13 @@ class _SourceImportProgress extends ConsumerWidget {
                   case ImportTaskAction.tryAgain:
                   case ImportTaskAction.downloadTheRest:
                     unawaited(notifier.tryNow(job.id, task.accountKey));
+                  case ImportTaskAction.seePremium:
+                    unawaited(
+                      openDesktopWebLocation(
+                        SitePage.premium.webAppUri,
+                        ProviderScope.containerOf(context, listen: false),
+                      ),
+                    );
                   case ImportTaskAction.downloadOptions:
                   case ImportTaskAction.none:
                     break;

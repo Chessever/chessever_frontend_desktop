@@ -51,4 +51,46 @@ class ImportNotifications {
 
   /// Browser only: whether `Notify me` can be offered (contract 5.2).
   bool get canOfferPermission => platform.importNotificationPermissionAskable();
+
+  /// Browser tab chrome for the running jobs (contract 5.1, 6.6). No-ops on
+  /// desktop.
+  void reflectJobs(List<ImportJob> open) {
+    try {
+      final running = [
+        for (final job in open)
+          for (final task in job.tasks)
+            if (task.phase.isRunning) task,
+      ];
+      if (running.isEmpty) {
+        platform.setImportTitlePrefix(null);
+      } else if (running.length == 1) {
+        final task = running.single;
+        final counts = task.counts;
+        double? fraction;
+        if (task.source == ImportSource.pgnFile) {
+          fraction = counts.readFraction;
+        } else if (counts.expectedKind == ImportExpectedKind.exact &&
+            (counts.expected ?? 0) > 0 &&
+            task.fetchStep == ImportFetchStep.serverPreparing &&
+            counts.prepared != null) {
+          fraction = counts.prepared! / counts.expected!;
+        }
+        platform.setImportTitlePrefix(
+          fraction == null
+              ? 'Downloading · '
+              : '(${(fraction * 100).floor().clamp(0, 99)}%) ',
+        );
+      } else {
+        platform.setImportTitlePrefix('Downloading · ');
+      }
+      platform.setImportUnloadGuard(
+        running.any(
+          (task) =>
+              task.phase == ImportPhase.parsing ||
+              (task.phase == ImportPhase.fetching &&
+                  task.fetchStep == ImportFetchStep.receiving),
+        ),
+      );
+    } catch (_) {}
+  }
 }

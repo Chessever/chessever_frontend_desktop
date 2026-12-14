@@ -103,7 +103,7 @@ String importTaskLine(
         case ImportFetchStep.serverQueue:
           final ahead = counts.queueAhead;
           return ahead == null || ahead <= 0
-              ? 'Waiting for our server'
+              ? withElapsed('Waiting for our server')
               : 'Waiting for our server · $ahead '
                   '${ahead == 1 ? 'download' : 'downloads'} ahead';
         case ImportFetchStep.gathering:
@@ -231,6 +231,10 @@ String importTaskLine(
           return '${task.label} has no games we can read';
         case ImportErrorCode.serverTimeout:
           return "Our server couldn't collect these games";
+        case ImportErrorCode.noPlayerGames:
+          return '${task.label} has no games by this player';
+        case ImportErrorCode.needsPremium:
+          return 'Downloading games needs Premium';
         case ImportErrorCode.unknown:
         case null:
           final message = error?.message.trim() ?? '';
@@ -244,6 +248,17 @@ String importTaskLine(
   }
 }
 
+/// The second line, once a server step has run 60 s (contract 3.5).
+String? importTaskSecondLine(ImportTask task, {required int nowMs}) {
+  if (task.phase != ImportPhase.fetching) return null;
+  final step = task.fetchStep;
+  if (step == ImportFetchStep.receiving || step == null) return null;
+  if (task.phaseStartedAtMs <= 0 || nowMs - task.phaseStartedAtMs < 60000) {
+    return null;
+  }
+  return 'This runs on our server. You can leave, it keeps going.';
+}
+
 String _buildLine(double? fraction) {
   if (fraction == null) return 'Combining sources';
   final percent = (fraction * 100).floor().clamp(0, 99);
@@ -251,7 +266,15 @@ String _buildLine(double? fraction) {
 }
 
 /// The one action that fits a task's state (contract 5.2).
-enum ImportTaskAction { stop, tryNow, tryAgain, downloadTheRest, downloadOptions, none }
+enum ImportTaskAction {
+  stop,
+  tryNow,
+  tryAgain,
+  downloadTheRest,
+  downloadOptions,
+  seePremium,
+  none,
+}
 
 ImportTaskAction importTaskAction(ImportTask task) {
   switch (task.phase) {
@@ -269,9 +292,11 @@ ImportTaskAction importTaskAction(ImportTask task) {
           : ImportTaskAction.tryNow;
     case ImportPhase.failed:
       if (task.source == ImportSource.pgnFile) return ImportTaskAction.none;
-      return task.error?.code == ImportErrorCode.tooLarge
-          ? ImportTaskAction.downloadOptions
-          : ImportTaskAction.tryAgain;
+      return switch (task.error?.code) {
+        ImportErrorCode.tooLarge => ImportTaskAction.downloadOptions,
+        ImportErrorCode.needsPremium => ImportTaskAction.seePremium,
+        _ => ImportTaskAction.tryAgain,
+      };
     case ImportPhase.cancelled:
       return task.source == ImportSource.pgnFile
           ? ImportTaskAction.none
@@ -285,6 +310,7 @@ String importTaskActionLabel(ImportTaskAction action) => switch (action) {
   ImportTaskAction.tryAgain => 'Try again',
   ImportTaskAction.downloadTheRest => 'Download the rest',
   ImportTaskAction.downloadOptions => 'Download options',
+  ImportTaskAction.seePremium => 'See Premium',
   ImportTaskAction.none => '',
 };
 

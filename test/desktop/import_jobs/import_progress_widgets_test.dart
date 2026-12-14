@@ -56,7 +56,7 @@ void main() {
       findsOneWidget,
     );
     expect(find.textContaining('%'), findsNothing);
-    expect(find.text('Step 1 of 4 · Collect'), findsOneWidget);
+    expect(find.text('Step 1 of 3 · Collect'), findsOneWidget);
     // Indeterminate: the travelling segment runs; nothing is gated on it.
     await tester.pump(const Duration(milliseconds: 800));
     expect(find.textContaining('2,340'), findsOneWidget);

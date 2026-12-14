@@ -59,6 +59,8 @@ enum ImportErrorCode {
   tooLarge,
   noSpace,
   unreadable,
+  noPlayerGames,
+  needsPremium,
   retriesExhausted,
   serverTimeout,
   unknown,
@@ -977,9 +979,15 @@ ImportProgressSignal importSignalForMessage(
         fetchStep: ImportFetchStep.gathering,
       );
     }
+    // A 202 with no progress yet: the warm job waits in the server's queue
+    // or is still checking the cache (contract 2.6). With a count it is
+    // collecting.
     return ImportProgressSignal(
       phase: ImportPhase.fetching,
-      fetchStep: ImportFetchStep.serverPreparing,
+      fetchStep:
+          prepared == null
+              ? ImportFetchStep.serverQueue
+              : ImportFetchStep.serverPreparing,
       prepared: prepared == null ? null : _count(prepared.group(1)!),
       expected: listed == null ? null : _count(listed.group(1)!),
     );
@@ -1000,40 +1008,43 @@ ImportProgressSignal importSignalForMessage(
       fetchStep: ImportFetchStep.gathering,
     );
   }
-  // "checking source cache", "Preparing Lichess sync": the request is out and
-  // the server is collecting.
+  // "checking source cache", "Preparing Lichess sync": the request is out
+  // and nothing has been reported yet.
   return const ImportProgressSignal(
     phase: ImportPhase.fetching,
-    fetchStep: ImportFetchStep.serverPreparing,
+    fetchStep: ImportFetchStep.serverQueue,
   );
 }
 
-/// The steps a task is counted in (contract 3.2): online Collect, Download,
-/// Save, Build; PGN Read, Save, Build; ChessEver Gather, Download, Save,
-/// Build.
+/// The steps a task is counted in (contract 3.2): online Collect,
+/// Download, Build; PGN Read, Build; ChessEver Gather, Download, Build.
+/// Saving is part of Download.
 List<String> importStepNames(ImportSource source) => switch (source) {
-  ImportSource.pgnFile => const ['Read', 'Save', 'Build'],
-  ImportSource.chessever => const ['Gather', 'Download', 'Save', 'Build'],
-  _ => const ['Collect', 'Download', 'Save', 'Build'],
+  ImportSource.pgnFile => const ['Read', 'Build'],
+  ImportSource.chessever => const ['Gather', 'Download', 'Build'],
+  _ => const ['Collect', 'Download', 'Build'],
 };
 
-/// Zero-based current step, and whether it is complete.
-({int step, bool complete}) importTaskStep(ImportTask task, {bool building = false}) {
-  final pgn = task.source == ImportSource.pgnFile;
+/// Zero-based current step, and whether it is complete. Collect and Gather
+/// are `fetching` before headers; Download is `fetching/receiving` plus
+/// `parsing`; Read is `parsing` of a file; Build is `indexing` and
+/// `analysing` (on desktop, also the job's combined rebuild).
+({int step, bool complete}) importTaskStep(
+  ImportTask task, {
+  bool building = false,
+}) {
   final last = importStepNames(task.source).length - 1;
+  final pgn = task.source == ImportSource.pgnFile;
   switch (task.phase) {
     case ImportPhase.done:
-      return building ? (step: last, complete: false) : (step: last, complete: true);
+      return building
+          ? (step: last, complete: false)
+          : (step: last, complete: true);
     case ImportPhase.indexing:
     case ImportPhase.analysing:
       return (step: last, complete: false);
     case ImportPhase.parsing:
-      if (pgn) {
-        return task.counts.readFraction != null && task.counts.committed == 0
-            ? (step: 0, complete: false)
-            : (step: 1, complete: false);
-      }
-      return (step: 2, complete: false);
+      return (step: pgn ? 0 : 1, complete: false);
     case ImportPhase.fetching:
       if (pgn) return (step: 0, complete: false);
       return task.fetchStep == ImportFetchStep.receiving

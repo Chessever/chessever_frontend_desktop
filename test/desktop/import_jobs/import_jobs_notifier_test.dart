@@ -31,6 +31,7 @@ class _FakeRunner implements ImportJobRunner {
   final accounts = <String, PlayerWorkspaceAccount>{};
   final resumed = <String>[];
   final stopped = <String>[];
+  bool denyPremium = false;
   void Function(String profileId, String accountKey)? onResume;
   // Created on demand so it completes inside the test's fake zone.
   @override
@@ -46,6 +47,7 @@ class _FakeRunner implements ImportJobRunner {
     PlayerWorkspaceAccount account, {
     required bool reinstall,
   }) async {
+    if (denyPremium) throw const ImportNeedsPremium();
     final key = playerWorkspaceAccountOperationKey(account);
     resumed.add('$profileId|$key');
     onResume?.call(profileId, key);
@@ -135,7 +137,7 @@ void main() {
       );
       task = jobs.state.open.single.task(_key)!;
       expect(task.phase, ImportPhase.parsing);
-      expect(task.step, 2, reason: 'Save step');
+      expect(task.step, 1, reason: 'Download step (saving is part of it)');
 
       // A late download message never moves the task back.
       jobs.taskProgress(
@@ -310,6 +312,62 @@ void main() {
       expect(runner.resumed, ['p1|$_key']);
       expect(jobs.state.open.single.id, jobId, reason: 'same job reopens');
       expect(jobs.state.open.single.task(_key)!.phase, ImportPhase.fetching);
+      jobs.dispose();
+    });
+  });
+
+  test('a quiet Premium refusal on resume ends needsPremium, no paywall', () {
+    fakeAsync((async) {
+      final jobs = make();
+      async.flushMicrotasks();
+      start(jobs);
+      jobs.taskFailed(
+        profileId: 'p1',
+        accountKey: _key,
+        error: 'Please try again shortly.',
+      );
+      runner.denyPremium = true;
+      jobs.tryNow(jobs.state.open.single.id, _key);
+      async.flushMicrotasks();
+      final task = jobs.state.jobs.single.tasks.single;
+      expect(task.phase, ImportPhase.failed);
+      expect(task.error!.code, ImportErrorCode.needsPremium);
+      jobs.dispose();
+    });
+  });
+
+  test('a ChessEver export cut by the proxy twice is serverTimeout', () {
+    fakeAsync((async) {
+      final jobs = make();
+      async.flushMicrotasks();
+      void startChessEver() => jobs.taskStarted(
+        profileId: 'p1',
+        profileName: 'Magnus Carlsen',
+        accountKey: _key,
+        source: ImportSource.chessever,
+        label: 'Magnus Carlsen',
+        reinstall: false,
+        firstDownload: true,
+      );
+      const cut = 'DioException: 502 gamebase_upstream_unavailable';
+      startChessEver();
+      expect(
+        jobs.taskFailed(profileId: 'p1', accountKey: _key, error: cut),
+        isTrue,
+      );
+      expect(
+        jobs.state.open.single.task(_key)!.pauseReason,
+        ImportPauseReason.serverBusy,
+      );
+      startChessEver();
+      expect(
+        jobs.taskFailed(profileId: 'p1', accountKey: _key, error: cut),
+        isFalse,
+      );
+      expect(
+        jobs.state.jobs.single.tasks.single.error!.code,
+        ImportErrorCode.serverTimeout,
+      );
       jobs.dispose();
     });
   });
