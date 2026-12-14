@@ -27,6 +27,16 @@ session in `chessever-app-session*` cookies on `Domain=chessever.com`
 (`lib/web/shared_auth_session.dart`). The marketing website manages its own
 sign-in separately.
 
+## Website holiday strip (23.6.44)
+
+The browser shell reserves 36 px above the workspace for the website's
+holiday strip. Both signed-out and signed-in visitors see it. The discount
+links to chessever.com/premium and the gift button links to chessever.com/gift.
+The gift-only strip replaces the sale at 05:59 UTC on January 1, 2027 and
+disappears at 05:59 UTC on January 8. Keep `lib/web/holiday_strip.dart`,
+the templates in `web/index.html` and `web/holiday/` in sync with the
+website's seasonal skin, Premium offer and header.
+
 ## Optional browser sign-in (23.6.42)
 
 After session restoration the browser opens the interactive shell, including

@@ -10,6 +10,7 @@ import 'package:chessever/desktop/auth/desktop_guest_gate.dart';
 import 'package:chessever/desktop/auth/desktop_guest_interaction_gate.dart';
 import 'package:chessever/desktop/auth/desktop_welcome_screen.dart';
 import 'package:chessever/web/auth_return_location.dart';
+import 'package:chessever/web/holiday_strip.dart';
 import 'package:chessever/web/web_url_sync_lifecycle.dart';
 import 'package:chessever/desktop/services/desktop_supabase_init.dart';
 import 'package:chessever/desktop/services/error_reporter.dart';
@@ -181,7 +182,11 @@ class DesktopAuthGate extends HookConsumerWidget {
           ),
         );
       case DesktopAuthGateView.shell:
-        if (kIsWeb) return const MandatoryUpdateGate(child: DesktopShell());
+        if (kIsWeb) {
+          return const MandatoryUpdateGate(
+            child: HolidayStripLayout(child: DesktopShell()),
+          );
+        }
         return const MandatoryUpdateGate(
           child: DesktopGuestGateListener(
             promptOnFirstEntry: false,

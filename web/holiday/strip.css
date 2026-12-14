@@ -1,0 +1,169 @@
+/* Mirrors the website header in src/components/header-grid.css. */
+:host { display: block; font-family: Geist, system-ui, sans-serif; }
+a { text-decoration: none; }
+.site-season {
+ position: relative;
+ isolation: isolate;
+ overflow: hidden;
+ display: flex;
+ align-items: center;
+ justify-content: center;
+ height: 36px;
+ padding-inline: min(4vw, 24px);
+ /* The winter square's sky (public/gift/winter-poster.png, row 0). */
+ background: #0e171d;
+ color: #f4f5f7;
+ font-size: 13px;
+ line-height: 16px;
+}
+.site-season__line {
+ display: flex;
+ align-items: center;
+ gap: 14px;
+ min-width: 0;
+ white-space: nowrap;
+}
+.site-season__greeting { font-weight: 700; letter-spacing: .005em; }
+.site-season__news { color: #c9d6dd; font-weight: 500; }
+.site-season__deal { color: #c9d6dd; font-weight: 500; }
+/* The code is the one thing to carry to checkout: the lamp-light of the
+   button, in the strip's own weight. */
+.site-season__deal b { color: #ffd08a; font-weight: 700; letter-spacing: .02em; text-decoration: underline; text-underline-offset: 2px; }
+/* The one call to action: a small solid lamp-lit tile, the same warm light as
+   the café windows. It changes colour on hover and never moves. */
+.site-season__cta {
+ display: inline-flex;
+ align-items: center;
+ height: 24px;
+ padding: 0 10px;
+ border-radius: 4px;
+ background: #f2b65c;
+ color: #1a1206;
+ font-weight: 700;
+ transition: background-color .15s ease;
+}
+.site-season__cta:hover, .site-season--gift:hover .site-season__cta { background: #ffd08a; }
+a.site-season:focus-visible { outline: 2px solid #a5f1ff; outline-offset: -2px; }
+.site-season--sale a:focus-visible { outline: 2px solid #a5f1ff; outline-offset: 2px; }
+@media (max-width: 759px) {
+ .site-season__news,
+ .site-season__deal-what { display: none; }
+}
+@media (max-width: 479px) {
+ .site-season--sale .site-season__greeting { display: none; }
+}
+@media (max-width: 419px) {
+ .site-season__from { display: none; }
+ .site-season__line { gap: 12px; }
+}
+
+/*
+ * The night behind the greeting, drawn in the winter square's own pixels
+ * (public/holiday, 2 CSS px per art pixel): snow drifting down and two
+ * strings of bulbs hung in from the edges, framing the words and never behind
+ * them. Compositor work only (transform and opacity, in whole-pixel steps):
+ * no script, no canvas. Reduced motion holds it still.
+ */
+.site-season__sky {
+ position: absolute;
+ inset: 0;
+ z-index: -1;
+ overflow: hidden;
+ pointer-events: none;
+}
+.site-season__sky::before {
+ content: "";
+ position: absolute;
+ left: 0;
+ right: 0;
+ top: -64px;
+ height: calc(100% + 64px);
+ background: url("strip-snow.png") 0 0 / 128px 64px repeat;
+ image-rendering: pixelated;
+ /* No flake beside a letter, where it would read as punctuation, and none
+    beside the button. */
+ -webkit-mask-image: linear-gradient(to right, #000 calc(50% - 340px), transparent calc(50% - 290px), transparent calc(50% + 290px), #000 calc(50% + 340px));
+ mask-image: linear-gradient(to right, #000 calc(50% - 340px), transparent calc(50% - 290px), transparent calc(50% + 290px), #000 calc(50% + 340px));
+ animation: site-season-snow 16s steps(32) infinite;
+}
+@keyframes site-season-snow {
+ to { transform: translateY(64px); }
+}
+.site-season__lights {
+ position: absolute;
+ top: 0;
+ height: 32px;
+ background: url("strip-lights-left.png") right top / 480px 32px no-repeat;
+ image-rendering: pixelated;
+}
+.site-season__lights::before,
+.site-season__lights::after {
+ content: "";
+ position: absolute;
+ inset: 0;
+ background: url("strip-lights-a-left.png") right top / 480px 32px no-repeat;
+ image-rendering: pixelated;
+}
+.site-season__lights::after {
+ background-image: url("strip-lights-b-left.png");
+ opacity: 0;
+}
+/* The bulbs nearest the words stop 300px short of the centre line. */
+.site-season__lights--left {
+ left: 0;
+ right: calc(50% + 300px);
+}
+.site-season__lights--right {
+ left: calc(50% + 300px);
+ right: 0;
+ background-image: url("strip-lights-right.png");
+ background-position: left top;
+}
+.site-season__lights--right::before {
+ background-image: url("strip-lights-a-right.png");
+ background-position: left top;
+}
+.site-season__lights--right::after {
+ background-image: url("strip-lights-b-right.png");
+ background-position: left top;
+}
+@media (prefers-reduced-motion: no-preference) {
+ .site-season__lights::before { animation: site-season-twinkle 2.4s steps(1, end) infinite; }
+ .site-season__lights::after { animation: site-season-twinkle 2.4s steps(1, end) -1.2s infinite; }
+}
+@keyframes site-season-twinkle {
+ 0% { opacity: 1; }
+ 50% { opacity: 0; }
+}
+@media (prefers-reduced-motion: reduce) {
+ .site-season__sky::before { animation: none; }
+}
+@media (max-width: 1023px) {
+ .site-season__lights { display: none; }
+}
+/* Narrower screens carry shorter words, so the snow comes in closer. */
+@media (max-width: 759px) {
+ .site-season__sky::before {
+  -webkit-mask-image: linear-gradient(to right, #000 calc(50% - 190px), transparent calc(50% - 160px), transparent calc(50% + 160px), #000 calc(50% + 190px));
+  mask-image: linear-gradient(to right, #000 calc(50% - 190px), transparent calc(50% - 160px), transparent calc(50% + 160px), #000 calc(50% + 190px));
+ }
+}
+@media (max-width: 419px) {
+ .site-season__sky::before {
+  -webkit-mask-image: linear-gradient(to right, #000 calc(50% - 140px), transparent calc(50% - 112px), transparent calc(50% + 112px), #000 calc(50% + 140px));
+  mask-image: linear-gradient(to right, #000 calc(50% - 140px), transparent calc(50% - 112px), transparent calc(50% + 112px), #000 calc(50% + 140px));
+ }
+}
+/* The sale line is longer than the gift line, so its snow stays further out. */
+@media (max-width: 759px) {
+ .site-season--sale .site-season__sky::before {
+  -webkit-mask-image: linear-gradient(to right, #000 calc(50% - 240px), transparent calc(50% - 210px), transparent calc(50% + 210px), #000 calc(50% + 240px));
+  mask-image: linear-gradient(to right, #000 calc(50% - 240px), transparent calc(50% - 210px), transparent calc(50% + 210px), #000 calc(50% + 240px));
+ }
+}
+@media (max-width: 479px) {
+ .site-season--sale .site-season__sky::before {
+  -webkit-mask-image: linear-gradient(to right, #000 calc(50% - 175px), transparent calc(50% - 147px), transparent calc(50% + 147px), #000 calc(50% + 175px));
+  mask-image: linear-gradient(to right, #000 calc(50% - 175px), transparent calc(50% - 147px), transparent calc(50% + 147px), #000 calc(50% + 175px));
+ }
+}
