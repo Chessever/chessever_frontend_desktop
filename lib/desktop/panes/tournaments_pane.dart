@@ -135,7 +135,7 @@ final _desktopForYouEventsProvider = Provider.autoDispose<ForYouState>((ref) {
           data: (data) => data.forYouState,
           error:
               (_, _) => const ForYouState(
-                error: 'Live games are temporarily unavailable.',
+                error: 'Current games are temporarily unavailable.',
                 hasMore: false,
               ),
           loading: () => const ForYouState(isLoading: true, hasMore: false),
@@ -4149,7 +4149,7 @@ class _ForYouFeedState extends ConsumerState<_ForYouFeed> {
         child: Padding(
           padding: EdgeInsets.all(24),
           child: Text(
-            'No games are live right now',
+            'No current games are available',
             style: TextStyle(color: kWhiteColor70),
           ),
         ),

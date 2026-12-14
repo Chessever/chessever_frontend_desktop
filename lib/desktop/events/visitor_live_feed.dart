@@ -13,6 +13,7 @@ import 'package:chessever/screens/group_event/model/tour_event_card_model.dart';
 import 'package:chessever/screens/group_event/providers/sorting_all_event_provider.dart';
 
 /// Public broadcast reads for Home before the visitor has an account.
+/// Current event boards fill the feed when no live boards are available.
 final visitorLiveFeedProvider =
     FutureProvider.autoDispose<SignedOutEventsPresentationData>((ref) async {
       final games = ref.watch(gameRepositoryProvider);
@@ -64,9 +65,51 @@ final visitorLiveFeedProvider =
         for (final group in groups.values)
           GroupEventCardModel.fromGroupBroadcast(group, liveIds),
       ]..sort(compareGroupEventsByRating);
+      if (events.isEmpty) {
+        return _loadCurrentEventPreviews(games, broadcasts, now);
+      }
       return SignedOutEventsPresentationData(
         capturedAt: now,
         forYouEvents: AsyncData(events),
         snapshots: snapshots,
       );
     });
+
+Future<SignedOutEventsPresentationData> _loadCurrentEventPreviews(
+  GameRepository games,
+  GroupBroadcastRepository broadcasts,
+  DateTime capturedAt,
+) async {
+  final current = await broadcasts.getCurrentGroupBroadcasts();
+  final ranked = [
+    for (final group in current)
+      GroupEventCardModel.fromGroupBroadcast(group, const []),
+  ]..sort(compareGroupEventsByRating);
+  final events = prioritizePinnedTours(ranked, const {});
+  final previews = await Future.wait(
+    events.take(12).map((event) async {
+      final tourIds = await broadcasts.getTourIdsForGroupBroadcast(event.id);
+      final rows = await games.getForYouEventGames(
+        tourIds: tourIds,
+        neededCount: kDesktopForYouGamesPerEvent,
+      );
+      final snapshot = buildForYouTopGamesSnapshot(
+        eventId: event.id,
+        games: rows,
+        maxGames: kDesktopForYouGamesPerEvent,
+      );
+      return (event: event, snapshot: snapshot);
+    }),
+  );
+  return SignedOutEventsPresentationData(
+    capturedAt: capturedAt,
+    forYouEvents: AsyncData([
+      for (final preview in previews)
+        if (preview.snapshot.hasGames) preview.event,
+    ]),
+    snapshots: {
+      for (final preview in previews)
+        if (preview.snapshot.hasGames) preview.event.id: preview.snapshot,
+    },
+  );
+}
