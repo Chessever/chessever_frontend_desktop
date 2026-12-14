@@ -12,6 +12,7 @@ import 'package:chessever/desktop/services/play/play_profile_repository.dart'
     show PlayRatingPoint;
 import 'package:chessever/desktop/state/player_stats_provider.dart';
 import 'package:chessever/desktop/widgets/cursor_mode.dart';
+import 'package:chessever/desktop/widgets/desktop_selector_segment.dart';
 import 'package:chessever/desktop/widgets/desktop_tooltip.dart';
 import 'package:chessever/desktop/widgets/play_rating_chart.dart';
 import 'package:chessever/desktop/widgets/player_source_selector.dart';
@@ -78,6 +79,15 @@ extension on PlayerStatsWindow {
     PlayerStatsWindow.sixMonths => '6M',
     PlayerStatsWindow.ninetyDays => '90D',
     PlayerStatsWindow.thirtyDays => '30D',
+  };
+
+  /// The abbreviated label spelled out, for its tooltip.
+  String? get description => switch (this) {
+    PlayerStatsWindow.all => null,
+    PlayerStatsWindow.year => 'Last 12 months',
+    PlayerStatsWindow.sixMonths => 'Last 6 months',
+    PlayerStatsWindow.ninetyDays => 'Last 90 days',
+    PlayerStatsWindow.thirtyDays => 'Last 30 days',
   };
 
   int? get days => switch (this) {
@@ -336,13 +346,13 @@ class _PrepToolbar extends StatelessWidget {
             const SizedBox(height: 12),
             const _Eyebrow('Date range'),
             const SizedBox(height: 9),
-            Wrap(
-              spacing: 6,
-              runSpacing: 6,
+            _SegmentRow(
+              label: 'Date range',
               children: [
                 for (final w in PlayerStatsWindow.values)
-                  _Pill(
+                  DesktopSelectorSegment(
                     label: w.label,
+                    tooltip: w.description,
                     selected: w == window,
                     onTap: () => onWindow(w),
                   ),
@@ -351,26 +361,54 @@ class _PrepToolbar extends StatelessWidget {
             const SizedBox(height: 12),
             const _Eyebrow('Time control'),
             const SizedBox(height: 9),
-            Wrap(
-              spacing: 6,
-              runSpacing: 6,
+            _SegmentRow(
+              label: 'Time control',
               children: [
-                _Pill(
+                DesktopSelectorSegment(
                   label: 'All',
+                  semanticLabel: 'All time controls',
                   selected: timeControl == null,
                   onTap: () => onTimeControl(null),
                 ),
                 for (final chip in tcChips)
-                  _TempoPill(
+                  DesktopSelectorSegment(
                     label: chip.label,
-                    category: chip.key,
                     selected: timeControl == chip.key,
                     onTap: () => onTimeControl(chip.key),
+                    // The tempo glyph is the mark, drawn bare like a
+                    // platform mark; selection is the shared tint, not a
+                    // colour per time control.
+                    leading: TempoIcon(
+                      key: ValueKey<String>('player-overview-tempo-${chip.key}'),
+                      category: chip.key,
+                      size: 16,
+                    ),
                   ),
               ],
             ),
           ],
         ),
+      ),
+    );
+  }
+}
+
+/// One labelled group of [DesktopSelectorSegment]s that wraps on a narrow
+/// pane. Its label reaches screen readers as the group's name.
+class _SegmentRow extends StatelessWidget {
+  const _SegmentRow({required this.label, required this.children});
+
+  final String label;
+  final List<Widget> children;
+
+  @override
+  Widget build(BuildContext context) {
+    return Semantics(
+      container: true,
+      explicitChildNodes: true,
+      label: label,
+      child: FocusTraversalGroup(
+        child: Wrap(spacing: 6, runSpacing: 6, children: children),
       ),
     );
   }
@@ -2477,136 +2515,6 @@ class _IconSquare extends StatelessWidget {
   }
 }
 
-class _Pill extends StatelessWidget {
-  const _Pill({
-    required this.label,
-    required this.selected,
-    required this.onTap,
-  });
-
-  final String label;
-  final bool selected;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    return ClickCursor(
-      child: GestureDetector(
-        behavior: HitTestBehavior.opaque,
-        onTap: onTap,
-        child: _SelectionFade(
-          selected: selected,
-          builder:
-              (context, t, _) => Container(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 11,
-                  vertical: 6,
-                ),
-                decoration: BoxDecoration(
-                  color: Color.lerp(
-                    kBlack3Color,
-                    kPrimaryColor.withValues(alpha: 0.15),
-                    t,
-                  ),
-                  borderRadius: BorderRadius.circular(999),
-                  border: Border.all(
-                    color:
-                        Color.lerp(
-                          kDividerColor,
-                          kPrimaryColor.withValues(alpha: 0.55),
-                          t,
-                        )!,
-                  ),
-                ),
-                child: Text(
-                  label,
-                  style: TextStyle(
-                    color: Color.lerp(kWhiteColor70, kPrimaryColor, t),
-                    fontSize: 10,
-                    fontWeight: FontWeight.w900,
-                    letterSpacing: 0.8,
-                  ),
-                ),
-              ),
-        ),
-      ),
-    );
-  }
-}
-
-/// Time-control chip with distinct tempo glyph (blitz/bullet no longer share art).
-class _TempoPill extends StatelessWidget {
-  const _TempoPill({
-    required this.label,
-    required this.category,
-    required this.selected,
-    required this.onTap,
-  });
-
-  final String label;
-  final String category;
-  final bool selected;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    final accent = _timeControlAccent(category);
-    return ClickCursor(
-      child: GestureDetector(
-        behavior: HitTestBehavior.opaque,
-        onTap: onTap,
-        child: _SelectionFade(
-          selected: selected,
-          child: TempoIcon(
-            key: ValueKey<String>('player-overview-tempo-$category'),
-            category: category,
-            size: 16,
-          ),
-          builder:
-              (context, t, icon) => Container(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 10,
-                  vertical: 6,
-                ),
-                decoration: BoxDecoration(
-                  color: Color.lerp(
-                    kBlack3Color,
-                    accent.withValues(alpha: 0.16),
-                    t,
-                  ),
-                  borderRadius: BorderRadius.circular(999),
-                  border: Border.all(
-                    color:
-                        Color.lerp(
-                          kDividerColor,
-                          accent.withValues(alpha: 0.55),
-                          t,
-                        )!,
-                  ),
-                ),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    icon!,
-                    const SizedBox(width: 6),
-                    Text(
-                      label,
-                      style: TextStyle(
-                        color: Color.lerp(kWhiteColor70, accent, t),
-                        fontSize: 10,
-                        fontWeight: FontWeight.w900,
-                        letterSpacing: 0.6,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-        ),
-      ),
-    );
-  }
-}
-
 class _StatsMessage extends StatelessWidget {
   const _StatsMessage({
     this.spinner = false,
@@ -2784,15 +2692,10 @@ String _formatInt(int value) {
 /// fill, border and label colour cross-fade together instead of the box
 /// fading while its text snaps. Mounting starts at rest (no animation).
 class _SelectionFade extends StatelessWidget {
-  const _SelectionFade({
-    required this.selected,
-    required this.builder,
-    this.child,
-  });
+  const _SelectionFade({required this.selected, required this.builder});
 
   final bool selected;
   final ValueWidgetBuilder<double> builder;
-  final Widget? child;
 
   @override
   Widget build(BuildContext context) {
@@ -2801,7 +2704,6 @@ class _SelectionFade extends StatelessWidget {
       duration: const Duration(milliseconds: 140),
       curve: Curves.easeOutCubic,
       builder: builder,
-      child: child,
     );
   }
 }

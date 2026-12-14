@@ -1,7 +1,10 @@
 import 'package:chessever/desktop/models/player_source_label.dart';
 import 'package:chessever/desktop/models/player_workspace_models.dart';
 import 'package:chessever/desktop/panes/player_workspace_pane.dart'
-    show playerWorkspaceStatsSources;
+    show
+        PlayerWorkspaceSourcesCell,
+        playerWorkspaceListAccounts,
+        playerWorkspaceStatsSources;
 import 'package:chessever/desktop/widgets/player_source_selector.dart';
 import 'package:chessever/desktop/widgets/player_stats_dashboard.dart'
     show PlayerStatsSource;
@@ -342,6 +345,108 @@ void main() {
         // Mark and name share one centre line.
         expect((mark.center.dy - label.center.dy).abs(), lessThan(1));
       }
+    });
+  });
+
+  group('Players list Sources cell', () {
+    const lichess = PlayerWorkspaceAccount(
+      source: PlayerWorkspaceSource.lichess,
+      username: 'DrNykterstein',
+    );
+    const chesscom = PlayerWorkspaceAccount(
+      source: PlayerWorkspaceSource.chesscom,
+      username: 'MagnusCarlsen',
+      displayName: 'Magnus Carlsen',
+    );
+    const chessever = PlayerWorkspaceAccount(
+      source: PlayerWorkspaceSource.chessever,
+      username: 'Magnus Carlsen',
+      displayName: 'GM Magnus Carlsen',
+    );
+    const pgn = PlayerWorkspaceAccount(
+      source: PlayerWorkspaceSource.manual,
+      username: 'world_cup_2023.pgn',
+      displayName: 'world_cup_2023.pgn',
+    );
+
+    PlayerWorkspacePlayer player(List<PlayerWorkspaceAccount> extra) =>
+        PlayerWorkspacePlayer(
+          id: 'magnus',
+          displayName: 'Magnus Carlsen',
+          createdAtMs: 1,
+          additionalAccounts: extra,
+        );
+
+    Future<void> pumpCell(WidgetTester tester, PlayerWorkspacePlayer p) async {
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: Center(
+              child: SizedBox(
+                width: 176,
+                child: PlayerWorkspaceSourcesCell(player: p),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pump();
+    }
+
+    test('accounts follow the source rail order', () {
+      expect(
+        playerWorkspaceListAccounts(
+          player(const [pgn, chesscom, lichess, chessever]),
+        ).map((account) => account.source),
+        <PlayerWorkspaceSource>[
+          PlayerWorkspaceSource.chessever,
+          PlayerWorkspaceSource.lichess,
+          PlayerWorkspaceSource.chesscom,
+          PlayerWorkspaceSource.manual,
+        ],
+      );
+    });
+
+    testWidgets('two accounts read as bare marks and their names', (
+      tester,
+    ) async {
+      await pumpCell(tester, player(const [chesscom, lichess]));
+      expect(find.text('@DrNykterstein'), findsOneWidget);
+      expect(find.text('@MagnusCarlsen'), findsOneWidget);
+      // Never Chess.com's profile name, never a tinted pill.
+      expect(find.text('Magnus Carlsen'), findsNothing);
+      expect(find.text('Chess.com'), findsNothing);
+      expect(find.byType(PlayerSourceBrandMark), findsNWidgets(2));
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('a PGN reads as its clean name', (tester) async {
+      await pumpCell(tester, player(const [pgn]));
+      expect(find.text('world cup 2023'), findsOneWidget);
+      expect(find.textContaining('.pgn'), findsNothing);
+    });
+
+    testWidgets('three or more: the first named, the rest as marks', (
+      tester,
+    ) async {
+      final semantics = tester.ensureSemantics();
+      await pumpCell(tester, player(const [pgn, chesscom, lichess, chessever]));
+      expect(find.text('ChessEver'), findsOneWidget);
+      expect(find.text('@DrNykterstein'), findsNothing);
+      expect(find.byType(PlayerSourceBrandMark), findsNWidgets(4));
+      expect(
+        find.bySemanticsLabel(
+          'Sources: ChessEver database, @DrNykterstein on Lichess, '
+          '@MagnusCarlsen on Chess.com, world cup 2023, PGN file',
+        ),
+        findsOneWidget,
+      );
+      semantics.dispose();
+    });
+
+    testWidgets('no accounts says so', (tester) async {
+      await pumpCell(tester, player(const []));
+      expect(find.text('No accounts'), findsOneWidget);
     });
   });
 }

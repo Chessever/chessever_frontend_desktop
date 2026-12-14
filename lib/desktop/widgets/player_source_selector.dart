@@ -1,16 +1,11 @@
-import 'dart:async';
-
 import 'package:flutter/material.dart';
-import 'package:forui/forui.dart' show FTooltipController;
 import 'package:flutter_svg/flutter_svg.dart';
-import 'package:motor/motor.dart';
 
 import 'package:chessever/desktop/models/player_source_label.dart';
 import 'package:chessever/desktop/models/player_workspace_models.dart';
-import 'package:chessever/desktop/widgets/desktop_tooltip.dart';
+import 'package:chessever/desktop/widgets/desktop_selector_segment.dart';
 import 'package:chessever/desktop/widgets/player_stats_dashboard.dart'
     show PlayerStatsSource;
-import 'package:chessever/desktop/widgets/spring_tokens.dart';
 import 'package:chessever/theme/app_theme.dart';
 
 /// Widest a source's name may run before it is cut. Every Lichess (20) and
@@ -93,11 +88,10 @@ class PlayerSourceSelector extends StatelessWidget {
   }
 }
 
-/// One source in [PlayerSourceSelector]. Follows the sidebar button
-/// vocabulary: rounded 8, thin resting border, a fill that fades in on
-/// hover, and the primary tint for the selected source. Nothing moves; only
-/// colour changes, and every state is drawn at rest on the first frame.
-class PlayerSourceSegment extends StatefulWidget {
+/// One source in [PlayerSourceSelector]: its bare platform mark and name on
+/// the shared [DesktopSelectorSegment], with the full summary as its tooltip
+/// and screen-reader label.
+class PlayerSourceSegment extends StatelessWidget {
   const PlayerSourceSegment({
     super.key,
     required this.source,
@@ -110,163 +104,14 @@ class PlayerSourceSegment extends StatefulWidget {
   final VoidCallback onTap;
 
   @override
-  State<PlayerSourceSegment> createState() => _PlayerSourceSegmentState();
-}
-
-class _PlayerSourceSegmentState extends State<PlayerSourceSegment>
-    with TickerProviderStateMixin {
-  bool _hovered = false;
-  bool _focused = false;
-
-  /// Opens the tip on keyboard focus as well as on hover.
-  late final FTooltipController _tip = FTooltipController(vsync: this);
-
-  void _onFocusHighlight(bool focused) {
-    setState(() => _focused = focused);
-    if (_tip.disposed) return;
-    if (focused) {
-      unawaited(_tip.show());
-    } else {
-      unawaited(_tip.hide());
-    }
-  }
-
-  @override
-  void dispose() {
-    _tip.dispose();
-    super.dispose();
-  }
-
-  @override
   Widget build(BuildContext context) {
-    final summary = playerSourceSummary(widget.source);
-    final mark = PlayerSourceBrandMark(
-      kind: widget.source.kind,
-      selected: widget.selected,
-    );
-    // One node per source: the platform, the name and the count, its tap,
-    // and the detector's focus merged in. The drawn label is excluded so
-    // it is not read twice.
-    return Semantics(
-      container: true,
-      button: true,
-      enabled: true,
-      selected: widget.selected,
-      inMutuallyExclusiveGroup: true,
-      label: summary,
-      onTap: widget.onTap,
-      child: FocusableActionDetector(
-        mouseCursor: SystemMouseCursors.click,
-        onShowHoverHighlight: (value) => setState(() => _hovered = value),
-        onShowFocusHighlight: _onFocusHighlight,
-        // Only activation is claimed, so shell shortcuts (global search
-        // included) still reach the shell from a focused segment.
-        actions: <Type, Action<Intent>>{
-          ActivateIntent: CallbackAction<ActivateIntent>(
-            onInvoke: (_) {
-              widget.onTap();
-              return null;
-            },
-          ),
-        },
-        // The tooltip wraps its child in a focusable node of its own; left
-        // in, every source would take two Tab presses.
-        child: ExcludeFocus(
-          child: DesktopTooltip(
-            message: summary,
-            controller: _tip,
-            child: GestureDetector(
-              behavior: HitTestBehavior.opaque,
-              // The tap is declared on the node above.
-              excludeFromSemantics: true,
-              onTap: widget.onTap,
-              child: ExcludeSemantics(
-                child: SingleMotionBuilder(
-                  value: _hovered || _focused ? 1.0 : 0.0,
-                  motion: DesktopMotion.hover,
-                  builder:
-                      (context, hover, _) => TweenAnimationBuilder<double>(
-                        tween: Tween<double>(end: widget.selected ? 1 : 0),
-                        duration: const Duration(milliseconds: 140),
-                        curve: Curves.easeOutCubic,
-                        builder:
-                            (context, selected, _) => _segment(
-                              hover: hover.clamp(0.0, 1.0),
-                              selected: selected,
-                              mark: mark,
-                            ),
-                      ),
-                ),
-              ),
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-
-  Widget _segment({
-    required double hover,
-    required double selected,
-    required Widget mark,
-  }) {
-    final restingFill =
-        Color.lerp(kBlack3Color.withValues(alpha: 0), kBlack3Color, hover)!;
-    final selectedFill = kPrimaryColor.withValues(alpha: 0.10 + 0.06 * hover);
-    final restingBorder =
-        Color.lerp(kDividerColor, kWhiteColor.withValues(alpha: 0.14), hover)!;
-    final selectedBorder = kPrimaryColor.withValues(alpha: 0.35);
-    final focusBorder = kPrimaryColor.withValues(alpha: 0.75);
-    final labelColor =
-        Color.lerp(
-          Color.lerp(kWhiteColor70, kWhiteColor, hover)!,
-          kWhiteColor,
-          selected,
-        )!;
-    return Container(
-      height: 32,
-      padding: const EdgeInsets.only(left: 9, right: 12),
-      decoration: BoxDecoration(
-        color: Color.lerp(restingFill, selectedFill, selected),
-        borderRadius: BorderRadius.circular(8),
-        border: Border.all(
-          color:
-              _focused
-                  ? focusBorder
-                  : Color.lerp(restingBorder, selectedBorder, selected)!,
-        ),
-      ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          mark,
-          const SizedBox(width: 8),
-          // Flexible as well as capped: in a pane narrower than one segment
-          // the name is cut to fit rather than overflowing the row.
-          Flexible(
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(
-                maxWidth: kPlayerSourceLabelMaxWidth,
-              ),
-              child: Text(
-                widget.source.label,
-                maxLines: 1,
-                softWrap: false,
-                overflow: TextOverflow.ellipsis,
-                // One weight in every state, so selecting a source never
-                // changes its width and shifts its neighbours.
-                style: TextStyle(
-                  color: labelColor,
-                  fontSize: 13,
-                  fontWeight: FontWeight.w600,
-                  height: 1.0,
-                  leadingDistribution: TextLeadingDistribution.even,
-                ),
-              ),
-            ),
-          ),
-        ],
-      ),
+    return DesktopSelectorSegment(
+      label: source.label,
+      selected: selected,
+      onTap: onTap,
+      tooltip: playerSourceSummary(source),
+      maxLabelWidth: kPlayerSourceLabelMaxWidth,
+      leading: PlayerSourceBrandMark(kind: source.kind, selected: selected),
     );
   }
 }

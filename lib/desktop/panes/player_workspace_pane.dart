@@ -1130,7 +1130,7 @@ class _PlayerLibraryRowState extends State<_PlayerLibraryRow>
                 const SizedBox(width: _kColGap),
                 SizedBox(
                   width: _kSourcesColWidth,
-                  child: _SourceChipRow(player: player),
+                  child: PlayerWorkspaceSourcesCell(player: player),
                 ),
                 const SizedBox(width: _kColGap),
                 SizedBox(
@@ -1373,18 +1373,24 @@ class _LastSyncCell extends StatelessWidget {
   }
 }
 
-class _SourceChipRow extends StatelessWidget {
-  const _SourceChipRow({required this.player});
+/// The Players list's Sources cell: who the player is on each source, named
+/// by `player_source_label.dart` beside the bare platform mark. Two lines at
+/// most, the height of the player cell beside it: one account per line, or
+/// with three or more, the first account and then the other marks. The full
+/// list is the cell's tooltip and screen-reader label.
+@visibleForTesting
+class PlayerWorkspaceSourcesCell extends StatelessWidget {
+  const PlayerWorkspaceSourcesCell({super.key, required this.player});
 
   final PlayerWorkspacePlayer player;
 
+  /// Bare marks shown on the second line before the rest become `+N`.
+  static const int _maxExtraMarks = 5;
+
   @override
   Widget build(BuildContext context) {
-    final sources = player.allAccounts
-      .map((account) => account.source)
-      .toSet()
-      .toList(growable: false)..sort((a, b) => a.index.compareTo(b.index));
-    if (sources.isEmpty) {
+    final accounts = playerWorkspaceListAccounts(player);
+    if (accounts.isEmpty) {
       return const Text(
         'No accounts',
         maxLines: 1,
@@ -1396,61 +1402,104 @@ class _SourceChipRow extends StatelessWidget {
         ),
       );
     }
-    return Wrap(
-      spacing: 6,
-      runSpacing: 6,
-      children: [
-        for (final source in sources.take(3)) _SourceChip(source: source),
-        if (sources.length > 3)
-          Text(
-            '+${sources.length - 3}',
-            style: const TextStyle(
-              color: kLightGreyColor,
-              fontSize: 11,
-              fontWeight: FontWeight.w800,
-            ),
-          ),
-      ],
+    final rest = accounts.skip(1).toList(growable: false);
+    final hidden = rest.length - _maxExtraMarks;
+    final summary = accounts
+        .map((account) => account.sourceDescription)
+        .join('\n');
+    return Semantics(
+      container: true,
+      label: 'Sources: ${summary.replaceAll('\n', ', ')}',
+      excludeSemantics: true,
+      child: DesktopTooltip(
+        message: summary,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            _SourceAccountLine(account: accounts.first),
+            if (rest.length == 1) ...[
+              const SizedBox(height: 5),
+              _SourceAccountLine(account: rest.single),
+            ] else if (rest.length > 1) ...[
+              const SizedBox(height: 5),
+              SizedBox(
+                height: 16,
+                child: Row(
+                  children: [
+                    for (final account in rest.take(_maxExtraMarks)) ...[
+                      PlayerSourceBrandMark(kind: account.source, box: 14),
+                      const SizedBox(width: 7),
+                    ],
+                    if (hidden > 0)
+                      Text(
+                        '+$hidden',
+                        style: const TextStyle(
+                          color: kLightGreyColor,
+                          fontSize: 11,
+                          fontWeight: FontWeight.w700,
+                          fontFeatures: [FontFeature.tabularFigures()],
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+            ],
+          ],
+        ),
+      ),
     );
   }
 }
 
-class _SourceChip extends StatelessWidget {
-  const _SourceChip({required this.source});
+/// One account in the Sources cell: its bare mark and its name.
+class _SourceAccountLine extends StatelessWidget {
+  const _SourceAccountLine({required this.account});
 
-  final PlayerWorkspaceSource source;
+  final PlayerWorkspaceAccount account;
 
   @override
   Widget build(BuildContext context) {
-    final accent = _sourceAccentColor(source);
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-      decoration: BoxDecoration(
-        color: accent.withValues(alpha: 0.10),
-        borderRadius: BorderRadius.circular(8),
-        border: Border.all(color: accent.withValues(alpha: 0.24)),
-      ),
+    return SizedBox(
+      height: 16,
       child: Row(
-        mainAxisSize: MainAxisSize.min,
         children: [
-          _SourceBrandMark(
-            source: source,
-            size: 13,
-            color: source == PlayerWorkspaceSource.lichess ? kWhiteColor : null,
-          ),
-          const SizedBox(width: 5),
-          Text(
-            source.label,
-            style: TextStyle(
-              color: _sourceLabelColor(source),
-              fontSize: 10,
-              fontWeight: FontWeight.w800,
+          PlayerSourceBrandMark(kind: account.source, box: 14),
+          const SizedBox(width: 7),
+          Expanded(
+            child: Text(
+              account.sourceName,
+              maxLines: 1,
+              softWrap: false,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(
+                color: kWhiteColor70,
+                fontSize: 12,
+                fontWeight: FontWeight.w600,
+                height: 1.0,
+                leadingDistribution: TextLeadingDistribution.even,
+              ),
             ),
           ),
         ],
       ),
     );
   }
+}
+
+/// A player's accounts in the Players list, in the source rail's order
+/// (ChessEver, Lichess, Chess.com, PGN), each platform's accounts in the
+/// order they were added. Accounts with nothing connected are left out.
+@visibleForTesting
+List<PlayerWorkspaceAccount> playerWorkspaceListAccounts(
+  PlayerWorkspacePlayer player,
+) {
+  return <PlayerWorkspaceAccount>[
+    for (final source in playerWorkspaceSourceRailOrder)
+      if (source != PlayerWorkspaceSource.combined)
+        for (final account in player.accountsFor(source))
+          if (account.isConnected) account,
+  ];
 }
 
 class _ChessEverLibrarySearch extends ConsumerWidget {
