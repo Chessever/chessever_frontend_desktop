@@ -8,6 +8,7 @@ import 'package:chessever/desktop/services/import_jobs/import_eta.dart';
 import 'package:chessever/desktop/services/import_jobs/desktop_import_signals.dart';
 import 'package:chessever/desktop/services/import_jobs/import_job_model.dart';
 import 'package:chessever/desktop/models/player_workspace_models.dart';
+import 'package:chessever/desktop/services/import_jobs/import_storage_flush.dart';
 import 'package:chessever/desktop/services/import_notifications.dart';
 import 'package:chessever/desktop/services/player_import_reporter.dart';
 import 'package:chessever/desktop/services/player_workspace_repository.dart';
@@ -22,6 +23,26 @@ class ImportJobStore {
   ImportJobStore({AppDatabase? database}) : _database = database;
 
   static const String storageKey = 'desktop_import_jobs_v1';
+
+  /// Read once at start, before the first frame, so the jobs provider is
+  /// built from it synchronously (contract 2.5). Taken once.
+  static ImportJobsFile? _preloaded;
+
+  static Future<void> preload() async {
+    try {
+      _preloaded = await ImportJobStore()
+          .read()
+          .timeout(const Duration(seconds: 2));
+    } catch (_) {
+      _preloaded = null;
+    }
+  }
+
+  static ImportJobsFile? takePreloaded() {
+    final file = _preloaded;
+    _preloaded = null;
+    return file;
+  }
 
   final AppDatabase? _database;
 
@@ -149,6 +170,21 @@ class ImportJobsState {
     for (final job in jobs)
       if (job.userVisible && !job.isOpen) job,
   ];
+}
+
+/// Whether quitting now would cut a download that is receiving or saving
+/// games, the moment the quit confirm is for (contract 6.5).
+bool importJobsNeedQuitConfirm(ImportJobsState state) {
+  for (final job in state.open) {
+    for (final task in job.tasks) {
+      if (task.phase == ImportPhase.parsing) return true;
+      if (task.phase == ImportPhase.fetching &&
+          task.fetchStep == ImportFetchStep.receiving) {
+        return true;
+      }
+    }
+  }
+  return false;
 }
 
 /// A finished run, for the in-app toast (contract 5.4).
@@ -1319,6 +1355,10 @@ final importJobsProvider =
         isOwnProfile:
             (profileId) =>
                 ref.read(myPrepPlayerIdProvider).valueOrNull == profileId,
+        initial: ImportJobStore.takePreloaded(),
+        // A browser tab that does not own the app's storage never writes
+        // the job store and never runs the stored jobs (contract 4.8).
+        storeWriter: importJobsOwnStorage(),
       );
       workspace.importReporter = notifier;
       ref.onDispose(() {

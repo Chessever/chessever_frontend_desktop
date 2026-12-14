@@ -4,6 +4,7 @@ import desktop_multi_window
 
 class MainFlutterWindow: NSWindow {
   private var fileOpenChannel: FlutterMethodChannel?
+  private var dockBadgeChannel: FlutterMethodChannel?
 
   override func awakeFromNib() {
     let flutterViewController = FlutterViewController()
@@ -43,8 +44,30 @@ class MainFlutterWindow: NSWindow {
     DesktopNativeUpdateMenuBridge.shared.attach(
       binaryMessenger: flutterViewController.engine.binaryMessenger
     )
+    installDockBadgeChannel(
+      binaryMessenger: flutterViewController.engine.binaryMessenger
+    )
 
     super.awakeFromNib()
+  }
+
+  /// The Dock badge while games download (`setBadge` with a short label,
+  /// or nil to clear it). Main window only.
+  private func installDockBadgeChannel(binaryMessenger: FlutterBinaryMessenger) {
+    let channel = FlutterMethodChannel(
+      name: "chessever.desktop/dock_badge",
+      binaryMessenger: binaryMessenger
+    )
+    channel.setMethodCallHandler { call, result in
+      guard call.method == "setBadge" else {
+        result(FlutterMethodNotImplemented)
+        return
+      }
+      let label = call.arguments as? String
+      NSApp.dockTile.badgeLabel = (label?.isEmpty ?? true) ? nil : label
+      result(nil)
+    }
+    dockBadgeChannel = channel
   }
 
   private func installDesktopFileOpenChannel(

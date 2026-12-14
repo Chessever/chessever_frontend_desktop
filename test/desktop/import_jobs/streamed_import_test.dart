@@ -134,15 +134,13 @@ void main() {
     await workspace.load();
     await workspace.addManualPlayer('Prep Target');
     await workspace.selectPlayer(workspace.state.players.single.id);
-    await workspace.attachFetchedAccounts(
-      const [
-        PlayerWorkspaceAccount(
-          source: PlayerWorkspaceSource.lichess,
-          username: 'alpha',
-          availableGameCount: 2500,
-        ),
-      ],
-    );
+    await workspace.attachFetchedAccounts(const [
+      PlayerWorkspaceAccount(
+        source: PlayerWorkspaceSource.lichess,
+        username: 'alpha',
+        availableGameCount: 2500,
+      ),
+    ]);
     store = _MemoryStore();
     jobs = ImportJobsNotifier(
       store: store,

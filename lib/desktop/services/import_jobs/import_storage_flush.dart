@@ -7,3 +7,8 @@ import 'import_storage_flush_io.dart'
 /// did; in the browser this awaits the IndexedDB save of the file system.
 /// False means the save failed (storage full): the batch does not count.
 Future<bool> persistImportStorage() => platform.persistImportStorage();
+
+/// Whether this window may run the stored jobs and write the job store:
+/// always on desktop; in the browser only the tab that saves the files
+/// (another tab shows them as running elsewhere).
+bool importJobsOwnStorage() => platform.importJobsOwnStorage();

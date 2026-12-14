@@ -1,3 +1,4 @@
+import 'package:chessever/desktop/state/import_jobs.dart';
 import 'package:chessever/desktop/rankings/rankings_location.dart';
 import 'package:chessever/desktop/events/desktop_events.dart';
 import 'package:chessever/desktop/services/desktop_web_navigation.dart';
@@ -335,6 +336,8 @@ Future<void> _desktopBoot({
   try {
     await AppDatabase.instance.database;
     print('[desktop] sqlite ready');
+    // The restored downloads show on the first frame (import jobs).
+    await ImportJobStore.preload();
   } catch (e, stack) {
     print('[desktop] ⚠️ AppDatabase warm-up failed');
     ErrorReporter.report(e, stackTrace: stack, tag: 'desktop.db_warmup');

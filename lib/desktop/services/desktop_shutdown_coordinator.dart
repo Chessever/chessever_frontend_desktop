@@ -1,6 +1,8 @@
 import 'dart:async';
 import 'dart:io';
 
+import 'dart:ui' show AppExitResponse;
+
 import 'package:flutter/widgets.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:window_manager/window_manager.dart';
@@ -8,6 +10,7 @@ import 'package:window_manager/window_manager.dart';
 import 'package:chessever/desktop/services/engine/uci_engine.dart';
 import 'package:chessever/desktop/services/error_reporter.dart';
 import 'package:chessever/desktop/services/tournament_server/tournament_server.dart';
+import 'package:chessever/desktop/state/import_jobs.dart';
 import 'package:chessever/desktop/state/play_session.dart';
 import 'package:chessever/desktop/state/player_workspace.dart';
 import 'package:chessever/screens/chessboard/provider/stockfish_singleton.dart';
@@ -97,6 +100,11 @@ class DesktopShutdownCoordinator with WidgetsBindingObserver, WindowListener {
        _reconnectEngineOwnersOverride = reconnectEngineOwners;
 
   static DesktopShutdownCoordinator? instance;
+
+  /// Asks the reader whether to quit while a download is receiving or
+  /// saving games (hub import-progress contract 6.5). Set by the shell,
+  /// which owns a context for the dialog; true quits.
+  static Future<bool> Function()? confirmQuitDuringDownload;
 
   final ProviderContainer _container;
   final DesktopShutdownWindowController _windowController;
@@ -382,6 +390,20 @@ class DesktopShutdownCoordinator with WidgetsBindingObserver, WindowListener {
     } catch (e, st) {
       debugPrint('[desktop] player workspace cancellation failed: $e\n$st');
     }
+    // Cancelling paused the downloads (`paused/quit`); their state must be
+    // written before the process goes (contract 2.5).
+    try {
+      if (_container.exists(importJobsProvider)) {
+        await _container
+            .read(importJobsProvider.notifier)
+            .flush()
+            .timeout(const Duration(seconds: 3));
+      }
+    } on TimeoutException {
+      debugPrint('[desktop] import jobs save timed out during shutdown');
+    } catch (e, st) {
+      debugPrint('[desktop] import jobs save failed during shutdown: $e\n$st');
+    }
   }
 
   Future<void> _disposeEngineProcesses() async {
@@ -438,9 +460,40 @@ class DesktopShutdownCoordinator with WidgetsBindingObserver, WindowListener {
     suspend();
   }
 
+  /// Whether a quit should ask first: a download is receiving or saving
+  /// games right now (contract 6.5). Waits and server preparation do not:
+  /// they continue on the next launch without losing anything.
+  bool get _downloadWouldBeInterrupted {
+    if (!_container.exists(importJobsProvider)) return false;
+    return importJobsNeedQuitConfirm(_container.read(importJobsProvider));
+  }
+
+  Future<bool> _confirmQuit() async {
+    if (!_downloadWouldBeInterrupted) return true;
+    final confirm = confirmQuitDuringDownload;
+    if (confirm == null) return true;
+    try {
+      return await confirm();
+    } catch (_) {
+      return true;
+    }
+  }
+
   @override
   Future<void> onWindowClose() async {
+    if (!_terminalShutdownRequested && !await _confirmQuit()) return;
     await shutdown(destroyWindow: true);
+  }
+
+  /// Cmd+Q, Quit from the Dock and Windows log-off do not pass through
+  /// [onWindowClose]. Ask the same question, then pause and save the
+  /// downloads before the app exits.
+  @override
+  Future<AppExitResponse> didRequestAppExit() async {
+    if (_terminalShutdownRequested) return AppExitResponse.exit;
+    if (!await _confirmQuit()) return AppExitResponse.cancel;
+    await _cancelPlayerWorkspaceOperations();
+    return AppExitResponse.exit;
   }
 
   @override

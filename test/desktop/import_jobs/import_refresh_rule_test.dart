@@ -54,25 +54,37 @@ void main() {
     expect(importChessEverDateFrom(null), isNull);
   });
 
-  test('polling a preparing server: Retry-After clamped, 60 s after 20 min', () {
-    expect(
-      externalPgnPollDelay(const Duration(seconds: 1), elapsed: Duration.zero),
-      const Duration(seconds: 5),
-    );
-    expect(
-      externalPgnPollDelay(const Duration(seconds: 15), elapsed: Duration.zero),
-      const Duration(seconds: 15),
-    );
-    expect(
-      externalPgnPollDelay(const Duration(minutes: 5), elapsed: Duration.zero),
-      const Duration(seconds: 60),
-    );
-    expect(
-      externalPgnPollDelay(
+  test(
+    'polling a preparing server: Retry-After clamped, 60 s after 20 min',
+    () {
+      expect(
+        externalPgnPollDelay(
+          const Duration(seconds: 1),
+          elapsed: Duration.zero,
+        ),
+        const Duration(seconds: 5),
+      );
+      expect(
+        externalPgnPollDelay(
+          const Duration(seconds: 15),
+          elapsed: Duration.zero,
+        ),
         const Duration(seconds: 15),
-        elapsed: const Duration(minutes: 21),
-      ),
-      const Duration(seconds: 60),
-    );
-  });
+      );
+      expect(
+        externalPgnPollDelay(
+          const Duration(minutes: 5),
+          elapsed: Duration.zero,
+        ),
+        const Duration(seconds: 60),
+      );
+      expect(
+        externalPgnPollDelay(
+          const Duration(seconds: 15),
+          elapsed: const Duration(minutes: 21),
+        ),
+        const Duration(seconds: 60),
+      );
+    },
+  );
 }

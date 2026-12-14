@@ -1,12 +1,16 @@
 import 'dart:async';
+import 'dart:ui' show AppExitResponse;
 
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:window_manager/window_manager.dart';
 
+import 'package:chessever/desktop/models/player_workspace_models.dart';
 import 'package:chessever/desktop/services/desktop_shutdown_coordinator.dart';
 import 'package:chessever/desktop/services/engine/uci_engine.dart';
+import 'package:chessever/desktop/services/import_jobs/import_job_model.dart';
+import 'package:chessever/desktop/state/import_jobs.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -70,6 +74,60 @@ void main() {
       expect(window.destroyCount, 0);
     },
   );
+
+  group('a download receiving games', () {
+    late List<String> events;
+    late _FakeShutdownWindowController window;
+    late ProviderContainer container;
+    late DesktopShutdownCoordinator coordinator;
+    late List<bool> answers;
+
+    setUp(() async {
+      events = <String>[];
+      answers = <bool>[];
+      window = _FakeShutdownWindowController(isWindows: false, events: events);
+      container = ProviderContainer(
+        overrides: [importJobsProvider.overrideWith((ref) => _ReceivingJobs())],
+      );
+      container.read(importJobsProvider);
+      coordinator = DesktopShutdownCoordinator(
+        container,
+        windowController: window,
+        cancelPlayerOperations: () async => events.add('cancel-players'),
+        stopTournamentServer: () async => events.add('stop-server'),
+        disposeEngineProcesses: () async => events.add('dispose-engines'),
+      );
+      await coordinator.start();
+      events.clear();
+    });
+
+    tearDown(() {
+      DesktopShutdownCoordinator.confirmQuitDuringDownload = null;
+      container.dispose();
+    });
+
+    test(
+      'closing asks first and stays open when the reader keeps it',
+      () async {
+        DesktopShutdownCoordinator.confirmQuitDuringDownload = () async {
+          answers.add(false);
+          return false;
+        };
+        await coordinator.onWindowClose();
+        expect(answers, [false]);
+        expect(events, isEmpty, reason: 'nothing shut down');
+      },
+    );
+
+    test('Cmd+Q asks the same, then pauses and saves the downloads', () async {
+      DesktopShutdownCoordinator.confirmQuitDuringDownload = () async => false;
+      expect(await coordinator.didRequestAppExit(), AppExitResponse.cancel);
+      expect(events, isEmpty);
+      DesktopShutdownCoordinator.confirmQuitDuringDownload = () async => true;
+      expect(await coordinator.didRequestAppExit(), AppExitResponse.exit);
+      expect(events, ['cancel-players']);
+    });
+  });
 
   test('Windows close failure falls back to destroy', () async {
     final events = <String>[];
@@ -571,4 +629,62 @@ class _FakeShutdownWindowController implements DesktopShutdownWindowController {
     events.add('prevent-close:$preventClose');
     await onSetPreventClose?.call(preventClose);
   }
+}
+
+class _ReceivingJobs extends ImportJobsNotifier {
+  _ReceivingJobs()
+    : super(
+        store: _NoStore(),
+        runner: _NoRunner(),
+        resumeDelay: Duration.zero,
+      ) {
+    state = const ImportJobsState(
+      loaded: true,
+      jobs: [
+        ImportJob(
+          id: 'j',
+          profileId: 'p',
+          profileName: 'Magnus Carlsen',
+          createdAtMs: 1,
+          tasks: [
+            ImportTask(
+              id: 't',
+              source: ImportSource.lichess,
+              accountKey: 'k',
+              label: '@x',
+              phase: ImportPhase.fetching,
+              fetchStep: ImportFetchStep.receiving,
+            ),
+          ],
+        ),
+      ],
+    );
+  }
+}
+
+class _NoStore extends ImportJobStore {
+  @override
+  Future<ImportJobsFile> read() async => const ImportJobsFile();
+
+  @override
+  Future<void> write(ImportJobsFile file) async {}
+}
+
+class _NoRunner implements ImportJobRunner {
+  @override
+  PlayerWorkspaceAccount? accountFor(String profileId, String accountKey) =>
+      null;
+
+  @override
+  Future<void> get ready => Future<void>.value();
+
+  @override
+  Future<void> resume(
+    String profileId,
+    PlayerWorkspaceAccount account, {
+    required bool reinstall,
+  }) async {}
+
+  @override
+  Future<void> stop(String profileId, PlayerWorkspaceAccount account) async {}
 }

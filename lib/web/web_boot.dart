@@ -12,6 +12,7 @@ import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:sqflite/sqflite.dart' show databaseFactory;
 import 'package:sqflite_common_ffi_web/sqflite_ffi_web.dart';
 
+import 'package:chessever/desktop/state/import_jobs.dart';
 import 'package:chessever/desktop/auth/desktop_player_profile_access.dart';
 import 'package:chessever/desktop/desktop_app.dart';
 import 'package:chessever/desktop/services/billing/collection_checkout_return.dart';
@@ -159,6 +160,9 @@ Future<void> _boot() async {
       ErrorReporter.report(e, stackTrace: stack, tag: 'web.db_warmup');
     }
   }
+
+  // The restored downloads show on the first frame (import jobs).
+  await ImportJobStore.preload();
 
   List<Override> webOverrides() => [
     desktopSubscriptionOverride,

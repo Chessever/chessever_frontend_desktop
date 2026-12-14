@@ -6,6 +6,8 @@ import 'package:chessever/desktop/state/prep_profiles_cloud.dart';
 import 'package:chessever/desktop/services/import_jobs/import_job_model.dart';
 import 'package:chessever/desktop/services/import_jobs/import_progress_copy.dart';
 import 'package:chessever/desktop/shell/desktop_activity_row.dart';
+import 'package:chessever/desktop/services/desktop_shutdown_coordinator.dart';
+import 'package:chessever/desktop/services/import_jobs/import_dock.dart';
 import 'package:chessever/desktop/state/import_jobs.dart';
 import 'package:chessever/desktop/state/desktop_web_board_position.dart';
 import 'package:chessever/desktop/panes/inbox_pane.dart';
@@ -157,8 +159,13 @@ class DesktopShell extends HookConsumerWidget {
     // Prep and My Games downloads outlive their pane (main window only):
     // the jobs resume after a quit and tell the reader when they end.
     ref.listen<ImportJobsState>(importJobsProvider, (_, next) {
-      // Browser: tab title prefix and the close warning; nothing on desktop.
+      // Browser: tab title prefix and the close warning.
       ref.read(importNotificationsProvider).reflectJobs(next.open);
+      // macOS Dock and Windows taskbar.
+      reflectImportDockProgress(
+        importDockFraction(next.open),
+        running: next.open.any((job) => job.state == ImportJobState.running),
+      );
     });
     useEffect(() {
       final container = ProviderScope.containerOf(context, listen: false);
@@ -184,9 +191,14 @@ class DesktopShell extends HookConsumerWidget {
               onAction: () => openImportJobProfile(container, job),
             );
           });
+      // Closing or quitting while games are being received or saved asks
+      // first (contract 6.5).
+      DesktopShutdownCoordinator.confirmQuitDuringDownload =
+          () => showImportQuitConfirm(context);
       return () {
         subscription.cancel();
         notifications.onOpen = null;
+        DesktopShutdownCoordinator.confirmQuitDuringDownload = null;
       };
     }, const []);
     // A game against a bot starts without the Botvinnik chat beside it,

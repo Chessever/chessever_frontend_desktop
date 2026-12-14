@@ -428,6 +428,84 @@ void main() {
     });
   });
 
+  ImportJobsFile storedRunning() => ImportJobsFile(
+    jobs: [
+      ImportJob(
+        id: 'j_stored',
+        profileId: 'p1',
+        profileName: 'Magnus Carlsen',
+        createdAtMs: now,
+        tasks: [
+          ImportTask(
+            id: 't',
+            source: ImportSource.lichess,
+            accountKey: _key,
+            label: 'DrNykterstein',
+            phase: ImportPhase.fetching,
+            fetchStep: ImportFetchStep.receiving,
+            counts: const ImportCounts(received: 1200, expected: 5120),
+          ),
+        ],
+      ),
+    ],
+  );
+
+  test('the restored job is there on the first frame', () {
+    fakeAsync((async) {
+      final jobs = ImportJobsNotifier(
+        store: store,
+        runner: runner..accounts['p1|$_key'] = _lichess,
+        clock: () => now,
+        initial: storedRunning(),
+      );
+      // Synchronously, before any await.
+      final task = jobs.state.open.single.task(_key)!;
+      expect(task.pauseReason, ImportPauseReason.quit);
+      expect(task.counts.received, 1200);
+      expect(importJobsNeedQuitConfirm(jobs.state), isFalse);
+      jobs.dispose();
+    });
+  });
+
+  test('a tab that does not own storage shows, never runs or writes', () {
+    fakeAsync((async) {
+      store.file = storedRunning();
+      final jobs = ImportJobsNotifier(
+        store: store,
+        runner: runner..accounts['p1|$_key'] = _lichess,
+        clock: () => now,
+        storeWriter: false,
+        resumeDelay: const Duration(seconds: 1),
+      );
+      async.flushMicrotasks();
+      final before = store.writes;
+      async.elapse(const Duration(seconds: 10));
+      final task = jobs.state.open.single.task(_key)!;
+      expect(task.pauseReason, ImportPauseReason.otherTab);
+      expect(runner.resumed, isEmpty);
+      expect(store.writes, before);
+      jobs.dispose();
+    });
+  });
+
+  test('the quit confirm is for receiving or saving games only', () {
+    fakeAsync((async) {
+      final jobs = make();
+      async.flushMicrotasks();
+      start(jobs);
+      expect(importJobsNeedQuitConfirm(jobs.state), isFalse, reason: 'server');
+      jobs.taskReceiving(
+        profileId: 'p1',
+        accountKey: _key,
+        expected: 100,
+        gamesRead: 0,
+        cursor: const {'etag': '"e"'},
+      );
+      expect(importJobsNeedQuitConfirm(jobs.state), isTrue);
+      jobs.dispose();
+    });
+  });
+
   test('terminal jobs older than 7 days are pruned on load', () {
     fakeAsync((async) {
       store.file = ImportJobsFile(

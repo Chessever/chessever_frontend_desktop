@@ -14,6 +14,8 @@ import 'package:chessever/desktop/site_pages/site_page_model.dart';
 import 'package:chessever/desktop/state/import_jobs.dart';
 import 'package:chessever/desktop/state/player_workspace.dart';
 import 'package:chessever/desktop/widgets/cursor_mode.dart';
+import 'package:chessever/desktop/widgets/desktop_dialog.dart';
+import 'package:chessever/desktop/widgets/desktop_dialog_button.dart';
 import 'package:chessever/desktop/widgets/desktop_tooltip.dart';
 import 'package:chessever/desktop/widgets/import_progress/import_progress_widgets.dart';
 import 'package:chessever/theme/app_theme.dart';
@@ -585,4 +587,69 @@ class _RecentRow extends StatelessWidget {
       ),
     );
   }
+}
+
+/// Asked before the window closes or the app quits while a download is
+/// receiving or saving games (hub import-progress contract 6.5). True quits.
+Future<bool> showImportQuitConfirm(BuildContext context) async {
+  if (!context.mounted) return true;
+  final quit = await showDesktopDialog<bool>(
+    context,
+    builder:
+        (ctx) => FTheme(
+          data: FThemes.zinc.dark,
+          child: Center(
+            child: Container(
+              width: 400,
+              padding: const EdgeInsets.fromLTRB(20, 20, 20, 16),
+              decoration: BoxDecoration(
+                color: kBlack2Color,
+                borderRadius: BorderRadius.circular(10),
+                border: Border.all(color: kBlack3Color),
+              ),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  const Text(
+                    'A download is running. Quit anyway?',
+                    style: TextStyle(
+                      color: kWhiteColor,
+                      fontSize: 15,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  const Text(
+                    'It continues where it stopped next time you open '
+                    'ChessEver.',
+                    style: TextStyle(
+                      color: kWhiteColor70,
+                      fontSize: 13,
+                      height: 1.4,
+                    ),
+                  ),
+                  const SizedBox(height: 18),
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.end,
+                    children: [
+                      DesktopDialogButton(
+                        label: 'Keep downloading',
+                        onPress: () => Navigator.of(ctx).pop(false),
+                      ),
+                      const SizedBox(width: 8),
+                      DesktopDialogButton(
+                        label: 'Quit',
+                        tone: DesktopDialogButtonTone.primary,
+                        onPress: () => Navigator.of(ctx).pop(true),
+                      ),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+  );
+  return quit ?? false;
 }

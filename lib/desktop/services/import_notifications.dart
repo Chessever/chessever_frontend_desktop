@@ -1,3 +1,4 @@
+import 'package:chessever/desktop/services/import_jobs/import_dock.dart';
 import 'package:chessever/desktop/services/import_jobs/import_job_model.dart';
 import 'package:chessever/desktop/services/import_jobs/import_progress_copy.dart';
 import 'package:chessever/desktop/services/import_notifications_io.dart'
@@ -37,6 +38,9 @@ class ImportNotifications {
   Future<void> jobFinished(ImportJob job, {required int nowMs}) async {
     try {
       if (await platform.importAppHasFocus()) return;
+      // The Dock badge is the fallback where the notification is not shown
+      // (macOS without permission for the deprecated notification center).
+      importDockBadgeFinished();
       final text = importNoticeText(job, nowMs: nowMs);
       await platform.showImportNotification(
         id: 'import-${job.id}',
