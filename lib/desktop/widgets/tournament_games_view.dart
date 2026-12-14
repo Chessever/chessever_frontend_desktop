@@ -19,6 +19,7 @@ import 'package:forui/forui.dart' show FIcons;
 import 'package:chessever/desktop/events/phone_event_header.dart';
 import 'package:chessever/desktop/events/phone_event_swipe.dart';
 import 'package:chessever/desktop/events/phone_games.dart';
+import 'package:chessever/desktop/state/phone_recent_games.dart';
 // Flutter stable (CI) only exports ScrollCacheExtent from rendering; newer
 // channels re-export it from material and flag this import as unnecessary.
 // Keep it, or the release builds stop compiling.
@@ -897,6 +898,13 @@ class _TournamentGamesViewState extends ConsumerState<TournamentGamesView> {
     final memory =
         compact ? PhoneRoundMemory.forPage(context, phonePage) : null;
     final liveFirst = memory?.liveFirst == true && persistedQuery.isEmpty;
+    final recentGame =
+        compact && !widget.preview
+            ? lastPhoneEventGame(
+              ref.watch(phoneRecentGamesProvider),
+              grouped.allGames,
+            )
+            : null;
     final roundStartsAtById = <String, DateTime?>{
       if (combinedData != null)
         for (final section in combinedData.sections)
@@ -1228,6 +1236,24 @@ class _TournamentGamesViewState extends ConsumerState<TournamentGamesView> {
             ? Column(
               mainAxisSize: MainAxisSize.min,
               children: [
+                if (recentGame != null)
+                  PhoneEventAction(
+                    key: const ValueKey('phone-event-resume'),
+                    label:
+                        'Return to ${recentGame.whitePlayer.name} vs ${recentGame.blackPlayer.name}',
+                    icon: FIcons.history,
+                    onPress:
+                        () => unawaited(
+                          openTournamentGameTab(
+                            ref,
+                            recentGame,
+                            tournamentTitle,
+                            eventGames: grouped.allGames,
+                            roundStartsAtById: roundStartsAtById,
+                            roundNameById: roundNameById,
+                          ),
+                        ),
+                  ),
                 if (displayRounds.length > 1)
                   PhoneEventAction(
                     key: const ValueKey('tournament-games-collapse-all'),
@@ -1446,7 +1472,10 @@ class _TournamentGamesViewState extends ConsumerState<TournamentGamesView> {
                                           key: ValueKey<String>(round.id),
                                           scopeId: tournamentScopeId,
                                           selectedGameId:
-                                              selection?.groupId == round.id
+                                              compact
+                                                  ? recentGame?.gameId
+                                                  : selection?.groupId ==
+                                                      round.id
                                                   ? selection?.gameId
                                                   : null,
                                           onSelectGame:

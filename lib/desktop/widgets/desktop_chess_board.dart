@@ -9,6 +9,7 @@ import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:motor/motor.dart';
 
 import 'package:chessever/desktop/widgets/board_3d/desktop_board_3d.dart';
+import 'package:chessever/desktop/widgets/phone_board_settings.dart';
 import 'package:chessever/desktop/widgets/spring_tokens.dart';
 import 'package:chessever/providers/board_settings_provider_new.dart';
 import 'package:chessever/theme/app_theme.dart';
@@ -45,6 +46,7 @@ class DesktopChessBoard extends ConsumerStatefulWidget {
     this.isCheck = false,
     this.presentationWorkspace,
     this.showInlineViewSelector = true,
+    this.pieceShiftMethod = PieceShiftMethod.either,
     this.onProjectedAnnotation,
     this.onPresentationPrimaryInput,
     this.onPresentationStep,
@@ -84,6 +86,11 @@ class DesktopChessBoard extends ConsumerStatefulWidget {
   final bool isCheck;
   final String? presentationWorkspace;
   final bool showInlineViewSelector;
+
+  /// [PieceShiftMethod.either] for a mouse; a phone browser passes
+  /// [PieceShiftMethod.tapTwoSquares], as the phone app does, which also
+  /// leaves horizontal drags over the board to the game swipe.
+  final PieceShiftMethod pieceShiftMethod;
   final Board3DAnnotation? onProjectedAnnotation;
   final VoidCallback? onPresentationPrimaryInput;
   final ValueChanged<int>? onPresentationStep;
@@ -209,9 +216,11 @@ class _DesktopChessBoardState extends ConsumerState<DesktopChessBoard> {
     // Pull the user-selected board theme + piece set from the same store
     // the Board Settings page writes to. One change in Settings re-skins
     // every desktop board on screen.
-    final settings =
+    final preferences =
         ref.watch(boardSettingsProviderNew).valueOrNull ??
         const BoardSettingsNew();
+    final tapOnly = widget.pieceShiftMethod == PieceShiftMethod.tapTwoSquares;
+    final settings = tapOnly ? phonePreviewSettings(preferences) : preferences;
     final flatBoard = RepaintBoundary(
       // Isolate the board layer: a parent repaint (1 Hz clock tick, eval bar
       // fill animation, sibling hover) must not re-rasterize the chessground
@@ -228,6 +237,7 @@ class _DesktopChessBoardState extends ConsumerState<DesktopChessBoard> {
             Chessboard(
               size: widget.size,
               controller: _controller,
+              waitForTap: tapOnly,
               settings: ChessboardSettings(
                 enableCoordinates: true,
                 animationDuration:
@@ -236,8 +246,9 @@ class _DesktopChessBoardState extends ConsumerState<DesktopChessBoard> {
                         : const Duration(milliseconds: 180),
                 dragFeedbackScale: 1.05,
                 dragTargetKind: DragTargetKind.square,
-                // Desktop has both fine pointer (mouse) and clicks; allow both.
-                pieceShiftMethod: PieceShiftMethod.either,
+                // Desktop has both fine pointer (mouse) and clicks; allow
+                // both. A phone browser moves by taps only.
+                pieceShiftMethod: widget.pieceShiftMethod,
                 // Magnet snap: a fast flick released just past (or short
                 // of) a valid destination still lands the intended move,
                 // compensated by the pointer trajectory. A release exactly

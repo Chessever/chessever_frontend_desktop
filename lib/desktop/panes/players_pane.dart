@@ -5,6 +5,7 @@ import 'package:chessever/desktop/news/news_cover.dart';
 import 'package:chessever/desktop/news/news_links.dart';
 import 'package:chessever/desktop/services/desktop_player_favorite_actions.dart';
 import 'package:chessever/desktop/services/desktop_web_navigation.dart';
+import 'package:chessever/desktop/shell/compact_web_layout.dart';
 import 'package:chessever/desktop/state/active_player.dart';
 import 'package:chessever/desktop/widgets/desktop_context_menu.dart';
 import 'package:chessever/desktop/widgets/desktop_rankings_button.dart';
@@ -522,7 +523,7 @@ class _CategoryPage extends StatelessWidget {
         all: location.all,
       ),
       heading:
-          (players, _) => [
+          (players, browsePlayers) => [
             _Breadcrumbs(
               navigate: navigate,
               current: category.label,
@@ -530,6 +531,7 @@ class _CategoryPage extends StatelessWidget {
             ),
             _RankingHero(
               title: category.label,
+              browsePlayers: browsePlayers,
               eyebrow: _ratingLabel(category.list, location.all),
               description: category.description,
               icon: _RatingIcon(category.list),
@@ -777,7 +779,10 @@ class _CountryPage extends ConsumerWidget {
             ),
           );
 
-          List<Widget> heading(List<RankedPlayer> players) => [
+          List<Widget> heading(
+            List<RankedPlayer> players, [
+            VoidCallback? browse,
+          ]) => [
             _Breadcrumbs(
               navigate: navigate,
               current: country.name,
@@ -806,6 +811,7 @@ class _CountryPage extends ConsumerWidget {
               list: location.list,
               federation: country,
               federationOverview: details,
+              browsePlayers: browse,
               showCountryFacts: true,
               allCountryPlayers: location.all,
               officialAverage:
@@ -846,7 +852,7 @@ class _CountryPage extends ConsumerWidget {
             query: query,
             heading:
                 (players, browsePlayers) => [
-                  ...heading(players),
+                  ...heading(players, browsePlayers),
                   if (overview.hasError)
                     _Message(
                       'Could not load federation statistics.',

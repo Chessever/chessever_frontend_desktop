@@ -115,6 +115,11 @@ import 'package:chessever/screens/chessboard/provider/game_pgn_stream_provider.d
 import 'package:chessever/desktop/widgets/broadcast_video_dock.dart';
 import 'package:chessever/desktop/widgets/broadcast_video_panel.dart';
 import 'package:chessever/desktop/widgets/compact_board_workspace.dart';
+import 'package:chessever/desktop/state/event_rail_games.dart';
+import 'package:chessever/desktop/state/phone_recent_games.dart';
+import 'package:chessever/desktop/widgets/phone_game_layout.dart';
+import 'package:chessever/desktop/widgets/phone_game_peek.dart';
+import 'package:chessever/desktop/widgets/phone_notation_footer.dart';
 import 'package:chessever/desktop/shell/compact_web_layout.dart';
 import 'package:chessever/desktop/services/play/play_from_here.dart';
 import 'package:chessever/desktop/widgets/board_context_menu.dart';
@@ -189,6 +194,8 @@ import 'package:chessever/utils/pgn_clock_utils.dart';
 import 'package:fast_immutable_collections/fast_immutable_collections.dart'
     as fic;
 import 'package:chessever/theme/app_theme.dart';
+import 'package:chessever/utils/broadcast_custom_scoring.dart'
+    show formatBroadcastScore;
 
 import 'package:chessever/utils/chess_title_utils.dart';
 import 'package:chessever/widgets/backfilled_federation_flag.dart';
@@ -836,7 +843,8 @@ computeBoardAreaChromeMetrics({
   bool compact = false,
 }) {
   final hasHeaders = focusMode || hasPlayerInfo;
-  final headerHeight = compact ? 44.0 : _BoardArea.headerHeight;
+  final headerHeight =
+      compact ? kPhoneBoardPlayerHeight : _BoardArea.headerHeight;
   final topRowHeight =
       hasHeaders ? headerHeight : (compact ? 0.0 : _focusButtonSize);
   final bottomRowHeight =
@@ -845,9 +853,11 @@ computeBoardAreaChromeMetrics({
     hasHeaders: hasHeaders,
     topRowHeight: topRowHeight,
     bottomRowHeight: bottomRowHeight,
-    headerGapTotal: _BoardArea.headerGap * 2,
+    headerGapTotal: (compact ? kPhoneBoardPlayerGap : _BoardArea.headerGap) * 2,
     outerPadding:
-        compact ? 8.0 : (focusMode ? _boardFocusPadding : _boardAreaPadding),
+        compact
+            ? kPhoneBoardPadding
+            : (focusMode ? _boardFocusPadding : _boardAreaPadding),
   );
 }
 
@@ -932,9 +942,13 @@ class _BoardPaneSplitView extends StatelessWidget {
     required this.buildCompactBroadcastVideo,
     required this.compact,
     required this.gameId,
+    this.phoneChrome,
     this.inRoundWall = false,
     this.stackedFlag,
   });
+
+  /// The phone game view's bars; null keeps the compact section tabs.
+  final PhoneGameChrome? phoneChrome;
 
   final ResizableSplitViewController controller;
   final String? storageKey;
@@ -966,6 +980,22 @@ class _BoardPaneSplitView extends StatelessWidget {
     if (children.length == 1) return children.single.child;
     if (compact) {
       stackedFlag?.value = true;
+      final chrome = phoneChrome;
+      if (chrome != null) {
+        return PhoneGameLayout(
+          gameId: gameId,
+          chrome: chrome,
+          board: children.firstWhere((child) => child.label == 'Board').child,
+          analysis:
+              children.firstWhere((child) => child.label == 'Analysis').child,
+          games:
+              children
+                  .where((child) => child.label == 'Games')
+                  .firstOrNull
+                  ?.child,
+          buildVideo: buildCompactBroadcastVideo,
+        );
+      }
       return CompactBoardWorkspace(
         gameId: gameId,
         board: children.firstWhere((child) => child.label == 'Board').child,
@@ -1397,6 +1427,12 @@ class _BoardPaneContent extends HookConsumerWidget {
     );
     reportRevealState.value = activeReportReveal;
     final reportRunning = useState(false);
+    // The engine panel's report run, for the phone's Report button under the
+    // notation (its percentage and finished look).
+    final phoneReportState = useValueNotifier(const GameReportState(), [
+      reportActivation.value,
+      compactWeb,
+    ]);
     final gameReport = useState<GameAnalysisReport?>(null);
     final reportResetRevision = useState(0);
     const reportAccessContext = DesktopAccessContext(
@@ -1498,11 +1534,15 @@ class _BoardPaneContent extends HookConsumerWidget {
     // pane's split view is rebuilt on entering or leaving a split. A rail
     // that is collapsed or dropped (stacked) is unmounted, as it always was.
     final gamesRailKey = useMemoized(GlobalKey.new, const []);
+    // The phone layout's Explorer button and the notation panel's Explorer.
+    final phoneExplorer = useMemoized(PhoneExplorerLink.new, const []);
+    useEffect(() => phoneExplorer.dispose, [phoneExplorer]);
     final gamesRail = useMemoized(
       () => KeyedSubtree(
         key: gamesRailKey,
         child: EventGamesTable(
           tabId: gamesRailTabId,
+          phonePicker: compactWeb,
           onClose: compactWeb ? null : () => mainSplitController.collapse(0),
         ),
       ),
@@ -1603,9 +1643,13 @@ class _BoardPaneContent extends HookConsumerWidget {
             const BoardSettingsNew().notationInline,
       ),
     );
+    // A phone reads the moves as one flowing paragraph, as the phone app
+    // does, whatever the desktop's ladder setting.
     final notationLayoutController = useMemoized(
       () => ValueNotifier<NotationLayoutMode>(
-        notationInline ? NotationLayoutMode.inline : NotationLayoutMode.ladder,
+        notationInline || compactWeb
+            ? NotationLayoutMode.inline
+            : NotationLayoutMode.ladder,
       ),
       const <Object?>[],
     );
@@ -1615,11 +1659,11 @@ class _BoardPaneContent extends HookConsumerWidget {
     );
     useEffect(() {
       notationLayoutController.value =
-          notationInline
+          notationInline || compactWeb
               ? NotationLayoutMode.inline
               : NotationLayoutMode.ladder;
       return null;
-    }, [notationInline]);
+    }, [notationInline, compactWeb]);
     useEffect(() {
       return notationLayoutController.dispose;
     }, [notationLayoutController]);
@@ -1664,8 +1708,31 @@ class _BoardPaneContent extends HookConsumerWidget {
         (boardArgs?.eventGames.isNotEmpty ?? false) ||
         (boardArgs?.routeGames.isNotEmpty ?? false) ||
         (boardArgs?.databaseGames.isNotEmpty ?? false);
+    final phoneEventKey =
+        compactWeb && boardArgs?.eventPlayerScope == null
+            ? boardArgs?.eventGamesKey
+            : null;
     final hasGameRail =
-        hasLocalGameRail || (boardArgs == null && legacyHasGameRail);
+        hasLocalGameRail ||
+        phoneEventKey != null ||
+        (boardArgs == null && legacyHasGameRail);
+    // A direct game link can open with just a game and its event key.
+    // Start the adjacent round in the background. Keep its rows alive
+    // without rebuilding this board on every change to the other games.
+    if (phoneEventKey != null &&
+        isOnScreenSurface &&
+        (boardArgs?.routeGames.isEmpty ?? true) &&
+        (boardArgs?.databaseGames.isEmpty ?? true)) {
+      ref.listen(
+        eventRailGamesProvider(
+          EventRailGamesProviderKey(
+            ownerId: gamesRailTabId,
+            eventKey: phoneEventKey,
+          ),
+        ),
+        (_, _) {},
+      );
+    }
 
     // Prefer the active tab's own game id. For legacy flows that still go
     // through `pgnIntakeProvider`, use the import's game id when present.
@@ -4941,13 +5008,17 @@ class _BoardPaneContent extends HookConsumerWidget {
     // A collapsed games list (narrow windows start that way) has loaded
     // nothing; navigateActiveEventGame loads the event's games itself, so
     // the list stays as the user left it.
-    Future<void> navigateGameManually(int delta) async {
+    Future<void> navigateGameManually(
+      int delta, {
+      String? expectedGameId,
+    }) async {
       pauseAutoReplayForManualNavigation();
       await navigateActiveEventGame(
         ref,
         context: context,
         delta: delta,
         liveOnly: pictureInPictureMode,
+        expectedGameId: expectedGameId,
       );
     }
 
@@ -6533,10 +6604,16 @@ class _BoardPaneContent extends HookConsumerWidget {
       required ChessMovePointer activePointer,
       required ValueChanged<ChessMovePointer> onJump,
       required ValueNotifier<NotationLayoutMode> layoutModeController,
+      Widget? footer,
     }) {
       return NotationLadderView(
+        footer: footer,
+        phoneLayout: compactWeb && !pictureInPictureMode,
         game: chessGame.value,
         activePointer: activePointer,
+        // A phone names the game in its app bar and event info; the moves
+        // keep the header's height, as in the phone app.
+        showHeader: !(compactWeb && !pictureInPictureMode),
         // Notation stays mounted under Explorer; keep the cursor highlight.
         showActiveHighlight: shouldShowNotationActiveHighlight(
           rightRailActivePage: ref.read(
@@ -6849,6 +6926,213 @@ class _BoardPaneContent extends HookConsumerWidget {
     final gameRailInitialCollapsed =
         screenWidth < smallScreenWidthThreshold && !inRoundWall;
 
+    Future<void> toggleGameReport() async {
+      if (!allowGameAnalysis) return;
+      if (kIsWeb &&
+          !await showDesktopPremiumPaywall(
+            context,
+            accessContext: reportAccessContext,
+            surface: 'board_game_report',
+          )) {
+        return;
+      }
+      if (!context.mounted ||
+          currentReportRevealKey !=
+              (
+                reportActivation.value,
+                gameReportFingerprint(chessGame.value),
+              )) {
+        return;
+      }
+      reportRevealState.value =
+          reportRevealState.value.activate(currentReportRevealKey).toggle();
+      reportRevealRevision.value++;
+    }
+
+    final phoneLayout = compactWeb && !pictureInPictureMode;
+    useEffect(
+      () {
+        if (!phoneLayout || !isForegroundTab || activeGameId == null) {
+          return null;
+        }
+        // A swipe can open immediately from a summary with a PGN, before
+        // there is a hydrated source game. Combined events have no rail key.
+        final visitTourId =
+            boardTourId.isNotEmpty
+                ? boardTourId
+                : boardArgs?.eventGamesKey?.tourId ??
+                    _findSummaryById(
+                      boardArgs?.eventGames ?? const [],
+                      activeGameId,
+                    )?.tourId;
+        if (visitTourId == null || visitTourId.isEmpty) return null;
+        var current = true;
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (current && context.mounted) {
+            ref
+                .read(phoneRecentGamesProvider.notifier)
+                .opened(visitTourId, activeGameId);
+          }
+        });
+        return () => current = false;
+      },
+      [
+        phoneLayout,
+        isForegroundTab,
+        boardTourId,
+        activeGameId,
+        boardArgs?.eventGamesKey,
+        boardArgs?.eventGames,
+      ],
+    );
+    // Report, then Like, in one centred row right after the last move, inside
+    // the notation's scroll, as the phone app puts them. Same rules as the
+    // desktop's report toggle and like.
+    final phoneNotationFooter =
+        !phoneLayout
+            ? null
+            : PhoneNotationFooterActions(
+              children: [
+                if (allowGameAnalysis && !isLiveGame && gameLoaded)
+                  PhoneGameReportButton(
+                    state: phoneReportState,
+                    selected: gameReportVisible,
+                    onTap: () => unawaited(toggleGameReport()),
+                  ),
+                if (boardLikeAction != null && boardLikeGame != null)
+                  DesktopBoardLikeButton(
+                    key: ValueKey('phone-like:${boardLikeGame.likeId}'),
+                    game: boardLikeGame,
+                    phoneFooter: true,
+                  ),
+              ],
+            );
+    final phoneChrome =
+        !phoneLayout
+            ? null
+            : PhoneGameChrome(
+              title: phoneGameTitle(
+                white:
+                    pgnHeaders.value['White'] ??
+                    boardArgs?.sourceGame?.whitePlayer.name ??
+                    '',
+                black:
+                    pgnHeaders.value['Black'] ??
+                    boardArgs?.sourceGame?.blackPlayer.name ??
+                    '',
+                fallback:
+                    ref.watch(
+                      desktopTabsProvider.select(
+                        (state) => state.active?.title,
+                      ),
+                    ) ??
+                    'Analysis board',
+              ),
+              onBack: () => goBackFromPhoneGame(ref),
+              onCloseReport:
+                  gameReportVisible
+                      ? () => unawaited(toggleGameReport())
+                      : null,
+              onMore: openBoardContextMenu,
+              eventInfo: EventInfoPopover(
+                headers: pgnHeaders.value,
+                openTrigger: eventInfoTrigger.value,
+              ),
+              canGoBack: canBack,
+              canGoForward: canForward,
+              onPrevious: goPrevManually,
+              onNext: () => unawaited(goNextManually()),
+              onFirst: goFirstManually,
+              onLast: goLastManually,
+              hasUnseenLiveMove: hasUnseenMoves.value,
+              onFlip: () => flipped.value = !flipped.value,
+              engineOn:
+                  !ref.watch(
+                    boardAnalysisPreferencesProvider.select(
+                      (prefs) => prefs.paused,
+                    ),
+                  ),
+              onToggleEngine: () => unawaited(toggleEngineAction()),
+              explorer: phoneExplorer,
+              onPreviousGame:
+                  showGameRail ? () => navigateGameManually(-1) : null,
+              onNextGame: showGameRail ? () => navigateGameManually(1) : null,
+              // The game a swipe brings in beside the board: a still of its
+              // listed position, never a live board, and no position at all
+              // where opening it would ask for membership.
+              peekGame:
+                  !showGameRail
+                      ? null
+                      : (direction) {
+                        final peek = peekActiveEventGame(
+                          ref,
+                          delta: direction,
+                          liveOnly: pictureInPictureMode,
+                        );
+                        if (peek == null) return null;
+                        final game = peek.game;
+                        return PhoneGamePeek(
+                          open:
+                              () => navigateGameManually(
+                                direction,
+                                expectedGameId: game?.id,
+                              ),
+                          title:
+                              game == null
+                                  ? null
+                                  : phoneGameTitle(
+                                    white: game.whitePlayer,
+                                    black: game.blackPlayer,
+                                    fallback: 'Game',
+                                  ),
+                          subtitle:
+                              game == null
+                                  ? null
+                                  : [
+                                    if (game.roundLabel.isNotEmpty)
+                                      game.roundLabel,
+                                    if (game.boardNumber != null)
+                                      'Board ${game.boardNumber}',
+                                  ].join('  ·  '),
+                          preview:
+                              game == null
+                                  ? null
+                                  : Consumer(
+                                    builder: (context, ref, _) {
+                                      final settings =
+                                          ref
+                                              .watch(engineSettingsProviderNew)
+                                              .valueOrNull ??
+                                          const EngineSettings();
+                                      final prefs = ref.watch(
+                                        boardAnalysisPreferencesProvider,
+                                      );
+                                      return PhoneGamePeekPreview(
+                                        game: game,
+                                        access: watchPhoneGameAccess(
+                                          ref,
+                                          boardArgs,
+                                          game,
+                                        ),
+                                        flipped: flipped.value,
+                                        leftGauge:
+                                            shouldShowDesktopBoardEvalBar(
+                                              settings,
+                                              prefs,
+                                            ),
+                                        rightGauge:
+                                            shouldShowDesktopBoardTobyBar(
+                                              settings,
+                                              pgnHeaders.value['Variant'],
+                                              prefs,
+                                            ),
+                                      );
+                                    },
+                                  ),
+                        );
+                      },
+            );
+
     return Shortcuts(
       shortcuts: editableAwareShortcuts(shortcuts),
       child: Actions(
@@ -6864,6 +7148,7 @@ class _BoardPaneContent extends HookConsumerWidget {
           child: _BoardPaneSplitView(
             inRoundWall: inRoundWall,
             compact: compactWeb && !pictureInPictureMode,
+            phoneChrome: phoneChrome,
             gameId: videoGameId,
             stackedFlag: boardPaneStacked,
             controller: mainSplitController,
@@ -6919,6 +7204,7 @@ class _BoardPaneContent extends HookConsumerWidget {
                 dismissible: false,
                 child: BoardSurfaceLayout(
                   compact: compactWeb && !pictureInPictureMode,
+                  sideNavigation: !phoneLayout,
                   board: ValueListenableBuilder<int>(
                     valueListenable: explorerPreviewLineStep,
                     builder: (context, previewStep, _) {
@@ -7047,9 +7333,9 @@ class _BoardPaneContent extends HookConsumerWidget {
                       );
                     },
                   ),
+                  // The phone layout's bottom bar holds the move arrows.
                   navigation:
-                      (compactWeb && !pictureInPictureMode) ||
-                              (!boardFocusMode && showMoveNavigation)
+                      !phoneLayout && !boardFocusMode && showMoveNavigation
                           ? Column(
                             mainAxisSize: MainAxisSize.min,
                             children: [
@@ -7145,6 +7431,7 @@ class _BoardPaneContent extends HookConsumerWidget {
                                 activePointer: pointer.value,
                                 onJump: jumpToPointer,
                                 layoutModeController: notationLayoutController,
+                                footer: phoneNotationFooter,
                               ),
                             ),
                             builder: (context, previewStep, notationChild) {
@@ -7175,6 +7462,9 @@ class _BoardPaneContent extends HookConsumerWidget {
                               );
                               return NotationOpeningPanel(
                                 tabId: activeTabId,
+                                phoneLayout: phoneLayout,
+                                phoneExplorer:
+                                    phoneLayout ? phoneExplorer : null,
                                 explorerOpenByDefault:
                                     boardExplorerScope == null &&
                                     isForegroundTab &&
@@ -7302,32 +7592,7 @@ class _BoardPaneContent extends HookConsumerWidget {
                                 reportSelected: gameReportVisible,
                                 reportEnabled: true,
                                 showReport: allowGameAnalysis,
-                                onToggleReport: () async {
-                                  if (!allowGameAnalysis) return;
-                                  if (kIsWeb &&
-                                      !await showDesktopPremiumPaywall(
-                                        context,
-                                        accessContext: reportAccessContext,
-                                        surface: 'board_game_report',
-                                      )) {
-                                    return;
-                                  }
-                                  if (!context.mounted ||
-                                      currentReportRevealKey !=
-                                          (
-                                            reportActivation.value,
-                                            gameReportFingerprint(
-                                              chessGame.value,
-                                            ),
-                                          )) {
-                                    return;
-                                  }
-                                  reportRevealState.value =
-                                      reportRevealState.value
-                                          .activate(currentReportRevealKey)
-                                          .toggle();
-                                  reportRevealRevision.value++;
-                                },
+                                onToggleReport: toggleGameReport,
                                 leadingActions: boardLikeAction,
                                 secondaryActions: boardSecondaryActions,
                                 trailingActions: boardActions,
@@ -7398,6 +7663,8 @@ class _BoardPaneContent extends HookConsumerWidget {
                                     }
                                   },
                                   reportVisible: gameReportVisible,
+                                  reportStateSink:
+                                      phoneLayout ? phoneReportState : null,
                                   isForegroundTab: isForegroundSurface,
                                   autoAnalysisAllowed:
                                       allowGameAnalysis && isForegroundSurface,
@@ -7405,9 +7672,17 @@ class _BoardPaneContent extends HookConsumerWidget {
                                       pictureInPictureControl?.onPress,
                                   pictureInPictureSelected:
                                       currentGameIsInPictureInPicture,
-                                  headerTrailing: _BoardMoreActionsButton(
-                                    onPressed: openBoardContextMenu,
-                                  ),
+                                  // A phone has the menu in its app bar and
+                                  // the engine switch in its bottom bar;
+                                  // the settings are in the board menu.
+                                  headerTrailing:
+                                      phoneLayout
+                                          ? null
+                                          : _BoardMoreActionsButton(
+                                            onPressed: openBoardContextMenu,
+                                          ),
+                                  showSettings: !phoneLayout,
+                                  phoneLayout: phoneLayout,
                                   toby: showToby ? toby : null,
                                   tobyHeaderLabel: TobyHeaderLabel(
                                     target: tobyTarget,
@@ -11005,9 +11280,12 @@ class _BoardArea extends ConsumerWidget {
   static const double _tobyBarGap = _evalBarGap;
   static const double tobyBarReservation = _tobyBarWidth + _tobyBarGap;
 
-  double get _barGap => compact ? 6 : _evalBarGap;
-  double get _boardEvalReservation => _evalBarWidth + _barGap;
-  double get _boardTobyReservation => _tobyBarWidth + _barGap;
+  double get _barGap => compact ? kPhoneGaugeGap : _evalBarGap;
+  double get _playerGap => compact ? kPhoneBoardPlayerGap : headerGap;
+  double get _leftBarWidth => compact ? kPhoneGaugeWidth : _evalBarWidth;
+  double get _rightBarWidth => compact ? kPhoneGaugeWidth : _tobyBarWidth;
+  double get _boardEvalReservation => _leftBarWidth + _barGap;
+  double get _boardTobyReservation => _rightBarWidth + _barGap;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -11170,7 +11448,8 @@ class _BoardArea extends ConsumerWidget {
     final topRowHeight = chromeMetrics.topRowHeight;
     final bottomRowHeight = chromeMetrics.bottomRowHeight;
     final headerGapTotal = chromeMetrics.headerGapTotal;
-    final stripHeight = pictureInPicture ? 0.0 : BoardGameInfoStrip.height;
+    final stripHeight =
+        pictureInPicture || compact ? 0.0 : BoardGameInfoStrip.height;
     final extraVertical =
         topRowHeight + bottomRowHeight + headerGapTotal + stripHeight;
     final gameSummary =
@@ -11217,8 +11496,10 @@ class _BoardArea extends ConsumerWidget {
             : RegExp(r'^\d').hasMatch(pgnRound)
             ? 'Round $pgnRound'
             : pgnRound);
+    // On a phone the app bar names the game and the menu holds the rest,
+    // as in the phone app, so the board keeps the strip's height.
     final gameStrip =
-        pictureInPicture
+        pictureInPicture || compact
             ? null
             : BoardGameInfoStrip(
               tabId: tabId,
@@ -11482,7 +11763,7 @@ class _BoardArea extends ConsumerWidget {
                   final cornerBottom =
                       (constraints.maxHeight + boardSize + extraVertical) / 2 -
                       bottomRowHeight -
-                      _BoardArea.headerGap;
+                      _playerGap;
                   if (hasHeaders &&
                       !focusMode &&
                       hasResizeHandle &&
@@ -11508,7 +11789,7 @@ class _BoardArea extends ConsumerWidget {
                         boardWithBar: boardWithBar,
                         topRowHeight: topRowHeight + stripHeight,
                         bottomRowHeight: bottomRowHeight,
-                        headerGap: _BoardArea.headerGap,
+                        headerGap: _playerGap,
                       );
                   if (shouldClear) clearGraphicCommentaryForCurrentPosition();
                 },
@@ -11562,12 +11843,12 @@ class _BoardArea extends ConsumerWidget {
           if (showEvalBar) ...[
             SizedBox(
               key: e2eKey(E2eIds.boardEvalBar),
-              width: _evalBarWidth,
+              width: _leftBarWidth,
               height: boardSize,
               child: _BoardEvalBarSurface(
                 enabled: showEngineAnalysis,
                 fen: analysisFen,
-                width: _evalBarWidth,
+                width: _leftBarWidth,
                 height: boardSize,
                 isFlipped: flipped,
               ),
@@ -11584,6 +11865,7 @@ class _BoardArea extends ConsumerWidget {
               presentationWorkspace: pictureInPicture ? null : 'board:$tabId',
               presentationPlayers: presentationPlayers,
               pictureInPictureControl: pictureInPictureControl,
+              tapToMove: compact,
               liveClockGameId: isOnScreen && isLiveAtTip ? activeGameId : null,
               boardSize: boardSize,
               fen: fen,
@@ -11643,10 +11925,13 @@ class _BoardArea extends ConsumerWidget {
             : null;
 
     // The player rows sit over the board alone, clear of both bars.
-    final rowInsets = EdgeInsets.only(
-      left: showEvalBar ? _boardEvalReservation : 0.0,
-      right: showTobyBar ? _boardTobyReservation : 0.0,
-    );
+    final rowInsets =
+        compact
+            ? EdgeInsets.zero
+            : EdgeInsets.only(
+              left: showEvalBar ? _boardEvalReservation : 0.0,
+              right: showTobyBar ? _boardTobyReservation : 0.0,
+            );
     Widget chromeRow({required double height, required Widget? header}) {
       return SizedBox(
         width: boardWithBar,
@@ -11654,7 +11939,7 @@ class _BoardArea extends ConsumerWidget {
         child: Padding(
           padding: rowInsets,
           child: SizedBox(
-            width: boardSize,
+            width: compact ? boardWithBar : boardSize,
             child: Row(
               crossAxisAlignment: CrossAxisAlignment.center,
               children: [
@@ -11687,9 +11972,9 @@ class _BoardArea extends ConsumerWidget {
                     mainAxisSize: MainAxisSize.min,
                     children: [
                       chromeRow(height: topRowHeight, header: topHeader),
-                      SizedBox(height: _BoardArea.headerGap),
+                      SizedBox(height: _playerGap),
                       boardRow,
-                      SizedBox(height: _BoardArea.headerGap),
+                      SizedBox(height: _playerGap),
                       chromeRow(height: bottomRowHeight, header: bottomHeader),
                     ],
                   ),
@@ -11697,13 +11982,13 @@ class _BoardArea extends ConsumerWidget {
               ),
               if (showTobyBar)
                 Positioned(
-                  top: topRowHeight + _BoardArea.headerGap,
+                  top: topRowHeight + _playerGap,
                   right: 0,
-                  width: _tobyBarWidth,
+                  width: _rightBarWidth,
                   height: boardSize,
                   child: SizedBox(
                     key: e2eKey(E2eIds.boardTobyBar),
-                    width: _tobyBarWidth,
+                    width: _rightBarWidth,
                     height: boardSize,
                     child: TobyBarSurface(
                       target:
@@ -11716,7 +12001,7 @@ class _BoardArea extends ConsumerWidget {
                       result: tobyResult,
                       positionKey: tobyPositionKey,
                       flipped: flipped,
-                      width: _tobyBarWidth,
+                      width: _rightBarWidth,
                       height: boardSize,
                     ),
                   ),
@@ -11726,7 +12011,7 @@ class _BoardArea extends ConsumerWidget {
                   // Coordinates are inside the squares, not a separate gutter.
                   // Keep the target in the extreme 16px corner, away from the
                   // piece centre, and outside share exports.
-                  bottom: bottomRowHeight + _BoardArea.headerGap,
+                  bottom: bottomRowHeight + _playerGap,
                   right: showTobyBar ? _boardTobyReservation : 0.0,
                   child: SizedBox.square(dimension: 16, child: resizeHandle),
                 ),
@@ -11833,6 +12118,7 @@ class _BoardWithAnnotations extends ConsumerWidget {
     required this.presentationWorkspace,
     required this.presentationPlayers,
     required this.pictureInPictureControl,
+    this.tapToMove = false,
     required this.liveClockGameId,
     required this.boardSize,
     required this.fen,
@@ -11869,6 +12155,9 @@ class _BoardWithAnnotations extends ConsumerWidget {
   final String? presentationWorkspace;
   final Board3DPlayers? presentationPlayers;
   final BoardPictureInPictureControl? pictureInPictureControl;
+
+  /// A phone browser moves pieces by taps only, as the phone app does.
+  final bool tapToMove;
   final String? liveClockGameId;
   final double boardSize;
   final String fen;
@@ -12169,6 +12458,10 @@ class _BoardWithAnnotations extends ConsumerWidget {
                     fen: fen,
                     presentationWorkspace: presentationWorkspace,
                     showInlineViewSelector: false,
+                    pieceShiftMethod:
+                        tapToMove
+                            ? cg.PieceShiftMethod.tapTwoSquares
+                            : cg.PieceShiftMethod.either,
                     presentationPlayers: bezelPlayers,
                     pictureInPictureControl: pictureInPictureControl,
                     onProjectedAnnotation: projectAnnotation,
@@ -12685,16 +12978,23 @@ class DesktopBoardPlayerHeader extends HookConsumerWidget {
       ],
     );
     final body = Container(
-      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-      decoration: BoxDecoration(
-        color: kBlack2Color,
-        border: Border.symmetric(
-          horizontal: BorderSide(
-            color: kWhiteColor.withValues(alpha: 0.10),
-            width: 0.75,
-          ),
-        ),
+      padding: EdgeInsets.symmetric(
+        horizontal: compact ? 5 : 8,
+        vertical: compact ? 1 : 2,
       ),
+      // A phone's player rows sit on the page, as in the phone app.
+      decoration:
+          compact
+              ? null
+              : BoxDecoration(
+                color: kBlack2Color,
+                border: Border.symmetric(
+                  horizontal: BorderSide(
+                    color: kWhiteColor.withValues(alpha: 0.10),
+                    width: 0.75,
+                  ),
+                ),
+              ),
       // A phone-width browser board has no room for the photo and a name;
       // the name matters more, so the photo steps aside. The desktop app's
       // picture-in-picture window opens at 356 px and keeps its photos.
@@ -12702,6 +13002,21 @@ class DesktopBoardPlayerHeader extends HookConsumerWidget {
         builder:
             (context, constraints) => Row(
               children: [
+                // A phone shows the result as the phone app does: the
+                // side's score at the far left, in the win, loss or draw
+                // colour, rather than a chip beside the clock.
+                if (compact && result != null)
+                  Padding(
+                    padding: const EdgeInsets.only(right: 6),
+                    child: PhoneBoardResultMark(
+                      result: result!,
+                      customPoints: boardPlayerAwardedPoints(
+                        isWhite: isWhite,
+                        sourceGame: sourceGame,
+                        args: boardArgs,
+                      ),
+                    ),
+                  ),
                 if (!compact && (!kIsWeb || constraints.maxWidth >= 360)) ...[
                   Container(
                     key: const ValueKey<String>('desktop-board-player-avatar'),
@@ -12770,13 +13085,16 @@ class DesktopBoardPlayerHeader extends HookConsumerWidget {
                         (context, constraints) => Row(
                           children: [
                             Flexible(fit: FlexFit.loose, child: hoverPreview),
-                            if (rating > 0 && constraints.maxWidth >= 150) ...[
-                              const SizedBox(width: 8),
+                            if (rating > 0 &&
+                                constraints.maxWidth >=
+                                    (compact ? 92 : 150)) ...[
+                              SizedBox(width: compact ? 5 : 8),
                               Text(
-                                '($rating)',
+                                // The phone app reads "Carlsen 2830".
+                                compact ? '$rating' : '($rating)',
                                 style: TextStyle(
                                   color: kWhiteColor.withValues(alpha: 0.82),
-                                  fontSize: 13,
+                                  fontSize: compact ? 12 : 13,
                                   fontWeight: FontWeight.w500,
                                   fontFeatures: const [
                                     FontFeature.tabularFigures(),
@@ -12794,17 +13112,17 @@ class DesktopBoardPlayerHeader extends HookConsumerWidget {
                     sourceGame: sourceGame,
                     isWhite: isWhite,
                     isToMove: isToMove,
-                    result: result,
+                    result: compact ? null : result,
                     fallbackText: clockText ?? '',
                     compact: compact,
                   )
                 else if (hasUsableClockDisplay(clockText) ||
-                    result != null) ...[
+                    (!compact && result != null)) ...[
                   SizedBox(width: compact ? 6 : 10),
                   _PlayerClock(
                     text: clockText ?? '',
                     isToMove: isToMove,
-                    result: result,
+                    result: compact ? null : result,
                     compact: compact,
                     customPoints: boardPlayerAwardedPoints(
                       isWhite: isWhite,
@@ -13624,6 +13942,64 @@ class _LiveBoardPlayerClock extends ConsumerWidget {
 ///     `text`. Tabular-figures keeps every digit slot fixed during the
 ///     swap so the badge width never jitters.
 ///
+/// The phone app's result mark for one side of a finished game: its score
+/// ("1", "0", "½", or the event's own points) in the accent for a win, red
+/// for a loss and muted for a draw.
+class PhoneBoardResultMark extends StatelessWidget {
+  const PhoneBoardResultMark({
+    super.key,
+    required this.result,
+    this.customPoints,
+  });
+
+  final DesktopBoardPlayerResult result;
+
+  /// The event's own points for this side, when it scores games its way.
+  final double? customPoints;
+
+  /// The phone's rule (broadcast_custom_scoring.dart): the event's own
+  /// points when they differ from the standard score, else 1, 0 or ½.
+  static String labelFor(DesktopBoardPlayerResult result, double? points) {
+    final standard = switch (result) {
+      DesktopBoardPlayerResult.won => 1.0,
+      DesktopBoardPlayerResult.lost => 0.0,
+      DesktopBoardPlayerResult.draw => 0.5,
+    };
+    if (points != null && points != 0 && points != standard) {
+      return formatBroadcastScore(points);
+    }
+    return standard == .5 ? '½' : formatBroadcastScore(standard);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final label = labelFor(result, customPoints);
+    return Semantics(
+      label: switch (result) {
+        DesktopBoardPlayerResult.won => 'Won, $label',
+        DesktopBoardPlayerResult.lost => 'Lost, $label',
+        DesktopBoardPlayerResult.draw => 'Draw, $label',
+      },
+      excludeSemantics: true,
+      child: Text(
+        label,
+        key: const ValueKey('phone-board-result-mark'),
+        style: TextStyle(
+          color: switch (result) {
+            DesktopBoardPlayerResult.won => kPrimaryColor,
+            DesktopBoardPlayerResult.lost => kRedColor,
+            DesktopBoardPlayerResult.draw => kWhiteColor70,
+          },
+          fontSize: 15,
+          fontWeight: FontWeight.w600,
+          height: 1,
+          fontFeatures: const [FontFeature.tabularFigures()],
+        ),
+      ),
+    );
+  }
+}
+
 String _desktopBoardResultLabel(DesktopBoardPlayerResult result) {
   return switch (result) {
     DesktopBoardPlayerResult.won => 'WON',
@@ -13780,10 +14156,10 @@ class _PlayerClock extends StatelessWidget {
               if (fallbackText.isNotEmpty)
                 Container(
                   key: const Key('desktop-board-clock-segment'),
-                  height: 32,
+                  height: compact ? 28 : 32,
                   constraints:
                       compact
-                          ? const BoxConstraints(minWidth: 58, maxWidth: 72)
+                          ? const BoxConstraints(minWidth: 54, maxWidth: 66)
                           : const BoxConstraints(minWidth: 72),
                   padding: EdgeInsets.symmetric(horizontal: compact ? 6 : 12),
                   color: bg,

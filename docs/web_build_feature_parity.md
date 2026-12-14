@@ -184,7 +184,49 @@ and the browser's compositor-thread scrolling never applies:
 | Paid collections (22.61.0, Trello #1457) | Same, Stripe Checkout | A collection sold on its own (`offer.mode` `paid` or `paid_discount`) shows its price and one action, "Buy for $X", in the Premium paywall's frame (`collection_purchase_dialog.dart`). The `collection-purchase` edge function creates the Checkout Session and builds the return URLs. Desktop opens Checkout in the system browser after the `checkout.stripe.com` host check, sends `return_to` `desktop` (release) or `desktop-dev`, polls `confirm` every 3 s for up to 3 min while the dialog is open, offers "I've paid, check again", and takes `<urlScheme>://billing/collection-success|collection-cancel`. The browser leaves for Checkout in the same tab (`lib/web/collection_checkout_page*.dart`) and comes back to `/collections/<slug>?purchase=success&session_id=...`; `web_boot.dart` reads and strips those keys before `WebUrlSync` starts, and the signed-in shell confirms them. Only the server's `confirm` answer unlocks or celebrates ("It's yours."). Every collections read sends `offers=stripe`; the Mac App Store edition sends `offers=mac_app_store`, never sees a paid collection and never shows a price or a buy action |
 | Publishing collections (23.1.1, 23.1.2) | Same publisher surface | The browser shell runs the same `lib/desktop/` code: Library folder publishing (including the Author's channels field), and Collections' "My books" for accounts the console calls a publisher (`GET /api/superadmin/me`): create a draft book, edit details, cover and author photo, set the offer and PGN copy rules, edit the section tree, import a PGN file (browser file picker; `.gz` decoded in Dart, no `dart:io`), submit for review, unpublish, archive, restore, and read readers and sales (gamebase stats plus the `affiliate_collection_stats` RPC on the signed-in session). A reader account sees none of it. Live end-to-end verification still needs a publisher-granted E2E account: the configured E2E account holds no publisher role, so `/me` and create answer 403 and nothing is created |
 | Sidebar number shortcuts | Same as desktop | Cmd/Ctrl+1 through 9, then 0 follow the visible primary routes; labels and bindings share `desktop_main_routes.dart` |
-| Phone-sized browser | Touch layout on narrow screens and short landscape viewports | Home starts on Today. Existing workspaces retain Back, Search and Menu. The game workspace gives the board, moves, round games and available streams their own views. Library previews and single-game Play tools also have separate views. |
+| Phone-sized browser | Touch layout on narrow screens and short landscape viewports | Home starts on Today. Browsing pages share a navigation bar. Individual games use the space for board controls. See the phone sections below for gesture and history behavior. |
+
+## Phone navigation
+
+The Home, Events, Botvinnik and Menu controls also appear when a visitor
+lands directly on a browsing page, including a country ranking or a player
+profile. Jump to players scrolls past the country summary. Opening a player
+keeps the list mounted so that Back can restore the selected ranking and
+scroll position. The phone bar stays out of the way on a board, during
+active play, while typing and while chat is open. Home keeps its own
+scrolling bar.
+
+The sign-in screen has separate visitor controls. They open public pages
+for Home, Events and Botvinnik, keeping the web app's sign-in requirement
+intact. No temporary account is created. The public site's pages and the
+Flutter web app are still served separately.
+
+## Phone games
+
+Tap the title to browse the round, then tap a board to open it. Tap
+the current board or outside the picker to close it. Moving a piece
+takes two taps. A horizontal swipe over the board brings the adjacent
+game alongside it. A partial round shows a placeholder when the next
+pairing is uncertain. Each thumbnail waits for its own access decision
+before showing the position. The normal game-opening check still applies.
+Pinches and starts within 24 logical pixels of either edge are reserved
+for the browser.
+
+In portrait the engine lines and notation share the area below the
+board. On short screens the board shrinks within limits and the page
+can scroll. In landscape the moves sit beside the board. Swipe the
+notation or tap the book to open Explorer. Report and Like follow the
+last move inside the scrolling notation when available. The game bar
+also controls analysis, video or board orientation and move navigation.
+Hold a move arrow to jump to the beginning or end.
+
+A move or change of orientation updates the current game URL in place.
+Switching games adds a browser history entry. Use browser Back and
+Forward to revisit games, or tap the header arrow to return to the
+preceding workspace. Wide windows keep their per-position history.
+The event menu can reopen the last viewed game when it is still in
+the event list. This shortcut only retains game and tournament IDs in
+memory for the 16 most recently visited tournaments.
 
 ## Phone Home
 

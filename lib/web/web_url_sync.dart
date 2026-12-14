@@ -1,11 +1,14 @@
 import 'dart:async';
 import 'dart:js_interop';
+import 'dart:ui' show Size;
 
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:web/web.dart' as web;
 
 import 'package:chessever/desktop/events/desktop_events.dart';
 import 'package:chessever/desktop/news/news_links.dart';
+import 'package:chessever/desktop/shell/compact_web_layout.dart';
+import 'package:chessever/desktop/state/active_board_game.dart';
 import 'package:chessever/desktop/rankings/rankings_location.dart';
 import 'package:chessever/desktop/services/desktop_web_location.dart';
 import 'package:chessever/desktop/services/desktop_web_navigation.dart';
@@ -21,12 +24,14 @@ class _HistoryPage {
     this.path,
     this.workspaceStart,
     this.event,
+    this.board,
     this.restore,
   );
   final String? tabId;
   final String path;
   final int workspaceStart;
   final (TabKind, String)? event;
+  final ({String? game, String? selection})? board;
   final void Function() restore;
 }
 
@@ -56,7 +61,8 @@ class WebUrlSync {
   static String _mount = '/';
 
   /// Return from the current workspace using the browser entries we own.
-  /// Browser Back and Forward keep individual moves and event sections.
+  /// Browser Back and Forward keep event sections and game changes.
+  /// Wide layouts also keep individual positions.
   /// The compact header returns to the preceding workspace in one tap.
   static bool goBackFromWorkspace() {
     final container = _container;
@@ -133,6 +139,21 @@ class WebUrlSync {
     return generated;
   }
 
+  static ({String? game, String? selection})? _boardIdentity(
+    ProviderContainer container,
+  ) {
+    final tab = container.read(desktopTabsProvider).active;
+    if (tab == null || tab.kind != TabKind.board) return null;
+    final args = container.read(boardTabGameArgsByTabIdProvider)[tab.id];
+    return (
+      game: args?.gameId ?? args?.sourceGame?.gameId,
+      selection: args?.gameListSelectedId,
+    );
+  }
+
+  static Size _viewport() =>
+      Size(web.window.innerWidth.toDouble(), web.window.innerHeight.toDouble());
+
   static _HistoryPage _capture(
     ProviderContainer container,
     String path,
@@ -161,6 +182,7 @@ class WebUrlSync {
       path,
       continues ? previous.workspaceStart : workspaceStart,
       event,
+      _boardIdentity(container),
       captureDesktopWebPage(container),
     );
   }
@@ -180,7 +202,10 @@ class WebUrlSync {
     }
   }
 
-  static Future<void> start(ProviderContainer container) async {
+  static Future<void> start(
+    ProviderContainer container, {
+    Size Function() viewport = _viewport,
+  }) async {
     stop();
     final generation = _generation;
     _index = 0;
@@ -223,6 +248,17 @@ class WebUrlSync {
         final previous = _pages[_index];
         if (previous != null &&
             previous.tabId == container.read(desktopTabsProvider).activeId) {
+          // A move, flip or analysis branch updates the shared URL but
+          // never costs another Back gesture on a phone. Compare game IDs,
+          // since a variation can switch /games/<id> to /analysis?fen=...
+          // and a swipe can change games without changing tabs.
+          if (previous.board != null &&
+              isCompactWebViewport(viewport()) &&
+              previous.board == _boardIdentity(container)) {
+            _pages[_index] = _capture(container, path, previous.workspaceStart);
+            _stamp(path, replace: true);
+            return;
+          }
           final redirect = container.read(eventCanonicalizationProvider);
           if (redirect != null &&
               redirect.tabId == previous.tabId &&

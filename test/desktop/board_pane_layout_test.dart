@@ -271,7 +271,7 @@ PlayerHoverPreviewIdentity _previewPlayer(
     .singleWhere((player) => player.name == playerName);
 
 void main() {
-  testWidgets('compact player row fits a long clock and a result', (
+  testWidgets('compact player row fits a long clock and a phone result mark', (
     tester,
   ) async {
     await tester.pumpWidget(
@@ -300,7 +300,9 @@ void main() {
     );
     await tester.pumpAndSettle();
     expect(find.text('2:59:59').hitTestable(), findsOneWidget);
-    expect(find.text('DRAW').hitTestable(), findsOneWidget);
+    // Phone rows show the result as the phone app does: a mark at the far left.
+    expect(find.text('½').hitTestable(), findsOneWidget);
+    expect(find.text('DRAW'), findsNothing);
     expect(tester.takeException(), isNull);
   });
 

@@ -51,6 +51,7 @@ class Chessboard extends StatefulWidget with ChessboardGeometry {
     required this.orientation,
     this.onMove,
     this.onTouchedSquare,
+    this.waitForTap = false,
     this.shapes = const {},
     this.annotations = const {},
     this.backgroundSquareColors = const {},
@@ -81,6 +82,10 @@ class Chessboard extends StatefulWidget with ChessboardGeometry {
   /// This will be called even when the board is not interactable, with each [PointerDownEvent] that
   /// targets a square.
   final void Function(Square)? onTouchedSquare;
+
+  /// For a tap-only board inside a swipeable page. A swipe, scroll or pinch
+  /// must not select a piece or play a move on the initial pointer down.
+  final bool waitForTap;
 
   /// Optional set of [Shape] to be drawn on the board.
   final Set<Shape> shapes;
@@ -278,12 +283,17 @@ class _BoardState extends State<Chessboard> with TickerProviderStateMixin {
       ),
     ];
 
+    final waitForTap =
+        widget.waitForTap &&
+        settings.pieceShiftMethod == PieceShiftMethod.tapTwoSquares &&
+        !settings.drawShape.enable &&
+        !settings.moveOnRelease;
     final board = Listener(
       behavior: HitTestBehavior.opaque, // stops hit test traversal immediately
-      onPointerDown: _onPointerDown,
-      onPointerMove: _onPointerMove,
-      onPointerUp: _onPointerUp,
-      onPointerCancel: _onPointerCancel,
+      onPointerDown: waitForTap ? _startTap : _onPointerDown,
+      onPointerMove: waitForTap ? _trackTap : _onPointerMove,
+      onPointerUp: waitForTap ? _finishTap : _onPointerUp,
+      onPointerCancel: waitForTap ? _cancelTap : _onPointerCancel,
       child: SizedBox.square(
         key: const ValueKey('board-container'),
         dimension: widget.size,
@@ -553,6 +563,7 @@ class _BoardState extends State<Chessboard> with TickerProviderStateMixin {
 
   @override
   void dispose() {
+    _clearTap();
     _controller.drawnShapesNotifier.removeListener(_onDrawnShapesChange);
     _controller.premoveNotifier.removeListener(_onPremoveChange);
     _controller.removeListener(_onControllerChange);
@@ -607,6 +618,12 @@ class _BoardState extends State<Chessboard> with TickerProviderStateMixin {
   @override
   void didUpdateWidget(Chessboard oldBoard) {
     super.didUpdateWidget(oldBoard);
+    if (oldBoard.controller != widget.controller ||
+        oldBoard.orientation != widget.orientation ||
+        oldBoard.waitForTap != widget.waitForTap ||
+        oldBoard.size != widget.size) {
+      _clearTap();
+    }
     if (oldBoard.settings.drawShape.enable &&
         !widget.settings.drawShape.enable) {
       _drawModeLockOrigin = null;
@@ -798,6 +815,61 @@ class _BoardState extends State<Chessboard> with TickerProviderStateMixin {
     }
     final piece = pieces[selected!];
     return piece != null && (_isMovable(piece) || _isPremovable(piece));
+  }
+
+  PointerDownEvent? _tap;
+  String? _tapFen;
+
+  void _startTap(PointerDownEvent event) {
+    if (_tap != null) {
+      _clearTap();
+      return;
+    }
+    if (event.buttons != kPrimaryButton) return;
+    _tap = event;
+    _tapFen = _controller.game.fen;
+    // A pinch can start on the board and end outside its bounds.
+    GestureBinding.instance.pointerRouter.addGlobalRoute(_watchSecondPointer);
+  }
+
+  void _watchSecondPointer(PointerEvent event) {
+    if (event is PointerDownEvent && event.pointer != _tap?.pointer) {
+      _clearTap();
+    }
+  }
+
+  void _clearTap() {
+    if (_tap == null) return;
+    _tap = null;
+    _tapFen = null;
+    GestureBinding.instance.pointerRouter.removeGlobalRoute(
+      _watchSecondPointer,
+    );
+  }
+
+  void _trackTap(PointerEvent event) {
+    final down = _tap;
+    if (down == null || down.pointer != event.pointer) return;
+    final distance = (event.position - down.position).distance;
+    if (distance > kTouchSlop || distance > widget.squareSize / 2) {
+      _clearTap();
+    }
+  }
+
+  void _cancelTap(PointerCancelEvent event) {
+    if (_tap?.pointer == event.pointer) _clearTap();
+  }
+
+  void _finishTap(PointerUpEvent event) {
+    // Web browsers may coalesce all intermediate movement into the release.
+    _trackTap(event);
+    final down = _tap;
+    if (down == null || down.pointer != event.pointer) return;
+    final unchanged = _tapFen == _controller.game.fen;
+    _clearTap();
+    if (!mounted || !unchanged) return;
+    _onPointerDown(down);
+    _onPointerUp(event);
   }
 
   void _onPointerDown(PointerDownEvent details) {
@@ -1254,6 +1326,7 @@ class _BoardState extends State<Chessboard> with TickerProviderStateMixin {
 
   /// Cancels the current gesture and stops current selection/drag.
   void _cancelGesture() {
+    _clearTap();
     _clearPointerSamples();
     _dragAvatar?.end();
     _dragAvatar = null;

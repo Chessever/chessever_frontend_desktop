@@ -12,6 +12,9 @@ import 'package:chessever/desktop/state/board_pane_session.dart';
 import 'package:chessever/desktop/widgets/desktop_paywall_dialog.dart';
 import 'package:chessever/desktop/widgets/desktop_dialog_button.dart';
 import 'package:chessever/desktop/widgets/desktop_spinner.dart';
+import 'package:chessever/desktop/shell/compact_web_layout.dart';
+import 'package:chessever/desktop/widgets/phone_game_layout.dart'
+    show PhoneGameBackFrame;
 import 'package:chessever/theme/app_theme.dart';
 
 /// Browser clean boards recheck membership; admitted native sessions retain
@@ -62,6 +65,16 @@ class _DesktopBoardAccessGateState
 
   @override
   Widget build(BuildContext context) {
+    final gated = _gate(context);
+    // A phone game draws its own app bar; while the board cannot show
+    // (opening, locked), keep one with Back over the surface.
+    if (identical(gated, widget.child) || !isCompactWebLayout(context)) {
+      return gated;
+    }
+    return PhoneGameBackFrame(child: gated);
+  }
+
+  Widget _gate(BuildContext context) {
     final tabId = widget.tabId;
     final args = ref.watch(
       boardTabGameArgsByTabIdProvider.select((m) => m[tabId]),

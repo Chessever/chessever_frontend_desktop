@@ -1,6 +1,8 @@
 @TestOn('browser')
 library;
 
+import 'dart:ui' show Size;
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:web/web.dart' as web;
@@ -8,6 +10,10 @@ import 'package:web/web.dart' as web;
 import 'package:chessever/desktop/events/desktop_events.dart';
 import 'package:chessever/desktop/services/desktop_web_navigation.dart';
 import 'package:chessever/desktop/state/active_tournament.dart';
+import 'package:chessever/desktop/state/active_board_game.dart';
+import 'package:chessever/desktop/state/active_player.dart';
+import 'package:chessever/desktop/state/board_pane_session.dart';
+import 'package:chessever/screens/chessboard/analysis/chess_game.dart';
 import 'package:chessever/desktop/state/desktop_tabs.dart';
 import 'package:chessever/screens/group_event/model/tour_event_card_model.dart';
 import 'package:chessever/web/auth_return_location.dart';
@@ -56,6 +62,155 @@ void main() {
     await flush();
     expect(path(), url);
   }
+
+  Future<String> showGame(String gameId, {String? tab}) async {
+    final id =
+        tab ?? container.read(desktopTabsProvider.notifier).open(TabKind.board);
+    container.read(boardTabGameArgsByTabIdProvider.notifier).state = {
+      id: BoardTabGameArgs(
+        gameId: gameId,
+        pgn: '1. e4 e5 2. Nf3 *',
+        label: gameId,
+        whiteName: 'White',
+        blackName: 'Black',
+      ),
+    };
+    await flush();
+    expect(path(), '/games/$gameId');
+    return id;
+  }
+
+  Future<void> play(String tab, int ply, {bool flip = false}) async {
+    final args = container.read(boardTabGameArgsByTabIdProvider)[tab]!;
+    final chess = ChessGame.fromPgn(args.gameId!, args.pgn);
+    container.read(boardPaneSessionByTabIdProvider.notifier).state = {
+      tab: BoardPaneSession(
+        game: chess,
+        pointer: [if (ply > 0) ply - 1],
+        pgnHeaders: {},
+        flipped: flip,
+        loadedFrom: null,
+        lastAppliedPgn: null,
+        lastAppliedGameId: args.gameId,
+        lastAppliedInitialFenKey: null,
+        dirtySinceLoad: false,
+        hasUnseenMoves: false,
+        undoStack: [],
+      ),
+    };
+    await flush();
+  }
+
+  test(
+    'phone browser remembers one position per game and the calling round',
+    () async {
+      const directory = '/events?filter=fide&status=past&q=London';
+      const event = '/events/cup/games?round=R7';
+      history.replaceState(null, '', directory);
+      await WebUrlSync.start(container, viewport: () => const Size(390, 664));
+      await visit(event);
+      final tab = await showGame('EjfscMGB-1ct01mo');
+      await play(tab, 0);
+      await play(tab, 1);
+      await play(tab, 2, flip: true);
+      const first = '/games/EjfscMGB-1ct01mo?ply=2&flip=1';
+      expect(path(), first);
+      await showGame('UKMTO5qg', tab: tab);
+      await play(tab, 2);
+      await play(tab, 1);
+      const second = '/games/UKMTO5qg?ply=1';
+      expect(path(), second);
+      await traverse(() => history.back());
+      expect(path(), first);
+      expect(
+        container.read(boardTabGameArgsByTabIdProvider)[tab]?.gameId,
+        'EjfscMGB-1ct01mo',
+      );
+      expect(container.read(boardPaneSessionByTabIdProvider)[tab]?.pointer, [
+        1,
+      ]);
+      expect(
+        container.read(boardPaneSessionByTabIdProvider)[tab]?.flipped,
+        true,
+      );
+      await traverse(() => history.back());
+      expect(path(), event);
+      await traverse(() => history.forward());
+      expect(path(), first);
+      await traverse(() => history.forward());
+      expect(path(), second);
+      // The in-app arrow leaves the whole board, including any swiped games.
+      await headerBack();
+      expect(path(), event);
+      await headerBack();
+      expect(path(), directory);
+    },
+  );
+
+  test(
+    'direct rating-list entry survives a player, game, and Home visit',
+    () async {
+      const ranking = '/chess-players/country/norway?list=rapid&scope=all';
+      const player = '/player/magnus-carlsen/1503014/games';
+      history.replaceState(null, '', ranking);
+      await WebUrlSync.start(container, viewport: () => const Size(390, 664));
+      expect(path(), ranking);
+      final origin = container.read(desktopTabsProvider).activeId;
+      // A row already carries the player's FIDE identity. Keep the test
+      // independent of the live link resolver and use the row's action.
+      final profile = openPlayerProfileFromContainer(
+        container,
+        const PlayerProfileArgs(playerName: 'Carlsen, Magnus', fideId: 1503014),
+      );
+      container.read(playerProfileSectionByTabIdProvider.notifier).state = {
+        profile: PlayerProfileSection.games,
+      };
+      await flush();
+      expect(path(), player);
+      final tab = await showGame('UKMTO5qg');
+      await play(tab, 1);
+      await play(tab, 3, flip: true);
+      await headerBack();
+      expect(path(), player);
+      await headerBack();
+      expect(path(), ranking);
+      expect(container.read(desktopTabsProvider).activeId, origin);
+      await traverse(() => history.forward());
+      expect(path(), player);
+      await traverse(() => history.forward());
+      // At the current last move the canonical link follows live play
+      // and therefore omits ply. Forward still restores the selected move.
+      expect(path(), '/games/UKMTO5qg?flip=1');
+      expect(container.read(boardPaneSessionByTabIdProvider)[tab]?.pointer, [
+        2,
+      ]);
+      await headerBack();
+      await headerBack();
+      container.read(desktopTabsProvider.notifier).showHome();
+      await flush();
+      expect(container.read(desktopTabsProvider).isHomeVisible, isTrue);
+      await traverse(() => history.back());
+      expect(path(), ranking);
+      expect(container.read(desktopTabsProvider).activeId, origin);
+    },
+  );
+
+  test('resize to wide keeps move-by-move browser history', () async {
+    history.replaceState(null, '', '/events');
+    var viewport = const Size(740, 360);
+    await WebUrlSync.start(container, viewport: () => viewport);
+    final tab = await showGame('UKMTO5qg');
+    await play(tab, 1);
+    viewport = const Size(1400, 900);
+    await play(tab, 2);
+    await play(tab, 3);
+    await traverse(() => history.back());
+    expect(path(), '/games/UKMTO5qg?ply=2');
+    await traverse(() => history.back());
+    expect(path(), '/games/UKMTO5qg?ply=1');
+    await traverse(() => history.back());
+    expect(path(), '/events');
+  });
 
   test(
     'event Back keeps the filtered directory, browser navigation keeps sections',

@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:math' as math;
 
+import 'package:chessever/desktop/auth/phone_visitor_dock.dart';
 import 'package:chessever/desktop/auth/web_sign_in_public_data.dart';
 import 'package:chessever/desktop/auth/web_sign_in_events_data.dart';
 import 'package:chessever/desktop/news/news_content.dart';
@@ -136,7 +137,6 @@ class _WebSignInPreviewGateState extends State<WebSignInPreviewGate> {
       _publicData.events().then(PublicEventsPreview.fromJson);
   final FocusScopeNode _authFocus = FocusScopeNode(
     debugLabel: 'Required web sign-in',
-    traversalEdgeBehavior: TraversalEdgeBehavior.closedLoop,
   );
 
   Widget _destination(WebSignInPreviewLocation location) {
@@ -184,6 +184,31 @@ class _WebSignInPreviewGateState extends State<WebSignInPreviewGate> {
   @override
   Widget build(BuildContext context) {
     final appUri = widget.location ?? webAppUri(Uri.base, webMountPath);
+    final compact = isCompactWebViewport(MediaQuery.sizeOf(context));
+    _authFocus.traversalEdgeBehavior =
+        compact
+            ? TraversalEdgeBehavior.parentScope
+            : TraversalEdgeBehavior.closedLoop;
+    final content = _content(context, appUri, compact);
+    if (!compact) return content;
+    return ColoredBox(
+      color: kBackgroundColor,
+      child: Column(
+        children: [
+          Expanded(child: content),
+          SafeArea(
+            top: false,
+            child: PhoneVisitorDock(
+              location: appUri,
+              open: (uri) => openSitePageInBrowser(context, uri, sameTab: true),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _content(BuildContext context, Uri appUri, bool compact) {
     final news = NewsLink.fromAppLocation(appUri);
     if (news != null && !news.publisher.isAuxiliary) {
       return _PublicNewsPage(key: ValueKey(appUri.path), link: news);
@@ -226,7 +251,6 @@ class _WebSignInPreviewGateState extends State<WebSignInPreviewGate> {
         ),
       );
     }
-    final compact = isCompactWebViewport(MediaQuery.sizeOf(context));
     final location = WebSignInPreviewLocation.fromUri(appUri);
     return PopScope(
       canPop: false,

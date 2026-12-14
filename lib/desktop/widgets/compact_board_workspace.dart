@@ -246,16 +246,24 @@ class BoardSurfaceLayout extends StatelessWidget {
     required this.compact,
     required this.board,
     required this.navigation,
+    this.sideNavigation = true,
   });
 
   final bool compact;
   final Widget board;
   final Widget? navigation;
 
+  /// Whether a short, wide phone moves [navigation] beside the board. The
+  /// phone game view keeps its move controls in its own bar instead.
+  final bool sideNavigation;
+
   @override
   Widget build(BuildContext context) {
     final controls = navigation;
-    if (compact && controls != null && isWideCompactBoardLayout(context)) {
+    if (compact &&
+        sideNavigation &&
+        controls != null &&
+        isWideCompactBoardLayout(context)) {
       return Row(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -266,6 +274,9 @@ class BoardSurfaceLayout extends StatelessWidget {
       );
     }
     return Column(
+      // Compact boards size to their content: the phone game view scrolls
+      // under them and must not get a viewport-tall gap.
+      mainAxisSize: compact ? MainAxisSize.min : MainAxisSize.max,
       children: [
         Flexible(fit: compact ? FlexFit.loose : FlexFit.tight, child: board),
         if (controls != null) controls,

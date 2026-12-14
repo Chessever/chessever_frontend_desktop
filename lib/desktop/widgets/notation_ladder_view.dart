@@ -70,6 +70,7 @@ typedef _NotationPositionAspect = ({String pointer, String position});
 
 class _NotationPositionMarkers extends InheritedModel<_NotationPositionAspect> {
   const _NotationPositionMarkers({
+    required this.phone,
     required this.positionArrowKeys,
     required this.timings,
     required this.transpositions,
@@ -78,6 +79,7 @@ class _NotationPositionMarkers extends InheritedModel<_NotationPositionAspect> {
   });
 
   final Set<String> positionArrowKeys;
+  final bool phone;
   final NotationMoveTimingIndex timings;
   final _TranspositionIndex transpositions;
   final ValueChanged<ChessMovePointer> onJump;
@@ -93,7 +95,8 @@ class _NotationPositionMarkers extends InheritedModel<_NotationPositionAspect> {
 
   @override
   bool updateShouldNotify(covariant _NotationPositionMarkers oldWidget) {
-    return timings != oldWidget.timings ||
+    return phone != oldWidget.phone ||
+        timings != oldWidget.timings ||
         !setEquals(positionArrowKeys, oldWidget.positionArrowKeys) ||
         transpositions != oldWidget.transpositions ||
         onJump != oldWidget.onJump;
@@ -104,7 +107,7 @@ class _NotationPositionMarkers extends InheritedModel<_NotationPositionAspect> {
     covariant _NotationPositionMarkers oldWidget,
     Set<_NotationPositionAspect> dependencies,
   ) {
-    if (onJump != oldWidget.onJump) return true;
+    if (phone != oldWidget.phone || onJump != oldWidget.onJump) return true;
     for (final aspect in dependencies) {
       final pointer = NotationPointer.decode(aspect.pointer);
       final before = oldWidget.timings.at(pointer);
@@ -304,8 +307,10 @@ class NotationLadderView extends StatefulWidget {
     this.visibleMoveOrderController,
     this.variationCollapseController,
     this.showHeader = true,
+    this.phoneLayout = false,
     this.headerTrailing,
     this.positionArrowKeys = const <String>{},
+    this.footer,
   });
 
   /// Optional external controller for the ladder/inline toggle. When
@@ -319,12 +324,18 @@ class NotationLadderView extends StatefulWidget {
   /// Whether to show the notation header chrome (title, collapse/expand, help).
   /// Compact previews can hide it while keeping the same move rendering.
   final bool showHeader;
+  final bool phoneLayout;
 
   /// Optional caller-owned action at the far right of the metadata/ECO row.
   final Widget? headerTrailing;
 
   /// Normalized position keys that have user-drawn arrows/circles.
   final Set<String> positionArrowKeys;
+
+  /// Shown inside the moves' scroll, right after the last move, so it
+  /// scrolls with them: the phone game's Report and Like, as in the phone
+  /// app. Null on desktop.
+  final Widget? footer;
 
   /// Optional sink for the exact visible move-token traversal order rendered
   /// by this widget after expand/collapse state is applied. Board-level
@@ -835,6 +846,7 @@ class _NotationLadderViewState extends State<NotationLadderView> {
     final transpositions = _cachedTranspositions;
 
     return _NotationPositionMarkers(
+      phone: widget.phoneLayout,
       positionArrowKeys: widget.positionArrowKeys,
       timings: _cachedTimings!,
       transpositions: transpositions,
@@ -865,80 +877,106 @@ class _NotationLadderViewState extends State<NotationLadderView> {
                 child:
                     mainline.isEmpty
                         ? widget.game.rootComments.isEmpty
-                            ? const _EmptyLadderHint()
+                            ? widget.footer == null
+                                ? const _EmptyLadderHint()
+                                : SingleChildScrollView(
+                                  child: Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.stretch,
+                                    children: [
+                                      const _EmptyLadderHint(),
+                                      widget.footer!,
+                                    ],
+                                  ),
+                                )
                             : DesktopScrollHost(
                               child: SingleChildScrollView(
-                                child: _MoveComments(
-                                  depth: 0,
-                                  comments:
-                                      _effectiveAnnotationsHidden
-                                          ? const []
-                                          : _cleanPgnComments(
-                                            widget.game.rootComments,
-                                          ),
+                                child: _WithNotationFooter(
+                                  footer: widget.footer,
+                                  child: _MoveComments(
+                                    depth: 0,
+                                    comments:
+                                        _effectiveAnnotationsHidden
+                                            ? const []
+                                            : _cleanPgnComments(
+                                              widget.game.rootComments,
+                                            ),
+                                  ),
                                 ),
                               ),
                             )
                         : _layoutMode == NotationLayoutMode.inline
                         ? SingleChildScrollView(
                           controller: _scroll,
-                          physics: const DesktopScrollPhysics(),
-                          padding: const EdgeInsets.fromLTRB(12, 10, 12, 18),
+                          physics:
+                              widget.phoneLayout
+                                  ? const ClampingScrollPhysics(
+                                    parent: AlwaysScrollableScrollPhysics(),
+                                  )
+                                  : const DesktopScrollPhysics(),
+                          padding:
+                              widget.phoneLayout
+                                  ? const EdgeInsets.fromLTRB(12, 4, 12, 4)
+                                  : const EdgeInsets.fromLTRB(12, 10, 12, 18),
                           // Scrolling (the active move is brought into view
                           // on every step) then moves a recorded layer
                           // instead of repainting every move in the list.
-                          child: RepaintBoundary(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.stretch,
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                if (!_effectiveAnnotationsHidden &&
-                                    widget.game.rootComments.isNotEmpty)
-                                  _MoveComments(
-                                    depth: 0,
-                                    comments: _cleanPgnComments(
-                                      widget.game.rootComments,
+                          child: _WithNotationFooter(
+                            footer: widget.footer,
+                            child: RepaintBoundary(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.stretch,
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  if (!_effectiveAnnotationsHidden &&
+                                      widget.game.rootComments.isNotEmpty)
+                                    _MoveComments(
+                                      depth: 0,
+                                      comments: _cleanPgnComments(
+                                        widget.game.rootComments,
+                                      ),
+                                    ),
+                                  KeyedSubtree(
+                                    key: _inlineNotationKey,
+                                    child: _InlineNotationBlock(
+                                      line: mainline,
+                                      pointerPrefix: const <int>[],
+                                      depth: 0,
+                                      isMainlineRoot: true,
+                                      startPly: startingPly,
+                                      activePointer: displayActivePointer,
+                                      activeKey: _activeKey,
+                                      onJump: widget.onJump,
+                                      lichessAnnotations:
+                                          widget.lichessAnnotations,
+                                      userNags: widget.userNags,
+                                      onSetUserQualityNag:
+                                          widget.onSetUserQualityNag,
+                                      onToggleUserNag: widget.onToggleUserNag,
+                                      onToggleMoveNag: widget.onToggleMoveNag,
+                                      onClearUserNags: widget.onClearUserNags,
+                                      onClearMoveNags: widget.onClearMoveNags,
+                                      onSetMoveComment: widget.onSetMoveComment,
+                                      onPromoteVariation:
+                                          widget.onPromoteVariation,
+                                      onDeleteVariation:
+                                          widget.onDeleteVariation,
+                                      onTrimContinuation:
+                                          widget.onTrimContinuation,
+                                      forcedOpenIds: forcedOpenIds,
+                                      collapsedIds: _collapsed,
+                                      expandedIds: _expanded,
+                                      onToggleCollapsed: _toggleCollapsed,
+                                      autoCollapseDepth: autoCollapseDepth,
+                                      autoCollapseMoveThreshold:
+                                          widget.autoCollapseMoveThreshold,
+                                      useFigurine: widget.useFigurine,
+                                      pieceAssets: widget.pieceAssets,
+                                      trailingResult: gameResult,
                                     ),
                                   ),
-                                KeyedSubtree(
-                                  key: _inlineNotationKey,
-                                  child: _InlineNotationBlock(
-                                    line: mainline,
-                                    pointerPrefix: const <int>[],
-                                    depth: 0,
-                                    isMainlineRoot: true,
-                                    startPly: startingPly,
-                                    activePointer: displayActivePointer,
-                                    activeKey: _activeKey,
-                                    onJump: widget.onJump,
-                                    lichessAnnotations:
-                                        widget.lichessAnnotations,
-                                    userNags: widget.userNags,
-                                    onSetUserQualityNag:
-                                        widget.onSetUserQualityNag,
-                                    onToggleUserNag: widget.onToggleUserNag,
-                                    onToggleMoveNag: widget.onToggleMoveNag,
-                                    onClearUserNags: widget.onClearUserNags,
-                                    onClearMoveNags: widget.onClearMoveNags,
-                                    onSetMoveComment: widget.onSetMoveComment,
-                                    onPromoteVariation:
-                                        widget.onPromoteVariation,
-                                    onDeleteVariation: widget.onDeleteVariation,
-                                    onTrimContinuation:
-                                        widget.onTrimContinuation,
-                                    forcedOpenIds: forcedOpenIds,
-                                    collapsedIds: _collapsed,
-                                    expandedIds: _expanded,
-                                    onToggleCollapsed: _toggleCollapsed,
-                                    autoCollapseDepth: autoCollapseDepth,
-                                    autoCollapseMoveThreshold:
-                                        widget.autoCollapseMoveThreshold,
-                                    useFigurine: widget.useFigurine,
-                                    pieceAssets: widget.pieceAssets,
-                                    trailingResult: gameResult,
-                                  ),
-                                ),
-                              ],
+                                ],
+                              ),
                             ),
                           ),
                         )
@@ -946,37 +984,40 @@ class _NotationLadderViewState extends State<NotationLadderView> {
                           controller: _scroll,
                           physics: const DesktopScrollPhysics(),
                           padding: const EdgeInsets.symmetric(vertical: 8),
-                          child: RepaintBoundary(
-                            child: _LineBlock(
-                              line: mainline,
-                              pointerPrefix: const <int>[],
-                              depth: 0,
-                              isMainlineRoot: true,
-                              startPly: startingPly,
-                              activePointer: displayActivePointer,
-                              activeKey: _activeKey,
-                              onJump: widget.onJump,
-                              lichessAnnotations: widget.lichessAnnotations,
-                              userNags: widget.userNags,
-                              onSetUserQualityNag: widget.onSetUserQualityNag,
-                              onToggleUserNag: widget.onToggleUserNag,
-                              onToggleMoveNag: widget.onToggleMoveNag,
-                              onClearUserNags: widget.onClearUserNags,
-                              onClearMoveNags: widget.onClearMoveNags,
-                              onSetMoveComment: widget.onSetMoveComment,
-                              onPromoteVariation: widget.onPromoteVariation,
-                              onDeleteVariation: widget.onDeleteVariation,
-                              onTrimContinuation: widget.onTrimContinuation,
-                              forcedOpenIds: forcedOpenIds,
-                              collapsedIds: _collapsed,
-                              expandedIds: _expanded,
-                              onToggleCollapsed: _toggleCollapsed,
-                              autoCollapseDepth: autoCollapseDepth,
-                              autoCollapseMoveThreshold:
-                                  widget.autoCollapseMoveThreshold,
-                              useFigurine: widget.useFigurine,
-                              pieceAssets: widget.pieceAssets,
-                              gameResult: gameResult,
+                          child: _WithNotationFooter(
+                            footer: widget.footer,
+                            child: RepaintBoundary(
+                              child: _LineBlock(
+                                line: mainline,
+                                pointerPrefix: const <int>[],
+                                depth: 0,
+                                isMainlineRoot: true,
+                                startPly: startingPly,
+                                activePointer: displayActivePointer,
+                                activeKey: _activeKey,
+                                onJump: widget.onJump,
+                                lichessAnnotations: widget.lichessAnnotations,
+                                userNags: widget.userNags,
+                                onSetUserQualityNag: widget.onSetUserQualityNag,
+                                onToggleUserNag: widget.onToggleUserNag,
+                                onToggleMoveNag: widget.onToggleMoveNag,
+                                onClearUserNags: widget.onClearUserNags,
+                                onClearMoveNags: widget.onClearMoveNags,
+                                onSetMoveComment: widget.onSetMoveComment,
+                                onPromoteVariation: widget.onPromoteVariation,
+                                onDeleteVariation: widget.onDeleteVariation,
+                                onTrimContinuation: widget.onTrimContinuation,
+                                forcedOpenIds: forcedOpenIds,
+                                collapsedIds: _collapsed,
+                                expandedIds: _expanded,
+                                onToggleCollapsed: _toggleCollapsed,
+                                autoCollapseDepth: autoCollapseDepth,
+                                autoCollapseMoveThreshold:
+                                    widget.autoCollapseMoveThreshold,
+                                useFigurine: widget.useFigurine,
+                                pieceAssets: widget.pieceAssets,
+                                gameResult: gameResult,
+                              ),
                             ),
                           ),
                         ),
@@ -4218,7 +4259,8 @@ class _LadderChipState extends State<_LadderChip>
       widget.pointer,
       positionKey,
     );
-    final timing = markers?.timings.at(widget.pointer);
+    final phone = markers?.phone ?? false;
+    final timing = phone ? null : markers?.timings.at(widget.pointer);
     final elapsedLabel = timing?.label;
     final fg =
         widget.selected
@@ -4271,7 +4313,14 @@ class _LadderChipState extends State<_LadderChip>
     // it still wins over depth-tinted variation blocks beneath it.
     final isDeepVariation = widget.depth >= 2;
     final double sanFontSize;
-    if (widget.compact) {
+    if (phone) {
+      sanFontSize =
+          isDeepVariation
+              ? 12
+              : isVariation
+              ? 12.5
+              : 13;
+    } else if (widget.compact) {
       if (widget.mainlineDominant) {
         sanFontSize = 13.5;
       } else if (isDeepVariation) {
@@ -4285,6 +4334,8 @@ class _LadderChipState extends State<_LadderChip>
     final FontWeight sanWeight;
     if (widget.selected) {
       sanWeight = FontWeight.w800;
+    } else if (phone && !isVariation) {
+      sanWeight = FontWeight.w700;
     } else if (widget.mainlineDominant) {
       sanWeight = FontWeight.w800;
     } else if (widget.variationHead) {
@@ -4303,6 +4354,8 @@ class _LadderChipState extends State<_LadderChip>
           widget.san,
           style: TextStyle(
             color: sanColor,
+            fontFamily:
+                phone ? DefaultTextStyle.of(context).style.fontFamily : null,
             fontSize: sanFontSize,
             fontWeight: sanWeight,
             fontStyle: isDeepVariation ? FontStyle.italic : FontStyle.normal,
@@ -4336,7 +4389,7 @@ class _LadderChipState extends State<_LadderChip>
     // Timing is presentation-only; stored remaining clocks stay unchanged.
     // Do not switch units halfway through a game when bonus timing is unclear.
     final clockText =
-        elapsedLabel == null && timing?.isPeriodTransition != true
+        !phone && elapsedLabel == null && timing?.isPeriodTransition != true
             ? widget.clockText
             : null;
     final children = <Widget>[
@@ -4412,11 +4465,21 @@ class _LadderChipState extends State<_LadderChip>
         onExit: (_) => setStateAfterPointerEvent(() => _hovered = false),
         child: GestureDetector(
           onTap: widget.onTap,
+          onLongPressStart:
+              phone
+                  ? (details) =>
+                      _showContextMenu(context, details.globalPosition)
+                  : null,
           onSecondaryTapUp:
               (details) => _showContextMenu(context, details.globalPosition),
           behavior: HitTestBehavior.opaque,
           child: Container(
-            height: isVariation ? 22 : 24,
+            height:
+                phone
+                    ? 26
+                    : isVariation
+                    ? 22
+                    : 24,
             padding: EdgeInsets.symmetric(horizontal: widget.compact ? 6 : 8),
             alignment: Alignment.centerLeft,
             decoration: BoxDecoration(
@@ -4901,6 +4964,25 @@ class _LadderResultLine extends StatelessWidget {
           ],
         ),
       ),
+    );
+  }
+}
+
+/// The moves, then [footer] right under them in the same scroll.
+class _WithNotationFooter extends StatelessWidget {
+  const _WithNotationFooter({required this.footer, required this.child});
+
+  final Widget? footer;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    final footer = this.footer;
+    if (footer == null) return child;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      mainAxisSize: MainAxisSize.min,
+      children: [child, footer],
     );
   }
 }

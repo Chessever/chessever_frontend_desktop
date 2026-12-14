@@ -3360,7 +3360,10 @@ class _Empty extends StatelessWidget {
     final action = onAction;
     final hasAction = label.isNotEmpty && action != null;
     return Center(
-      child: Padding(
+      // A long failure message in a short pane (a phone's Explorer) scrolls
+      // rather than overflow.
+      child: SingleChildScrollView(
+        primary: false,
         padding: const EdgeInsets.all(20),
         child: Column(
           mainAxisSize: MainAxisSize.min,

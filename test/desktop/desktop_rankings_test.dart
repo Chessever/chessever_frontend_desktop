@@ -1,4 +1,11 @@
 import 'dart:convert';
+import 'dart:io';
+
+import 'package:chessever/chat/botvinnik_provider.dart';
+import 'package:chessever/desktop/shell/compact_web_layout.dart';
+import 'package:chessever/desktop/shell/compact_web_chrome.dart';
+import 'package:chessever/desktop/shell/phone_web_home.dart';
+import 'package:chessever/theme/app_theme.dart' show kBackgroundColor;
 
 import 'package:chessever/desktop/panes/players_pane.dart';
 import 'package:chessever/desktop/rankings/rankings_location.dart';
@@ -21,6 +28,13 @@ import 'package:forui/forui.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
+
+import 'support/phone_screenshots.dart';
+
+class _ChatEnabled extends BotvinnikEnabledNotifier {
+  @override
+  Future<bool> build() async => true;
+}
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -117,6 +131,207 @@ void main() {
       );
     },
   );
+
+  for (final size in const [Size(320, 568), Size(390, 664), Size(740, 360)]) {
+    testWidgets(
+      'phone country list keeps the player in view after Back at $size',
+      (tester) async {
+        tester.view.devicePixelRatio = 1;
+        tester.view.physicalSize = size;
+        addTearDown(tester.view.reset);
+        final shots = Platform.environment['PHONE_SHOTS_DIR'];
+        if (shots != null) await tester.runAsync(loadPhoneFonts);
+        var playerLoads = 0;
+        final client = MockClient((request) async {
+          final endpoint = request.url.pathSegments.last;
+          if (endpoint == 'NOR') playerLoads++;
+          return http.Response(
+            jsonEncode(switch (endpoint) {
+              'federations' => {
+                'federations': [
+                  {
+                    'code': 'NOR',
+                    'name': 'Norway',
+                    'slug': 'norway',
+                    'rank': 12,
+                    'topTenAverage': 2641,
+                  },
+                ],
+              },
+              'overview' => {
+                'ratedPlayers': 2540,
+                'grandmasters': 18,
+                'women': 190,
+                'juniors': 271,
+                'dataMonth': 'December 2026',
+                'topRatedPlayerName': 'Carlsen, Magnus',
+                'topRatedPlayerRating': 2830,
+                'topTenAverage': 2630,
+                'newsCount': 3,
+                'events': [],
+              },
+              _ => {
+                'players': [
+                  for (final (i, name)
+                      in [
+                        'Carlsen, Magnus',
+                        'Christiansen, Johan-Sebastian',
+                        'Tari, Aryan',
+                        'Hammer, Jon Ludvig',
+                        'Urkedal, Frode',
+                        'Tregubov, Pavel',
+                        'Agdestein, Simen',
+                        'Hauge, Li Chao',
+                        'Lie, Kjetil A.',
+                        'Gausel, Einar',
+                        'Bae, Torstein',
+                        'Johannessen, Leif Erlend',
+                        'Moen, Ingrid',
+                      ].indexed)
+                    {
+                      'fideid': 1503014 + i,
+                      'name': name,
+                      'title': 'GM',
+                      'rating': 2800 - i * 15,
+                      'rapid_rating': 2830 - i * 23,
+                      'country': 'NOR',
+                      'birthday': 1990 + i,
+                      'rapid_peak_rating': 2860 - i * 18,
+                      'rapid_peak_rating_period': '2025-10-01',
+                      if (i == 1) 'flag': 'i',
+                    },
+                ],
+                'nextCursor': null,
+              },
+            }),
+            200,
+          );
+        });
+        final container = ProviderContainer(
+          overrides: [
+            rankingsReaderProvider.overrideWithValue(
+              RankingsReader(client, rankingsApiBase(inBrowser: false)),
+            ),
+            botvinnikEnabledProvider.overrideWith(_ChatEnabled.new),
+            phoneHasAccountProvider.overrideWith((_) => false),
+          ],
+        );
+        addTearDown(container.dispose);
+        const path = '/chess-players/country/norway?list=rapid&scope=all';
+        expect(
+          await openDesktopWebLocation(Uri.parse(path), container),
+          isTrue,
+        );
+        final back = captureDesktopWebPage(container);
+        final key = GlobalKey();
+        await tester.pumpWidget(
+          UncontrolledProviderScope(
+            container: container,
+            child: MaterialApp(
+              theme: ThemeData.dark().copyWith(
+                scaffoldBackgroundColor: kBackgroundColor,
+              ),
+              home: FTheme(
+                data: FThemes.zinc.dark,
+                child: CompactWebLayout(
+                  enabled: true,
+                  child: RepaintBoundary(
+                    key: phoneShotKey,
+                    child: Material(
+                      color: kBackgroundColor,
+                      child: Consumer(
+                        builder: (context, ref, _) {
+                          final tabs = ref.watch(desktopTabsProvider);
+                          return Column(
+                            children: [
+                              CompactWebToolbar(
+                                title: 'Rankings',
+                                onBack: back,
+                                onSearch: () {},
+                                onMenu: () {},
+                              ),
+                              Expanded(
+                                child: DesktopWorkspaceStack(
+                                  tabs: tabs.tabs,
+                                  activeId: tabs.activeId,
+                                  feedbackScreenshotKey: key,
+                                  contentBuilder:
+                                      (tab) =>
+                                          tab.kind == TabKind.rankings
+                                              ? RankingsPane(tabId: tab.id)
+                                              : Text(tab.kind.name),
+                                ),
+                              ),
+                              PhoneWorkspaceDock(
+                                tabs: tabs,
+                                onEvents: () {},
+                                onProfile: () {},
+                                onBotvinnik: () {},
+                              ),
+                            ],
+                          );
+                        },
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+        if (shots != null) {
+          await capturePhoneShot(
+            tester,
+            shots,
+            'country-top-${size.width.toInt()}',
+          );
+        }
+        final dock = find.byKey(const ValueKey('phone-dock-Home'));
+        expect(dock.hitTestable(), findsOneWidget);
+        final jump = find.text('Jump to players');
+        await tester.ensureVisible(jump);
+        await tester.pumpAndSettle();
+        await tester.tap(jump);
+        await tester.pumpAndSettle();
+        expect(find.text('2830').hitTestable(), findsOneWidget);
+        final list = find.byWidgetPredicate(
+          (w) => w is Scrollable && w.axisDirection == AxisDirection.down,
+        );
+        final player = find.text('2738');
+        await tester.scrollUntilVisible(player, 145, scrollable: list);
+        await tester.pumpAndSettle();
+        expect(
+          tester.getBottomRight(player).dy,
+          lessThan(tester.getTopLeft(dock).dy),
+        );
+        if (shots != null) {
+          await capturePhoneShot(
+            tester,
+            shots,
+            'country-list-${size.width.toInt()}',
+          );
+        }
+        final before = tester.getCenter(player);
+        await tester.tap(player);
+        await tester.pumpAndSettle();
+        expect(
+          container.read(desktopTabsProvider).active?.kind,
+          TabKind.playerProfile,
+        );
+        expect(dock.hitTestable(), findsOneWidget);
+        back();
+        await tester.pumpAndSettle();
+        expect(container.read(desktopWebLocationProvider), path);
+        expect(tester.getCenter(player), before);
+        expect(playerLoads, 1);
+        await tester.tap(dock);
+        await tester.pumpAndSettle();
+        expect(container.read(desktopTabsProvider).isHomeVisible, isTrue);
+        expect(dock, findsNothing);
+      },
+    );
+  }
 
   testWidgets(
     'pagination retains rows on failure, resets on filter change, and opens a profile',
@@ -524,7 +739,10 @@ void main() {
       await showNewsText('Older Norwegian chess story');
       await tapVisible('Older Norwegian chess story');
       expect(container.read(desktopTabsProvider).active?.kind, TabKind.news);
-      expect(container.read(desktopWebLocationProvider), '/app/news/42');
+      expect(
+        container.read(desktopWebLocationProvider),
+        '/news/42/norwegian-chess-story',
+      );
     },
   );
 }

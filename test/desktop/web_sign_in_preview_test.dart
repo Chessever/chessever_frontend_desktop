@@ -1,6 +1,10 @@
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:chessever/desktop/auth/phone_visitor_dock.dart';
+import 'package:chessever/desktop/shell/phone_web_home.dart';
+import 'package:forui/forui.dart' show FTheme, FThemes;
+
 import 'package:chessever/desktop/auth/web_auth_return_destination.dart';
 import 'package:chessever/desktop/auth/web_sign_in_public_data.dart';
 import 'package:chessever/desktop/auth/web_sign_in_events_data.dart';
@@ -32,6 +36,115 @@ Widget _initResponsiveHelper(BuildContext context, Widget? child) {
 }
 
 void main() {
+  test('every phone browsing workspace has one navigation owner', () {
+    PhoneDockSection? section(
+      TabKind kind, {
+      bool home = false,
+      bool chat = false,
+      bool keyboard = false,
+      bool playing = false,
+    }) => phoneWorkspaceDockSection(
+      kind,
+      homeVisible: home,
+      playing: playing,
+      chatVisible: chat,
+      keyboardVisible: keyboard,
+    );
+    for (final kind in TabKind.values) {
+      expect(
+        section(kind),
+        kind == TabKind.board ? isNull : isNotNull,
+        reason: kind.name,
+      );
+      expect(section(kind, home: true), isNull, reason: kind.name);
+      expect(section(kind, chat: true), isNull, reason: kind.name);
+      expect(section(kind, keyboard: true), isNull, reason: kind.name);
+    }
+    expect(section(TabKind.play, playing: true), isNull);
+    expect(section(TabKind.tournamentDetail), PhoneDockSection.events);
+    expect(section(TabKind.eventDetail), PhoneDockSection.events);
+    expect(section(TabKind.userProfile), PhoneDockSection.profile);
+    expect(section(TabKind.rankings), PhoneDockSection.other);
+  });
+
+  testWidgets('a visitor can leave a country link through the public dock', (
+    tester,
+  ) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(320, 568);
+    addTearDown(tester.view.reset);
+    final opened = <Uri>[];
+    await tester.pumpWidget(
+      MaterialApp(
+        builder:
+            (context, child) => FTheme(data: FThemes.zinc.dark, child: child!),
+        home: Column(
+          children: [
+            const Spacer(),
+            PhoneVisitorDock(
+              location: Uri.parse('/chess-players/country/norway?list=rapid'),
+              open: opened.add,
+            ),
+          ],
+        ),
+      ),
+    );
+    Finder item(String label) => find.byKey(ValueKey('phone-dock-$label'));
+    for (final label in ['Home', 'Events', 'Botvinnik', 'Menu']) {
+      expect(tester.getSize(item(label)).height, greaterThanOrEqualTo(44));
+      await tester.tap(item(label));
+      await tester.pumpAndSettle();
+    }
+    expect(find.text('Explore ChessEver'), findsOneWidget);
+    await tester.tap(find.text('Rankings'));
+    await tester.pumpAndSettle();
+    expect(opened.map((uri) => uri.toString()), [
+      'https://chessever.com/broadcast',
+      'https://chessever.com/events',
+      'https://chessever.com/broadcast#botvinnik',
+      'https://chessever.com/rankings',
+    ]);
+    expect(find.text('Explore ChessEver'), findsNothing);
+    tester.view.viewInsets = const FakeViewPadding(bottom: 220);
+    await tester.pumpAndSettle();
+    expect(item('Menu'), findsNothing);
+    tester.view.resetViewInsets();
+    tester.view.physicalSize = const Size(740, 360);
+    await tester.pumpAndSettle();
+    expect(tester.getSize(item('Events')).height, 44);
+    expect(item('Events').hitTestable(), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets(
+    'a public article keeps the visitor dock and full text on phone only',
+    (tester) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(390, 664);
+      addTearDown(tester.view.reset);
+      await tester.pumpWidget(
+        ProviderScope(
+          child: MaterialApp(
+            home: WebSignInPreviewGate(location: SitePage.about.webAppUri),
+          ),
+        ),
+      );
+      expect(find.byKey(const ValueKey('web-sign-in-barrier')), findsNothing);
+      expect(
+        find.byKey(const ValueKey('phone-dock-Home')).hitTestable(),
+        findsOneWidget,
+      );
+      expect(
+        tester.getBottomLeft(find.byType(SitePageView)).dy,
+        lessThanOrEqualTo(tester.getTopLeft(find.byType(PhoneVisitorDock)).dy),
+      );
+      tester.view.physicalSize = const Size(1366, 768);
+      await tester.pumpAndSettle();
+      expect(find.byType(PhoneVisitorDock), findsNothing);
+      expect(find.byType(SitePageView), findsOneWidget);
+    },
+  );
+
   for (final page in SitePage.values) {
     testWidgets('${page.path} is readable while signed out', (tester) async {
       await tester.pumpWidget(
@@ -203,7 +316,7 @@ void main() {
         expect(find.byKey(const ValueKey('phone-dock-Events')), findsOneWidget);
         expect(
           find.byKey(const ValueKey('phone-dock-Events')).hitTestable(),
-          findsNothing,
+          findsOneWidget,
         );
         expect(find.byType(DesktopSidebar), findsNothing);
         expect(find.byType(DesktopTabBar), findsNothing);

@@ -1,5 +1,7 @@
 import 'package:chessever/desktop/state/board_split_view.dart';
 import 'package:chessever/desktop/shell/compact_web_layout.dart';
+import 'package:chessever/desktop/widgets/phone_game_peek.dart';
+import 'package:chessever/desktop/widgets/phone_game_picker.dart';
 import 'package:chessever/desktop/widgets/game_drag_source.dart';
 import 'package:chessever/desktop/widgets/game_tab_drag_payload.dart';
 import 'package:chessever/desktop/combined/combined_category.dart';
@@ -527,7 +529,14 @@ bool _eventRailMatchPlayKnockoutFor(
 /// legacy [tournamentGamesProvider] is kept as a fallback for older flows
 /// that still load a tournament into the scratch board through PGN intake.
 class EventGamesTable extends ConsumerStatefulWidget {
-  const EventGamesTable({super.key, required this.tabId, this.onClose});
+  const EventGamesTable({
+    super.key,
+    required this.tabId,
+    this.onClose,
+    this.phonePicker = false,
+  });
+
+  final bool phonePicker;
 
   static const double width = 320;
 
@@ -1597,7 +1606,10 @@ class _EventGamesTableState extends ConsumerState<EventGamesTable>
     try {
       final selectedGameId = _selectedGameIdForArgs(activeArgs);
       final fallbackGames = _fallbackGamesForKind(activeArgs, resolved.kind);
-      final providerGames = _readContinuationProviderGames(ref, continuation);
+      final providerGames = _readContinuationProviderGames(
+        ref.read,
+        continuation,
+      );
       final visibleLimit = _continuationVisibleLimit(
         loadKey,
         fallbackCount: fallbackGames.length,
@@ -1940,8 +1952,14 @@ class _EventGamesTableState extends ConsumerState<EventGamesTable>
     // holds keyboard focus, so its rail keeps streaming too.
     final isForegroundTab = ref.watch(boardTabOnScreenProvider(activeTabId));
     final streamingEnabled = ref.watch(shouldStreamProvider);
-    final shouldStreamVisibleRail =
+    // Closing the picker should stop live thumbnail subscriptions. Keep
+    // the active board's lightweight round catalog eligible for a swipe
+    // across a page boundary, just as before the picker was first opened.
+    final catalogActive =
         isForegroundTab && streamingEnabled && _appLifecycleAllowsStreaming;
+    final shouldStreamVisibleRail =
+        catalogActive &&
+        (!widget.phonePicker || TickerMode.valuesOf(context).enabled);
     final activeSelectedGameId = _selectedGameIdForArgs(activeArgs);
     final requestedRailTab = ref.watch(_gameRailTabProvider(activeTabId));
     final pendingOpen = ref.watch(_localRailOpenPendingProvider(activeTabId));
@@ -2072,6 +2090,26 @@ class _EventGamesTableState extends ConsumerState<EventGamesTable>
     final legacy =
         effectiveArgs == null ? ref.watch(tournamentGamesProvider) : null;
     final rail = _resolveGameRail(effectiveArgs, legacy);
+    Widget emptyPicker() {
+      if (!widget.phonePicker) return const SizedBox.shrink();
+      return PhoneGamePicker(
+        games: const [],
+        rounds: const [],
+        selectedId: activeSelectedGameId,
+        title: 'Games',
+        loading:
+            eventRailAsync?.isLoading == true ||
+            effectiveArgs?.eventGamesLoading == true,
+        onLoadMore:
+            eventRailProviderKey != null && eventRailAsync?.hasError == true
+                ? () =>
+                    ref.invalidate(eventRailGamesProvider(eventRailProviderKey))
+                : null,
+        onSelect: (_) {},
+        board: (_, _, _) => const SizedBox.shrink(),
+      );
+    }
+
     if (rail.isEmpty) {
       _scheduleRoundAdvance(
         const <EventRailRoundMetadata>[],
@@ -2086,7 +2124,7 @@ class _EventGamesTableState extends ConsumerState<EventGamesTable>
           false,
         );
       }
-      return const SizedBox.shrink();
+      return emptyPicker();
     }
     final railKey = activeTabId;
     final selectedTab = _normalizeRailTab(requestedRailTab, rail);
@@ -2105,7 +2143,7 @@ class _EventGamesTableState extends ConsumerState<EventGamesTable>
       } else {
         _clearScheduledEventRail();
       }
-      return const SizedBox.shrink();
+      return emptyPicker();
     }
     if (eventRailProviderKey == null || !_eventRailWasActivated) {
       _clearScheduledEventRail();
@@ -2113,7 +2151,7 @@ class _EventGamesTableState extends ConsumerState<EventGamesTable>
       _scheduleEventRailForeground(
         eventRailProviderKey,
         activeArgs!.eventGamesKey!,
-        shouldStreamVisibleRail && resolved.kind == _GameListKind.event,
+        catalogActive && resolved.kind == _GameListKind.event,
       );
     }
     if (resolved.kind == _GameListKind.source ||
@@ -2175,6 +2213,88 @@ class _EventGamesTableState extends ConsumerState<EventGamesTable>
           : const <EventRailRoundMetadata>[],
       now: referenceNow,
     );
+    if (widget.phonePicker) {
+      if (!TickerMode.valuesOf(context).enabled) return const SizedBox.shrink();
+      final order = _navigationOrdering(
+        resolved,
+        effectiveArgs,
+        roundCatalog: eventRoundCatalog,
+        knockoutEvent: knockoutEvent,
+      );
+      final rounds = <({int start, String title})>[];
+      if (isEventRail || resolved.kind == _GameListKind.favorites) {
+        var start = 0;
+        for (final group in order.groups) {
+          if (group.games.isEmpty) continue;
+          rounds.add((start: start, title: group.title));
+          start += group.games.length;
+        }
+      }
+      final pages = _continuationSnapshotForKind(
+        resolved.kind,
+        routeSnapshot: routeContinuationSnapshot,
+        eventSnapshot: eventContinuationSnapshot,
+        databaseSnapshot: databaseContinuationSnapshot,
+      );
+      VoidCallback? loadMore;
+      if (isEventRail &&
+          eventRailProviderKey != null &&
+          _eventRailWasActivated) {
+        final provider = eventRailGamesProvider(eventRailProviderKey);
+        if (eventRailAsync?.hasError == true) {
+          loadMore = () => ref.invalidate(provider);
+        } else if (eventRailValue?.hasMore == true) {
+          loadMore = () => ref.read(provider.notifier).loadMore();
+        }
+      } else if (pages?.hasMore == true) {
+        loadMore = () => _maybeLoadMoreContinuedGames(force: true);
+      } else if (resolved.kind == _GameListKind.database &&
+          effectiveArgs?.databaseGamesPagination?.hasMore == true) {
+        loadMore = () => _maybeLoadMoreDatabaseGames(force: true);
+      }
+      return PhoneGamePicker(
+        games: order.orderedGames,
+        selectedId: resolved.selectedGameId,
+        title: resolved.title,
+        rounds: rounds,
+        event: isEventRail,
+        onChangeSource:
+            !rail.hasTabs
+                ? null
+                : () {
+                  ref.read(_gameRailTabProvider(railKey).notifier).state =
+                      isEventRail ? _GameRailTab.source : _GameRailTab.event;
+                },
+        loading:
+            resolved.isLoading ||
+            (isEventRail && eventRailValue?.isLoadingMore == true) ||
+            pages?.isLoading == true ||
+            _loadingDatabaseTabId == activeTabId,
+        onLoadMore: loadMore,
+        board:
+            (game, side, selected) => Consumer(
+              builder:
+                  (context, ref, _) => PhoneGameThumbnail(
+                    game: game,
+                    access: watchPhoneGameAccess(ref, effectiveArgs, game),
+                    side: side,
+                    selected: selected,
+                  ),
+            ),
+        onSelect:
+            (game) => unawaited(
+              _openEventGame(
+                ref: ref,
+                context: context,
+                kind: resolved.kind,
+                game: game,
+                eventGames: order.orderedGames,
+                tournamentTitle: resolved.title,
+                activeArgs: effectiveArgs,
+              ),
+            ),
+      );
+    }
     // Only while the event-rail provider is genuinely in flight. Without the
     // activation check a rail that never runs the provider (profile/route rails)
     // would wait forever and render empty.
@@ -3595,6 +3715,7 @@ Future<void> navigateActiveEventGame(
   required BuildContext context,
   required int delta,
   bool liveOnly = false,
+  String? expectedGameId,
 }) async {
   if (delta == 0) return;
 
@@ -3602,7 +3723,15 @@ Future<void> navigateActiveEventGame(
   if (activeTabId == null) return;
 
   final ownerContainer = ProviderScope.containerOf(context, listen: false);
+  // The URL, the picker and a swipe can all replace the game on the SAME
+  // tab. A delayed swipe must not advance the newly selected game again.
+  final phone = isCompactWebLayout(context);
+  String? selection() => _selectedGameIdForArgs(
+    ownerContainer.read(boardTabGameArgsByTabIdProvider)[activeTabId],
+  );
+  final originalId = phone ? selection() : null;
   var leftOwner = false;
+  bool ownsNavigation() => !leftOwner && (!phone || selection() == originalId);
   final ownership = ownerContainer.listen(desktopTabsProvider, (
     previous,
     next,
@@ -3617,8 +3746,8 @@ Future<void> navigateActiveEventGame(
     if (previous != null) await previous;
     // A queued repeat belongs to the tab that was active when the user pressed
     // the key. Do not mutate a retained background tab after focus moved.
-    if (leftOwner ||
-        !context.mounted ||
+    if (!context.mounted ||
+        !ownsNavigation() ||
         ownerContainer.read(desktopTabsProvider).activeId != activeTabId) {
       return;
     }
@@ -3628,7 +3757,8 @@ Future<void> navigateActiveEventGame(
       delta: delta,
       activeTabId: activeTabId,
       liveOnly: liveOnly,
-      isCurrentOwner: () => !leftOwner,
+      expectedGameId: expectedGameId,
+      isCurrentOwner: ownsNavigation,
     );
   } finally {
     ownership.close();
@@ -3645,6 +3775,7 @@ Future<void> _navigateActiveEventGameNow(
   required int delta,
   required String activeTabId,
   required bool liveOnly,
+  String? expectedGameId,
   bool Function()? isCurrentOwner,
 }) async {
   var activeArgs = _readNavigationBoardArgs(ref, activeTabId);
@@ -3739,6 +3870,7 @@ Future<void> _navigateActiveEventGameNow(
     );
     if (ref.read(provider).valueOrNull == null) {
       await ref.read(provider.future);
+      if (!context.mounted || isCurrentOwner?.call() == false) return;
       activeArgs = _readNavigationBoardArgs(ref, activeTabId);
       legacy = activeArgs == null ? ref.read(tournamentGamesProvider) : null;
       rail = _resolveGameRail(activeArgs, legacy);
@@ -3758,6 +3890,7 @@ Future<void> _navigateActiveEventGameNow(
     final notifier = ref.read(provider.notifier);
     notifier.updateSelection(initialEventKey);
     await notifier.ensureNavigationAdjacency(delta);
+    if (!context.mounted || isCurrentOwner?.call() == false) return;
     navigationRoundCatalog =
         ref.read(provider).valueOrNull?.roundCatalog ??
         const <EventRailRoundMetadata>[];
@@ -3813,6 +3946,7 @@ Future<void> _navigateActiveEventGameNow(
     final providerState = ref.read(provider).valueOrNull;
     if (providerState?.hasMore == true &&
         await ref.read(provider.notifier).loadMore()) {
+      if (!context.mounted || isCurrentOwner?.call() == false) return;
       activeArgs = _readNavigationBoardArgs(ref, activeTabId);
       rail = _resolveGameRail(activeArgs, null);
       resolved = rail.resolve(
@@ -3854,6 +3988,9 @@ Future<void> _navigateActiveEventGameNow(
       preserveTournamentEventInputOrder(activeArgs, resolved.games);
 
   final nextGame = orderedGames[nextIdx];
+  if (!context.mounted || isCurrentOwner?.call() == false) return;
+  // A hydration or live reorder must not swap out the previewed game.
+  if (expectedGameId != null && nextGame.id != expectedGameId) return;
 
   // The round/day section containing the next game may have been collapsed by
   // the user. Add it to the Event rail's independent expansion set so keyboard
@@ -3922,7 +4059,18 @@ Future<void> _navigateActiveEventGameNow(
   );
 }
 
-BoardTabGameArgs? _readNavigationBoardArgs(WidgetRef ref, String activeTabId) {
+typedef _ReadGameList = T? Function<T>(ProviderBase<T> provider);
+
+BoardTabGameArgs? _readNavigationBoardArgs(
+  WidgetRef ref,
+  String activeTabId, {
+  bool cachedOnly = false,
+}) {
+  // A cancelled swipe must not start loading a tournament, player or
+  // collection. The committed step can still request the missing page.
+  T? read<T>(ProviderBase<T> provider) =>
+      cachedOnly && !ref.exists(provider) ? null : ref.read(provider);
+
   final raw = ref.read(boardTabGameArgsByTabIdProvider)[activeTabId];
   if (raw == null) return null;
   final selectedGameId = _selectedGameIdForArgs(raw);
@@ -3934,13 +4082,11 @@ BoardTabGameArgs? _readNavigationBoardArgs(WidgetRef ref, String activeTabId) {
     eventGames = _mergeEventPlayerGames(
       playerScope,
       raw.eventGames,
-      ref
-          .read(
-            eventPlayerBoardGamesProvider(
-              eventPlayerBoardGamesKey(playerScope, activeTabId),
-            ),
-          )
-          .valueOrNull,
+      read(
+        eventPlayerBoardGamesProvider(
+          eventPlayerBoardGamesKey(playerScope, activeTabId),
+        ),
+      )?.valueOrNull,
     );
   } else if (eventKey != null) {
     final fallbackRail = _resolveGameRail(raw, null);
@@ -3957,16 +4103,14 @@ BoardTabGameArgs? _readNavigationBoardArgs(WidgetRef ref, String activeTabId) {
     // the event rail provider is the only place this tab's games can be.
     if (selected?.kind == _GameListKind.event || fallbackRail.isEmpty) {
       final providerState =
-          ref
-              .read(
-                eventRailGamesProvider(
-                  EventRailGamesProviderKey(
-                    ownerId: activeTabId,
-                    eventKey: eventKey,
-                  ),
-                ),
-              )
-              .valueOrNull;
+          read(
+            eventRailGamesProvider(
+              EventRailGamesProviderKey(
+                ownerId: activeTabId,
+                eventKey: eventKey,
+              ),
+            ),
+          )?.valueOrNull;
       if (providerState != null) {
         eventGames = _mergeFreshEventGameSummaries(
           raw.eventGames,
@@ -3975,12 +4119,12 @@ BoardTabGameArgs? _readNavigationBoardArgs(WidgetRef ref, String activeTabId) {
       }
     }
   } else {
-    eventGames = _readFreshTournamentEventGames(ref, raw);
+    eventGames = _readFreshTournamentEventGames(read, raw);
   }
 
   return raw.copyWith(
     routeGames: _readContinuationGames(
-      ref,
+      read,
       raw.routeGamesContinuation,
       fallbackGames: raw.routeGames,
       selectedGameId: selectedGameId,
@@ -3988,13 +4132,13 @@ BoardTabGameArgs? _readNavigationBoardArgs(WidgetRef ref, String activeTabId) {
     eventGames:
         eventGames ??
         _readContinuationGames(
-          ref,
+          read,
           raw.eventGamesContinuation,
           fallbackGames: raw.eventGames,
           selectedGameId: selectedGameId,
         ),
     databaseGames: _readContinuationGames(
-      ref,
+      read,
       raw.databaseGamesContinuation,
       fallbackGames: raw.databaseGames,
       selectedGameId: selectedGameId,
@@ -4230,13 +4374,13 @@ String _eventTourIdForArgs(BoardTabGameArgs? args) {
 }
 
 List<TournamentGameSummary>? _readFreshTournamentEventGames(
-  WidgetRef ref,
+  _ReadGameList read,
   BoardTabGameArgs? activeArgs,
 ) {
   final tourId = _eventTourIdForArgs(activeArgs);
   if (tourId.isEmpty) return null;
 
-  final freshGames = ref.read(gamesTourProvider(tourId)).valueOrNull;
+  final freshGames = read(gamesTourProvider(tourId))?.valueOrNull;
   if (freshGames == null) return null;
   return _mergeFreshTournamentProviderGames(
     activeArgs?.eventGames ?? const <TournamentGameSummary>[],
@@ -4271,7 +4415,7 @@ List<TournamentGameSummary> _summariesFromGameModels(
 }
 
 List<TournamentGameSummary>? _readContinuationGames(
-  WidgetRef ref,
+  _ReadGameList read,
   BoardTabGamesContinuation? continuation, {
   required List<TournamentGameSummary> fallbackGames,
   required String? selectedGameId,
@@ -4280,7 +4424,7 @@ List<TournamentGameSummary>? _readContinuationGames(
 
   return _windowContinuationGames(
     fallbackGames: fallbackGames,
-    providerGames: _readContinuationProviderGames(ref, continuation),
+    providerGames: _readContinuationProviderGames(read, continuation),
     selectedGameId: selectedGameId,
     visibleLimit: math.max(
       fallbackGames.length,
@@ -4290,7 +4434,7 @@ List<TournamentGameSummary>? _readContinuationGames(
 }
 
 List<TournamentGameSummary> _readContinuationProviderGames(
-  WidgetRef ref,
+  _ReadGameList read,
   BoardTabGamesContinuation continuation,
 ) {
   return switch (continuation.kind) {
@@ -4300,7 +4444,7 @@ List<TournamentGameSummary> _readContinuationProviderGames(
       if (argument is! PremiumGamesType) {
         return const <TournamentGameSummary>[];
       }
-      final state = ref.read(premiumGamesProvider(argument)).valueOrNull;
+      final state = read(premiumGamesProvider(argument))?.valueOrNull;
       final orderedGames = orderedDesktopSmartGames(
         state?.games ?? const <GamesTourModel>[],
         type: argument,
@@ -4308,10 +4452,12 @@ List<TournamentGameSummary> _readContinuationProviderGames(
       return _summariesFromGameModels(orderedGames);
     }(),
     BoardTabGamesContinuationKind.favorites => _summariesFromGameModels(
-      ref.read(favoritesCombinedGamesProvider).filteredGames,
+      read(favoritesCombinedGamesProvider)?.filteredGames ??
+          const <GamesTourModel>[],
     ),
     BoardTabGamesContinuationKind.countrymen => _summariesFromGameModels(
-      ref.read(countrymenCombinedGamesProvider).filteredGames,
+      read(countrymenCombinedGamesProvider)?.filteredGames ??
+          const <GamesTourModel>[],
     ),
     BoardTabGamesContinuationKind.playerProfile => () {
       final argument = continuation.argument;
@@ -4319,11 +4465,13 @@ List<TournamentGameSummary> _readContinuationProviderGames(
         return const <TournamentGameSummary>[];
       }
       return _summariesFromGameModels(
-        ref.read(playerProfileGamesKeyProvider(argument)).filteredGames,
+        read(playerProfileGamesKeyProvider(argument))?.filteredGames ??
+            const <GamesTourModel>[],
       );
     }(),
     BoardTabGamesContinuationKind.twicDatabase => _summariesFromGameModels(
-      ref.read(gamebaseDatabaseGamesPaginatedProvider).games,
+      read(gamebaseDatabaseGamesPaginatedProvider)?.games ??
+          const <GamesTourModel>[],
     ),
   };
 }
@@ -6421,8 +6569,20 @@ Future<void> _openEventGame({
       ownerContainer.read(boardTabGameArgsByTabIdProvider)[ownerTabs.activeId];
   final ownerSession =
       ownerContainer.read(boardPaneSessionByTabIdProvider)[ownerTabs.activeId];
+  final phoneReplacement =
+      !inNewTab && !inNewWindow && isCompactWebLayout(ownerContext);
   bool stillOwnsOpen() =>
       ownerContext.mounted &&
+      (!phoneReplacement ||
+          (identical(_railOpenRequestByContainer[ownerContainer], request) &&
+              ownerContainer.read(desktopTabsProvider).activeId ==
+                  ownerTabs.activeId &&
+              _selectedGameIdForArgs(
+                    ownerContainer.read(
+                      boardTabGameArgsByTabIdProvider,
+                    )[ownerTabs.activeId],
+                  ) ==
+                  _selectedGameIdForArgs(ownerArgs))) &&
       (kind != _GameListKind.database ||
           inNewTab ||
           inNewWindow ||
@@ -8676,4 +8836,133 @@ class _GameRailCloseButtonState extends State<_GameRailCloseButton> {
       ),
     );
   }
+}
+
+/// The game a step of [delta] through the active board's games would open,
+/// as far as the games already in memory tell. Null game: a game may be that
+/// way but is not loaded (a database page, a further event page).
+@immutable
+class PeekedEventGame {
+  const PeekedEventGame(this.game);
+  const PeekedEventGame.unknown() : game = null;
+
+  final TournamentGameSummary? game;
+}
+
+/// For the phone's game swipe: what [navigateActiveEventGame] with [delta]
+/// would most likely open, read synchronously from what is already loaded,
+/// so the swipe can show it under the finger. It never loads, opens, asks
+/// for access or starts a lookup; the step itself still decides. Null when
+/// there is no game that way.
+PeekedEventGame? peekActiveEventGame(
+  WidgetRef ref, {
+  required int delta,
+  bool liveOnly = false,
+}) {
+  if (delta == 0) return null;
+  final activeTabId = ref.read(desktopTabsProvider).activeId;
+  if (activeTabId == null) return null;
+  final activeArgs = _readNavigationBoardArgs(
+    ref,
+    activeTabId,
+    cachedOnly: true,
+  );
+  final legacy = activeArgs == null ? ref.read(tournamentGamesProvider) : null;
+  final rail = _resolveGameRail(activeArgs, legacy);
+  final resolved = rail.resolve(
+    _normalizeRailTab(ref.read(_gameRailTabProvider(activeTabId)), rail),
+  );
+  // Not loaded yet, or paged from disk: the step will find out.
+  if (resolved == null ||
+      resolved.games.isEmpty ||
+      resolved.kind == _GameListKind.database) {
+    return const PeekedEventGame.unknown();
+  }
+  var roundCatalog = const <EventRailRoundMetadata>[];
+  var partial = false;
+  final eventKey = activeArgs?.eventGamesKey;
+  if (resolved.kind == _GameListKind.event && eventKey != null) {
+    final provider = eventRailGamesProvider(
+      EventRailGamesProviderKey(ownerId: activeTabId, eventKey: eventKey),
+    );
+    final state = ref.exists(provider) ? ref.read(provider).valueOrNull : null;
+    roundCatalog = state?.roundCatalog ?? roundCatalog;
+    partial = state == null || state.hasMore;
+  }
+  final navigation = _navigationOrdering(
+    resolved,
+    activeArgs,
+    roundCatalog: roundCatalog,
+    knockoutEvent: _eventRailMatchPlayKnockoutFor(
+      ref,
+      activeArgs,
+      resolved.games,
+    ),
+  );
+  final ordered =
+      liveOnly
+          ? navigation.orderedGames
+              .where((game) => game.status == GameStatus.ongoing)
+              .toList(growable: false)
+          : navigation.orderedGames;
+  if (ordered.isEmpty) return null;
+  final current = _navigationSelectedIndex(resolved, ordered);
+  final next = _navigationNextIndex(
+    currentIndex: current,
+    gameCount: ordered.length,
+    delta: delta,
+  );
+  if (current < 0) return const PeekedEventGame.unknown();
+  if (next == current) {
+    return partial ? const PeekedEventGame.unknown() : null;
+  }
+  final game = ordered[next];
+  if (partial) {
+    // Pages spliced together can look adjacent across a missing round.
+    // Let navigation fill in the gap before showing a different game.
+    final from = ordered[current];
+    if (from.roundId.isEmpty ||
+        from.roundId != game.roundId ||
+        from.boardNumber == null ||
+        game.boardNumber != from.boardNumber! + delta) {
+      return const PeekedEventGame.unknown();
+    }
+  }
+  return PeekedEventGame(game);
+}
+
+/// Observe the same per-game decision as [_openEventGame]. A visible
+/// thumbnail may need classification even if a neighbouring game was open.
+/// While a decision is pending the preview must hide the position.
+PeekedEventGameAccess watchPhoneGameAccess(
+  WidgetRef ref,
+  BoardTabGameArgs? activeArgs,
+  TournamentGameSummary game,
+) {
+  final sourceAccess = activeArgs?.sourceAccessContext;
+  if (sourceAccess == null) return PeekedEventGameAccess.open;
+  var access = retargetMiniatureAccessContext(sourceAccess, game.lastMoveTime);
+  if (game.localPgnSource == null &&
+      ref.watch(desktopPastEventAccessEnabledProvider)) {
+    final source = switch (access.feature) {
+      DesktopFeature.gamebase => GameSource.gamebase,
+      DesktopFeature.twic => GameSource.twic,
+      _ => activeArgs?.sourceGame?.source ?? GameSource.supabase,
+    };
+    final model = gamesTourModelFromTournamentSummary(game, source: source);
+    if (desktopGameNeedsEventClassification(access, model)) {
+      final provider = desktopGameIsPastProvider(
+        desktopGameEventKey(model, access),
+      );
+      final past = ref.watch(provider).valueOrNull;
+      if (past == null) return PeekedEventGameAccess.unknown;
+      access = desktopGameEventAccessContext(access, past: past);
+    }
+  }
+  return readDesktopAccess(
+        ref.watch,
+        access.copyWith(action: DesktopAction.openContent),
+      ).isAllowed
+      ? PeekedEventGameAccess.open
+      : PeekedEventGameAccess.locked;
 }

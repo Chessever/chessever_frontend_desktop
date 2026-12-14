@@ -11,6 +11,7 @@ import 'package:chessever/desktop/state/game_like_count.dart';
 import 'package:chessever/desktop/widgets/cursor_mode.dart';
 import 'package:chessever/desktop/widgets/deferred_pointer_state.dart';
 import 'package:chessever/desktop/widgets/desktop_tooltip.dart';
+import 'package:chessever/desktop/widgets/phone_notation_footer.dart';
 import 'package:chessever/desktop/widgets/spring_tokens.dart';
 import 'package:chessever/repository/liked_games/liked_games_provider.dart';
 import 'package:chessever/screens/tour_detail/games_tour/models/games_tour_model.dart';
@@ -34,9 +35,17 @@ final _boardGameLikedProvider = Provider.autoDispose
 /// Guests are asked to sign in first on desktop and the web port alike
 /// (see [toggleDesktopGameLike]).
 class DesktopBoardLikeButton extends ConsumerStatefulWidget {
-  const DesktopBoardLikeButton({super.key, required this.game});
+  const DesktopBoardLikeButton({
+    super.key,
+    required this.game,
+    this.phoneFooter = false,
+  });
 
   final GamesTourModel game;
+
+  /// The phone game's labelled Like under the notation, as the phone app
+  /// draws it beside Report. Same like, count and sign-in rules.
+  final bool phoneFooter;
 
   @override
   ConsumerState<DesktopBoardLikeButton> createState() =>
@@ -107,6 +116,10 @@ class _DesktopBoardLikeButtonState extends ConsumerState<DesktopBoardLikeButton>
     final countLabel = showCount ? compactLikeCount(likes) : null;
     final countInside = showCount && likes < 100;
     final countAdjacent = showCount && !countInside;
+
+    if (widget.phoneFooter) {
+      return _phoneFooterButton(liked: liked, likes: showCount ? likes : null);
+    }
 
     final tooltip = [
       liked ? 'Liked. Click to remove from My Likes' : 'Like this game',
@@ -230,6 +243,49 @@ class _DesktopBoardLikeButtonState extends ConsumerState<DesktopBoardLikeButton>
               ),
             ),
           ),
+        ),
+      ),
+    );
+  }
+
+  Widget _phoneFooterButton({required bool liked, required int? likes}) {
+    final countLabel = likes == null ? null : compactLikeCount(likes);
+    return PhoneNotationFooterButton(
+      key: const ValueKey('board-like-button'),
+      // Null while the like is being saved, so a second tap cannot undo it
+      // before the first lands.
+      onTap: _busy ? null : _toggle,
+      label: liked ? 'Liked' : 'Like',
+      toggled: liked,
+      semanticsLabel: [
+        liked ? 'Liked. Tap to unlike' : 'Like this game',
+        if (likes != null) likes == 1 ? '1 like' : '$likes likes',
+      ].join('. '),
+      borderColor: liked ? kRedColor.withValues(alpha: 0.55) : null,
+      icon: AnimatedOpacity(
+        opacity: _busy ? .55 : 1,
+        duration: const Duration(milliseconds: 120),
+        child: SingleMotionBuilder(
+          key: ValueKey(_pops),
+          motion: DesktopMotion.select,
+          from: _pops == 0 ? 1 : _popFrom,
+          value: 1,
+          builder:
+              (context, scale, child) =>
+                  Transform.scale(scale: scale, child: child),
+          child:
+              countLabel != null
+                  ? PhoneLikeCountHeart(
+                    label: countLabel,
+                    fill: liked ? kRedColor : null,
+                  )
+                  : Icon(
+                    liked
+                        ? Icons.favorite_rounded
+                        : Icons.favorite_border_rounded,
+                    size: 19,
+                    color: kRedColor,
+                  ),
         ),
       ),
     );

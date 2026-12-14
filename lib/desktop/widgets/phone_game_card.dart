@@ -1,12 +1,5 @@
 part of 'desktop_game_card.dart';
 
-/// Retain the selected pieces, palette and other settings. Grey is the
-/// native app's initial theme for phone previews only.
-BoardSettingsNew phonePreviewSettings(BoardSettingsNew settings) =>
-    settings.hasBoardThemePreference
-        ? settings
-        : settings.copyWith(boardThemeIndex: 9);
-
 /// Shared phone geometry. Both the lazy round grid and Today's short strip
 /// reserve the same space before games, clocks or evaluations arrive.
 class PhoneCardMetrics {

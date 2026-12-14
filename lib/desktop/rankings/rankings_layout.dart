@@ -36,12 +36,14 @@ class _RankingGrid extends StatelessWidget {
     required this.children,
     this.gap = 0,
     this.narrowColumns = 1,
+    this.narrowBreakpoint = 440,
   });
 
   final int columns;
   final double breakpoint;
   final double gap;
   final int narrowColumns;
+  final double narrowBreakpoint;
   final List<Widget> children;
 
   @override
@@ -50,7 +52,7 @@ class _RankingGrid extends StatelessWidget {
       final count =
           constraints.maxWidth >= breakpoint
               ? columns
-              : constraints.maxWidth >= 440
+              : constraints.maxWidth >= narrowBreakpoint
               ? math.min(narrowColumns, columns)
               : 1;
       final width = (constraints.maxWidth - (count - 1) * gap) / count;
@@ -121,6 +123,7 @@ class _RankingHero extends StatelessWidget {
     this.note,
     this.federation,
     this.federationOverview,
+    this.browsePlayers,
     this.showCountryFacts = false,
     this.allCountryPlayers = false,
     this.officialAverage = false,
@@ -135,12 +138,14 @@ class _RankingHero extends StatelessWidget {
   final RankingList list;
   final RankedFederation? federation;
   final FederationOverview? federationOverview;
+  final VoidCallback? browsePlayers;
   final bool showCountryFacts;
   final bool allCountryPlayers;
   final bool officialAverage;
 
   @override
   Widget build(BuildContext context) {
+    final phone = isCompactWebLayout(context);
     final ratings =
         players.take(10).map((p) => p.rating(list)).whereType<int>().toList();
     final top = federationOverview?.topRating ?? ratings.firstOrNull;
@@ -200,6 +205,34 @@ class _RankingHero extends StatelessWidget {
                         ),
                       ),
                       const SizedBox(height: 8),
+                      if (phone && browsePlayers != null)
+                        DesktopRankingsButton(
+                          onPress: browsePlayers!,
+                          child: ConstrainedBox(
+                            constraints: const BoxConstraints(minHeight: 44),
+                            child: const Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Flexible(
+                                  child: Text(
+                                    'Jump to players',
+                                    style: TextStyle(
+                                      color: kPrimaryColor,
+                                      fontWeight: FontWeight.w600,
+                                      fontSize: 14,
+                                    ),
+                                  ),
+                                ),
+                                SizedBox(width: 6),
+                                Icon(
+                                  FIcons.arrowDown,
+                                  size: 16,
+                                  color: kPrimaryColor,
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
                       _BodyCopy(description),
                       if (note != null) ...[
                         const SizedBox(height: 8),
@@ -224,6 +257,7 @@ class _RankingHero extends StatelessWidget {
                         ? (facts.length == 6 ? 6 : 3)
                         : facts.length,
                 narrowColumns: 2,
+                narrowBreakpoint: phone ? 236 : 440,
                 breakpoint: showCountryFacts ? 950 : 450,
                 gap: 8,
                 children: [

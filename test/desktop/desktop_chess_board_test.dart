@@ -131,6 +131,76 @@ void main() {
     expect(_highlights(tester).interactionNotifier.selected, isNull);
     expect(_dragPainters(tester), isEmpty);
   });
+
+  for (final shift in [
+    cg.PieceShiftMethod.either,
+    cg.PieceShiftMethod.tapTwoSquares,
+  ]) {
+    testWidgets('phone boards move by taps only ($shift)', (tester) async {
+      final played = <Move>[];
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            boardSettingsProviderNew.overrideWith(
+              _TestBoardSettingsNotifier.new,
+            ),
+          ],
+          child: MaterialApp(
+            home: Align(
+              alignment: Alignment.topLeft,
+              child: DesktopChessBoard(
+                size: _boardSize,
+                fen: Chess.initial.fen,
+                orientation: Side.white,
+                playerSide: cg.PlayerSide.both,
+                sideToMove: Side.white,
+                validMoves: makeLegalMoves(Chess.initial),
+                pieceShiftMethod: shift,
+                onMove: (move, {viaDragAndDrop}) => played.add(move),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(
+        tester
+            .widget<cg.Chessboard>(find.byType(cg.Chessboard))
+            .settings
+            .pieceShiftMethod,
+        shift,
+      );
+      const square = _boardSize / 8;
+      Offset center(int file, int rank) => tester
+          .getTopLeft(find.byType(cg.Chessboard))
+          .translate((file + .5) * square, (7 - rank + .5) * square);
+
+      // A finger drag from e2 to e4 moves the pawn only on a mouse board.
+      final drag = await tester.startGesture(
+        center(4, 1),
+        kind: PointerDeviceKind.touch,
+      );
+      await tester.pump(const Duration(milliseconds: 50));
+      for (var step = 1; step <= 8; step++) {
+        await drag.moveTo(Offset.lerp(center(4, 1), center(4, 3), step / 8)!);
+        await tester.pump(const Duration(milliseconds: 16));
+      }
+      await drag.up();
+      await tester.pumpAndSettle();
+      expect(
+        played,
+        shift == cg.PieceShiftMethod.tapTwoSquares ? isEmpty : hasLength(1),
+      );
+      if (shift != cg.PieceShiftMethod.tapTwoSquares) return;
+
+      // Two taps play it.
+      await tester.tapAt(center(6, 0), kind: PointerDeviceKind.touch);
+      await tester.pump(const Duration(milliseconds: 400));
+      await tester.tapAt(center(5, 2), kind: PointerDeviceKind.touch);
+      await tester.pumpAndSettle();
+      expect(played.single.uci, 'g1f3');
+    });
+  }
 }
 
 TranslatingPiecesPainter _translations(WidgetTester tester) =>

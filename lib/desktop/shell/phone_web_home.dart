@@ -12,6 +12,12 @@ import 'package:chessever/chat/botvinnik_provider.dart';
 import 'package:chessever/chat/chat_api.dart';
 import 'package:chessever/desktop/shell/compact_web_chrome.dart';
 import 'package:chessever/desktop/shell/desktop_pane.dart';
+import 'package:chessever/desktop/state/desktop_tabs.dart';
+import 'package:chessever/desktop/state/global_search_query.dart';
+import 'package:chessever/desktop/state/play_session.dart';
+import 'package:chessever/desktop/widgets/botvinnik/botvinnik_dock.dart'
+    show botvinnikDockVisibleProvider;
+import 'package:chessever/providers/group_event_category.dart' as ge;
 import 'package:chessever/desktop/widgets/desktop_tappable.dart';
 import 'package:chessever/desktop/widgets/desktop_tooltip.dart';
 import 'package:chessever/desktop/widgets/desktop_user_profile_button.dart';
@@ -49,17 +55,97 @@ class PhoneWebActions extends InheritedWidget {
       onPane != oldWidget.onPane;
 }
 
+enum PhoneDockSection { home, events, profile, other }
+
+/// Direct links go through this same decision as in-app navigation.
+/// Home supplies its own floating dock. An active game uses the same strip
+/// for move controls, and the back arrow remains available in its header.
+PhoneDockSection? phoneWorkspaceDockSection(
+  TabKind? kind, {
+  required bool homeVisible,
+  required bool playing,
+  required bool chatVisible,
+  required bool keyboardVisible,
+}) {
+  if (homeVisible ||
+      chatVisible ||
+      keyboardVisible ||
+      kind == TabKind.board ||
+      (kind == TabKind.play && playing)) {
+    return null;
+  }
+  return switch (kind) {
+    TabKind.events ||
+    TabKind.eventDetail ||
+    TabKind.tournamentDetail ||
+    TabKind.calendar => PhoneDockSection.events,
+    TabKind.userProfile => PhoneDockSection.profile,
+    TabKind.tournaments => PhoneDockSection.home,
+    _ => PhoneDockSection.other,
+  };
+}
+
+void openPhoneHome(WidgetRef ref) {
+  ref.read(desktopGlobalSearchQueryProvider.notifier).state = null;
+  ref.read(ge.selectedGroupCategoryProvider.notifier).state =
+      ge.GroupEventCategory.forYou;
+  ref.read(desktopTabsProvider.notifier).showHome();
+}
+
+/// A single in-flow dock keeps the final row of any list tappable. Keyboard
+/// and chat changes are watched here rather than rebuilding the workspace.
+class PhoneWorkspaceDock extends ConsumerWidget {
+  const PhoneWorkspaceDock({
+    super.key,
+    required this.tabs,
+    required this.onEvents,
+    required this.onProfile,
+    required this.onBotvinnik,
+  });
+
+  final DesktopTabsState tabs;
+  final VoidCallback onEvents;
+  final VoidCallback onProfile;
+  final VoidCallback onBotvinnik;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final kind = tabs.active?.kind;
+    final section = phoneWorkspaceDockSection(
+      kind,
+      homeVisible: tabs.isHomeVisible,
+      playing:
+          kind == TabKind.play &&
+          ref.watch(
+            playSessionArgsByTabIdProvider.select(
+              (sessions) => sessions.containsKey(tabs.activeId),
+            ),
+          ),
+      chatVisible: ref.watch(botvinnikDockVisibleProvider),
+      keyboardVisible: MediaQuery.viewInsetsOf(context).bottom > 0,
+    );
+    if (section == null) return const SizedBox.shrink();
+    return PhoneRootDock(
+      section: section,
+      onHome: () => openPhoneHome(ref),
+      onEvents: onEvents,
+      onProfile: onProfile,
+      onBotvinnik: onBotvinnik,
+    );
+  }
+}
+
 class PhoneRootDock extends ConsumerWidget {
   const PhoneRootDock({
     super.key,
-    required this.events,
+    required this.section,
     required this.onHome,
     required this.onEvents,
     required this.onProfile,
     required this.onBotvinnik,
   });
 
-  final bool events;
+  final PhoneDockSection section;
   final VoidCallback onHome;
   final VoidCallback onEvents;
   final VoidCallback onProfile;
@@ -67,11 +153,14 @@ class PhoneRootDock extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    if (MediaQuery.viewInsetsOf(context).bottom > 0) {
+      return const SizedBox.shrink();
+    }
     final enabled =
         ChatApi.buildEnabled &&
         (ref.watch(botvinnikEnabledProvider).valueOrNull ?? true);
     return PhoneDock(
-      events: events,
+      section: section,
       onHome: onHome,
       onEvents: onEvents,
       onBotvinnik: enabled ? onBotvinnik : null,
@@ -86,7 +175,7 @@ class PhoneRootDock extends ConsumerWidget {
 class PhoneDock extends StatelessWidget {
   const PhoneDock({
     super.key,
-    required this.events,
+    required this.section,
     required this.onHome,
     required this.onEvents,
     required this.onBotvinnik,
@@ -94,7 +183,7 @@ class PhoneDock extends StatelessWidget {
     this.showProfile = false,
   });
 
-  final bool events;
+  final PhoneDockSection section;
   final VoidCallback onHome;
   final VoidCallback onEvents;
   final VoidCallback? onBotvinnik;
@@ -103,6 +192,9 @@ class PhoneDock extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final home = section == PhoneDockSection.home;
+    final events = section == PhoneDockSection.events;
+    final short = MediaQuery.sizeOf(context).height < 500;
     Widget item(
       String label,
       Widget mark,
@@ -132,9 +224,9 @@ class PhoneDock extends StatelessWidget {
     );
 
     return Padding(
-      padding: const EdgeInsets.fromLTRB(16, 4, 16, 12),
+      padding: EdgeInsets.fromLTRB(16, 4, 16, short ? 4 : 12),
       child: Container(
-        height: 56,
+        height: short ? 44 : 56,
         constraints: const BoxConstraints(maxWidth: 440),
         decoration: const BoxDecoration(
           borderRadius: BorderRadius.all(Radius.circular(28)),
@@ -166,10 +258,10 @@ class PhoneDock extends StatelessWidget {
                       Icon(
                         FIcons.house,
                         size: 32,
-                        color: events ? kWhiteColor70 : kWhiteColor,
+                        color: home ? kWhiteColor : kWhiteColor70,
                       ),
                       onHome,
-                      selected: !events,
+                      selected: home,
                     ),
                     item(
                       'Events',
@@ -186,6 +278,7 @@ class PhoneDock extends StatelessWidget {
                           child: DesktopUserAvatar(size: 32),
                         ),
                         onProfile,
+                        selected: section == PhoneDockSection.profile,
                       )
                     else
                       item(

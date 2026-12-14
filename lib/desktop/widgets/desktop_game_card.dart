@@ -19,6 +19,7 @@ import 'package:chessever/desktop/widgets/desktop_like_count_heart.dart';
 import 'package:chessever/desktop/widgets/desktop_locked_content.dart';
 import 'package:chessever/desktop/widgets/game_card_data.dart';
 import 'package:chessever/desktop/widgets/phone_card_player_row.dart';
+import 'package:chessever/desktop/widgets/phone_board_settings.dart';
 import 'package:chessever/desktop/widgets/match_play_color_mark.dart';
 import 'package:chessever/desktop/widgets/game_tab_drag_payload.dart';
 import 'package:chessever/desktop/widgets/motion_card.dart';
@@ -41,6 +42,8 @@ import 'package:chessever/screens/tour_detail/games_tour/utils/live_game_positio
 import 'package:chessever/theme/app_theme.dart';
 import 'package:chessever/widgets/atomic_countdown_text.dart';
 import 'package:chessever/widgets/backfilled_federation_flag.dart';
+
+export 'package:chessever/desktop/widgets/phone_board_settings.dart';
 
 part 'phone_game_card.dart';
 

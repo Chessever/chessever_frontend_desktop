@@ -30,6 +30,10 @@ import 'package:chessever/desktop/widgets/desktop_tooltip.dart';
 import 'package:chessever/desktop/widgets/engine_panel.dart' show EnginePanel;
 import 'package:chessever/desktop/widgets/explorer_filter_bar.dart';
 import 'package:chessever/desktop/widgets/explorer_filters_popover.dart';
+import 'package:chessever/desktop/widgets/phone_game_layout.dart'
+    show PhoneExplorerLink, PhoneGameIconButton;
+import 'package:chessever/desktop/widgets/phone_engine_analysis_page.dart';
+import 'package:chessever/desktop/widgets/phone_scroll_drag_handoff.dart';
 import 'package:chessever/desktop/utils/notation_vertical_navigation.dart';
 import 'package:chessever/desktop/widgets/resizable_split_view.dart';
 import 'package:chessever/desktop/widgets/spring_tokens.dart';
@@ -198,6 +202,8 @@ class NotationOpeningPanel extends ConsumerStatefulWidget {
     this.showExplorer = true,
     this.explorerOpenByDefault = false,
     this.onRestoreEngine,
+    this.phoneLayout = false,
+    this.phoneExplorer,
   });
 
   /// Board tab id used to persist the active right-rail page. Null routes to
@@ -292,6 +298,16 @@ class NotationOpeningPanel extends ConsumerStatefulWidget {
 
   /// Invoked when the collapsed engine rail is restored (turns the engine on).
   final VoidCallback? onRestoreEngine;
+
+  /// The phone browser's game view, as in the phone app: the engine keeps a
+  /// fixed strip over the notation and a sideways swipe on the notation
+  /// brings the Explorer in its place. Report and Like come with the
+  /// notation (after its last move). The phone layout's bottom bar carries
+  /// the move arrows and an Explorer button ([phoneExplorer]).
+  final bool phoneLayout;
+
+  /// The phone bottom bar's Explorer button, when [phoneLayout] is on.
+  final PhoneExplorerLink? phoneExplorer;
 
   final String currentFen;
   final String startingFen;
@@ -397,6 +413,73 @@ class _NotationOpeningPanelState extends ConsumerState<NotationOpeningPanel> {
     super.initState();
     _rememberBuiltPage(_page);
     _syncEngineRailAfterLayout();
+    _phoneExplorerRequests = widget.phoneExplorer?.requests ?? 0;
+    widget.phoneExplorer?.addListener(_onPhoneExplorerRequest);
+  }
+
+  /// Phone layout: the notation (page 0) and the Explorer (page 1) side by
+  /// side, as the phone app's swipe panels.
+  late final PageController _phonePages = PageController(
+    initialPage: _page > 0 ? 1 : 0,
+  );
+
+  /// Set once a swipe starts towards the Explorer, so its page is drawn
+  /// while it slides in rather than after it lands.
+  bool _phoneExplorerPeek = false;
+
+  bool _phoneExplorerShown = false;
+  int _phoneExplorerRequests = 0;
+
+  void _onPhoneExplorerRequest() {
+    final link = widget.phoneExplorer;
+    if (link == null || link.requests == _phoneExplorerRequests) return;
+    _phoneExplorerRequests = link.requests;
+    if (!widget.showExplorer) return;
+    final target = _isExplorerVisible(null) ? 0 : 1;
+    if (target == 1) setState(() => _phoneExplorerPeek = true);
+    _showPhonePage(target);
+  }
+
+  void _onPhonePageChanged(int page) {
+    final visible = _isExplorerVisible(null);
+    if (page == 1 && !visible) _go(1);
+    if (page == 0 && visible) _toggleExplorerVisibility();
+  }
+
+  bool _onPhonePagesScroll(ScrollNotification notification) {
+    if (!_phoneExplorerPeek &&
+        notification.depth == 0 &&
+        notification.metrics.axis == Axis.horizontal &&
+        notification.metrics.pixels > 1) {
+      setState(() => _phoneExplorerPeek = true);
+    }
+    return false;
+  }
+
+  void _showPhonePage(int page) {
+    if (!_phonePages.hasClients) return;
+    _phonePages.animateToPage(
+      page,
+      duration:
+          MediaQuery.disableAnimationsOf(context)
+              ? Duration.zero
+              : const Duration(milliseconds: 260),
+      curve: Curves.easeOutCubic,
+    );
+  }
+
+  /// Keeps the pages on the Explorer whenever it is shown some other way
+  /// (a key, a stored page), and on the notation when it closes.
+  void _syncPhonePages(bool explorerVisible) {
+    if (_phoneExplorerShown == explorerVisible) return;
+    _phoneExplorerShown = explorerVisible;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      widget.phoneExplorer?.report(explorerVisible);
+      if (!_phonePages.hasClients) return;
+      final target = explorerVisible ? 1 : 0;
+      if ((_phonePages.page ?? 0).round() != target) _showPhonePage(target);
+    });
   }
 
   /// Keep the engine ↕ notation split expanded while either the engine lines
@@ -477,15 +560,18 @@ class _NotationOpeningPanelState extends ConsumerState<NotationOpeningPanel> {
       }
     }
     final engine = widget.enginePanel;
-    final defaultHeight = engine is EnginePanel
-        ? engine.railInitialAnalysisHeight(context, width: width)
-        : null;
-    final engineWeight = defaultHeight != null && track.isFinite && track > 0
-        ? math.max(
-            desktopEngineRightRailInitialWeight,
-            math.min(defaultHeight, math.max(0, track - notationMinimum)) / track,
-          )
-        : desktopEngineRightRailInitialWeight;
+    final defaultHeight =
+        engine is EnginePanel
+            ? engine.railInitialAnalysisHeight(context, width: width)
+            : null;
+    final engineWeight =
+        defaultHeight != null && track.isFinite && track > 0
+            ? math.max(
+              desktopEngineRightRailInitialWeight,
+              math.min(defaultHeight, math.max(0, track - notationMinimum)) /
+                  track,
+            )
+            : desktopEngineRightRailInitialWeight;
     return [
       SplitChild(
         minSize: engineMinimum,
@@ -529,6 +615,12 @@ class _NotationOpeningPanelState extends ConsumerState<NotationOpeningPanel> {
   @override
   void didUpdateWidget(covariant NotationOpeningPanel oldWidget) {
     super.didUpdateWidget(oldWidget);
+    if (!identical(oldWidget.phoneExplorer, widget.phoneExplorer)) {
+      oldWidget.phoneExplorer?.removeListener(_onPhoneExplorerRequest);
+      _phoneExplorerRequests = widget.phoneExplorer?.requests ?? 0;
+      widget.phoneExplorer?.addListener(_onPhoneExplorerRequest);
+      _phoneExplorerShown = !_isExplorerVisible(null);
+    }
     // Engine ↕ notation split: expand while either engine or report is on;
     // collapse the engine pane only when both are off. The segment bar below
     // the split is never affected.
@@ -585,6 +677,8 @@ class _NotationOpeningPanelState extends ConsumerState<NotationOpeningPanel> {
 
   @override
   void dispose() {
+    widget.phoneExplorer?.removeListener(_onPhoneExplorerRequest);
+    _phonePages.dispose();
     _explorerSourceController.dispose();
     _notationFocusNode.dispose();
     for (final scope in _pageScopes) {
@@ -776,7 +870,8 @@ class _NotationOpeningPanelState extends ConsumerState<NotationOpeningPanel> {
           ? ref.watch(_boardExplorerVisibilityProvider)
           : null,
     );
-    final buildExplorerPage = explorerVisible;
+    final buildExplorerPage =
+        explorerVisible || (widget.phoneLayout && _phoneExplorerPeek);
     final notationPane = FocusScope(
       node: _pageScopes[0],
       child: _NotationKeyboardArea(
@@ -829,8 +924,42 @@ class _NotationOpeningPanelState extends ConsumerState<NotationOpeningPanel> {
               : const ColoredBox(color: kBlack2Color),
     );
     final buildTreeScoped = widget.explorerScope != null;
+    if (widget.phoneLayout) _syncPhonePages(explorerVisible);
     final Widget notationStack =
-        explorerVisible
+        widget.phoneLayout
+            // A phone has no height for both: a sideways swipe on the
+            // notation brings the Explorer in its place, as in the phone app.
+            ? NotificationListener<ScrollNotification>(
+              onNotification: _onPhonePagesScroll,
+              child: PageView(
+                key: const ValueKey('phone-notation-pages'),
+                controller: _phonePages,
+                onPageChanged: _onPhonePageChanged,
+                children: [
+                  ExcludeFocus(
+                    excluding: explorerVisible,
+                    child: ScrollDragHandoff(child: notationPane),
+                  ),
+                  // The Explorer's tables need more height than a short
+                  // phone leaves; there it scrolls as a whole.
+                  LayoutBuilder(
+                    builder:
+                        (context, constraints) =>
+                            constraints.maxHeight >= kPhoneExplorerMinHeight
+                                ? RepaintBoundary(child: explorerPane)
+                                : SingleChildScrollView(
+                                  key: const ValueKey('phone-explorer-scroll'),
+                                  primary: false,
+                                  child: SizedBox(
+                                    height: kPhoneExplorerMinHeight,
+                                    child: RepaintBoundary(child: explorerPane),
+                                  ),
+                                ),
+                  ),
+                ],
+              ),
+            )
+            : explorerVisible
             ? ResizableSplitView(
               axis: Axis.vertical,
               storageKey:
@@ -880,6 +1009,94 @@ class _NotationOpeningPanelState extends ConsumerState<NotationOpeningPanel> {
               child:
                   enginePane == null
                       ? notationContent
+                      : widget.phoneLayout
+                      ? LayoutBuilder(
+                        builder: (context, constraints) {
+                          final report =
+                              widget.reportSelected && !explorerVisible;
+                          final hide =
+                              explorerVisible ||
+                              (!widget.showEngine && !report);
+                          final height =
+                              report
+                                  ? constraints.maxHeight
+                                  : phoneEngineStripHeight(
+                                    track: constraints.maxHeight,
+                                    leastHeight: EnginePanel.leastHeight(
+                                      context,
+                                    ),
+                                    preferredHeight: switch (enginePanel) {
+                                      final EnginePanel engine => engine
+                                          .railInitialAnalysisHeight(
+                                            context,
+                                            width: constraints.maxWidth,
+                                          ),
+                                      _ => null,
+                                    },
+                                    reportSelected: false,
+                                  );
+                          // Keep the report controller mounted when switching
+                          // to Explorer or pausing the engine. Reopening the
+                          // panel starts with its lines in view.
+                          return EngineAnalysisPage(
+                            engineCap: hide ? 0 : height,
+                            pinned: report,
+                            analysisScrollable: () {
+                              final root = _notationContentKey.currentContext;
+                              return root == null
+                                  ? null
+                                  : visibleVerticalScrollableIn(root);
+                            },
+                            engine: Offstage(
+                              offstage: hide,
+                              child: TickerMode(
+                                enabled: !hide,
+                                child: SizedBox(
+                                  key: const ValueKey('phone-engine-strip'),
+                                  height: math.max(54, height),
+                                  child: Column(
+                                    children: [
+                                      if (report)
+                                        Row(
+                                          children: [
+                                            const SizedBox(width: 16),
+                                            const Expanded(
+                                              child: Text(
+                                                'Game report',
+                                                style: TextStyle(
+                                                  fontSize: 14,
+                                                  fontWeight: FontWeight.w600,
+                                                ),
+                                              ),
+                                            ),
+                                            PhoneGameIconButton(
+                                              key: const ValueKey(
+                                                'phone-report-close',
+                                              ),
+                                              icon: Icons.close_rounded,
+                                              label: 'Close report',
+                                              onPress: widget.onToggleReport,
+                                            ),
+                                          ],
+                                        ),
+                                      Expanded(
+                                        child: ScrollDragHandoff(
+                                          enabled: !report,
+                                          child: enginePane,
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                              ),
+                            ),
+                            analysis: Offstage(
+                              offstage: report,
+                              child: notationContent,
+                            ),
+                          );
+                        },
+                      )
                       : !widget.showEngine && !widget.reportSelected
                       ? Column(
                         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -913,6 +1130,7 @@ class _NotationOpeningPanelState extends ConsumerState<NotationOpeningPanel> {
                       ),
             ),
             _SegmentBar(
+              phoneLayout: widget.phoneLayout,
               showExplorer: widget.showExplorer,
               explorerOpen: explorerVisible,
               onToggleExplorer: _toggleExplorerVisibility,
@@ -952,6 +1170,38 @@ class _NotationOpeningPanelState extends ConsumerState<NotationOpeningPanel> {
       ),
     );
   }
+}
+
+/// The least height the Explorer is drawn at on a phone; a shorter panel
+/// scrolls it.
+const double kPhoneExplorerMinHeight = 480;
+
+/// The engine strip's height over the phone game's notation: the rail's
+/// usual three-row start, never more than [maxShare] of the panel, so the
+/// moves stay readable. The report, when open, takes most of the panel.
+@visibleForTesting
+double phoneEngineStripHeight({
+  required double track,
+  required double leastHeight,
+  required double? preferredHeight,
+  required bool reportSelected,
+  double maxShare = .45,
+}) {
+  if (!track.isFinite || track <= 0) return 0;
+  final cap = track * (reportSelected ? .72 : maxShare);
+  final wanted = reportSelected ? cap : (preferredHeight ?? 150);
+  // Keep room for a row of moves and the 44 px footer on short games.
+  // A compact header and one line need 60 px. Below that threshold the
+  // reader can still scroll the engine away to see the whole notation.
+  final floor = math.min(leastHeight, track * .5);
+  final limit = reportSelected ? track : math.max(60.0, track - 82);
+  return math.max(
+    0,
+    math.min(
+      math.min(track - 1, limit),
+      math.max(floor, math.min(wanted, cap)),
+    ),
+  );
 }
 
 bool _isRightRailNextTabChord(KeyEvent event) {
@@ -1192,6 +1442,7 @@ class _ExplorerSourceButton extends StatelessWidget {
 
 class _SegmentBar extends ConsumerWidget {
   const _SegmentBar({
+    this.phoneLayout = false,
     this.showExplorer = true,
     required this.explorerOpen,
     required this.onToggleExplorer,
@@ -1227,6 +1478,9 @@ class _SegmentBar extends ConsumerWidget {
     this.hasUnseenLiveMove = false,
   });
 
+  /// The phone game view: this row only holds the open Explorer's source
+  /// and filters. Report and Like are in the notation's scroll.
+  final bool phoneLayout;
   final bool showExplorer;
   final bool explorerOpen;
   final VoidCallback onToggleExplorer;
@@ -1264,6 +1518,43 @@ class _SegmentBar extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final scopedPlayer = explorerScope?.player;
+    if (phoneLayout) {
+      // Report and Like sit inside the notation, after the last move, as in
+      // the phone app; this row only carries the open Explorer's source and
+      // filters. Moves, games and the Explorer button are in the phone's bars.
+      if (!explorerOpen) return const SizedBox.shrink();
+      return Container(
+        key: const ValueKey('phone-notation-footer'),
+        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+        decoration: const BoxDecoration(
+          color: kBlack2Color,
+          border: Border(top: BorderSide(color: kDividerColor)),
+        ),
+        child: ListenableBuilder(
+          listenable: sourceController,
+          builder:
+              (context, _) => Row(
+                spacing: 6,
+                children: [
+                  if (sourceController.available)
+                    Flexible(
+                      child: _ExplorerSourceButton(
+                        controller: sourceController,
+                      ),
+                    ),
+                  SizedBox(
+                    key: const ValueKey('board-explorer-filters'),
+                    height: 40,
+                    child: ExplorerFiltersPopoverButton(
+                      boardToolbar: true,
+                      scopedPlayer: scopedPlayer,
+                    ),
+                  ),
+                ],
+              ),
+        ),
+      );
+    }
     final hasNavigationControls =
         onFirstMove != null ||
         onPreviousMove != null ||

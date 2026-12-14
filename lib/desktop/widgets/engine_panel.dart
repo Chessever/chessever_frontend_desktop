@@ -12,6 +12,7 @@ import 'package:chessever/desktop/widgets/desktop_paywall_dialog.dart';
 import 'package:chessever/desktop/services/engine/pv_san_formatter.dart';
 import 'package:flutter/foundation.dart'
     show kIsWeb, visibleForTesting, listEquals;
+import 'package:flutter/scheduler.dart' show SchedulerBinding, SchedulerPhase;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:forui/forui.dart';
@@ -85,6 +86,7 @@ class EnginePanel extends ConsumerStatefulWidget {
     this.onJumpToPly,
     this.onReportRunningChanged,
     this.onReportChanged,
+    this.reportStateSink,
     this.reportResetRevision = 0,
     this.reportRevealRevision = 0,
     this.reportVisible = false,
@@ -104,6 +106,7 @@ class EnginePanel extends ConsumerStatefulWidget {
     this.unifiedAnalysis = false,
     this.tobyArrowsOnly,
     this.showSettings = true,
+    this.phoneLayout = false,
   });
 
   final String fen;
@@ -128,6 +131,11 @@ class EnginePanel extends ConsumerStatefulWidget {
   final ValueChanged<int>? onJumpToPly;
   final ValueChanged<bool>? onReportRunningChanged;
   final ValueChanged<GameAnalysisReport?>? onReportChanged;
+
+  /// Receives the report run's state, progress included, for a control
+  /// outside the panel: the phone game's Report button under the notation.
+  /// Only what this panel would show is published (idle without access).
+  final ValueNotifier<GameReportState>? reportStateSink;
 
   /// Increment to cancel and discard the current report without changing the
   /// game fingerprint. A later explicit request restores it from the cache.
@@ -178,6 +186,7 @@ class EnginePanel extends ConsumerStatefulWidget {
   /// (ratings and speed category). The Game Report's Toby rating sends the
   /// same; without them it reads the PGN headers alone.
   final TobyGameFacts? tobyFacts;
+
   /// "Toby Predicts" for the header of the split ([dualAnalysisMinWidth]
   /// and wider, Stockfish and Toby side by side): a [TobyHeaderLabel] built
   /// from the same target and controller as [toby], so its card's what-if
@@ -196,6 +205,10 @@ class EnginePanel extends ConsumerStatefulWidget {
   /// Whether the header carries the engine & board settings gear. Play
   /// keeps its own choices (its Live help section) and hides it.
   final bool showSettings;
+
+  /// Phone controls live below the board. Reports occupy the analysis
+  /// panel on their own, without a desktop splitter or a second header.
+  final bool phoneLayout;
 
   static const double dualAnalysisMinWidth = 480;
 
@@ -281,23 +294,32 @@ class EnginePanel extends ConsumerStatefulWidget {
   /// Wide enough for the split, Toby's half (the left one) is counted
   /// without its reading line: the header carries its name, so its rows
   /// start level with Stockfish's.
-  double? railInitialAnalysisHeight(BuildContext context, {required double width}) {
+  double? railInitialAnalysisHeight(
+    BuildContext context, {
+    required double width,
+  }) {
     if (!unifiedAnalysis || reportVisible) return null;
-    final rowHeight = 14 + math.max(
-      16.0,
-      desktopTextLineSize(context, '1…Nf6', _PvTokensLine._style).height,
-    );
+    final rowHeight =
+        14 +
+        math.max(
+          16.0,
+          desktopTextLineSize(context, '1…Nf6', _PvTokensLine._style).height,
+        );
     final stockfishHeight = 3 * rowHeight + 2 * _kLineGap + 12;
-    final tobyHeight = toby != null && width >= dualAnalysisMinWidth
-        ? WhatTobyThinks.comfortableHeight(
-            context,
-            width: width / 2,
-            compactPredictions: true,
-            leadHosted: true,
-          )
-        : 0.0;
+    final tobyHeight =
+        toby != null && width >= dualAnalysisMinWidth
+            ? WhatTobyThinks.comfortableHeight(
+              context,
+              width: width / 2,
+              compactPredictions: true,
+              leadHosted: true,
+            )
+            : 0.0;
     return _kHeaderPadding.vertical +
-        math.max(_kHeaderControl, _EngineScoreDepthReadout.lineHeight(context)) +
+        math.max(
+          _kHeaderControl,
+          _EngineScoreDepthReadout.lineHeight(context),
+        ) +
         math.max(stockfishHeight, tobyHeight);
   }
 
@@ -344,7 +366,11 @@ class _EnginePanelState extends ConsumerState<EnginePanel> {
     // One worker per reading. An injected per-line formatter keeps its
     // per-line calls.
     formatSanLines: (fen, lines) {
-      final injected = widget.pvSanFormatter;
+      // Phone swipes share the UI thread with the browser's SAN work.
+      // Use the yielding formatter for this layout even on a native host.
+      final injected =
+          widget.pvSanFormatter ??
+          (widget.phoneLayout ? formatEnginePvSanCooperatively : null);
       if (injected != null) {
         return Future.wait([
           for (final moves in lines) injected({'fen': fen, 'moves': moves}),
@@ -385,6 +411,7 @@ class _EnginePanelState extends ConsumerState<EnginePanel> {
           remoteRunner: serverGameReportRunner(),
         );
     _reportController.addListener(_onReport);
+    _publishReportState();
     // Both closures are read lazily, on an explicit request only, so building
     // the panel never touches Supabase.
     _reportCoordinator =
@@ -433,6 +460,9 @@ class _EnginePanelState extends ConsumerState<EnginePanel> {
       _requestNotice = null;
       _reportController.invalidate();
     }
+    if (!identical(oldWidget.reportStateSink, widget.reportStateSink)) {
+      _publishReportState();
+    }
     if (widget.reportVisible &&
         oldWidget.reportRevealRevision != widget.reportRevealRevision) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -444,8 +474,35 @@ class _EnginePanelState extends ConsumerState<EnginePanel> {
   String? _fingerprint(ChessGame? game) =>
       game == null ? null : gameReportFingerprint(game);
 
+  /// The footer belongs to one board activation. A callback queued by
+  /// the previous game must never update it after a swap or disposal.
+  void _publishReportState() {
+    final sink = widget.reportStateSink;
+    if (sink == null) return;
+    void publish() {
+      if (!mounted || !identical(sink, widget.reportStateSink)) return;
+      final allowed =
+          !kIsWeb ||
+          desktopPremiumAccess(ref.read(subscriptionProvider)) ==
+              DesktopAccess.allowed;
+      final current = _reportOwnerIsCurrent?.call() ?? true;
+      sink.value =
+          allowed && current
+              ? _reportController.state
+              : const GameReportState();
+    }
+
+    if (SchedulerBinding.instance.schedulerPhase ==
+        SchedulerPhase.persistentCallbacks) {
+      WidgetsBinding.instance.addPostFrameCallback((_) => publish());
+    } else {
+      publish();
+    }
+  }
+
   void _onReport() {
     if (!mounted) return;
+    _publishReportState();
     final reportState = _reportController.state;
     final running = reportState.isRunning;
     final runningChanged = running != _lastReportedRunning;
@@ -658,17 +715,22 @@ class _EnginePanelState extends ConsumerState<EnginePanel> {
     }
     final asyncSettings = ref.watch(engineSettingsProviderNew);
     final settings = asyncSettings.valueOrNull;
-    final prefs = widget.unifiedAnalysis
-        ? ref.watch(boardAnalysisPreferencesProvider)
-        : const BoardAnalysisPreferences();
+    final prefs =
+        widget.unifiedAnalysis
+            ? ref.watch(boardAnalysisPreferencesProvider)
+            : const BoardAnalysisPreferences();
     final engineSettings = settings ?? const EngineSettings();
-    final stockfishOn = widget.unifiedAnalysis
-        ? prefs.stockfishAnalysis
-        : engineSettings.showEngineAnalysis;
+    final stockfishOn =
+        widget.unifiedAnalysis
+            ? prefs.stockfishAnalysis
+            : engineSettings.showEngineAnalysis;
     final engineOn = !prefs.paused && stockfishOn;
     final tobyReady = !widget.unifiedAnalysis || asyncSettings.hasValue;
     final toby = prefs.paused || !tobyReady ? null : widget.toby;
-    final wantsTobyArrows = widget.unifiedAnalysis && tobyReady && !prefs.paused &&
+    final wantsTobyArrows =
+        widget.unifiedAnalysis &&
+        tobyReady &&
+        !prefs.paused &&
         widget.isForegroundTab &&
         prefs.arrows(engineSettings) == BoardAnalysisArrows.toby;
     final reportOn = widget.reportVisible;
@@ -685,8 +747,11 @@ class _EnginePanelState extends ConsumerState<EnginePanel> {
 
     // A position starts the bundled engine on demand. An idle panel says
     // nothing about engine availability; keep its controls reachable.
-    final engineActive = engineOn && asyncSettings.hasValue &&
-        runLiveBoardAnalysis && widget.fen.isNotEmpty;
+    final engineActive =
+        engineOn &&
+        asyncSettings.hasValue &&
+        runLiveBoardAnalysis &&
+        widget.fen.isNotEmpty;
 
     final reportContent = GameReportView(
       state: reportState,
@@ -703,10 +768,13 @@ class _EnginePanelState extends ConsumerState<EnginePanel> {
     // Built once per panel build, outside the engine-tick builder below, so a
     // Stockfish update reuses this exact widget and never rebuilds Toby.
     final tobyDriver = toby ?? (wantsTobyArrows ? widget.tobyArrowsOnly : null);
-    final tobyView = tobyDriver == null ? null : KeyedSubtree(
-      key: const ValueKey('toby-live-analysis'),
-      child: RepaintBoundary(child: tobyDriver),
-    );
+    final tobyView =
+        tobyDriver == null
+            ? null
+            : KeyedSubtree(
+              key: const ValueKey('toby-live-analysis'),
+              child: RepaintBoundary(child: tobyDriver),
+            );
     // Engine ticks do not rebuild the report or schedule automatic analysis.
     return ListenableBuilder(
       listenable: _display,
@@ -739,8 +807,14 @@ class _EnginePanelState extends ConsumerState<EnginePanel> {
                     generation != _targetGeneration ||
                     !identical(_display.reading, sourceReading) ||
                     !(widget.unifiedAnalysis
-                        ? ref.read(boardAnalysisPreferencesProvider).stockfishAnalysis
-                        : ref.read(engineSettingsProviderNew).valueOrNull?.showEngineAnalysis == true) ||
+                        ? ref
+                            .read(boardAnalysisPreferencesProvider)
+                            .stockfishAnalysis
+                        : ref
+                                .read(engineSettingsProviderNew)
+                                .valueOrNull
+                                ?.showEngineAnalysis ==
+                            true) ||
                     !identical(
                       ref.read(boardEvalProvider(targetFen)),
                       sourceReading,
@@ -759,6 +833,7 @@ class _EnginePanelState extends ConsumerState<EnginePanel> {
                       ? _EngineLinesSurface(
                         fen: _display.fen ?? widget.fen,
                         state: reading,
+                        phoneLayout: widget.phoneLayout,
                         sanLines: _display.snapshot?.sanLines ?? const [],
                         interactive: linesCurrent,
                         // Scope presentation to the target position, even while
@@ -778,7 +853,11 @@ class _EnginePanelState extends ConsumerState<EnginePanel> {
                             : 'Live analysis resumes when this tab is active.',
                       );
 
-              Widget? bodyFor(double width, Widget? listContent, bool tobyVisible) =>
+              Widget? bodyFor(
+                double width,
+                Widget? listContent,
+                bool tobyVisible,
+              ) =>
                   listContent != null && reportOn
                       ? ResizableSplitView(
                         axis: Axis.vertical,
@@ -790,9 +869,7 @@ class _EnginePanelState extends ConsumerState<EnginePanel> {
                             minSize: _kReportListMinHeight,
                             initialWeight: 0.40,
                             label:
-                                tobyVisible
-                                    ? kTobyFeatureLabel
-                                    : 'Live engine',
+                                tobyVisible ? kTobyFeatureLabel : 'Live engine',
                             dismissible: false,
                             // Grows once on choosing Toby, then follows
                             // drags and resizes like Stockfish's half.
@@ -802,7 +879,8 @@ class _EnginePanelState extends ConsumerState<EnginePanel> {
                                     ? WhatTobyThinks.comfortableHeight(
                                       context,
                                       width: width,
-                                      compactPredictions: widget.unifiedAnalysis,
+                                      compactPredictions:
+                                          widget.unifiedAnalysis,
                                     )
                                     : null,
                             child: listContent,
@@ -825,37 +903,57 @@ class _EnginePanelState extends ConsumerState<EnginePanel> {
                 child: LayoutBuilder(
                   builder: (context, constraints) {
                     final width = constraints.maxWidth;
-                    final split = widget.unifiedAnalysis && engineOn &&
-                        toby != null && !reportOn && width >= EnginePanel.dualAnalysisMinWidth;
-                    final tobyVisible = toby != null &&
-                        (split || widget.tobyTabSelected || (widget.unifiedAnalysis && !engineOn));
-                    final stockfishVisible = engineOn && (!tobyVisible || split);
-                    final keepToby = tobyView != null && (tobyVisible || wantsTobyArrows);
+                    if (widget.phoneLayout && reportOn) return reportContent;
+                    final split =
+                        !widget.phoneLayout &&
+                        widget.unifiedAnalysis &&
+                        engineOn &&
+                        toby != null &&
+                        !reportOn &&
+                        width >= EnginePanel.dualAnalysisMinWidth;
+                    final tobyVisible =
+                        toby != null &&
+                        (split ||
+                            widget.tobyTabSelected ||
+                            (widget.unifiedAnalysis && !engineOn));
+                    final stockfishVisible =
+                        engineOn && (!tobyVisible || split);
+                    final keepToby =
+                        tobyView != null && (tobyVisible || wantsTobyArrows);
                     final hasLiveBody = stockfishVisible || tobyVisible;
-                    final Widget? listContent = !hasLiveBody ? null : Stack(
-                      fit: StackFit.expand,
-                      children: [
-                        // In the split Stockfish takes the right half, under
-                        // its score; Toby the left. The divider runs through
-                        // the header too (drawn over the whole pane below).
-                        if (stockfishVisible)
-                          Positioned.fill(left: split ? width / 2 + 1 : 0, child: engineContent),
-                        if (keepToby)
-                          Positioned.fill(
-                            key: const ValueKey('toby-analysis-slot'),
-                            right: split ? width / 2 : 0,
-                            child: Offstage(
-                              offstage: !tobyVisible,
-                              child: ExcludeFocus(
-                                excluding: !tobyVisible,
-                                // In the split the header carries Toby's
-                                // name, so the view drops its reading line.
-                                child: TobyLeadHosted(hosted: split, child: tobyView),
-                              ),
-                            ),
-                          ),
-                      ],
-                    );
+                    final Widget? listContent =
+                        !hasLiveBody
+                            ? null
+                            : Stack(
+                              fit: StackFit.expand,
+                              children: [
+                                // In the split Stockfish takes the right half, under
+                                // its score; Toby the left. The divider runs through
+                                // the header too (drawn over the whole pane below).
+                                if (stockfishVisible)
+                                  Positioned.fill(
+                                    left: split ? width / 2 + 1 : 0,
+                                    child: engineContent,
+                                  ),
+                                if (keepToby)
+                                  Positioned.fill(
+                                    key: const ValueKey('toby-analysis-slot'),
+                                    right: split ? width / 2 : 0,
+                                    child: Offstage(
+                                      offstage: !tobyVisible,
+                                      child: ExcludeFocus(
+                                        excluding: !tobyVisible,
+                                        // In the split the header carries Toby's
+                                        // name, so the view drops its reading line.
+                                        child: TobyLeadHosted(
+                                          hosted: split,
+                                          child: tobyView,
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                              ],
+                            );
                     final body = bodyFor(width, listContent, tobyVisible);
                     final content = Column(
                       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -864,9 +962,14 @@ class _EnginePanelState extends ConsumerState<EnginePanel> {
                           engineOn: engineOn,
                           engineActive: engineActive,
                           reading: reading,
-                          withToby: toby != null && !split &&
+                          withToby:
+                              toby != null &&
+                              !split &&
                               (!widget.unifiedAnalysis || engineOn),
-                          tobyOnly: widget.unifiedAnalysis && tobyVisible && !engineOn,
+                          tobyOnly:
+                              widget.unifiedAnalysis &&
+                              tobyVisible &&
+                              !engineOn,
                           analysisPaused: prefs.paused,
                           compact: constraints.maxHeight < _kCompactHeaderBelow,
                           splitWidth: split ? width : null,
@@ -901,8 +1004,13 @@ class _EnginePanelState extends ConsumerState<EnginePanel> {
                         // without another request.
                         if (keepToby && !hasLiveBody)
                           Positioned(
-                            left: 0, top: 0, width: 240, height: 100,
-                            child: Offstage(child: ExcludeFocus(child: tobyView)),
+                            left: 0,
+                            top: 0,
+                            width: 240,
+                            height: 100,
+                            child: Offstage(
+                              child: ExcludeFocus(child: tobyView),
+                            ),
                           ),
                       ],
                     );
@@ -942,7 +1050,12 @@ class _EnginePanelState extends ConsumerState<EnginePanel> {
       );
     }
     return Padding(
-      padding: compact ? _kCompactHeaderPadding : _kHeaderPadding,
+      padding:
+          widget.phoneLayout
+              ? const EdgeInsets.fromLTRB(8, 1, 6, 1)
+              : compact
+              ? _kCompactHeaderPadding
+              : _kHeaderPadding,
       child: Row(
         children: [
           ..._headerLeadingControls(),
@@ -989,11 +1102,13 @@ class _EnginePanelState extends ConsumerState<EnginePanel> {
             const SizedBox(width: 8),
             _EngineScoreDepthReadout(snapshot: reading),
           ],
-          const SizedBox(width: _kHeaderPowerGap),
-          _EngineQuickToggle(
-            enabled: widget.unifiedAnalysis ? !analysisPaused : engineOn,
-            master: widget.unifiedAnalysis,
-          ),
+          if (!widget.phoneLayout) ...[
+            const SizedBox(width: _kHeaderPowerGap),
+            _EngineQuickToggle(
+              enabled: widget.unifiedAnalysis ? !analysisPaused : engineOn,
+              master: widget.unifiedAnalysis,
+            ),
+          ],
           const SizedBox(width: _kHeaderEndGap),
           if (widget.onPictureInPicture != null) ...[
             _EnginePictureInPictureButton(
@@ -1089,8 +1204,7 @@ class _EnginePanelState extends ConsumerState<EnginePanel> {
               child: LayoutBuilder(
                 builder: (context, constraints) {
                   final room = constraints.maxWidth;
-                  final showScore =
-                      score != null && gap + score.width <= room;
+                  final showScore = score != null && gap + score.width <= room;
                   final showDepth =
                       showScore &&
                       depth > 0 &&
@@ -1106,11 +1220,13 @@ class _EnginePanelState extends ConsumerState<EnginePanel> {
                 },
               ),
             ),
-            const SizedBox(width: _kHeaderPowerGap),
-            _EngineQuickToggle(
-              enabled: widget.unifiedAnalysis ? !analysisPaused : engineOn,
-              master: widget.unifiedAnalysis,
-            ),
+            if (!widget.phoneLayout) ...[
+              const SizedBox(width: _kHeaderPowerGap),
+              _EngineQuickToggle(
+                enabled: widget.unifiedAnalysis ? !analysisPaused : engineOn,
+                master: widget.unifiedAnalysis,
+              ),
+            ],
             const SizedBox(width: _kHeaderEndGap),
             if (widget.onPictureInPicture != null) ...[
               _EnginePictureInPictureButton(
@@ -1205,9 +1321,9 @@ class _TabsAndReadout extends StatelessWidget {
                     ),
                   )
                   : TobyViewTabs(
-                      compact: compactTabs,
-                      showAboutOnHover: showTobyAboutOnHover,
-                    );
+                    compact: compactTabs,
+                    showAboutOnHover: showTobyAboutOnHover,
+                  );
           return Row(
             children: [
               tabs,
@@ -1331,7 +1447,10 @@ class _EngineLinesSurface extends StatefulWidget {
     required this.state,
     required this.interactive,
     required this.sanLines,
+    required this.phoneLayout,
   });
+
+  final bool phoneLayout;
 
   final BoardEvalState state;
   final List<List<String>> sanLines;
@@ -1357,6 +1476,7 @@ class _EngineLinesSurfaceState extends State<_EngineLinesSurface> {
     final pv = widget.state.pvs[index];
     final san = widget.sanLines[index];
     if (old != null &&
+        old.phoneLayout == widget.phoneLayout &&
         old.pv == pv &&
         old.fen == widget.fen &&
         old.playOwner == widget.playOwner &&
@@ -1366,6 +1486,7 @@ class _EngineLinesSurfaceState extends State<_EngineLinesSurface> {
       return old;
     }
     return _rows[index] = _PvLine(
+      phoneLayout: widget.phoneLayout,
       pv: pv,
       fen: widget.fen,
       onPlayUci: widget.onPlayUci == null ? null : _play,
@@ -1382,7 +1503,7 @@ class _EngineLinesSurfaceState extends State<_EngineLinesSurface> {
     _rows.removeWhere((index, _) => index >= pvs.length);
     if (pvs.isEmpty) {
       return Padding(
-        padding: const EdgeInsets.fromLTRB(16, 0, 8, 12),
+        padding: EdgeInsets.fromLTRB(16, 0, 8, widget.phoneLayout ? 0 : 12),
         child: Align(
           alignment: Alignment.topLeft,
           child: Text(
@@ -1405,7 +1526,10 @@ class _EngineLinesSurfaceState extends State<_EngineLinesSurface> {
             child: DesktopScrollHost(
               child: ListView(
                 physics: const DesktopScrollPhysics(),
-                padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
+                padding:
+                    widget.phoneLayout
+                        ? const EdgeInsets.fromLTRB(12, 0, 8, 2)
+                        : const EdgeInsets.fromLTRB(16, 0, 16, 12),
                 children: [
                   CutFadeItems(
                     gap: _kLineGap,
@@ -2536,6 +2660,7 @@ Widget enginePvLineForTesting({
 class _PvLine extends StatefulWidget {
   const _PvLine({
     this.interactive = true,
+    this.phoneLayout = false,
     required this.pv,
     required this.fen,
     required this.onPlayUci,
@@ -2545,6 +2670,7 @@ class _PvLine extends StatefulWidget {
   });
 
   final BoardPv pv;
+  final bool phoneLayout;
   final bool interactive;
   final String fen;
   final void Function(String uci)? onPlayUci;
@@ -2829,7 +2955,10 @@ class _PvLineState extends State<_PvLine> {
         builder: (context, hv, child) {
           final h = hv.clamp(0.0, 1.0);
           return Container(
-            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+            padding:
+                widget.phoneLayout
+                    ? const EdgeInsets.symmetric(horizontal: 3, vertical: 2)
+                    : const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
             decoration: BoxDecoration(
               color: kBlack3Color.withValues(alpha: kBlack3Color.a * h),
               borderRadius: BorderRadius.circular(4),
@@ -2844,7 +2973,7 @@ class _PvLineState extends State<_PvLine> {
           crossAxisAlignment: CrossAxisAlignment.center,
           children: [
             SizedBox(
-              width: 56,
+              width: widget.phoneLayout ? 43 : 56,
               child: Text(
                 score,
                 style: TextStyle(
@@ -2886,7 +3015,7 @@ class _PvLineState extends State<_PvLine> {
                   _expanded
                       ? Icons.keyboard_arrow_down_rounded
                       : Icons.chevron_right_rounded,
-                  size: 16,
+                  size: widget.phoneLayout ? 20 : 16,
                   color: kWhiteColor70,
                 ),
               ),
@@ -3082,9 +3211,10 @@ class _EngineQuickToggle extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     return DesktopHeaderIconButton(
-      message: master
-          ? (enabled ? 'Pause all analysis' : 'Resume analysis')
-          : (enabled ? 'Pause engine' : 'Resume engine'),
+      message:
+          master
+              ? (enabled ? 'Pause all analysis' : 'Resume analysis')
+              : (enabled ? 'Pause engine' : 'Resume engine'),
       icon:
           enabled
               ? Icons.power_settings_new_rounded
@@ -3093,9 +3223,13 @@ class _EngineQuickToggle extends ConsumerWidget {
       unboxed: true,
       onPress: () {
         if (master) {
-          ref.read(boardAnalysisPreferencesProvider.notifier).setPaused(enabled);
+          ref
+              .read(boardAnalysisPreferencesProvider.notifier)
+              .setPaused(enabled);
         } else {
-          ref.read(engineSettingsProviderNew.notifier).toggleEngineAnalysis(!enabled);
+          ref
+              .read(engineSettingsProviderNew.notifier)
+              .toggleEngineAnalysis(!enabled);
         }
       },
     );

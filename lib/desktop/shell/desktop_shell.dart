@@ -213,9 +213,10 @@ class DesktopShell extends HookConsumerWidget {
       }
     });
     final tabsState = ref.watch(desktopTabsProvider);
-    final eventHasHeader =
+    final paneHasPhoneHeader =
         (tabsState.active?.kind == TabKind.tournamentDetail ||
-            tabsState.active?.kind == TabKind.eventDetail) &&
+            tabsState.active?.kind == TabKind.eventDetail ||
+            tabsState.active?.kind == TabKind.board) &&
         !ref.watch(botvinnikDockVisibleProvider);
     final tabsNotifier = ref.read(desktopTabsProvider.notifier);
     // Only whether the active tab holds a game matters here. Watching the
@@ -1030,11 +1031,11 @@ class DesktopShell extends HookConsumerWidget {
                               ),
                               content: Column(
                                 children: [
-                                  // Detail panes carry their own Back action in
-                                  // the event header, including while loading.
+                                  // Events and games have their own Back button,
+                                  // including while loading or awaiting access.
                                   if (compactWeb &&
                                       !tabsState.isHomeVisible &&
-                                      !eventHasHeader)
+                                      !paneHasPhoneHeader)
                                     CompactWebToolbar(
                                       title:
                                           tabsState.active?.title ?? 'ChessEver',
@@ -1083,35 +1084,17 @@ class DesktopShell extends HookConsumerWidget {
                                       ),
                                     ),
                                   ),
-                                  if (compactWeb &&
-                                      tabsState.active?.kind == TabKind.events)
-                                    Consumer(
-                                      builder: (context, ref, _) {
-                                        if (ref.watch(
-                                              botvinnikDockVisibleProvider,
-                                            ) ||
-                                            MediaQuery.viewInsetsOf(
-                                                  context,
-                                                ).bottom >
-                                                0 ||
-                                            MediaQuery.sizeOf(context).height <
-                                                500) {
-                                          return const SizedBox.shrink();
-                                        }
-                                        return PhoneRootDock(
-                                          events: true,
-                                          onHome: tabsNotifier.showHome,
-                                          onEvents:
-                                              () =>
-                                                  openPane(DesktopPane.events),
-                                          onBotvinnik:
-                                              () => toggleBotvinnikDock(ref),
-                                          onProfile:
-                                              () => unawaited(
-                                                openCompactMenu(profile: true),
-                                              ),
-                                        );
-                                      },
+                                  if (compactWeb)
+                                    PhoneWorkspaceDock(
+                                      tabs: tabsState,
+                                      onEvents:
+                                          () => openPane(DesktopPane.events),
+                                      onBotvinnik:
+                                          () => toggleBotvinnikDock(ref),
+                                      onProfile:
+                                          () => unawaited(
+                                            openCompactMenu(profile: true),
+                                          ),
                                     ),
                                 ],
                               ),

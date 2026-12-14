@@ -691,15 +691,9 @@ class TournamentsPane extends HookConsumerWidget {
         dockBuilder:
             (onHome) =>
                 phone == null
-                    ? PhoneDock(
-                      events: false,
-                      onHome: () {},
-                      onEvents: () {},
-                      onBotvinnik: () {},
-                      onProfile: () {},
-                    )
+                    ? const SizedBox.shrink()
                     : PhoneRootDock(
-                      events: false,
+                      section: PhoneDockSection.home,
                       onHome: onHome,
                       onEvents: () => phone.onPane(DesktopPane.events),
                       onBotvinnik: phone.onBotvinnik,
@@ -758,6 +752,14 @@ class TournamentsPane extends HookConsumerWidget {
             ),
           ),
           Expanded(child: body),
+          if (phone != null)
+            PhoneRootDock(
+              section: PhoneDockSection.home,
+              onHome: () => selectCategory(ge.GroupEventCategory.forYou),
+              onEvents: () => phone.onPane(DesktopPane.events),
+              onBotvinnik: phone.onBotvinnik,
+              onProfile: phone.onProfile,
+            ),
         ],
       );
     } else {
