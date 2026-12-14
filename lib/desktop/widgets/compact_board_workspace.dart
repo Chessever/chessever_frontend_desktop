@@ -17,13 +17,13 @@ bool isWideCompactBoardLayout(BuildContext context) {
 
 enum _Surface { game, games, watch, tools }
 
-/// Keeps the board and analysis together on phones, with auxiliary actions in
-/// the analysis footer.
+/// Keeps the board and analysis together on phones.
 class CompactBoardWorkspace extends StatefulWidget {
   const CompactBoardWorkspace({
     super.key,
     required this.board,
     required this.moves,
+    this.pageScrollController,
     this.gameId,
     this.games,
     this.buildVideo,
@@ -33,6 +33,9 @@ class CompactBoardWorkspace extends StatefulWidget {
   final String? gameId;
   final Widget board;
   final Widget moves;
+
+  /// The portrait game scrolls as one page when its caller supplies a controller.
+  final ScrollController? pageScrollController;
   final Widget? games;
   final CompactBoardVideoBuilder? buildVideo;
   final Widget? tools;
@@ -42,6 +45,12 @@ class CompactBoardWorkspace extends StatefulWidget {
       context
           .dependOnInheritedWidgetOfExactType<_CompactBoardFooter>()
           ?.actions;
+
+  static bool usesPageScrollOf(BuildContext context) =>
+      context
+          .dependOnInheritedWidgetOfExactType<_CompactBoardFooter>()
+          ?.pageScroll ??
+      false;
 
   @override
   State<CompactBoardWorkspace> createState() => _CompactBoardWorkspaceState();
@@ -55,6 +64,16 @@ class _CompactBoardWorkspaceState extends State<CompactBoardWorkspace> {
   @override
   void didUpdateWidget(covariant CompactBoardWorkspace oldWidget) {
     super.didUpdateWidget(oldWidget);
+    if (widget.gameId != oldWidget.gameId &&
+        widget.pageScrollController != null) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted || isWideCompactBoardLayout(context)) return;
+        final controller = widget.pageScrollController;
+        if (controller != null && controller.hasClients) {
+          controller.jumpTo(0);
+        }
+      });
+    }
     if ((_selected == _Surface.games &&
             (widget.games == null || widget.gameId != oldWidget.gameId)) ||
         (_selected == _Surface.tools && widget.tools == null) ||
@@ -116,6 +135,7 @@ class _CompactBoardWorkspaceState extends State<CompactBoardWorkspace> {
   @override
   Widget build(BuildContext context) {
     final wide = isWideCompactBoardLayout(context);
+    final pageScroll = !wide && widget.pageScrollController != null;
     final buildVideo = widget.buildVideo;
     final games = widget.games;
     final tools = widget.tools;
@@ -126,6 +146,7 @@ class _CompactBoardWorkspaceState extends State<CompactBoardWorkspace> {
         _surface(
           _Surface.game,
           _CompactBoardFooter(
+            pageScroll: pageScroll,
             actions: [
               if (games != null)
                 DesktopHeaderIconButton(
@@ -150,25 +171,44 @@ class _CompactBoardWorkspaceState extends State<CompactBoardWorkspace> {
                 ),
             ],
             child: LayoutBuilder(
-              builder:
-                  (context, constraints) => Flex(
-                    direction: wide ? Axis.horizontal : Axis.vertical,
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      Flexible(
-                        flex: wide ? 1 : 0,
-                        fit: wide ? FlexFit.tight : FlexFit.loose,
-                        child: ConstrainedBox(
-                          // Reserve room for analysis below the board in portrait.
+              builder: (context, constraints) {
+                if (pageScroll) {
+                  return SingleChildScrollView(
+                    key: const PageStorageKey('compact-game-page'),
+                    controller: widget.pageScrollController,
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        ConstrainedBox(
                           constraints: BoxConstraints(
-                            maxHeight: constraints.maxHeight * (wide ? 1 : .6),
+                            maxHeight: constraints.maxWidth + 160,
                           ),
                           child: widget.board,
                         ),
+                        widget.moves,
+                      ],
+                    ),
+                  );
+                }
+                return Flex(
+                  direction: wide ? Axis.horizontal : Axis.vertical,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Flexible(
+                      flex: wide ? 1 : 0,
+                      fit: wide ? FlexFit.tight : FlexFit.loose,
+                      child: ConstrainedBox(
+                        // Reserve room for analysis below the board in portrait.
+                        constraints: BoxConstraints(
+                          maxHeight: constraints.maxHeight * (wide ? 1 : .6),
+                        ),
+                        child: widget.board,
                       ),
-                      Expanded(child: widget.moves),
-                    ],
-                  ),
+                    ),
+                    Expanded(child: widget.moves),
+                  ],
+                );
+              },
             ),
           ),
         ),
@@ -202,13 +242,18 @@ class _CompactBoardWorkspaceState extends State<CompactBoardWorkspace> {
 }
 
 class _CompactBoardFooter extends InheritedWidget {
-  const _CompactBoardFooter({required this.actions, required super.child});
+  const _CompactBoardFooter({
+    required this.actions,
+    required this.pageScroll,
+    required super.child,
+  });
 
   final List<Widget> actions;
+  final bool pageScroll;
 
   @override
   bool updateShouldNotify(_CompactBoardFooter oldWidget) =>
-      actions != oldWidget.actions;
+      actions != oldWidget.actions || pageScroll != oldWidget.pageScroll;
 }
 
 /// Lays out the board and its optional controls within the board column.

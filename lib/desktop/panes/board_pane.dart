@@ -930,6 +930,7 @@ class _BoardPaneSplitView extends StatelessWidget {
     required this.buildBroadcastVideo,
     required this.canDockBroadcastVideo,
     required this.buildCompactBroadcastVideo,
+    required this.notationScrollController,
     required this.compact,
     required this.gameId,
     this.inRoundWall = false,
@@ -942,6 +943,7 @@ class _BoardPaneSplitView extends StatelessWidget {
   final Widget Function(double? maxPlayerHeight) buildBroadcastVideo;
   final bool canDockBroadcastVideo;
   final CompactBoardVideoBuilder buildCompactBroadcastVideo;
+  final ScrollController notationScrollController;
   final bool compact;
   final String? gameId;
 
@@ -976,6 +978,7 @@ class _BoardPaneSplitView extends StatelessWidget {
                 .firstOrNull
                 ?.child,
         buildVideo: buildCompactBroadcastVideo,
+        pageScrollController: notationScrollController,
       );
     }
 
@@ -6866,6 +6869,7 @@ class _BoardPaneContent extends HookConsumerWidget {
             compact: compactWeb && !pictureInPictureMode,
             gameId: videoGameId,
             stackedFlag: boardPaneStacked,
+            notationScrollController: notationScrollController,
             controller: mainSplitController,
             analysisToolbarWidth: analysisToolbarWidth,
             boardColumnFitWidth: boardColumnFitWidth,
@@ -7131,7 +7135,12 @@ class _BoardPaneContent extends HookConsumerWidget {
                     child: Column(
                       children: [
                         const BroadcastVideoDockSlot(inGamesRail: false),
-                        Expanded(
+                        Flexible(
+                          flex:
+                              compactWeb && !isWideCompactBoardLayout(context)
+                                  ? 0
+                                  : 1,
+                          fit: FlexFit.tight,
                           // Notation is the pass-through child: an autoplay step
                           // rebuilds the explorer, games table and engine panel,
                           // which follow the previewed position, but reuses the

@@ -831,9 +831,21 @@ class _NotationOpeningPanelState extends ConsumerState<NotationOpeningPanel> {
     );
     final buildTreeScoped = widget.explorerScope != null;
     final compact = CompactBoardWorkspace.footerActionsOf(context) != null;
+    final pageScroll = CompactBoardWorkspace.usesPageScrollOf(context);
     final Widget notationStack =
         explorerVisible
-            ? compact
+            ? pageScroll
+                ? Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    SizedBox(
+                      height: 360,
+                      child: RepaintBoundary(child: explorerPane),
+                    ),
+                    if (!buildTreeScoped) notationPane,
+                  ],
+                )
+                : compact
                 ? Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
@@ -876,6 +888,83 @@ class _NotationOpeningPanelState extends ConsumerState<NotationOpeningPanel> {
         enginePanel == null
             ? null
             : RepaintBoundary(key: _enginePaneKey, child: enginePanel);
+    final toolbar = _SegmentBar(
+      showExplorer: widget.showExplorer,
+      explorerOpen: explorerVisible,
+      onToggleExplorer: _toggleExplorerVisibility,
+      reportSelected: widget.reportSelected,
+      reportEnabled: widget.reportEnabled,
+      showReport: widget.showReport,
+      onToggleReport: widget.onToggleReport,
+      sourceController: _explorerSourceController,
+      explorerScope: widget.explorerScope,
+      canGoBack: widget.canGoBack,
+      canGoForward: widget.canGoForward,
+      canStepForward: widget.canStepForward,
+      onFirstMove: widget.onFirstMove,
+      onPreviousMove: widget.onPreviousMove,
+      onNextMove: widget.onNextMove,
+      onLastMove: widget.onLastMove,
+      onPlayPause: widget.onPlayPause,
+      isPlaying: widget.positionAutoplaying,
+      autoReplayShortcutLabel: widget.autoReplayShortcutLabel,
+      hasUnseenLiveMove: widget.hasUnseenLiveMove,
+      onPreviousGame: widget.onPreviousGame,
+      onNextGame: widget.onNextGame,
+      openExplorerShortcutLabel: widget.openExplorerShortcutLabel,
+      firstMoveShortcutLabel: widget.firstMoveShortcutLabel,
+      previousMoveShortcutLabel: widget.previousMoveShortcutLabel,
+      nextMoveShortcutLabel: widget.nextMoveShortcutLabel,
+      lastMoveShortcutLabel: widget.lastMoveShortcutLabel,
+      previousGameShortcutLabel: widget.previousGameShortcutLabel,
+      nextGameShortcutLabel: widget.nextGameShortcutLabel,
+      leadingActions: widget.leadingActions,
+      secondaryActions: widget.secondaryActions,
+      trailingActions: widget.trailingActions,
+      onFullWidthChanged: widget.onFullToolbarWidthChanged,
+    );
+    if (pageScroll) {
+      return Focus(
+        onKeyEvent: _handleRailKey,
+        child: ColoredBox(
+          color: kBlack2Color,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              toolbar,
+              if (enginePane != null)
+                if (widget.showEngine || widget.reportSelected)
+                  LayoutBuilder(
+                    builder: (context, constraints) {
+                      final height =
+                          enginePanel is EnginePanel
+                              ? enginePanel.railComfortableHeight(
+                                    context,
+                                    width: constraints.maxWidth,
+                                  ) ??
+                                  enginePanel.railInitialAnalysisHeight(
+                                    context,
+                                    width: constraints.maxWidth,
+                                  )
+                              : null;
+                      return SizedBox(
+                        height: math.max(
+                          widget.reportSelected ? 400 : 0,
+                          height ?? 160,
+                        ),
+                        child: enginePane,
+                      );
+                    },
+                  )
+                else
+                  enginePane,
+              notationContent,
+            ],
+          ),
+        ),
+      );
+    }
+
     return Focus(
       onKeyEvent: _handleRailKey,
       child: Container(
@@ -940,41 +1029,7 @@ class _NotationOpeningPanelState extends ConsumerState<NotationOpeningPanel> {
                             ),
                       ),
             ),
-            _SegmentBar(
-              showExplorer: widget.showExplorer,
-              explorerOpen: explorerVisible,
-              onToggleExplorer: _toggleExplorerVisibility,
-              reportSelected: widget.reportSelected,
-              reportEnabled: widget.reportEnabled,
-              showReport: widget.showReport,
-              onToggleReport: widget.onToggleReport,
-              sourceController: _explorerSourceController,
-              explorerScope: widget.explorerScope,
-              canGoBack: widget.canGoBack,
-              canGoForward: widget.canGoForward,
-              canStepForward: widget.canStepForward,
-              onFirstMove: widget.onFirstMove,
-              onPreviousMove: widget.onPreviousMove,
-              onNextMove: widget.onNextMove,
-              onLastMove: widget.onLastMove,
-              onPlayPause: widget.onPlayPause,
-              isPlaying: widget.positionAutoplaying,
-              autoReplayShortcutLabel: widget.autoReplayShortcutLabel,
-              hasUnseenLiveMove: widget.hasUnseenLiveMove,
-              onPreviousGame: widget.onPreviousGame,
-              onNextGame: widget.onNextGame,
-              openExplorerShortcutLabel: widget.openExplorerShortcutLabel,
-              firstMoveShortcutLabel: widget.firstMoveShortcutLabel,
-              previousMoveShortcutLabel: widget.previousMoveShortcutLabel,
-              nextMoveShortcutLabel: widget.nextMoveShortcutLabel,
-              lastMoveShortcutLabel: widget.lastMoveShortcutLabel,
-              previousGameShortcutLabel: widget.previousGameShortcutLabel,
-              nextGameShortcutLabel: widget.nextGameShortcutLabel,
-              leadingActions: widget.leadingActions,
-              secondaryActions: widget.secondaryActions,
-              trailingActions: widget.trailingActions,
-              onFullWidthChanged: widget.onFullToolbarWidthChanged,
-            ),
+            toolbar,
           ],
         ),
       ),
