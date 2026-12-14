@@ -67,21 +67,43 @@ PositionMatch? _parseGame(Object? data) {
 Future<PositionResults> fetchPositionMatches(
   http.Client client,
   String fen,
-  int page,
-) async {
-  final address = publicWebsiteApi(
-    '/api/games/search',
-  ).replace(queryParameters: {'fen': fen, 'page': page.toString()});
+  int page, {
+  Uri? document,
+}) async {
+  // Like Events, the public search endpoint allows the production app
+  // origin. Go straight there so a slow service binding cannot hold up
+  // the first lookup. Other browser origins keep their same-origin route.
+  const path = '/api/games/search';
+  final query = {'fen': fen, 'page': page.toString()};
+  final relay = publicWebsiteApi(
+    path,
+    document: document,
+  ).replace(queryParameters: query);
+  final direct = Uri.https('chessever.com', path, query);
+  final address =
+      const {
+            'https://app.chessever.com',
+            'https://chessever.com',
+          }.contains(relay.origin)
+          ? direct
+          : relay;
   // A cold website lookup can outlast the first render by several seconds.
   // Keep one deadline across both attempts. Don't retry validation failures,
   // rate limits or an outstanding request that hit the deadline.
   var expired = false;
   Future<http.Response> request() async {
-    final response = await client.get(address);
+    final http.Response response;
+    try {
+      response = await client.get(address);
+    } on http.ClientException {
+      // Browser cross-origin failures arrive without a status code.
+      if (expired || address == relay) rethrow;
+      return client.get(relay);
+    }
     if (!const {502, 503, 504}.contains(response.statusCode)) return response;
     await Future<void>.delayed(const Duration(milliseconds: 350));
     if (expired) return response;
-    return client.get(address);
+    return client.get(relay);
   }
 
   final response = await request().timeout(

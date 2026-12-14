@@ -148,6 +148,54 @@ Future<void> _tap(WidgetTester tester, String text) async {
 }
 
 void main() {
+  test(
+    'production opens search directly and can fall back on a blocked read',
+    () async {
+      for (final host in [
+        'https://app.chessever.com/',
+        'https://chessever.com/',
+        'https://chessever.com/webapp/',
+      ]) {
+        final requests = <Uri>[];
+        final client = MockClient((request) async {
+          requests.add(request.url);
+          if (requests.length == 1) throw http.ClientException('Cross origin');
+          return _page([0]);
+        });
+        final result = await fetchPositionMatches(
+          client,
+          _fen,
+          3,
+          document: Uri.parse(host),
+        );
+        expect(result.games.single.id, 'game-0');
+        expect(requests.map((u) => u.origin + u.path), [
+          'https://chessever.com/api/games/search',
+          '${host}_rankings/api/games/search',
+        ]);
+        for (final url in requests) {
+          expect(url.queryParameters, {'fen': _fen, 'page': '3'});
+        }
+      }
+    },
+  );
+
+  test('preview hosts only use their own binding', () async {
+    final requests = <Uri>[];
+    final client = MockClient((request) async {
+      requests.add(request.url);
+      return _page([]);
+    });
+    await fetchPositionMatches(
+      client,
+      _fen,
+      0,
+      document: Uri.parse('https://preview.example/'),
+    );
+    expect(requests.single.host, 'preview.example');
+    expect(requests.single.path, '/_rankings/api/games/search');
+  });
+
   final shots = Platform.environment['PHONE_SHOTS_DIR'];
   for (final size in [
     const Size(320, 510),
