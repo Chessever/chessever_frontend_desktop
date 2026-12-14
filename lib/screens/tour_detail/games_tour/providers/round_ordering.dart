@@ -10,6 +10,21 @@ typedef RoundHasStartedActivity = bool Function(GamesAppBarModel model);
 /// [pickUpcomingRoundForPromotion].
 const Duration upcomingRoundPromotionWindow = Duration(hours: 2);
 
+/// Orders an event's rounds (or knockout stage rows) for the Games tab, the
+/// round picker and Combined. The contract, shared with the phone (40.5.8):
+///
+/// * The live, or else the most recent, round is on top: started rounds
+///   newest first by their real time. The next round is pinned above them
+///   once every started round is played out ([pickUpcomingRoundForPromotion]).
+/// * Rounds that have not started follow, soonest first.
+/// * A round with no games and no time never moves a real round: with
+///   [hasGames] given, it goes last whatever its status says (a stray round
+///   a feed left behind, Turkish Championship 2026). A live round keeps its
+///   place even before its boards load.
+/// * A round with no time sorts after every dated round in either direction,
+///   so a newest-first list never opens on an undated row.
+/// * Names never decide the order between dated rounds; only plain
+///   "Round N" names break a tie or a jump in dates.
 List<GamesAppBarModel> sortRoundsForDisplay(
   List<GamesAppBarModel> models, {
   required RoundDateResolver resolveDate,
@@ -21,6 +36,29 @@ List<GamesAppBarModel> sortRoundsForDisplay(
 }) {
   if (models.length <= 1) return List<GamesAppBarModel>.from(models);
 
+  if (hasGames != null) {
+    bool isVoid(GamesAppBarModel model) =>
+        model.roundStatus != RoundStatus.live &&
+        !hasGames(model) &&
+        !(hasStartedActivity?.call(model) ?? false) &&
+        resolveDate(model) == null;
+    final voids = models.where(isVoid).toList();
+    if (voids.isNotEmpty && voids.length < models.length) {
+      return <GamesAppBarModel>[
+        ...sortRoundsForDisplay(
+          models.where((model) => !isVoid(model)).toList(),
+          resolveDate: resolveDate,
+          hasGames: hasGames,
+          isRoundFullyPlayed: isRoundFullyPlayed,
+          hasStartedActivity: hasStartedActivity,
+          promotionWindow: promotionWindow,
+          now: now,
+        ),
+        ...voids,
+      ];
+    }
+  }
+
   final effectiveNow = now ?? DateTime.now();
   final useGenericRoundOrder = _shouldUseGenericRoundOrder(models);
   bool isStarted(GamesAppBarModel model) => _isStartedRound(
@@ -30,17 +68,20 @@ List<GamesAppBarModel> sortRoundsForDisplay(
     hasStartedActivity: hasStartedActivity,
   );
 
-  final started =
-      models.where(isStarted).toList()..sort((a, b) {
-        if (useGenericRoundOrder) {
-          final roundCompare = _compareByGenericRoundNumber(a, b);
-          if (roundCompare != 0) return roundCompare;
-        }
-        return _compareByStart(a, b, false, resolveDate);
-      });
-  final future =
-      models.where((model) => !isStarted(model)).toList()
-        ..sort((a, b) => _compareByStart(a, b, true, resolveDate));
+  final started = models.where(isStarted).toList()
+    ..sort((a, b) {
+      // A live round leads even before its boards (and its time) load.
+      final aLive = a.roundStatus == RoundStatus.live;
+      final bLive = b.roundStatus == RoundStatus.live;
+      if (aLive != bLive) return aLive ? -1 : 1;
+      if (useGenericRoundOrder) {
+        final roundCompare = _compareByGenericRoundNumber(a, b);
+        if (roundCompare != 0) return roundCompare;
+      }
+      return _compareByStart(a, b, false, resolveDate);
+    });
+  final future = models.where((model) => !isStarted(model)).toList()
+    ..sort((a, b) => _compareByStart(a, b, true, resolveDate));
   final promoted = pickUpcomingRoundForPromotion(
     models,
     resolveDate: resolveDate,
@@ -123,8 +164,9 @@ GamesAppBarModel? pickPreferredRoundForSelection(
     RoundStatus.completed,
     RoundStatus.upcoming,
   ]) {
-    final candidates =
-        models.where((m) => m.roundStatus == status && include(m)).toList();
+    final candidates = models
+        .where((m) => m.roundStatus == status && include(m))
+        .toList();
     if (candidates.isEmpty) continue;
     candidates.sort((a, b) {
       if (useGenericRoundOrder && status != RoundStatus.upcoming) {
@@ -168,10 +210,9 @@ GamesAppBarModel? pickUpcomingRoundForPromotion(
   bool fullyPlayed(GamesAppBarModel model) =>
       isRoundFullyPlayed?.call(model) ??
       model.roundStatus == RoundStatus.completed;
-  bool started(GamesAppBarModel model) =>
-      hasStartedActivity != null
-          ? hasStartedActivity(model)
-          : _isStartedRound(model, effectiveNow, resolveDate);
+  bool started(GamesAppBarModel model) => hasStartedActivity != null
+      ? hasStartedActivity(model)
+      : _isStartedRound(model, effectiveNow, resolveDate);
   bool insideWindow(GamesAppBarModel model) {
     if (promotionWindow == null) return true;
     final startsAt = resolveDate(model);
@@ -226,25 +267,42 @@ int _compareByStart(
   GamesAppBarModel b,
   bool ascending,
   RoundDateResolver resolveDate,
-) {
+) => compareRoundsByStart(
+  a,
+  b,
+  ascending: ascending,
+  resolveDate: resolveDate,
+);
+
+/// Compares two rounds of an event by start, for every round list (Games
+/// tab, round picker, For You). Same rule as the phone.
+///
+/// A live round leads. A round with no time goes last whichever way the list
+/// runs: flipping the whole comparison for newest-first used to lift every
+/// undated round to the top (2026 Turkish Championship's four stray rounds,
+/// "Armageddon" and "Tiebreak 1 | Game 2", above the Final). Ties, and rounds
+/// that both lack a time, fall back to the "Round N" number in the list's
+/// direction, then the name.
+int compareRoundsByStart(
+  GamesAppBarModel a,
+  GamesAppBarModel b, {
+  required bool ascending,
+  required RoundDateResolver resolveDate,
+}) {
+  final aLive = a.roundStatus == RoundStatus.live;
+  final bLive = b.roundStatus == RoundStatus.live;
+  if (aLive != bLive) return aLive ? -1 : 1;
+
   final aStart = resolveDate(a);
   final bStart = resolveDate(b);
-
-  int compare;
-  if (aStart == null && bStart == null) {
-    compare = _compareByGenericRoundNumber(a, b, ascending: true);
-  } else if (aStart == null) {
-    compare = 1;
-  } else if (bStart == null) {
-    compare = -1;
-  } else {
-    compare = aStart.compareTo(bStart);
-    if (compare == 0) {
-      compare = _compareByGenericRoundNumber(a, b, ascending: true);
-    }
+  if (aStart == null || bStart == null) {
+    if (aStart != null) return -1;
+    if (bStart != null) return 1;
+    return _compareByGenericRoundNumber(a, b, ascending: ascending);
   }
-
-  return ascending ? compare : -compare;
+  final compare = aStart.compareTo(bStart);
+  if (compare != 0) return ascending ? compare : -compare;
+  return _compareByGenericRoundNumber(a, b, ascending: ascending);
 }
 
 bool _shouldUseGenericRoundOrder(List<GamesAppBarModel> models) {
@@ -266,8 +324,9 @@ int _compareByGenericRoundNumber(
   if (aNumber == null) return 1;
   if (bNumber == null) return -1;
 
-  final numberCompare =
-      ascending ? aNumber.compareTo(bNumber) : bNumber.compareTo(aNumber);
+  final numberCompare = ascending
+      ? aNumber.compareTo(bNumber)
+      : bNumber.compareTo(aNumber);
   if (numberCompare != 0) return numberCompare;
   return a.name.compareTo(b.name);
 }
@@ -278,4 +337,36 @@ int? _genericRoundNumber(String name) {
     caseSensitive: false,
   ).firstMatch(name.trim());
   return match == null ? null : int.tryParse(match.group(1)!);
+}
+
+/// One source round of a synthetic knockout stage row, as its time reads it.
+typedef StageSourceRoundTime = ({DateTime? startsAt, bool hasGames});
+
+/// The time a synthetic knockout stage row is ordered by (phone 40.5.8).
+///
+/// A stage is as recent as the latest of its rounds that has games. A slot
+/// scheduled for later with no boards yet never lifts it: Turkish
+/// Championship 2026 put a row of old tiebreaks above the final being played
+/// because that row also held the final's 16:00 tiebreak slot. A stage with
+/// no games yet is as far off as its first scheduled round. Rounds that have
+/// games but no time give null; callers fill it from the games themselves.
+DateTime? knockoutStageSortTime(Iterable<StageSourceRoundTime> rounds) {
+  DateTime? latestPlayed;
+  DateTime? earliestScheduled;
+  var anyGames = false;
+  for (final round in rounds) {
+    final startsAt = round.startsAt;
+    if (round.hasGames) {
+      anyGames = true;
+      if (startsAt != null &&
+          (latestPlayed == null || startsAt.isAfter(latestPlayed))) {
+        latestPlayed = startsAt;
+      }
+    }
+    if (startsAt != null &&
+        (earliestScheduled == null || startsAt.isBefore(earliestScheduled))) {
+      earliestScheduled = startsAt;
+    }
+  }
+  return anyGames ? latestPlayed : earliestScheduled;
 }

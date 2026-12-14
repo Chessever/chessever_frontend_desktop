@@ -12,6 +12,10 @@ import 'package:skeletonizer/skeletonizer.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import 'package:chessever/desktop/events/desktop_events.dart';
+import 'package:chessever/desktop/events/phone_catalog_header.dart';
+import 'package:chessever/desktop/events/phone_event_header.dart';
+import 'package:chessever/desktop/events/phone_event_swipe.dart';
+import 'package:chessever/desktop/shell/compact_web_layout.dart';
 import 'package:chessever/desktop/panes/tournament_detail_pane.dart';
 import 'package:chessever/desktop/services/broadcast_video_streams.dart';
 import 'package:chessever/desktop/services/desktop_web_navigation.dart';
@@ -882,15 +886,14 @@ class DesktopEventDetailPane extends HookConsumerWidget {
         content: const _EventsLoading(),
       );
     }
-    if (location == null) return const _EventsMessage('Event not found.');
-    final request = (
-      slug: location.slug,
-      section: location.section,
-      edition: location.edition,
-      tour: location.tour,
-      round: location.round,
-      coverage: location.coverage == 'board-prizes' ? 'board-prizes' : null,
-    );
+    final phone = isCompactWebLayout(context);
+    if (location == null) {
+      const message = _EventsMessage('Event not found.');
+      return phone
+          ? const _EventPreviewPane(card: null, content: message)
+          : message;
+    }
+    final request = _detailsFor(location);
     final detail = ref.watch(eventDetailsProvider(request));
     final catalog = detail.valueOrNull;
     final section =
@@ -945,7 +948,7 @@ class DesktopEventDetailPane extends HookConsumerWidget {
         );
       }
       final currentCard = card?.slug == location.slug ? card : null;
-      if (currentCard == null && !loading) return content;
+      if (currentCard == null && !loading && !phone) return content;
       return _EventPreviewPane(
         card: currentCard,
         loadingTabs: loading,
@@ -995,24 +998,35 @@ class _EventPreviewPane extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Container(
-            margin: const EdgeInsets.fromLTRB(24, 18, 24, 12),
-            decoration: BoxDecoration(
-              color: kBlack2Color,
-              border: Border.all(color: kDividerColor),
-            ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                if (card case final event?) _EventHero(card: event),
-                if (loadingTabs)
-                  _EventToolbar(
-                    navigation: _EventTabsPending(showGames: showGamesTab),
-                    actions: const [],
-                  ),
+          if (isCompactWebLayout(context))
+            PhoneEventHeader(
+              title: card?.title ?? 'Events',
+              isLive: card?.state == 'live',
+              loading: loadingTabs,
+              tabs: [
+                if (showGamesTab && loadingTabs)
+                  PhoneEventTab(label: 'Games', selected: true, open: () {}),
               ],
+            )
+          else
+            Container(
+              margin: const EdgeInsets.fromLTRB(24, 18, 24, 12),
+              decoration: BoxDecoration(
+                color: kBlack2Color,
+                border: Border.all(color: kDividerColor),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  if (card case final event?) _EventHero(card: event),
+                  if (loadingTabs)
+                    _EventToolbar(
+                      navigation: _EventTabsPending(showGames: showGamesTab),
+                      actions: const [],
+                    ),
+                ],
+              ),
             ),
-          ),
           Expanded(child: content),
         ],
       ),
@@ -1055,6 +1069,25 @@ class _EventTabsPending extends StatelessWidget {
     ],
   );
 }
+
+EventDetailsRequest _detailsFor(EventLocation location) => (
+  slug: location.slug,
+  section: location.section,
+  edition: location.edition,
+  tour: location.tour,
+  round: location.round,
+  coverage: location.coverage == 'board-prizes' ? 'board-prizes' : null,
+);
+
+TournamentDetailSegment _coverageSegment(EventLocation location) =>
+    switch (location.coverage) {
+      'standings' ||
+      'players' ||
+      'board-prizes' => TournamentDetailSegment.standings,
+      'bracket' => TournamentDetailSegment.bracket,
+      'about' => TournamentDetailSegment.about,
+      _ => TournamentDetailSegment.games,
+    };
 
 class _EventPage extends HookConsumerWidget {
   const _EventPage({
@@ -1141,7 +1174,59 @@ class _EventPage extends HookConsumerWidget {
       return null;
     }, [location, normalized, card.title, pendingContent != null, loadingTabs]);
 
-    Widget buildHeader(
+    final phone = isCompactWebLayout(context);
+    Widget directoryContent(EventDetails data, EventLocation target) =>
+        target.coverage == 'board-prizes'
+            ? _EventBoardPrizes(snapshot: data.boardPrizes)
+            : _EventEntries(
+              entries: data.entries,
+              section: target.section ?? data.initialSection,
+              nextEditionLabel: data.nextEditionLabel,
+              nextEditionHref: data.nextEditionHref,
+              latestSeriesWinner: data.latestSeriesWinner,
+              selectedEditionLabel: data.selectedEditionLabel,
+              onRound:
+                  (round) => navigate((
+                    slug: data.card.slug,
+                    section: EventSection.games,
+                    edition: data.edition,
+                    tour: data.tour,
+                    round: round,
+                    coverage: null,
+                    combined: false,
+                  )),
+            );
+
+    Widget preview(EventLocation target) => Consumer(
+      builder: (context, ref, _) {
+        // Share the request with the destination so a swipe hands off to
+        // an already loading or ready page, without changing the URL.
+        final data =
+            ref.watch(eventDetailsProvider(_detailsFor(target))).valueOrNull;
+        if (target.section == EventSection.games &&
+            target.coverage != 'board-prizes') {
+          return PhoneBroadcastPreview(
+            tabId: tabId,
+            segment: _coverageSegment(target),
+            tourId: data?.tour ?? target.tour ?? tour,
+            roundId: target.round,
+          );
+        }
+        return data == null
+            ? const _EventsLoading()
+            : directoryContent(data, target);
+      },
+    );
+    final tabs =
+        phone
+            ? phoneCatalogTabs(
+              details: details,
+              location: normalized,
+              navigate: navigate,
+              preview: preview,
+            )
+            : const <PhoneEventTab>[];
+    Widget desktopHeader(
       Widget? gamesControls,
       Widget? search,
       Widget? roundActions,
@@ -1319,11 +1404,33 @@ class _EventPage extends HookConsumerWidget {
       ],
     );
 
+    Widget buildHeader(Widget? controls, Widget? search, Widget? roundActions) {
+      if (!phone) return desktopHeader(controls, search, roundActions);
+      return PhoneCatalogHeader(
+        tabId: tabId,
+        location: normalized,
+        details: details,
+        navigate: navigate,
+        tabs: tabs,
+        loading: loadingTabs,
+        hero: _EventHero(
+          card: card,
+          isSeries: details.isSeries,
+          ticketUrl: details.ticketUrl,
+        ),
+        controls: controls,
+        roundActions: roundActions,
+      );
+    }
+
     final Widget body;
     if (pendingContent case final pending?) {
       body = Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [buildHeader(null, null, null), Expanded(child: pending)],
+        children: [
+          buildHeader(null, null, null),
+          Expanded(child: phone ? PhoneEventBody(child: pending) : pending),
+        ],
       );
     } else if (normalized.coverage != 'board-prizes' &&
         isGames &&
@@ -1352,33 +1459,21 @@ class _EventPage extends HookConsumerWidget {
           buildHeader(null, null, null),
           Expanded(
             child:
-                normalized.coverage == 'board-prizes'
-                    ? _EventBoardPrizes(snapshot: details.boardPrizes)
-                    : _EventEntries(
-                      entries: details.entries,
-                      section: section,
-                      nextEditionLabel: details.nextEditionLabel,
-                      nextEditionHref: details.nextEditionHref,
-                      latestSeriesWinner: details.latestSeriesWinner,
-                      selectedEditionLabel: details.selectedEditionLabel,
-                      onRound:
-                          (round) => navigate((
-                            slug: card.slug,
-                            section: EventSection.games,
-                            edition: edition,
-                            tour: tour,
-                            round: round,
-                            coverage: null,
-                            combined: false,
-                          )),
-                    ),
+                phone
+                    ? PhoneEventBody(
+                      child: directoryContent(details, normalized),
+                    )
+                    : directoryContent(details, normalized),
           ),
         ],
       );
     }
     return ColoredBox(
       color: kBackgroundColor,
-      child: FTheme(data: FThemes.zinc.dark, child: body),
+      child: FTheme(
+        data: FThemes.zinc.dark,
+        child: phone ? PhoneEventSwipe(tabs: tabs, child: body) : body,
+      ),
     );
   }
 }
@@ -1762,14 +1857,7 @@ class _EventGames extends HookConsumerWidget {
     final detail = ref.watch(tourDetailScreenProvider).valueOrNull;
     final matchingTour =
         selectedGroup == group?.id && detail?.aboutTourModel.id == tour;
-    final segment = switch (location.coverage) {
-      'standings' ||
-      'players' ||
-      'board-prizes' => TournamentDetailSegment.standings,
-      'bracket' => TournamentDetailSegment.bracket,
-      'about' => TournamentDetailSegment.about,
-      _ => TournamentDetailSegment.games,
-    };
+    final segment = _coverageSegment(location);
     final ready = useState<EventLocation?>(null);
     // A verified Home preview or single-tour catalog can start the same
     // auto-disposed loader the Games pane will use during the group lookup.
@@ -1887,7 +1975,24 @@ class _EventGames extends HookConsumerWidget {
         onRound(next.id);
       }
     });
-    if (group != null && matchingTour && ready.value == location) {
+    // A switch between Games and Standings on the same loaded tour only
+    // changes the visible panel. Waiting on the post-frame provider sync
+    // would flash a loader in place of the page the swipe just revealed.
+    final previous = ready.value;
+    final switchingPanel =
+        isCompactWebLayout(context) &&
+        active &&
+        previous != null &&
+        previous.slug == location.slug &&
+        previous.edition == location.edition &&
+        previous.tour == location.tour &&
+        previous.round == location.round &&
+        previous.combined == location.combined &&
+        previous.coverage != location.coverage &&
+        ownEvent?.id == group?.id;
+    if (group != null &&
+        matchingTour &&
+        (ready.value == location || switchingPanel)) {
       final roundBar = ref.watch(gamesAppBarProvider).valueOrNull;
       final defaultRound =
           roundBar?.gamesAppBarModels
@@ -1931,6 +2036,7 @@ class _EventGames extends HookConsumerWidget {
         key: ValueKey((tour, segment)),
         tabId: tabId,
         embedded: true,
+        embeddedSegment: switchingPanel ? segment : null,
         embeddedHeaderBuilder:
             (controls, search, roundActions) => Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -1972,7 +2078,15 @@ class _EventGames extends HookConsumerWidget {
     );
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [buildHeader(null, null, null), Expanded(child: content)],
+      children: [
+        buildHeader(null, null, null),
+        Expanded(
+          child:
+              isCompactWebLayout(context)
+                  ? PhoneEventBody(child: content)
+                  : content,
+        ),
+      ],
     );
   }
 }
@@ -2279,8 +2393,9 @@ class _EventEntries extends StatelessWidget {
   ) {
     final href = entry['href'] as String?;
     final round = entry['round'] as String?;
-    if (round == null && (href == null || href.isEmpty))
+    if (round == null && (href == null || href.isEmpty)) {
       return _eventText(label);
+    }
     return Align(
       alignment: Alignment.centerLeft,
       child: _EventTextButton(

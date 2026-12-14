@@ -10,10 +10,28 @@ import 'package:forui/forui.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
 import 'package:chessever/desktop/panes/tournaments_pane.dart';
+import 'package:chessever/chat/botvinnik_provider.dart';
+import 'package:chessever/desktop/shell/compact_web_layout.dart';
+import 'package:chessever/desktop/shell/phone_web_home.dart';
+import 'package:chessever/desktop/shell/desktop_pane.dart';
+import 'package:chessever/desktop/services/editorial/inbox_provider.dart';
+import 'package:chessever/desktop/services/play/play_profile_repository.dart';
+import 'package:chessever/desktop/widgets/desktop_favorites_mosaic.dart';
+import 'package:chessever/providers/country_dropdown_provider.dart';
+import 'package:chessever/providers/favorite_players_provider.dart';
+import 'package:chessever/providers/favorite_events_provider.dart';
+import 'package:chessever/repository/favorites/models/favorite_player.dart';
+import 'package:chessever/repository/favorites/models/favorite_event.dart';
+import 'package:chessever/repository/authentication/auth_repository.dart';
+import 'package:chessever/repository/authentication/model/app_user.dart';
+import 'package:chessever/repository/authentication/model/auth_state.dart';
+import 'package:chessever/revenue_cat_service/subscribe_state.dart';
 import 'package:chessever/desktop/state/desktop_tabs.dart';
 import 'package:chessever/desktop/state/event_artwork_provider.dart';
 import 'package:chessever/desktop/state/tournament_live_first.dart';
 import 'package:chessever/desktop/widgets/desktop_game_card.dart';
+import 'package:chessever/desktop/widgets/game_view_mode_toggle.dart';
+import 'package:chessever/desktop/widgets/phone_card_player_row.dart';
 import 'package:chessever/desktop/widgets/tournament_games_view.dart';
 import 'package:chessever/providers/board_settings_provider_new.dart';
 import 'package:chessever/providers/engine_settings_provider.dart';
@@ -24,6 +42,7 @@ import 'package:chessever/repository/supabase/game/game_stream_repository.dart';
 import 'package:chessever/screens/chessboard/provider/current_eval_provider.dart';
 import 'package:chessever/screens/group_event/model/tour_event_card_model.dart';
 import 'package:chessever/screens/tour_detail/games_tour/models/games_tour_model.dart';
+import 'package:chessever/screens/tour_detail/games_tour/providers/games_list_view_mode_provider.dart';
 import 'package:chessever/utils/responsive_helper.dart';
 import 'package:chessever/widgets/event_card/event_image_provider.dart';
 
@@ -62,11 +81,36 @@ void main() {
     Map<String, ForYouEventGamesSnapshot>? feedSnapshots,
     ValueChanged<GroupEventCardModel>? onOpenTournament,
     bool showDiscoveryChrome = false,
+    List<Object>? phoneActions,
+    bool hasLive = true,
   }) {
     final visibleEvents = feedEvents ?? events;
     final boardPreviews = feedSnapshots ?? snapshots;
     return ProviderScope(
       overrides: [
+        if (phoneActions != null) ...[
+          tournamentLiveGameEventIdsProvider.overrideWithValue(
+            hasLive ? {events.first.id} : <String>{},
+          ),
+          favoritePlayersProviderNew.overrideWith(_NoFavoritePlayers.new),
+          favoriteEventsProvider.overrideWith(_NoFavoriteEvents.new),
+          tournamentLiveFirstStoreProvider.overrideWithValue(
+            _PhonePreferences(),
+          ),
+          authStateProvider.overrideWith(_PhoneAuth.new),
+          playUserProfileProvider.overrideWith(
+            (_) async => PlayUserProfile.fallback('Alex'),
+          ),
+          subscriptionProvider.overrideWith(
+            (_) => SubscriptionNotifier.stub(SubscriptionState()),
+          ),
+          botvinnikEnabledProvider.overrideWith(_EnabledBotvinnik.new),
+          inboxHasUnreadProvider.overrideWithValue(false),
+          effectiveCountryProvider.overrideWithValue(
+            const AsyncValue.loading(),
+          ),
+          desktopMosaicFacesProvider.overrideWith((_, _) async => []),
+        ],
         forYouEventsProvider.overrideWith(
           (_) =>
               _StaticForYou(ForYouState(events: visibleEvents, hasMore: false)),
@@ -99,7 +143,28 @@ void main() {
             ResponsiveHelper.init(context);
             return Scaffold(
               body:
-                  showDiscoveryChrome
+                  phoneActions != null
+                      ? FTheme(
+                        data: FThemes.zinc.dark,
+                        child: CompactWebLayout(
+                          enabled: true,
+                          child: PhoneWebActions(
+                            onSearch: () => phoneActions.add('search'),
+                            onProfile: ({onTodayOptions}) {
+                              phoneActions.add('profile');
+                              if (onTodayOptions != null) {
+                                phoneActions.add(onTodayOptions);
+                              }
+                            },
+                            onBotvinnik: () => phoneActions.add('botvinnik'),
+                            onPane: phoneActions.add,
+                            child: const TournamentsPane(
+                              tabId: desktopHomeTabId,
+                            ),
+                          ),
+                        ),
+                      )
+                      : showDiscoveryChrome
                       ? FTheme(
                         data: FThemes.zinc.dark,
                         child: const TournamentsPane(tabId: tabId),
@@ -163,7 +228,299 @@ void main() {
     expect(tester.takeException(), isNull);
   }, skip: !kIsWeb);
 
-  testWidgets('phone browser stacks an event above a full-width board', (
+  testWidgets('phone Home uses four destinations and retains Today on swipe', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(320, 568);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final actions = <Object>[];
+    await tester.pumpWidget(
+      harness(phoneActions: actions, feedEvents: events.take(3).toList()),
+    );
+    await tester.pumpAndSettle();
+    Finder dock(String name) => find.byKey(ValueKey('phone-dock-$name'));
+    expect(find.text('Feed'), findsNothing);
+    expect(find.text('Stories'), findsNothing);
+    final card = find.byType(LiveDesktopGameCard).first;
+    final first = tester.element(card);
+    final search = find.bySemanticsLabel('Search');
+    final live = find.bySemanticsLabel('Live first');
+    expect(tester.getCenter(search).dx, greaterThan(240));
+    expect(tester.getCenter(live).dx, tester.getCenter(search).dx);
+    expect(
+      tester.getBottomLeft(live).dy,
+      lessThan(tester.getTopLeft(search).dy),
+    );
+    expect(
+      tester.getBottomLeft(search).dy,
+      lessThan(tester.getTopLeft(dock('Home')).dy),
+    );
+    expect(tester.getCenter(search).dy, greaterThan(400));
+    await tester.tap(dock('Events'));
+    await tester.tap(dock('Botvinnik'));
+    expect(dock('Profile'), findsNothing);
+    expect(find.byIcon(Icons.menu_rounded), findsOneWidget);
+    expect(find.byIcon(Icons.tune_rounded), findsNothing);
+    expect(tester.getCenter(find.text('Today')).dx, closeTo(160, 1));
+    await tester.tap(dock('Menu'));
+    final options = actions.removeLast() as VoidCallback;
+    await tester.tap(find.bySemanticsLabel('Search'));
+    expect(actions, [DesktopPane.events, 'botvinnik', 'profile', 'search']);
+    await tester.tap(find.bySemanticsLabel('Live first'));
+    await tester.pumpAndSettle();
+    expect(find.bySemanticsLabel('Turn off Live first'), findsOneWidget);
+    options();
+    await tester.pumpAndSettle();
+    expect(find.text('Event filters'), findsOneWidget);
+    expect(find.text('Game view'), findsOneWidget);
+    await tester.tap(find.text('Close'));
+    await tester.pumpAndSettle();
+    await tester.dragFrom(const Offset(284, 240), const Offset(-234, 0));
+    await tester.pumpAndSettle();
+    expect(find.text('Collections').hitTestable(), findsOneWidget);
+    expect(search.hitTestable(), findsOneWidget);
+    expect(find.bySemanticsLabel('Turn off Live first'), findsNothing);
+    expect(find.text('Feed'), findsNothing);
+    await tester.tap(dock('Home'));
+    await tester.pumpAndSettle();
+    expect(tester.element(card), same(first));
+    await tester.dragFrom(const Offset(40, 240), const Offset(228, 0));
+    await tester.pumpAndSettle();
+    expect(find.text('My Games').hitTestable(), findsOneWidget);
+    expect(find.text('Favorites').hitTestable(), findsNothing);
+    expect(find.text('Countrymen').hitTestable(), findsNothing);
+    expect(search.hitTestable(), findsOneWidget);
+    await tester.tap(find.text('Library'));
+    expect(actions.last, DesktopPane.library);
+    await tester.tap(find.text('Today'));
+    await tester.pumpAndSettle();
+    await tester.dragFrom(const Offset(165, 394), const Offset(0, -200));
+    await tester.pumpAndSettle();
+    expect(dock('Home').hitTestable(), findsNothing);
+    expect(find.text('Discovery').hitTestable(), findsOneWidget);
+    expect(search.hitTestable(), findsNothing);
+    await tester.tap(find.text('Today'));
+    await tester.pumpAndSettle();
+    expect(dock('Home').hitTestable(), findsOneWidget);
+    expect(search.hitTestable(), findsOneWidget);
+    expect(find.text(events.first.title).hitTestable(), findsOneWidget);
+    tester.view.physicalSize = const Size(667, 270);
+    await tester.pumpAndSettle();
+    expect(dock('Events').hitTestable(), findsOneWidget);
+    expect(
+      tester.getRect(search).left,
+      greaterThan(tester.getRect(dock('Menu')).right),
+    );
+    expect(
+      tester.getRect(search).top,
+      greaterThan(tester.getBottomRight(find.text('Countrymen')).dy),
+    );
+    expect(
+      tester.getRect(search).center.dy,
+      tester.getRect(dock('Home')).center.dy,
+    );
+    await tester.tap(find.text('Discovery'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Collections'));
+    await tester.pump(const Duration(milliseconds: 250));
+    final container = ProviderScope.containerOf(
+      tester.element(find.byType(TournamentsPane)),
+    );
+    expect(
+      container.read(desktopTabsProvider).active?.kind,
+      TabKind.collections,
+    );
+    expect(tester.takeException(), isNull);
+  });
+
+  for (final size in const [Size(320, 568), Size(390, 790), Size(844, 390)]) {
+    testWidgets(
+      'phone Today switches four previews without losing event games at $size',
+      (tester) async {
+        tester.view.physicalSize = size;
+        tester.view.devicePixelRatio = 1;
+        addTearDown(tester.view.reset);
+        final actions = <Object>[];
+        await tester.pumpWidget(
+          harness(phoneActions: actions, feedEvents: [events.first]),
+        );
+        await tester.pumpAndSettle();
+        final scope = ProviderScope.containerOf(
+          tester.element(find.byType(TournamentsPane)),
+        );
+        final cards = find.byType(LiveDesktopGameCard);
+        final ids = snapshots[events.first.id]!.visibleGames.map(
+          (game) => game.gameId,
+        );
+
+        Future<void> choose(IconData icon) async {
+          await tester.tap(find.byKey(const ValueKey('phone-dock-Menu')));
+          (actions.removeLast() as VoidCallback)();
+          await tester.pumpAndSettle();
+          final button = find.descendant(
+            of: find.byType(GameViewModeToggle),
+            matching: find.byIcon(icon),
+          );
+          await tester.ensureVisible(button);
+          await tester.tap(button);
+          await tester.pumpAndSettle();
+          await tester.tap(find.text('Close'));
+          await tester.pumpAndSettle();
+        }
+
+        void check(GamesListViewMode mode) {
+          expect(tester.takeException(), isNull);
+          expect(scope.read(gamesListViewModeProvider), mode);
+          expect(cards, findsNWidgets(4));
+          final grid = mode == GamesListViewMode.chessBoardGrid;
+          final compact = mode == GamesListViewMode.gamesCard;
+          expect(
+            find.byType(PhonePreviewGrid),
+            grid ? findsOneWidget : findsNothing,
+          );
+          final live = tester.widgetList<LiveDesktopGameCard>(cards);
+          expect(
+            live.map((card) => card.game.gameId),
+            orderedEquals(ids.take(4)),
+          );
+          for (final card in live) {
+            expect(
+              card.layout,
+              compact ? DesktopCardLayout.compact : DesktopCardLayout.grid,
+            );
+            expect(card.tournamentTitle, events.first.title);
+            // The game picker must still receive the hidden fifth game.
+            expect(
+              card.eventGames.map((game) => game.gameId),
+              orderedEquals(ids),
+            );
+          }
+          final first = tester.getRect(cards.first);
+          final next = tester.getRect(cards.at(1));
+          expect(first.left, greaterThanOrEqualTo(0));
+          expect(next.right, lessThanOrEqualTo(size.width));
+          expect(next.size, first.size);
+          if (grid) {
+            expect(first.top, next.top);
+            expect(next.left - first.right, closeTo(PhoneCardMetrics.gap, .01));
+          } else {
+            expect(first.left, next.left);
+            expect(next.top - first.bottom, closeTo(PhoneCardMetrics.gap, .01));
+            expect(first.width, greaterThan(220));
+          }
+          final rows = find.byType(PhoneCardPlayerRow);
+          if (compact) {
+            expect(rows, findsNothing);
+            expect(first.height, PhoneCardMetrics.pairingHeight);
+            final clocks = tester.widgetList<PhoneCardClock>(
+              find.byType(PhoneCardClock),
+            );
+            expect(clocks, hasLength(8));
+            expect(clocks.every((clock) => clock.compactPairing), isTrue);
+          } else {
+            expect(rows, findsNWidgets(8));
+            for (final row in tester.widgetList<PhoneCardPlayerRow>(rows)) {
+              expect(row.grid, grid);
+            }
+            final boardSide = first.width - PhoneCardMetrics.gaugeWidth(grid);
+            final rowsHeight =
+                2 *
+                (PhoneCardMetrics.playerHeight(grid) + PhoneCardMetrics.rowGap);
+            expect(first.height - rowsHeight, closeTo(boardSide, .01));
+          }
+        }
+
+        check(GamesListViewMode.chessBoardGrid);
+        await choose(Icons.view_list_rounded);
+        check(GamesListViewMode.chessBoard);
+        await choose(Icons.view_agenda_outlined);
+        check(GamesListViewMode.gamesCard);
+        await choose(Icons.grid_view_rounded);
+        check(GamesListViewMode.chessBoardGrid);
+      },
+    );
+  }
+
+  testWidgets('phone Menu becomes Profile only for registered accounts', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(390, 790);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final actions = <Object>[];
+    await tester.pumpWidget(
+      harness(phoneActions: actions, feedEvents: events.take(1).toList()),
+    );
+    await tester.pumpAndSettle();
+    final scope = ProviderScope.containerOf(
+      tester.element(find.byType(TournamentsPane)),
+    );
+    final auth = scope.read(authStateProvider.notifier) as _PhoneAuth;
+    final guest = AppUser(
+      id: 'same',
+      createdAt: DateTime(2026),
+      isAnonymous: true,
+    );
+    final menu = find.byKey(const ValueKey('phone-dock-Menu'));
+    final profile = find.byKey(const ValueKey('phone-dock-Profile'));
+    for (final state in [
+      const AppAuthState.unauthenticated(),
+      AppAuthState.authenticated(guest),
+    ]) {
+      auth.change(state);
+      await tester.pumpAndSettle();
+      expect(menu, findsOneWidget);
+      expect(profile, findsNothing);
+    }
+    auth.change(AppAuthState.authenticated(guest.copyWith(isAnonymous: false)));
+    await tester.pumpAndSettle();
+    expect(profile, findsOneWidget);
+    expect(menu, findsNothing);
+    await tester.tap(profile);
+    expect(actions.first, 'profile');
+    auth.change(const AppAuthState.unauthenticated());
+    await tester.pumpAndSettle();
+    expect(menu, findsOneWidget);
+    expect(profile, findsNothing);
+  });
+
+  for (final (name, kind) in [
+    ('Favorites', TabKind.favorites),
+    ('Countrymen', TabKind.countrymen),
+  ]) {
+    testWidgets('phone Today opens $name above broadcasts', (tester) async {
+      tester.view.physicalSize = const Size(390, 790);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      await tester.pumpWidget(
+        harness(
+          phoneActions: [],
+          hasLive: false,
+          feedEvents: events.take(2).toList(),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.bySemanticsLabel('Live first'), findsNothing);
+      final favorites = tester.getCenter(find.text('Favorites'));
+      final countrymen = tester.getCenter(find.text('Countrymen'));
+      expect(favorites.dx, lessThan(countrymen.dx));
+      expect(favorites.dy, countrymen.dy);
+      expect(
+        favorites.dy,
+        lessThan(tester.getTopLeft(find.text(events.first.title)).dy),
+      );
+      final container = ProviderScope.containerOf(
+        tester.element(find.byType(TournamentsPane)),
+      );
+      await tester.tap(find.text(name));
+      await tester.pumpAndSettle();
+      expect(container.read(desktopTabsProvider).active?.kind, kind);
+      expect(tester.takeException(), isNull);
+    });
+  }
+
+  testWidgets('phone browser stacks an event above two rows of game previews', (
     tester,
   ) async {
     tester.view.physicalSize = const Size(320, 568);
@@ -172,24 +529,30 @@ void main() {
     final event = events.first;
     final opened = <GroupEventCardModel>[];
     await tester.pumpWidget(
-      harness(
-        feedEvents: [event],
-        feedSnapshots: {event.id: snapshots[event.id]!},
-        onOpenTournament: opened.add,
+      CompactWebLayout(
+        enabled: true,
+        child: harness(
+          feedEvents: [event],
+          feedSnapshots: {event.id: snapshots[event.id]!},
+          onOpenTournament: opened.add,
+        ),
       ),
     );
     await tester.pumpAndSettle();
 
     final title = find.text(event.title);
-    final board = tester.getRect(find.byType(LiveDesktopGameCard));
+    final cards = find.byType(LiveDesktopGameCard);
+    expect(cards, findsNWidgets(4));
+    final board = tester.getRect(cards.first);
     expect(board.top, greaterThan(tester.getBottomLeft(title).dy));
     expect(board.left, 12);
-    expect(board.right, 308);
+    expect(tester.getRect(cards.at(1)).right, 308);
+    expect(tester.getRect(cards.at(2)).top, greaterThan(board.bottom));
     expect(board.bottom, lessThan(568));
     await tester.tap(title);
     expect(opened, [event]);
     expect(tester.takeException(), isNull);
-  }, skip: !kIsWeb);
+  });
 
   testWidgets('a pinned event without previews opens from For You', (
     tester,
@@ -350,6 +713,35 @@ class _FrameProbe {
   }
 }
 
+class _NoFavoritePlayers extends FavoritePlayersNotifierNew {
+  @override
+  Future<List<FavoritePlayer>> build() async => [];
+}
+
+class _NoFavoriteEvents extends FavoriteEventsNotifier {
+  @override
+  Future<List<FavoriteEvent>> build() async => [];
+}
+
+class _PhonePreferences implements TournamentLiveFirstStore {
+  @override
+  Future<bool?> read() async => false;
+  @override
+  Future<void> write(bool value) async {}
+}
+
+class _PhoneAuth extends AuthController {
+  void change(AppAuthState value) => state = AsyncValue.data(value);
+
+  @override
+  AppAuthState build() => const AppAuthState.loading();
+}
+
+class _EnabledBotvinnik extends BotvinnikEnabledNotifier {
+  @override
+  Future<bool> build() async => true;
+}
+
 class _StaticForYou extends StateNotifier<ForYouState>
     implements ForYouNotifier {
   _StaticForYou(super.state);
@@ -401,6 +793,13 @@ class _SilentGameStreamRepository extends GameStreamRepository {
 }
 
 class _BoardSettings extends BoardSettingsNotifierNew {
+  @override
+  Future<void> setGamesListViewModeIndex(int index) async {
+    state = AsyncData(
+      state.requireValue.copyWith(gamesListViewModeIndex: index),
+    );
+  }
+
   @override
   Future<BoardSettingsNew> build() async {
     const settings = BoardSettingsNew();

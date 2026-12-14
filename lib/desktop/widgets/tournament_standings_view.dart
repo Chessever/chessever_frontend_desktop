@@ -23,6 +23,7 @@ import 'package:chessever/desktop/state/desktop_tabs.dart';
 import 'package:chessever/desktop/widgets/cursor_mode.dart';
 import 'package:chessever/desktop/widgets/desktop_search_field.dart';
 import 'package:chessever/desktop/widgets/desktop_tooltip.dart';
+import 'package:chessever/desktop/widgets/phone_standing_row.dart';
 import 'package:chessever/desktop/widgets/spring_scroll_physics.dart';
 import 'package:chessever/desktop/widgets/tournament_games_view.dart'
     show openTournamentGameTab;
@@ -540,6 +541,7 @@ class TournamentStandingsView extends HookConsumerWidget {
     this.gameOpener,
     this.compact = false,
     this.eventSearch,
+    this.phoneQuery,
   });
 
   final String tabId;
@@ -549,6 +551,10 @@ class TournamentStandingsView extends HookConsumerWidget {
   final StandingsGameOpener? gameOpener;
   final bool compact;
   final EventRailSearch? eventSearch;
+
+  /// Non-null on the phone event list. This uses the event's full roster
+  /// and rank order, independently of the in-game [compact] rail.
+  final String? phoneQuery;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -571,12 +577,13 @@ class TournamentStandingsView extends HookConsumerWidget {
       );
     }
 
+    final phoneList = phoneQuery != null;
     final standings = ref.watch(playerTourStandingsSnapshotProvider);
     final standingsScope = standings.valueOrNull;
     // Separate sections are not interchangeable. Combined/mirror tables keep
     // their existing game-backed behavior until there is one canonical roster.
     final officialResults =
-        standingsScope?.tourIds.length == 1
+        !phoneList && standingsScope?.tourIds.length == 1
             ? ref
                     .watch(
                       officialRoundResultsProvider(
@@ -596,7 +603,8 @@ class TournamentStandingsView extends HookConsumerWidget {
     // Do not borrow a different tab/section's knockout classification. Combined
     // snapshots cannot apply one tour's format to all their games either.
     final knockoutState =
-        selectedTourId.isNotEmpty &&
+        !phoneList &&
+                selectedTourId.isNotEmpty &&
                 standingsScope?.tourIds.length == 1 &&
                 standingsScope!.tourIds.contains(selectedTourId)
             ? ref.watch(knockoutTournamentStateProvider(selectedTourId))
@@ -621,7 +629,10 @@ class TournamentStandingsView extends HookConsumerWidget {
     );
     final searchController = useTextEditingController(text: query);
     final horizontalController = useDesktopScrollController();
-    final games = ref.watch(mergedTournamentGamesProvider);
+    final games =
+        phoneList
+            ? const <GamesTourModel>[]
+            : ref.watch(mergedTournamentGamesProvider);
     // If the provider is mutated by another path (e.g. tests, clear-all),
     // reflect it in the controller without clobbering the user's caret on
     // ordinary keystrokes.
@@ -639,31 +650,32 @@ class TournamentStandingsView extends HookConsumerWidget {
             tourId: selectedTourId,
             sections: sections,
           ),
-        Padding(
-          padding: const EdgeInsets.fromLTRB(24, 12, 24, 4),
-          child: DesktopSearchField(
-            controller: searchController,
-            hintText: 'Filter standings (player, title, federation)',
-            onChanged:
-                (v) =>
-                    ref
-                        .read(
-                          tournamentDetailStandingsSearchByTabIdProvider(
-                            tabId,
-                          ).notifier,
-                        )
-                        .state = v,
-            onClear:
-                () =>
-                    ref
-                        .read(
-                          tournamentDetailStandingsSearchByTabIdProvider(
-                            tabId,
-                          ).notifier,
-                        )
-                        .state = '',
+        if (!phoneList)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(24, 12, 24, 4),
+            child: DesktopSearchField(
+              controller: searchController,
+              hintText: 'Filter standings (player, title, federation)',
+              onChanged:
+                  (v) =>
+                      ref
+                          .read(
+                            tournamentDetailStandingsSearchByTabIdProvider(
+                              tabId,
+                            ).notifier,
+                          )
+                          .state = v,
+              onClear:
+                  () =>
+                      ref
+                          .read(
+                            tournamentDetailStandingsSearchByTabIdProvider(
+                              tabId,
+                            ).notifier,
+                          )
+                          .state = '',
+            ),
           ),
-        ),
         Expanded(
           child: standings.when(
             skipLoadingOnRefresh: true,
@@ -689,16 +701,50 @@ class TournamentStandingsView extends HookConsumerWidget {
                         ),
                       )
                       : snapshot.standings;
-              final scopedGames = scopeTournamentStandingsGames(
-                snapshot,
-                games,
-              );
-              final roundTable = buildTournamentStandingsRoundTable(
-                standings: players,
-                games: scopedGames,
-                officialResults: officialResults,
-                allowMultipleGamesPerStage: allowMultipleGamesPerStage,
-              );
+              if (players.isEmpty) return const _Empty();
+              if (phoneQuery case final text?) {
+                final filter = EventRailSearch(text);
+                final matches =
+                    filter.isEmpty
+                        ? null
+                        : [
+                          for (final (i, player) in players.indexed)
+                            if (filter.matches(
+                              [
+                                player.title,
+                                player.name,
+                                player.countryCode,
+                                player.team,
+                              ].whereType<String>().join(' '),
+                            ))
+                              i,
+                        ];
+                if (matches != null && matches.isEmpty) {
+                  return const EventRailSearchMessage('No matching players.');
+                }
+                return ListView.builder(
+                  key: PageStorageKey((
+                    'phone-standings',
+                    tabId,
+                    tournamentId,
+                    selectedTourId,
+                    !filter.isEmpty,
+                  )),
+                  primary: false,
+                  padding: const EdgeInsets.only(bottom: 92),
+                  itemCount: matches?.length ?? players.length,
+                  itemBuilder: (context, index) {
+                    final original = matches?[index] ?? index;
+                    final player = players[original];
+                    return PhoneStandingRow(
+                      player: player,
+                      rank: player.overallRank ?? original + 1,
+                      photoResolver: photoResolver,
+                      onOpenScoreCard: () => _openScoreCard(ref, player),
+                    );
+                  },
+                );
+              }
               final q = query.trim().toLowerCase();
               final filtered =
                   q.isEmpty
@@ -715,9 +761,6 @@ class TournamentStandingsView extends HookConsumerWidget {
                             return false;
                           })
                           .toList(growable: false);
-              if (players.isEmpty) {
-                return const _Empty();
-              }
               if (filtered.isEmpty) {
                 return Center(
                   child: Padding(
@@ -732,6 +775,16 @@ class TournamentStandingsView extends HookConsumerWidget {
                   ),
                 );
               }
+              final scopedGames = scopeTournamentStandingsGames(
+                snapshot,
+                games,
+              );
+              final roundTable = buildTournamentStandingsRoundTable(
+                standings: players,
+                games: scopedGames,
+                officialResults: officialResults,
+                allowMultipleGamesPerStage: allowMultipleGamesPerStage,
+              );
               final tiebreakColumns = <String, PublishedTiebreak>{};
               for (final player in players) {
                 for (final tiebreak in player.tiebreaks) {

@@ -298,6 +298,7 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('desktop-tab-forward-button')));
     await tester.pump(const Duration(milliseconds: 200));
     expect(find.text('Prepare'), findsOneWidget);
+    await tester.pump(const Duration(seconds: 5));
   });
 }
 

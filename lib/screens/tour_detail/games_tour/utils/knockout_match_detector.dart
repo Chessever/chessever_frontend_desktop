@@ -123,13 +123,53 @@ class KnockoutMatchDetector {
       matches.putIfAbsent(key, () => []).add(game);
     }
 
-    // Sort games within each match by round slug (game-1, game-2, tiebreak-1, etc.)
     for (final matchGames in matches.values) {
-      matchGames.sort((a, b) => _compareRoundSlugs(a.roundSlug, b.roundSlug));
+      _sortMatchGamesInOrder(matchGames);
     }
 
     return matches;
   }
+
+  /// A match's games in game order: by `[Round]` game number when the tags
+  /// number them (contract §5), else by round slug (game-1, game-2,
+  /// tiebreak-1, etc.).
+  static void _sortMatchGamesInOrder(List<GamesTourModel> matchGames) {
+    final numbers = roundTagGameNumbers(matchGames);
+    matchGames.sort((a, b) {
+      final aNumber = numbers[a.gameId];
+      final bNumber = numbers[b.gameId];
+      if (aNumber != null && bNumber != null && aNumber != bNumber) {
+        return aNumber.compareTo(bNumber);
+      }
+      return _compareRoundSlugs(a.roundSlug, b.roundSlug);
+    });
+  }
+
+  /// Game numbers from the `[Round "A.B"]` tags of one match, when A
+  /// numbers its games: at least two tagged games, each with its own A
+  /// (contract §5). Empty otherwise: one shared A is a stage (Speed Chess
+  /// Championship `05.01`, `05.02`), not a game.
+  static Map<String, int> roundTagGameNumbers(List<GamesTourModel> games) {
+    final numbers = <String, int>{};
+    for (final game in games) {
+      final pgn = game.pgn;
+      if (pgn == null || pgn.isEmpty) continue;
+      final head = pgn.length > 4096 ? pgn.substring(0, 4096) : pgn;
+      final value = _pgnRoundTagPattern.firstMatch(head)?.group(1)?.trim();
+      final first = int.tryParse((value ?? '').split('.').first.trim());
+      if (first != null) numbers[game.gameId] = first;
+    }
+    final distinct = numbers.values.toSet();
+    if (numbers.length < 2 || distinct.length != numbers.length) {
+      return const <String, int>{};
+    }
+    return numbers;
+  }
+
+  static final RegExp _pgnRoundTagPattern = RegExp(
+    r'^\s*\[Round\s+"([^"]*)"\s*\]',
+    multiLine: true,
+  );
 
   /// Groups games by MATCHES first (same player pairs across ALL rounds/games)
   /// This is the correct structure for knockout tournaments where:
@@ -153,9 +193,8 @@ class KnockoutMatchDetector {
       matches.putIfAbsent(key, () => []).add(game);
     }
 
-    // Sort games within each match by round slug (game-1, game-2, tiebreak-1, etc.)
     for (final matchGames in matches.values) {
-      matchGames.sort((a, b) => _compareRoundSlugs(a.roundSlug, b.roundSlug));
+      _sortMatchGamesInOrder(matchGames);
     }
 
     return matches;
@@ -383,6 +422,28 @@ class KnockoutMatchDetector {
         typePriority: typePriority + tiebreakNum,
         mainNumber: tiebreakNum,
         subNumber: subNum,
+      );
+    }
+
+    // A stage-prefixed leg ("finals-game-2", "round-of-16-game-1") is the
+    // same game N; a decider named in another language or style
+    // ("finals-esitlik-bozma-maclar", "semifinals-playoff", "armageddon")
+    // comes after every game of the match.
+    final stageGame = RegExp(r'(?:^|-)game-(\d+)$').firstMatch(lower);
+    if (stageGame != null) {
+      return _RoundSlugInfo(
+        typePriority: 0,
+        mainNumber: int.parse(stageGame.group(1)!),
+        subNumber: 0,
+      );
+    }
+    if (RegExp(
+      r'esitlik|playoff|play-off|armageddon|rapid|blitz|sudden-death',
+    ).hasMatch(lower)) {
+      return _RoundSlugInfo(
+        typePriority: lower.contains('armageddon') ? 30 : 10,
+        mainNumber: 0,
+        subNumber: 0,
       );
     }
 

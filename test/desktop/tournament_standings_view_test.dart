@@ -933,6 +933,76 @@ void main() {
     );
   });
 
+  testWidgets(
+    'phone standings keep event rank through a search and open the scorecard',
+    (tester) async {
+      const player = PlayerStandingModel(
+        countryCode: 'ESP',
+        title: 'GM',
+        name: 'García, María',
+        score: 2512,
+        scoreChange: 4,
+        matchScore: '6.5 / 9',
+        startNumber: 45,
+        club: 'Chess Club',
+        overallRank: 7,
+        fideId: 1024,
+      );
+      final container = ProviderContainer(
+        overrides: [
+          playerTourStandingsSnapshotProvider.overrideWith(
+            () => _RowsStandingsNotifier([
+              _standing(
+                name: 'Another player',
+                fideId: 999,
+                rating: 2700,
+                rank: 1,
+              ),
+              player,
+            ]),
+          ),
+        ],
+      );
+      addTearDown(container.dispose);
+      final tabId = _seedStandingsTabContext(container);
+      await tester.pumpWidget(
+        UncontrolledProviderScope(
+          container: container,
+          child: MaterialApp(
+            home: Scaffold(
+              body: SizedBox(
+                width: 320,
+                height: 480,
+                child: TournamentStandingsView(
+                  tabId: tabId,
+                  tournamentId: 'event-1',
+                  phoneQuery: 'garcia ESP',
+                  photoResolver: (_) async => null,
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('7'), findsOneWidget);
+      expect(find.text('6½').hitTestable(), findsOneWidget);
+      expect(find.text('2512'), findsOneWidget);
+      expect(find.text('Another player'), findsNothing);
+      expect(find.text('Chess Club'), findsNothing);
+      expect(find.text('SNo'), findsNothing);
+      await tester.tap(find.text('6½'));
+      await tester.pump(const Duration(milliseconds: 250));
+      await tester.pumpAndSettle();
+      expect(
+        container.read(desktopTabsProvider).active?.kind,
+        TabKind.playerScoreCard,
+      );
+      expect(container.read(selectedPlayerProvider)?.name, player.name);
+      expect(container.read(scoreCardHasEventContextProvider), isTrue);
+    },
+  );
+
   testWidgets('tapping a standings player name opens a score card tab', (
     tester,
   ) async {

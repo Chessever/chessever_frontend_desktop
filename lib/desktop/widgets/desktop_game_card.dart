@@ -18,6 +18,7 @@ import 'package:chessever/desktop/widgets/desktop_endgame_board_overlay.dart';
 import 'package:chessever/desktop/widgets/desktop_like_count_heart.dart';
 import 'package:chessever/desktop/widgets/desktop_locked_content.dart';
 import 'package:chessever/desktop/widgets/game_card_data.dart';
+import 'package:chessever/desktop/widgets/phone_card_player_row.dart';
 import 'package:chessever/desktop/widgets/match_play_color_mark.dart';
 import 'package:chessever/desktop/widgets/game_tab_drag_payload.dart';
 import 'package:chessever/desktop/widgets/motion_card.dart';
@@ -41,6 +42,8 @@ import 'package:chessever/theme/app_theme.dart';
 import 'package:chessever/widgets/atomic_countdown_text.dart';
 import 'package:chessever/widgets/backfilled_federation_flag.dart';
 
+part 'phone_game_card.dart';
+
 const String _kStartFen =
     'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1';
 
@@ -57,6 +60,11 @@ enum DesktopCardLayout { compact, list, grid }
 /// toggle stays in sync everywhere — purely a persistence/dispatch
 /// helper, not a styling contract with mobile.
 extension GamesListViewModeDesktopX on GamesListViewMode {
+  DesktopCardLayout get phoneLayout =>
+      this == GamesListViewMode.chessBoard
+          ? DesktopCardLayout.grid
+          : desktopLayout;
+
   DesktopCardLayout get desktopLayout {
     switch (this) {
       case GamesListViewMode.gamesCard:
@@ -181,11 +189,20 @@ class DesktopGameCard extends ConsumerWidget {
           lockedReason: lockedReason,
         );
       case DesktopCardLayout.compact:
-        card = _CompactLayout(
-          data: data,
-          selected: selected,
-          lockedReason: lockedReason,
-        );
+        card =
+            PhoneTournamentCards.of(context)
+                ? _PhonePairing(
+                  data: data,
+                  selected: selected,
+                  showEvaluationBar: showEvaluationBar,
+                  allowStockfishFallback: allowStockfishFallback,
+                  lockedReason: lockedReason,
+                )
+                : _CompactLayout(
+                  data: data,
+                  selected: selected,
+                  lockedReason: lockedReason,
+                );
       case DesktopCardLayout.list:
         card = _ListLayout(
           data: data,
@@ -404,8 +421,9 @@ class _ListLayoutState extends State<_ListLayout>
   bool _hovered = false;
 
   void _setHovered(bool hovered) {
-    if (_hovered != hovered)
+    if (_hovered != hovered) {
       setStateAfterPointerEvent(() => _hovered = hovered);
+    }
   }
 
   @override
@@ -890,6 +908,7 @@ class _HorizontalEvalBar extends StatelessWidget {
     required this.height,
     this.allowStockfishFallback = true,
     this.scrollGated = true,
+    this.showMidpoint = true,
   });
 
   final String? fen;
@@ -900,6 +919,7 @@ class _HorizontalEvalBar extends StatelessWidget {
   /// already gates once for the bar and something beside it (the list
   /// eval's score) sharing the same decision.
   final bool scrollGated;
+  final bool showMidpoint;
 
   @override
   Widget build(BuildContext context) {
@@ -932,19 +952,17 @@ class _HorizontalEvalBar extends StatelessWidget {
             allowStockfishFallback: allowFallback,
             showText: false,
           );
+          final bar =
+              scrollGated
+                  ? _ScrollGatedEvalFallback(
+                    fen: f,
+                    allowed: allowStockfishFallback,
+                    builder: (context, allowFallback) => evalBar(allowFallback),
+                  )
+                  : evalBar(allowStockfishFallback);
           return RotatedBox(
             quarterTurns: 1,
-            child: DesktopEvalMidpoint(
-              child:
-                  scrollGated
-                      ? _ScrollGatedEvalFallback(
-                        fen: f,
-                        allowed: allowStockfishFallback,
-                        builder:
-                            (context, allowFallback) => evalBar(allowFallback),
-                      )
-                      : evalBar(allowStockfishFallback),
-            ),
+            child: showMidpoint ? DesktopEvalMidpoint(child: bar) : bar,
           );
         },
       ),
@@ -1111,8 +1129,9 @@ class _CompactLayoutState extends State<_CompactLayout>
   bool _hovered = false;
 
   void _setHovered(bool hovered) {
-    if (_hovered != hovered)
+    if (_hovered != hovered) {
       setStateAfterPointerEvent(() => _hovered = hovered);
+    }
   }
 
   @override
@@ -1378,6 +1397,18 @@ class _GridLayout extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final miniature = PhonePreviewGrid.of(context);
+    if (miniature || PhoneTournamentCards.of(context)) {
+      return _PhoneBoard(
+        data: data,
+        grid: miniature,
+        selected: selected,
+        allowStockfishFallback: allowStockfishFallback,
+        showEvaluationBar: showEvaluationBar,
+        lockedReason: lockedReason,
+      );
+    }
+    const inset = _kGridCardPadding;
     return MotionCard(
       borderRadius: 12,
       // Hover eases fill and border from the [MotionCard]'s own 140 ms
@@ -1424,14 +1455,12 @@ class _GridLayout extends StatelessWidget {
         // Vertical only: the rows pad themselves, and the board area spans
         // the card's full inner width so a lock can sit centred in the
         // gutter beside the board.
-        padding: const EdgeInsets.symmetric(vertical: _kGridCardPadding),
+        padding: EdgeInsets.symmetric(vertical: inset),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             Padding(
-              padding: const EdgeInsets.symmetric(
-                horizontal: _kGridCardPadding,
-              ),
+              padding: EdgeInsets.symmetric(horizontal: inset),
               child: DesktopDesaturated(
                 enabled: lockedReason != null,
                 child: _PlayerRow(
@@ -1462,7 +1491,7 @@ class _GridLayout extends StatelessWidget {
                 builder: (context, constraints) {
                   // The board still fits inside the side padding the
                   // player rows use.
-                  final w = constraints.maxWidth - 2 * _kGridCardPadding;
+                  final w = constraints.maxWidth - 2 * inset;
                   final h = constraints.maxHeight;
                   if (!w.isFinite || w <= 0) {
                     return const SizedBox.shrink();
@@ -1553,9 +1582,7 @@ class _GridLayout extends StatelessWidget {
             ),
             const SizedBox(height: 10),
             Padding(
-              padding: const EdgeInsets.symmetric(
-                horizontal: _kGridCardPadding,
-              ),
+              padding: EdgeInsets.symmetric(horizontal: inset),
               child: DesktopDesaturated(
                 enabled: lockedReason != null,
                 child: _PlayerRow(
@@ -1721,9 +1748,13 @@ class _BoardPreview extends ConsumerWidget {
     }
     // Pull the same colour scheme + piece set the main board uses so a
     // theme change in Settings re-skins these grid previews too.
-    final settings =
+    final preferences =
         ref.watch(boardSettingsProviderNew).valueOrNull ??
         const BoardSettingsNew();
+    final settings =
+        PhoneTournamentCards.of(context)
+            ? phonePreviewSettings(preferences)
+            : preferences;
     final likes = DesktopBoardLikeBadge.maybeOf(context);
     return LayoutBuilder(
       builder: (context, constraints) {

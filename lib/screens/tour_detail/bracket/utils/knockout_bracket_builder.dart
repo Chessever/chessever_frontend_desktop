@@ -9,6 +9,7 @@ import 'package:chessever/repository/supabase/round/round.dart';
 import 'package:chessever/repository/supabase/tour/tour.dart';
 import 'package:chessever/screens/tour_detail/bracket/models/knockout_bracket.dart';
 import 'package:chessever/screens/tour_detail/bracket/utils/bracket_game_result.dart';
+import 'package:chessever/screens/tour_detail/bracket/utils/knockout_round_name.dart';
 import 'package:chessever/screens/tour_detail/bracket/utils/knockout_stage_parser.dart';
 
 KnockoutBracket buildKnockoutBracket({
@@ -133,9 +134,14 @@ KnockoutBracket buildKnockoutBracket({
     );
   }
 
-  final publishedStages = _withKnownWinners(baseStages, _inferEdges(baseStages));
+  final placedStages = _splitThirdPlaceFromFinals(baseStages);
+  final publishedStages = _withKnownWinners(
+    placedStages,
+    _inferEdges(placedStages),
+  );
   final progressedStages = applyMatchPlayAdvancement(publishedStages, {
-    for (final tour in [...siblingTours, selectedTour]) tour.id: tour.info.matchPlayBracket,
+    for (final tour in [...siblingTours, selectedTour])
+      tour.id: tour.info.matchPlayBracket,
   });
   final edgeResult = _inferEdges(progressedStages);
   final stages = _withKnownWinners(progressedStages, edgeResult);
@@ -173,16 +179,119 @@ KnockoutBracket buildKnockoutBracket({
       discardedGameEvidence ||
       stages.any((stage) => !stage.isComplete || stage.matches.isEmpty);
 
+  // Double elimination (Upper/Lower, Grand Final Reset) or games no stage
+  // can hold: no confident single tree, so a clean stage list (contract
+  // §4.5), never a broken bracket.
+  final isStageList =
+      stages.any((stage) => _laneStageKey.hasMatch(stage.key)) ||
+      seedResult.ambiguousEvidence;
+
   return KnockoutBracket(
     stages: stages,
-    edges: edgeResult.edges,
+    edges: isStageList ? const <KnockoutEdge>[] : edgeResult.edges,
     selectedStageKey: selectedStageKey,
     currentStageKey: currentStageKey,
     isPartial: isPartial,
+    isStageList: isStageList,
   );
 }
 
-List<KnockoutStage> _withKnownWinners(List<KnockoutStage> baseStages, _EdgeInferenceResult edgeResult) {
+final RegExp _laneStageKey = RegExp(r':(?:upper|lower|reset):');
+
+/// The unordered pair of a game's players (FIDE id, else name), or null.
+String? _pairKey(Games game) {
+  final players = game.players;
+  if (players == null || players.length < 2) return null;
+  String id(Player player) =>
+      player.fideId > 0 ? 'fide:${player.fideId}' : 'name:${player.name}';
+  final pair = [id(players[0]), id(players[1])]..sort();
+  return pair.join('|');
+}
+
+/// A "Finals" stage that also holds the third-place match, split in two.
+///
+/// Some feeds put both deciding matches in the final rounds (2026 Turkish
+/// Championship, "Finals | Game 1": Tarhan–Sanal on board 1, the semifinal
+/// losers Kuru–Biçer on board 2). Read as one column, each semifinal feeds
+/// both cards, so the routes cross and a semifinal settled on armageddon odds
+/// gets no winner, because both its players "advance". The shape is exact:
+/// two final cards, two semifinals, and each card takes one player from each
+/// semifinal. The card holding a semifinal leader is the final; with no
+/// leader to tell, the lower board is. The other card becomes the Third place
+/// stage, which the layout hangs below the final with loser routes.
+List<KnockoutStage> _splitThirdPlaceFromFinals(List<KnockoutStage> stages) {
+  if (stages.length < 2 || stages.any(_isPlacementStage)) return stages;
+  final finalIndex = stages.lastIndexWhere(
+    (stage) => resolveLogicalKnockoutStage(stage.label, '')?.key == 'finals',
+  );
+  if (finalIndex < 1) return stages;
+  final finals = stages[finalIndex];
+  final semifinals = stages[finalIndex - 1];
+  if (finals.matches.length != 2 || semifinals.matches.length != 2) {
+    return stages;
+  }
+  bool takesOneFromEach(KnockoutMatch card) => semifinals.matches.every(
+    (semifinal) =>
+        (semifinal.containsParticipant(card.participant1.id) ? 1 : 0) +
+            (semifinal.containsParticipant(card.participant2.id) ? 1 : 0) ==
+        1,
+  );
+  if (!finals.matches.every(takesOneFromEach)) return stages;
+
+  final leaders = {
+    for (final semifinal in semifinals.matches)
+      if (semifinal.leader != null) semifinal.leader!.id,
+  };
+  int leadersIn(KnockoutMatch card) =>
+      (leaders.contains(card.participant1.id) ? 1 : 0) +
+      (leaders.contains(card.participant2.id) ? 1 : 0);
+  final first = finals.matches.first;
+  final second = finals.matches.last;
+  final championship = leadersIn(second) > leadersIn(first) ? second : first;
+  final thirdPlace = identical(championship, first) ? second : first;
+
+  KnockoutStage restage(
+    KnockoutStage source, {
+    String? key,
+    String? label,
+    required int order,
+    List<KnockoutMatch>? matches,
+  }) {
+    final stageMatches = matches ?? source.matches;
+    return KnockoutStage(
+      key: key ?? source.key,
+      label: label ?? source.label,
+      sourceTourIds: source.sourceTourIds,
+      sourceRoundIds: source.sourceRoundIds,
+      order: order,
+      state: source.state,
+      isLive:
+          matches == null
+              ? source.isLive
+              : stageMatches.any((match) => match.isLive),
+      matches: stageMatches,
+    );
+  }
+
+  return [
+    ...stages.take(finalIndex),
+    restage(finals, order: finals.order, matches: [championship]),
+    restage(
+      finals,
+      key: '${finals.key}:third-place',
+      label: 'Third place',
+      order: finals.order + 1,
+      matches: [thirdPlace],
+    ),
+    for (final stage in stages.skip(finalIndex + 1))
+      restage(stage, order: stage.order + 1),
+  ];
+}
+
+List<KnockoutStage> _withKnownWinners(
+  List<KnockoutStage> baseStages,
+  _EdgeInferenceResult edgeResult,
+) {
   final stages = <KnockoutStage>[];
   for (var stageIndex = 0; stageIndex < baseStages.length; stageIndex++) {
     final stage = baseStages[stageIndex];
@@ -257,14 +366,27 @@ _StageSeedResult _singleTourStageSeeds(
   required List<Round> rounds,
   required List<Games> games,
 }) {
-  final sortedRounds = List<Round>.from(rounds)..sort(_compareRounds);
+  final roundIdsWithGames = {for (final game in games) game.roundId};
+  final sortedRounds = <Round>[];
   final resolved = <String, _ResolvedRound>{};
-  for (final round in sortedRounds) {
+  for (final round in List<Round>.from(rounds)..sort(_compareRounds)) {
     final stage = resolveLogicalKnockoutStage(
       round.name,
       round.slug,
       tourName: tour.name,
     );
+    // A round no stage owns, with no game and no schedule, is a leftover the
+    // source feed created and abandoned (2026 Turkish Championship:
+    // "Armageddon", "Tiebreak 1 | Game 2", stamped at the epoch, never
+    // played). It proves nothing, so it opens no column and never joins
+    // "Other pairings". A named stage published ahead of its games stays: it
+    // is the reserved slot of a future round.
+    if (stage == null &&
+        round.startsAt == null &&
+        !roundIdsWithGames.contains(round.id)) {
+      continue;
+    }
+    sortedRounds.add(round);
     if (stage != null) resolved[round.id] = _ResolvedRound(round, stage);
   }
 
@@ -294,7 +416,7 @@ _StageSeedResult _singleTourStageSeeds(
           games: games,
         ),
       ],
-      ambiguousEvidence: rounds.isNotEmpty || games.isNotEmpty,
+      ambiguousEvidence: sortedRounds.isNotEmpty || games.isNotEmpty,
     );
   }
 
@@ -312,7 +434,54 @@ _StageSeedResult _singleTourStageSeeds(
     if (roundsByStage.length == 1) {
       roundsByStage.values.single.addAll(unresolvedRounds);
     } else {
-      ambiguous = true;
+      // Never an "Other pairings" column (contract §4.2-4.3): a bare leg
+      // joins the stage whose time window holds it, any other name is a
+      // stage of its own, as written. Same rule as the Games tab
+      // (`groupSingleTourKnockoutSourceRounds`).
+      final stageTimes = {
+        for (final entry in roundsByStage.entries)
+          entry.key: [
+            for (final round in entry.value) round.startsAt ?? round.createdAt,
+          ],
+      };
+      // Pairings each stage holds, to place a bare leg by its players first.
+      final pairsByStage = <String, Set<String>>{};
+      for (final entry in roundsByStage.entries) {
+        final roundIds = {for (final round in entry.value) round.id};
+        pairsByStage[entry.key] = {
+          for (final game in games)
+            if (roundIds.contains(game.roundId))
+              if (_pairKey(game) case final key?) key,
+        };
+      }
+      for (final round in unresolvedRounds) {
+        String? key;
+        if (parseKnockoutRoundName(round.name).isBareLeg) {
+          final pairs = {
+            for (final game in games)
+              if (game.roundId == round.id)
+                if (_pairKey(game) case final key?) key,
+          };
+          final byPair = [
+            for (final entry in pairsByStage.entries)
+              if (entry.value.intersection(pairs).isNotEmpty) entry.key,
+          ];
+          key =
+              byPair.length == 1
+                  ? byPair.single
+                  : stageForBareLegByTime(
+                    round.startsAt ?? round.createdAt,
+                    stageTimes,
+                  );
+        }
+        if (key != null) {
+          roundsByStage[key]!.add(round);
+          continue;
+        }
+        final own = unplacedRoundStage(round.name);
+        roundsByStage.putIfAbsent(own.key, () => []).add(round);
+        stageDefinitions[own.key] = own;
+      }
     }
   }
 
@@ -365,34 +534,38 @@ _StageSeedResult _singleTourStageSeeds(
     );
   }
 
-  if ((unresolvedRounds.isNotEmpty || unassignedGames.isNotEmpty) &&
-      roundsByStage.length > 1) {
-    final unresolvedRoundIds =
-        unresolvedRounds.map((round) => round.id).toSet();
-    final fallbackGames =
-        games
-            .where(
-              (game) =>
-                  unresolvedRoundIds.contains(game.roundId) ||
-                  !stageForRoundId.containsKey(game.roundId),
-            )
-            .toList();
-    seeds.add(
-      _StageSeed(
-        key: _stageKey([tour.id], 'other-pairings'),
-        label: 'Other pairings',
-        semanticOrder: 6500,
-        chronologicalOrder: _firstDate(tour, unresolvedRounds, fallbackGames),
-        completionNotBefore: _completionNotBefore(
-          [tour],
-          rounds: unresolvedRounds,
-          games: fallbackGames,
+  if (unassignedGames.isNotEmpty && roundsByStage.length > 1) {
+    // Games whose round row is not loaded yet: grouped under their own round
+    // slug, never an "Other pairings" pile. The bracket cannot place them,
+    // so it shows a stage list ([KnockoutBracket.isStageList]).
+    final bySlug = <String, List<Games>>{};
+    for (final game in unassignedGames) {
+      final slug = game.roundSlug.trim();
+      bySlug
+          .putIfAbsent(slug.isEmpty ? game.roundId : slug, () => [])
+          .add(game);
+    }
+    for (final entry in bySlug.entries) {
+      final stage = unplacedRoundStage(
+        entry.key.replaceAll(RegExp(r'[-_]+'), ' '),
+      );
+      seeds.add(
+        _StageSeed(
+          key: _stageKey([tour.id], stage.key),
+          label: stage.label,
+          semanticOrder: stage.sortOrder,
+          chronologicalOrder: _firstDate(tour, const <Round>[], entry.value),
+          completionNotBefore: _completionNotBefore(
+            [tour],
+            rounds: const <Round>[],
+            games: entry.value,
+          ),
+          sourceTourIds: [tour.id],
+          rounds: const <Round>[],
+          games: entry.value,
         ),
-        sourceTourIds: [tour.id],
-        rounds: unresolvedRounds,
-        games: fallbackGames,
-      ),
-    );
+      );
+    }
   }
 
   return _StageSeedResult(seeds: seeds, ambiguousEvidence: ambiguous);
@@ -449,12 +622,23 @@ _MatchBuildResult _buildMatches(
   for (final matchGames in grouped.values) {
     final isMatchPlay =
         stageIsMatchPlay || _hasRepeatedGamesInOneRound(matchGames);
+    // Contract §5: `[Round "A.B"]` is game A, board B, when a match's games
+    // carry different A (2026 Turkish Championship: 3.2, 4.2, 5.2, 6.2,
+    // 7.1). Sorting by B put 7.1 first. When every game shares A (Speed
+    // Chess Championship, `05.01`, `05.02`), A is the stage and B the game.
+    final tagOrder = roundTagGameOrder(matchGames.map((game) => game.pgn));
     matchGames.sort((a, b) {
+      final aTag = tagOrder.byPgn[a.pgn];
+      final bTag = tagOrder.byPgn[b.pgn];
+      if (tagOrder.firstPartIsGame && aTag != null && bTag != null) {
+        final byTag = aTag.compareTo(bTag);
+        if (byTag != 0) return byTag;
+      }
       final round = (roundOrder[a.roundId] ?? 1 << 30).compareTo(
         roundOrder[b.roundId] ?? 1 << 30,
       );
       if (round != 0) return round;
-      if (isMatchPlay) {
+      if (isMatchPlay && !tagOrder.firstPartIsGame) {
         final order = compareMatchPlayGames(a, b);
         if (order != 0) return order;
       }
@@ -654,6 +838,14 @@ bool _hasPlayedMove(Games game) =>
 /// settles the rest. Dates are never used: shells carry a placeholder day.
 @visibleForTesting
 int compareMatchPlayGames(Games a, Games b) {
+  // Tags from different stage parts ("24.1", "25.1": a feed that numbers
+  // every game of a match in turn) are ordered by that part first; inside
+  // one part the game index decides, as in one match-play round.
+  final aStage = _gameStagePart(a.pgn);
+  final bStage = _gameStagePart(b.pgn);
+  if (aStage != null && bStage != null && aStage != bStage) {
+    return aStage.compareTo(bStage);
+  }
   final aIndex = _gameIndexParts(a.pgn);
   final bIndex = _gameIndexParts(b.pgn);
   if (aIndex != null && bIndex != null) {
@@ -672,6 +864,31 @@ int compareMatchPlayGames(Games a, Games b) {
 }
 
 final _pgnRoundTag = RegExp(r'\[Round\s+"([^"]*)"\]');
+
+/// The game order a match's `[Round "A.B"]` tags give (contract §5).
+///
+/// When the match's tags carry more than one first part, A is the game
+/// (`firstPartIsGame`) and [byPgn] maps each tagged PGN to its A. When they
+/// all share A, A is the stage and B the game ([compareMatchPlayGames]).
+({bool firstPartIsGame, Map<String?, int> byPgn}) roundTagGameOrder(
+  Iterable<String?> pgns,
+) {
+  final byPgn = <String?, int>{};
+  for (final pgn in pgns) {
+    final first = roundTagFirstPart(pgn);
+    if (first != null) byPgn[pgn] = first;
+  }
+  return (firstPartIsGame: byPgn.values.toSet().length > 1, byPgn: byPgn);
+}
+
+/// A in a PGN's `[Round "A.B"]` (or `[Round "A"]`), else null.
+int? roundTagFirstPart(String? pgn) {
+  if (pgn == null) return null;
+  final head = pgn.length > 4096 ? pgn.substring(0, 4096) : pgn;
+  final tag = _pgnRoundTag.firstMatch(head)?.group(1)?.trim();
+  if (tag == null || tag.isEmpty) return null;
+  return int.tryParse(tag.split('.').first.trim());
+}
 
 /// Game order from two PGN `[Round]` tags: "01.02" is game 2 of stage 1,
 /// "1.2.3" game 3 of set 2. A row without a numeric tag sorts after one with
@@ -694,6 +911,12 @@ int _compareIndexParts(List<int> left, List<int> right) {
     if (a != b) return a.compareTo(b);
   }
   return 0;
+}
+
+int? _gameStagePart(String? pgn) {
+  if (_gameIndexParts(pgn) == null) return null;
+  final tag = _pgnRoundTag.firstMatch(pgn!)?.group(1)?.trim() ?? '';
+  return int.tryParse(tag.split('.').first.trim());
 }
 
 List<int>? _gameIndexParts(String? pgn) {

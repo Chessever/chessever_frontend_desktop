@@ -8,6 +8,10 @@ import 'package:forui/forui.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
 import 'package:chessever/desktop/shell/desktop_shell.dart';
+import 'package:chessever/desktop/events/phone_event_header.dart';
+import 'package:chessever/desktop/events/phone_event_swipe.dart';
+import 'package:chessever/desktop/events/phone_games.dart';
+import 'package:chessever/desktop/shell/compact_web_layout.dart';
 import 'package:chessever/desktop/widgets/desktop_game_card.dart';
 import 'package:chessever/desktop/widgets/desktop_grouped_game_keyboard_focus.dart';
 import 'package:chessever/desktop/widgets/round_header_card.dart';
@@ -30,6 +34,351 @@ final _searchFocusGroupedStateProvider = StateProvider<GroupedGamesData>(
 );
 
 void main() {
+  test(
+    'a linked leg opens its stage ahead of live without dropping siblings',
+    () {
+      const first = GamesAppBarModel(
+        id: 'stage',
+        name: 'Semifinal',
+        startsAt: null,
+        sourceRoundIds: ['leg1', 'leg2'],
+        roundStatus: RoundStatus.completed,
+      );
+      const live = GamesAppBarModel(
+        id: 'live',
+        name: 'Final',
+        startsAt: null,
+        roundStatus: RoundStatus.live,
+      );
+      expect(phoneRoundOrder([first, live], const {}, null), [live, first]);
+      expect(phoneRoundOrder([live, first], const {}, 'leg2'), [first, live]);
+      expect(phoneRoundOrder([first, live], const {}, 'unknown'), [
+        live,
+        first,
+      ]);
+    },
+  );
+
+  for (final size in const [
+    Size(320, 568),
+    Size(390, 780),
+    Size(430, 850),
+    Size(844, 390),
+  ]) {
+    testWidgets('phone Games cycles grid, large board and cards at $size', (
+      tester,
+    ) async {
+      await _mountPhoneGames(tester, size);
+      final cards = find.byType(LiveDesktopGameCard);
+      expect(
+        tester
+            .widget<RoundHeaderCard>(find.byType(RoundHeaderCard).first)
+            .round
+            .id,
+        'r2',
+      );
+      expect(
+        tester.getTopLeft(cards.at(0)).dy,
+        tester.getTopLeft(cards.at(1)).dy,
+      );
+      expect(tester.getSize(cards.first).width, lessThan(size.width / 2));
+      final mode = find.byType(PhoneGameViewButton);
+      await tester.tap(mode);
+      await tester.pump();
+      expect(tester.getSize(cards.first).width, greaterThan(220));
+      expect(find.byType(PhonePreviewGrid), findsNothing);
+      await tester.tap(mode);
+      await tester.pump();
+      expect(
+        tester.getSize(cards.first).height,
+        PhoneCardMetrics.pairingHeight,
+      );
+      expect(
+        tester.widget<LiveDesktopGameCard>(cards.first).game.gameId,
+        'r2-0',
+      );
+      await tester.tap(find.byKey(const ValueKey('event-live-first')));
+      await tester.pump();
+      expect(
+        tester.widget<LiveDesktopGameCard>(cards.first).game.gameId,
+        'r2-1',
+      );
+      expect(cards, findsAtLeastNWidgets(2));
+      await tester.tap(mode);
+      await tester.pump();
+      expect(find.byType(PhonePreviewGrid), findsWidgets);
+      await tester.pump(const Duration(milliseconds: 300));
+      expect(tester.takeException(), isNull);
+    });
+  }
+
+  testWidgets('phone video-sized viewport keeps the retry action reachable', (
+    tester,
+  ) async {
+    await tester.binding.setSurfaceSize(const Size(844, 390));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    var retried = false;
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: FTheme(
+            data: FThemes.zinc.dark,
+            child: CompactWebLayout(
+              enabled: true,
+              child: SizedBox(
+                width: 320,
+                height: 112,
+                child: TournamentGamesLoadError(onRetry: () => retried = true),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.ensureVisible(find.text('Retry'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Retry'));
+    // Let the forui button release its pressed state.
+    await tester.pump(const Duration(milliseconds: 250));
+    expect(retried, isTrue);
+  });
+
+  testWidgets(
+    'phone round link keeps other rounds, search and folding usable',
+    (tester) async {
+      await _mountPhoneGames(tester, const Size(390, 780), linkedRound: 'r1');
+      final headers = find.byType(RoundHeaderCard);
+      expect(tester.widget<RoundHeaderCard>(headers.first).round.id, 'r1');
+      expect(tester.widget<RoundHeaderCard>(headers.first).expanded, isTrue);
+      await tester.tap(headers.first);
+      await tester.pump();
+      expect(headers, findsNWidgets(3));
+      expect(find.byType(LiveDesktopGameCard), findsNothing);
+      await tester.tap(headers.at(1));
+      await tester.pump();
+      expect(
+        tester
+            .widget<LiveDesktopGameCard>(find.byType(LiveDesktopGameCard).first)
+            .game
+            .gameId,
+        'r2-0',
+      );
+      await tester.tap(find.byKey(const ValueKey('event-search')));
+      await tester.pumpAndSettle();
+      final field = find.byType(EditableText);
+      expect(tester.widget<EditableText>(field).focusNode.hasFocus, isTrue);
+      await tester.enterText(field, 'Nakamura');
+      await tester.pump(const Duration(milliseconds: 340));
+      await tester.pump();
+      expect(tester.widget<RoundHeaderCard>(headers.first).expanded, isTrue);
+      await tester.tap(find.byType(PhoneEventButton).first);
+      await tester.pump();
+      expect(field, findsNothing);
+      expect(tester.widget<RoundHeaderCard>(headers.first).expanded, isFalse);
+      await tester.tap(find.byIcon(FIcons.ellipsisVertical));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Collapse all rounds'));
+      await tester.pumpAndSettle();
+      expect(find.byType(LiveDesktopGameCard), findsNothing);
+    },
+  );
+
+  testWidgets(
+    'event swipes change tabs while edge and vertical drags stay put',
+    (tester) async {
+      final opened = <String>[];
+      await _mountPhoneGames(tester, const Size(390, 720), opened: opened);
+      await tester.dragFrom(const Offset(385, 280), const Offset(-180, 0));
+      await tester.pump();
+      expect(opened, isEmpty);
+      final first = await tester.startGesture(const Offset(265, 305));
+      final second = await tester.startGesture(const Offset(126, 336));
+      await first.moveBy(const Offset(-110, 0));
+      await second.moveBy(const Offset(70, 0));
+      await second.up();
+      await first.up();
+      await tester.pumpAndSettle();
+      expect(opened, isEmpty);
+      await tester.dragFrom(const Offset(194, 420), const Offset(4, -280));
+      await tester.pumpAndSettle();
+      expect(opened, isEmpty);
+      expect(
+        tester.getTopLeft(find.byKey(const ValueKey('event-search'))).dy,
+        greaterThan(720),
+      );
+      final list = tester.widget<CustomScrollView>(
+        find.byType(CustomScrollView),
+      );
+      list.controller!.jumpTo(list.controller!.position.maxScrollExtent);
+      await tester.pumpAndSettle();
+      expect(
+        find.byKey(const ValueKey('event-search')).hitTestable(),
+        findsOneWidget,
+      );
+      final before = tester.getTopLeft(find.byType(CustomScrollView));
+      final swipe = await tester.startGesture(const Offset(292, 300));
+      await swipe.moveBy(const Offset(-150, 0));
+      await tester.pump();
+      expect(
+        tester.getTopLeft(find.byType(CustomScrollView)).dx,
+        closeTo(before.dx - 150, 1),
+      );
+      expect(
+        tester.getTopLeft(find.byKey(const ValueKey('preview-Standings'))).dx,
+        closeTo(240, 1),
+      );
+      expect(
+        tester.getCenter(find.byKey(const ValueKey('event-competition'))).dx,
+        closeTo(195, 1),
+      );
+      expect(opened, isEmpty);
+      await swipe.up();
+      await tester.pumpAndSettle();
+      expect(opened, ['Standings']);
+      await tester.dragFrom(const Offset(300, 68), const Offset(-165, 0));
+      await tester.pumpAndSettle();
+      expect(find.text('Players').hitTestable(), findsOneWidget);
+      expect(opened, ['Standings']);
+    },
+  );
+
+  testWidgets('phone swipes can cancel, reverse, or yield to a second finger', (
+    tester,
+  ) async {
+    final opened = <String>[];
+    await _mountPhoneGames(tester, const Size(390, 720), opened: opened);
+    final list = find.byType(CustomScrollView);
+    final original = tester.getTopLeft(list);
+    final standings = find.byKey(const ValueKey('preview-Standings'));
+    final about = find.byKey(const ValueKey('preview-About'));
+    final short = await tester.startGesture(const Offset(200, 330));
+    await short.moveBy(const Offset(-52, 0));
+    await tester.pump();
+    expect(standings, findsOneWidget);
+    await tester.pump(const Duration(milliseconds: 180));
+    await short.up();
+    await tester.pumpAndSettle();
+    expect(opened, isEmpty);
+    expect(standings, findsNothing);
+    expect(tester.getTopLeft(list), original);
+    final abandoned = await tester.startGesture(const Offset(230, 330));
+    await abandoned.moveBy(const Offset(-135, 0));
+    await tester.pump();
+    await abandoned.cancel();
+    await tester.pumpAndSettle();
+    expect(opened, isEmpty);
+    expect(tester.getTopLeft(list), original);
+    final pointer = await tester.startGesture(const Offset(230, 330));
+    await pointer.moveBy(const Offset(-135, 0));
+    await tester.pump();
+    final pinch = await tester.startGesture(const Offset(300, 290));
+    await pointer.moveBy(const Offset(-38, 0));
+    await pinch.up();
+    await pointer.up();
+    await tester.pumpAndSettle();
+    expect(opened, isEmpty);
+    expect(tester.getTopLeft(list), original);
+    final reverse = await tester.startGesture(const Offset(195, 330));
+    await reverse.moveBy(const Offset(-120, 0));
+    await tester.pump();
+    expect(standings, findsOneWidget);
+    await reverse.moveBy(const Offset(252, 0));
+    await tester.pump();
+    expect(standings, findsNothing);
+    expect(about, findsOneWidget);
+    expect(tester.getTopLeft(list).dx, closeTo(original.dx + 132, 1));
+    await reverse.up();
+    await tester.pumpAndSettle();
+    expect(opened, ['About']);
+  });
+
+  testWidgets(
+    'phone tap moves the strip and can be interrupted without opening a stale page',
+    (tester) async {
+      final opened = <String>[];
+      await _mountPhoneGames(tester, const Size(390, 720), opened: opened);
+      final games = find.text('Games');
+      final standings = find.text('Standings');
+      final players = find.text('Players');
+      expect(tester.getCenter(games).dx, closeTo(195, 1));
+      expect(players.hitTestable(), findsNothing);
+      await tester.tap(standings);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 84));
+      expect(tester.getCenter(games).dx, inExclusiveRange(85, 195));
+      expect(players.hitTestable(), findsOneWidget);
+      expect(opened, isEmpty);
+      await tester.tap(games);
+      await tester.pumpAndSettle();
+      expect(opened, isEmpty);
+      expect(tester.getCenter(games).dx, closeTo(195, 1));
+      await tester.tap(standings);
+      await tester.pumpAndSettle();
+      expect(opened, ['Standings']);
+    },
+  );
+
+  testWidgets('phone tab taps start from the manually scrolled strip', (
+    tester,
+  ) async {
+    final opened = <String>[];
+    await _mountPhoneGames(tester, const Size(390, 720), opened: opened);
+    await tester.dragFrom(const Offset(300, 68), const Offset(-170, 0));
+    await tester.pumpAndSettle();
+    final players = find.text('Players');
+    final x = tester.getCenter(players).dx;
+    expect(players.hitTestable(), findsOneWidget);
+    await tester.tap(players);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 48));
+    expect(tester.getCenter(players).dx, closeTo(x, 1));
+    await tester.pumpAndSettle();
+    expect(opened, ['Players']);
+  });
+
+  testWidgets(
+    'phone restores manual round, live ordering and scroll after leaving Games',
+    (tester) async {
+      final inGames = ValueNotifier(true);
+      addTearDown(inGames.dispose);
+      await _mountPhoneGames(
+        tester,
+        const Size(390, 660),
+        inGames: inGames,
+        linkedRound: 'r1',
+      );
+      final headers = find.byType(RoundHeaderCard);
+      await tester.tap(headers.first);
+      await tester.pump();
+      await tester.tap(headers.at(1));
+      await tester.pump();
+      await tester.tap(find.byKey(const ValueKey('event-live-first')));
+      await tester.pump(const Duration(milliseconds: 300));
+      final list = find.byType(CustomScrollView);
+      await tester.drag(list, const Offset(0, -690));
+      await tester.pumpAndSettle();
+      double offset() =>
+          tester.widget<CustomScrollView>(list).controller!.offset;
+      final before = offset();
+      expect(before, greaterThan(500));
+      inGames.value = false;
+      await tester.pump();
+      expect(list, findsNothing);
+      inGames.value = true;
+      await tester.pumpAndSettle();
+      expect(offset(), closeTo(before, 1));
+      final visible = tester.widget<LiveDesktopGameCard>(
+        find.byType(LiveDesktopGameCard).first,
+      );
+      expect(visible.game.roundId, 'r2');
+      expect(visible.game.gameStatus.isOngoing, isTrue);
+      tester.widget<CustomScrollView>(list).controller!.jumpTo(0);
+      await tester.pumpAndSettle();
+      expect(tester.widget<RoundHeaderCard>(headers.first).expanded, isFalse);
+      expect(tester.widget<RoundHeaderCard>(headers.at(1)).expanded, isTrue);
+    },
+  );
+
   testWidgets('the championship opener appears first and starts expanded', (
     tester,
   ) async {
@@ -945,6 +1294,130 @@ void main() {
       await tester.pump(const Duration(seconds: 1));
     },
   );
+}
+
+Future<void> _mountPhoneGames(
+  WidgetTester tester,
+  Size size, {
+  String? linkedRound,
+  List<String>? opened,
+  ValueNotifier<bool>? inGames,
+}) async {
+  tester.view.devicePixelRatio = 1;
+  tester.view.physicalSize = size;
+  addTearDown(tester.view.reset);
+  final rounds = [
+    for (final n in [1, 2, 3])
+      GamesAppBarModel(
+        id: 'r$n',
+        name: 'Round $n',
+        startsAt: DateTime.utc(2025, 11, n, 14),
+        roundStatus: n == 2 ? RoundStatus.live : RoundStatus.completed,
+      ),
+  ];
+  final games = {
+    for (final r in rounds)
+      r.id: [
+        for (var i = 0; i < (r.id == 'r2' ? 30 : 4); i++)
+          GamesTourModel(
+            gameId: '${r.id}-$i',
+            roundId: r.id,
+            tourId: '',
+            whitePlayer: _player('Carlsen, Magnus'),
+            blackPlayer: _player('Nakamura, Hikaru'),
+            whiteTimeDisplay: '05:30',
+            blackTimeDisplay: '04:02',
+            whiteClockCentiseconds: 33000,
+            blackClockCentiseconds: 24200,
+            lastMove: 'e2e4',
+            fen: 'rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq e3 0 1',
+            gameStatus:
+                i.isOdd && r.id == 'r2'
+                    ? GameStatus.ongoing
+                    : GameStatus.whiteWins,
+          ),
+      ],
+  };
+  final grouped = GroupedGamesData(
+    rounds: rounds,
+    filteredRounds: rounds,
+    gamesByRound: games,
+    isKnockoutTournament: false,
+    isMultiStageKnockout: false,
+    isLoading: false,
+    allGames: games.values.expand((v) => v).toList(),
+    providerGameCount: games.values.expand((v) => v).length,
+  );
+  final tabs = <PhoneEventTab>[
+    for (final label in ['About', 'Games', 'Standings', 'Players'])
+      PhoneEventTab(
+        label: label,
+        selected: label == 'Games',
+        preview: (_) => SizedBox.expand(key: ValueKey('preview-$label')),
+        open: () {
+          opened?.add(label);
+        },
+      ),
+  ];
+  await tester.pumpWidget(
+    ProviderScope(
+      overrides: [
+        gamesTourGroupedProvider.overrideWith((ref) => grouped),
+        gamesTourScreenProvider.overrideWith(
+          (ref) => _SearchFocusGamesNotifier(ref),
+        ),
+        boardSettingsProviderNew.overrideWith(_PhoneBoardSettings.new),
+        engineSettingsProviderNew.overrideWith(_EngineSettingsOffNotifier.new),
+        gameStreamRepositoryProvider.overrideWithValue(
+          _TrackingGameStreamRepository(),
+        ),
+      ],
+      child: MaterialApp(
+        home: Scaffold(
+          backgroundColor: kBackgroundColor,
+          body: FTheme(
+            data: FThemes.zinc.dark,
+            child: CompactWebLayout(
+              enabled: true,
+              child: ValueListenableBuilder<bool>(
+                valueListenable: inGames ?? const AlwaysStoppedAnimation(true),
+                builder:
+                    (_, visible, child) =>
+                        visible ? child! : const SizedBox.shrink(),
+                child: PhoneEventSwipe(
+                  tabs: tabs,
+                  child: TournamentGamesView(
+                    tabId: 'phone-event',
+                    tournamentId: 'tournament',
+                    selectedRoundId: linkedRound,
+                    headerBuilder:
+                        (_, actions) => PhoneEventHeader(
+                          title: 'International Masters',
+                          subtitle: 'Open',
+                          controls: const PhoneGameViewButton(),
+                          tabs: tabs,
+                          actions: [if (actions != null) actions],
+                        ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    ),
+  );
+  await tester.pump();
+  await tester.pump(const Duration(milliseconds: 280));
+}
+
+class _PhoneBoardSettings extends _EvaluationBarOffNotifier {
+  @override
+  Future<void> setGamesListViewModeIndex(int index) async {
+    state = AsyncData(
+      BoardSettingsNew(showEvaluationBar: false, gamesListViewModeIndex: index),
+    );
+  }
 }
 
 class _SearchFocusGamesNotifier extends GamesTourScreenProvider {

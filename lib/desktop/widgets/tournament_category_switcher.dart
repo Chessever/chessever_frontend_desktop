@@ -19,6 +19,9 @@ import 'package:chessever/theme/app_theme.dart';
 import 'package:chessever/widgets/event_card/event_image_provider.dart'
     show extractCountryFromLocation;
 
+typedef TournamentCategoryChoice =
+    ({String label, bool selected, VoidCallback select});
+
 /// Switch between the tours that share one group-broadcast — typically
 /// the Open / Women / U-section splits of a single event.
 ///
@@ -31,7 +34,12 @@ import 'package:chessever/widgets/event_card/event_image_provider.dart'
 /// Hides itself when the group has 0 or 1 tour — the switcher only
 /// earns a slot when there is something to switch to.
 class TournamentCategorySwitcher extends ConsumerStatefulWidget {
-  const TournamentCategorySwitcher({super.key});
+  const TournamentCategorySwitcher({super.key, this.headerBuilder});
+
+  /// Compact broadcasts host the selector in the event title. Keep loading
+  /// and correcting the selection even while its sheet is closed.
+  final Widget Function(String? label, List<TournamentCategoryChoice> choices)?
+  headerBuilder;
 
   @override
   ConsumerState<TournamentCategorySwitcher> createState() =>
@@ -54,7 +62,8 @@ class _TournamentCategorySwitcherState
     final detail = ref.watch(tourDetailScreenProvider);
     final tourData = detail.valueOrNull;
     if (tourData == null || tourData.tours.length <= 1) {
-      return const SizedBox.shrink();
+      return widget.headerBuilder?.call(null, const []) ??
+          const SizedBox.shrink();
     }
 
     final tours = sortTourCategoriesForDisplay(
@@ -100,6 +109,42 @@ class _TournamentCategorySwitcherState
             ? kCombinedCategoryLabel
             : tournamentCategoryLabel(selected.tour.name);
 
+    void select(String tourId) {
+      if (eventId == null) return;
+      final chooseCombined = tourId == combinedTournamentCategoryId;
+      unawaited(
+        ref
+            .read(combinedTournamentSelectionProvider.notifier)
+            .select(eventId, chooseCombined),
+      );
+      if (chooseCombined) {
+        if (activeId != null) {
+          ref
+              .read(tournamentDetailSegmentByTabIdProvider(activeId).notifier)
+              .state = TournamentDetailSegment.games;
+        }
+        return;
+      }
+      ref.read(tourDetailScreenProvider.notifier).updateSelection(tourId);
+    }
+
+    if (widget.headerBuilder case final buildHeader?) {
+      return buildHeader(label, [
+        if (canCombine)
+          (
+            label: kCombinedCategoryLabel,
+            selected: showingCombined,
+            select: () => select(combinedTournamentCategoryId),
+          ),
+        for (final model in tours)
+          (
+            label: tournamentCategoryLabel(model.tour.name),
+            selected: !showingCombined && model.tour.id == selectedId,
+            select: () => select(model.tour.id),
+          ),
+      ]);
+    }
+
     return FTheme(
       data: FThemes.zinc.dark,
       child: FPopover(
@@ -112,28 +157,7 @@ class _TournamentCategorySwitcherState
               canCombine: canCombine,
               onPick: (tourId) {
                 _controller.hide();
-                if (eventId == null) return;
-                final chooseCombined = tourId == combinedTournamentCategoryId;
-                unawaited(
-                  ref
-                      .read(combinedTournamentSelectionProvider.notifier)
-                      .select(eventId, chooseCombined),
-                );
-                if (chooseCombined) {
-                  if (activeId != null) {
-                    ref
-                        .read(
-                          tournamentDetailSegmentByTabIdProvider(
-                            activeId,
-                          ).notifier,
-                        )
-                        .state = TournamentDetailSegment.games;
-                  }
-                  return;
-                }
-                ref
-                    .read(tourDetailScreenProvider.notifier)
-                    .updateSelection(tourId);
+                select(tourId);
               },
             ),
         child: _SwitcherTrigger(

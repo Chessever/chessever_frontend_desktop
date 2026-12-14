@@ -1,4 +1,5 @@
 import 'package:chessever/repository/supabase/tour/tour.dart';
+import 'package:chessever/screens/tour_detail/bracket/utils/knockout_round_name.dart';
 
 class LogicalKnockoutStage {
   const LogicalKnockoutStage({
@@ -34,7 +35,18 @@ LogicalKnockoutStage? resolveLogicalKnockoutStage(
 }) {
   final cleanName = _clean(name);
 
-  if (cleanName.isNotEmpty) {
+  // Every language first (knockout_round_name.dart, the shared contract): a
+  // known stage in any part owns the round, an unknown prefix before a
+  // separator is a stage of its own, and a name that is only a leg
+  // ("Tiebreak 1 | Game 2", "1a Partida") places no stage.
+  final parsed = parseKnockoutRoundName(name);
+  final parsedStage = parsed.stage;
+  if (parsedStage != null) {
+    return logicalStageFromRoundName(parsedStage, lane: parsed.lane);
+  }
+  final nameIsBareLeg = parsed.isBareLeg || parsed.lane != null;
+
+  if (cleanName.isNotEmpty && !nameIsBareLeg) {
     final piped = RegExp(
       r'^(.+?)\s*\|\s*(?:game|leg|tie[ -]?breaks?|rapid|blitz|armageddon)\b.*$',
       caseSensitive: false,
@@ -55,7 +67,15 @@ LogicalKnockoutStage? resolveLogicalKnockoutStage(
     if (namedStage != null) return namedStage;
   }
 
+  // Matchup-labeled stages: Lichess names each knockout pairing round after the
+  // stage AND its players ("Round of 16: Ju Wenjun vs Pham Le Thao Nguyen",
+  // slug "round-of-16-ju-wenjun-vs-pham-le-thao-nguyen"). The trailing pairing
+  // defeats the end-anchored recognizers above, so read the stage from the
+  // leading token whenever a "vs" pairing follows it.
   final cleanSlug = _clean(slug).toLowerCase();
+  final matchupStage = _stageFromMatchupPairing(cleanName, cleanSlug);
+  if (matchupStage != null) return matchupStage;
+
   if (cleanSlug.isNotEmpty) {
     final stageSlug = cleanSlug
         .split('--')
@@ -80,6 +100,63 @@ LogicalKnockoutStage? resolveLogicalKnockoutStage(
   if (tourName != null &&
       (_isGenericLegName(cleanName) || _isGenericLegSlug(cleanSlug))) {
     return parseKnockoutTourStageDescriptor(tourName).stage;
+  }
+
+  return null;
+}
+
+/// Known stage token anchored at the START of a round name, mirroring the
+/// tokens [_recognizedStage] understands. Used to read the stage off a
+/// matchup-labeled round ("Round of 16: A vs B").
+final RegExp _leadingStageName = RegExp(
+  r'^(round\s+of\s+\d+'
+  r'|last\s+\d+'
+  r'|round\s+\d+(?:[._]\d+)?'
+  r'|quarter[ -]?finals?'
+  r'|semi[ -]?finals?'
+  r'|(?:third[ -]?place|bronze|consolation)(?:[ -]?match)?'
+  r'|finals?)\b',
+  caseSensitive: false,
+);
+
+/// Same token anchored at the START of a slug, requiring a `-` after it so a
+/// pairing ("round-of-16-a-vs-b") — not a bare stage slug — is what follows.
+final RegExp _leadingStageSlug = RegExp(
+  r'^(round-of-\d+'
+  r'|last-\d+'
+  r'|round-\d+(?:[-._]\d+)?'
+  r'|quarter-?finals?'
+  r'|semi-?finals?'
+  r'|(?:third-place|bronze|consolation)(?:-match)?'
+  r'|finals?)(?=-)',
+  caseSensitive: false,
+);
+
+/// A "vs" pairing separator (vs, vs., v, v.) between two players.
+final RegExp _matchupSeparator = RegExp(r'\bvs?\.?\b', caseSensitive: false);
+
+/// Resolves matchup-labeled rounds — "<Stage>: A vs B" / "<stage>-a-vs-b" —
+/// where the pairing appended after the stage defeats the end-anchored
+/// recognizers. Only fires when a pairing actually follows the leading stage
+/// token, so plain stage rounds keep flowing through the stricter parsers.
+LogicalKnockoutStage? _stageFromMatchupPairing(String name, String slug) {
+  if (name.isNotEmpty) {
+    final match = _leadingStageName.firstMatch(name);
+    if (match != null &&
+        _matchupSeparator.hasMatch(name.substring(match.end))) {
+      final stage = _recognizedStage(match.group(1)!);
+      if (stage != null) return stage;
+    }
+  }
+
+  if (slug.contains('-vs-')) {
+    final match = _leadingStageSlug.firstMatch(slug);
+    if (match != null) {
+      final stage = _recognizedStage(
+        match.group(1)!.replaceAll(RegExp(r'[-_]+'), ' '),
+      );
+      if (stage != null) return stage;
+    }
   }
 
   return null;
@@ -297,30 +374,102 @@ LogicalKnockoutStage? _recognizedStage(String value) {
       sortOrder: 7000,
     );
   }
+  // Every other language and abbreviation ("Cuartos de final", "QF",
+  // "Тур 3"), through the shared vocabulary. A custom prefix or a lane is not
+  // a recognised stage here.
+  final parsed = parseKnockoutRoundName(cleanValue);
+  final parsedStage = parsed.stage;
+  if (parsedStage != null && !parsedStage.isCustom && parsed.lane == null) {
+    return logicalStageFromRoundName(parsedStage);
+  }
   return null;
 }
 
-_ExtractedStage? _stageSuffix(String value) {
-  final patterns = <RegExp>[
-    RegExp(r'\bround\s+of\s+\d+$', caseSensitive: false),
-    RegExp(r'\blast\s+\d+$', caseSensitive: false),
-    RegExp(r'\bround\s+\d+(?:[._]\d+)?$', caseSensitive: false),
-    RegExp(r'\bquarter[ -]?finals?$', caseSensitive: false),
-    RegExp(r'\bsemi[ -]?finals?$', caseSensitive: false),
-    RegExp(
-      r'\b(?:third[ -]?place|bronze)(?:[ -]?match)?$',
-      caseSensitive: false,
-    ),
-    RegExp(r'\bfinals?$', caseSensitive: false),
-  ];
+/// The bracket's stage for a parsed round name. Recognised stages keep the
+/// keys the bracket code uses (`finals`, `semifinals`, `quarterfinals`); a
+/// double-elimination lane prefixes its key and label ("lower:finals",
+/// "Lower Bracket Finals"), so each lane is a stage of its own.
+LogicalKnockoutStage logicalStageFromRoundName(
+  KnockoutStageName stage, {
+  KnockoutLane? lane,
+}) {
+  final key = switch (stage.key) {
+    'final' => 'finals',
+    'semifinal' => 'semifinals',
+    'quarterfinal' => 'quarterfinals',
+    _ => stage.key,
+  };
+  if (lane == null) {
+    return LogicalKnockoutStage(
+      key: key,
+      label: stage.label,
+      sortOrder: stage.sortOrder,
+    );
+  }
+  return LogicalKnockoutStage(
+    key: '${lane.id}:$key',
+    label: lane == KnockoutLane.reset ? lane.label : '${lane.label} ${stage.label}',
+    sortOrder: stage.sortOrder + (lane == KnockoutLane.reset ? 1 : 0),
+  );
+}
 
-  for (final pattern in patterns) {
-    final match = pattern.firstMatch(value);
-    if (match == null) continue;
-    final stage = _recognizedStage(match.group(0)!);
+/// The stage of a round no vocabulary places and that is not a bare leg: a
+/// stage of its own, labelled as written (contract §4.2), never "Other
+/// pairings".
+LogicalKnockoutStage unplacedRoundStage(String name) {
+  final label = name.trim().replaceAll(RegExp(r'\s+'), ' ');
+  final folded = foldKnockoutRoundName(label)
+      .replaceAll(RegExp(r'[^a-z0-9а-я]+', unicode: true), '-')
+      .replaceAll(RegExp(r'^-+|-+$'), '');
+  return LogicalKnockoutStage(
+    key: 'custom:${folded.isEmpty ? 'round' : folded}',
+    label: label.isEmpty ? 'Round' : label,
+    sortOrder: 2000,
+  );
+}
+
+/// Whether [stage] belongs to a double-elimination lane.
+bool isLaneKnockoutStage(LogicalKnockoutStage stage) =>
+    RegExp(r'^(?:upper|lower|reset):').hasMatch(stage.key);
+
+/// The stage a bare leg round ("Armageddon", "Tiebreak 1 | Game 2") joins
+/// (contract §4.3): the one whose time window, first round to last, holds
+/// [at]; else the latest stage that began before it; else the first stage.
+K? stageForBareLegByTime<K>(DateTime at, Map<K, List<DateTime>> stageTimes) {
+  K? inside;
+  K? before;
+  DateTime? beforeStart;
+  K? earliest;
+  DateTime? earliestStart;
+  for (final entry in stageTimes.entries) {
+    if (entry.value.isEmpty) continue;
+    final first = entry.value.reduce((a, b) => a.isBefore(b) ? a : b);
+    final last = entry.value.reduce((a, b) => a.isAfter(b) ? a : b);
+    if (!at.isBefore(first) && !at.isAfter(last)) inside ??= entry.key;
+    if (!first.isAfter(at) &&
+        (beforeStart == null || first.isAfter(beforeStart))) {
+      before = entry.key;
+      beforeStart = first;
+    }
+    if (earliestStart == null || first.isBefore(earliestStart)) {
+      earliest = entry.key;
+      earliestStart = first;
+    }
+  }
+  return inside ?? before ?? earliest;
+}
+
+/// The stage at the end of a tour-name part ("Women Semifinals", "Copa
+/// Cuartos de final", "Кубок Полуфинал"), with what comes before it. The
+/// longest trailing run of words that is a stage wins, so "Cuartos de final"
+/// is never read as "final".
+_ExtractedStage? _stageSuffix(String value) {
+  final words = _clean(value).split(' ');
+  for (var start = 0; start < words.length; start++) {
+    final stage = _recognizedStage(words.skip(start).join(' '));
     if (stage == null) continue;
     return _ExtractedStage(
-      prefix: _clean(value.substring(0, match.start)),
+      prefix: _clean(words.take(start).join(' ')),
       stage: stage,
     );
   }

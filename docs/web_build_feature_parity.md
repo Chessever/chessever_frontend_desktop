@@ -178,7 +178,68 @@ and the browser's compositor-thread scrolling never applies:
 | Paid collections (22.61.0, Trello #1457) | Same, Stripe Checkout | A collection sold on its own (`offer.mode` `paid` or `paid_discount`) shows its price and one action, "Buy for $X", in the Premium paywall's frame (`collection_purchase_dialog.dart`). The `collection-purchase` edge function creates the Checkout Session and builds the return URLs. Desktop opens Checkout in the system browser after the `checkout.stripe.com` host check, sends `return_to` `desktop` (release) or `desktop-dev`, polls `confirm` every 3 s for up to 3 min while the dialog is open, offers "I've paid, check again", and takes `<urlScheme>://billing/collection-success|collection-cancel`. The browser leaves for Checkout in the same tab (`lib/web/collection_checkout_page*.dart`) and comes back to `/collections/<slug>?purchase=success&session_id=...`; `web_boot.dart` reads and strips those keys before `WebUrlSync` starts, and the signed-in shell confirms them. Only the server's `confirm` answer unlocks or celebrates ("It's yours."). Every collections read sends `offers=stripe`; the Mac App Store edition sends `offers=mac_app_store`, never sees a paid collection and never shows a price or a buy action |
 | Publishing collections (23.1.1, 23.1.2) | Same publisher surface | The browser shell runs the same `lib/desktop/` code: Library folder publishing (including the Author's channels field), and Collections' "My books" for accounts the console calls a publisher (`GET /api/superadmin/me`): create a draft book, edit details, cover and author photo, set the offer and PGN copy rules, edit the section tree, import a PGN file (browser file picker; `.gz` decoded in Dart, no `dart:io`), submit for review, unpublish, archive, restore, and read readers and sales (gamebase stats plus the `affiliate_collection_stats` RPC on the signed-in session). A reader account sees none of it. Live end-to-end verification still needs a publisher-granted E2E account: the configured E2E account holds no publisher role, so `/me` and create answer 403 and nothing is created |
 | Sidebar number shortcuts | Same as desktop | Cmd/Ctrl+1 through 9, then 0 follow the visible primary routes; labels and bindings share `desktop_main_routes.dart` |
-| Phone-sized browser | Touch layout on narrow screens and short landscape viewports | The header provides Back, Search and Menu. Events open games with a tap. The game workspace gives the board, moves, round games and available streams their own views. Library previews and single-game Play tools also have separate views. |
+| Phone-sized browser | Touch layout on narrow screens and short landscape viewports | Home starts on Today. Existing workspaces retain Back, Search and Menu. The game workspace gives the board, moves, round games and available streams their own views. Library previews and single-game Play tools also have separate views. |
+
+## Phone Home
+
+In a browser under 700 logical pixels wide, or under 1000 wide and 500
+high, Home opens on Today between My Space and Discovery. Tap a heading
+or swipe the content to switch pages. Horizontal lists handle their own
+drags. Tap Today again to scroll to the top. Favorites and Countrymen sit
+above the broadcasts on Today. Today shows up to four games per broadcast
+in the same view as Event → Games. Opening a preview keeps the full round
+available in the game picker. Search floats above the dock across all three pages. On Today,
+Live first floats above Search when events are live or the setting is on.
+Scrolling down hides the buttons with the dock. In short landscape windows
+the buttons fit beside the dock. The three tab headings stay pinned as the
+list scrolls. The Home menu contains Filters and game view.
+
+The floating bar opens Home, the web Events directory, Botvinnik when
+enabled, and Menu. The three-line menu icon changes to the avatar for a
+signed-in, non-anonymous account. Both open Play, Watch and Chess Creators.
+Discovery → Tournaments opens the broadcast date browser. My Space and
+Discovery use existing workspace tabs. Feed and Stories are omitted.
+The sign-in preview remains read-only and the access policy is unchanged.
+The public preview request omits page filters. On return from sign-in,
+the browser restores supported event filters, competition and round.
+
+## Phone game previews
+
+Use Game view in the Home menu or the board button on Games to cycle
+through the two-column grid, single boards and compact pairings. Both
+screens use the same saved mode. A board has a single player line above
+and below it. Compact pairings show the last move between the clocks.
+On phones, the initial board palette for previews is Grey. On larger
+screens it remains Blue. An explicit palette, including Blue, takes
+precedence on both. Older saved settings keep their stored palette.
+
+## Phone events
+
+Event pages and direct broadcast links use the Home breakpoint. The first
+three headings are About, Games and Standings when available. Tap a heading
+or drag the page to move the content and tab strip together. Selecting
+Standings reveals Players where available. A canceled swipe keeps the
+current URL and selection. Horizontal lists and tables keep
+their own gestures. The event swipe ignores multi-touch and drags that
+start within 24 logical pixels of either edge. Tap the title to choose
+between competitions when available. The header Back button returns to
+the screen before this event, skipping changes of section and round.
+It falls back to Home for a direct visit. Browser Back and Forward still
+step through individual sections.
+
+Standings opens as a vertical list with rank and points visible. The
+floating search filters players or teams while keeping the original ranks.
+Swipe across a row to change tabs or tap it to open a scorecard. Detailed
+table in the event menu restores the wider view with round results and
+tiebreaks. Horizontal drags there scroll the table.
+
+Games opens the linked round first, otherwise the live round when one
+exists. Other rounds can be expanded without leaving the page. The view
+button cycles between a two-column board grid, larger boards and compact
+pairings. Search and Live first float over the list. The event menu
+includes the round and finished-game controls. Returning to Games in
+the same workspace restores the user's round choices and list position.
+Opening a board uses the existing event game list and access rules.
 
 ## Packages weighed (pub.dev, 2026-10-28)
 
@@ -196,10 +257,18 @@ and the browser's compositor-thread scrolling never applies:
 
 ## Still open
 
+- Before moving the public event pages to the web app, preserve the
+  crawlable event HTML, links, canonical URLs, metadata, structured data
+  and sitemap. Check the mobile response for standings and round results
+  without requiring a tap on Detailed table. The Flutter startup page alone
+  does not provide these public page contents.
 - The compact browser presents one board at a time. Open boards remain
   available under Menu. Simultaneous Round Wall viewing uses the wide layout.
 - The phone layouts have Chrome Wasm widget coverage. A signed-in release
-  check on physical iOS Safari and Android Chrome is still pending.
+  check on physical iOS Safari and Android Chrome is still pending. Check
+  edge swipes with browser controls visible and collapsed. Touch layouts
+  request horizontal overscroll containment, but the OS or browser can
+  reserve edge gestures. All three pages remain reachable by tapping.
 - Firefox and real Safari have not been driven: Playwright's Firefox cannot
   start from the agent sandbox here, and Safari needs a visible window.
   WebKit showed event covers black (`texImage2D: the ImageBitmap has been

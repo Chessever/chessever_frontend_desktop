@@ -3,10 +3,15 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_hooks/flutter_hooks.dart';
+import 'package:forui/forui.dart' show FIcons;
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:motor/motor.dart';
 
 import 'package:chessever/chat/chat_api.dart';
+import 'package:chessever/desktop/events/phone_event_header.dart';
+import 'package:chessever/desktop/events/phone_event_swipe.dart';
+import 'package:chessever/desktop/events/phone_standings.dart';
+import 'package:chessever/desktop/services/desktop_share_actions.dart';
 import 'package:chessever/desktop/shell/compact_web_layout.dart';
 import 'package:chessever/desktop/state/botvinnik_dock.dart';
 import 'package:chessever/desktop/widgets/botvinnik/botvinnik_launch_button.dart';
@@ -15,6 +20,7 @@ import 'package:chessever/desktop/state/active_tournament.dart';
 import 'package:chessever/desktop/state/desktop_tabs.dart';
 import 'package:chessever/desktop/widgets/cursor_mode.dart';
 import 'package:chessever/desktop/widgets/desktop_scroll_controller.dart';
+import 'package:chessever/desktop/widgets/desktop_spinner.dart';
 import 'package:chessever/desktop/widgets/spring_tokens.dart';
 import 'package:chessever/desktop/widgets/tournament_about_view.dart';
 import 'package:chessever/desktop/widgets/tournament_bracket_view.dart';
@@ -82,10 +88,15 @@ class TournamentDetailPane extends ConsumerWidget {
     required this.tabId,
     this.embedded = false,
     this.embeddedHeaderBuilder,
+    this.embeddedSegment,
     this.initialRoundId,
   });
 
   final bool embedded;
+
+  /// The catalog already knows the requested tab while the shared segment
+  /// provider is catching up at the end of the frame.
+  final TournamentDetailSegment? embeddedSegment;
   final Widget Function(
     Widget? gamesControls,
     Widget? search,
@@ -102,6 +113,7 @@ class TournamentDetailPane extends ConsumerWidget {
       tabId: tabId,
       embedded: embedded,
       embeddedHeaderBuilder: embeddedHeaderBuilder,
+      embeddedSegment: embeddedSegment,
       initialRoundId: initialRoundId,
     );
   }
@@ -112,9 +124,11 @@ class _TournamentDetailContent extends HookConsumerWidget {
     required this.tabId,
     required this.embedded,
     required this.embeddedHeaderBuilder,
+    required this.embeddedSegment,
     this.initialRoundId,
   });
   final bool embedded;
+  final TournamentDetailSegment? embeddedSegment;
   final Widget Function(
     Widget? gamesControls,
     Widget? search,
@@ -127,7 +141,8 @@ class _TournamentDetailContent extends HookConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final tournament = ref.watch(tournamentForTabProvider(tabId));
-    final segment = ref.watch(tournamentDetailSegmentByTabIdProvider(tabId));
+    final tabSegment = ref.watch(tournamentDetailSegmentByTabIdProvider(tabId));
+    final segment = embeddedSegment ?? tabSegment;
     final compact = isCompactWebLayout(context);
     final selectedBroadcast = ref.watch(selectedBroadcastModelProvider);
     final selectedBroadcastId = selectedBroadcast?.id;
@@ -191,8 +206,105 @@ class _TournamentDetailContent extends HookConsumerWidget {
     }, [effectiveSegment]);
 
     if (tournament == null) {
+      if (compact && !embedded) {
+        return const Column(
+          children: [
+            PhoneEventHeader(title: 'Events'),
+            Expanded(child: _EmptyState()),
+          ],
+        );
+      }
       return const _EmptyState();
     }
+
+    // Broadcast deep links and events without a directory entry arrive
+    // here directly. Give them the same shell as catalog-backed Games.
+    final link =
+        compact && !embedded
+            ? ref.watch(
+              desktopWebRoundByTabIdProvider.select((links) => links[tabId]),
+            )
+            : null;
+    final writerLabel =
+        !embedded && ownsSelectedContext
+            ? ref.watch(selectedBroadcastWriterAttributionProvider)
+            : 'Powered by Lichess';
+    final phoneTabs = <PhoneEventTab>[
+      if (compact && !embedded)
+        for (final tab in const [
+          TournamentDetailSegment.about,
+          TournamentDetailSegment.games,
+          TournamentDetailSegment.standings,
+          TournamentDetailSegment.bracket,
+        ])
+          if (visibleSegments.contains(tab))
+            PhoneEventTab(
+              label: tab.label,
+              selected: effectiveSegment == tab,
+              preview:
+                  (_) => PhoneBroadcastPreview(
+                    tabId: tabId,
+                    segment: tab,
+                    tourId: selectedTourId,
+                    roundId:
+                        link?.eventId == tournament.id ? link?.roundId : null,
+                  ),
+              open: () {
+                ref
+                    .read(
+                      tournamentDetailSegmentByTabIdProvider(tabId).notifier,
+                    )
+                    .state = tab;
+              },
+            ),
+    ];
+    Widget broadcastHeader(Widget? controls, Widget? search, Widget? actions) =>
+        TournamentCategorySwitcher(
+          headerBuilder:
+              (label, choices) => PhoneEventHeader(
+                title: tournament.title,
+                event: tournament,
+                subtitle: label,
+                choices: [
+                  for (final choice in choices)
+                    PhoneEventAction(
+                      label: choice.label,
+                      selected: choice.selected,
+                      onPress: choice.select,
+                    ),
+                ],
+                controls: controls,
+                tabs: phoneTabs,
+                menuHeading: _DetailHeader(
+                  title: tournament.title,
+                  dates: tournament.dates,
+                  compact: true,
+                  writerLabel: writerLabel,
+                  botvinnikContext: botvinnikTournamentScreenContext(
+                    eventId: tournament.id,
+                    eventName: tournament.title,
+                    tournamentId: selectedTourId,
+                    tournamentName:
+                        detailState.valueOrNull?.aboutTourModel.name,
+                  ),
+                ),
+                actions: [
+                  if (actions != null) actions,
+                  PhoneEventAction(
+                    label: 'Share event',
+                    icon: FIcons.share2,
+                    onPress:
+                        () => unawaited(
+                          shareDesktopEvent(
+                            context: context,
+                            ref: ref,
+                            event: tournament,
+                          ),
+                        ),
+                  ),
+                ],
+              ),
+        );
 
     final collapseTopChrome =
         !compact &&
@@ -207,9 +319,43 @@ class _TournamentDetailContent extends HookConsumerWidget {
                   layout == TournamentDetailLayout.individualKnockout,
             )
             : null;
-    final buildEmbeddedHeader = embedded ? embeddedHeaderBuilder : null;
+    final buildEmbeddedHeader =
+        embedded
+            ? embeddedHeaderBuilder
+            : compact
+            ? broadcastHeader
+            : null;
 
-    return Container(
+    final phoneStandings =
+        compact &&
+        effectiveSegment == TournamentDetailSegment.standings &&
+        buildEmbeddedHeader != null;
+    final segmentContent = _segmentBody(
+      tabId,
+      effectiveSegment,
+      tournament.id,
+      tournament.title,
+      selectedTourId,
+      roundId:
+          initialRoundId ??
+          (link?.eventId == tournament.id ? link?.roundId : null),
+      isTeamEvent: layout == TournamentDetailLayout.team,
+      standingsHeaderBuilder:
+          phoneStandings
+              ? (action) => buildEmbeddedHeader(null, null, action)
+              : null,
+      onHeaderCollapsed: (collapsed) => gamesHeaderCollapsed.value = collapsed,
+      gamesHeaderBuilder:
+          buildEmbeddedHeader == null
+              ? null
+              : (search, roundActions) => buildEmbeddedHeader(
+                compact ? const PhoneGameViewButton() : gamesControls,
+                search,
+                roundActions,
+              ),
+    );
+
+    final content = Container(
       color: kBackgroundColor,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -223,7 +369,7 @@ class _TournamentDetailContent extends HookConsumerWidget {
             onScreen: ownsSelectedContext,
             child: const SizedBox.shrink(),
           ),
-          if (!embedded)
+          if (!embedded && !compact)
             ClipRect(
               child: AnimatedSize(
                 duration: const Duration(milliseconds: 140),
@@ -239,12 +385,7 @@ class _TournamentDetailContent extends HookConsumerWidget {
                               title: tournament.title,
                               dates: tournament.dates,
                               compact: compact,
-                              writerLabel:
-                                  ownsSelectedContext
-                                      ? ref.watch(
-                                        selectedBroadcastWriterAttributionProvider,
-                                      )
-                                      : 'Powered by Lichess',
+                              writerLabel: writerLabel,
                               botvinnikContext: botvinnikTournamentScreenContext(
                                 eventId: tournament.id,
                                 eventName: tournament.title,
@@ -288,7 +429,9 @@ class _TournamentDetailContent extends HookConsumerWidget {
             ),
           if (embedded && buildEmbeddedHeader == null && gamesControls != null)
             gamesControls,
-          if (buildEmbeddedHeader != null && gamesControls == null)
+          if (buildEmbeddedHeader != null &&
+              gamesControls == null &&
+              !phoneStandings)
             buildEmbeddedHeader(null, null, null),
           Expanded(
             child: Focus(
@@ -356,28 +499,19 @@ class _TournamentDetailContent extends HookConsumerWidget {
                 },
                 child: KeyedSubtree(
                   key: bodyKey,
-                  child: AnimatedSwitcher(
-                    duration: const Duration(milliseconds: 120),
-                    child: KeyedSubtree(
-                      key: ValueKey(effectiveSegment),
-                      child: _segmentBody(
-                        effectiveSegment,
-                        tournament.id,
-                        tournament.title,
-                        selectedTourId,
-                        gamesHeaderCollapsed,
-                        isTeamEvent: layout == TournamentDetailLayout.team,
-                        gamesHeaderBuilder:
-                            buildEmbeddedHeader == null
-                                ? null
-                                : (search, roundActions) => buildEmbeddedHeader(
-                                  gamesControls,
-                                  search,
-                                  roundActions,
-                                ),
-                      ),
-                    ),
-                  ),
+                  child:
+                      compact
+                          ? effectiveSegment == TournamentDetailSegment.games ||
+                                  phoneStandings
+                              ? segmentContent
+                              : PhoneEventBody(child: segmentContent)
+                          : AnimatedSwitcher(
+                            duration: const Duration(milliseconds: 120),
+                            child: KeyedSubtree(
+                              key: ValueKey(effectiveSegment),
+                              child: segmentContent,
+                            ),
+                          ),
                 ),
               ),
             ),
@@ -385,48 +519,116 @@ class _TournamentDetailContent extends HookConsumerWidget {
         ],
       ),
     );
+    return compact && !embedded
+        ? PhoneEventSwipe(tabs: phoneTabs, child: content)
+        : content;
   }
+}
 
-  Widget _segmentBody(
-    TournamentDetailSegment segment,
-    String tournamentId,
-    String tournamentTitle,
-    String? selectedTourId,
-    ValueNotifier<bool> gamesHeaderCollapsed, {
-    bool isTeamEvent = false,
-    Widget Function(Widget search, Widget? roundActions)? gamesHeaderBuilder,
-  }) {
-    switch (segment) {
-      case TournamentDetailSegment.about:
-        return TournamentAboutView(tabId: tabId, tournamentId: tournamentId);
-      case TournamentDetailSegment.games:
-        return TournamentGamesView(
-          tabId: tabId,
-          tournamentId: tournamentId,
-          selectedRoundId: initialRoundId,
-          headerBuilder: gamesHeaderBuilder,
-          onHeaderCollapsedChanged:
-              (collapsed) => gamesHeaderCollapsed.value = collapsed,
-        );
-      case TournamentDetailSegment.bracket:
-        return _TournamentBracketSegment(
-          tabId: tabId,
-          eventId: tournamentId,
-          eventTitle: tournamentTitle,
-          selectedTourId: selectedTourId,
-        );
-      case TournamentDetailSegment.standings:
+/// A drag can reveal the next table or the current list of boards without
+/// claiming the active tournament, changing a round or starting a video.
+class PhoneBroadcastPreview extends ConsumerWidget {
+  const PhoneBroadcastPreview({
+    super.key,
+    required this.tabId,
+    required this.segment,
+    this.tourId,
+    this.roundId,
+  });
+  final String tabId;
+  final TournamentDetailSegment segment;
+  final String? tourId;
+  final String? roundId;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final tournament = ref.watch(tournamentForTabProvider(tabId));
+    final selected = ref.watch(selectedBroadcastModelProvider)?.id;
+    final currentTour =
+        ref.watch(tourDetailScreenProvider).valueOrNull?.aboutTourModel.id;
+    if (tournament == null ||
+        tournament.id != selected ||
+        currentTour == null ||
+        (tourId != null && currentTour != tourId)) {
+      return const Center(child: DesktopSpinner());
+    }
+    return _segmentBody(
+      tabId,
+      segment,
+      tournament.id,
+      tournament.title,
+      currentTour,
+      roundId: roundId,
+      isTeamEvent:
+          ref.watch(knockoutTournamentStateProvider(currentTour)).isTeamEvent,
+      previewStandingsQuery:
+          segment == TournamentDetailSegment.standings
+              ? ref.watch(tournamentDetailStandingsSearchByTabIdProvider(tabId))
+              : null,
+      preview: true,
+    );
+  }
+}
+
+Widget _segmentBody(
+  String tabId,
+  TournamentDetailSegment segment,
+  String tournamentId,
+  String tournamentTitle,
+  String? selectedTourId, {
+  String? roundId,
+  bool preview = false,
+  ValueChanged<bool>? onHeaderCollapsed,
+  bool isTeamEvent = false,
+  Widget Function(Widget action)? standingsHeaderBuilder,
+  String? previewStandingsQuery,
+  Widget Function(Widget search, Widget? roundActions)? gamesHeaderBuilder,
+}) {
+  switch (segment) {
+    case TournamentDetailSegment.about:
+      return TournamentAboutView(tabId: tabId, tournamentId: tournamentId);
+    case TournamentDetailSegment.games:
+      return TournamentGamesView(
+        tabId: tabId,
+        tournamentId: tournamentId,
+        selectedRoundId: roundId,
+        preview: preview,
+        headerBuilder: gamesHeaderBuilder,
+        onHeaderCollapsedChanged: onHeaderCollapsed,
+      );
+    case TournamentDetailSegment.bracket:
+      return _TournamentBracketSegment(
+        tabId: tabId,
+        eventId: tournamentId,
+        eventTitle: tournamentTitle,
+        selectedTourId: selectedTourId,
+      );
+    case TournamentDetailSegment.standings:
+      Widget standings(String? phoneQuery) {
         final playersView = TournamentStandingsView(
           tabId: tabId,
           tournamentId: tournamentId,
           tournamentTitle: tournamentTitle,
+          phoneQuery: phoneQuery,
         );
         if (!isTeamEvent) return playersView;
         return DesktopTeamStandingsSection(
           tabId: tabId,
           playersView: playersView,
+          phoneQuery: phoneQuery,
         );
-    }
+      }
+
+      if (standingsHeaderBuilder == null) {
+        return standings(previewStandingsQuery);
+      }
+      return PhoneStandings(
+        key: ValueKey((tabId, tournamentId, selectedTourId)),
+        tabId: tabId,
+        isTeamEvent: isTeamEvent,
+        headerBuilder: standingsHeaderBuilder,
+        bodyBuilder: standings,
+      );
   }
 }
 
@@ -667,7 +869,6 @@ class _DetailHeader extends StatelessWidget {
                 ),
               ],
             ),
-            const TournamentCategorySwitcher(),
           ],
         ),
       );

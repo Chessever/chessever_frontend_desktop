@@ -60,11 +60,13 @@ class WebSignInPublicDataClient {
         _origin.userInfo.isNotEmpty) {
       throw StateError('Public preview requires an application origin');
     }
-    final uri = _origin.replace(
-      path: webBrowserPath('/api/signin-preview/$resource', _mount),
-      queryParameters: parameters.isEmpty ? null : parameters,
-      fragment: '',
-    );
+    // Start from the origin, since Uri.replace with null queryParameters
+    // would retain the page's filters and the Events API rejects any query.
+    final uri = webOwnUrl(
+      _origin,
+      '/api/signin-preview/$resource',
+      _mount,
+    ).replace(queryParameters: parameters.isEmpty ? null : parameters);
     final response = await _client
         .get(uri, headers: const {'Accept': 'application/json'})
         .timeout(const Duration(seconds: 15));

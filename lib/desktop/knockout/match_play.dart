@@ -396,7 +396,35 @@ MatchPlayMatch<T> _buildMatch<T>(
   List<_Entry<T>> games,
   _Identities identities,
 ) {
-  final chronological = _chronological(games);
+  // A `[Round]` tag is `S.NN`. In one match-play round the games share `S`
+  // (SCC: `05.01`, `05.02`, ...) and `NN` is the game. Feeds that number
+  // every game of a match in turn put the game in `S` instead (2026 Turkish
+  // Championship: `22.2`, `23.2`, then tiebreaks `24.1`...`28.1`, the part
+  // after the dot being the board). When a match's games carry different `S`
+  // parts, `S` decides, then the rest of the tag. Their move times cannot:
+  // the feed stamps every finished game with the minute it was read.
+  final stageParts = {
+    for (final entry in games)
+      if (entry.stagePart != null) entry.stagePart,
+  };
+  final List<_Entry<T>> chronological;
+  if (stageParts.length > 1 && games.every((e) => e.stagePart != null)) {
+    chronological =
+        games.toList()..sort((a, b) {
+          final byStage = a.stagePart!.compareTo(b.stagePart!);
+          if (byStage != 0) return byStage;
+          final bySet = a.index!.set.compareTo(b.index!.set);
+          if (bySet != 0) return bySet;
+          final byGame = a.index!.game.compareTo(b.index!.game);
+          return byGame != 0 ? byGame : _compareBoardThenId(a.facts, b.facts);
+        });
+  } else {
+    chronological = _chronological(
+      stageParts.length > 1
+          ? [for (final entry in games) entry.withoutIndex()]
+          : games,
+    );
+  }
   final first = chronological.first.facts;
   final anchorId = identities.idFor(first.whiteName, first.whiteFideId);
   final anchorIsWhiteById = <String, bool>{};
@@ -566,11 +594,30 @@ int _compareBoardThenId(MatchPlayGameFacts a, MatchPlayGameFacts b) {
 
 class _Entry<T> {
   _Entry({required this.game, required this.facts})
-    : index = matchPlayGameIndexFromPgn(facts.pgn);
+    : index = matchPlayGameIndexFromPgn(facts.pgn),
+      stagePart = _matchPlayStagePartFromPgn(facts.pgn);
+
+  _Entry._withoutIndex(_Entry<T> entry)
+    : game = entry.game,
+      facts = entry.facts,
+      index = null,
+      stagePart = entry.stagePart;
 
   final T game;
   final MatchPlayGameFacts facts;
   final ({int set, int game})? index;
+
+  /// The `S` of an indexed `[Round]` tag; null without an index.
+  final int? stagePart;
+
+  _Entry<T> withoutIndex() => _Entry<T>._withoutIndex(this);
+}
+
+int? _matchPlayStagePartFromPgn(String? pgn) {
+  if (matchPlayGameIndexFromPgn(pgn) == null) return null;
+  final head = pgn!.length > 4096 ? pgn.substring(0, 4096) : pgn;
+  final value = _pgnRoundTag.firstMatch(head)?.group(1)?.trim() ?? '';
+  return int.tryParse(value.split('.').first.trim());
 }
 
 /// Player identity: the FIDE id, borrowed by name from another board of the

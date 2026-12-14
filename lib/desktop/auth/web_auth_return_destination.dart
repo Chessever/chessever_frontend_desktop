@@ -1,3 +1,6 @@
+import 'package:chessever/desktop/events/desktop_events.dart';
+import 'package:chessever/web/web_mount.dart';
+
 /// Keep only application navigation state, never OAuth codes/tokens, fragments
 /// or a cross-origin destination. A stored value is a same-origin path only.
 String? safeWebAuthReturnDestination(Uri uri) {
@@ -29,9 +32,23 @@ String? safeWebAuthReturnDestination(Uri uri) {
     'section',
     'tab',
   };
+  // Only the matching event routes need these keys. Keep the original
+  // browser path, including its mount, when storing and restoring it.
+  final appUri = webAppUri(uri, chesseverComWebAppMount);
+  final event = parseEventLocation(appUri);
+  final eventKeys = {
+    if (appUri.path == '/events' || appUri.path == '/events/') ...const {
+      'filter',
+      'status',
+      'page',
+    },
+    if (event != null) ...const {'edition', 'tour'},
+    if (event?.section == EventSection.games) ...const {'round', 'combined'},
+  };
   final query = {
     for (final entry in uri.queryParametersAll.entries)
-      if (allowed.contains(entry.key)) entry.key: entry.value,
+      if (allowed.contains(entry.key) || eventKeys.contains(entry.key))
+        entry.key: entry.value,
   };
   return Uri(
     path: path,

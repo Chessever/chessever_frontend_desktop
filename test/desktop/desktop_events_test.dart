@@ -12,9 +12,15 @@ import 'package:http/testing.dart';
 
 import 'package:chessever/desktop/events/desktop_events.dart';
 import 'package:chessever/desktop/events/desktop_events_panes.dart';
+import 'package:chessever/desktop/events/phone_catalog_header.dart';
+import 'package:chessever/desktop/events/phone_event_header.dart';
+import 'package:chessever/desktop/shell/compact_web_layout.dart';
 import 'package:chessever/desktop/services/desktop_attachment_location.dart';
+import 'package:chessever/desktop/services/broadcast_video_streams.dart';
+import 'package:chessever/desktop/state/broadcast_video_streams_provider.dart';
 import 'package:chessever/desktop/state/active_tournament.dart';
 import 'package:chessever/desktop/panes/tournament_detail_pane.dart';
+import 'package:chessever/desktop/widgets/phone_standing_row.dart';
 import 'package:chessever/desktop/widgets/tournament_games_view.dart';
 import 'package:chessever/screens/tour_detail/games_tour/providers/live_tour_id_provider.dart';
 import 'package:chessever/desktop/services/desktop_web_location.dart';
@@ -113,6 +119,49 @@ void main() {
     expect(container.read(desktopPageTitleProvider), 'Chess Events');
     tabs.showHome();
     expect(container.read(desktopPageTitleProvider), isNull);
+  });
+
+  test('phone tabs share canonical event links and keep coverage links', () {
+    final details = EventDetails({
+      'card': {'slug': 'cup', 'title': 'Cup', 'state': 'live'},
+      'initialSection': 'games',
+      'sections': ['about', 'games', 'players', 'results', 'schedule', 'news'],
+      'coverage': ['standings', 'bracket', 'about', 'players', 'board-prizes'],
+      'edition': '2026',
+    });
+    final location =
+        parseEventLocation(
+          Uri.parse('/events/cup/games?edition=2026&tour=A&round=R1&tab=about'),
+        )!;
+    late EventLocation next;
+    final tabs = phoneCatalogTabs(
+      details: details,
+      location: location,
+      navigate: (value) => next = value,
+    );
+    expect(tabs.map((tab) => tab.label), [
+      'About',
+      'Games',
+      'Standings',
+      'Players',
+      'Bracket',
+      'Results',
+      'Schedule',
+      'Board Prizes',
+      'News',
+    ]);
+    expect(tabs.singleWhere((tab) => tab.selected).label, 'About');
+    for (final tab in tabs) {
+      tab.open();
+      expect(parseEventLocation(eventLocationUri(next)), next);
+      expect(next.tour, 'A');
+      expect(next.edition, '2026');
+      expect(next.round, next.section == EventSection.games ? 'R1' : null);
+      if (tab.label == 'About') expect(next.section, EventSection.about);
+      if (tab.label == 'Players') expect(next.section, EventSection.players);
+      if (tab.label == 'Games') expect(next.coverage, isNull);
+      if (tab.label == 'Standings') expect(next.coverage, 'standings');
+    }
   });
 
   test(
@@ -432,10 +481,13 @@ void main() {
     },
   );
 
-  testWidgets('verified Home Games is visible during the catalog request', (
-    tester,
-  ) async {
-    await tester.binding.setSurfaceSize(const Size(1440, 1000));
+  Future<void> verifyEarlyBoards(
+    WidgetTester tester, {
+    required bool phone,
+  }) async {
+    await tester.binding.setSurfaceSize(
+      phone ? const Size(320, 568) : const Size(1440, 1000),
+    );
     addTearDown(() => tester.binding.setSurfaceSize(null));
     final catalog = Completer<http.Response>();
     final group = GroupBroadcast(
@@ -480,6 +532,19 @@ void main() {
         groupBroadcastRepositoryProvider.overrideWithValue(
           _WaitingEventGroup(Future.value(group)),
         ),
+        broadcastVideoStreamsClientProvider.overrideWithValue(
+          BroadcastVideoStreamsClient(
+            httpClient: MockClient(
+              (_) async => http.Response(
+                jsonEncode({
+                  'streams': [],
+                  'source': {'scope': 'tour', 'id': tour.id},
+                }),
+                200,
+              ),
+            ),
+          ),
+        ),
         initialGroupToursProvider.overrideWith((_, _) async => [tour]),
         roundRepositoryProvider.overrideWithValue(_EventRounds()),
         gamesLocalStorage.overrideWith(
@@ -514,11 +579,19 @@ void main() {
       UncontrolledProviderScope(
         container: container,
         child: MaterialApp(
-          home: Scaffold(body: DesktopEventDetailPane(tabId: tabId)),
+          home: Scaffold(
+            body: CompactWebLayout(
+              enabled: phone,
+              child: DesktopEventDetailPane(tabId: tabId),
+            ),
+          ),
         ),
       ),
     );
-    final shimmer = find.byKey(const ValueKey('event-tabs-shimmer'));
+    final shimmer =
+        phone
+            ? find.byWidgetPredicate((w) => w is PhoneEventHeader && w.loading)
+            : find.byKey(const ValueKey('event-tabs-shimmer'));
     final board = find.byWidgetPredicate(
       (widget) =>
           widget is LiveDesktopGameCard && widget.game.gameId == 'early-board',
@@ -542,7 +615,9 @@ void main() {
         jsonEncode({
           'card': {'slug': 'league', 'title': 'League', 'state': 'live'},
           'sections': ['about', 'games'],
+          'coverage': ['standings', 'players'],
           'initialSection': 'games',
+          'edition': '2026',
           'tour': tour.id,
           'tours': [
             {'id': tour.id, 'title': tour.name},
@@ -562,12 +637,128 @@ void main() {
     expect(find.text('News'), findsNothing);
     expect(tester.element(gamesPane), same(mountedGames));
     expect(board.hitTestable(), findsOneWidget);
+    if (phone) {
+      final tabs =
+          tester.widget<PhoneEventHeader>(find.byType(PhoneEventHeader)).tabs;
+      expect(tabs.map((t) => t.label), [
+        'About',
+        'Games',
+        'Standings',
+        'Players',
+      ]);
+      expect(find.text('About').hitTestable(), findsOneWidget);
+      expect(find.text('Players').hitTestable(), findsNothing);
+      await tester.dragFrom(const Offset(260, 270), const Offset(-170, 0));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 310));
+      // No intermediate frame of the catalog loader after the swipe.
+      expect(gamesPane, findsOneWidget);
+      expect(find.byType(TournamentGamesView), findsNothing);
+      await tester.pump();
+      expect(
+        container.read(eventLocationByTabProvider)[tabId]?.coverage,
+        'standings',
+      );
+      await tester.pump(const Duration(milliseconds: 190));
+      await tester.pump();
+      expect(find.text('Players').hitTestable(), findsOneWidget);
+      expect(tester.getCenter(find.text('Standings')).dx, closeTo(160, 1));
+      final rows = find.byType(PhoneStandingRow);
+      expect(rows, findsNWidgets(2));
+      expect(find.byType(TextField), findsNothing);
+      expect(find.text('SNo'), findsNothing);
+      final menu = find.byWidgetPredicate(
+        (w) => w is PhoneEventButton && w.label == 'Event menu',
+      );
+      Future<void> selectView(String name) async {
+        await tester.tap(menu);
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 500));
+        await tester.tap(find.text(name));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 500));
+        await tester.pump();
+      }
+
+      await selectView('Detailed table');
+      expect(find.text('Pts.'), findsOneWidget);
+      expect(rows, findsNothing);
+      await selectView('Compact standings');
+      expect(rows, findsNWidgets(2));
+      final search = find.byKey(const ValueKey('event-search'));
+      await tester.tap(search);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 120));
+      final field = find.byType(TextField);
+      expect(tester.widget<TextField>(field).focusNode!.hasFocus, isTrue);
+      await tester.enterText(field, 'Black');
+      await tester.pump();
+      final filtered = tester.widget<PhoneStandingRow>(rows);
+      expect(filtered.player.name, 'Early Black');
+      expect(filtered.rank, 2);
+      await tester.enterText(field, 'nobody');
+      await tester.pump();
+      expect(find.text('No matching players.'), findsOneWidget);
+      expect(tester.widget<TextField>(field).focusNode!.hasFocus, isTrue);
+      await tester.tap(
+        find.byWidgetPredicate(
+          (w) => w is PhoneEventButton && w.label == 'Close standings search',
+        ),
+      );
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 200));
+      expect(rows, findsNWidgets(2));
+      expect(search.hitTestable(), findsOneWidget);
+
+      // A drag in the middle of a real row must move the whole page,
+      // without opening the scorecard or scrolling a hidden desktop table.
+      final left = await tester.startGesture(tester.getCenter(rows.first));
+      await left.moveBy(const Offset(-105, 0));
+      await tester.pump();
+      expect(tester.getCenter(rows.first).dx, closeTo(55, 1));
+      await left.cancel();
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 310));
+      expect(
+        container.read(eventLocationByTabProvider)[tabId]?.coverage,
+        'standings',
+      );
+      final rowStart = tester.getCenter(rows.first);
+      final drag = await tester.startGesture(rowStart);
+      await drag.moveBy(const Offset(120, 2));
+      await tester.pump();
+      expect(tester.getCenter(rows.first).dx, closeTo(rowStart.dx + 120, 1));
+      expect(
+        container.read(eventLocationByTabProvider)[tabId]?.coverage,
+        'standings',
+      );
+      await drag.up();
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 310));
+      expect(board.hitTestable(), findsOneWidget);
+      await tester.pump();
+      expect(container.read(eventLocationByTabProvider)[tabId], location);
+      await tester.pump(const Duration(milliseconds: 190));
+      await tester.pump();
+      expect(board.hitTestable(), findsOneWidget);
+      expect(tester.getCenter(find.text('Games')).dx, closeTo(160, 1));
+      expect(find.text('About').hitTestable(), findsOneWidget);
+    }
     await tester.pumpWidget(const SizedBox.shrink());
     // Let the round picker finish its existing scroll-attachment retries.
     for (var retry = 0; retry < 10; retry++) {
       await tester.pump(const Duration(seconds: 1));
     }
-  });
+  }
+
+  testWidgets(
+    'verified Home Games is visible during the catalog request',
+    (tester) => verifyEarlyBoards(tester, phone: false),
+  );
+  testWidgets(
+    'phone keeps early boards mounted and swipes into event coverage',
+    (tester) => verifyEarlyBoards(tester, phone: true),
+  );
 
   testWidgets('event tabs stay on one line above responsive controls', (
     tester,

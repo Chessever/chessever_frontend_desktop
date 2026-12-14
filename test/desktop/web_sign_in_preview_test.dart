@@ -189,6 +189,20 @@ void main() {
         await tester.pump();
 
         expect(tester.getSize(find.byType(TournamentsPane)).width, size.width);
+        expect(find.text('Today'), findsOneWidget);
+        expect(find.text('Discovery'), findsOneWidget);
+        expect(find.byKey(const ValueKey('phone-dock-Menu')), findsOneWidget);
+        expect(find.byKey(const ValueKey('phone-dock-Profile')), findsNothing);
+        expect(find.byIcon(Icons.menu_rounded), findsOneWidget);
+        for (final label in ['Favorites', 'Countrymen']) {
+          expect(find.text(label), findsOneWidget);
+          expect(find.text(label).hitTestable(), findsNothing);
+        }
+        expect(find.byKey(const ValueKey('phone-dock-Events')), findsOneWidget);
+        expect(
+          find.byKey(const ValueKey('phone-dock-Events')).hitTestable(),
+          findsNothing,
+        );
         expect(find.byType(DesktopSidebar), findsNothing);
         expect(find.byType(DesktopTabBar), findsNothing);
         for (final label in ['Continue with Google', 'Continue with Apple']) {
@@ -310,6 +324,56 @@ void main() {
       );
     },
   );
+
+  test('sign-in returns to the selected event or directory on either mount', () {
+    for (final prefix in ['', '/webapp']) {
+      for (final destination in [
+        '$prefix/events/cup/games?edition=2026&tour=open&round=R1&tab=standings&combined=1',
+        '$prefix/events?filter=fide&status=past&q=London&date=2026-11-08&page=2',
+      ]) {
+        final url = Uri.parse(
+          'https://chessever.com$destination&code=discard&access_token=discard'
+          '&redirect=https://example.com#discard',
+        );
+        final saved = safeWebAuthReturnDestination(url);
+        expect(saved, destination);
+        // The OAuth callback validates the saved browser path a second time.
+        expect(safeWebAuthReturnDestination(Uri.parse(saved!)), destination);
+      }
+    }
+    expect(
+      safeWebAuthReturnDestination(
+        Uri.parse('/events/cup/games?page=2&status=past&tab=standings'),
+      ),
+      '/events/cup/games?tab=standings',
+    );
+    expect(
+      safeWebAuthReturnDestination(Uri.parse('/events?tour=open')),
+      '/events',
+    );
+    expect(
+      safeWebAuthReturnDestination(Uri.parse('/events-other?round=R1')),
+      '/events-other',
+    );
+    expect(
+      safeWebAuthReturnDestination(
+        Uri.parse('/events/cup/about?edition=2026&round=R1&combined=1'),
+      ),
+      '/events/cup/about?edition=2026',
+    );
+    expect(
+      safeWebAuthReturnDestination(
+        Uri.parse('/events/cup/unknown?edition=2026&tour=open'),
+      ),
+      '/events/cup/unknown',
+    );
+    expect(
+      safeWebAuthReturnDestination(
+        Uri.parse('//example.com/events?filter=all'),
+      ),
+      isNull,
+    );
+  });
 
   test(
     'return destination preserves app state without storing OAuth credentials',

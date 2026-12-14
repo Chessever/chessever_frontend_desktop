@@ -1,4 +1,5 @@
 import 'package:chessever/desktop/widgets/desktop_game_card.dart';
+import 'package:chessever/screens/tour_detail/games_tour/providers/games_list_view_mode_provider.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/scheduler.dart';
 import 'package:flutter/widgets.dart';
@@ -98,7 +99,8 @@ class DesktopForYouGamesPreview extends StatefulWidget {
     required this.itemCount,
     required this.itemBuilder,
     this.onLayoutResolved,
-    this.stretchSingleBoard = false,
+    this.phoneMode,
+    this.pinnedIds = const [],
     this.deferBuildWhile,
     this.placeholderBuilder,
     this.priorityIndex,
@@ -107,7 +109,8 @@ class DesktopForYouGamesPreview extends StatefulWidget {
   final DesktopCardLayout layout;
   final int itemCount;
   final IndexedWidgetBuilder itemBuilder;
-  final bool stretchSingleBoard;
+  final GamesListViewMode? phoneMode;
+  final List<String> pinnedIds;
 
   /// Called during layout. State changes must be deferred until after frame.
   /// Not called again for a rebuild that changes neither the widget nor the
@@ -190,11 +193,36 @@ class _DesktopForYouGamesPreviewState extends State<DesktopForYouGamesPreview> {
   @override
   Widget build(BuildContext context) => LayoutBuilder(
     builder: (context, constraints) {
-      final strip = DesktopForYouStripLayout.compute(
-        available: constraints.maxWidth,
-        gameCount: widget.itemCount,
-        layout: widget.layout,
-      );
+      final mode = widget.phoneMode;
+      final columns =
+          mode == null
+              ? 1
+              : PhoneCardMetrics.columnsFor(mode, constraints.maxWidth);
+      final metrics =
+          mode == null
+              ? null
+              : PhoneCardMetrics.fit(
+                available: constraints.maxWidth,
+                screenHeight: MediaQuery.sizeOf(context).height,
+                layout: widget.layout,
+                columns: columns,
+              );
+      // Only draw the first four phone previews. The in-game picker still
+      // receives the whole snapshot.
+      final visible = widget.itemCount.clamp(0, 4);
+      final strip =
+          metrics == null
+              ? DesktopForYouStripLayout.compute(
+                available: constraints.maxWidth,
+                gameCount: widget.itemCount,
+                layout: widget.layout,
+              )
+              : DesktopForYouStripLayout(
+                visibleCount: visible,
+                columns: columns,
+                rows: (visible / columns).ceil(),
+                cardWidth: metrics.width,
+              );
       // A fill-in frame rebuilds with the same widget and the same cards in
       // view; the caller already knows that layout.
       if (!identical(_reportedWidget, widget) ||
@@ -203,6 +231,30 @@ class _DesktopForYouGamesPreviewState extends State<DesktopForYouGamesPreview> {
         _reportedVisibleCount = strip.visibleCount;
         widget.onLayoutResolved?.call(strip);
       }
+      if (metrics != null) {
+        final cards = Center(
+          child: SizedBox(
+            width:
+                columns * metrics.width + PhoneCardMetrics.gap * (columns - 1),
+            child: Wrap(
+              spacing: PhoneCardMetrics.gap,
+              runSpacing: PhoneCardMetrics.gap,
+              children: [
+                for (var i = 0; i < strip.visibleCount; i++)
+                  SizedBox(
+                    width: metrics.width,
+                    height: metrics.height,
+                    child: _buildItem(context, i),
+                  ),
+              ],
+            ),
+          ),
+        );
+        return PhoneTournamentCards(
+          pinnedIds: widget.pinnedIds,
+          child: columns > 1 ? PhonePreviewGrid(child: cards) : cards,
+        );
+      }
       if (widget.layout != DesktopCardLayout.grid) {
         return DesktopGameCardsFlow(
           layout: widget.layout,
@@ -210,9 +262,6 @@ class _DesktopForYouGamesPreviewState extends State<DesktopForYouGamesPreview> {
           embedded: true,
           itemBuilder: _buildItem,
         );
-      }
-      if (widget.stretchSingleBoard && strip.visibleCount == 1) {
-        return SizedBox.expand(child: _buildItem(context, 0));
       }
       return Row(
         crossAxisAlignment: CrossAxisAlignment.stretch,
