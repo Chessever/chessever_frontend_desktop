@@ -812,12 +812,23 @@ class _CreatorIdentity extends StatelessWidget {
         ),
       ),
       for (final link in row.live.take(2))
-        DesktopDialogIconButton(
-          icon: FIcons.tvMinimalPlay,
-          onPress: () => onLink(link.href),
-          tooltip: link.label,
-          tone: DesktopDialogButtonTone.danger,
-        ),
+        if (const {
+          'youtube.com',
+          'www.youtube.com',
+          'youtu.be',
+        }.contains(Uri.parse(link.href).host))
+          DesktopDialogButton(
+            label: 'YouTube',
+            onPress: () => onLink(link.href),
+            tooltip: link.label,
+          )
+        else
+          DesktopDialogIconButton(
+            icon: FIcons.tvMinimalPlay,
+            onPress: () => onLink(link.href),
+            tooltip: link.label,
+            tone: DesktopDialogButtonTone.danger,
+          ),
     ],
   );
 }

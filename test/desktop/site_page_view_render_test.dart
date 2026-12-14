@@ -425,9 +425,9 @@ void main() {
         await tester.tap(find.text('Public tournament'));
         await tester.pumpAndSettle();
         expect(find.text('Watch with boards'), findsOneWidget);
-        await tester.ensureVisible(find.text('Open on provider'));
+        await tester.ensureVisible(find.text('Open on YouTube'));
         await tester.pumpAndSettle();
-        await tester.tap(find.text('Open on provider'));
+        await tester.tap(find.text('Open on YouTube'));
         await tester.pumpAndSettle();
         expect(opened, [
           Uri.parse('https://www.youtube.com/watch?v=abcdefghijk'),
@@ -479,6 +479,12 @@ void main() {
         expect(opened, [
           Uri.https('chessever.com', '/player/chess-creator/123'),
         ]);
+        await tester.tap(find.text('YouTube'));
+        await tester.pumpAndSettle();
+        expect(
+          opened.last,
+          Uri.https('www.youtube.com', '/watch', {'v': 'abcdefghijk'}),
+        );
       },
       () => MockClient((request) async {
         expect(
@@ -488,6 +494,8 @@ void main() {
         return http.Response(
           '<section class="sr-directory"><div class="sr-entry"><div class="sr-row">'
           '<a class="sr-player" title="Chess Creator" href="/player/chess-creator/123">Name</a>'
+          '<a class="sr-live-channel" aria-label="Watch Chess Creator live on YouTube" '
+          'href="https://www.youtube.com/watch?v=abcdefghijk">YouTube</a>'
           '<span data-metric="youtube">12K</span><span data-metric="rating">2,150</span>'
           '</div><div class="sr-details"><ul class="sr-accounts"><li>'
           '<span class="sr-account-link"><a href="https://www.youtube.com/@chesscreator" '
