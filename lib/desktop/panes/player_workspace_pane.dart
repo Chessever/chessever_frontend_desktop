@@ -47,6 +47,8 @@ import 'package:chessever/desktop/services/import_jobs/import_progress_copy.dart
 import 'package:chessever/desktop/services/desktop_web_navigation.dart';
 import 'package:chessever/desktop/site_pages/site_page_model.dart';
 import 'package:chessever/desktop/state/import_jobs.dart';
+import 'package:chessever/desktop/widgets/desktop_toast.dart';
+import 'package:chessever/desktop/state/known_online_accounts.dart';
 import 'package:chessever/desktop/state/player_source_preview.dart';
 import 'package:chessever/desktop/models/player_source_preview.dart';
 import 'package:chessever/desktop/widgets/import_progress/import_progress_widgets.dart';
@@ -1789,6 +1791,7 @@ class _PlayerSourceRail extends ConsumerWidget {
                   _SourceCard(
                     source: source,
                     account: null,
+                    playerFideId: player.fideId,
                     operation: _operationForSource(operations, source),
                     onAddAccount: () => onAddAccount(source),
                     onEditAccount: null,
@@ -2165,6 +2168,103 @@ List<_IdentityMetric> _identityMetrics(
   ];
 }
 
+/// An unconnected Lichess or Chess.com card for a player ChessEver knows a
+/// handle for: `Lichess · @DrNykterstein · ~12,000 games` and one tap to
+/// connect it (contract 13). "Not connected" otherwise.
+class _KnownAccountOffer extends ConsumerWidget {
+  const _KnownAccountOffer({required this.fideId, required this.source});
+
+  final String fideId;
+  final PlayerWorkspaceSource source;
+
+  static const _notConnected = Text(
+    'Not connected',
+    maxLines: 1,
+    overflow: TextOverflow.ellipsis,
+    style: TextStyle(
+      color: kLightGreyColor,
+      fontSize: 12,
+      fontWeight: FontWeight.w600,
+    ),
+  );
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    // Read only in the main window, where the shell runs.
+    final shellRunning = ProviderScope.containerOf(
+      context,
+      listen: false,
+    ).exists(importJobsProvider);
+    if (!shellRunning) return _notConnected;
+    final known = ref.watch(knownOnlineAccountsProvider(fideId)).valueOrNull;
+    final handles = [
+      for (final account in known ?? const <KnownOnlineAccount>[])
+        if (account.source == source) account.username,
+    ];
+    if (handles.isEmpty) return _notConnected;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        for (final handle in handles.take(2))
+          _KnownAccountLine(source: source, handle: handle),
+      ],
+    );
+  }
+}
+
+class _KnownAccountLine extends ConsumerWidget {
+  const _KnownAccountLine({required this.source, required this.handle});
+
+  final PlayerWorkspaceSource source;
+  final String handle;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final profile =
+        ref
+            .watch(
+              knownAccountProfileProvider((source: source, username: handle)),
+            )
+            .valueOrNull;
+    final games = profile?.effectiveAvailableGameCount;
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 4),
+      child: Row(
+        children: [
+          Expanded(
+            child: Text(
+              importKnownAccountLine(source.label, handle, games: games),
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(
+                color: kWhiteColor70,
+                fontSize: 12,
+                fontWeight: FontWeight.w600,
+                fontFeatures: [FontFeature.tabularFigures()],
+              ),
+            ),
+          ),
+          const SizedBox(width: 8),
+          ImportQuietButton(
+            label: 'Add',
+            onPress: () async {
+              try {
+                await ref
+                    .read(playerWorkspaceProvider.notifier)
+                    .connectExternalAccount(source: source, username: handle);
+              } catch (error) {
+                if (context.mounted) {
+                  showDesktopToast(context, '$error', error: true);
+                }
+              }
+            },
+          ),
+        ],
+      ),
+    );
+  }
+}
+
 /// The lines under a connected source that has no games here yet.
 class _SourcePreviewLines extends ConsumerWidget {
   const _SourcePreviewLines({required this.account, this.fallback});
@@ -2260,6 +2360,7 @@ class _SourceCard extends StatelessWidget {
     required this.source,
     required this.account,
     required this.operation,
+    this.playerFideId,
     required this.onAddAccount,
     required this.onEditAccount,
     required this.onRefreshAccount,
@@ -2272,6 +2373,10 @@ class _SourceCard extends StatelessWidget {
   final PlayerWorkspaceSource source;
   final PlayerWorkspaceAccount? account;
   final PlayerWorkspaceOperation? operation;
+
+  /// For a source not connected yet: the player's FIDE id, to offer the
+  /// account ChessEver knows for them (contract 13).
+  final String? playerFideId;
   final VoidCallback onAddAccount;
   final VoidCallback? onEditAccount;
   final VoidCallback? onRefreshAccount;
@@ -2366,18 +2471,24 @@ class _SourceCard extends StatelessWidget {
               ],
             ),
             const SizedBox(height: 10),
-            Text(
-              connected
-                  ? currentAccount?.sourceIdentityLine ?? ''
-                  : 'Not connected',
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: TextStyle(
-                color: connected ? kWhiteColor70 : kLightGreyColor,
-                fontSize: 12,
-                fontWeight: FontWeight.w600,
+            if (!connected &&
+                playerFideId != null &&
+                (source == PlayerWorkspaceSource.lichess ||
+                    source == PlayerWorkspaceSource.chesscom))
+              _KnownAccountOffer(fideId: playerFideId!, source: source)
+            else
+              Text(
+                connected
+                    ? currentAccount?.sourceIdentityLine ?? ''
+                    : 'Not connected',
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  color: connected ? kWhiteColor70 : kLightGreyColor,
+                  fontSize: 12,
+                  fontWeight: FontWeight.w600,
+                ),
               ),
-            ),
             // Before a download: what the source holds (count, years, time
             // controls, peak or openings), not a bare "not downloaded".
             if (connected && !hasGames && currentAccount != null)
