@@ -14,10 +14,17 @@ import 'package:chessever/desktop/state/active_tournament.dart';
 import 'package:chessever/screens/tour_detail/games_tour/providers/games_app_bar_provider.dart';
 
 class _HistoryPage {
-  const _HistoryPage(this.tabId, this.path, this.workspaceStart, this.restore);
+  const _HistoryPage(
+    this.tabId,
+    this.path,
+    this.workspaceStart,
+    this.event,
+    this.restore,
+  );
   final String? tabId;
   final String path;
   final int workspaceStart;
+  final (TabKind, String)? event;
   final void Function() restore;
 }
 
@@ -31,6 +38,7 @@ class WebUrlSync {
   WebUrlSync._();
 
   static ProviderSubscription<String>? _location;
+  static ProviderContainer? _container;
   static ProviderSubscription<({String id, bool userSelected})?>? _round;
   static Future<void> _restores = Future<void>.value();
   static JSFunction? _onPopState;
@@ -46,11 +54,20 @@ class WebUrlSync {
   static String _mount = '/';
 
   /// Return from the current workspace using the browser entries we own.
-  /// A board can append entries for each move or variation in the same tab.
-  /// The shell's Back button returns to the preceding workspace in one tap.
+  /// Browser Back and Forward keep individual moves and event sections.
+  /// The compact header returns to the preceding workspace in one tap.
   static bool goBackFromWorkspace() {
-    if (_onPopState == null || _index <= 0) return false;
+    final container = _container;
+    if (_onPopState == null || container == null) return false;
     if (_restoring || _workspaceBackPending != null) return true;
+    if (_waitingForEvent(container)) {
+      // The event preview is already visible but has no history entry yet.
+      // The current entry is the origin, even when it is the first page.
+      final origin = _pages[_index];
+      if (origin == null) return false;
+      origin.restore();
+      return true;
+    }
     final target = (_pages[_index]?.workspaceStart ?? _index) - 1;
     if (target < 0) return false;
     // Browser traversal is asynchronous. Ignore a second press until
@@ -61,6 +78,12 @@ class WebUrlSync {
     );
     web.window.history.go(target - _index);
     return true;
+  }
+
+  static bool _waitingForEvent(ProviderContainer container) {
+    final tab = container.read(desktopTabsProvider).active;
+    return tab?.kind == TabKind.eventDetail &&
+        container.read(eventPreviewByTabProvider)[tab!.id]?.waitingFrom != null;
   }
 
   static bool _isBoardPath(String location) {
@@ -110,13 +133,34 @@ class WebUrlSync {
   static _HistoryPage _capture(
     ProviderContainer container,
     String path,
-    int workspaceStart,
-  ) => _HistoryPage(
-    container.read(desktopTabsProvider).activeId,
-    path,
-    workspaceStart,
-    captureDesktopWebPage(container),
-  );
+    int workspaceStart, {
+    _HistoryPage? previous,
+  }) {
+    final tabs = container.read(desktopTabsProvider);
+    final kind = tabs.active?.kind;
+    final id = switch (kind) {
+      TabKind.eventDetail =>
+        container.read(eventLocationByTabProvider)[tabs.activeId]?.slug,
+      TabKind.tournamentDetail =>
+        container.read(tournamentByTabIdProvider)[tabs.activeId]?.id,
+      _ => null,
+    };
+    // A search can reuse the current tab to open a different event. Only
+    // group consecutive entries for the same event in that tab.
+    final event = kind != null && id != null ? (kind, id) : null;
+    final continues =
+        previous != null &&
+        previous.tabId == tabs.activeId &&
+        ((event != null && event == previous.event) ||
+            (_isBoardPath(previous.path) && _isBoardPath(path)));
+    return _HistoryPage(
+      tabs.activeId,
+      path,
+      continues ? previous.workspaceStart : workspaceStart,
+      event,
+      captureDesktopWebPage(container),
+    );
+  }
 
   static void _stamp(String path, {required bool replace}) {
     final state =
@@ -154,6 +198,7 @@ class WebUrlSync {
       _restoring = false;
     }
     if (generation != _generation) return;
+    _container = container;
     final path = _target(container);
     _pages[0] = _capture(container, path, 0);
     // Stamp even when the path already matches. Otherwise the first Back has
@@ -168,14 +213,7 @@ class WebUrlSync {
       scheduleMicrotask(() {
         _scheduled = false;
         if (generation != _generation || _restoring) return;
-        final active = container.read(desktopTabsProvider).active;
-        if (active?.kind == TabKind.eventDetail &&
-            container
-                    .read(eventPreviewByTabProvider)[active!.id]
-                    ?.waitingFrom !=
-                null) {
-          return;
-        }
+        if (_waitingForEvent(container)) return;
         final path = _target(container);
         if (_browserPath() == path) return;
         final previous = _pages[_index];
@@ -209,18 +247,9 @@ class WebUrlSync {
             }
           }
         }
-        final sameBoard =
-            previous != null &&
-            previous.tabId == container.read(desktopTabsProvider).activeId &&
-            _isBoardPath(previous.path) &&
-            _isBoardPath(path);
         _pages.removeWhere((index, _) => index > _index);
         _index++;
-        _pages[_index] = _capture(
-          container,
-          path,
-          sameBoard ? previous.workspaceStart : _index,
-        );
+        _pages[_index] = _capture(container, path, _index, previous: previous);
         // Browser history remains usable after eviction: reopen its URL.
         _pages.removeWhere((index, _) => index < _index - 100);
         _stamp(path, replace: false);
@@ -314,6 +343,7 @@ class WebUrlSync {
 
   static void stop() {
     _generation++;
+    _container = null;
     _location?.close();
     _location = null;
     _round?.close();

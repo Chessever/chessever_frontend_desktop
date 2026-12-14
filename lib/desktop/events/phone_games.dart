@@ -66,12 +66,13 @@ class PhoneRoundMemory {
 
 /// The overlay has its own state. Scrolling it offscreen should never
 /// rebuild the grid or tear down a live game's subscription.
-class PhoneGamesFrame extends StatefulWidget {
-  const PhoneGamesFrame({
+class PhoneEventListFrame extends StatefulWidget {
+  const PhoneEventListFrame({
     super.key,
     required this.child,
     required this.searching,
-    required this.liveFirst,
+    this.liveFirst = false,
+    this.searchLabel = 'Search games',
     required this.onSearch,
     this.onLiveFirst,
   });
@@ -79,14 +80,15 @@ class PhoneGamesFrame extends StatefulWidget {
   final Widget child;
   final bool searching;
   final bool liveFirst;
+  final String searchLabel;
   final VoidCallback onSearch;
   final VoidCallback? onLiveFirst;
 
   @override
-  State<PhoneGamesFrame> createState() => _PhoneGamesFrameState();
+  State<PhoneEventListFrame> createState() => _PhoneEventListFrameState();
 }
 
-class _PhoneGamesFrameState extends State<PhoneGamesFrame> {
+class _PhoneEventListFrameState extends State<PhoneEventListFrame> {
   bool _hidden = false;
 
   bool _scroll(ScrollNotification event) {
@@ -110,7 +112,7 @@ class _PhoneGamesFrameState extends State<PhoneGamesFrame> {
   }
 
   @override
-  void didUpdateWidget(PhoneGamesFrame oldWidget) {
+  void didUpdateWidget(PhoneEventListFrame oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.searching != widget.searching) _hidden = false;
   }
@@ -160,7 +162,7 @@ class _PhoneGamesFrameState extends State<PhoneGamesFrame> {
                           ),
                         PhoneGlassButton(
                           key: const ValueKey('event-search'),
-                          label: 'Search games',
+                          label: widget.searchLabel,
                           onPress: widget.onSearch,
                           disc: 52,
                         ),

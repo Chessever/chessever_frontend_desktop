@@ -1291,22 +1291,14 @@ class _TournamentGamesViewState extends ConsumerState<TournamentGamesView> {
     final phoneHeader = compact && buildHeader != null;
     final header =
         phoneHeader && _phoneSearch
-            ? Padding(
-              padding: const EdgeInsets.fromLTRB(4, 4, 14, 8),
-              child: Row(
-                children: [
-                  PhoneEventButton(
-                    label: 'Close game search',
-                    icon: const Icon(FIcons.chevronLeft),
-                    onPress: () {
-                      _searchController.clear();
-                      clearSearch();
-                      setState(() => _phoneSearch = false);
-                    },
-                  ),
-                  Expanded(child: search),
-                ],
-              ),
+            ? PhoneEventSearchBar(
+              closeLabel: 'Close game search',
+              field: search,
+              onClose: () {
+                _searchController.clear();
+                clearSearch();
+                setState(() => _phoneSearch = false);
+              },
             )
             : buildHeader?.call(search, roundActions);
     final content = Column(
@@ -1512,7 +1504,7 @@ class _TournamentGamesViewState extends ConsumerState<TournamentGamesView> {
     );
     if (widget.preview) return PhoneTournamentCards(child: content);
     if (memory == null || header == null) return content;
-    final frame = PhoneGamesFrame(
+    final frame = PhoneEventListFrame(
       searching: _phoneSearch,
       liveFirst: memory.liveFirst,
       onSearch: () {

@@ -281,6 +281,35 @@ class PhoneEventButton extends StatelessWidget {
   );
 }
 
+/// Games and Standings replace the title and tabs while filtering the list.
+class PhoneEventSearchBar extends StatelessWidget {
+  const PhoneEventSearchBar({
+    super.key,
+    required this.closeLabel,
+    required this.onClose,
+    required this.field,
+  });
+
+  final String closeLabel;
+  final VoidCallback onClose;
+  final Widget field;
+
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.fromLTRB(4, 4, 14, 8),
+    child: Row(
+      children: [
+        PhoneEventButton(
+          label: closeLabel,
+          icon: const Icon(FIcons.chevronLeft),
+          onPress: onClose,
+        ),
+        Expanded(child: field),
+      ],
+    ),
+  );
+}
+
 class PhoneGameViewButton extends ConsumerWidget {
   const PhoneGameViewButton({super.key});
 

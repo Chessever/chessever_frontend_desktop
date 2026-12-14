@@ -20,6 +20,7 @@ import 'package:chessever/desktop/services/broadcast_video_streams.dart';
 import 'package:chessever/desktop/state/broadcast_video_streams_provider.dart';
 import 'package:chessever/desktop/state/active_tournament.dart';
 import 'package:chessever/desktop/panes/tournament_detail_pane.dart';
+import 'package:chessever/desktop/widgets/phone_standing_row.dart';
 import 'package:chessever/desktop/widgets/tournament_games_view.dart';
 import 'package:chessever/screens/tour_detail/games_tour/providers/live_tour_id_provider.dart';
 import 'package:chessever/desktop/services/desktop_web_location.dart';
@@ -625,7 +626,76 @@ void main() {
       await tester.pump();
       expect(find.text('Players').hitTestable(), findsOneWidget);
       expect(tester.getCenter(find.text('Standings')).dx, closeTo(160, 1));
-      await tester.dragFrom(const Offset(44, 151), const Offset(170, 0));
+      final rows = find.byType(PhoneStandingRow);
+      expect(rows, findsNWidgets(2));
+      expect(find.byType(TextField), findsNothing);
+      expect(find.text('SNo'), findsNothing);
+      final menu = find.byWidgetPredicate(
+        (w) => w is PhoneEventButton && w.label == 'Event menu',
+      );
+      Future<void> selectView(String name) async {
+        await tester.tap(menu);
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 500));
+        await tester.tap(find.text(name));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 500));
+        await tester.pump();
+      }
+
+      await selectView('Detailed table');
+      expect(find.text('Pts.'), findsOneWidget);
+      expect(rows, findsNothing);
+      await selectView('Compact standings');
+      expect(rows, findsNWidgets(2));
+      final search = find.byKey(const ValueKey('event-search'));
+      await tester.tap(search);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 120));
+      final field = find.byType(TextField);
+      expect(tester.widget<TextField>(field).focusNode!.hasFocus, isTrue);
+      await tester.enterText(field, 'Black');
+      await tester.pump();
+      final filtered = tester.widget<PhoneStandingRow>(rows);
+      expect(filtered.player.name, 'Early Black');
+      expect(filtered.rank, 2);
+      await tester.enterText(field, 'nobody');
+      await tester.pump();
+      expect(find.text('No matching players.'), findsOneWidget);
+      expect(tester.widget<TextField>(field).focusNode!.hasFocus, isTrue);
+      await tester.tap(
+        find.byWidgetPredicate(
+          (w) => w is PhoneEventButton && w.label == 'Close standings search',
+        ),
+      );
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 200));
+      expect(rows, findsNWidgets(2));
+      expect(search.hitTestable(), findsOneWidget);
+
+      // A drag in the middle of a real row must move the whole page,
+      // without opening the scorecard or scrolling a hidden desktop table.
+      final left = await tester.startGesture(tester.getCenter(rows.first));
+      await left.moveBy(const Offset(-105, 0));
+      await tester.pump();
+      expect(tester.getCenter(rows.first).dx, closeTo(55, 1));
+      await left.cancel();
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 310));
+      expect(
+        container.read(eventLocationByTabProvider)[tabId]?.coverage,
+        'standings',
+      );
+      final rowStart = tester.getCenter(rows.first);
+      final drag = await tester.startGesture(rowStart);
+      await drag.moveBy(const Offset(120, 2));
+      await tester.pump();
+      expect(tester.getCenter(rows.first).dx, closeTo(rowStart.dx + 120, 1));
+      expect(
+        container.read(eventLocationByTabProvider)[tabId]?.coverage,
+        'standings',
+      );
+      await drag.up();
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 310));
       expect(board.hitTestable(), findsOneWidget);

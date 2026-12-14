@@ -210,8 +210,16 @@ Standings reveals Players where available. A canceled swipe keeps the
 current URL and selection. Horizontal lists and tables keep
 their own gestures. The event swipe ignores multi-touch and drags that
 start within 24 logical pixels of either edge. Tap the title to choose
-between competitions when available. The Back button uses the existing
-workspace navigation.
+between competitions when available. The header Back button returns to
+the screen before this event, skipping changes of section and round.
+It falls back to Home for a direct visit. Browser Back and Forward still
+step through individual sections.
+
+Standings opens as a vertical list with rank and points visible. The
+floating search filters players or teams while keeping the original ranks.
+Swipe across a row to change tabs or tap it to open a scorecard. Detailed
+table in the event menu restores the wider view with round results and
+tiebreaks. Horizontal drags there scroll the table.
 
 Games opens the linked round first, otherwise the live round when one
 exists. Other rounds can be expanded without leaving the page. The view
@@ -237,6 +245,11 @@ Opening a board uses the existing event game list and access rules.
 
 ## Still open
 
+- Before moving the public event pages to the web app, preserve the
+  crawlable event HTML, links, canonical URLs, metadata, structured data
+  and sitemap. Check the mobile response for standings and round results
+  without requiring a tap on Detailed table. The Flutter startup page alone
+  does not provide these public page contents.
 - The compact browser presents one board at a time. Open boards remain
   available under Menu. Simultaneous Round Wall viewing uses the wide layout.
 - The phone layouts have Chrome Wasm widget coverage. A signed-in release

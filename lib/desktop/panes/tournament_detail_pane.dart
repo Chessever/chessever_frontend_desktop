@@ -10,6 +10,7 @@ import 'package:motor/motor.dart';
 import 'package:chessever/chat/chat_api.dart';
 import 'package:chessever/desktop/events/phone_event_header.dart';
 import 'package:chessever/desktop/events/phone_event_swipe.dart';
+import 'package:chessever/desktop/events/phone_standings.dart';
 import 'package:chessever/desktop/services/desktop_share_actions.dart';
 import 'package:chessever/desktop/shell/compact_web_layout.dart';
 import 'package:chessever/desktop/state/botvinnik_dock.dart';
@@ -325,6 +326,10 @@ class _TournamentDetailContent extends HookConsumerWidget {
             ? broadcastHeader
             : null;
 
+    final phoneStandings =
+        compact &&
+        effectiveSegment == TournamentDetailSegment.standings &&
+        buildEmbeddedHeader != null;
     final segmentContent = _segmentBody(
       tabId,
       effectiveSegment,
@@ -335,6 +340,10 @@ class _TournamentDetailContent extends HookConsumerWidget {
           initialRoundId ??
           (link?.eventId == tournament.id ? link?.roundId : null),
       isTeamEvent: layout == TournamentDetailLayout.team,
+      standingsHeaderBuilder:
+          phoneStandings
+              ? (action) => buildEmbeddedHeader(null, null, action)
+              : null,
       onHeaderCollapsed: (collapsed) => gamesHeaderCollapsed.value = collapsed,
       gamesHeaderBuilder:
           buildEmbeddedHeader == null
@@ -420,7 +429,9 @@ class _TournamentDetailContent extends HookConsumerWidget {
             ),
           if (embedded && buildEmbeddedHeader == null && gamesControls != null)
             gamesControls,
-          if (buildEmbeddedHeader != null && gamesControls == null)
+          if (buildEmbeddedHeader != null &&
+              gamesControls == null &&
+              !phoneStandings)
             buildEmbeddedHeader(null, null, null),
           Expanded(
             child: Focus(
@@ -490,7 +501,8 @@ class _TournamentDetailContent extends HookConsumerWidget {
                   key: bodyKey,
                   child:
                       compact
-                          ? effectiveSegment == TournamentDetailSegment.games
+                          ? effectiveSegment == TournamentDetailSegment.games ||
+                                  phoneStandings
                               ? segmentContent
                               : PhoneEventBody(child: segmentContent)
                           : AnimatedSwitcher(
@@ -549,6 +561,10 @@ class PhoneBroadcastPreview extends ConsumerWidget {
       roundId: roundId,
       isTeamEvent:
           ref.watch(knockoutTournamentStateProvider(currentTour)).isTeamEvent,
+      previewStandingsQuery:
+          segment == TournamentDetailSegment.standings
+              ? ref.watch(tournamentDetailStandingsSearchByTabIdProvider(tabId))
+              : null,
       preview: true,
     );
   }
@@ -564,6 +580,8 @@ Widget _segmentBody(
   bool preview = false,
   ValueChanged<bool>? onHeaderCollapsed,
   bool isTeamEvent = false,
+  Widget Function(Widget action)? standingsHeaderBuilder,
+  String? previewStandingsQuery,
   Widget Function(Widget search, Widget? roundActions)? gamesHeaderBuilder,
 }) {
   switch (segment) {
@@ -586,15 +604,30 @@ Widget _segmentBody(
         selectedTourId: selectedTourId,
       );
     case TournamentDetailSegment.standings:
-      final playersView = TournamentStandingsView(
+      Widget standings(String? phoneQuery) {
+        final playersView = TournamentStandingsView(
+          tabId: tabId,
+          tournamentId: tournamentId,
+          tournamentTitle: tournamentTitle,
+          phoneQuery: phoneQuery,
+        );
+        if (!isTeamEvent) return playersView;
+        return DesktopTeamStandingsSection(
+          tabId: tabId,
+          playersView: playersView,
+          phoneQuery: phoneQuery,
+        );
+      }
+
+      if (standingsHeaderBuilder == null) {
+        return standings(previewStandingsQuery);
+      }
+      return PhoneStandings(
+        key: ValueKey((tabId, tournamentId, selectedTourId)),
         tabId: tabId,
-        tournamentId: tournamentId,
-        tournamentTitle: tournamentTitle,
-      );
-      if (!isTeamEvent) return playersView;
-      return DesktopTeamStandingsSection(
-        tabId: tabId,
-        playersView: playersView,
+        isTeamEvent: isTeamEvent,
+        headerBuilder: standingsHeaderBuilder,
+        bodyBuilder: standings,
       );
   }
 }

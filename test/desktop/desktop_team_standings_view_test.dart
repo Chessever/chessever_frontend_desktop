@@ -3,24 +3,34 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
+import 'package:chessever/desktop/events/phone_event_swipe.dart';
+import 'package:chessever/desktop/state/active_team.dart';
 import 'package:chessever/desktop/widgets/desktop_team_standings_view.dart';
+import 'package:chessever/screens/standings/player_standing_model.dart';
 import 'package:chessever/screens/standings/team_standing_model.dart';
 import 'package:chessever/screens/tour_detail/team_tour/team_tour_screen_provider.dart';
+import 'package:chessever/widgets/federation_flag.dart';
+import 'package:chessever/widgets/player_initials_avatar.dart';
 
 void main() {
-  TeamStandingModel row(String name, int rank, {int? officialRound}) =>
-      TeamStandingModel(
-        teamName: name,
-        rank: rank,
-        officialRound: officialRound,
-        matchPoints: 6,
-        gamePoints: 10.5,
-        matchesWon: 3,
-        matchesDrawn: 0,
-        matchesLost: 1,
-        boardsPlayed: 0,
-        players: const [],
-      );
+  TeamStandingModel row(
+    String name,
+    int rank, {
+    int? officialRound,
+    num matchPoints = 6,
+    List<PlayerStandingModel> players = const [],
+  }) => TeamStandingModel(
+    teamName: name,
+    rank: rank,
+    officialRound: officialRound,
+    matchPoints: matchPoints,
+    gamePoints: 10.5,
+    matchesWon: 3,
+    matchesDrawn: 0,
+    matchesLost: 1,
+    boardsPlayed: 0,
+    players: players,
+  );
 
   Future<void> pumpTable(WidgetTester tester, List<TeamStandingModel> rows) {
     return tester.pumpWidget(
@@ -40,6 +50,156 @@ void main() {
       ),
     );
   }
+
+  Future<void> pumpPhone(
+    WidgetTester tester,
+    List<TeamStandingModel> teams, {
+    String tabId = 'team-event',
+    String query = '',
+    List<String>? opened,
+  }) async {
+    await tester.binding.setSurfaceSize(const Size(320, 568));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          teamStandingsProvider.overrideWith((ref) => AsyncValue.data(teams)),
+        ],
+        child: MaterialApp(
+          home: Scaffold(
+            body: PhoneEventSwipe(
+              tabs: [
+                for (final label in ['Games', 'Standings', 'Players'])
+                  PhoneEventTab(
+                    label: label,
+                    selected: label == 'Standings',
+                    open: () => opened?.add(label),
+                    preview: (_) => Text('Preview $label'),
+                  ),
+              ],
+              child: PhoneEventBody(
+                child: DesktopTeamStandingsSection(
+                  tabId: tabId,
+                  playersView: const Text('Individual standings'),
+                  phoneQuery: query,
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+  }
+
+  testWidgets('phone shows official ranks, team names, and points at 320 px', (
+    tester,
+  ) async {
+    const club = 'International Chess Club Grandmasters of the East';
+    await pumpPhone(tester, [
+      row('India', 1, officialRound: 5),
+      row(club, 1, officialRound: 5),
+      row('Club B', 3, officialRound: 5, matchPoints: 4.5),
+    ]);
+    expect(find.text('Official standings · after round 5'), findsOneWidget);
+    expect(find.byType(FederationFlag), findsOneWidget);
+    expect(find.byType(PlayerInitialsAvatar), findsNWidgets(2));
+    expect(find.text('1'), findsNWidgets(2));
+    expect(find.text('3'), findsOneWidget);
+    expect(find.text('6 MP').hitTestable(), findsNWidgets(2));
+    expect(find.text('4.5 MP').hitTestable(), findsOneWidget);
+    expect(
+      find.text('10.5 pts · 3 · 0 · 1', findRichText: true),
+      findsNWidgets(3),
+    );
+    expect(
+      tester.getRect(find.text(club)).right,
+      lessThan(tester.getRect(find.text('6 MP').last).left),
+    );
+    expect(
+      tester.getRect(find.text('6 MP').last).right,
+      lessThanOrEqualTo(320),
+    );
+    expect(find.byType(EditableText), findsNothing);
+    await tester.tap(find.text('Players'));
+    await tester.pumpAndSettle();
+    expect(find.text('Individual standings'), findsOneWidget);
+    await tester.tap(find.text('Teams'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text(club));
+    await tester.pumpAndSettle(const Duration(milliseconds: 250));
+    final scope = ProviderScope.containerOf(tester.element(find.text(club)));
+    expect(
+      scope.read(teamScoreCardByTabIdProvider).values.single.teamName,
+      club,
+    );
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('phone search matches teams and members without reranking', (
+    tester,
+  ) async {
+    final teams = [
+      row('India', 1),
+      row(
+        'Bakı Club',
+        12,
+        players: [
+          const PlayerStandingModel(
+            countryCode: 'AZE',
+            name: 'Məmmədyarov, Şəhriyar',
+            score: 2700,
+            scoreChange: 0,
+            matchScore: '3/5',
+          ),
+        ],
+      ),
+    ];
+    for (final query in ['club baki', 'şəhriyar']) {
+      await pumpPhone(tester, teams, query: query);
+      expect(find.text('Bakı Club'), findsOneWidget);
+      expect(find.text('India'), findsNothing);
+      expect(find.text('12'), findsOneWidget);
+    }
+    await pumpPhone(tester, teams, query: 'unknown');
+    expect(find.text('No matching teams.'), findsOneWidget);
+  });
+
+  testWidgets('phone team rows yield horizontal drags to the event pager', (
+    tester,
+  ) async {
+    final opened = <String>[];
+    await pumpPhone(tester, [
+      for (int n = 1; n <= 32; n++) row('Team $n', n),
+    ], opened: opened);
+    await tester.drag(find.text('Team 2'), const Offset(-130, 0));
+    await tester.pumpAndSettle();
+    expect(opened, ['Players']);
+    await tester.drag(find.text('Team 2'), const Offset(130, 0));
+    await tester.pumpAndSettle();
+    expect(opened, ['Players', 'Games']);
+    await tester.drag(find.text('Team 6'), const Offset(0, -270));
+    await tester.pumpAndSettle();
+    expect(find.text('Team 1').hitTestable(), findsNothing);
+    expect(opened, ['Players', 'Games']);
+  });
+
+  testWidgets('phone team search starts at the top and restores the list', (
+    tester,
+  ) async {
+    final teams = [for (int n = 1; n <= 32; n++) row('Team $n', n)];
+    await pumpPhone(tester, teams);
+    await tester.drag(find.text('Team 6'), const Offset(0, -270));
+    await tester.pumpAndSettle();
+    final y = tester.getTopLeft(find.text('Team 6')).dy;
+    expect(find.text('Team 1').hitTestable(), findsNothing);
+    await pumpPhone(tester, teams, query: 'tea');
+    expect(find.text('Team 1').hitTestable(), findsOneWidget);
+    await pumpPhone(tester, teams);
+    expect(tester.getTopLeft(find.text('Team 6')).dy, closeTo(y, 1));
+    await pumpPhone(tester, teams, tabId: 'other-event');
+    expect(find.text('Team 1').hitTestable(), findsOneWidget);
+  });
 
   testWidgets(
     'published team columns align and scroll without fabricated values',

@@ -2,6 +2,8 @@ import 'dart:math' as math;
 import 'package:chessever/desktop/widgets/desktop_scroll_controller.dart';
 import 'package:chessever/repository/supabase/tour/published_tiebreak.dart';
 import 'package:chessever/desktop/widgets/desktop_tooltip.dart';
+import 'package:chessever/desktop/widgets/phone_standing_row.dart'
+    show PhoneStandingFrame;
 import 'package:chessever/desktop/widgets/player_standing_section_select.dart';
 import 'package:chessever/screens/tour_detail/provider/tour_detail_screen_provider.dart';
 import 'package:flutter/material.dart';
@@ -21,6 +23,9 @@ import 'package:chessever/screens/tour_detail/team_tour/team_tour_screen_provide
 import 'package:chessever/desktop/widgets/event_rail_search.dart';
 import 'package:chessever/theme/app_theme.dart';
 import 'package:chessever/desktop/widgets/desktop_spinner.dart';
+import 'package:chessever/utils/country_utils.dart';
+import 'package:chessever/widgets/federation_flag.dart';
+import 'package:chessever/widgets/player_initials_avatar.dart';
 
 const _tabular = [FontFeature.tabularFigures()];
 
@@ -41,14 +46,19 @@ class DesktopTeamStandingsSection extends ConsumerWidget {
     super.key,
     required this.tabId,
     required this.playersView,
+    this.phoneQuery,
   });
 
   final String tabId;
   final Widget playersView;
 
+  /// The phone header owns search. Null retains the full, scrollable table.
+  final String? phoneQuery;
+
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final mode = ref.watch(teamStandingsModeByTabIdProvider(tabId));
+    final phone = phoneQuery != null;
     final vm = ref.watch(tourDetailScreenProvider).valueOrNull;
     final tourId = vm?.aboutTourModel.id ?? '';
     final tours = vm?.tours.where((t) => t.tour.id == tourId).toList();
@@ -60,10 +70,15 @@ class DesktopTeamStandingsSection extends ConsumerWidget {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         Padding(
-          padding: const EdgeInsets.fromLTRB(24, 12, 24, 0),
+          padding:
+              phone
+                  ? const EdgeInsets.symmetric(horizontal: 12, vertical: 4)
+                  : const EdgeInsets.fromLTRB(24, 12, 24, 0),
           child: Align(
             alignment: Alignment.centerLeft,
             child: DesktopSegmentedTabs<DesktopTeamStandingsMode>(
+              expand: phone,
+              height: phone ? 44 : 38,
               tabs: const [
                 DesktopSegmentedTab(
                   value: DesktopTeamStandingsMode.teams,
@@ -93,7 +108,10 @@ class DesktopTeamStandingsSection extends ConsumerWidget {
           child:
               mode == DesktopTeamStandingsMode.players
                   ? playersView
-                  : const DesktopTeamStandingsTable(),
+                  : DesktopTeamStandingsTable(
+                    key: phone ? PageStorageKey((tabId, tourId)) : null,
+                    phoneQuery: phoneQuery,
+                  ),
         ),
       ],
     );
@@ -101,7 +119,9 @@ class DesktopTeamStandingsSection extends ConsumerWidget {
 }
 
 class DesktopTeamStandingsTable extends ConsumerWidget {
-  const DesktopTeamStandingsTable({super.key});
+  const DesktopTeamStandingsTable({super.key, this.phoneQuery});
+
+  final String? phoneQuery;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -121,6 +141,41 @@ class DesktopTeamStandingsTable extends ConsumerWidget {
         // Official rows all carry the round the organizer's table was
         // published after; computed rows carry none.
         final officialRound = teams.first.officialRound;
+        void openTeam(TeamStandingModel team) {
+          openTeamScoreCard(
+            ref,
+            TeamScoreCardTabArgs(
+              teamName: team.teamName,
+              selectedBroadcast: ref.read(selectedBroadcastModelProvider),
+            ),
+          );
+        }
+
+        if (phoneQuery case final query?) {
+          final filter = EventRailSearch(query);
+          final rows = _matchingTeams(teams, filter);
+          if (rows.isEmpty) {
+            return const EventRailSearchMessage('No matching teams.');
+          }
+          // Keep the horizontal axis available to the event pager, including
+          // drags starting on the team's name or points.
+          return ListView.builder(
+            key: PageStorageKey(('phone-team-standings', !filter.isEmpty)),
+            primary: false,
+            padding: const EdgeInsets.only(bottom: 92),
+            itemCount: rows.length + (officialRound == null ? 0 : 1),
+            itemBuilder: (context, index) {
+              if (officialRound != null && index == 0) {
+                return Padding(
+                  padding: const EdgeInsets.fromLTRB(12, 8, 12, 4),
+                  child: _officialLabel(officialRound),
+                );
+              }
+              final team = rows[officialRound == null ? index : index - 1];
+              return _PhoneTeamRow(team: team, onOpen: () => openTeam(team));
+            },
+          );
+        }
         final lead = officialRound == null ? 1 : 2;
         // Published MP/GP tiebreaks that repeat the MP and GP columns are
         // dropped; derived ones (BH:MP, EMMSB, ...) stay.
@@ -154,14 +209,7 @@ class DesktopTeamStandingsTable extends ConsumerWidget {
                         if (officialRound != null && index == 0) {
                           return Padding(
                             padding: const EdgeInsets.fromLTRB(8, 0, 8, 12),
-                            child: Text(
-                              'Official standings · after round $officialRound',
-                              key: const Key('team-standings-official-line'),
-                              style: const TextStyle(
-                                color: kWhiteColor70,
-                                fontSize: 12,
-                              ),
-                            ),
+                            child: _officialLabel(officialRound),
                           );
                         }
                         if (index == lead - 1) {
@@ -171,16 +219,7 @@ class DesktopTeamStandingsTable extends ConsumerWidget {
                         return _TeamRow(
                           team: team,
                           tiebreaks: tiebreaks,
-                          onOpen:
-                              () => openTeamScoreCard(
-                                ref,
-                                TeamScoreCardTabArgs(
-                                  teamName: team.teamName,
-                                  selectedBroadcast: ref.read(
-                                    selectedBroadcastModelProvider,
-                                  ),
-                                ),
-                              ),
+                          onOpen: () => openTeam(team),
                         );
                       },
                     ),
@@ -208,6 +247,128 @@ class DesktopTeamStandingsTable extends ConsumerWidget {
               style: TextStyle(color: kRedColor, fontSize: 12),
             ),
           ),
+    );
+  }
+}
+
+Widget _officialLabel(int round) => Text(
+  'Official standings · after round $round',
+  key: const Key('team-standings-official-line'),
+  style: const TextStyle(color: kWhiteColor70, fontSize: 12),
+);
+
+List<TeamStandingModel> _matchingTeams(
+  List<TeamStandingModel> teams,
+  EventRailSearch? filter,
+) {
+  if (filter == null || filter.isEmpty) return teams;
+  return teams
+      .where(
+        (team) =>
+            filter.matches(team.teamName) ||
+            team.players.any((player) => filter.matches(player.name)),
+      )
+      .toList(growable: false);
+}
+
+class _PhoneTeamRow extends StatelessWidget {
+  const _PhoneTeamRow({required this.team, required this.onOpen});
+
+  final TeamStandingModel team;
+  final VoidCallback onOpen;
+
+  Widget _crest(double size) {
+    final name = team.teamName.trim();
+    final code = CountryUtils.toIso2Code(name);
+    if ((code.length == 2 && CountryUtils.getCountryCode(code) != null) ||
+        CountryUtils.countryNameToIso2(name).isNotEmpty ||
+        CountryUtils.getCountryCode(name) != null) {
+      return FederationFlag(
+        federation: name,
+        width: size,
+        height: size,
+        borderRadius: BorderRadius.circular(8),
+      );
+    }
+    return MediaQuery.withNoTextScaling(
+      child: PlayerInitialsAvatar(
+        initials: getPlayerInitials(name),
+        size: size,
+        borderRadius: 8,
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final record = team.matchesPlayed > 0;
+    final points =
+        team.matchPoints % 1 == 0 ? team.matchPoints.toInt() : team.matchPoints;
+    return PhoneStandingFrame(
+      rank: team.rank,
+      semanticsLabel: [
+        'Open ${team.teamName} team card',
+        'rank ${team.rank}',
+        '$points match points',
+        '${team.gamePointsLabel} board points',
+        if (record)
+          '${team.matchesWon} won, ${team.matchesDrawn} drawn, ${team.matchesLost} lost',
+      ].join(', '),
+      onOpen: onOpen,
+      avatar: _crest,
+      identity: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            team.teamName,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: const TextStyle(
+              color: kWhiteColor,
+              fontSize: 15,
+              fontWeight: FontWeight.w700,
+            ),
+          ),
+          const SizedBox(height: 4),
+          FittedBox(
+            fit: BoxFit.scaleDown,
+            child: Text.rich(
+              TextSpan(
+                text: '${team.gamePointsLabel} pts',
+                children: [
+                  if (record) ...[
+                    const TextSpan(text: ' · '),
+                    TextSpan(
+                      text: '${team.matchesWon}',
+                      style: const TextStyle(color: kPrimaryColor),
+                    ),
+                    TextSpan(text: ' · ${team.matchesDrawn} · '),
+                    TextSpan(
+                      text: '${team.matchesLost}',
+                      style: const TextStyle(color: kRedColor),
+                    ),
+                  ],
+                ],
+              ),
+              style: const TextStyle(
+                fontSize: 14,
+                color: kWhiteColor70,
+                fontFeatures: _tabular,
+              ),
+            ),
+          ),
+        ],
+      ),
+      score: Text(
+        '$points MP',
+        style: const TextStyle(
+          fontSize: 18,
+          fontWeight: FontWeight.w700,
+          fontFeatures: _tabular,
+          color: kWhiteColor,
+        ),
+      ),
     );
   }
 }
@@ -388,19 +549,7 @@ class DesktopCompactTeamStandingsView extends ConsumerWidget {
       skipLoadingOnReload: true,
       data: (teams) {
         if (teams.isEmpty) return const _CompactTeamEmpty();
-        final filter = eventSearch;
-        final rows =
-            filter == null || filter.isEmpty
-                ? teams
-                : teams
-                    .where(
-                      (team) =>
-                          filter.matches(team.teamName) ||
-                          team.players.any(
-                            (player) => filter.matches(player.name),
-                          ),
-                    )
-                    .toList(growable: false);
+        final rows = _matchingTeams(teams, eventSearch);
         if (rows.isEmpty) {
           return const EventRailSearchMessage('No matching teams.');
         }
