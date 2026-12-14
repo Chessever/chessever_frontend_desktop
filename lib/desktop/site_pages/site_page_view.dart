@@ -8,6 +8,7 @@ import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
+import 'package:chessever/desktop/services/broadcast_watch.dart';
 import 'package:chessever/desktop/news/news_rich_blocks.dart'
     show NewsLinkSurface, NewsOutArrow;
 import 'package:chessever/desktop/services/desktop_web_link_launcher.dart';
@@ -734,6 +735,23 @@ class _SitePageViewState extends ConsumerState<SitePageView> {
   @override
   Widget build(BuildContext context) {
     _watchPendingAnchor();
+    final tabId = widget.tabId;
+    if (tabId != null && widget.document.page == SitePage.watch) {
+      ref.listen(
+        desktopSitePageLocationByTabIdProvider.select(
+          (locations) =>
+              parseBroadcastWatchPath(locations[tabId]?.path ?? '')?.source,
+        ),
+        (previous, next) {
+          if (previous == next) return;
+          WidgetsBinding.instance.addPostFrameCallback((_) {
+            if (mounted && _scroll.hasClients) {
+              _scroll.jumpTo(_scroll.position.minScrollExtent);
+            }
+          });
+        },
+      );
+    }
     return _buildPage(context);
   }
 

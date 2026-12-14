@@ -11,6 +11,7 @@ import 'package:http/http.dart' as http;
 import 'package:intl/intl.dart';
 
 import 'package:chessever/desktop/services/broadcast_video_streams.dart';
+import 'package:chessever/desktop/services/broadcast_watch.dart';
 import 'package:chessever/desktop/site_pages/site_page_model.dart';
 import 'package:chessever/desktop/site_pages/widgets/site_rich_text.dart';
 import 'package:chessever/desktop/site_pages/widgets/site_watch_controls.dart';
@@ -19,10 +20,6 @@ import 'package:chessever/desktop/widgets/desktop_keyboard_action.dart';
 import 'package:chessever/theme/app_theme.dart';
 import 'package:chessever/web/web_mount.dart';
 import 'package:chessever/widgets/raster_country_flag.dart';
-
-final _watchPath = RegExp(
-  r'^/watch/(group|tour|round)/([a-zA-Z0-9_-]{1,200})/[a-zA-Z0-9_-]{1,80}$',
-);
 
 // Artwork is optional. The video index still renders while the website's
 // catalog refreshes, and its video thumbnail remains a fallback.
@@ -148,7 +145,7 @@ final _watchEvents = StreamProvider.autoDispose<
       }
       for (final entry in (index['entries'] as List).whereType<Map>()) {
         final path = entry['path'];
-        final match = path is String ? _watchPath.firstMatch(path) : null;
+        final match = path is String ? parseBroadcastWatchPath(path) : null;
         final video = entry['video'];
         if (match == null || video is! Map) continue;
         final about = video['about'];
@@ -160,11 +157,11 @@ final _watchEvents = StreamProvider.autoDispose<
             name.isEmpty) {
           continue;
         }
-        final key = '${match[1]}/${match[2]}';
+        final key = '${match.source.scope}/${match.source.id}';
         final event = events.putIfAbsent(key, () => (title: title, videos: {}));
         event.videos.putIfAbsent(
-          match[0]!,
-          () => _WatchVideo.fromIndex(match[0]!, name, video),
+          broadcastWatchPath(match),
+          () => _WatchVideo.fromIndex(broadcastWatchPath(match), name, video),
         );
       }
       if (events.isNotEmpty) {
@@ -632,7 +629,7 @@ class _WatchDetails extends HookWidget {
                 child: DesktopKeyboardAction(
                   label: video.title,
                   focusRingRadius: 0,
-                  onPress: () => onLink(video.source?.url ?? video.path),
+                  onPress: () => onLink(video.path),
                   child: _Poster(
                     image: video.thumbnail,
                     width: frameWidth,

@@ -11,6 +11,7 @@ import 'package:chessever/desktop/panes/tournaments_pane.dart';
 import 'package:chessever/desktop/services/editorial/editorial_links.dart';
 import 'package:chessever/desktop/state/signed_out_events_presentation.dart';
 import 'package:chessever/desktop/panes/desktop_likes_pane.dart';
+import 'package:chessever/desktop/services/broadcast_watch.dart';
 import 'package:chessever/desktop/services/desktop_web_link_launcher.dart';
 import 'package:chessever/desktop/services/likes/community_likes_models.dart';
 import 'package:chessever/desktop/shell/desktop_tab_bar.dart';
@@ -188,6 +189,7 @@ class _WebSignInPreviewGateState extends State<WebSignInPreviewGate> {
       return _PublicNewsPage(key: ValueKey(appUri.path), link: news);
     }
     final page = SitePage.ofPath(appUri.path);
+    final watchPlayback = parseBroadcastWatchPath(appUri.path) != null;
     if (page != null) {
       return SafeArea(
         child: SitePageView(
@@ -197,8 +199,13 @@ class _WebSignInPreviewGateState extends State<WebSignInPreviewGate> {
           initialAnchor: appUri.hasFragment ? appUri.fragment : null,
           onOpenLink: (context, uri) {
             if (isChesseverWebUri(uri) &&
-                SitePage.ofPath(uri.path) != null &&
-                !SitePage.usesWebsite(uri)) {
+                !SitePage.usesWebsite(uri) &&
+                (SitePage.ofPath(uri.path) != null ||
+                    watchPlayback &&
+                        const {
+                          'games',
+                          'broadcast',
+                        }.contains(uri.pathSegments.firstOrNull))) {
               final destination = webOwnUrl(
                 Uri.base,
                 uri.path,

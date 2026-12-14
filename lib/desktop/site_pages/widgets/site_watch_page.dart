@@ -2,10 +2,12 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_hooks/flutter_hooks.dart';
 import 'package:forui/forui.dart';
 
+import 'package:chessever/desktop/services/broadcast_watch.dart';
 import 'package:chessever/desktop/site_pages/site_page_model.dart';
 import 'package:chessever/desktop/site_pages/widgets/site_creators_directory.dart';
 import 'package:chessever/desktop/site_pages/widgets/site_rich_text.dart';
 import 'package:chessever/desktop/site_pages/widgets/site_watch_directory.dart';
+import 'package:chessever/desktop/site_pages/widgets/site_watch_playback.dart';
 import 'package:chessever/desktop/widgets/desktop_keyboard_action.dart';
 import 'package:chessever/desktop/widgets/desktop_dialog_button.dart';
 import 'package:chessever/theme/app_theme.dart';
@@ -48,10 +50,11 @@ class SiteWatchPage extends HookWidget {
   Widget build(BuildContext context) {
     final embeddedAbout = useState(false);
     final showAbout = page == SitePage.watchAbout || embeddedAbout.value;
+    final playback = parseBroadcastWatchPath(location?.path ?? '');
     void select(SitePage destination) {
       if (location == null && destination == SitePage.watchAbout) {
         embeddedAbout.value = true;
-      } else if (destination == page) {
+      } else if (destination == page && playback == null) {
         embeddedAbout.value = false;
       } else {
         onLink(destination.path);
@@ -160,7 +163,13 @@ class SiteWatchPage extends HookWidget {
                           ],
                         ),
                       ),
-                      if (page == SitePage.watch)
+                      if (playback != null)
+                        SiteWatchPlayback(
+                          key: ValueKey(playback.source),
+                          location: playback,
+                          onLink: onLink,
+                        )
+                      else if (page == SitePage.watch)
                         Visibility(
                           visible: !showAbout,
                           maintainState: true,

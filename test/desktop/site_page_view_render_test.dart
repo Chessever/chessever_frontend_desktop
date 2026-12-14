@@ -429,6 +429,14 @@ void main() {
         expect(find.text('Round commentary and analysis'), findsOneWidget);
         await tester.ensureVisible(find.text('Open on YouTube'));
         await tester.pumpAndSettle();
+        await tester.tap(find.text('Watch with boards').hitTestable());
+        await tester.pumpAndSettle();
+        expect(opened, [
+          Uri.parse('https://chessever.com/watch/tour/test-tour/video'),
+        ]);
+        opened.clear();
+        await tester.ensureVisible(find.text('Open on YouTube'));
+        await tester.pumpAndSettle();
         await tester.tap(find.text('Open on YouTube'));
         await tester.pumpAndSettle();
         expect(opened, [

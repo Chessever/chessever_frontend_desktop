@@ -49,9 +49,12 @@ and Feedback. Premium has a separate sidebar entry. Learn, Chess.com Events,
 and Premium also open app pages from Important links. Watch uses the website's
 section tabs, language filter, and expandable thumbnail cards. The public
 broadcast index supplies videos as results arrive and the website supplies
-event artwork where available. The expanded cards link to the public Watch
-player and the provider. Chess Creators uses the website's filters, statistics,
-and horizontally scrollable rankings and account rows through the app's
+event artwork where available. The expanded cards open the in-app player at
+the public Watch URL, with a separate link to the provider. Playback uses the
+existing video panel. Where the Watch catalog identifies a round, the player
+also shows its boards, lets readers switch rounds and boards, and opens a
+selected game in the existing board workspace. Chess Creators uses the
+website's filters, statistics, and horizontally scrollable rankings and account rows through the app's
 read-only Worker relay. Learn uses the website's published guides and
 Chess.com Events uses its bundled prize archive. Official videos, detailed event sources, and
 Premium pricing and checkout retain their public website destinations.
@@ -336,6 +339,7 @@ disabled. `WebUrlSync` owns workspace browser history.
 | Marketing pages | `/followchess-alternative`, `/apps`, `/chessbase-alternative` |
 | Rankings | `/rankings`, `/chess-players`, `/chess-players/<category>`, `/chess-players/countries`, `/chess-players/country/<federation>` |
 | Watch, Creators, Learn, Chess.com Events, Premium | `/watch`, `/watch/creators`, `/learn`, `/events/chesscom`, `/premium` |
+| Watch playback | `/watch/<group\|tour\|round>/<scopeId>/<streamId>` |
 | Give Premium | `/gift` |
 | Play, Inbox, account, help | `/play`, `/app/inbox`, `/account`, `/how-to-use` |
 
@@ -368,7 +372,7 @@ Tests: `flutter test test/desktop/desktop_web_location_test.dart
 migrated web app pages to `chessever.com`. The normal
 `scripts/deploy_web.sh` invocation still targets `app.chessever.com`. The
 apex route serves Flutter at the original public paths, including Watch
-About, creator language pages, Learn, the Chess.com Events overview,
+About and playback, creator language pages, Learn, the Chess.com Events overview,
 Premium, Give Premium, the News feed and articles, and the migrated marketing
 and legal pages.
 
@@ -382,7 +386,7 @@ resolver to identify the destination when a catalog lookup is required.
 Keep the `chessever-web` Worker deployed. The apex app Worker forwards
 requests the app does not handle through its service binding. This preserves
 site redirects and real 404s for unported routes, including Auxiliary News,
-Discovery, Watch video playback pages, individual Chess.com competitions and
+Discovery, individual Chess.com competitions and
 editions, gift receipts and claims, pricing and account checkout, sitemaps,
 robots.txt, feeds, app association files, downloads and website APIs. The
 Flutter shell still requires sign-in for protected workspaces. Public pages

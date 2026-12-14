@@ -17,6 +17,7 @@ const WORKSPACE_PAGES = new Set([
 ]);
 
 const MIGRATED_DETAILS = [
+  /^\/watch\/(?:group|tour|round)\/[A-Za-z0-9_-]{1,200}\/[A-Za-z0-9_-]{1,80}$/,
   /^\/news\/(?:partners\/rookreview\/)?[1-9][0-9]{0,15}\/[a-z0-9-]+$/,
   /^\/watch\/creators\/language\/[a-z]+(?:-[a-z]+){0,4}$/,
   /^\/events\/(?!chesscom(?:\/|$))[\w~.-]+(?:\/(?:about|games|players|results|schedule|news))?$/,

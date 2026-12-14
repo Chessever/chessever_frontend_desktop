@@ -26,7 +26,9 @@ test('every carried SitePage loads Flutter on its exact public path', async () =
   for (const path of [...paths, '/', '/watch/creators/language/french?gender=women&q=Botez',
     '/events/example/games?round=round-2', '/chess-players/country/india/news?page=2',
     '/player/magnus-carlsen/1503014/games', '/news', '/news/123/old-slug',
-    '/news/partners/rookreview/456/story-title']) {
+    '/news/partners/rookreview/456/story-title',
+    '/watch/group/club-open/youtube-sample-id', '/watch/tour/event-123/twitch-channel',
+    '/watch/round/round-123/stream-456']) {
     for (const method of ['GET', 'HEAD']) {
       const res = await worker.fetch(request(path, { method }), environment({
         assets: input => {
@@ -131,7 +133,7 @@ test('website-only indexed pages, system files and transactions keep their origi
   for (const path of [
     '/sitemap.xml', '/video-sitemap.xml', '/robots.txt', '/rss.xml',
     '/.well-known/assetlinks.json', '/_next/static/image.png',
-    '/watch/round/round-123/stream-456', '/watch/creators?view=website',
+    '/watch/round/round-123/stream-456?view=website', '/watch/creators?view=website',
     '/embed/video/round/round-123/stream-456', '/events/chesscom/titled-tuesday',
     '/events/chesscom/results', '/events/chesscom/earnings', '/events/chesscom/editions/example',
     '/broadcast/name/tour1234?game=abcdefgh', '/broadcast/name/tour1234/teams',

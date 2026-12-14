@@ -1,5 +1,7 @@
 import 'package:flutter/foundation.dart';
 
+import 'package:chessever/desktop/services/broadcast_watch.dart';
+
 /// The chessever.com content pages the app carries (the website footer's
 /// About, FAQ, Privacy and Terms, plus its marketing pages), so the browser
 /// app can stand in for the website.
@@ -78,6 +80,7 @@ enum SitePage {
     ).hasMatch(normalized)) {
       return creators;
     }
+    if (parseBroadcastWatchPath(normalized) != null) return watch;
     for (final page in values) {
       if (page.path == normalized) return page;
     }
