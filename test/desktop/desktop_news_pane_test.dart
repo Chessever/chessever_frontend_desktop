@@ -7,7 +7,9 @@ import 'package:chessever/desktop/auth/web_sign_in_preview_gate.dart';
 import 'package:chessever/desktop/news/news_content.dart';
 import 'package:chessever/desktop/news/news_providers.dart';
 import 'package:chessever/desktop/news/news_repository.dart';
+import 'package:chessever/desktop/news/phone_news_card.dart';
 import 'package:chessever/desktop/panes/desktop_news_pane.dart';
+import 'package:chessever/desktop/shell/compact_web_layout.dart';
 
 Map<String, dynamic> _row(int id, String title, String body, String day) => {
   'id': id,
@@ -41,30 +43,35 @@ final _rows = [
   ),
 ];
 
-Widget _app({Widget home = const DesktopNewsPane(tabId: 'news')}) =>
-    ProviderScope(
-      overrides: [
-        desktopNewsCatalogFactoryProvider.overrideWithValue(
-          () => NewsCatalogRepository(
-            fetchOwn:
-                (offset, limit) async =>
-                    _rows.skip(offset).take(limit).toList(),
-            fetchPartners: (_, _) async => const [],
-          ),
-        ),
-        desktopNewsArticleLoaderProvider.overrideWithValue((link) async {
-          final row = _rows.where((row) => row['id'] == link.id).firstOrNull;
-          return row == null ? null : normalizeNewsRow(row);
-        }),
-        desktopNewsGroupRepositoryProvider.overrideWithValue(
+Widget _app({
+  Widget home = const DesktopNewsPane(tabId: 'news'),
+  List<Map<String, dynamic>>? rows,
+  NewsGroupRepository? groups,
+}) => ProviderScope(
+  overrides: [
+    desktopNewsCatalogFactoryProvider.overrideWithValue(
+      () => NewsCatalogRepository(
+        fetchOwn:
+            (offset, limit) async =>
+                (rows ?? _rows).skip(offset).take(limit).toList(),
+        fetchPartners: (_, _) async => const [],
+      ),
+    ),
+    desktopNewsArticleLoaderProvider.overrideWithValue((link) async {
+      final row =
+          (rows ?? _rows).where((row) => row['id'] == link.id).firstOrNull;
+      return row == null ? null : normalizeNewsRow(row);
+    }),
+    desktopNewsGroupRepositoryProvider.overrideWithValue(
+      groups ??
           NewsGroupRepository(
             fetchAnchor: (_) async => null,
             fetchRows: (_, _, _, _) async => const [],
           ),
-        ),
-      ],
-      child: MaterialApp(home: home),
-    );
+    ),
+  ],
+  child: MaterialApp(home: home),
+);
 
 Future<void> _pumpAt(WidgetTester tester, Size size) async {
   tester.view.physicalSize = size;
@@ -151,6 +158,104 @@ void main() {
     await tester.pump();
     expect(find.byKey(const ValueKey('news_row_3')), findsOneWidget);
     expect(find.textContaining('Body of the Rapid story.'), findsNothing);
+  });
+
+  testWidgets('phone news shows full-width stories and expands daily groups', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    var groupReads = 0;
+    await tester.pumpWidget(
+      _app(
+        home: const CompactWebLayout(
+          enabled: true,
+          child: DesktopNewsPane(tabId: 'news'),
+        ),
+        rows: [
+          {
+            ..._rows.first,
+            'summary': 'The final two rounds decided the title.',
+            'group_article_count': 2,
+          },
+          ..._rows.skip(1),
+        ],
+        groups: NewsGroupRepository(
+          fetchAnchor: (id) async {
+            if (id != 3) return null;
+            groupReads++;
+            return {'group_day': '2026-12-06'};
+          },
+          fetchRows:
+              (_, _, _, _) async => [
+                {
+                  'id': 2,
+                  'title': 'Earlier in this group',
+                  'feed_published_at': _rows[1]['published_at'],
+                },
+              ],
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    final first = find.byKey(const ValueKey('news_row_3'));
+    expect(
+      find.descendant(of: first, matching: find.byType(PhoneNewsCard)),
+      findsOneWidget,
+    );
+    final cover = find.descendant(
+      of: first,
+      matching: find.byType(AspectRatio),
+    );
+    final size = tester.getSize(cover);
+    expect(size.width, closeTo(356, 2));
+    expect(size.width / size.height, closeTo(16 / 9, 0.01));
+    expect(
+      tester.getTopLeft(cover).dy,
+      lessThan(tester.getTopLeft(find.text('Carlsen wins the Rapid')).dy),
+    );
+    expect(
+      find.text('The final two rounds decided the title.'),
+      findsOneWidget,
+    );
+    expect(find.text('2 articles · Latest'), findsOneWidget);
+    expect(groupReads, 0);
+
+    await tester.tap(find.text('Show all 2 articles'));
+    await tester.pumpAndSettle();
+    expect(groupReads, 1);
+    final related = find.text('Earlier in this group');
+    await tester.ensureVisible(related);
+    await tester.tap(related);
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Body of the Oro story.'), findsOneWidget);
+    await tester.tap(find.text('All news'));
+    await tester.pumpAndSettle();
+    expect(find.text('Hide articles'), findsOneWidget);
+    expect(groupReads, 1);
+  });
+
+  testWidgets('landscape phone news places two cards side by side', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(844, 390);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(
+      _app(
+        home: const CompactWebLayout(
+          enabled: true,
+          child: DesktopNewsPane(tabId: 'news'),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    final first = tester.getTopLeft(find.byKey(const ValueKey('news_row_3')));
+    final second = tester.getTopLeft(find.byKey(const ValueKey('news_row_2')));
+    expect(second.dy, first.dy);
+    expect(second.dx, greaterThan(first.dx));
   });
 
   testWidgets('an empty catalogue says so', (tester) async {
