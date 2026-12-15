@@ -37,10 +37,10 @@
     // AnalyticsService: its account/chess metadata must not enter this stream.
     (function () {
       var id = 'G-06TRX0SNEF';
-      var origin = location.origin;
-      var mounted = origin === 'https://chessever.com' &&
-        /^\/webapp(?:\/|$)/.test(location.pathname);
-      if (origin !== 'https://app.chessever.com' && origin !== 'https://chessever.com') return;
+      // The same bundle also serves Access-protected Workers.
+      var origin = 'https://chessever.com';
+      if (location.origin !== origin) return;
+      var mounted = /^\/webapp(?:\/|$)/.test(location.pathname);
       var root = origin + (mounted ? '/webapp/' : '/');
       function path() {
         return (mounted ? location.pathname.slice(7) : location.pathname).replace(/\/+$/, '') || '/';
@@ -86,6 +86,8 @@
         page_title: 'ChessEver Web App'
       };
       gtag('set', Object.assign({}, page, {
+        // Suppress initialization hits before the destination config runs.
+        send_page_view: false,
         allow_google_signals: false,
         allow_ad_personalization_signals: false,
         ads_data_redaction: true,
@@ -101,7 +103,7 @@
         allow_ad_personalization_signals: false,
         // A separate prefix isolates Flutter from the website. Preserve
         // the narrower cookie path for legacy mounted documents.
-        cookie_domain: origin === 'https://chessever.com' ? 'none' : 'app.chessever.com',
+        cookie_domain: 'none',
         cookie_path: mounted ? '/webapp/' : '/',
         cookie_prefix: 'ce_web',
         cookie_flags: 'SameSite=Lax;Secure'

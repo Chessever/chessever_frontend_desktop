@@ -1,8 +1,9 @@
 # Browser app analytics
 
 The Flutter document in `web/index.html` loads GA4 **G-06TRX0SNEF** once on
-eligible HTTPS visits to app.chessever.com, chessever.com, and the legacy
-chessever.com/webapp/ mount. The separate Next.js website keeps its own tag.
+eligible HTTPS visits to chessever.com, including the legacy /webapp/ mount.
+The app.chessever.com and uat.app.chessever.com Workers are behind Cloudflare
+Access. Even after Access sign-in these hosts load no GA tag or event hooks. The separate Next.js website keeps its own tag.
 Browser analytics has no connection to native Firebase, the Windows relay or
 account attribution. Shared controls call a typed Dart API with a native no-op.
 
@@ -63,8 +64,7 @@ these virtual paths as share links.
 In the app property create event-scoped custom dimensions for `page_name`
 (destination or current screen), `source_page` (previous screen on navigation),
 `device_layout` (compact or wide), `placement` (control surface), `variant_id`
-and `platform` (phone invitation). Use the built-in hostname dimension to
-split the two hosts. Consider marking `sign_up`, `begin_checkout` and
+and `platform` (phone invitation). Consider marking `sign_up`, `begin_checkout` and
 `download_click` as key events. Review these funnels in Explorations with
 indirect steps so intervening page views are allowed.
 
