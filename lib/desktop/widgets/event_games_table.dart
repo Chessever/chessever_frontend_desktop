@@ -8091,12 +8091,10 @@ class _BoardEventRailTabs extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Container(
+    return SizedBox(
       height: 34,
-      decoration: const BoxDecoration(
-        border: Border(bottom: BorderSide(color: kDividerColor)),
-      ),
       child: Row(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           for (final view in _BoardEventRailView.values)
             Expanded(
@@ -8166,18 +8164,24 @@ class _BoardEventRailTabState extends State<_BoardEventRailTab> {
                 alignment: Alignment.center,
                 children: [
                   Positioned.fill(
+                    left: 3,
+                    right: 3,
+                    top: 2,
+                    bottom: 2,
                     child: AnimatedContainer(
+                      key: ValueKey('event-rail-fill-${widget.view.name}'),
                       duration: const Duration(milliseconds: 100),
                       curve: Curves.easeOutCubic,
-                      margin: const EdgeInsets.symmetric(horizontal: 3),
                       decoration: BoxDecoration(
                         color:
-                            _hovered
+                            widget.selected
+                                ? kPrimaryColor.withValues(
+                                  alpha: _hovered || _focused ? 0.20 : 0.14,
+                                )
+                                : active
                                 ? kBlack3Color
-                                : widget.selected
-                                ? kPrimaryColor.withValues(alpha: 0.08)
                                 : Colors.transparent,
-                        borderRadius: BorderRadius.circular(6),
+                        borderRadius: BorderRadius.circular(8),
                       ),
                     ),
                   ),

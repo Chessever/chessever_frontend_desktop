@@ -1281,6 +1281,17 @@ void main() {
     },
   );
 
+  Rect tabFill(WidgetTester tester, String label) {
+    final fill = tester.getRect(
+      find.byKey(ValueKey('event-rail-fill-${label.toLowerCase()}')),
+    );
+    final text = tester.getRect(find.text(label));
+    expect(fill.height, 30);
+    expect(fill.center.dx, closeTo(text.center.dx, 0.5));
+    expect(fill.center.dy, closeTo(text.center.dy, 0.5));
+    return fill;
+  }
+
   testWidgets('video is separate and above the Games and Standings tabs', (
     tester,
   ) async {
@@ -1331,6 +1342,7 @@ void main() {
     final initialScroll = tester.getRect(scroll);
     expect(tester.getRect(player).bottom, lessThanOrEqualTo(initialScroll.top));
     final originalPlayer = tester.element(player);
+    final games = tabFill(tester, 'Games');
 
     playerHeight.value = 250;
     await tester.pump();
@@ -1348,11 +1360,25 @@ void main() {
           .join(' / '),
     );
 
-    await tester.tap(find.text('Standings'));
+    final standings = tabFill(tester, 'Standings');
+    expect(standings.size, games.size);
+    await tester.tapAt(standings.topCenter + const Offset(0, 2));
+    await tester.pump();
     await tester.pump(const Duration(milliseconds: 250));
     expect(tester.element(player), same(originalPlayer));
-  });
+    expect(
+      tester.widget<Text>(find.text('Standings')).style?.fontWeight,
+      FontWeight.w700,
+    );
 
+    playerHeight.value = 0;
+    await tester.pump();
+    expect(tabFill(tester, 'Standings').size, games.size);
+    final gamesBottom = tabFill(tester, 'Games').bottomCenter;
+    await tester.tapAt(gamesBottom - const Offset(0, 2));
+    await tester.pump();
+    expect(scroll, findsOneWidget);
+  });
 
   testWidgets(
     'live-first toggle keeps live boards above finished board order',
