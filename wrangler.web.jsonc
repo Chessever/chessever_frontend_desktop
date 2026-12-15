@@ -1,4 +1,6 @@
-// app.chessever.com: the desktop shell compiled to the web (lib/web/web_main.dart).
+// Cloudflare Single Redirect handles app.chessever.com before Worker Access.
+// Keep both custom domains and the Worker identity bound to the Access app.
+// legacy-app.chessever.com: the desktop shell compiled to the web (lib/web/web_main.dart).
 // Static assets from build/web; the script in web_worker/ runs only for the
 // /_img image relay, the /_broadcast/ and /_rankings/ relays, the sign-in
 // preview API, Events documents and redirects, /games/search, /webapp, and the content-hashed build files (main.dart.*,
@@ -37,7 +39,10 @@
     ]
   },
   "services": [{ "binding": "RANKINGS_SITE", "service": "chessever-web" }],
-  "routes": [{ "pattern": "app.chessever.com", "custom_domain": true }],
+  "routes": [
+    { "pattern": "legacy-app.chessever.com", "custom_domain": true },
+    { "pattern": "app.chessever.com", "custom_domain": true }
+  ],
   "ratelimits": [
     {"name": "SIGNIN_PREVIEW_RATE_LIMIT", "namespace_id": "1364546360", "simple": {"limit": 30, "period": 60}},
     {"name": "RANKING_SEARCH_LIMITER", "namespace_id": "1364546362", "simple": {"limit": 60, "period": 60}}

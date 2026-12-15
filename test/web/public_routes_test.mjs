@@ -23,6 +23,15 @@ test('document routes run the Worker first on app and staging within the route l
   for (const file of ['wrangler.web.jsonc', 'wrangler.web.uat.jsonc']) {
     const source = readFileSync(new URL(`../../${file}`, import.meta.url), 'utf8');
     const config = JSON.parse(source.replace(/^\s*\/\/.*$/gm, ''));
+    if (file === 'wrangler.web.jsonc') {
+      assert.equal(config.name, 'chessever-app');
+      assert.deepEqual(config.routes, [
+        { pattern: 'legacy-app.chessever.com', custom_domain: true },
+        { pattern: 'app.chessever.com', custom_domain: true },
+      ]);
+      assert.equal(config.workers_dev, false);
+      assert.equal(config.preview_urls, false);
+    }
     const routes = config.assets.run_worker_first;
     assert.ok(routes.length <= 100);
     const matches = (path) => routes.some((route) => new RegExp(

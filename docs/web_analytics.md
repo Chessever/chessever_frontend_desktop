@@ -2,7 +2,8 @@
 
 The Flutter document in `web/index.html` loads GA4 **G-06TRX0SNEF** once on
 eligible HTTPS visits to chessever.com, including the legacy /webapp/ mount.
-The app.chessever.com and uat.app.chessever.com Workers are behind Cloudflare
+The retired app.chessever.com redirects to chessever.com before Flutter loads.
+The legacy-app.chessever.com and uat.app.chessever.com Workers are behind Cloudflare
 Access. Even after Access sign-in these hosts load no GA tag or event hooks. The separate Next.js website keeps its own tag.
 Browser analytics has no connection to native Firebase, the Windows relay or
 account attribution. Shared controls call a typed Dart API with a native no-op.
