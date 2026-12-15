@@ -111,6 +111,11 @@ async function serveApex(request, url, env, ctx) {
     response.headers.append('Server-Timing', `event-api;dur=${Date.now() - start}`);
     return response;
   }
+  // Pricing, founding-seat inventory and Stripe checkout are owned by the
+  // website Worker; bypass static-asset lookup so GETs never wait on ASSETS.
+  if (path === '/api/pricing' || path === '/api/lifetime-seats' || path === '/api/stripe-checkout') {
+    return env.RANKINGS_SITE.fetch(request);
+  }
   if (isDocumentRequest(request)) {
     const event = await legacyEventsRedirect(request, url, env.RANKINGS_SITE, { apex: true });
     if (event) return event;

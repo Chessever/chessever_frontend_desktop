@@ -68,6 +68,8 @@ class _PlansState extends ConsumerState<SitePremiumPlans> {
   Timer? _cutoff;
   Timer? _priceRetry;
   int _priceFailures = 0;
+  Timer? _seatsRetry;
+  int _seatsFailures = 0;
   late final AppLifecycleListener _lifecycle;
 
   @override
@@ -80,12 +82,20 @@ class _PlansState extends ConsumerState<SitePremiumPlans> {
     _lifecycle = AppLifecycleListener(
       onResume: () {
         _refresh();
-        ref.invalidate(lifetimeSeatsProvider);
+        _refreshSeats();
         _retryPrices();
       },
-      onShow: _retryPrices,
+      onShow: () {
+        _retryPrices();
+        _retrySeats();
+      },
     );
     ref.listenManual(sitePremiumPricesProvider, _pricesChanged);
+    ref.listenManual(lifetimeSeatsProvider, _seatsChanged);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _retryPrices();
+      _retrySeats();
+    });
   }
 
   void _refresh() {
@@ -115,12 +125,46 @@ class _PlansState extends ConsumerState<SitePremiumPlans> {
     });
   }
 
+  void _seatsChanged(AsyncValue<int>? _, AsyncValue<int> next) {
+    if (next.isLoading) return;
+    _seatsRetry?.cancel();
+    if (!next.hasError) {
+      _seatsFailures = 0;
+      return;
+    }
+    final wait = sitePremiumPriceBackoff(_seatsFailures++);
+    _seatsRetry = Timer(wait, () {
+      final state = SchedulerBinding.instance.lifecycleState;
+      if (state != AppLifecycleState.hidden &&
+          state != AppLifecycleState.paused) {
+        _retrySeats();
+      }
+    });
+  }
+
   void _retryPrices() {
     if (!mounted) return;
     final prices = ref.read(sitePremiumPricesProvider);
     if (prices.hasError && !prices.isLoading) {
       _priceRetry?.cancel();
       ref.invalidate(sitePremiumPricesProvider);
+    }
+  }
+
+  void _refreshSeats() {
+    if (!mounted) return;
+    if (!ref.read(lifetimeSeatsProvider).isLoading) {
+      _seatsRetry?.cancel();
+      ref.invalidate(lifetimeSeatsProvider);
+    }
+  }
+
+  void _retrySeats() {
+    if (!mounted) return;
+    final seats = ref.read(lifetimeSeatsProvider);
+    if (seats.hasError && !seats.isLoading) {
+      _seatsRetry?.cancel();
+      ref.invalidate(lifetimeSeatsProvider);
     }
   }
 
@@ -205,7 +249,7 @@ class _PlansState extends ConsumerState<SitePremiumPlans> {
       clearPendingPremiumPlan();
       WebEvent.checkoutError.track(WebPlacement.premium);
       if (mounted) {
-        if (_plan == _Plan.lifetime) ref.invalidate(lifetimeSeatsProvider);
+        if (_plan == _Plan.lifetime) _refreshSeats();
         _problem =
             error is PremiumCheckoutProblem
                 ? error.message
@@ -225,6 +269,7 @@ class _PlansState extends ConsumerState<SitePremiumPlans> {
   void dispose() {
     _cutoff?.cancel();
     _priceRetry?.cancel();
+    _seatsRetry?.cancel();
     _lifecycle.dispose();
     super.dispose();
   }
@@ -526,7 +571,7 @@ class _PlansState extends ConsumerState<SitePremiumPlans> {
                       DesktopKeyboardAction(
                         label: 'Retry seat count',
                         focusRingRadius: 4,
-                        onPress: () => ref.invalidate(lifetimeSeatsProvider),
+                        onPress: _retrySeats,
                         child: const Padding(
                           padding: EdgeInsets.symmetric(vertical: 8),
                           child: Text('Retry', style: TextStyle(color: _cyan)),

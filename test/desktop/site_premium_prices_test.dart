@@ -153,6 +153,38 @@ void main() {
         greaterThanOrEqualTo(const Duration(seconds: 11)),
       );
     });
+
+    test(
+      'lifetime inventory retries timeouts, server errors and challenge pages',
+      () async {
+        final calls = <int>[];
+        final replies = <Object>[
+          '<!DOCTYPE html><title>Just a moment...</title>',
+          'slow',
+          {'error': 'busy'},
+          {'total': 100, 'remaining': 91},
+        ];
+        final client = MockClient((request) async {
+          final reply = replies[calls.length.clamp(0, replies.length - 1)];
+          calls.add(calls.length);
+          if (reply == 'slow') return Completer<http.Response>().future;
+          if (reply is String) return http.Response(reply, 403);
+          final map = reply as Map<String, Object?>;
+          return http.Response(
+            jsonEncode(map),
+            map.containsKey('remaining') ? 200 : 503,
+          );
+        });
+        addTearDown(client.close);
+        final remaining = await fetchLifetimeSeatsWithRetry(
+          client,
+          delays: const [Duration.zero, Duration.zero, Duration.zero],
+          timeout: const Duration(milliseconds: 20),
+        );
+        expect(remaining, 91);
+        expect(calls, hasLength(4));
+      },
+    );
   });
 
   test('holiday discount rounds in cents on the first full invoice', () {

@@ -12,17 +12,20 @@ import 'package:http/http.dart' as http;
 ///
 /// The quote only labels the offer. Checkout reprices on the server and
 /// shows the final amount on Stripe, so a missing quote must never block it.
-final sitePremiumPricesProvider = FutureProvider.autoDispose<SitePremiumPrices>(
-  (ref) {
-    final client = http.Client();
-    var alive = true;
-    ref.onDispose(() {
-      alive = false;
-      client.close();
-    });
-    return fetchSitePremiumPricesWithRetry(client, alive: () => alive);
-  },
-);
+///
+/// Kept alive across the session (not autoDispose) so the initial startup
+/// handoff from `WebSignInPreviewGate` to `DesktopShell` and workspace tab
+/// switches do not abort an in-flight `/api/pricing` request or discard the
+/// resolved quote.
+final sitePremiumPricesProvider = FutureProvider<SitePremiumPrices>((ref) {
+  final client = http.Client();
+  var alive = true;
+  ref.onDispose(() {
+    alive = false;
+    client.close();
+  });
+  return fetchSitePremiumPricesWithRetry(client, alive: () => alive);
+});
 
 @immutable
 class SitePremiumPrices {
@@ -59,6 +62,25 @@ const sitePremiumPriceRetryDelays = [
   Duration(seconds: 3),
 ];
 
+Future<T> _withRetry<T>(
+  Future<T> Function() run, {
+  required String cancelledMessage,
+  bool Function()? alive,
+  List<Duration> delays = sitePremiumPriceRetryDelays,
+}) async {
+  for (var attempt = 0; ; attempt++) {
+    try {
+      return await run();
+    } catch (_) {
+      if (attempt >= delays.length || !(alive?.call() ?? true)) rethrow;
+    }
+    await Future<void>.delayed(delays[attempt]);
+    if (!(alive?.call() ?? true)) {
+      throw StateError(cancelledMessage);
+    }
+  }
+}
+
 /// Retries slow answers, server errors and challenge pages (HTML, which
 /// fails to decode). An attempt stops once [alive] turns false.
 @visibleForTesting
@@ -67,19 +89,12 @@ Future<SitePremiumPrices> fetchSitePremiumPricesWithRetry(
   bool Function()? alive,
   List<Duration> delays = sitePremiumPriceRetryDelays,
   Duration timeout = sitePremiumPriceTimeout,
-}) async {
-  for (var attempt = 0; ; attempt++) {
-    try {
-      return await fetchSitePremiumPrices(client, timeout: timeout);
-    } catch (_) {
-      if (attempt >= delays.length || !(alive?.call() ?? true)) rethrow;
-    }
-    await Future<void>.delayed(delays[attempt]);
-    if (!(alive?.call() ?? true)) {
-      throw StateError('Regional price lookup cancelled.');
-    }
-  }
-}
+}) => _withRetry(
+  () => fetchSitePremiumPrices(client, timeout: timeout),
+  cancelledMessage: 'Regional price lookup cancelled.',
+  alive: alive,
+  delays: delays,
+);
 
 @visibleForTesting
 Future<SitePremiumPrices> fetchSitePremiumPrices(
@@ -128,21 +143,44 @@ bool _validPrice(num value) =>
 const lifetimeSeatTotal = 100;
 
 /// Inventory failures must not delay regional quotes or other plans.
-final lifetimeSeatsProvider = FutureProvider.autoDispose<int>((ref) {
+/// Kept alive across the session (not autoDispose) so the startup handoff from
+/// `WebSignInPreviewGate` to `DesktopShell` does not cancel the in-flight read;
+/// `SitePremiumPlans` refreshes it on resume when no load is in flight.
+final lifetimeSeatsProvider = FutureProvider<int>((ref) {
   final client = http.Client();
-  ref.onDispose(client.close);
-  return fetchLifetimeSeats(client);
+  var alive = true;
+  ref.onDispose(() {
+    alive = false;
+    client.close();
+  });
+  return fetchLifetimeSeatsWithRetry(client, alive: () => alive);
 });
 
 @visibleForTesting
-Future<int> fetchLifetimeSeats(http.Client client) async {
+Future<int> fetchLifetimeSeatsWithRetry(
+  http.Client client, {
+  bool Function()? alive,
+  List<Duration> delays = sitePremiumPriceRetryDelays,
+  Duration timeout = sitePremiumPriceTimeout,
+}) => _withRetry(
+  () => fetchLifetimeSeats(client, timeout: timeout),
+  cancelledMessage: 'Lifetime inventory lookup cancelled.',
+  alive: alive,
+  delays: delays,
+);
+
+@visibleForTesting
+Future<int> fetchLifetimeSeats(
+  http.Client client, {
+  Duration timeout = sitePremiumPriceTimeout,
+}) async {
   const path = '/api/lifetime-seats';
   final response = await client
       .get(
         kIsWeb ? Uri.base.resolve(path) : Uri.https('chessever.com', path),
         headers: const {'accept': 'application/json'},
       )
-      .timeout(const Duration(seconds: 5));
+      .timeout(timeout);
   if (response.statusCode != 200) {
     throw StateError('Lifetime inventory unavailable');
   }

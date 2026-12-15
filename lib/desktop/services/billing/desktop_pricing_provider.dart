@@ -42,7 +42,7 @@ Future<DesktopResolvedPricing> resolveDesktopPricing({
     // Use the same country cookie as Stripe checkout. Never sell a fallback
     // price from device storage when the website cannot confirm the quote.
     final body = await (fetchApiBody ?? _fetchPricingApiBody)().timeout(
-      const Duration(seconds: 8),
+      const Duration(seconds: 12),
     );
     final resolved = parsePricingApiBody(body);
     if (resolved == null ||

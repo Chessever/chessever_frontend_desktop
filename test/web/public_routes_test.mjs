@@ -403,3 +403,30 @@ test('Lifetime inventory uses the website service on all web hosts', async () =>
     assert.deepEqual(await response.json(), { total: 100, remaining: 63 });
   }
 });
+
+test('apex pricing, lifetime inventory and checkout bypass static asset lookups', async () => {
+  const assets = () => assert.fail('Unexpected asset request');
+  for (const path of ['/api/pricing', '/api/lifetime-seats']) {
+    const response = await worker.fetch(request(path), environment({
+      assets,
+      website: input => {
+        assert.equal(input.url, apex + path);
+        return Response.json({ ok: true });
+      },
+    }));
+    assert.deepEqual(await response.json(), { ok: true }, path);
+  }
+  const checkout = await worker.fetch(request('/api/stripe-checkout', {
+    method: 'POST',
+    headers: { authorization: 'Bearer example', 'content-type': 'application/json' },
+    body: JSON.stringify({ interval: 'year' }),
+  }), environment({
+    assets,
+    website: input => {
+      assert.equal(input.url, apex + '/api/stripe-checkout');
+      assert.equal(input.method, 'POST');
+      return Response.json({ url: 'https://checkout.stripe.com/c/pay/example' });
+    },
+  }));
+  assert.deepEqual(await checkout.json(), { url: 'https://checkout.stripe.com/c/pay/example' });
+});

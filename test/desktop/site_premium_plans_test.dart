@@ -519,6 +519,79 @@ void main() {
       await t.pumpAndSettle();
       expect(find.text(r'$1.95'), findsOneWidget);
     });
+
+    testWidgets(
+      'Remounting during startup handoff reuses in-flight price and seat loads without cancelling',
+      (t) async {
+        t.view.devicePixelRatio = 1;
+        t.view.physicalSize = const Size(1240, 880);
+        addTearDown(t.view.reset);
+
+        var priceCalls = 0;
+        var seatCalls = 0;
+        final pendingPrice = Completer<SitePremiumPrices>();
+        final pendingSeats = Completer<int>();
+        final showPlans = ValueNotifier<bool>(true);
+        addTearDown(showPlans.dispose);
+
+        await t.pumpWidget(
+          ProviderScope(
+            overrides: [
+              sitePremiumClockProvider.overrideWithValue(
+                () => DateTime.utc(2026, 12, 15),
+              ),
+              sitePremiumPricesProvider.overrideWith((_) {
+                priceCalls++;
+                return pendingPrice.future;
+              }),
+              lifetimeSeatsProvider.overrideWith((_) {
+                seatCalls++;
+                return pendingSeats.future;
+              }),
+            ],
+            child: MaterialApp(
+              debugShowCheckedModeBanner: false,
+              home: Scaffold(
+                backgroundColor: kBackgroundColor,
+                body: ValueListenableBuilder<bool>(
+                  valueListenable: showPlans,
+                  builder:
+                      (_, visible, _) =>
+                          visible
+                              ? SitePageView(
+                                document: kPremiumPage,
+                                onOpenLink: (_, _) async {},
+                              )
+                              : const SizedBox.shrink(),
+                ),
+              ),
+            ),
+          ),
+        );
+        await t.pump();
+        expect(priceCalls, 1);
+        expect(seatCalls, 1);
+
+        // Simulate preview gate unmounting and workspace shell mounting.
+        showPlans.value = false;
+        await t.pump();
+        showPlans.value = true;
+        await t.pump();
+
+        // Resuming the app while seat inventory is still loading must not cancel it.
+        t.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+        await t.pump();
+
+        expect(priceCalls, 1);
+        expect(seatCalls, 1);
+
+        pendingPrice.complete(SitePremiumPrices(DesktopPricing.prices[1]!));
+        pendingSeats.complete(91);
+        await t.pumpAndSettle();
+        expect(find.text(r'$6.08'), findsOneWidget);
+        expect(find.text('91 left'), findsOneWidget);
+      },
+    );
   });
 }
 
