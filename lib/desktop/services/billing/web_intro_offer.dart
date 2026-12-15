@@ -54,3 +54,11 @@ final webIntroOfferProvider = FutureProvider.autoDispose
       if (!account.isSignedIn || account.staleSession) return null;
       return DesktopBillingService.instance.fetchWebIntroOffer(tier);
     });
+
+/// The account whose checkout refused the first-month offer.
+///
+/// The live quote has answered "eligible" while checkout answered
+/// `intro_offer_unavailable` for the same account (2026-12-15). Quoting it
+/// again would show $0.99 next to a checkout that cannot charge it, so the
+/// paywall stops showing the offer to that account until the app restarts.
+final webIntroOfferRefusedProvider = StateProvider<String?>((ref) => null);

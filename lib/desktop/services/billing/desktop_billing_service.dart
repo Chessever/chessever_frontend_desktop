@@ -329,6 +329,7 @@ class DesktopBillingService {
                 ? failure['message'] as String
                 : 'The introductory offer changed. Review the updated price before continuing.',
             refreshOffer: true,
+            refused: code == 'intro_offer_unavailable',
           );
         }
       }
@@ -448,9 +449,18 @@ class DesktopCheckoutException implements Exception {
 /// An advertised first-month offer was refused or no longer matches checkout.
 /// The caller must show refreshed terms and wait for another explicit click.
 class DesktopIntroOfferException extends DesktopCheckoutException {
-  const DesktopIntroOfferException(super.message, {required this.refreshOffer});
+  const DesktopIntroOfferException(
+    super.message, {
+    required this.refreshOffer,
+    this.refused = false,
+  });
 
   final bool refreshOffer;
+
+  /// Checkout will not grant the offer to this account (`intro_offer_unavailable`).
+  /// The quote can still call the account eligible, so the paywall stops
+  /// showing the offer instead of quoting it again.
+  final bool refused;
 }
 
 @immutable

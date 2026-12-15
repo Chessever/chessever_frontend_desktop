@@ -40,8 +40,11 @@ sign-in separately.
 ## Website holiday strip (23.6.44)
 
 The browser shell reserves 36 px above the workspace for the website's
-holiday strip. Both signed-out and signed-in visitors see it. The discount
-links to chessever.com/premium and the gift button links to chessever.com/gift.
+holiday strip. Both signed-out and signed-in visitors see it. During the sale
+it offers HOLIDAYS27 for both buyers: the discount and Get Premium link to
+chessever.com/premium (always without a query, which would reach the old
+website), and Give Premium links to chessever.com/gift. Phones keep both
+buttons and drop the sentence below 440 px.
 The gift-only strip replaces the sale at 05:59 UTC on January 1, 2027 and
 disappears at 05:59 UTC on January 8. Closing the strip saves the dismissal
 in the current browser across both messages. Keep `lib/web/holiday_strip.dart`,
@@ -96,6 +99,17 @@ In the browser, Upgrade asks guests to sign in within the app, checks for an
 existing membership and sends the chosen plan to the website's authenticated
 checkout endpoint. Only a validated Stripe URL opens. A full-page sign-in
 can restore the selection and requires another tap to start checkout.
+During the holiday sale (`HolidayPhase.sale`), monthly and annual checkout
+asks for `promo_code: holidays27` unless a partner code is attached; Lifetime
+never does. The checkout service applies it only when the code exists in its
+discount-code table; otherwise the buyer enters it on Stripe, as the page says.
+A feature's Premium prompt in the browser sends the reader to this page with
+the chosen plan selected (it no longer opens the old website's
+`/premium?interval=…`, where the reader was signed out). The browser does not
+offer the first-month $0.99 price: this checkout has no such offer, and on
+2026-12-15 the checkout service refused it to every account while its quote
+still called them eligible. Desktop website downloads hide the offer for an
+account once checkout refuses it.
 Campaign links, receipts and store-specific billing retain their existing
 flows. Watch uses the website's
 section tabs, language filter, and expandable thumbnail cards. The public

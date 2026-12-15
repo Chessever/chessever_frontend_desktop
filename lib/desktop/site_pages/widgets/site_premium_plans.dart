@@ -168,11 +168,15 @@ class _PlansState extends ConsumerState<SitePremiumPlans> {
       final prices = ref.read(sitePremiumPricesProvider).valueOrNull;
       if (prices == null) _retryPrices();
       final attribution = readPremiumAttribution();
+      final onSale =
+          HolidayPhase.at(ref.read(sitePremiumClockProvider)()) ==
+          HolidayPhase.sale;
       final url = await checkout.create(
         account: account,
         interval: interval,
         attribution: attribution,
         stillHere: _stillHere,
+        saleCode: onSale ? HolidayPhase.saleCode : null,
       );
       if (!_stillHere()) return;
       if (account != checkout.accountId) throw PremiumCheckoutProblem.signedOut;
