@@ -1,3 +1,4 @@
+import { homeHead } from '../web/home_seo.js';
 import { GIFT_CHECKOUT_PATH, relayGiftCheckout } from './gift_checkout.js';
 import { relayRankings } from './rankings_relay.js';
 import { appRatings } from './app_ratings.js';
@@ -182,11 +183,9 @@ async function serveAppDocument(request, url, env) {
   // as its own chunk so a slow catalog response cannot hold up Flutter startup.
   let shell = request.method === 'HEAD' ? '' : await asset.text();
   if (page?.period) {
-    const title = page.canonical.endsWith('?tab=current')
-      ? 'Live Chess Tournaments, Games & Results | ChessEver'
-      : 'ChessEver | Live Chess, Games & Results';
-    shell = shell.replace('<title>ChessEver</title>',
-      `<title>${title}</title><link rel="canonical" href="${page.canonical}">`);
+    shell = shell.replace(/<meta name="description"[^>]*>/, '')
+      .replace('<title>ChessEver</title>',
+        `<title>${page.title.replaceAll('&', '&amp;')}</title>\n${homeHead(page)}`);
   }
   const marker = '<div id="public-page-preview">';
   const offset = shell.indexOf(marker);

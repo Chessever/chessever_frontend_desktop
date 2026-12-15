@@ -12,7 +12,7 @@ const document = (path, init) => pageDocument(request(path, init), new URL(APP +
 
 test('routes marketing, news, rankings, games, and player tabs through the public site', () => {
   for (const [path, source] of [
-    ['/', '/broadcast'], ['/home?tab=for-you', '/broadcast'], ['/desktop', '/desktop'], ['/faq', '/faq'],
+    ['/desktop', '/desktop'], ['/faq', '/faq'],
     ['/news/123/chess-news', '/news/123/chess-news'], ['/memorial', '/memorial'],
     ['/collections/published-chess-book', '/collections/published-chess-book'],
     ['/chess-players/country/india?list=rapid&email=private@example.org', '/chess-players/country/india?list=rapid'],
@@ -146,4 +146,63 @@ test('public ranking rows are linked, escaped and available when the article is 
   assert.match(html, /href="player\/magnus-carlsen\/1503014">GM Magnus Carlsen/);
   assert.match(html, /<td>2800<\/td>/);
   assert.doesNotMatch(html, /private@example|javascript:bad|<script>bad/);
+});
+
+test('Home sends complete, distinct metadata before Flutter on both production hosts', async () => {
+  for (const origin of [SITE, APP]) {
+    const titles = new Set();
+    for (const tab of ['', 'current', 'past', 'upcoming']) {
+      const path = tab ? '/?tab=' + tab : '/';
+      const canonical = SITE + path;
+      const response = await worker.fetch(new Request(origin + path + (tab ? '&' : '?') + 'q=private-query'), {
+        WEB_APEX_CUTOVER: '1',
+        ASSETS: { fetch: () => new Response(shell, { headers: { 'Content-Type': 'text/html' } }) },
+        RANKINGS_SITE: { fetch: () => Response.json({ groups: [] }) },
+      });
+      assert.equal(response.status, 200);
+      assert.equal(response.headers.get('Link'), '<' + canonical + '>; rel="canonical"');
+      const html = await response.text();
+      const head = html.split('</head>')[0];
+      const one = pattern => {
+        const hits = [...head.matchAll(pattern)];
+        assert.equal(hits.length, 1, String(pattern));
+        return hits[0][1];
+      };
+      const title = one(/<title>([^<]+)<\/title>/g);
+      titles.add(title);
+      const description = one(/<meta name="description" content="([^"]+)"/g);
+      assert.equal(one(/<link rel="canonical" href="([^"]+)"/g), canonical);
+      assert.equal(one(/property="og:url" content="([^"]+)"/g), canonical);
+      assert.match(one(/name="robots" content="([^"]+)"/g), /^index, follow, max-image-preview:large/);
+      assert.equal(one(/name="twitter:card" content="([^"]+)"/g), 'summary_large_image');
+      for (const field of ['og', 'twitter']) {
+        assert.equal(one(new RegExp(field + ':title" content="([^"]+)"', 'g')), title);
+        assert.equal(one(new RegExp(field + ':description" content="([^"]+)"', 'g')), description);
+        assert.equal(one(new RegExp(field + ':image" content="([^"]+)"', 'g')),
+          SITE + '/api/og/card?kind=' + (tab ? 'broadcasts' : 'brand'));
+      }
+      const graph = JSON.parse(one(/<script type="application\/ld\+json"[^>]*>([^<]+)<\/script>/g))['@graph'];
+      assert.deepEqual(graph.map(node => node['@type']), ['Organization', 'WebSite', 'CollectionPage']);
+      assert.equal(graph[2].url, canonical);
+      assert.equal(graph[2].description, description);
+      assert.equal(graph[2].name, title.replaceAll('&amp;', '&'));
+      assert.ok(html.includes('<h1>' + title.split(' | ')[0] + '</h1>'));
+      assert.doesNotMatch(head, /private-query|chessever\.com\/broadcast["<]/);
+    }
+    assert.equal(titles.size, 4);
+  }
+});
+
+test('Home keeps crawlable links when the catalog fails and does not leak tags to other pages', async () => {
+  const env = {
+    ASSETS: { fetch: () => new Response(shell, { headers: { 'Content-Type': 'text/html' } }) },
+    RANKINGS_SITE: { fetch: () => new Response(null, { status: 503 }) },
+  };
+  const home = await (await worker.fetch(request('/'), env)).text();
+  assert.match(home, /href="events">Browse chess events/);
+  assert.match(home, /href="\.\/\?tab=current"/);
+  for (const path of ['/news', '/folders/private', '/?code=oauth']) {
+    const html = await (await worker.fetch(request(path), env)).text();
+    assert.doesNotMatch(html, /data-home-seo|property="og:site_name"/);
+  }
 });

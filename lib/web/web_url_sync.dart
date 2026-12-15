@@ -244,6 +244,7 @@ class WebUrlSync {
     } else {
       web.window.history.pushState(state, '', url);
     }
+    web.window.dispatchEvent(web.Event('chessever-location'));
   }
 
   static Future<void> start(
