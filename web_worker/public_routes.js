@@ -46,7 +46,7 @@ const MIGRATED_DETAILS = [
   /^\/events\/(?!chesscom(?:\/|$))[\w~.-]+(?:\/(?:about|games|players|results|schedule|news))?$/,
   /^\/chess-players\/[a-z0-9-]+$/,
   /^\/chess-players\/country\/[a-z0-9-]+(?:\/news)?$/,
-  /^\/player\/[^/]+\/(?:\d+(?:-reused)?|memorial-[a-f0-9]{16})(?:\/(?:about|games|events|news))?$/,
+  /^\/player\/[^/]+\/(?:\d+(?:-reused)?|memorial-[a-f0-9]{16})(?:\/(?:overview|about|games|events|news))?$/,
   /^\/games\/[\w-]+$/,
   /^\/(?:collections|books|databases|folders)\/[^/]+$/,
   /^\/broadcast\/[\w~-]+\/[\w~-]+(?:\/(?:round|player|team)\/[^/]+)?$/,

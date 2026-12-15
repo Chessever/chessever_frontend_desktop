@@ -84,7 +84,7 @@ test('every carried SitePage loads Flutter on its exact public path', async () =
     '/events/chesscom/editions/titled-tuesday-2026-12-01',
     '/events/chesscom/players/hikaru-nakamura', '/watch/creators/language/french?gender=women&q=Botez',
     '/events/example/games?round=round-2', '/chess-players/country/india/news?page=2',
-    '/player/magnus-carlsen/1503014/games', '/news', '/news/123/old-slug',
+    '/player/magnus-carlsen/1503014/overview', '/player/magnus-carlsen/1503014/games', '/news', '/news/123/old-slug',
     '/news/partners/rookreview/456/story-title',
     '/watch/group/club-open/youtube-sample-id', '/watch/tour/event-123/twitch-channel',
     '/watch/round/round-123/stream-456']) {

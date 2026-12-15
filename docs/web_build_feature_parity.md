@@ -506,9 +506,10 @@ site redirects and real 404s for unported routes, including Auxiliary News,
 Discovery, gift receipts and claims, pricing and account checkout, sitemaps,
 robots.txt, feeds, app association files, downloads and website APIs. The
 Flutter shell still requires sign-in for protected workspaces. The Events
-directory and event details render their public preview through the website
-service binding on direct visits. In-app navigation and interactive boards
-are handled by Flutter.
+directory, event details, and public player overviews render a preview through
+the website service binding on direct visits. The player preview reuses the
+website's profile and breadcrumb structured data. Flutter handles in-app
+navigation and interactive boards.
 
 For the release, move the existing `chessever.com/*` route from
 `chessever-web` to the apex app Worker and remove that route from the old
