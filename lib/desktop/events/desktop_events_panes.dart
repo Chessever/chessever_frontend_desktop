@@ -13,6 +13,7 @@ import 'package:url_launcher/url_launcher.dart';
 
 import 'package:chessever/web/web_analytics.dart';
 import 'package:chessever/desktop/events/desktop_events.dart';
+import 'package:chessever/desktop/events/event_board_timing.dart';
 import 'package:chessever/desktop/events/event_detail_request.dart';
 import 'package:chessever/desktop/events/event_month_filter.dart';
 import 'package:chessever/desktop/events/event_artwork.dart';
@@ -272,6 +273,11 @@ class DesktopEventDetailPane extends HookConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final retained =
         useRef<({EventDetailsRequest request, EventDetails details})?>(null);
+    // The directory opens a bare URL. Its response already contains Games
+    // when that is the default section. Keep the *same* provider subscribed
+    // only across this tab's exact URL replacement, never across navigation.
+    final gamesHandoff =
+        useRef<({EventLocation target, EventDetailsRequest request})?>(null);
     final preview = ref.watch(
       eventPreviewByTabProvider.select((values) => values[tabId]),
     );
@@ -286,6 +292,9 @@ class DesktopEventDetailPane extends HookConsumerWidget {
     );
     final opening = preview?.opening;
     final broadcast = useRef<_BroadcastPreview?>(null);
+    if (opening != null || gamesHandoff.value?.target != location) {
+      gamesHandoff.value = null;
+    }
 
     // Share the requests already needed for the first board. Subscribe from
     // the first primary frame so an auto-disposed round list isn't read twice.
@@ -374,7 +383,7 @@ class DesktopEventDetailPane extends HookConsumerWidget {
     }
 
     if (location == null) return notFound();
-    final request = detailsForEvent(location);
+    final request = gamesHandoff.value?.request ?? detailsForEvent(location);
     final detail = ref.watch(eventDetailsProvider(request));
     final catalog = detail.valueOrNull;
     final section = catalog?.sectionFor(location) ?? location.section;
@@ -396,6 +405,20 @@ class DesktopEventDetailPane extends HookConsumerWidget {
         active && singleGroup != null && singleGroup.isNotEmpty
             ? ref.watch(initialGroupToursProvider(singleGroup)).valueOrNull
             : null;
+    // Overlap only the small metadata reads with a slow catalog. A group
+    // hint can be stale. Never start the games loader on a guessed tour.
+    if (members != null &&
+        catalog == null &&
+        detail.isLoading &&
+        singleGroup != null &&
+        members.any((item) => item.groupBroadcastId == singleGroup)) {
+      ref.watch(_eventBroadcastProvider(singleGroup));
+      ref.watch(liveRoundsIdProvider.future);
+      final onlyTour = members.singleOrNull;
+      if (onlyTour != null && onlyTour.id.isNotEmpty) {
+        ref.watch(initialTourRoundsProvider(onlyTour.id));
+      }
+    }
     String? verifiedGroup(String? selected) =>
         selected != null &&
                 members != null &&
@@ -501,25 +524,57 @@ class DesktopEventDetailPane extends HookConsumerWidget {
             _EventDetailLoading(key: ValueKey(request), onRetry: retry),
             loading: true,
           ),
-      error:
-          (error, _) => pending(
-            _EventsMessage(
-              error is TimeoutException
-                  ? 'The event took too long to load.'
-                  : 'Couldn’t load event details.',
-              onRetry: retry,
-            ),
+      error: (error, _) {
+        if (directory) {
+          ref
+              .read(eventBoardTimingProvider)
+              .detailFailed(tabId, timedOut: error is TimeoutException);
+        }
+        return pending(
+          _EventsMessage(
+            error is TimeoutException
+                ? 'The event took too long to load.'
+                : 'Couldn’t load event details.',
+            onRetry: retry,
           ),
+        );
+      },
       data: (details) {
+        if (directory) {
+          final timing = ref.read(eventBoardTimingProvider);
+          if (details == null) {
+            timing.detailFailed(tabId, timedOut: false);
+          } else if (details.tour == null ||
+              details.sectionFor(location) != EventSection.games) {
+            timing.cancel(tabId);
+          } else {
+            timing.detailsReady(tabId);
+          }
+        }
         if (details == null) {
+          gamesHandoff.value = null;
           retained.value = null;
           return notFound();
+        }
+        if (location.section == null &&
+            location.coverage == null &&
+            location.tour == null &&
+            location.round == null &&
+            !location.combined &&
+            details.card.slug == location.slug &&
+            details.initialSection == EventSection.games &&
+            details.sections.contains(EventSection.games)) {
+          gamesHandoff.value = (
+            target: selectEventSection(location, EventSection.games),
+            request: request,
+          );
         }
         retained.value = (request: request, details: details);
         return _EventPage(
           tabId: tabId,
           location: location,
           details: details,
+          detailRequest: request,
           directoryGroupId: verifiedGroup(details.tour),
           broadcast: source?.tour.id == details.tour ? source : null,
           retryRefresh: detail.hasError && !detail.isLoading ? retry : null,
@@ -636,6 +691,7 @@ class _EventPage extends HookConsumerWidget {
     required this.tabId,
     required this.location,
     required this.details,
+    this.detailRequest,
     this.pendingContent,
     this.opening,
     this.provisional = false,
@@ -647,6 +703,7 @@ class _EventPage extends HookConsumerWidget {
   final String tabId;
   final EventLocation location;
   final EventDetails details;
+  final EventDetailsRequest? detailRequest;
   final Widget? pendingContent;
   final HomeEventOpening? opening;
   final bool provisional;
@@ -673,14 +730,14 @@ class _EventPage extends HookConsumerWidget {
       // A roster may be published before a tour is linked. Only refresh the
       // active event while waiting for its first broadcast.
       if (!waitingForTour) return null;
-      final request = detailsForEvent(location);
+      final request = detailRequest ?? detailsForEvent(location);
       final timer = Timer.periodic(const Duration(minutes: 1), (_) {
         if (!ref.read(eventDetailsProvider(request)).isLoading) {
           ref.invalidate(eventDetailsProvider(request));
         }
       });
       return timer.cancel;
-    }, [waitingForTour, location]);
+    }, [waitingForTour, location, detailRequest]);
     final participantPage =
         section == EventSection.players &&
         details.hasStandings &&

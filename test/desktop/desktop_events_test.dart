@@ -48,6 +48,7 @@ import 'package:chessever/screens/tour_detail/games_tour/providers/games_app_bar
 import 'package:chessever/screens/tour_detail/provider/tour_detail_screen_provider.dart';
 import 'package:chessever/screens/tour_detail/games_tour/providers/games_tour_provider.dart';
 import 'package:chessever/screens/tour_detail/games_tour/providers/live_rounds_id_provider.dart';
+import 'package:chessever/web/web_analytics.dart';
 
 http.Response directoryResponse(
   String title, {
@@ -1506,6 +1507,7 @@ void main() {
     bool slowStandings = false,
     bool failCatalog = false,
     List<String>? directoryGroups,
+    Duration catalogDelay = const Duration(milliseconds: 240),
     bool holdPrimary = false,
   }) async {
     await tester.binding.setSurfaceSize(
@@ -1518,14 +1520,16 @@ void main() {
     var catalog = Completer<http.Response>();
     final scores = Completer<http.Response>();
     final requests = <(String, String?)>[];
+    final detailQueries = <Map<String, String>>[];
     final groupRequests = <String>[];
     final tourRequests = <String>[];
     final directory = directoryGroups != null;
-    final rounds = _EventRounds();
+    const delay = Duration(milliseconds: 240);
+    final slowCatalog = catalogDelay > delay;
+    final rounds = _EventRounds(delay: slowCatalog ? delay : null);
     final primary = holdPrimary ? Completer<void>() : null;
     final shots = Platform.environment['EVENT_BOARD_SHOTS_DIR'];
     if (shots != null) await tester.runAsync(loadPhoneFonts);
-    const delay = Duration(milliseconds: 240);
     Future<void> unmountBoards() async {
       await tester.pumpWidget(const SizedBox.shrink());
       // Let the round picker finish its existing scroll-attachment retries.
@@ -1571,17 +1575,40 @@ void main() {
     ];
     final container = ProviderContainer(
       overrides: [
+        if (directory) favoriteEventsProvider.overrideWith(_Stars.new),
         desktopEventsReaderProvider.overrideWithValue(
           DesktopEventsReader(
-            MockClient(
-              (request) =>
-                  request.url.path.endsWith('/resolve')
-                      ? resolver.future
-                      : slowStandings &&
-                          request.url.queryParameters['section'] == 'players'
-                      ? scores.future
-                      : catalog.future,
-            ),
+            MockClient((request) {
+              if (request.url.path.endsWith('/resolve')) return resolver.future;
+              if (request.url.path.endsWith('/directory')) {
+                return Future.value(
+                  http.Response(
+                    jsonEncode({
+                      'view': 'timeline',
+                      'groups': [
+                        {
+                          'title': 'Live now',
+                          'cards': [
+                            {
+                              'title': 'League',
+                              'slug': 'league',
+                              'state': 'live',
+                              'groupIds': directoryGroups,
+                            },
+                          ],
+                        },
+                      ],
+                    }),
+                    200,
+                  ),
+                );
+              }
+              final query = request.url.queryParameters;
+              detailQueries.add(query);
+              return slowStandings && query['section'] == 'players'
+                  ? scores.future
+                  : catalog.future;
+            }),
           ),
         ),
         groupBroadcastRepositoryProvider.overrideWithValue(
@@ -1658,22 +1685,11 @@ void main() {
                       ),
                     );
                   }
+                  if (directory) {
+                    return const DesktopEventsPane(tabId: 'directory');
+                  }
                   return TextButton(
                     onPressed: () {
-                      if (directory) {
-                        final card = EventCardData({
-                          'slug': 'league',
-                          'title': 'League',
-                          'state': 'live',
-                          'groupIds': directoryGroups,
-                        });
-                        openEventLocation(
-                          container,
-                          parseEventLocation(Uri.parse('/events/league'))!,
-                          card: card,
-                        );
-                        return;
-                      }
                       setActiveTournament(
                         ref,
                         GroupEventCardModel.fromGroupBroadcast(group, [
@@ -1682,9 +1698,7 @@ void main() {
                         preferEventRoute: true,
                       );
                     },
-                    child: Text(
-                      directory ? 'Open from Events' : 'Open from Home',
-                    ),
+                    child: const Text('Open from Home'),
                   );
                 },
               ),
@@ -1693,10 +1707,21 @@ void main() {
         ),
       ),
     );
+    if (directory) await tester.pumpAndSettle();
     final start = tester.binding.clock.now();
-    await tester.tap(
-      find.text(directory ? 'Open from Events' : 'Open from Home'),
-    );
+    final signals = <WebBoardSignal>[];
+    Duration? firstPaint;
+    if (slowCatalog) {
+      WebBoardSignal.debugSink = (signal) {
+        signals.add(signal);
+        if (signal == WebBoardSignal.ready) {
+          firstPaint = tester.binding.clock.now().difference(start);
+        }
+        return true;
+      };
+      addTearDown(() => WebBoardSignal.debugSink = null);
+    }
+    await tester.tap(find.text(directory ? 'League' : 'Open from Home'));
     final tabId = container.read(desktopTabsProvider).activeId!;
     final shimmer =
         phone
@@ -1720,6 +1745,17 @@ void main() {
     if (directory) {
       await tester.pump();
       await tester.pump(delay);
+      if (slowCatalog) {
+        // Give the 240 ms membership and round lookups enough frames to
+        // complete while the server is still deciding which tour to show.
+        final remaining = catalogDelay - delay;
+        for (var frame = 0; frame < remaining.inMilliseconds ~/ 16; frame++) {
+          await tester.pump(const Duration(milliseconds: 16));
+        }
+        expect(rounds.requests, 1);
+        expect(groupRequests, [group.id]);
+        expect(signals, [WebBoardSignal.start]);
+      }
       expect(requests, isEmpty, reason: 'Only the catalog can pick the tour');
       catalog.complete(
         http.Response(
@@ -1752,7 +1788,8 @@ void main() {
       }
       final elapsed = tester.binding.clock.now().difference(start);
       debugPrint(
-        'Events to playable board at 240ms per stage ($phone, $directoryGroups) '
+        'Events to playable board (${catalogDelay.inMilliseconds}ms catalog, '
+        'phone: $phone, groups: $directoryGroups) '
         '${elapsed.inMilliseconds}ms, groups $groupRequests, tours $tourRequests, games $requests',
       );
       expect(board.hitTestable(), findsOneWidget);
@@ -1762,14 +1799,63 @@ void main() {
       expect(groupRequests, [verified ? group.id : tour.id]);
       // Count virtual frames only. Allow time to mount and lay out the
       // board, but never an additional serial network stage.
-      expect(elapsed, lessThan(delay * (verified ? 3 : 4)));
-      if (shots != null && verified) {
+      if (slowCatalog) {
+        expect(rounds.requests, 1);
+        expect(elapsed, lessThan(catalogDelay + delay * 2));
+        expect(elapsed, lessThan(const Duration(seconds: 2)));
+        expect(signals, [
+          WebBoardSignal.start,
+          WebBoardSignal.details,
+          WebBoardSignal.ready,
+        ]);
+        expect(
+          firstPaint,
+          elapsed,
+          reason: 'Only the first tappable board counts',
+        );
+      } else {
+        expect(elapsed, lessThan(delay * (verified ? 3 : 4)));
+      }
+      if (shots != null && verified && !slowCatalog) {
         await tester.pump(const Duration(milliseconds: 450));
         await capturePhoneShot(
           tester,
           shots,
           phone ? 'phone-board' : 'desktop-board',
         );
+      }
+      expect(
+        container.read(desktopWebLocationProvider),
+        '/events/league/games',
+      );
+      expect(detailQueries, [
+        {'slug': 'league'},
+      ], reason: 'Normalizing the URL to Games must reuse the event response');
+      if (slowCatalog) {
+        catalog = Completer<http.Response>();
+        openEventLocation(
+          container,
+          parseEventLocation(Uri.parse('/events/league/games?round=latest'))!,
+        );
+        await tester.pump();
+        await tester.pump();
+        expect(detailQueries, hasLength(2));
+        expect(detailQueries.last, {
+          'slug': 'league',
+          'section': 'games',
+          'round': 'latest',
+        }, reason: 'An explicit round needs its own response');
+        expect(
+          container.read(desktopWebLocationProvider),
+          '/events/league/games?round=latest',
+        );
+        catalog.complete(http.Response('', 404));
+        await tester.pump();
+        await tester.pump();
+        expect(board, findsNothing);
+        expect(find.text('Event not found.'), findsOneWidget);
+        expect(detailQueries, hasLength(2));
+        expect(signals, hasLength(3));
       }
       await unmountBoards();
       return;
@@ -2172,6 +2258,17 @@ void main() {
   }
 
   for (final phone in [false, true]) {
+    for (final ms in [720, 1440]) {
+      testWidgets(
+        'Events prepare rounds during a slow catalog read (${ms}ms, phone: $phone)',
+        (tester) => verifyEarlyBoards(
+          tester,
+          phone: phone,
+          directoryGroups: ['league-group'],
+          catalogDelay: Duration(milliseconds: ms),
+        ),
+      );
+    }
     testWidgets(
       'Home prepares the sole section while verifying the primary tour (phone: $phone)',
       (tester) => verifyEarlyBoards(tester, phone: phone, holdPrimary: true),
@@ -2559,7 +2656,8 @@ class _WaitingEventGroup implements GroupBroadcastRepository {
 }
 
 class _EventRounds implements RoundRepository {
-  _EventRounds({this.played = false});
+  _EventRounds({this.played = false, this.delay});
+  final Duration? delay;
   final bool played;
   int requests = 0;
 
@@ -2573,6 +2671,7 @@ class _EventRounds implements RoundRepository {
   @override
   Future<List<Round>> getRoundsByTourId(String tourId) async {
     requests++;
+    if (delay != null) await Future<void>.delayed(delay!);
     return [
       for (final (id, month) in [('first', 1), ('latest', 2)])
         Round(

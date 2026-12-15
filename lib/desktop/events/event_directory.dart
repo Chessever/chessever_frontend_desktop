@@ -83,15 +83,17 @@ class DesktopEventsPane extends HookConsumerWidget {
     void open(EventCardData card) {
       WebEvent.eventSelect.track(WebPlacement.event);
       focus.unfocus();
-      openEventLocation(ProviderScope.containerOf(context, listen: false), (
-        slug: card.slug,
-        section: null,
-        edition: card.edition,
-        tour: null,
-        round: null,
-        coverage: null,
-        combined: false,
-      ), card: card);
+      final id =
+          openEventLocation(ProviderScope.containerOf(context, listen: false), (
+            slug: card.slug,
+            section: null,
+            edition: card.edition,
+            tour: null,
+            round: null,
+            coverage: null,
+            combined: false,
+          ), card: card);
+      ref.read(eventBoardTimingProvider).start(id);
     }
 
     void closeSearch() {

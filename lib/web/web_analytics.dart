@@ -6,6 +6,22 @@ import 'package:chessever/web/web_analytics_stub.dart'
 void syncWebAnalyticsAccount(String? id, {required bool anonymous}) =>
     transport.syncWebAccount(id, anonymous: anonymous);
 
+/// The browser owns both the clock and the eligibility checks. Only a
+/// fixed signal crosses the bridge, never a destination or timestamp.
+enum WebBoardSignal {
+  start,
+  details,
+  detailTimeout,
+  detailError,
+  ready,
+  cancel;
+
+  @visibleForTesting
+  static bool Function(WebBoardSignal)? debugSink;
+
+  bool send() => debugSink?.call(this) ?? transport.signalEventBoard(name);
+}
+
 /// Only fixed labels cross the browser boundary. Never accept metadata maps.
 enum WebEvent {
   navigationClick('navigation_click'),

@@ -84,6 +84,54 @@ these virtual paths as share links.
 | Revenue | `premium_click` includes pricing handoffs, `paywall_view` is a paywall presentation, `plan_select` is a choice, `begin_checkout` is an app checkout attempt and `checkout_error` indicates checkout failure. Premium website checkout is outside this stream. No purchase or revenue is inferred. |
 | Acquisition | `download_click` measures a store or installer link. `promotion_view`, `promotion_click` and `promotion_dismiss` measure the seasonal strip. |
 | Reliability | `web_app_ready` fires once after URL initialization. `feature_error` indicates a guarded web app error and carries no error text. |
+| Event loading | `event_first_board` records the first painted game card following an Events selection. `event_board_failed` records an initial event detail failure or timeout. |
+| Slow event requests | `event_detail_slow` records browser timings for slow public detail fetches, including requests on direct arrivals. |
+
+## Time to the first board
+
+The Events directory starts a single in-memory browser timer as it opens
+the selected event. The app marks arrival of the first usable Games detail
+and reports once, after the first foreground game card paints. Rebuilding
+the list or updating its URL to Games does not start another timer.
+This measures the visitor’s wait within the app. It excludes direct arrivals,
+Home shortcuts and the later time to open an individual game.
+
+- `event_first_board` carries `board_ms` from selection to the end of the
+  painted frame. When available, `detail_ms` measures the first part of that
+  same interval. Subtract it from `board_ms` to estimate additional waiting
+  after the event details arrived.
+- `board_delay` groups those durations into `under_1s`, `1_to_2s`, `2_to_3s`,
+  `3_to_5s`, `5_to_10s`, `10_to_20s` and `20_to_60s`. Each range includes
+  its lower bound. Compare the share in the first two buckets by
+  `device_layout` to track the two-second goal.
+- `event_board_failed` carries `elapsed_ms` and `failure_kind` of
+  `detail_timeout` or `detail_error`. It covers an initial detail failure
+  only. It cannot establish a database or network cause.
+
+The timer drops abandoned selections, hidden tabs, non-Games landings and
+samples lasting a minute or more. A request without boards may never yield
+either event. Use completed samples for speed comparisons and avoid treating
+missing samples as failures. The hooks check browser eligibility at each stage.
+They exchange fixed signals only. No event, tab, round or game identifiers,
+raw timestamps, URLs or error messages are added to the existing analytics
+context. Native analytics is unchanged.
+
+## Slow event requests
+
+Where Resource Timing is available, the browser observes foreground fetches
+to the same-origin public event detail API. For calls lasting at least 3 and
+under 60 seconds with a recorded response start, `event_detail_slow` sends
+`elapsed_ms` for the resource, `first_byte_ms` from the start of the fetch to
+the first byte, and, when present, `event_api_ms` from the existing
+`event-api` Server-Timing header. The last measurement covers the outer
+Worker's wait for headers from the event service.
+
+Compare the three intervals within a single observation. A long wait for the
+first byte with a short upstream wait warrants checking the rest of the
+request path. No URL, query, header text or request ID is sent. A single
+visit can generate multiple observations, including retries. A canceled read
+that never receives headers can have no usable measurement. An inline
+response from the page's initial HTML has no separate fetch to measure.
 
 ## GA4 reporting setup
 
@@ -101,6 +149,11 @@ indirect steps so intervening page views are allowed.
 4. Premium click → paywall → plan selection → checkout attempt. Separate
    website handoffs from app flows. A default plan may skip selection.
 5. App invitation impression → store click by variant and platform.
+
+For the loading report, use event-scoped dimensions `board_delay` and
+`failure_kind` and numeric metrics `board_ms`, `detail_ms`, `elapsed_ms`,
+`first_byte_ms` and `event_api_ms`.
+These reporting definitions require separate setup in the app property.
 
 ## Phone app invitation
 

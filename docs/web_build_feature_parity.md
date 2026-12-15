@@ -545,7 +545,19 @@ id-based deep links, so `settings` and `search` cannot become event/game ids.
 
 The Events directory, event details, and legacy resolver read public data from the website’s `/api/events/` endpoints. Publish those endpoints before releasing a Flutter client that uses them. Game access is evaluated by the existing broadcast workspace.
 
-On desktop and web, opening a live Events card can prepare the list of sections while the catalog chooses the tour. A single group hint is usable only when that list confirms both the selected tour and its group. Missing, ambiguous or stale hints fall back to the normal tour lookup. Games and the selected round load alongside the group lookup. Home can prepare round metadata for a lone section, but waits for primary tour confirmation before requesting games. The timing tests in `test/desktop/desktop_events_test.dart` use simulated delays and stop at the first tappable board.
+On desktop and web, a live Events card can prepare the list of sections
+while the catalog chooses the tour. A confirmed group can load its metadata
+immediately. For a single matching section, the app also prepares the rounds.
+Only the catalog selects the tour whose games can load. Missing, ambiguous
+or stale hints fall back to the normal tour lookup. Home follows the same
+rule of waiting for primary tour confirmation before requesting games.
+
+When the initial response selects Games, the pane keeps that response through
+the automatic URL change to Games. A different event, edition, tour, round or
+section still has its own request. The timing tests in
+`test/desktop/desktop_events_test.dart` use simulated delays and compare
+the first painted card with the first tappable board. See
+[browser analytics](web_analytics.md) for the production measurements.
 
 On chessever.com these requests go straight to the website binding. The
 `event-api` entry in `Server-Timing` measures time to upstream headers and

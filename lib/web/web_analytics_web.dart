@@ -16,6 +16,18 @@ void sendWebEvent(String event, String placement) {
 @JS('chesseverWebAccount')
 external JSFunction? get _account;
 
+@JS('chesseverEventBoard')
+external JSFunction? get _boardTiming;
+
+bool signalEventBoard(String signal) {
+  try {
+    final result = _boardTiming?.callAsFunction(null, signal.toJS);
+    return (result as JSBoolean?)?.toDart ?? false;
+  } catch (_) {
+    return false;
+  }
+}
+
 void syncWebAccount(String? id, {required bool anonymous}) {
   try {
     _account?.callAsFunction(

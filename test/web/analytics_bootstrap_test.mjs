@@ -25,12 +25,75 @@ function boot(url = 'https://chessever.com/', options = {}) {
     referrer: 'https://example.org/private-person?token=PRIVATE_TOKEN#PRIVATE_HASH',
     createElement: (name) => { assert.equal(name, 'script'); return {}; },
     head: { appendChild: (script) => scripts.push(script) },
+    ...options.document,
   };
   const context = vm.createContext({ window, location, navigator, document });
   vm.runInContext(source, context);
   const commands = () => JSON.parse(JSON.stringify((window.dataLayer || []).map(x => Array.from(x))));
-  return { location, scripts, window, navigator, commands, rerun: () => vm.runInContext(source, context) };
+  return { location, scripts, window, navigator, document, commands, rerun: () => vm.runInContext(source, context) };
 }
+
+test('a slow public detail read reports only numeric timings on direct arrivals', () => {
+  let sample, visibility;
+  let now = 100;
+  const b = boot('https://chessever.com/events/PRIVATE/about', {
+    window: {
+      PerformanceObserver: class {
+        constructor(observe) { sample = entries => observe({ getEntries: () => entries }); }
+        observe(config) { assert.equal(config.entryTypes.join(), 'resource'); }
+      },
+      performance: { now: () => now },
+    },
+    document: {
+      addEventListener: (name, callback) => {
+        if (name === 'visibilitychange') visibility = callback;
+      },
+    },
+  });
+  const slow = {
+    initiatorType: 'fetch', name: 'https://chessever.com/api/events/detail?slug=PRIVATE&section=about',
+    startTime: 130, duration: 43500.3, responseStart: 43550.2, responseEnd: 43630.3,
+    serverTiming: [{ name: 'PRIVATE', duration: 1000 }, { name: 'event-api', duration: 678.7 }],
+  };
+  const start = b.commands().length;
+  sample([slow]);
+  const hit = b.commands().at(-1);
+  assert.equal(hit[1], 'event_detail_slow');
+  assert.equal(hit[2].event_api_ms, 678);
+  assert.equal(hit[2].elapsed_ms, 43500);
+  assert.equal(hit[2].first_byte_ms, 43420);
+  assert.ok(!JSON.stringify(hit).includes('PRIVATE'));
+  sample([{ ...slow, serverTiming: undefined }, { ...slow, serverTiming: [{ name: 'event-api', duration: 'PRIVATE' }] }]);
+  for (const [, name, fields] of b.commands().slice(-2)) {
+    assert.equal(name, 'event_detail_slow');
+    assert.equal(Object.hasOwn(fields, 'event_api_ms'), false);
+  }
+  sample([
+    { ...slow, startTime: 20 }, { ...slow, duration: 2999 }, { ...slow, duration: 60000 },
+    { ...slow, initiatorType: 'img' }, { ...slow, responseStart: 0 },
+    { ...slow, name: 'https://chessever.com/api/events/directory?slug=PRIVATE' },
+    { ...slow, name: 'https://example.org/api/events/detail?slug=PRIVATE' },
+  ]);
+  b.document.hidden = true;
+  sample([slow]);
+  b.document.hidden = false;
+  now = 300;
+  visibility();
+  sample([slow]);
+  b.navigator.doNotTrack = '1';
+  sample([{ ...slow, startTime: 400 }]);
+  assert.equal(b.commands().length, start + 3);
+});
+
+test('unsupported resource timing leaves the rest of analytics active', () => {
+  const b = boot('https://chessever.com/events', {
+    window: { performance: { now: () => 50 }, PerformanceObserver: class {
+      observe() { throw new Error('unsupported'); }
+    } },
+  });
+  b.window.chesseverWebEvent('event_select', 'event');
+  assert.equal(b.commands().at(-1)[1], 'event_select');
+});
 
 test('one async loader, one explicit page view, exact new stream only', () => {
   const b = boot();
@@ -179,8 +242,11 @@ test('ads denied first and no fabricated consent or general analytics bridge', (
   for (const forbidden of ['user_id', 'user_properties', 'email', 'pgn', 'fen', 'analytics_storage']) {
     assert.equal(JSON.stringify(c).includes('"' + forbidden + '"'), false);
   }
-  // No SPA/history observers, account storage, global gtag bridge or native calls.
-  assert.doesNotMatch(source, /addEventListener|pushState|replaceState|localStorage|sessionStorage|window\.gtag|AnalyticsService\./);
+  // The sole listener drops background timings. No SPA/history observers,
+  // account storage, global gtag bridge or native calls.
+  assert.deepEqual(source.match(/.*addEventListener[^\n]*/g)?.map(s => s.trim()),
+    ["document.addEventListener('visibilitychange', function () {"]);
+  assert.doesNotMatch(source, /pushState|replaceState|localStorage|sessionStorage|window\.gtag|AnalyticsService\./);
 });
 
 test('stream prerequisites are documented, not simulated as a client setting', () => {
@@ -204,6 +270,127 @@ test('the chessever.com/webapp mount reports as itself, scoped to its path', () 
 
 const hits = b => b.commands().filter(x => x[0] === 'event');
 const views = b => hits(b).filter(x => x[1] === 'page_view').map(x => x[2].page_name);
+
+test('directory to first board measures one elapsed duration with fixed labels only', () => {
+  for (const [elapsed, bucket] of [
+    [0, 'under_1s'], [999.9, 'under_1s'], [1000, '1_to_2s'], [2000, '2_to_3s'],
+    [3000, '3_to_5s'], [5000, '5_to_10s'], [10000, '10_to_20s'], [59999, '20_to_60s'],
+  ]) {
+    let clock = 0;
+    const b = boot('https://chessever.com/events?filter=all', {
+      window: { innerWidth: 390, performance: { now: () => clock } },
+    });
+    const send = b.window.chesseverEventBoard;
+    assert.equal(send('ready'), false);
+    assert.equal(send('start'), true);
+    b.location.href = 'https://chessever.com/events/PRIVATE/games';
+    b.window.chesseverWebEvent('page_view', 'navigate');
+    clock = elapsed;
+    assert.equal(send('ready', { slug:'PRIVATE', board_ms:123 }), true);
+    assert.equal(send('ready'), false);
+    b.window.chesseverWebEvent('event_first_board', 'event');
+    assert.deepEqual(hits(b).slice(2), [['event', 'event_first_board', {
+      send_to: id, page_name: 'event_games', device_layout: 'compact',
+      page_title: 'ChessEver | event_games', page_referrer: '',
+      page_location: 'https://chessever.com/event_games',
+      placement: 'event', board_ms: Math.floor(elapsed), board_delay: bucket,
+    }]]);
+  }
+});
+
+test('first board cancels stale, hidden, blocked and abandoned attempts', () => {
+  let clock = 100;
+  const b = boot('https://chessever.com/webapp/events', {
+    window: { performance: { now: () => clock } },
+  });
+  const send = b.window.chesseverEventBoard;
+  const initial = hits(b);
+  for (const invalid of [null, ['start'], {}, 'unknown', 'ready', 'cancel']) {
+    assert.equal(send(invalid), false);
+  }
+  for (const delay of [60000, -1, Infinity, NaN]) {
+    clock = 100;
+    assert.equal(send('start'), true);
+    clock += delay;
+    assert.equal(send('ready'), false);
+  }
+  clock = 100;
+  for (const [object, field, blocked, restored] of [
+    [b.navigator, 'globalPrivacyControl', true, false],
+    [b.navigator, 'doNotTrack', '1', '0'],
+    [b.window, 'ga-disable-' + id, true, false],
+    [b.document, 'hidden', true, false],
+    [b.location, 'search', '?q=PRIVATE', ''],
+  ]) {
+    assert.equal(send('start'), true);
+    object[field] = blocked;
+    assert.equal(send('ready'), false);
+    assert.equal(send('start'), false);
+    object[field] = restored;
+    assert.equal(send('ready'), false);
+  }
+  assert.equal(send('start'), true);
+  send('cancel');
+  assert.equal(send('ready'), false);
+  assert.deepEqual(hits(b), initial);
+  assert.equal(boot('https://chessever.com/events?q=PRIVATE').window.chesseverEventBoard, undefined);
+  assert.equal(boot('https://uat.app.chessever.com/events').window.chesseverEventBoard, undefined);
+});
+
+test('first board includes the initial detail time and never sends partial data', () => {
+  let clock = 1700;
+  const b = boot('https://chessever.com/events', { window: { performance: { now: () => clock } } });
+  const send = b.window.chesseverEventBoard;
+  send('start');
+  clock += 390;
+  send('details');
+  clock += 250;
+  send('details');
+  assert.equal(hits(b).length, 1);
+  clock += 170;
+  send('ready');
+  const first = hits(b).at(-1);
+  assert.equal(first[1], 'event_first_board');
+  assert.equal(first[2].board_ms, 810);
+  assert.equal(first[2].detail_ms, 390);
+  send('start');
+  clock += 100;
+  send('ready');
+  assert.equal(hits(b).at(-1)[2].detail_ms, undefined);
+  send('start');
+  b.navigator.doNotTrack = '1';
+  send('details');
+  b.navigator.doNotTrack = '0';
+  send('ready');
+  assert.equal(hits(b).length, 3);
+});
+
+test('detail failures record only fixed outcomes and bounded elapsed time', () => {
+  let clock = 210;
+  const b = boot('https://chessever.com/events', { window: { performance: { now: () => clock } } });
+  const send = b.window.chesseverEventBoard;
+  for (const [signal, outcome] of [['detailError', 'detail_error'], ['detailTimeout', 'detail_timeout']]) {
+    send('start');
+    clock += 48000;
+    send(signal, { error: 'PRIVATE' });
+    assert.equal(send(signal), false);
+    assert.equal(send('ready'), false);
+    assert.deepEqual(hits(b).at(-1), ['event', 'event_board_failed', {
+      send_to: id, page_name: 'events', device_layout: 'wide',
+      page_title: 'ChessEver | events', page_referrer: '',
+      page_location: 'https://chessever.com/events',
+      placement: 'event', elapsed_ms: 48000, failure_kind: outcome,
+    }]);
+  }
+  send('start');
+  b.navigator.globalPrivacyControl = true;
+  assert.equal(send('detailTimeout'), false);
+  b.navigator.globalPrivacyControl = false;
+  send('start');
+  clock += 60000;
+  assert.equal(send('detailError'), false);
+  assert.equal(hits(b).length, 3);
+});
 
 for (const root of ['https://chessever.com/', 'https://chessever.com/webapp/']) {
   test('Flutter document, SPA transitions and Back on ' + root, () => {

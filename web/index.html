@@ -220,6 +220,75 @@
         }
         emit(event, {placement: placement});
       };
+      // One monotonic timer for a foreground Events selection. Only the
+      // completed duration is reported. Flutter cancels on navigation or hide.
+      var boardStart = null, detailMs = null;
+      window.chesseverEventBoard = function (signal) {
+        if (signal === 'start') {
+          detailMs = null;
+          boardStart = allowed() && !document.hidden ? window.performance.now() : null;
+          return boardStart !== null;
+        }
+        if (!['details', 'ready', 'cancel', 'detailTimeout', 'detailError'].includes(signal)) return false;
+        var start = boardStart;
+        boardStart = null;
+        if (signal === 'cancel' || start === null || document.hidden || !allowed()) return false;
+        var ms = Math.floor(window.performance.now() - start);
+        if (!Number.isFinite(ms) || ms < 0 || ms >= 60000) return false;
+        if (signal === 'details') {
+          if (detailMs === null) detailMs = ms;
+          boardStart = start;
+          return true;
+        }
+        if (signal !== 'ready') {
+          if (detailMs !== null) return false;
+          emit('event_board_failed', {
+            placement: 'event', elapsed_ms: ms,
+            failure_kind: signal === 'detailTimeout' ? 'detail_timeout' : 'detail_error'
+          });
+          return true;
+        }
+        var timing = {
+          placement: 'event', board_ms: ms,
+          board_delay: ms < 1000 ? 'under_1s' : ms < 2000 ? '1_to_2s' :
+            ms < 3000 ? '2_to_3s' : ms < 5000 ? '3_to_5s' :
+            ms < 10000 ? '5_to_10s' : ms < 20000 ? '10_to_20s' : '20_to_60s'
+        };
+        if (detailMs !== null && detailMs <= ms) timing.detail_ms = detailMs;
+        emit('event_first_board', timing);
+        return true;
+      };
+      // Include slow direct links and About reads, even without a directory
+      // tap. Inspect only completed timings. Never wrap or delay a fetch.
+      if (window.PerformanceObserver && window.performance) {
+        try {
+          var foregroundSince = window.performance.now();
+          var slowDetails = new window.PerformanceObserver(function (list) {
+            if (document.hidden || !allowed()) return;
+            for (var entry of list.getEntries()) {
+              if (entry.initiatorType !== 'fetch' || !(entry.duration >= 3000 && entry.duration < 60000) ||
+                  !entry.name.startsWith(origin + '/api/events/detail?') ||
+                  !(entry.startTime >= foregroundSince && entry.responseStart > entry.startTime &&
+                    entry.responseStart <= entry.responseEnd)) continue;
+              var fields = {
+                placement: 'event', elapsed_ms: Math.floor(entry.duration),
+                first_byte_ms: Math.floor(entry.responseStart - entry.startTime)
+              };
+              var timing = entry.serverTiming && entry.serverTiming.find(function (t) {
+                return t.name === 'event-api';
+              });
+              if (timing && Number.isFinite(timing.duration) && timing.duration >= 0 && timing.duration < 60000) {
+                fields.event_api_ms = Math.floor(timing.duration);
+              }
+              emit('event_detail_slow', fields);
+            }
+          });
+          slowDetails.observe({entryTypes: ['resource']});
+          document.addEventListener('visibilitychange', function () {
+            foregroundSince = window.performance.now();
+          });
+        } catch (_) { /* Resource timing is optional. */ }
+      }
       // Accept only fixed labels. Never forward arbitrary properties, the
       // current route, player details, the store URL or message text.
       window.chesseverAppOffer = function (event, variant, platform) {

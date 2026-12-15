@@ -17,6 +17,7 @@ import 'package:chessever/desktop/auth/desktop_past_event_access.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:forui/forui.dart' show FIcons;
+import 'package:chessever/desktop/events/event_board_timing.dart';
 import 'package:chessever/desktop/events/phone_event_header.dart';
 import 'package:chessever/desktop/events/phone_event_swipe.dart';
 import 'package:chessever/desktop/events/phone_games.dart';
@@ -25,7 +26,8 @@ import 'package:chessever/desktop/state/phone_recent_games.dart';
 // channels re-export it from material and flag this import as unnecessary.
 // Keep it, or the release builds stop compiling.
 // ignore: unnecessary_import
-import 'package:flutter/rendering.dart' show ScrollCacheExtent;
+import 'package:flutter/rendering.dart'
+    show RenderRepaintBoundary, ScrollCacheExtent;
 import 'package:flutter/services.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:intl/intl.dart';
@@ -1352,6 +1354,15 @@ class _TournamentGamesViewState extends ConsumerState<TournamentGamesView> {
               },
             )
             : buildHeader?.call(search, roundActions);
+    final timing =
+        cardStreamingEnabled &&
+                !watchedGrouped.isLoading &&
+                !isRestoringSearch &&
+                expandedGames.isNotEmpty &&
+                TickerMode.valuesOf(context).enabled
+            ? ref.read(eventBoardTimingProvider)
+            : null;
+    final tabId = widget.tabId;
     final content = Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -1458,6 +1469,10 @@ class _TournamentGamesViewState extends ConsumerState<TournamentGamesView> {
                         ) => _TournamentGamesScope(
                           keysByGameId: liveBatchKeyByGameId,
                           eventId: widget.preview ? null : widget.tournamentId,
+                          onBoardPaint:
+                              timing != null && timing.isPending(tabId)
+                                  ? () => timing.boardBuilt(tabId)
+                                  : null,
                           child: NotificationListener<ScrollNotification>(
                             onNotification: _handleScrollNotification,
                             child: CustomScrollView(
@@ -2128,7 +2143,8 @@ class _TournamentGamesSliverGrid extends StatelessWidget {
           key: ValueKey<String>('tournament-lazy-card:$scopeId:${game.gameId}'),
           index: index,
           listRow: layout == DesktopCardLayout.list,
-          child: RepaintBoundary(
+          child: _BoardBoundary(
+            onPaint: _TournamentGamesScope.maybeOf(context)?.onBoardPaint,
             child: _CombinedRoundWatch(
               roundId: game.roundId,
               child: DesktopGameKeyboardItem(
@@ -4316,15 +4332,51 @@ LiveGamesBatchKey? _memoizedContextBatchKey(
   return keys[game.gameId];
 }
 
+// Observe the existing isolation boundary. Sliver children can be built for
+// the scroll cache long before the first board actually reaches the viewport.
+class _BoardBoundary extends RepaintBoundary {
+  const _BoardBoundary({required this.onPaint, required super.child});
+  final VoidCallback? onPaint;
+
+  @override
+  RenderRepaintBoundary createRenderObject(BuildContext context) =>
+      _PaintedBoard()..onPaint = onPaint;
+
+  @override
+  void updateRenderObject(
+    BuildContext context,
+    covariant _PaintedBoard renderObject,
+  ) {
+    // A warm reopen can reuse a previously composited game card.
+    if (onPaint != null && renderObject.onPaint == null) {
+      renderObject.markNeedsPaint();
+    }
+    renderObject.onPaint = onPaint;
+  }
+}
+
+class _PaintedBoard extends RenderRepaintBoundary {
+  VoidCallback? onPaint;
+
+  @override
+  void paint(PaintingContext context, Offset offset) {
+    super.paint(context, offset);
+    onPaint?.call();
+    onPaint = null;
+  }
+}
+
 class _TournamentGamesScope extends InheritedWidget {
   const _TournamentGamesScope({
     required this.keysByGameId,
     required this.eventId,
+    this.onBoardPaint,
     required super.child,
   });
 
   final Map<String, LiveGamesBatchKey> keysByGameId;
   final String? eventId;
+  final VoidCallback? onBoardPaint;
 
   static _TournamentGamesScope? maybeOf(BuildContext context) =>
       context.dependOnInheritedWidgetOfExactType<_TournamentGamesScope>();
@@ -4332,6 +4384,7 @@ class _TournamentGamesScope extends InheritedWidget {
   @override
   bool updateShouldNotify(_TournamentGamesScope oldWidget) {
     return !identical(keysByGameId, oldWidget.keysByGameId) ||
+        onBoardPaint != oldWidget.onBoardPaint ||
         eventId != oldWidget.eventId;
   }
 }
