@@ -699,7 +699,12 @@ class _DesktopBoardPresentationState
         final to = _square(decoded['to']);
         if (from == null) return;
         if (type == 'square') {
-          unawaited(_pick(from, to, drag: decoded['drag'] == true));
+          // A fast flick on the web can coalesce pointermove away so the 3D
+          // frame reports drag: false even though pointerdown and pointerup
+          // landed on different squares. Treat cross-square releases from a
+          // movable origin as a drag so quick flicks land reliably.
+          final isDrag = decoded['drag'] == true || (to != null && to != from);
+          unawaited(_pick(from, to, drag: isDrag));
         } else if (type == 'annotation' && to != null) {
           widget.onAnnotation?.call(
             from,

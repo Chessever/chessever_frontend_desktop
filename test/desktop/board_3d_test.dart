@@ -303,6 +303,11 @@ void main() {
     final oldRevision = revision();
     pick(oldRevision, 'd4', 'd4');
     expect(premoves, [null]);
+    // A fast flick whose move events were coalesced away still lands when
+    // pointerdown and pointerup fall on different squares.
+    pick(oldRevision, 'e2', 'e4', drag: false);
+    expect(moves.map((m) => m.uci), ['e2e4']);
+    moves.clear();
 
     position.value = const GameData(
       fen: 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR b KQkq - 0 1',

@@ -683,6 +683,122 @@ void main() {
     );
 
     testWidgets(
+      'fast knight flick released slightly short of f3 still lands without waiting',
+      (WidgetTester tester) async {
+        await tester.pumpWidget(
+          const _TestApp(initialPlayerSide: PlayerSide.both),
+        );
+
+        final g1 = squareOffset(tester, Square.g1);
+        final f3 = squareOffset(tester, Square.f3);
+        // Release 0.56 squares below f3 centre (top edge of f2) after 40ms.
+        final shortRelease = f3 + const Offset(0, squareSize * 0.56);
+
+        final pointer = TestPointer(77, PointerDeviceKind.mouse);
+        await tester.sendEventToBinding(
+          pointer.down(g1, timeStamp: Duration.zero),
+        );
+        await tester.sendEventToBinding(
+          pointer.move(
+            Offset.lerp(g1, shortRelease, 0.5)!,
+            timeStamp: const Duration(milliseconds: 20),
+          ),
+        );
+        await tester.sendEventToBinding(
+          pointer.move(
+            shortRelease,
+            timeStamp: const Duration(milliseconds: 36),
+          ),
+        );
+        await tester.sendEventToBinding(
+          pointer.up(timeStamp: const Duration(milliseconds: 40)),
+        );
+        await tester.pumpAndSettle();
+
+        expect(_piecesPainter(tester).pieces[Square.f3], Piece.whiteKnight);
+        expect(_piecesPainter(tester).pieces.containsKey(Square.g1), isFalse);
+      },
+    );
+
+    testWidgets(
+      'fast cross-border flick under 3px without move events still moves the piece',
+      (WidgetTester tester) async {
+        await tester.pumpWidget(
+          const _TestApp(initialPlayerSide: PlayerSide.both),
+        );
+
+        // Top edge of e2 -> bottom edge of e3: 2px travel across the border.
+        final e2Center = squareOffset(tester, Square.e2);
+        final downPos = e2Center + const Offset(0, -(squareSize / 2) + 1.0);
+        final upPos = e2Center + const Offset(0, -(squareSize / 2) - 1.0);
+
+        final pointer = TestPointer(78, PointerDeviceKind.mouse);
+        await tester.sendEventToBinding(
+          pointer.down(downPos, timeStamp: Duration.zero),
+        );
+        await tester.sendEventToBinding(
+          PointerUpEvent(
+            viewId: tester.view.viewId,
+            pointer: 78,
+            position: upPos,
+            kind: PointerDeviceKind.mouse,
+            timeStamp: const Duration(milliseconds: 15),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        expect(_piecesPainter(tester).pieces[Square.e3], Piece.whitePawn);
+        expect(_piecesPainter(tester).pieces.containsKey(Square.e2), isFalse);
+      },
+    );
+
+    testWidgets(
+      'fast drag followed immediately by another fast drag lands both moves cleanly',
+      (WidgetTester tester) async {
+        await tester.pumpWidget(
+          const _TestApp(initialPlayerSide: PlayerSide.both),
+        );
+
+        Future<void> fastDrag(
+          int id,
+          Square from,
+          Square to,
+          Duration start,
+        ) async {
+          final p = TestPointer(id, PointerDeviceKind.mouse);
+          final a = squareOffset(tester, from);
+          final b = squareOffset(tester, to);
+          await tester.sendEventToBinding(p.down(a, timeStamp: start));
+          await tester.sendEventToBinding(
+            p.move(
+              Offset.lerp(a, b, 0.5)!,
+              timeStamp: start + const Duration(milliseconds: 16),
+            ),
+          );
+          await tester.sendEventToBinding(
+            p.move(b, timeStamp: start + const Duration(milliseconds: 32)),
+          );
+          await tester.sendEventToBinding(
+            p.up(timeStamp: start + const Duration(milliseconds: 40)),
+          );
+          await tester.pump();
+        }
+
+        await fastDrag(81, Square.e2, Square.e4, Duration.zero);
+        await fastDrag(
+          82,
+          Square.e7,
+          Square.e5,
+          const Duration(milliseconds: 80),
+        );
+        await tester.pumpAndSettle();
+
+        expect(_piecesPainter(tester).pieces[Square.e4], Piece.whitePawn);
+        expect(_piecesPainter(tester).pieces[Square.e5], Piece.blackPawn);
+      },
+    );
+
+    testWidgets(
       'with the drag magnet disabled, a release past the destination cancels',
       (WidgetTester tester) async {
         await tester.pumpWidget(

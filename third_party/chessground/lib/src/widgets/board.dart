@@ -772,19 +772,31 @@ class _BoardState extends State<Chessboard> with TickerProviderStateMixin {
   /// under the pointer, magnet-snapped to the selected piece's nearest
   /// valid destination when the release/flick intent falls within the
   /// snap radius (see `resolveDragDropSquare` in drag_magnet.dart).
-  Square? _resolveDragSquare(Offset localPosition, Duration timeStamp) {
+  ///
+  /// Live move previews pass [useVelocityPullback] `false` so the target
+  /// highlight stays locked under the pointer instead of lagging behind during
+  /// fast drags; releases pass `true` to catch fast-flick overshoots.
+  Square? _resolveDragSquare(
+    Offset localPosition,
+    Duration timeStamp, {
+    bool useVelocityPullback = true,
+  }) {
     final pointerSquare = widget.offsetSquare(localPosition);
     if (!widget.settings.enableDragMagnet) return pointerSquare;
-    final intent = dragIntentFor(
-      releaseOffset: localPosition,
-      timeStamp: timeStamp,
-      samples: _pointerSamples,
-      squareSize: widget.squareSize,
-    );
+    final intentOffset =
+        useVelocityPullback
+            ? dragIntentFor(
+              releaseOffset: localPosition,
+              timeStamp: timeStamp,
+              samples: _pointerSamples,
+              squareSize: widget.squareSize,
+            ).offset
+            : localPosition;
     return resolveDragDropSquare(
       pointerSquare: pointerSquare,
       origin: selected,
-      intentOffset: intent.offset,
+      intentOffset: intentOffset,
+      releaseOffset: localPosition,
       validDestinations: _selectedDragDestinations(),
       squareCenter: _squareCenter,
       squareSize: widget.squareSize,
@@ -812,8 +824,8 @@ class _BoardState extends State<Chessboard> with TickerProviderStateMixin {
 
   /// Whether this pointer-up is a fast flick whose move events were
   /// coalesced away (common at frame rate on the web) so no drag avatar
-  /// was ever created, even though the pointer travelled well past the
-  /// drag threshold from its down point.
+  /// was ever created, even though the pointer travelled past the drag
+  /// threshold or crossed onto a different square from its down point.
   bool _isFastFlickDrag(PointerUpEvent details) {
     if (selected == null ||
         widget.settings.pieceShiftMethod == PieceShiftMethod.tapTwoSquares) {
@@ -821,8 +833,11 @@ class _BoardState extends State<Chessboard> with TickerProviderStateMixin {
     }
     final originEvent = _currentPointerDownEvent;
     if (originEvent == null) return false;
-    if ((details.position - originEvent.position).distance <=
-        _kDragDistanceThreshold) {
+    final upSquare = widget.offsetSquare(details.localPosition);
+    final crossedSquare = upSquare != null && upSquare != selected;
+    if (!crossedSquare &&
+        (details.position - originEvent.position).distance <=
+            _kDragDistanceThreshold) {
       return false;
     }
     final piece = pieces[selected!];
@@ -943,12 +958,12 @@ class _BoardState extends State<Chessboard> with TickerProviderStateMixin {
     // pointers will cancel any current gesture.
     if (_currentPointerDownEvent != null) {
       _cancelGesture();
-      // A mouse has one pointer: a new press means the previous gesture's
-      // release was lost (it happened outside the window, or a remount or
-      // cancel ate it). Start this press fresh instead of swallowing it, or
-      // the user's next drag silently does nothing. Touch keeps the
-      // second-finger-cancels behaviour.
-      if (details.kind != PointerDeviceKind.mouse) return;
+      // Single-pointer devices (mouse, trackpad, stylus) have one primary
+      // pointer: a new press means the previous gesture's release was lost
+      // (it happened outside the window, or a remount or cancel ate it). Start
+      // this press fresh instead of swallowing it, or the user's next drag
+      // silently does nothing. Touch keeps the second-finger-cancels behaviour.
+      if (details.kind == PointerDeviceKind.touch) return;
     }
 
     // keep a reference to the current pointer down event to handle simultaneous
@@ -1046,6 +1061,7 @@ class _BoardState extends State<Chessboard> with TickerProviderStateMixin {
           final targetSquare = _resolveDragSquare(
             details.localPosition,
             details.timeStamp,
+            useVelocityPullback: false,
           );
           _releaseMoveTarget!.updateSquareTarget(
             targetSquare == null
@@ -1074,8 +1090,14 @@ class _BoardState extends State<Chessboard> with TickerProviderStateMixin {
 
     final distance =
         (details.position - _currentPointerDownEvent!.position).distance;
-    if (_dragAvatar == null && distance > _kDragDistanceThreshold) {
-      _onDragStart(_currentPointerDownEvent!);
+    final movedSquare = widget.offsetSquare(details.localPosition);
+    if (_dragAvatar == null &&
+        (distance > _kDragDistanceThreshold ||
+            (movedSquare != null && movedSquare != selected))) {
+      _onDragStart(
+        _currentPointerDownEvent!,
+        currentPosition: details.position,
+      );
     }
 
     // No avatar (the down piece is not movable/premovable): nothing to
@@ -1091,6 +1113,7 @@ class _BoardState extends State<Chessboard> with TickerProviderStateMixin {
     final targetSquare = _resolveDragSquare(
       details.localPosition,
       details.timeStamp,
+      useVelocityPullback: false,
     );
     avatar.updateSquareTarget(
       targetSquare == null
@@ -1237,7 +1260,7 @@ class _BoardState extends State<Chessboard> with TickerProviderStateMixin {
     _clearPointerSamples();
   }
 
-  void _onDragStart(PointerEvent origin) {
+  void _onDragStart(PointerEvent origin, {Offset? currentPosition}) {
     final bool isMousePointer = origin.kind == PointerDeviceKind.mouse;
     final square = widget.offsetSquare(origin.localPosition);
     final piece = square != null ? pieces[square] : null;
@@ -1273,7 +1296,7 @@ class _BoardState extends State<Chessboard> with TickerProviderStateMixin {
 
       _dragAvatar = _DragAvatar(
         overlayState: Overlay.of(context, debugRequiredFor: widget),
-        initialPosition: origin.position,
+        initialPosition: currentPosition ?? origin.position,
         initialTargetPosition: _squareTargetGlobalOffset(
           origin.localPosition,
           _renderBox!,
@@ -1538,11 +1561,15 @@ class _DragAvatar {
     overlayState.insert(_pieceEntry);
   }
 
+  bool _finished = false;
+
   void update(PointerEvent details) {
-    _positionNotifier.value = _positionNotifier.value + details.delta;
+    if (_finished) return;
+    _positionNotifier.value = details.position;
   }
 
   void updateSquareTarget(Offset? squareTargetOffset) {
+    if (_finished) return;
     if (_squareTargetNotifier.value != squareTargetOffset) {
       _squareTargetNotifier.value = squareTargetOffset;
     }
@@ -1557,9 +1584,16 @@ class _DragAvatar {
   }
 
   void _finishDrag() {
+    if (_finished) return;
+    _finished = true;
     _pieceEntry.remove();
     _squareTargetEntry.remove();
-    _positionNotifier.dispose();
-    _squareTargetNotifier.dispose();
+    // OverlayEntry.remove() unmounts its ValueListenableBuilder on the next
+    // frame; defer notifier disposal until after that frame so removeListener
+    // never runs on a disposed notifier.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _positionNotifier.dispose();
+      _squareTargetNotifier.dispose();
+    });
   }
 }

@@ -60,6 +60,11 @@ class DragIntent {
   final bool isFast;
 }
 
+/// Minimum sample age used to compute recent flick velocity, avoiding noisy
+/// sub-frame spikes while still preferring release-end motion over launch speed
+/// when a user accelerates and then slows down near the target square.
+const Duration _kDragIntentMinSampleAge = Duration(milliseconds: 16);
+
 /// Computes the intent point for a release (or live drag position) at
 /// [releaseOffset] / [timeStamp] given the samples recorded for this drag.
 ///
@@ -81,12 +86,18 @@ DragIntent dragIntentFor({
   }
 
   final windowStart = timeStamp - kDragIntentWindow;
+  final preferredCutoff = timeStamp - _kDragIntentMinSampleAge;
   DragPointerSample? anchor;
-  for (final sample in samples) {
-    if (sample.timeStamp >= windowStart && sample.timeStamp < timeStamp) {
-      anchor = sample;
-      break;
-    }
+  // Prefer the most recent sample at least 16 ms old within the window so a
+  // drag that launched quickly and decelerated near the target measures
+  // release velocity rather than the initial launch spike. Fall back to the
+  // oldest in-window sample when every sample is newer than 16 ms.
+  for (var i = samples.length - 1; i >= 0; i--) {
+    final sample = samples[i];
+    if (sample.timeStamp < windowStart) break;
+    if (sample.timeStamp >= timeStamp) continue;
+    anchor = sample;
+    if (sample.timeStamp <= preferredCutoff) break;
   }
   if (anchor == null) {
     return DragIntent(releaseOffset, isFast: false);
@@ -118,19 +129,26 @@ DragIntent dragIntentFor({
 /// 1. A release exactly on a valid destination always lands there. The
 ///    magnet never turns one legal destination into a different legal one,
 ///    however fast the flick was.
-/// 0. A release back on the [origin] square always stays there: dragging a
+/// 2. A release back on the [origin] square always stays there: dragging a
 ///    piece home is a deliberate cancel, not a snap onto a neighbour.
-/// 2. Otherwise (release on an invalid square or off the board entirely)
-///    the nearest valid destination to [intentOffset] wins
-///    if it is within [snapRadiusSquares] squares of it. This is the
-///    magnet: a fast flick that overshoots its target by a square, or a
-///    release that stops just short of it, still completes the move.
-/// 3. Failing that, [pointerSquare] is returned unchanged (possibly null,
+/// 3. If the actual [releaseOffset] (defaults to [intentOffset]) is itself
+///    within [snapRadiusSquares] squares of a valid destination, the nearest
+///    valid destination to [releaseOffset] wins immediately. This prevents a
+///    fast drag's backwards velocity pullback from yanking a slightly short,
+///    lateral, or lightly overshot release off its intended target (or back
+///    onto an earlier square like e3 instead of e4).
+/// 4. Otherwise, when a fast flick overshot past [snapRadiusSquares]
+///    ([intentOffset] differs from [releaseOffset]), the valid destination
+///    closest to the overshoot pullback segment `[releaseOffset, intentOffset]`
+///    within [snapRadiusSquares] wins (breaking near-ties in favour of the
+///    destination closest to [releaseOffset], i.e. the square just crossed).
+/// 5. Failing that, [pointerSquare] is returned unchanged (possibly null,
 ///    or an invalid square), preserving the cancel-the-drag behaviour.
 Square? resolveDragDropSquare({
   required Square? pointerSquare,
   required Square? origin,
   required Offset intentOffset,
+  Offset? releaseOffset,
   required Set<Square> validDestinations,
   required Offset Function(Square square) squareCenter,
   required double squareSize,
@@ -149,17 +167,66 @@ Square? resolveDragDropSquare({
   }
 
   final maxDistance = snapRadiusSquares * squareSize;
-  Square? nearest;
-  var nearestDistance = double.infinity;
+  final actualRelease = releaseOffset ?? intentOffset;
+
+  Square? nearestToPoint(Offset point) {
+    Square? nearest;
+    var nearestDistance = double.infinity;
+    for (final destination in validDestinations) {
+      final distance = (squareCenter(destination) - point).distance;
+      if (distance < nearestDistance) {
+        nearestDistance = distance;
+        nearest = destination;
+      }
+    }
+    return nearest != null && nearestDistance <= maxDistance ? nearest : null;
+  }
+
+  // Prefer the actual release point first so a fast flick released just short
+  // of, beside, or slightly past its target is never pulled backwards away
+  // from that target.
+  final releaseSnap = nearestToPoint(actualRelease);
+  if (releaseSnap != null) {
+    return releaseSnap;
+  }
+
+  if (intentOffset == actualRelease) {
+    return pointerSquare;
+  }
+
+  // Genuine fast-flick overshoot (> snapRadiusSquares past every destination):
+  // inspect destinations along the pullback segment from release back to
+  // intentOffset. Among those within maxDistance of the segment, pick the one
+  // closest to actualRelease (the legal square the flick just crossed) rather
+  // than an earlier square further back along the ray.
+  final segment = intentOffset - actualRelease;
+  final segmentLenSq = segment.dx * segment.dx + segment.dy * segment.dy;
+  final tieTolerance = 0.15 * squareSize;
+  Square? bestOvershoot;
+  var bestSegDist = double.infinity;
+  var bestReleaseDist = double.infinity;
   for (final destination in validDestinations) {
-    final distance = (squareCenter(destination) - intentOffset).distance;
-    if (distance < nearestDistance) {
-      nearestDistance = distance;
-      nearest = destination;
+    final center = squareCenter(destination);
+    final toCenter = center - actualRelease;
+    final t =
+        segmentLenSq > 0
+            ? ((toCenter.dx * segment.dx + toCenter.dy * segment.dy) /
+                    segmentLenSq)
+                .clamp(0.0, 1.0)
+            : 0.0;
+    final closestOnSegment = actualRelease + segment * t;
+    final segDist = (center - closestOnSegment).distance;
+    if (segDist > maxDistance) continue;
+    final releaseDist = toCenter.distance;
+    final clearlyCloserToSegment = segDist + tieTolerance < bestSegDist;
+    final nearTieOnSegment = (segDist - bestSegDist).abs() <= tieTolerance;
+    if (bestOvershoot == null ||
+        clearlyCloserToSegment ||
+        (nearTieOnSegment && releaseDist < bestReleaseDist)) {
+      bestSegDist = segDist;
+      bestReleaseDist = releaseDist;
+      bestOvershoot = destination;
     }
   }
-  if (nearest != null && nearestDistance <= maxDistance) {
-    return nearest;
-  }
-  return pointerSquare;
+  return bestOvershoot ?? pointerSquare;
 }
