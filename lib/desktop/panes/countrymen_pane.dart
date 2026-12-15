@@ -28,6 +28,8 @@ import 'package:chessever/desktop/widgets/desktop_segmented_tabs.dart';
 import 'package:chessever/desktop/widgets/desktop_tooltip.dart';
 import 'package:chessever/desktop/widgets/desktop_country_picker.dart';
 import 'package:chessever/desktop/widgets/desktop_search_field.dart';
+import 'package:chessever/desktop/widgets/collapsed_header_bar.dart';
+import 'package:chessever/desktop/widgets/collapsing_header.dart';
 import 'package:chessever/desktop/widgets/game_view_mode_toggle.dart';
 import 'package:chessever/desktop/widgets/list_keyboard_scroll.dart';
 import 'package:chessever/desktop/widgets/live_cards_scroll_pause.dart';
@@ -88,110 +90,284 @@ class CountrymenPane extends HookConsumerWidget {
     final liveCount =
         todayGames.where((g) => !g.effectiveGameStatus.isFinished).length;
 
+    final searchFocus = _useModeFocusNodes();
+    final activeSearchFocus = searchFocus[selectedMode]!;
+
+    void selectMode(CountrymenScreenMode mode) {
+      ref.read(selectedCountrymenModeProvider.notifier).update((_) => mode);
+    }
+
+    // The hero, the tabs row and the tab's search fold away while the list
+    // scrolls (Home's collapse); the bar keeps the country, the tabs, the
+    // games toggles and a search button that brings the field back.
     return Container(
       color: kBackgroundColor,
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          _CountrymenHero(
-            countryName: effectiveCountry?.name ?? state.countryName,
-            countryCode: effectiveCountry?.countryCode ?? state.countryCode,
-            totalCount: totalCount,
-            liveCount: liveCount,
-            liveOnly: state.liveOnly,
-            onSelectLive:
-                () => ref
-                    .read(countrymenCombinedGamesProvider.notifier)
-                    .setLiveOnly(true),
-            onSelectTotal:
-                () => ref
-                    .read(countrymenCombinedGamesProvider.notifier)
-                    .setLiveOnly(false),
-            hasTemporaryCountry: temporaryCountry != null,
-            onChangeCountry: () async {
-              final picked = await showDesktopCountryPicker(
-                context,
-                initialCountry: effectiveCountry,
-              );
-              if (picked == null) return;
-              ref.read(temporaryCountryProvider.notifier).state = picked;
-            },
-            onPinCountry:
-                temporaryCountry == null
-                    ? null
-                    : () {
-                      ref
-                          .read(countryDropdownProvider.notifier)
-                          .selectCountry(temporaryCountry.countryCode);
-                      ref.read(temporaryCountryProvider.notifier).state = null;
-                    },
-          ),
-          Padding(
-            padding: const EdgeInsets.fromLTRB(24, 12, 24, 0),
-            // The games controls ride the tabs row, so the list starts one
-            // row higher. A narrow pane wraps them under the tabs instead of
-            // overflowing.
-            child: Wrap(
-              alignment: WrapAlignment.spaceBetween,
-              crossAxisAlignment: WrapCrossAlignment.center,
-              spacing: 12,
-              runSpacing: 8,
-              children: [
-                Cue.onMount(
-                  motion: const CueMotion.smooth(),
-                  acts: [const Act.fadeIn(), const Act.slideY(from: 0.25)],
-                  child: DesktopSegmentedTabs<CountrymenScreenMode>(
-                    selected: selectedMode,
-                    onChanged: (mode) {
-                      ref
-                          .read(selectedCountrymenModeProvider.notifier)
-                          .update((_) => mode);
-                    },
-                    tabs: const [
-                      DesktopSegmentedTab(
-                        value: CountrymenScreenMode.events,
-                        label: 'Events',
-                        icon: Icons.event_outlined,
-                      ),
-                      DesktopSegmentedTab(
-                        value: CountrymenScreenMode.games,
-                        label: 'Games',
-                        icon: Icons.grid_4x4_outlined,
-                      ),
-                      DesktopSegmentedTab(
-                        value: CountrymenScreenMode.players,
-                        label: 'Players',
-                        icon: Icons.groups_2_outlined,
-                      ),
-                    ],
-                  ),
-                ),
-                if (selectedMode == CountrymenScreenMode.games)
-                  const _CountrymenGamesControls(),
-              ],
+      child: CollapsingHeaderLayout(
+        resetKey: selectedMode,
+        collapsedBar: _CountrymenCollapsedBar(
+          countryName: effectiveCountry?.name ?? state.countryName,
+          countryCode: effectiveCountry?.countryCode ?? state.countryCode,
+          selectedMode: selectedMode,
+          onModeChanged: selectMode,
+          searchFocus: activeSearchFocus,
+          searchHint: _countrymenSearchHint(selectedMode),
+        ),
+        header: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            _CountrymenHero(
+              countryName: effectiveCountry?.name ?? state.countryName,
+              countryCode: effectiveCountry?.countryCode ?? state.countryCode,
+              totalCount: totalCount,
+              liveCount: liveCount,
+              liveOnly: state.liveOnly,
+              onSelectLive:
+                  () => ref
+                      .read(countrymenCombinedGamesProvider.notifier)
+                      .setLiveOnly(true),
+              onSelectTotal:
+                  () => ref
+                      .read(countrymenCombinedGamesProvider.notifier)
+                      .setLiveOnly(false),
+              hasTemporaryCountry: temporaryCountry != null,
+              onChangeCountry: () async {
+                final picked = await showDesktopCountryPicker(
+                  context,
+                  initialCountry: effectiveCountry,
+                );
+                if (picked == null) return;
+                ref.read(temporaryCountryProvider.notifier).state = picked;
+              },
+              onPinCountry:
+                  temporaryCountry == null
+                      ? null
+                      : () {
+                        ref
+                            .read(countryDropdownProvider.notifier)
+                            .selectCountry(temporaryCountry.countryCode);
+                        ref.read(temporaryCountryProvider.notifier).state =
+                            null;
+                      },
             ),
-          ),
-          const SizedBox(height: 12),
-          Expanded(
-            child: AnimatedSwitcher(
+            Padding(
+              padding: const EdgeInsets.fromLTRB(24, 12, 24, 0),
+              // The games controls ride the tabs row, so the list starts one
+              // row higher. A narrow pane wraps them under the tabs instead
+              // of overflowing.
+              child: Wrap(
+                alignment: WrapAlignment.spaceBetween,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                spacing: 12,
+                runSpacing: 8,
+                children: [
+                  Cue.onMount(
+                    motion: const CueMotion.smooth(),
+                    acts: [const Act.fadeIn(), const Act.slideY(from: 0.25)],
+                    child: _CountrymenModeTabs(
+                      selected: selectedMode,
+                      onChanged: selectMode,
+                    ),
+                  ),
+                  if (selectedMode == CountrymenScreenMode.games)
+                    const _CountrymenGamesControls(),
+                ],
+              ),
+            ),
+            const SizedBox(height: 12),
+            // Each tab keeps its own search (and focus node), switched with
+            // the same fade as the list below it.
+            AnimatedSwitcher(
               duration: const Duration(milliseconds: 220),
               switchInCurve: Curves.easeOutCubic,
               switchOutCurve: Curves.easeInCubic,
+              layoutBuilder:
+                  (current, previous) => Stack(
+                    alignment: Alignment.topCenter,
+                    fit: StackFit.passthrough,
+                    children: [...previous, if (current != null) current],
+                  ),
               child: switch (selectedMode) {
-                CountrymenScreenMode.events => const _CountrymenEventsView(
-                  key: ValueKey('events'),
+                CountrymenScreenMode.events => _CountrymenEventsSearch(
+                  key: const ValueKey('events-search'),
+                  focusNode: searchFocus[CountrymenScreenMode.events]!,
                 ),
-                CountrymenScreenMode.games => const _CountrymenGamesView(
-                  key: ValueKey('games'),
+                CountrymenScreenMode.games => _CountrymenGamesSearch(
+                  key: const ValueKey('games-search'),
+                  focusNode: searchFocus[CountrymenScreenMode.games]!,
                 ),
-                CountrymenScreenMode.players => const _CountrymenPlayersView(
-                  key: ValueKey('players'),
+                CountrymenScreenMode.players => _CountrymenPlayersSearch(
+                  key: const ValueKey('players-search'),
+                  focusNode: searchFocus[CountrymenScreenMode.players]!,
                 ),
               },
             ),
-          ),
-        ],
+            const SizedBox(height: 12),
+          ],
+        ),
+        body: AnimatedSwitcher(
+          duration: const Duration(milliseconds: 220),
+          switchInCurve: Curves.easeOutCubic,
+          switchOutCurve: Curves.easeInCubic,
+          child: switch (selectedMode) {
+            CountrymenScreenMode.events => const _CountrymenEventsView(
+              key: ValueKey('events'),
+            ),
+            CountrymenScreenMode.games => const _CountrymenGamesView(
+              key: ValueKey('games'),
+            ),
+            CountrymenScreenMode.players => const _CountrymenPlayersView(
+              key: ValueKey('players'),
+            ),
+          },
+        ),
       ),
+    );
+  }
+}
+
+/// One search focus node per tab, so the outgoing tab's field (still fading
+/// out) and the incoming one never share a node.
+Map<CountrymenScreenMode, FocusNode> _useModeFocusNodes() => {
+  CountrymenScreenMode.events: useFocusNode(debugLabel: 'countrymen-events'),
+  CountrymenScreenMode.games: useFocusNode(debugLabel: 'countrymen-games'),
+  CountrymenScreenMode.players: useFocusNode(debugLabel: 'countrymen-players'),
+};
+
+String _countrymenSearchHint(CountrymenScreenMode mode) => switch (mode) {
+  CountrymenScreenMode.events => 'Search events in this country',
+  CountrymenScreenMode.games => 'Search countrymen games by player',
+  CountrymenScreenMode.players => 'Search players in this country',
+};
+
+/// The Events / Games / Players switch, used by the header and (as a second
+/// instance) by the folded bar.
+class _CountrymenModeTabs extends StatelessWidget {
+  const _CountrymenModeTabs({required this.selected, required this.onChanged});
+
+  final CountrymenScreenMode selected;
+  final ValueChanged<CountrymenScreenMode> onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    return DesktopSegmentedTabs<CountrymenScreenMode>(
+      selected: selected,
+      onChanged: onChanged,
+      tabs: const [
+        DesktopSegmentedTab(
+          value: CountrymenScreenMode.events,
+          label: 'Events',
+          icon: Icons.event_outlined,
+        ),
+        DesktopSegmentedTab(
+          value: CountrymenScreenMode.games,
+          label: 'Games',
+          icon: Icons.grid_4x4_outlined,
+        ),
+        DesktopSegmentedTab(
+          value: CountrymenScreenMode.players,
+          label: 'Players',
+          icon: Icons.groups_2_outlined,
+        ),
+      ],
+    );
+  }
+}
+
+/// What stays while the Countrymen header is folded: the flag and country,
+/// the tabs, Live first and Filters on the Games tab, and search.
+class _CountrymenCollapsedBar extends StatelessWidget {
+  const _CountrymenCollapsedBar({
+    required this.countryName,
+    required this.countryCode,
+    required this.selectedMode,
+    required this.onModeChanged,
+    required this.searchFocus,
+    required this.searchHint,
+  });
+
+  final String? countryName;
+  final String? countryCode;
+  final CountrymenScreenMode selectedMode;
+  final ValueChanged<CountrymenScreenMode> onModeChanged;
+  final FocusNode searchFocus;
+  final String searchHint;
+
+  @override
+  Widget build(BuildContext context) {
+    final name = countryName?.trim() ?? '';
+    final code = countryCode?.trim().toUpperCase() ?? '';
+    return CollapsedHeaderBar(
+      title: name.isEmpty ? 'Countrymen' : name,
+      revealLabel: 'Show country header',
+      leading:
+          code.isEmpty
+              ? const Icon(
+                Icons.public_outlined,
+                color: kLightGreyColor,
+                size: 18,
+              )
+              : FederationFlag(
+                federation: code,
+                width: 30,
+                height: 20,
+                borderRadius: BorderRadius.circular(4),
+              ),
+      navigation: _CountrymenModeTabs(
+        selected: selectedMode,
+        onChanged: onModeChanged,
+      ),
+      trailingMinWidth: 900,
+      trailing: [
+        if (selectedMode == CountrymenScreenMode.games)
+          const _CountrymenGamesBarControls(),
+      ],
+      searchFocus: searchFocus,
+      searchTooltip: searchHint,
+    );
+  }
+}
+
+/// Live first and Filters for the folded bar: fresh instances of the tabs
+/// row's controls (their keys stay on the header's copies).
+class _CountrymenGamesBarControls extends ConsumerWidget {
+  const _CountrymenGamesBarControls();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final state = ref.watch(countrymenCombinedGamesProvider);
+    final liveFirst = ref.watch(
+      gameListLiveFirstProvider(GameListLiveFirstSurface.countrymen),
+    );
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        DesktopLiveFirstButton(
+          pressed: liveFirst,
+          onPress:
+              () => pressGameListLiveFirst(
+                context: context,
+                ref: ref,
+                surface: GameListLiveFirstSurface.countrymen,
+                games: state.filteredGames,
+              ),
+        ),
+        const SizedBox(width: 8),
+        DesktopGameFilterButton(
+          filter: state.filter,
+          onPress: () async {
+            final result = await showDesktopGameFilterDialog(
+              context: context,
+              currentFilter: state.filter,
+              showFormatFilter: false,
+            );
+            if (result == null || !context.mounted) return;
+            ref
+                .read(countrymenCombinedGamesProvider.notifier)
+                .applyFilter(result);
+          },
+        ),
+      ],
     );
   }
 }
@@ -261,187 +437,200 @@ class _CountrymenGamesControls extends ConsumerWidget {
   }
 }
 
-class _CountrymenGamesView extends HookConsumerWidget {
+/// The Games tab's search, carried in the folding header.
+class _CountrymenGamesSearch extends HookConsumerWidget {
+  const _CountrymenGamesSearch({super.key, required this.focusNode});
+
+  final FocusNode focusNode;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final searchQuery = ref.watch(
+      countrymenCombinedGamesProvider.select((s) => s.searchQuery),
+    );
+    final searchController = useTextEditingController(text: searchQuery);
+    final debounceTimer = useRef<Timer?>(null);
+
+    useEffect(() {
+      return () => debounceTimer.value?.cancel();
+    }, const []);
+
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 24),
+      child: Row(
+        children: [
+          Expanded(
+            child: DesktopSearchField(
+              controller: searchController,
+              focusNode: focusNode,
+              hintText: _countrymenSearchHint(CountrymenScreenMode.games),
+              onChanged: (v) {
+                debounceTimer.value?.cancel();
+                debounceTimer.value = Timer(
+                  const Duration(milliseconds: 300),
+                  () {
+                    final notifier = ref.read(
+                      countrymenCombinedGamesProvider.notifier,
+                    );
+                    if (v.trim().isEmpty) {
+                      notifier.clearSearch();
+                    } else {
+                      notifier.searchGames(v);
+                    }
+                  },
+                );
+              },
+              onClear: () {
+                debounceTimer.value?.cancel();
+                ref
+                    .read(countrymenCombinedGamesProvider.notifier)
+                    .clearSearch();
+              },
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _CountrymenGamesView extends ConsumerWidget {
   const _CountrymenGamesView({super.key});
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final state = ref.watch(countrymenCombinedGamesProvider);
-    final searchController = useTextEditingController(text: state.searchQuery);
+    final games = state.filteredGames;
+    return SizedBox.expand(
+      child:
+          state.isLoading && state.games.isEmpty
+              ? const _Loading(key: ValueKey('loading'))
+              : state.error != null
+              ? _Error(key: const ValueKey('error'), message: state.error!)
+              : state.games.isEmpty
+              ? const _Empty(key: ValueKey('empty'))
+              : games.isEmpty &&
+                  (state.filter.hasActiveFilters || state.liveOnly)
+              ? _PaneStateMessage(
+                key: const ValueKey('filters-empty'),
+                icon: Icons.filter_alt_off_outlined,
+                title:
+                    state.liveOnly && !state.filter.hasActiveFilters
+                        ? 'No live games right now'
+                        : 'No games match your filters',
+                message:
+                    state.liveOnly && !state.filter.hasActiveFilters
+                        ? 'Switch to Total to see finished games.'
+                        : 'Clear or relax the active filters.',
+                action: ClearDesktopGameFiltersButton(
+                  onPress:
+                      () =>
+                          ref
+                              .read(countrymenCombinedGamesProvider.notifier)
+                              .clearFilter(),
+                ),
+              )
+              : _CountrymenGames(
+                key: const ValueKey('list'),
+                games: games,
+                liveFirst: ref.watch(
+                  gameListLiveFirstProvider(
+                    GameListLiveFirstSurface.countrymen,
+                  ),
+                ),
+                routeTitle:
+                    (state.countryName?.trim().isNotEmpty ?? false)
+                        ? '${state.countryName!.trim()} games'
+                        : 'Countrymen games',
+                hasMore: state.hasMore,
+                isLoading: state.isLoading,
+                onLoadMore: () {
+                  final notifier = ref.read(
+                    countrymenCombinedGamesProvider.notifier,
+                  );
+                  if (state.isSearching) {
+                    notifier.loadMoreSearchResults();
+                  } else {
+                    notifier.loadMoreGames();
+                  }
+                },
+              ),
+    );
+  }
+}
+
+/// The Events tab's search, carried in the folding header.
+class _CountrymenEventsSearch extends HookConsumerWidget {
+  const _CountrymenEventsSearch({super.key, required this.focusNode});
+
+  final FocusNode focusNode;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final searchQuery = ref.watch(
+      countrymenEventsProvider.select((s) => s.searchQuery),
+    );
+    final searchController = useTextEditingController(text: searchQuery);
     final debounceTimer = useRef<Timer?>(null);
 
     useEffect(() {
       return () => debounceTimer.value?.cancel();
     }, const []);
 
-    final games = state.filteredGames;
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 24),
-          child: Row(
-            children: [
-              Expanded(
-                child: DesktopSearchField(
-                  controller: searchController,
-                  hintText: 'Search countrymen games by player',
-                  onChanged: (v) {
-                    debounceTimer.value?.cancel();
-                    debounceTimer.value = Timer(
-                      const Duration(milliseconds: 300),
-                      () {
-                        final notifier = ref.read(
-                          countrymenCombinedGamesProvider.notifier,
-                        );
-                        if (v.trim().isEmpty) {
-                          notifier.clearSearch();
-                        } else {
-                          notifier.searchGames(v);
-                        }
-                      },
-                    );
-                  },
-                  onClear: () {
-                    debounceTimer.value?.cancel();
-                    ref
-                        .read(countrymenCombinedGamesProvider.notifier)
-                        .clearSearch();
-                  },
-                ),
-              ),
-            ],
-          ),
-        ),
-        const SizedBox(height: 12),
-        Expanded(
-          child:
-              state.isLoading && state.games.isEmpty
-                  ? const _Loading(key: ValueKey('loading'))
-                  : state.error != null
-                  ? _Error(key: const ValueKey('error'), message: state.error!)
-                  : state.games.isEmpty
-                  ? const _Empty(key: ValueKey('empty'))
-                  : games.isEmpty &&
-                      (state.filter.hasActiveFilters || state.liveOnly)
-                  ? _PaneStateMessage(
-                    key: const ValueKey('filters-empty'),
-                    icon: Icons.filter_alt_off_outlined,
-                    title:
-                        state.liveOnly && !state.filter.hasActiveFilters
-                            ? 'No live games right now'
-                            : 'No games match your filters',
-                    message:
-                        state.liveOnly && !state.filter.hasActiveFilters
-                            ? 'Switch to Total to see finished games.'
-                            : 'Clear or relax the active filters.',
-                    action: ClearDesktopGameFiltersButton(
-                      onPress:
-                          () =>
-                              ref
-                                  .read(
-                                    countrymenCombinedGamesProvider.notifier,
-                                  )
-                                  .clearFilter(),
-                    ),
-                  )
-                  : _CountrymenGames(
-                    key: const ValueKey('list'),
-                    games: games,
-                    liveFirst: ref.watch(
-                      gameListLiveFirstProvider(
-                        GameListLiveFirstSurface.countrymen,
-                      ),
-                    ),
-                    routeTitle:
-                        (state.countryName?.trim().isNotEmpty ?? false)
-                            ? '${state.countryName!.trim()} games'
-                            : 'Countrymen games',
-                    hasMore: state.hasMore,
-                    isLoading: state.isLoading,
-                    onLoadMore: () {
-                      final notifier = ref.read(
-                        countrymenCombinedGamesProvider.notifier,
-                      );
-                      if (state.isSearching) {
-                        notifier.loadMoreSearchResults();
-                      } else {
-                        notifier.loadMoreGames();
-                      }
-                    },
-                  ),
-        ),
-      ],
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 24),
+      child: DesktopSearchField(
+        controller: searchController,
+        focusNode: focusNode,
+        hintText: _countrymenSearchHint(CountrymenScreenMode.events),
+        onChanged: (value) {
+          debounceTimer.value?.cancel();
+          debounceTimer.value = Timer(const Duration(milliseconds: 350), () {
+            ref.read(countrymenEventsProvider.notifier).search(value);
+          });
+        },
+        onClear: () {
+          debounceTimer.value?.cancel();
+          ref.read(countrymenEventsProvider.notifier).clearSearch();
+        },
+      ),
     );
   }
 }
 
-class _CountrymenEventsView extends HookConsumerWidget {
+class _CountrymenEventsView extends ConsumerWidget {
   const _CountrymenEventsView({super.key});
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final state = ref.watch(countrymenEventsProvider);
-    final searchController = useTextEditingController(text: state.searchQuery);
-    final debounceTimer = useRef<Timer?>(null);
-
-    useEffect(() {
-      return () => debounceTimer.value?.cancel();
-    }, const []);
-
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 24),
-          child: DesktopSearchField(
-            controller: searchController,
-            hintText: 'Search events in this country',
-            onChanged: (value) {
-              debounceTimer.value?.cancel();
-              debounceTimer.value = Timer(
-                const Duration(milliseconds: 350),
-                () {
-                  ref.read(countrymenEventsProvider.notifier).search(value);
-                },
-              );
-            },
-            onClear: () {
-              debounceTimer.value?.cancel();
-              ref.read(countrymenEventsProvider.notifier).clearSearch();
-            },
-          ),
-        ),
-        const SizedBox(height: 12),
-        Expanded(
-          child:
-              state.isLoading && state.events.isEmpty
-                  ? const _Loading()
-                  : state.error != null && state.events.isEmpty
-                  ? _PaneStateMessage(
-                    icon: Icons.error_outline_rounded,
-                    title: 'Could not load events',
-                    message: state.error!,
-                    error: true,
-                  )
-                  : state.events.isEmpty
-                  ? _PaneStateMessage(
-                    icon:
-                        state.isSearching
-                            ? Icons.search_off_rounded
-                            : Icons.event_busy_outlined,
-                    title:
-                        state.isSearching
-                            ? 'No events match your search'
-                            : 'No country events found',
-                    message:
-                        state.isSearching
-                            ? 'Try another event name.'
-                            : 'Pick another country or check back later.',
-                  )
-                  : _CountrymenEventsList(state: state),
-        ),
-      ],
+    return SizedBox.expand(
+      child:
+          state.isLoading && state.events.isEmpty
+              ? const _Loading()
+              : state.error != null && state.events.isEmpty
+              ? _PaneStateMessage(
+                icon: Icons.error_outline_rounded,
+                title: 'Could not load events',
+                message: state.error!,
+                error: true,
+              )
+              : state.events.isEmpty
+              ? _PaneStateMessage(
+                icon:
+                    state.isSearching
+                        ? Icons.search_off_rounded
+                        : Icons.event_busy_outlined,
+                title:
+                    state.isSearching
+                        ? 'No events match your search'
+                        : 'No country events found',
+                message:
+                    state.isSearching
+                        ? 'Try another event name.'
+                        : 'Pick another country or check back later.',
+              )
+              : _CountrymenEventsList(state: state),
     );
   }
 }
@@ -688,7 +877,46 @@ class _CountryEventTileState extends ConsumerState<_CountryEventTile> {
   }
 }
 
-class _CountrymenPlayersView extends HookConsumerWidget {
+/// The Players tab's search, carried in the folding header.
+class _CountrymenPlayersSearch extends HookConsumerWidget {
+  const _CountrymenPlayersSearch({super.key, required this.focusNode});
+
+  final FocusNode focusNode;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final searchQuery = ref.watch(
+      countrymenPlayersProvider.select((s) => s.searchQuery),
+    );
+    final searchController = useTextEditingController(text: searchQuery);
+    final debounceTimer = useRef<Timer?>(null);
+
+    useEffect(() {
+      return () => debounceTimer.value?.cancel();
+    }, const []);
+
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 24),
+      child: DesktopSearchField(
+        controller: searchController,
+        focusNode: focusNode,
+        hintText: _countrymenSearchHint(CountrymenScreenMode.players),
+        onChanged: (value) {
+          debounceTimer.value?.cancel();
+          debounceTimer.value = Timer(const Duration(milliseconds: 350), () {
+            ref.read(countrymenPlayersProvider.notifier).search(value);
+          });
+        },
+        onClear: () {
+          debounceTimer.value?.cancel();
+          ref.read(countrymenPlayersProvider.notifier).clearSearch();
+        },
+      ),
+    );
+  }
+}
+
+class _CountrymenPlayersView extends ConsumerWidget {
   const _CountrymenPlayersView({super.key});
 
   @override
@@ -706,70 +934,37 @@ class _CountrymenPlayersView extends HookConsumerWidget {
             .map((p) => p.name.trim().toLowerCase())
             .toSet() ??
         <String>{};
-    final searchController = useTextEditingController(text: state.searchQuery);
-    final debounceTimer = useRef<Timer?>(null);
-
-    useEffect(() {
-      return () => debounceTimer.value?.cancel();
-    }, const []);
-
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 24),
-          child: DesktopSearchField(
-            controller: searchController,
-            hintText: 'Search players in this country',
-            onChanged: (value) {
-              debounceTimer.value?.cancel();
-              debounceTimer.value = Timer(
-                const Duration(milliseconds: 350),
-                () {
-                  ref.read(countrymenPlayersProvider.notifier).search(value);
-                },
-              );
-            },
-            onClear: () {
-              debounceTimer.value?.cancel();
-              ref.read(countrymenPlayersProvider.notifier).clearSearch();
-            },
-          ),
-        ),
-        const SizedBox(height: 12),
-        Expanded(
-          child:
-              state.isLoading && state.players.isEmpty
-                  ? const _Loading()
-                  : state.error != null && state.players.isEmpty
-                  ? _PaneStateMessage(
-                    icon: Icons.error_outline_rounded,
-                    title: 'Could not load players',
-                    message: state.error!,
-                    error: true,
-                  )
-                  : state.players.isEmpty
-                  ? _PaneStateMessage(
-                    icon:
-                        state.isSearching
-                            ? Icons.search_off_rounded
-                            : Icons.group_off_outlined,
-                    title:
-                        state.isSearching
-                            ? 'No players match your search'
-                            : 'No country players found',
-                    message:
-                        state.isSearching
-                            ? 'Try another player name.'
-                            : 'Pick another country or check back later.',
-                  )
-                  : _CountrymenPlayersList(
-                    state: state,
-                    favoriteIds: favoriteIds,
-                    favoriteNames: favoriteNames,
-                  ),
-        ),
-      ],
+    return SizedBox.expand(
+      child:
+          state.isLoading && state.players.isEmpty
+              ? const _Loading()
+              : state.error != null && state.players.isEmpty
+              ? _PaneStateMessage(
+                icon: Icons.error_outline_rounded,
+                title: 'Could not load players',
+                message: state.error!,
+                error: true,
+              )
+              : state.players.isEmpty
+              ? _PaneStateMessage(
+                icon:
+                    state.isSearching
+                        ? Icons.search_off_rounded
+                        : Icons.group_off_outlined,
+                title:
+                    state.isSearching
+                        ? 'No players match your search'
+                        : 'No country players found',
+                message:
+                    state.isSearching
+                        ? 'Try another player name.'
+                        : 'Pick another country or check back later.',
+              )
+              : _CountrymenPlayersList(
+                state: state,
+                favoriteIds: favoriteIds,
+                favoriteNames: favoriteNames,
+              ),
     );
   }
 }
@@ -1933,41 +2128,43 @@ class _CountrymenGamesState extends ConsumerState<_CountrymenGames>
                                 crossAxisSpacing: 8,
                                 childAspectRatio: 0.95,
                               ),
-                          delegate: SliverChildBuilderDelegate((context, i) {
-                            final game = groups[groupIndex].games[i];
-                            // Cards are visible from their first frame: an
-                            // on-mount fade ran every card (mini board
-                            // included) through an offscreen layer as it
-                            // scrolled in.
-                            return DesktopGroupedGameKeyboardItem(
-                              itemKey: keyForGame(
-                                groups[groupIndex].key,
-                                game.gameId,
-                              ),
-                              groupId: groups[groupIndex].key,
-                              gameId: game.gameId,
-                              onSelect: selectGame,
-                              child: LiveDesktopGameCard(
-                                game: game,
-                                tournamentTitle: game.tourSlug ?? 'Countrymen',
-                                routeTitle: widget.routeTitle,
-                                routeGames: widget.games,
-                                routeGamesContinuation:
-                                    const BoardTabGamesContinuation.countrymen(),
-                                layout: DesktopCardLayout.grid,
-                                selected:
-                                    selection?.groupId ==
-                                        groups[groupIndex].key &&
-                                    selection?.gameId == game.gameId,
-                                viewSource: ChessboardView.countryman,
-                                streamingEnabled: cardStreamingEnabled,
-                                allowStockfishFallback: true,
-                              ),
-                            );
-                          },
-                          childCount: groups[groupIndex].games.length,
-                          addAutomaticKeepAlives: false,
-                        ),
+                          delegate: SliverChildBuilderDelegate(
+                            (context, i) {
+                              final game = groups[groupIndex].games[i];
+                              // Cards are visible from their first frame: an
+                              // on-mount fade ran every card (mini board
+                              // included) through an offscreen layer as it
+                              // scrolled in.
+                              return DesktopGroupedGameKeyboardItem(
+                                itemKey: keyForGame(
+                                  groups[groupIndex].key,
+                                  game.gameId,
+                                ),
+                                groupId: groups[groupIndex].key,
+                                gameId: game.gameId,
+                                onSelect: selectGame,
+                                child: LiveDesktopGameCard(
+                                  game: game,
+                                  tournamentTitle:
+                                      game.tourSlug ?? 'Countrymen',
+                                  routeTitle: widget.routeTitle,
+                                  routeGames: widget.games,
+                                  routeGamesContinuation:
+                                      const BoardTabGamesContinuation.countrymen(),
+                                  layout: DesktopCardLayout.grid,
+                                  selected:
+                                      selection?.groupId ==
+                                          groups[groupIndex].key &&
+                                      selection?.gameId == game.gameId,
+                                  viewSource: ChessboardView.countryman,
+                                  streamingEnabled: cardStreamingEnabled,
+                                  allowStockfishFallback: true,
+                                ),
+                              );
+                            },
+                            childCount: groups[groupIndex].games.length,
+                            addAutomaticKeepAlives: false,
+                          ),
                         ),
                       ),
                   ],

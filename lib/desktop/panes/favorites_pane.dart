@@ -27,6 +27,8 @@ import 'package:chessever/desktop/widgets/desktop_grouped_game_keyboard_focus.da
 import 'package:chessever/desktop/widgets/desktop_segmented_tabs.dart';
 import 'package:chessever/desktop/widgets/cursor_mode.dart';
 import 'package:chessever/desktop/widgets/desktop_search_field.dart';
+import 'package:chessever/desktop/widgets/collapsed_header_bar.dart';
+import 'package:chessever/desktop/widgets/collapsing_header.dart';
 import 'package:chessever/desktop/widgets/game_view_mode_toggle.dart';
 import 'package:chessever/desktop/widgets/live_cards_scroll_pause.dart';
 import 'package:chessever/desktop/widgets/motion_card.dart';
@@ -67,95 +69,267 @@ class FavoritesPane extends HookConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final selectedMode = ref.watch(selectedFavoritesModeProvider);
+    final searchFocus = {
+      FavoritesScreenMode.favorites: useFocusNode(
+        debugLabel: 'favorites-players',
+      ),
+      FavoritesScreenMode.games: useFocusNode(debugLabel: 'favorites-games'),
+      FavoritesScreenMode.players: useFocusNode(
+        debugLabel: 'favorites-world-players',
+      ),
+    };
 
+    // The Favorites tab's filter lives here: its field is in the header and
+    // its list in the body. Coming back to the tab starts unfiltered, as
+    // before.
+    final favoritePlayersQuery = useValueNotifier<String>('');
+
+    void selectMode(FavoritesScreenMode mode) {
+      if (mode == FavoritesScreenMode.favorites &&
+          selectedMode != FavoritesScreenMode.favorites) {
+        favoritePlayersQuery.value = '';
+      }
+      ref.read(selectedFavoritesModeProvider.notifier).update((_) => mode);
+    }
+
+    // The title row, the tab's search and the player filter strip fold away
+    // while the list scrolls (Home's collapse); the bar keeps the title, the
+    // tabs, Live first and Filters on Games, and a search button.
     return Container(
       color: kBackgroundColor,
-      padding: const EdgeInsets.all(24),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          // The Games controls sit right after the title, so the list starts
-          // one row higher. A narrow pane wraps the tabs, then the controls,
-          // onto their own lines instead of overflowing.
-          Wrap(
-            alignment: WrapAlignment.spaceBetween,
-            crossAxisAlignment: WrapCrossAlignment.center,
-            spacing: 16,
-            runSpacing: 8,
+      child: CollapsingHeaderLayout(
+        resetKey: selectedMode,
+        collapsedBar: _FavoritesCollapsedBar(
+          selectedMode: selectedMode,
+          onModeChanged: selectMode,
+          searchFocus: searchFocus[selectedMode]!,
+          searchHint: _favoritesSearchHint(selectedMode),
+        ),
+        header: Padding(
+          padding: const EdgeInsets.fromLTRB(24, 24, 24, 0),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            mainAxisSize: MainAxisSize.min,
             children: [
+              // The Games controls sit right after the title, so the list
+              // starts one row higher. A narrow pane wraps the tabs, then the
+              // controls, onto their own lines instead of overflowing.
               Wrap(
+                alignment: WrapAlignment.spaceBetween,
                 crossAxisAlignment: WrapCrossAlignment.center,
-                spacing: 20,
+                spacing: 16,
                 runSpacing: 8,
                 children: [
-                  const Row(
-                    mainAxisSize: MainAxisSize.min,
+                  Wrap(
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    spacing: 20,
+                    runSpacing: 8,
                     children: [
-                      Icon(Icons.favorite_rounded, size: 18, color: kRedColor),
-                      SizedBox(width: 10),
-                      Text(
-                        'Favorites',
-                        style: TextStyle(
-                          color: kWhiteColor,
-                          fontSize: 18,
-                          fontWeight: FontWeight.w800,
-                          height: 1,
-                        ),
+                      const Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(
+                            Icons.favorite_rounded,
+                            size: 18,
+                            color: kRedColor,
+                          ),
+                          SizedBox(width: 10),
+                          Text(
+                            'Favorites',
+                            style: TextStyle(
+                              color: kWhiteColor,
+                              fontSize: 18,
+                              fontWeight: FontWeight.w800,
+                              height: 1,
+                            ),
+                          ),
+                        ],
                       ),
+                      if (selectedMode == FavoritesScreenMode.games)
+                        const _FavoritesGamesControls(),
                     ],
                   ),
-                  if (selectedMode == FavoritesScreenMode.games)
-                    const _FavoritesGamesControls(),
+                  _FavoritesModeTabs(
+                    selected: selectedMode,
+                    onChanged: selectMode,
+                  ),
                 ],
               ),
-              DesktopSegmentedTabs<FavoritesScreenMode>(
-                selected: selectedMode,
-                onChanged: (mode) {
-                  ref
-                      .read(selectedFavoritesModeProvider.notifier)
-                      .update((_) => mode);
+              const SizedBox(height: 16),
+              // Each tab keeps its own search (and focus node), switched with
+              // the same fade as the list below it.
+              AnimatedSwitcher(
+                duration: const Duration(milliseconds: 180),
+                switchInCurve: Curves.easeOutCubic,
+                switchOutCurve: Curves.easeInCubic,
+                layoutBuilder:
+                    (current, previous) => Stack(
+                      alignment: Alignment.topCenter,
+                      fit: StackFit.passthrough,
+                      children: [...previous, if (current != null) current],
+                    ),
+                child: switch (selectedMode) {
+                  FavoritesScreenMode.favorites => _FavoritePlayersSearch(
+                    key: const ValueKey('favorite-players-search'),
+                    focusNode: searchFocus[FavoritesScreenMode.favorites]!,
+                    query: favoritePlayersQuery,
+                  ),
+                  FavoritesScreenMode.games => _FavoritesGamesSearch(
+                    key: const ValueKey('games-search'),
+                    focusNode: searchFocus[FavoritesScreenMode.games]!,
+                  ),
+                  FavoritesScreenMode.players => _WorldPlayersSearch(
+                    key: const ValueKey('players-search'),
+                    focusNode: searchFocus[FavoritesScreenMode.players]!,
+                  ),
                 },
-                tabs: const [
-                  DesktopSegmentedTab(
-                    value: FavoritesScreenMode.favorites,
-                    label: 'Favorites',
-                    icon: Icons.favorite_rounded,
-                  ),
-                  DesktopSegmentedTab(
-                    value: FavoritesScreenMode.games,
-                    label: 'Games',
-                    icon: Icons.grid_4x4_outlined,
-                  ),
-                  DesktopSegmentedTab(
-                    value: FavoritesScreenMode.players,
-                    label: 'Players',
-                    icon: Icons.person_search_rounded,
-                  ),
-                ],
               ),
+              const SizedBox(height: 12),
             ],
           ),
-          const SizedBox(height: 16),
-          Expanded(
-            child: AnimatedSwitcher(
-              duration: const Duration(milliseconds: 180),
-              switchInCurve: Curves.easeOutCubic,
-              switchOutCurve: Curves.easeInCubic,
-              child: switch (selectedMode) {
-                FavoritesScreenMode.favorites => const _FavoritePlayersListTab(
-                  key: ValueKey('favorite-players'),
-                ),
-                FavoritesScreenMode.games => const _FavoritesGamesTab(
-                  key: ValueKey('games'),
-                ),
-                FavoritesScreenMode.players => const _WorldPlayersTab(
-                  key: ValueKey('players'),
-                ),
-              },
-            ),
+        ),
+        body: Padding(
+          padding: const EdgeInsets.fromLTRB(24, 0, 24, 24),
+          child: AnimatedSwitcher(
+            duration: const Duration(milliseconds: 180),
+            switchInCurve: Curves.easeOutCubic,
+            switchOutCurve: Curves.easeInCubic,
+            child: switch (selectedMode) {
+              FavoritesScreenMode.favorites => _FavoritePlayersListTab(
+                key: const ValueKey('favorite-players'),
+                query: favoritePlayersQuery,
+              ),
+              FavoritesScreenMode.games => const _FavoritesGamesTab(
+                key: ValueKey('games'),
+              ),
+              FavoritesScreenMode.players => const _WorldPlayersTab(
+                key: ValueKey('players'),
+              ),
+            },
           ),
-        ],
+        ),
       ),
+    );
+  }
+}
+
+String _favoritesSearchHint(FavoritesScreenMode mode) => switch (mode) {
+  FavoritesScreenMode.favorites => 'Filter favorited players',
+  FavoritesScreenMode.games => 'Search favorite games by player',
+  FavoritesScreenMode.players => 'Search all players',
+};
+
+/// The Favorites / Games / Players switch, used by the header and (as a
+/// second instance) by the folded bar.
+class _FavoritesModeTabs extends StatelessWidget {
+  const _FavoritesModeTabs({required this.selected, required this.onChanged});
+
+  final FavoritesScreenMode selected;
+  final ValueChanged<FavoritesScreenMode> onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    return DesktopSegmentedTabs<FavoritesScreenMode>(
+      selected: selected,
+      onChanged: onChanged,
+      tabs: const [
+        DesktopSegmentedTab(
+          value: FavoritesScreenMode.favorites,
+          label: 'Favorites',
+          icon: Icons.favorite_rounded,
+        ),
+        DesktopSegmentedTab(
+          value: FavoritesScreenMode.games,
+          label: 'Games',
+          icon: Icons.grid_4x4_outlined,
+        ),
+        DesktopSegmentedTab(
+          value: FavoritesScreenMode.players,
+          label: 'Players',
+          icon: Icons.person_search_rounded,
+        ),
+      ],
+    );
+  }
+}
+
+/// What stays while the Favorites header is folded: the title, the tabs,
+/// Live first and Filters on the Games tab, and search.
+class _FavoritesCollapsedBar extends StatelessWidget {
+  const _FavoritesCollapsedBar({
+    required this.selectedMode,
+    required this.onModeChanged,
+    required this.searchFocus,
+    required this.searchHint,
+  });
+
+  final FavoritesScreenMode selectedMode;
+  final ValueChanged<FavoritesScreenMode> onModeChanged;
+  final FocusNode searchFocus;
+  final String searchHint;
+
+  @override
+  Widget build(BuildContext context) {
+    return CollapsedHeaderBar(
+      title: 'Favorites',
+      revealLabel: 'Show favorites header',
+      leading: const Icon(Icons.favorite_rounded, size: 18, color: kRedColor),
+      navigation: _FavoritesModeTabs(
+        selected: selectedMode,
+        onChanged: onModeChanged,
+      ),
+      titleMaxWidth: 200,
+      trailingMinWidth: 900,
+      trailing: [
+        if (selectedMode == FavoritesScreenMode.games)
+          const _FavoritesGamesBarControls(),
+      ],
+      searchFocus: searchFocus,
+      searchTooltip: searchHint,
+    );
+  }
+}
+
+/// Live first and Filters for the folded bar: fresh instances of the title
+/// row's controls (their keys stay on the header's copies).
+class _FavoritesGamesBarControls extends ConsumerWidget {
+  const _FavoritesGamesBarControls();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final state = ref.watch(favoritesCombinedGamesProvider);
+    final liveFirst = ref.watch(
+      gameListLiveFirstProvider(GameListLiveFirstSurface.favorites),
+    );
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        DesktopLiveFirstButton(
+          pressed: liveFirst,
+          onPress:
+              () => pressGameListLiveFirst(
+                context: context,
+                ref: ref,
+                surface: GameListLiveFirstSurface.favorites,
+                games: state.filteredGames,
+              ),
+        ),
+        const SizedBox(width: 8),
+        DesktopGameFilterButton(
+          filter: state.filter,
+          onPress: () async {
+            final result = await showDesktopGameFilterDialog(
+              context: context,
+              currentFilter: state.filter,
+              showFormatFilter: false,
+            );
+            if (result == null || !context.mounted) return;
+            ref
+                .read(favoritesCombinedGamesProvider.notifier)
+                .applyFilter(result);
+          },
+        ),
+      ],
     );
   }
 }
@@ -169,63 +343,75 @@ class FavoritesPane extends HookConsumerWidget {
 /// + one-tap heart unfavourite so the user can curate without leaving the
 /// pane.
 class _FavoritePlayersListTab extends HookConsumerWidget {
-  const _FavoritePlayersListTab({super.key});
+  const _FavoritePlayersListTab({super.key, required this.query});
+
+  final ValueNotifier<String> query;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final favoritesAsync = ref.watch(favoritePlayersNotifierProvider);
-    final searchController = useTextEditingController();
-    final query = useState<String>('');
-    final q = query.value.trim().toLowerCase();
+    final q = useValueListenable(query).trim().toLowerCase();
 
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        DesktopSearchField(
-          controller: searchController,
-          hintText: 'Filter favorited players',
-          onChanged: (v) => query.value = v,
-          onClear: () => query.value = '',
-        ),
-        const SizedBox(height: 12),
-        Expanded(
-          child: favoritesAsync.when(
-            loading: () => const _PaneLoading(),
-            error:
-                (e, _) => _PaneMessage(
-                  icon: Icons.error_outline_rounded,
-                  title: 'Could not load favorite players',
-                  message: '$e',
-                  tone: _PaneMessageTone.error,
-                ),
-            data: (state) {
-              final players =
+    return SizedBox.expand(
+      child: favoritesAsync.when(
+        loading: () => const _PaneLoading(),
+        error:
+            (e, _) => _PaneMessage(
+              icon: Icons.error_outline_rounded,
+              title: 'Could not load favorite players',
+              message: '$e',
+              tone: _PaneMessageTone.error,
+            ),
+        data: (state) {
+          final players =
+              q.isEmpty
+                  ? state.players
+                  : state.players
+                      .where((p) => p.name.toLowerCase().contains(q))
+                      .toList(growable: false);
+          if (players.isEmpty) {
+            return _PaneMessage(
+              icon:
                   q.isEmpty
-                      ? state.players
-                      : state.players
-                          .where((p) => p.name.toLowerCase().contains(q))
-                          .toList(growable: false);
-              if (players.isEmpty) {
-                return _PaneMessage(
-                  icon:
-                      q.isEmpty
-                          ? Icons.person_add_alt_rounded
-                          : Icons.search_off_rounded,
-                  title:
-                      q.isEmpty
-                          ? 'No favorite players yet'
-                          : 'No players match your filter',
-                  message:
-                      q.isEmpty
-                          ? 'Click the heart on any player to follow them.'
-                          : 'Try another name.',
-                );
-              }
-              return _FavoritePlayersList(players: players);
-            },
-          ),
-        ),
-      ],
+                      ? Icons.person_add_alt_rounded
+                      : Icons.search_off_rounded,
+              title:
+                  q.isEmpty
+                      ? 'No favorite players yet'
+                      : 'No players match your filter',
+              message:
+                  q.isEmpty
+                      ? 'Click the heart on any player to follow them.'
+                      : 'Try another name.',
+            );
+          }
+          return _FavoritePlayersList(players: players);
+        },
+      ),
+    );
+  }
+}
+
+/// The Favorites tab's filter field, carried in the folding header.
+class _FavoritePlayersSearch extends HookWidget {
+  const _FavoritePlayersSearch({
+    super.key,
+    required this.focusNode,
+    required this.query,
+  });
+
+  final FocusNode focusNode;
+  final ValueNotifier<String> query;
+
+  @override
+  Widget build(BuildContext context) {
+    final searchController = useTextEditingController(text: query.value);
+    return DesktopSearchField(
+      controller: searchController,
+      focusNode: focusNode,
+      hintText: _favoritesSearchHint(FavoritesScreenMode.favorites),
+      onChanged: (v) => query.value = v,
+      onClear: () => query.value = '',
     );
   }
 }
@@ -318,8 +504,12 @@ class _FavoritesGamesControls extends ConsumerWidget {
   }
 }
 
-class _FavoritesGamesTab extends HookConsumerWidget {
-  const _FavoritesGamesTab({super.key});
+/// The Games tab's search and favorite-player filter strip, carried in the
+/// folding header.
+class _FavoritesGamesSearch extends HookConsumerWidget {
+  const _FavoritesGamesSearch({super.key, required this.focusNode});
+
+  final FocusNode focusNode;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -329,31 +519,21 @@ class _FavoritesGamesTab extends HookConsumerWidget {
     final searchController = useTextEditingController(text: state.searchQuery);
     final debounceTimer = useRef<Timer?>(null);
 
-    ref.listen(favoritePlayersNotifierProvider, (prev, next) {
-      final prevCount = prev?.valueOrNull?.players.length ?? 0;
-      final nextCount = next.valueOrNull?.players.length ?? 0;
-      if (prevCount != nextCount) {
-        Future.microtask(
-          () =>
-              ref.read(favoritesCombinedGamesProvider.notifier).refreshGames(),
-        );
-      }
-    });
-
     useEffect(() {
       return () => debounceTimer.value?.cancel();
     }, const []);
 
-    final games = state.filteredGames;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
+      mainAxisSize: MainAxisSize.min,
       children: [
         Row(
           children: [
             Expanded(
               child: DesktopSearchField(
                 controller: searchController,
-                hintText: 'Search favorite games by player',
+                focusNode: focusNode,
+                hintText: _favoritesSearchHint(FavoritesScreenMode.games),
                 onChanged: (value) {
                   debounceTimer.value?.cancel();
                   debounceTimer.value = Timer(
@@ -396,82 +576,103 @@ class _FavoritesGamesTab extends HookConsumerWidget {
                         .clearPlayerFilters(),
           ),
         ],
-        const SizedBox(height: 12),
-        Expanded(
-          child: AnimatedSwitcher(
-            duration: const Duration(milliseconds: 180),
-            switchInCurve: Curves.easeOutCubic,
-            switchOutCurve: Curves.easeInCubic,
-            child:
-                state.isLoading && state.games.isEmpty
-                    ? const _PaneLoading(key: ValueKey('loading'))
-                    : state.error != null && state.games.isEmpty
-                    ? _PaneMessage(
-                      key: const ValueKey('error'),
-                      icon: Icons.error_outline_rounded,
-                      title: 'Could not load favorite games',
-                      message: state.error!,
-                      tone: _PaneMessageTone.error,
-                    )
-                    : games.isEmpty
-                    ? _PaneMessage(
-                      key: const ValueKey('empty'),
-                      icon:
-                          state.filter.hasActiveFilters
-                              ? Icons.filter_alt_off_outlined
-                              : state.isSearching
-                              ? Icons.search_off_rounded
-                              : Icons.grid_4x4_outlined,
-                      title:
-                          state.filter.hasActiveFilters
-                              ? 'No games match your filters'
-                              : state.isSearching
-                              ? 'No games match your search'
-                              : 'No favorite games yet',
-                      message:
-                          state.filter.hasActiveFilters
-                              ? 'Clear or relax the active filters.'
-                              : state.isSearching
-                              ? 'Try another player name.'
-                              : 'Add favorite players to build this feed.',
-                      action:
-                          state.filter.hasActiveFilters
-                              ? ClearDesktopGameFiltersButton(
-                                onPress:
-                                    () =>
-                                        ref
-                                            .read(
-                                              favoritesCombinedGamesProvider
-                                                  .notifier,
-                                            )
-                                            .clearFilter(),
-                              )
-                              : null,
-                    )
-                    : _FavoritesGamesList(
-                      key: const ValueKey('list'),
-                      games: games,
-                      liveFirst: ref.watch(
-                        gameListLiveFirstProvider(
-                          GameListLiveFirstSurface.favorites,
-                        ),
-                      ),
-                      hasMore: state.hasMore,
-                      isLoading: state.isLoading,
-                      onLoadMore: () {
-                        final notifier = ref.read(
-                          favoritesCombinedGamesProvider.notifier,
-                        );
-                        if (state.isSearching) {
-                          notifier.loadMoreSearchResults();
-                        } else {
-                          notifier.loadMoreGames();
-                        }
-                      },
-                    ),
-          ),
-        ),
       ],
+    );
+  }
+}
+
+class _FavoritesGamesTab extends ConsumerWidget {
+  const _FavoritesGamesTab({super.key});
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final state = ref.watch(favoritesCombinedGamesProvider);
+
+    ref.listen(favoritePlayersNotifierProvider, (prev, next) {
+      final prevCount = prev?.valueOrNull?.players.length ?? 0;
+      final nextCount = next.valueOrNull?.players.length ?? 0;
+      if (prevCount != nextCount) {
+        Future.microtask(
+          () =>
+              ref.read(favoritesCombinedGamesProvider.notifier).refreshGames(),
+        );
+      }
+    });
+
+    final games = state.filteredGames;
+    return SizedBox.expand(
+      child: AnimatedSwitcher(
+        duration: const Duration(milliseconds: 180),
+        switchInCurve: Curves.easeOutCubic,
+        switchOutCurve: Curves.easeInCubic,
+        child:
+            state.isLoading && state.games.isEmpty
+                ? const _PaneLoading(key: ValueKey('loading'))
+                : state.error != null && state.games.isEmpty
+                ? _PaneMessage(
+                  key: const ValueKey('error'),
+                  icon: Icons.error_outline_rounded,
+                  title: 'Could not load favorite games',
+                  message: state.error!,
+                  tone: _PaneMessageTone.error,
+                )
+                : games.isEmpty
+                ? _PaneMessage(
+                  key: const ValueKey('empty'),
+                  icon:
+                      state.filter.hasActiveFilters
+                          ? Icons.filter_alt_off_outlined
+                          : state.isSearching
+                          ? Icons.search_off_rounded
+                          : Icons.grid_4x4_outlined,
+                  title:
+                      state.filter.hasActiveFilters
+                          ? 'No games match your filters'
+                          : state.isSearching
+                          ? 'No games match your search'
+                          : 'No favorite games yet',
+                  message:
+                      state.filter.hasActiveFilters
+                          ? 'Clear or relax the active filters.'
+                          : state.isSearching
+                          ? 'Try another player name.'
+                          : 'Add favorite players to build this feed.',
+                  action:
+                      state.filter.hasActiveFilters
+                          ? ClearDesktopGameFiltersButton(
+                            onPress:
+                                () =>
+                                    ref
+                                        .read(
+                                          favoritesCombinedGamesProvider
+                                              .notifier,
+                                        )
+                                        .clearFilter(),
+                          )
+                          : null,
+                )
+                : _FavoritesGamesList(
+                  key: const ValueKey('list'),
+                  games: games,
+                  liveFirst: ref.watch(
+                    gameListLiveFirstProvider(
+                      GameListLiveFirstSurface.favorites,
+                    ),
+                  ),
+                  hasMore: state.hasMore,
+                  isLoading: state.isLoading,
+                  onLoadMore: () {
+                    final notifier = ref.read(
+                      favoritesCombinedGamesProvider.notifier,
+                    );
+                    if (state.isSearching) {
+                      notifier.loadMoreSearchResults();
+                    } else {
+                      notifier.loadMoreGames();
+                    }
+                  },
+                ),
+      ),
     );
   }
 }
@@ -632,31 +833,32 @@ class _FavoritesGamesListState extends ConsumerState<_FavoritesGamesList>
                           crossAxisSpacing: 8,
                           childAspectRatio: 0.95,
                         ),
-                        delegate: SliverChildBuilderDelegate((context, i) {
-                          final game = groups[groupIndex].games[i];
-                          return DesktopGroupedGameKeyboardItem(
-                            itemKey: keyForGame(
-                              groups[groupIndex].key,
-                              game.gameId,
-                            ),
-                            groupId: groups[groupIndex].key,
-                            gameId: game.gameId,
-                            onSelect: selectGame,
-                            child: _FavoriteLiveGameCard(
-                              game: game,
-                              layout: DesktopCardLayout.grid,
-                              allGames: widget.games,
-                              selected:
-                                  selection?.groupId ==
-                                      groups[groupIndex].key &&
-                                  selection?.gameId == game.gameId,
-                              streamEnabled: cardStreamingEnabled,
-                            ),
-                          );
-                        },
-                        childCount: groups[groupIndex].games.length,
-                        addAutomaticKeepAlives: false,
-                      ),
+                        delegate: SliverChildBuilderDelegate(
+                          (context, i) {
+                            final game = groups[groupIndex].games[i];
+                            return DesktopGroupedGameKeyboardItem(
+                              itemKey: keyForGame(
+                                groups[groupIndex].key,
+                                game.gameId,
+                              ),
+                              groupId: groups[groupIndex].key,
+                              gameId: game.gameId,
+                              onSelect: selectGame,
+                              child: _FavoriteLiveGameCard(
+                                game: game,
+                                layout: DesktopCardLayout.grid,
+                                allGames: widget.games,
+                                selected:
+                                    selection?.groupId ==
+                                        groups[groupIndex].key &&
+                                    selection?.gameId == game.gameId,
+                                streamEnabled: cardStreamingEnabled,
+                              ),
+                            );
+                          },
+                          childCount: groups[groupIndex].games.length,
+                          addAutomaticKeepAlives: false,
+                        ),
                       ),
                   ],
                   if (widget.isLoading)
@@ -971,7 +1173,43 @@ class _PlayerFilterChipState extends State<_PlayerFilterChip> {
   }
 }
 
-class _WorldPlayersTab extends HookConsumerWidget {
+/// The Players tab's search, carried in the folding header.
+class _WorldPlayersSearch extends HookConsumerWidget {
+  const _WorldPlayersSearch({super.key, required this.focusNode});
+
+  final FocusNode focusNode;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final searchQuery = ref.watch(
+      worldPlayersSearchProvider.select((s) => s.searchQuery),
+    );
+    final searchController = useTextEditingController(text: searchQuery);
+    final debounceTimer = useRef<Timer?>(null);
+
+    useEffect(() {
+      return () => debounceTimer.value?.cancel();
+    }, const []);
+
+    return DesktopSearchField(
+      controller: searchController,
+      focusNode: focusNode,
+      hintText: _favoritesSearchHint(FavoritesScreenMode.players),
+      onChanged: (value) {
+        debounceTimer.value?.cancel();
+        debounceTimer.value = Timer(const Duration(milliseconds: 350), () {
+          ref.read(worldPlayersSearchProvider.notifier).search(value);
+        });
+      },
+      onClear: () {
+        debounceTimer.value?.cancel();
+        ref.read(worldPlayersSearchProvider.notifier).clearSearch();
+      },
+    );
+  }
+}
+
+class _WorldPlayersTab extends ConsumerWidget {
   const _WorldPlayersTab({super.key});
 
   @override
@@ -990,61 +1228,34 @@ class _WorldPlayersTab extends HookConsumerWidget {
             .toSet() ??
         <String>{};
 
-    final searchController = useTextEditingController(text: state.searchQuery);
-    final debounceTimer = useRef<Timer?>(null);
-
-    useEffect(() {
-      return () => debounceTimer.value?.cancel();
-    }, const []);
-
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        DesktopSearchField(
-          controller: searchController,
-          hintText: 'Search all players',
-          onChanged: (value) {
-            debounceTimer.value?.cancel();
-            debounceTimer.value = Timer(const Duration(milliseconds: 350), () {
-              ref.read(worldPlayersSearchProvider.notifier).search(value);
-            });
-          },
-          onClear: () {
-            debounceTimer.value?.cancel();
-            ref.read(worldPlayersSearchProvider.notifier).clearSearch();
-          },
-        ),
-        const SizedBox(height: 12),
-        Expanded(
-          child:
-              state.isLoading && state.players.isEmpty
-                  ? const _PaneLoading()
-                  : state.error != null && state.players.isEmpty
-                  ? _PaneMessage(
-                    icon: Icons.error_outline_rounded,
-                    title: 'Could not load players',
-                    message: state.error!,
-                    tone: _PaneMessageTone.error,
-                  )
-                  : state.players.isEmpty
-                  ? _PaneMessage(
-                    icon:
-                        state.isSearching
-                            ? Icons.search_off_rounded
-                            : Icons.person_search_rounded,
-                    title:
-                        state.isSearching
-                            ? 'No players match your search'
-                            : 'No players found',
-                    message: 'Try another name or federation.',
-                  )
-                  : _WorldPlayersList(
-                    state: state,
-                    favoriteIds: favoriteIds,
-                    favoriteNames: favoriteNames,
-                  ),
-        ),
-      ],
+    return SizedBox.expand(
+      child:
+          state.isLoading && state.players.isEmpty
+              ? const _PaneLoading()
+              : state.error != null && state.players.isEmpty
+              ? _PaneMessage(
+                icon: Icons.error_outline_rounded,
+                title: 'Could not load players',
+                message: state.error!,
+                tone: _PaneMessageTone.error,
+              )
+              : state.players.isEmpty
+              ? _PaneMessage(
+                icon:
+                    state.isSearching
+                        ? Icons.search_off_rounded
+                        : Icons.person_search_rounded,
+                title:
+                    state.isSearching
+                        ? 'No players match your search'
+                        : 'No players found',
+                message: 'Try another name or federation.',
+              )
+              : _WorldPlayersList(
+                state: state,
+                favoriteIds: favoriteIds,
+                favoriteNames: favoriteNames,
+              ),
     );
   }
 }
