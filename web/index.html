@@ -116,7 +116,32 @@
     }
     #boot.message p { margin: 0; color: #a6a6a6; line-height: 1.5; }
     #boot.message a { color: #f2f2f2; }
+    body:has(#events-ssr main) #boot:not(.message),
+    .flutter-ready #events-ssr, #events-ssr:empty { display: none; }
+    body:has(#events-ssr main) #boot.message { position: static; padding-block: 20px; }
+    #events-ssr {
+      box-sizing: border-box;
+      max-width: 72rem;
+      margin: auto;
+      padding: clamp(20px, 5vw, 56px);
+      color: #f2f2f2;
+      font: 400 15px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif;
+    }
+    #events-ssr h1 { margin: 12px 0; font-size: clamp(26px, 5vw, 42px); line-height: 1.15; }
+    #events-ssr h2 { font-size: 19px; }
+    #events-ssr p { margin: 6px 0; color: #c1c1c6; overflow-wrap: anywhere; }
+    #events-ssr nav { display: flex; flex-wrap: wrap; gap: 8px; margin: 12px 0; }
+    #events-ssr a { color: #70d8fa; }
+    #events-ssr nav a { padding: 6px 10px; border: 1px solid #343438; border-radius: 8px; }
+    #events-ssr nav a[aria-current] { background: #16323c; }
+    #events-ssr ul { padding: 0; list-style: none; }
+    #events-ssr li { padding: 10px 0; border-bottom: 1px solid #343438; overflow-wrap: anywhere; }
   </style>
+  <script>
+    window.addEventListener('flutter-first-frame', function () {
+      document.documentElement.classList.add('flutter-ready');
+    }, { once: true });
+  </script>
 
   <!--
     The engine downloads every font in the FontManifest before the first
@@ -189,11 +214,31 @@
         } catch (e) {}
         return null;
       }
+      function initialEventResponse(raw, method) {
+        if (!raw || (method && method.toUpperCase() !== "GET")) return null;
+        var preload = document.getElementById?.("events-bootstrap");
+        if (!preload) return null;
+        var target;
+        try { target = new URL(raw, location.href); } catch (_) { return null; }
+        var initial = new URL(preload.dataset.api);
+        target.searchParams.sort();
+        initial.searchParams.sort();
+        if (target.href !== initial.href) return null;
+        preload.remove();
+        // Reuse only the initial public read. A slow HTML response never makes
+        // Flutter wait, and expired data goes through the regular API path.
+        if (Math.abs(Date.now() - Number(preload.dataset.renderedAt)) > 10000) return null;
+        return new Response(preload.textContent, {
+          headers: { "Content-Type": "application/json" }
+        });
+      }
       var nativeFetch = window.fetch.bind(window);
       window.fetch = function (input, init) {
         var raw = typeof input === "string" ? input
           : input instanceof URL ? input.href
           : input && input.url;
+        var initial = initialEventResponse(raw, init?.method ?? input?.method);
+        if (initial) return Promise.resolve(initial);
         var target = raw && relayed(raw);
         return nativeFetch(target || input, init);
       };
@@ -252,5 +297,6 @@
   <script>
     {{flutter_bootstrap_js}}
   </script>
+  <div id="events-ssr"></div>
 </body>
 </html>

@@ -329,11 +329,11 @@ Opening a board uses the existing event game list and access rules.
 
 ## Still open
 
-- Before moving the public event pages to the web app, preserve the
-  crawlable event HTML, links, canonical URLs, metadata, structured data
-  and sitemap. Check the mobile response for standings and round results
-  without requiring a tap on Detailed table. The Flutter startup page alone
-  does not provide these public page contents.
+- Direct Events links now stream public directory listings, event headings,
+  section links and editorial entries as HTML while Flutter starts. Before
+  moving the public event pages to the web app, verify canonical metadata,
+  structured data and sitemap parity, plus crawlable standings and round
+  results on mobile.
 - The compact browser presents one board at a time. Open boards remain
   available under Menu. Simultaneous Round Wall viewing uses the wide layout.
 - The phone layouts have Chrome Wasm widget coverage. A signed-in release
@@ -462,9 +462,10 @@ requests the app does not handle through its service binding. This preserves
 site redirects and real 404s for unported routes, including Auxiliary News,
 Discovery, gift receipts and claims, pricing and account checkout, sitemaps,
 robots.txt, feeds, app association files, downloads and website APIs. The
-Flutter shell still requires sign-in for protected workspaces. Public pages
-that the app serves render in Flutter, so matching URLs and retaining the
-sitemap do not establish server-rendered SEO parity.
+Flutter shell still requires sign-in for protected workspaces. The Events
+directory and event details render their public preview through the website
+service binding on direct visits. In-app navigation and interactive boards
+are handled by Flutter.
 
 For the release, move the existing `chessever.com/*` route from
 `chessever-web` to the apex app Worker and remove that route from the old

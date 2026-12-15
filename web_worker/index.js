@@ -3,10 +3,11 @@ import { relayRankings } from './rankings_relay.js';
 import { handleSignInPreview } from './signin_preview.js';
 import { legacyEventsRedirect } from './legacy_events_redirect.js';
 import { isApexAppPage, isDocumentRequest, publicRedirect, requiresWebsite } from './public_routes.js';
+import { eventDocument, loadEventDocument } from './events_ssr.js';
 
 // app.chessever.com: the Flutter web build is served straight from static
 // assets; this script only runs for /_img, /_broadcast/, /_rankings/, the sign-in preview
-// API, legacy Events paths, /webapp and the content-hashed build files (run_worker_first in
+// API, Events documents and redirects, /webapp and the content-hashed build files (run_worker_first in
 // wrangler.web.jsonc).
 //
 // The same build is also served at chessever.com/webapp/. The chessever.com
@@ -102,7 +103,7 @@ async function serveApex(request, url, env, ctx) {
       if (path !== '/' && path.endsWith('/')) {
         return new Response(null, { status: 308, headers: { Location: path.slice(0, -1) + url.search } });
       }
-      return serveAsset(new Request(new URL('/index.html', url), request), env);
+      return serveAppDocument(new Request(new URL('/index.html', url), request), url, env);
     }
 
     // With SPA fallback disabled here, a real file can be served directly
@@ -138,7 +139,45 @@ async function route(request, url, env, ctx) {
   }
   return publicRedirect(request, url) ??
     await legacyEventsRedirect(request, url, env.RANKINGS_SITE) ??
-    serveAsset(request, env);
+    serveAppDocument(request, url, env);
+}
+
+async function serveAppDocument(request, url, env) {
+  const event = env.RANKINGS_SITE && eventDocument(request, url);
+  if (!event) return serveAsset(request, env);
+
+  // The HTML includes current event data even when index.html itself is unchanged.
+  const headers = new Headers(request.headers);
+  headers.delete('If-None-Match');
+  headers.delete('If-Modified-Since');
+  const asset = await serveAsset(new Request(request, { headers }), env);
+  if (!asset.ok || !asset.headers.get('Content-Type')?.startsWith('text/html')) return asset;
+
+  // Only the app's small, fixed index.html asset is read here. Send the loader
+  // as its own chunk so a slow catalog response cannot hold up Flutter startup.
+  const shell = await asset.text();
+  const marker = '<div id="events-ssr">';
+  const offset = shell.indexOf(marker);
+  if (offset < 0) return new Response(shell, asset);
+  const slot = offset + marker.length;
+  const markup = loadEventDocument(env.RANKINGS_SITE, event);
+  const encoder = new TextEncoder();
+  const response = new Response(new ReadableStream({
+    start(controller) {
+      controller.enqueue(encoder.encode(shell.slice(0, slot)));
+    },
+    async pull(controller) {
+      controller.enqueue(encoder.encode(await markup + shell.slice(slot)));
+      controller.close();
+    },
+  }), { status: asset.status, headers: asset.headers, encodeBody: 'manual' });
+  // Avoid edge recompression buffering the loader chunk until the next write.
+  response.headers.set('Cache-Control', 'no-store, no-transform');
+  for (const header of ['ETag', 'Last-Modified', 'Content-Length', 'Content-Encoding']) {
+    response.headers.delete(header);
+  }
+  response.headers.set('Content-Encoding', 'identity');
+  return response;
 }
 
 async function serveAsset(request, env) {
