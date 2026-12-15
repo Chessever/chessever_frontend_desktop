@@ -2,6 +2,8 @@ import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 import 'package:chessever/desktop/events/phone_event_header.dart';
 import 'package:chessever/desktop/services/desktop_player_favorite_actions.dart';
+import 'package:chessever/desktop/widgets/collapsed_header_bar.dart';
+import 'package:chessever/desktop/widgets/collapsing_header.dart';
 import 'package:chessever/desktop/widgets/desktop_tappable.dart';
 import 'package:chessever/desktop/widgets/phone_discovery.dart';
 import 'package:chessever/desktop/widgets/phone_standing_row.dart';
@@ -179,94 +181,126 @@ class _DesktopLikesPaneState extends ConsumerState<DesktopLikesPane> {
         pageBuilder: (context, index) {
           final section = _LikesSection.values[index];
           if (section == _LikesSection.about) return page(section);
-          return Column(
-            children: [
-              _PeriodControl(
-                query: query,
-                now: now,
-                onPeriod: _setPeriod,
-                onStep: _step,
-                compact: true,
-                refresh: () => _refresh(query),
-                onMyLikes: _openMyLikes,
-              ),
-              Expanded(child: page(section)),
-            ],
+          // The period controls fold away while the ranking scrolls, as
+          // Home's grid does, and come back at the list's top.
+          return CollapsingHeaderLayout(
+            resetKey: (query, _player?.key),
+            header: _PeriodControl(
+              query: query,
+              now: now,
+              onPeriod: _setPeriod,
+              onStep: _step,
+              compact: true,
+              refresh: () => _refresh(query),
+              onMyLikes: _openMyLikes,
+            ),
+            body: page(section),
           );
         },
       );
     }
+    void selectSection(CommunityLikesSection section) {
+      if (section != current) _showSection(section);
+    }
+
     return ColoredBox(
       color: kBackgroundColor,
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Padding(
-            padding: const EdgeInsets.fromLTRB(20, 14, 20, 8),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Row(
-                  children: [
-                    DesktopSegmentedTabs<CommunityLikesSection>(
-                      expand: false,
-                      height: 38,
-                      selected: current,
-                      onChanged: (section) {
-                        if (section != current) _showSection(section);
-                      },
-                      tabs: [
-                        for (final section in _LikesSection.values)
-                          DesktopSegmentedTab(
-                            value: section,
-                            label: section.label,
-                            icon: section.icon,
-                          ),
-                      ],
-                    ),
-                    const SizedBox(width: 10),
-                    _LikesActionButton(
-                      label: 'My Likes',
-                      icon: Icons.favorite_rounded,
-                      tooltip: 'Open the games you liked',
-                      height: 38,
-                      onPress: _openMyLikes,
-                    ),
-                    const Spacer(),
-                    if (current == _LikesSection.games) ...[
-                      const GameViewModeToggle(buttonSize: 38),
-                      const SizedBox(width: 8),
-                    ],
-                    if (browsing)
-                      _StepButton(
-                        icon: Icons.refresh_rounded,
-                        tooltip: 'Refresh',
-                        onPress: () => _refresh(query),
-                        iconSize: 18,
-                      ),
-                  ],
-                ),
-                if (browsing) ...[
-                  const SizedBox(height: 10),
-                  Align(
-                    alignment: Alignment.centerLeft,
-                    child: _PeriodControl(
-                      query: query,
-                      now: now,
-                      onPeriod: _setPeriod,
-                      onStep: _step,
-                      compact: false,
-                    ),
+      // The section tabs, period and actions fold into one bar while a
+      // ranking scrolls; About has nothing long enough to need it.
+      child: CollapsingHeaderLayout(
+        enabled: browsing,
+        resetKey: (current, query, _player?.key),
+        collapsedBar:
+            browsing
+                ? CollapsedHeaderBar(
+                  title: 'Likes',
+                  revealLabel: 'Show all likes controls',
+                  trailingMinWidth: 640,
+                  navigation: _LikesSectionTabs(
+                    current: current,
+                    onChanged: selectSection,
                   ),
+                  trailing: [
+                    _PeriodSteps(query: query, now: now, onStep: _step),
+                  ],
+                )
+                : null,
+        header: Padding(
+          padding: const EdgeInsets.fromLTRB(20, 14, 20, 8),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Row(
+                children: [
+                  _LikesSectionTabs(current: current, onChanged: selectSection),
+                  const SizedBox(width: 10),
+                  _LikesActionButton(
+                    label: 'My Likes',
+                    icon: Icons.favorite_rounded,
+                    tooltip: 'Open the games you liked',
+                    height: 38,
+                    onPress: _openMyLikes,
+                  ),
+                  const Spacer(),
+                  if (current == _LikesSection.games) ...[
+                    const GameViewModeToggle(buttonSize: 38),
+                    const SizedBox(width: 8),
+                  ],
+                  if (browsing)
+                    _StepButton(
+                      icon: Icons.refresh_rounded,
+                      tooltip: 'Refresh',
+                      onPress: () => _refresh(query),
+                      iconSize: 18,
+                    ),
                 ],
+              ),
+              if (browsing) ...[
+                const SizedBox(height: 10),
+                Align(
+                  alignment: Alignment.centerLeft,
+                  child: _PeriodControl(
+                    query: query,
+                    now: now,
+                    onPeriod: _setPeriod,
+                    onStep: _step,
+                    compact: false,
+                  ),
+                ),
               ],
-            ),
+            ],
           ),
-          Expanded(child: page(current)),
-        ],
+        ),
+        body: page(current),
       ),
     );
   }
+}
+
+/// About / Games / Players. The full header and its folded bar each build
+/// their own copy.
+class _LikesSectionTabs extends StatelessWidget {
+  const _LikesSectionTabs({required this.current, required this.onChanged});
+
+  final CommunityLikesSection current;
+  final ValueChanged<CommunityLikesSection> onChanged;
+
+  @override
+  Widget build(BuildContext context) =>
+      DesktopSegmentedTabs<CommunityLikesSection>(
+        expand: false,
+        height: 38,
+        selected: current,
+        onChanged: onChanged,
+        tabs: [
+          for (final section in _LikesSection.values)
+            DesktopSegmentedTab(
+              value: section,
+              label: section.label,
+              icon: section.icon,
+            ),
+        ],
+      );
 }
 
 /// Today / Week / Month / Year, then "‹ Sep 21–27 ›" walking the picked
@@ -293,9 +327,6 @@ class _PeriodControl extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final previous = query.previous;
-    final next = query.next(now);
-    final unit = query.period.unit;
     final periods = DesktopSegmentedTabs<CommunityLikesPeriod>(
       expand: compact,
       height: compact ? 44 : 38,
@@ -306,39 +337,11 @@ class _PeriodControl extends StatelessWidget {
           DesktopSegmentedTab(value: period, label: period.label),
       ],
     );
-    final label = Text(
-      query.label(now),
-      textAlign: TextAlign.center,
-      maxLines: compact ? 2 : 1,
-      overflow: TextOverflow.ellipsis,
-      semanticsLabel: 'Most liked, ${query.label(now)}',
-      style: const TextStyle(
-        color: kWhiteColor,
-        fontSize: 13,
-        fontWeight: FontWeight.w600,
-        fontFeatures: [FontFeature.tabularFigures()],
-      ),
-    );
-    final arrows = Row(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        _StepButton(
-          icon: Icons.chevron_left_rounded,
-          tooltip: 'Previous $unit',
-          onPress: previous == null ? null : () => onStep(previous),
-          compact: compact,
-        ),
-        if (compact)
-          Flexible(child: label)
-        else
-          SizedBox(width: 150, child: label),
-        _StepButton(
-          icon: Icons.chevron_right_rounded,
-          tooltip: 'Next $unit',
-          onPress: next == null ? null : () => onStep(next),
-          compact: compact,
-        ),
-      ],
+    final arrows = _PeriodSteps(
+      query: query,
+      now: now,
+      onStep: onStep,
+      compact: compact,
     );
     if (!compact) {
       return Row(
@@ -373,6 +376,63 @@ class _PeriodControl extends StatelessWidget {
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [periods, controls],
               ),
+    );
+  }
+}
+
+/// "‹ Sep 21–27 ›": the picked period's label between its arrows. The
+/// period control and the folded header bar each build one.
+class _PeriodSteps extends StatelessWidget {
+  const _PeriodSteps({
+    required this.query,
+    required this.now,
+    required this.onStep,
+    this.compact = false,
+  });
+
+  final CommunityLikesQuery query;
+  final DateTime now;
+  final ValueChanged<CommunityLikesQuery?> onStep;
+  final bool compact;
+
+  @override
+  Widget build(BuildContext context) {
+    final previous = query.previous;
+    final next = query.next(now);
+    final unit = query.period.unit;
+    final label = Text(
+      query.label(now),
+      textAlign: TextAlign.center,
+      maxLines: compact ? 2 : 1,
+      overflow: TextOverflow.ellipsis,
+      semanticsLabel: 'Most liked, ${query.label(now)}',
+      style: const TextStyle(
+        color: kWhiteColor,
+        fontSize: 13,
+        fontWeight: FontWeight.w600,
+        fontFeatures: [FontFeature.tabularFigures()],
+      ),
+    );
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        _StepButton(
+          icon: Icons.chevron_left_rounded,
+          tooltip: 'Previous $unit',
+          onPress: previous == null ? null : () => onStep(previous),
+          compact: compact,
+        ),
+        if (compact)
+          Flexible(child: label)
+        else
+          SizedBox(width: 150, child: label),
+        _StepButton(
+          icon: Icons.chevron_right_rounded,
+          tooltip: 'Next $unit',
+          onPress: next == null ? null : () => onStep(next),
+          compact: compact,
+        ),
+      ],
     );
   }
 }

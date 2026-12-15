@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:io';
 
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
@@ -14,6 +15,7 @@ import 'package:chessever/desktop/state/community_likes_providers.dart';
 import 'package:chessever/desktop/state/desktop_tabs.dart';
 import 'package:chessever/desktop/state/library_destination.dart';
 import 'package:chessever/desktop/widgets/library/my_likes/my_likes_view.dart';
+import 'package:chessever/desktop/widgets/collapsing_header.dart';
 import 'package:chessever/desktop/widgets/tournament_games_view.dart';
 import 'package:chessever/desktop/widgets/desktop_game_card.dart';
 import 'package:chessever/desktop/widgets/desktop_like_count_heart.dart';
@@ -948,6 +950,69 @@ void main() {
     expect(tester.takeException(), isNull);
     await tester.pump(const Duration(seconds: 2));
   });
+
+  // The section tabs, actions and period controls fold away while a long
+  // ranking scrolls, and come back at its top.
+  for (final phone in [false, true]) {
+    testWidgets('${phone ? 'phone' : 'desktop'} Likes header folds while '
+        'the ranking scrolls', (tester) async {
+      final carlsen = _player('Carlsen, Magnus', 1503014);
+      final caruana = _player('Caruana, Fabiano', 2020009);
+      await _pump(
+        tester,
+        width: phone ? 390 : 1440,
+        height: phone ? 760 : 820,
+        viewMode: GamesListViewMode.chessBoard,
+        result: CommunityLikesResult.ranked([
+          for (var i = 1; i <= 30; i++) _entry(i, 200 - i, carlsen, caruana),
+        ]),
+      );
+      await tester.pump(const Duration(milliseconds: 300));
+      final layout = find.byType(CollapsingHeaderLayout);
+      expect(layout, findsOneWidget);
+      final week = find.text('Week').hitTestable();
+      final reveal = find.byKey(const ValueKey('collapsed-header-reveal'));
+      expect(week, findsOneWidget);
+      expect(reveal, findsNothing);
+
+      final list = find.byType(CustomScrollView).first;
+      final at = tester.getCenter(list);
+      final pointer = TestPointer(1, PointerDeviceKind.mouse);
+      await tester.sendEventToBinding(pointer.hover(at));
+      Future<void> wheel(double dy) async {
+        await tester.sendEventToBinding(pointer.scroll(Offset(0, dy)));
+        // The wheel eases the list; the fold starts once it passes 24 px.
+        for (var i = 0; i < 4; i++) {
+          await tester.pump(const Duration(milliseconds: 150));
+        }
+      }
+
+      await wheel(400);
+      expect(week, findsNothing);
+      if (phone) {
+        // The phone folds the period controls away entirely, as Home does.
+        expect(reveal, findsNothing);
+      } else {
+        // The bar keeps the section tabs and the period's arrows.
+        expect(reveal.hitTestable(), findsOneWidget);
+        expect(find.text('Players').hitTestable(), findsOneWidget);
+        expect(find.text('My Likes').hitTestable(), findsNothing);
+        expect(
+          find.bySemanticsLabel(RegExp('^Most liked, ')).hitTestable(),
+          findsOneWidget,
+        );
+        expect(tester.getRect(reveal).bottom, lessThan(80));
+      }
+
+      await wheel(-5000);
+      await tester.pump(const Duration(milliseconds: 300));
+      expect(week, findsOneWidget);
+      expect(reveal, findsNothing);
+      expect(tester.takeException(), isNull);
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pump(const Duration(seconds: 2));
+    });
+  }
 
   test('section provider defaults to Games', () {
     final container = ProviderContainer();

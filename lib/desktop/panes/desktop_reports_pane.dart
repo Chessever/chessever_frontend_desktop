@@ -14,6 +14,8 @@ import 'package:chessever/desktop/services/desktop_share_actions.dart';
 import 'package:chessever/desktop/services/time_control_classifier.dart';
 import 'package:chessever/desktop/shell/compact_web_layout.dart';
 import 'package:chessever/desktop/state/desktop_tabs.dart';
+import 'package:chessever/desktop/widgets/collapsed_header_bar.dart';
+import 'package:chessever/desktop/widgets/collapsing_header.dart';
 import 'package:chessever/desktop/widgets/desktop_game_card.dart';
 import 'package:chessever/desktop/widgets/desktop_game_keyboard_focus.dart';
 import 'package:chessever/desktop/widgets/desktop_keyboard_action.dart';
@@ -67,6 +69,7 @@ class _DesktopReportsPaneState extends ConsumerState<DesktopReportsPane>
     with LiveCardsScrollPause<DesktopReportsPane> {
   final ScrollController _scroll = DesktopScrollController();
   final TextEditingController _search = TextEditingController();
+  final FocusNode _searchFocus = FocusNode(debugLabel: 'reports-search');
   String _query = '';
   double? _beforeSearch;
   int _columns = 1;
@@ -104,6 +107,7 @@ class _DesktopReportsPaneState extends ConsumerState<DesktopReportsPane>
       ..removeListener(_scheduleLoadCheck)
       ..dispose();
     _search.dispose();
+    _searchFocus.dispose();
     super.dispose();
   }
 
@@ -302,23 +306,37 @@ class _DesktopReportsPaneState extends ConsumerState<DesktopReportsPane>
     }
     return ColoredBox(
       color: kBackgroundColor,
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          _ReportsToolbar(
-            selected: gameType,
-            onSelect: _selectType,
-            search: _search,
-            onSearch: _searchFor,
-            onClearSearch: _clearSearch,
-            onRefresh:
-                () => unawaited(
-                  ref.read(reportsPaginationProvider.notifier).refresh(),
-                ),
-          ),
-          if (dateFilter != null) dateFilter,
-          Expanded(child: body),
-        ],
+      // The report types wrap to two or three rows; they fold into one bar
+      // while the list scrolls and come back at its top. A new type, day or
+      // an empty list (no scroll to unfold with) opens them again.
+      child: CollapsingHeaderLayout(
+        resetKey: (gameType, pinnedDay, days.isEmpty),
+        header: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            _ReportsToolbar(
+              selected: gameType,
+              onSelect: _selectType,
+              search: _search,
+              searchFocus: _searchFocus,
+              onSearch: _searchFor,
+              onClearSearch: _clearSearch,
+              onRefresh:
+                  () => unawaited(
+                    ref.read(reportsPaginationProvider.notifier).refresh(),
+                  ),
+            ),
+            if (dateFilter != null) dateFilter,
+          ],
+        ),
+        collapsedBar: _ReportsCollapsedBar(
+          type: gameType,
+          pinnedDay: pinnedDay,
+          searchFocus: _searchFocus,
+          onClearDay: () => ref.read(reportsDateProvider.notifier).state = null,
+        ),
+        body: body,
       ),
     );
   }
@@ -537,6 +555,7 @@ class _ReportsToolbar extends StatelessWidget {
     required this.selected,
     required this.onSelect,
     required this.search,
+    required this.searchFocus,
     required this.onSearch,
     required this.onClearSearch,
     required this.onRefresh,
@@ -545,6 +564,7 @@ class _ReportsToolbar extends StatelessWidget {
   final ReportGameType? selected;
   final ValueChanged<ReportGameType?> onSelect;
   final TextEditingController search;
+  final FocusNode searchFocus;
   final ValueChanged<String> onSearch;
   final VoidCallback onClearSearch;
   final VoidCallback onRefresh;
@@ -579,6 +599,7 @@ class _ReportsToolbar extends StatelessWidget {
             width: 220,
             child: DesktopSearchField(
               controller: search,
+              focusNode: searchFocus,
               onChanged: onSearch,
               hintText: 'Search players',
               onClear: onClearSearch,
@@ -600,6 +621,63 @@ class _ReportsToolbar extends StatelessWidget {
           ),
         ],
       ),
+    );
+  }
+}
+
+/// What the folded toolbar keeps: the page, the chosen report type, the
+/// pinned day (if any) and a search button that brings the field back.
+class _ReportsCollapsedBar extends StatelessWidget {
+  const _ReportsCollapsedBar({
+    required this.type,
+    required this.pinnedDay,
+    required this.searchFocus,
+    required this.onClearDay,
+  });
+
+  final ReportGameType? type;
+  final DateTime? pinnedDay;
+  final FocusNode searchFocus;
+  final VoidCallback onClearDay;
+
+  @override
+  Widget build(BuildContext context) {
+    final day = pinnedDay;
+    return CollapsedHeaderBar(
+      title: 'Reports',
+      revealLabel: 'Show report types',
+      horizontalPadding: 20,
+      searchFocus: searchFocus,
+      searchTooltip: 'Search players',
+      navigation: Row(
+        key: const ValueKey('reports_collapsed_type'),
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(reportGameTypeIcon(type), size: 16, color: kWhiteColor70),
+          const SizedBox(width: 6),
+          Text(
+            reportGameTypeLabel(type),
+            maxLines: 1,
+            style: const TextStyle(
+              color: kWhiteColor70,
+              fontSize: 13,
+              fontWeight: FontWeight.w600,
+            ),
+          ),
+        ],
+      ),
+      trailing: [
+        if (day != null)
+          DesktopToolbarPillButton(
+            key: const ValueKey('reports_clear_date_collapsed'),
+            label: DateFormat.yMMMd('en_US').format(day.toUtc()),
+            tooltip: 'Show all dates',
+            icon: FIcons.x,
+            tone: DesktopToolbarPillTone.primary,
+            height: 34,
+            onPress: onClearDay,
+          ),
+      ],
     );
   }
 }
