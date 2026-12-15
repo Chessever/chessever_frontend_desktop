@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:chessground/chessground.dart' as cg;
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -761,6 +762,43 @@ void main() {
       await tester.pumpWidget(const SizedBox.shrink());
     },
   );
+
+  testWidgets('a finger scrolls the round boards without leaving the game', (
+    tester,
+  ) async {
+    await _pumpBoard(
+      tester,
+      const Size(390, 664),
+      withEvent: true,
+      rail: _PhoneRail(),
+    );
+    await tester.tap(find.byKey(const ValueKey('phone-game-title')));
+    await tester.pumpAndSettle();
+    final strip = find.byKey(const ValueKey('phone-round-boards'));
+    double offset() =>
+        tester
+            .state<ScrollableState>(
+              find.descendant(of: strip, matching: find.byType(Scrollable)),
+            )
+            .position
+            .pixels;
+    final start = offset();
+    final finger = await tester.startGesture(
+      tester.getCenter(strip),
+      kind: PointerDeviceKind.touch,
+    );
+    for (var i = 0; i < 8; i++) {
+      await finger.moveBy(const Offset(-15, 0));
+      await tester.pump(const Duration(milliseconds: 16));
+    }
+    await finger.up();
+    await tester.pumpAndSettle();
+    expect(offset(), greaterThan(start + 60));
+    expect(strip, findsOneWidget);
+    expect(find.text('Carlsen vs Nakamura'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
 
   testWidgets('choosing another thumbnail closes the picker on that board', (
     tester,
