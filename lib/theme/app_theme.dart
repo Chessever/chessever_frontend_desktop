@@ -70,9 +70,17 @@ const Color kInactiveTabColor = Color(
 const Color kSecondaryTextColor = Color(
   0xFF8E8E93,
 ); // iOS system gray - good contrast on dark
+/// Meta text only (counts, chevrons, "Not set"): about 3.2:1 on the page, so
+/// it never carries information the reader needs.
 const Color kTertiaryTextColor = Color(
   0xFF636366,
 ); // Slightly dimmer but still readable
+
+/// Status meaning, not decoration. Positive is the lighter green, because
+/// [kGreenColor] is too dark to read as text on [kBlack2Color]. Danger marks
+/// irreversible actions and failures only.
+const Color kPositiveColor = kGreenColor2;
+const Color kDangerColor = kRedColor;
 const Color kPlaceholderColor = Color(
   0xFF48484A,
 ); // For disabled/placeholder states

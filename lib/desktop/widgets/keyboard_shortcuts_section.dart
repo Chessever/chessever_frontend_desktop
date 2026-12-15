@@ -1,179 +1,608 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter_hooks/flutter_hooks.dart';
+import 'package:forui/forui.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
-import 'package:motor/motor.dart';
 
 import 'package:chessever/desktop/state/board_keyboard_shortcuts.dart';
 import 'package:chessever/desktop/widgets/cursor_mode.dart';
 import 'package:chessever/desktop/widgets/desktop_dialog.dart';
 import 'package:chessever/desktop/widgets/desktop_dialog_button.dart';
+import 'package:chessever/desktop/widgets/desktop_keyboard_action.dart';
 import 'package:chessever/desktop/widgets/desktop_tooltip.dart';
-import 'package:chessever/desktop/widgets/spring_tokens.dart';
+import 'package:chessever/desktop/widgets/settings/settings_primitives.dart';
 import 'package:chessever/theme/app_theme.dart';
 import 'package:chessever/desktop/widgets/desktop_spinner.dart';
+import 'package:chessever/utils/host_platform.dart';
 
-/// Card embedded in the desktop SettingsPane that lets the user remap
-/// every [BoardActionKey]. State lives in [keyboardShortcutsProvider]
-/// (sqflite-backed via [AppDatabase]) — this widget is purely presentation
-/// and dispatch.
-class KeyboardShortcutsSection extends ConsumerStatefulWidget {
+/// The groups the shortcut list is shown in. A UI-only map: bindings, their
+/// storage and [BoardActionKey] are untouched. An action missing here (a new
+/// enum entry) lands in "More" rather than disappearing.
+enum ShortcutGroup {
+  moves('Moves and navigation'),
+  editing('Editing and annotation'),
+  engine('Engine and analysis'),
+  games('Games and files'),
+  windows('Windows and panels'),
+  playHelp('Play help'),
+  more('More');
+
+  const ShortcutGroup(this.label);
+  final String label;
+}
+
+ShortcutGroup shortcutGroupFor(BoardActionKey action) {
+  if (action.isPlayHelp) return ShortcutGroup.playHelp;
+  return switch (action) {
+    BoardActionKey.prevMove ||
+    BoardActionKey.nextMove ||
+    BoardActionKey.previousNotationLine ||
+    BoardActionKey.nextNotationLine ||
+    BoardActionKey.firstMove ||
+    BoardActionKey.lastMove ||
+    BoardActionKey.prevVariation ||
+    BoardActionKey.nextVariation ||
+    BoardActionKey.goToMoveNumber ||
+    BoardActionKey.prevGame ||
+    BoardActionKey.nextGame ||
+    BoardActionKey.autoReplay ||
+    BoardActionKey.flipBoard ||
+    BoardActionKey.scrollNotationUp ||
+    BoardActionKey.scrollNotationDown => ShortcutGroup.moves,
+    BoardActionKey.undoLastEdit ||
+    BoardActionKey.commentAfterMove ||
+    BoardActionKey.commentBeforeMove ||
+    BoardActionKey.makeNextMoveVariation ||
+    BoardActionKey.enterNullMove ||
+    BoardActionKey.deleteVariation ||
+    BoardActionKey.closeVariation ||
+    BoardActionKey.cutRemainingMoves ||
+    BoardActionKey.cutPreviousMoves ||
+    BoardActionKey.clearVariationsAndComments ||
+    BoardActionKey.annotateGoodMove ||
+    BoardActionKey.annotateBrilliant ||
+    BoardActionKey.annotateMistake ||
+    BoardActionKey.annotateBlunder ||
+    BoardActionKey.annotateInteresting ||
+    BoardActionKey.annotateDubious ||
+    BoardActionKey.clearAnnotation ||
+    BoardActionKey.promoteVariation ||
+    BoardActionKey.deleteGraphicCommentary ||
+    BoardActionKey.trainingCommentary ||
+    BoardActionKey.correspondenceHeader ||
+    BoardActionKey.correspondenceMove ||
+    BoardActionKey.insertBestVariation => ShortcutGroup.editing,
+    BoardActionKey.playEngineMove ||
+    BoardActionKey.clearAnalysis ||
+    BoardActionKey.toggleEngine ||
+    BoardActionKey.increaseEngineLines ||
+    BoardActionKey.decreaseEngineLines ||
+    BoardActionKey.showThreat ||
+    BoardActionKey.calculateNextBestMove ||
+    BoardActionKey.openExplorer => ShortcutGroup.engine,
+    BoardActionKey.copyPgn ||
+    BoardActionKey.pastePgn ||
+    BoardActionKey.savePgnFile ||
+    BoardActionKey.saveGameToLibrary ||
+    BoardActionKey.replaceGame ||
+    BoardActionKey.openPositionSetup ||
+    BoardActionKey.showEventInfo => ShortcutGroup.games,
+    BoardActionKey.openBoardSettings ||
+    BoardActionKey.switchNotationView ||
+    BoardActionKey.rightRailPreviousTab ||
+    BoardActionKey.rightRailNextTab ||
+    BoardActionKey.rightRailPreviousTable ||
+    BoardActionKey.rightRailNextTable ||
+    BoardActionKey.rightRailActivateSelection ||
+    BoardActionKey.togglePhotosWindow ||
+    BoardActionKey.toggleNotationWindow ||
+    BoardActionKey.toggleBoardFocus ||
+    BoardActionKey.closeWindow => ShortcutGroup.windows,
+    _ => ShortcutGroup.more,
+  };
+}
+
+/// Folds a typed query or a chord label to one spelling, so "cmd z", "⌘Z",
+/// "shift cmd f", "⇧⌘F", "ctrl+shift+f" and "Ctrl + Shift + F" compare
+/// equal: modifiers become words in one fixed order, then the key.
+String normalizeShortcutQuery(String text) {
+  var s = text.toLowerCase();
+  final mods = <String>{};
+  const glyphs = {
+    '⌘': 'cmd',
+    '⌃': 'ctrl',
+    '^': 'ctrl',
+    '⌥': 'alt',
+    '⇧': 'shift',
+  };
+  for (final entry in glyphs.entries) {
+    if (s.contains(entry.key)) {
+      mods.add(entry.value);
+      s = s.replaceAll(entry.key, ' ');
+    }
+  }
+  const words = {
+    'command': 'cmd',
+    'cmd': 'cmd',
+    'meta': 'cmd',
+    'win': 'cmd',
+    'control': 'ctrl',
+    'ctrl': 'ctrl',
+    'option': 'alt',
+    'opt': 'alt',
+    'alt': 'alt',
+    'shift': 'shift',
+  };
+  for (final entry in words.entries) {
+    final pattern = RegExp('(^|[\\s+])${entry.key}(?=\$|[\\s+])');
+    if (pattern.hasMatch(s)) {
+      mods.add(entry.value);
+      s = s.replaceAll(pattern, ' ');
+    }
+  }
+  const order = ['ctrl', 'alt', 'shift', 'cmd'];
+  return [
+    for (final mod in order)
+      if (mods.contains(mod)) mod,
+    s.replaceAll(RegExp(r'[\s+]'), ''),
+  ].join();
+}
+
+bool _isOverridden(BoardActionKey action, List<KeyChord> chords) {
+  final defaults = defaultBoardShortcuts()[action] ?? const <KeyChord>[];
+  if (defaults.length != chords.length) return true;
+  // Compare as sets: reordering chords is not an override.
+  final defaultSet = defaults.toSet();
+  for (final chord in chords) {
+    if (!defaultSet.contains(chord)) return true;
+  }
+  return false;
+}
+
+/// The Settings page's shortcut editor: every remappable action, always
+/// open, grouped, with a filter. State lives in [keyboardShortcutsProvider]
+/// (the local [AppDatabase]); this widget only presents and dispatches.
+class KeyboardShortcutsSection extends HookConsumerWidget {
   const KeyboardShortcutsSection({super.key});
 
   @override
-  ConsumerState<KeyboardShortcutsSection> createState() =>
-      _KeyboardShortcutsSectionState();
+  Widget build(BuildContext context, WidgetRef ref) {
+    final asyncMap = ref.watch(keyboardShortcutsProvider);
+    final query = useState('');
+    final changedOnly = useState(false);
+    final controller = useTextEditingController();
+    final map = asyncMap.valueOrNull;
+    final changed =
+        map == null
+            ? const <BoardActionKey>[]
+            : [
+              for (final action in BoardActionKey.values)
+                if (_isOverridden(action, map.chordsFor(action))) action,
+            ];
+    final total = BoardActionKey.values.length;
+
+    Future<void> confirmResetAll() async {
+      final ok = await showDesktopDialog<bool>(
+        context,
+        builder:
+            (dialogContext) => FDialog(
+              title: Text('Reset all $total shortcuts?'),
+              body: const Text(
+                'Every action goes back to its default keys. Your changes '
+                'cannot be restored.',
+              ),
+              direction: Axis.horizontal,
+              actions: [
+                DesktopDialogButton(
+                  label: 'Cancel',
+                  onPress: () => Navigator.of(dialogContext).pop(false),
+                ),
+                DesktopDialogButton(
+                  label: 'Reset all',
+                  tone: DesktopDialogButtonTone.danger,
+                  onPress: () => Navigator.of(dialogContext).pop(true),
+                ),
+              ],
+            ),
+      );
+      if (ok == true) {
+        await ref.read(keyboardShortcutsProvider.notifier).resetAll();
+        changedOnly.value = false;
+      }
+    }
+
+    Widget headerFor(bool narrow) => SettingsSectionHeader(
+      icon: Icons.keyboard_outlined,
+      title: 'Keyboard shortcuts',
+      trailing: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          if (!narrow)
+            Text(
+              changed.isEmpty
+                  ? '$total actions'
+                  : '$total actions · ${changed.length} changed',
+              style: const TextStyle(
+                color: kSecondaryTextColor,
+                fontSize: 12,
+                fontFeatures: [FontFeature.tabularFigures()],
+              ),
+            ),
+          const SizedBox(width: 8),
+          SettingsLinkButton(
+            label: 'Reset all…',
+            onPress: changed.isEmpty ? null : confirmResetAll,
+          ),
+        ],
+      ),
+    );
+
+    final normalized = normalizeShortcutQuery(query.value);
+    bool matches(BoardActionKey action, List<KeyChord> chords) {
+      if (changedOnly.value && !changed.contains(action)) return false;
+      if (normalized.isEmpty) return true;
+      final plain = query.value.trim().toLowerCase();
+      if (action.label.toLowerCase().contains(plain)) return true;
+      if (action.description.toLowerCase().contains(plain)) return true;
+      return chords.any(
+        (chord) => normalizeShortcutQuery(chord.label).contains(normalized),
+      );
+    }
+
+    Widget body;
+    if (map != null) {
+      final groups = <ShortcutGroup, List<BoardActionKey>>{};
+      for (final action in BoardActionKey.values) {
+        if (!matches(action, map.chordsFor(action))) continue;
+        groups.putIfAbsent(shortcutGroupFor(action), () => []).add(action);
+      }
+      final ordered = [
+        for (final group in ShortcutGroup.values)
+          if (groups[group] case final actions?) (group, actions),
+      ];
+      body = LayoutBuilder(
+        builder: (context, constraints) {
+          final twoColumns = constraints.maxWidth >= 700;
+          final children = <Widget>[];
+          if (normalized.isEmpty && !changedOnly.value) {
+            children.add(const _ReservedSearchRow());
+          }
+          for (final (group, actions) in ordered) {
+            children.add(_GroupCaption(group.label, first: children.isEmpty));
+            Widget rowFor(BoardActionKey action) => _ShortcutRow(
+              action: action,
+              chords: map.chordsFor(action),
+              bindings: map,
+              changed: changed.contains(action),
+            );
+            if (!twoColumns) {
+              children.addAll(actions.map(rowFor));
+              continue;
+            }
+            final half = (actions.length / 2).ceil();
+            children.add(
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Expanded(
+                    child: Column(
+                      children: actions.take(half).map(rowFor).toList(),
+                    ),
+                  ),
+                  Container(width: 1, color: kDividerColor),
+                  Expanded(
+                    child: Column(
+                      children: actions.skip(half).map(rowFor).toList(),
+                    ),
+                  ),
+                ],
+              ),
+            );
+          }
+          if (ordered.isEmpty) {
+            children.add(
+              Padding(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 16,
+                  vertical: 28,
+                ),
+                child: Text(
+                  changedOnly.value && normalized.isEmpty
+                      ? 'No shortcut has been changed.'
+                      : 'No shortcut matches "${query.value}".',
+                  textAlign: TextAlign.center,
+                  style: kSettingsDescriptionStyle,
+                ),
+              ),
+            );
+          }
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: children,
+          );
+        },
+      );
+    } else if (asyncMap.hasError) {
+      body = Padding(
+        padding: const EdgeInsets.all(16),
+        child: Text(
+          'Shortcuts could not be loaded: ${asyncMap.error}',
+          style: const TextStyle(color: kDangerColor, fontSize: 12.5),
+        ),
+      );
+    } else {
+      body = const Padding(
+        padding: EdgeInsets.symmetric(vertical: 32),
+        child: Center(
+          child: SizedBox(
+            width: 18,
+            height: 18,
+            child: DesktopSpinner(strokeWidth: 2, color: kWhiteColor70),
+          ),
+        ),
+      );
+    }
+
+    final toolbar = Padding(
+      padding: const EdgeInsets.fromLTRB(12, 12, 12, 4),
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          final narrow = constraints.maxWidth < 460;
+          final field = _FilterField(
+            controller: controller,
+            onChanged: (value) => query.value = value,
+          );
+          final toggle = SettingsSegmented(
+            choices: [
+              const SettingsChoice('All'),
+              SettingsChoice(
+                changed.isEmpty ? 'Changed' : 'Changed (${changed.length})',
+                enabled: changed.isNotEmpty || changedOnly.value,
+              ),
+            ],
+            selectedIndex: changedOnly.value ? 1 : 0,
+            onSelect: (index) => changedOnly.value = index == 1,
+          );
+          if (narrow) {
+            return Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [field, const SizedBox(height: 8), toggle],
+            );
+          }
+          return Row(
+            children: [
+              SizedBox(width: 260, child: field),
+              const Spacer(),
+              toggle,
+            ],
+          );
+        },
+      ),
+    );
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        LayoutBuilder(
+          builder:
+              (context, constraints) => headerFor(constraints.maxWidth < 480),
+        ),
+        Container(
+          decoration: BoxDecoration(
+            color: kBlack2Color,
+            borderRadius: BorderRadius.circular(kSettingsGroupRadius),
+            border: Border.all(color: kDividerColor),
+          ),
+          clipBehavior: Clip.antiAlias,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [toolbar, body, const SizedBox(height: 8)],
+          ),
+        ),
+        const Padding(
+          padding: EdgeInsets.fromLTRB(4, 10, 4, 0),
+          child: Text(
+            'Click + to record a key. Click a key to remove it. Shortcuts are '
+            'saved on this device.',
+            style: TextStyle(color: kSecondaryTextColor, fontSize: 12),
+          ),
+        ),
+      ],
+    );
+  }
 }
 
-class _KeyboardShortcutsSectionState
-    extends ConsumerState<KeyboardShortcutsSection> {
-  bool _expanded = false;
+class _FilterField extends StatelessWidget {
+  const _FilterField({required this.controller, required this.onChanged});
+
+  final TextEditingController controller;
+  final ValueChanged<String> onChanged;
 
   @override
   Widget build(BuildContext context) {
-    final asyncMap = ref.watch(keyboardShortcutsProvider);
-
     return Container(
+      height: 32,
       decoration: BoxDecoration(
-        color: kBlack2Color,
-        borderRadius: BorderRadius.circular(10),
+        color: kBlack3Color,
+        borderRadius: BorderRadius.circular(8),
         border: Border.all(color: kDividerColor),
       ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
+      padding: const EdgeInsets.symmetric(horizontal: 10),
+      child: Row(
         children: [
-          ClickCursor(
-            child: GestureDetector(
-              behavior: HitTestBehavior.opaque,
-              onTap: () => setState(() => _expanded = !_expanded),
-              child: Padding(
-                padding: const EdgeInsets.fromLTRB(16, 14, 12, 14),
-                child: Row(
-                  children: [
-                    const Icon(
-                      Icons.keyboard_alt_outlined,
-                      size: 16,
-                      color: kPrimaryColor,
+          const Icon(
+            Icons.search_rounded,
+            size: 15,
+            color: kSecondaryTextColor,
+          ),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Shortcuts(
+              // Esc clears instead of leaving the field. Every other chord
+              // (global search included) still bubbles to the shell.
+              shortcuts: const {
+                SingleActivator(LogicalKeyboardKey.escape): _ClearIntent(),
+              },
+              child: Actions(
+                actions: {
+                  _ClearIntent: CallbackAction<_ClearIntent>(
+                    onInvoke: (_) {
+                      controller.clear();
+                      onChanged('');
+                      return null;
+                    },
+                  ),
+                },
+                child: TextField(
+                  controller: controller,
+                  onChanged: onChanged,
+                  cursorColor: kPrimaryColor,
+                  cursorHeight: 15,
+                  style: const TextStyle(color: kWhiteColor, fontSize: 13),
+                  decoration: const InputDecoration(
+                    isCollapsed: true,
+                    border: InputBorder.none,
+                    hintText: 'Filter by action or key',
+                    hintStyle: TextStyle(
+                      color: kTertiaryTextColor,
+                      fontSize: 13,
                     ),
-                    const SizedBox(width: 10),
-                    const Text(
-                      'Keyboard shortcuts',
-                      style: TextStyle(
-                        color: kWhiteColor,
-                        fontSize: 14,
-                        fontWeight: FontWeight.w700,
-                      ),
-                    ),
-                    const SizedBox(width: 10),
-                    const Expanded(
-                      child: Text(
-                        'Customize board and notation shortcuts',
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(color: Colors.white54, fontSize: 12),
-                      ),
-                    ),
-                    if (_expanded) ...[
-                      _ResetAllButton(
-                        onTap:
-                            asyncMap.valueOrNull == null
-                                ? null
-                                : () =>
-                                    ref
-                                        .read(
-                                          keyboardShortcutsProvider.notifier,
-                                        )
-                                        .resetAll(),
-                      ),
-                      const SizedBox(width: 8),
-                    ],
-                    Icon(
-                      _expanded
-                          ? Icons.keyboard_arrow_up
-                          : Icons.keyboard_arrow_down,
-                      size: 18,
-                      color: kLightGreyColor,
-                    ),
-                  ],
+                  ),
                 ),
               ),
             ),
           ),
-          if (_expanded) ...[
-            const Divider(color: kDividerColor, height: 1),
-            asyncMap.when(
-              data:
-                  (map) => Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      for (
-                        var i = 0;
-                        i < BoardActionKey.values.length;
-                        i++
-                      ) ...[
-                        if (i > 0)
-                          const Divider(color: kDividerColor, height: 1),
-                        // Play's help keys sit together under their own
-                        // heading, after the board's.
-                        if (BoardActionKey.values[i].isPlayHelp &&
-                            (i == 0 ||
-                                !BoardActionKey.values[i - 1].isPlayHelp)) ...[
-                          const Padding(
-                            padding: EdgeInsets.fromLTRB(16, 14, 16, 10),
-                            child: Text(
-                              'Play help',
-                              style: TextStyle(
-                                color: kWhiteColor,
-                                fontSize: 13,
-                                fontWeight: FontWeight.w700,
-                              ),
-                            ),
-                          ),
-                          const Divider(color: kDividerColor, height: 1),
-                        ],
-                        _ShortcutRow(
-                          action: BoardActionKey.values[i],
-                          chords: map.chordsFor(BoardActionKey.values[i]),
-                          bindings: map,
-                        ),
-                      ],
-                    ],
-                  ),
-              loading:
-                  () => const Padding(
-                    padding: EdgeInsets.symmetric(vertical: 32),
-                    child: Center(
-                      child: SizedBox(
-                        width: 18,
-                        height: 18,
-                        child: DesktopSpinner(
-                          strokeWidth: 2,
-                          valueColor: AlwaysStoppedAnimation(kPrimaryColor),
-                        ),
-                      ),
-                    ),
-                  ),
-              error:
-                  (e, _) => Padding(
-                    padding: const EdgeInsets.all(16),
-                    child: Text(
-                      'Failed to load shortcuts: $e',
-                      style: const TextStyle(color: kRedColor, fontSize: 12),
-                    ),
-                  ),
-            ),
-            const Padding(
-              padding: EdgeInsets.fromLTRB(16, 12, 16, 14),
-              child: Text(
-                'Click + to record a new keystroke. Click an existing chord '
-                'to remove it. Settings persist locally.',
-                style: TextStyle(
-                  color: kLightGreyColor,
-                  fontSize: 11,
-                  height: 1.4,
-                ),
+        ],
+      ),
+    );
+  }
+}
+
+class _ClearIntent extends Intent {
+  const _ClearIntent();
+}
+
+class _GroupCaption extends StatelessWidget {
+  const _GroupCaption(this.text, {this.first = false});
+  final String text;
+  final bool first;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: EdgeInsets.fromLTRB(16, first ? 10 : 18, 16, 6),
+      decoration:
+          first
+              ? null
+              : const BoxDecoration(
+                border: Border(top: BorderSide(color: kDividerColor)),
+              ),
+      child: Text(
+        text,
+        style: const TextStyle(
+          color: kSecondaryTextColor,
+          fontSize: 12.5,
+          fontWeight: FontWeight.w600,
+        ),
+      ),
+    );
+  }
+}
+
+/// Global search is the shell's, and no action can take its keys. Shown at
+/// the top so the reader knows before trying.
+class _ReservedSearchRow extends StatelessWidget {
+  const _ReservedSearchRow();
+
+  @override
+  Widget build(BuildContext context) {
+    final mac = keyboardUsesMacModifiers;
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 10, 16, 4),
+      child: Row(
+        children: [
+          const Expanded(
+            child: Text(
+              'Search',
+              style: TextStyle(
+                color: kWhiteColor70,
+                fontSize: 13.5,
+                fontWeight: FontWeight.w500,
               ),
             ),
-          ],
+          ),
+          Flexible(
+            child: Opacity(
+              opacity: 0.7,
+              child: Wrap(
+                alignment: WrapAlignment.end,
+                spacing: 6,
+                runSpacing: 4,
+                children: [
+                  _Keycap(mac ? '⌘F' : 'Ctrl + F'),
+                  _Keycap(mac ? '⇧⌘F' : 'Ctrl + Shift + F'),
+                ],
+              ),
+            ),
+          ),
+          const SizedBox(width: 10),
+          const Icon(
+            Icons.lock_outline_rounded,
+            size: 13,
+            color: kTertiaryTextColor,
+          ),
+          const SizedBox(width: 4),
+          const Text(
+            'Reserved',
+            style: TextStyle(color: kTertiaryTextColor, fontSize: 12),
+          ),
         ],
+      ),
+    );
+  }
+}
+
+class _Keycap extends StatelessWidget {
+  const _Keycap(this.label, {this.highlight = 0});
+  final String label;
+  final double highlight;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      constraints: const BoxConstraints(minWidth: 24),
+      height: 24,
+      padding: const EdgeInsets.symmetric(horizontal: 7),
+      decoration: BoxDecoration(
+        color: Color.lerp(
+          kBlack3Color,
+          kDangerColor.withValues(alpha: 0.16),
+          highlight,
+        ),
+        borderRadius: BorderRadius.circular(6),
+        border: Border.all(
+          color:
+              Color.lerp(
+                kWhiteColor.withValues(alpha: 0.10),
+                kDangerColor.withValues(alpha: 0.55),
+                highlight,
+              )!,
+        ),
+      ),
+      child: Center(
+        widthFactor: 1,
+        child: Text(
+          label,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          softWrap: false,
+          style: TextStyle(
+            color: Color.lerp(kWhiteColor, kDangerColor, highlight),
+            fontSize: 12,
+            fontWeight: FontWeight.w600,
+            fontFeatures: const [FontFeature.tabularFigures()],
+          ),
+        ),
       ),
     );
   }
@@ -184,93 +613,119 @@ class _ShortcutRow extends ConsumerWidget {
     required this.action,
     required this.chords,
     required this.bindings,
+    required this.changed,
   });
 
   final BoardActionKey action;
   final List<KeyChord> chords;
   final BoardShortcutMap bindings;
+  final bool changed;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final notifier = ref.read(keyboardShortcutsProvider.notifier);
+    Future<void> record() async {
+      final chord = await _showChordRecorder(
+        context,
+        action: action,
+        currentBindings: bindings,
+      );
+      if (chord == null) return;
+      await notifier.addChord(action, chord);
+    }
 
-    return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Expanded(
-            flex: 4,
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
+    return DesktopTooltip(
+      message: action.description,
+      hoverEnterDuration: const Duration(milliseconds: 700),
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(minHeight: 40),
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(6, 4, 10, 4),
+          child: Row(
+            children: [
+              SizedBox(
+                width: 10,
+                child:
+                    changed
+                        ? Semantics(
+                          label: 'Changed',
+                          child: Container(
+                            width: 5,
+                            height: 5,
+                            decoration: const BoxDecoration(
+                              color: kPrimaryColor,
+                              shape: BoxShape.circle,
+                            ),
+                          ),
+                        )
+                        : null,
+              ),
+              Expanded(
+                flex: 5,
+                child: Text(
                   action.label,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
                   style: const TextStyle(
                     color: kWhiteColor,
-                    fontSize: 13,
-                    fontWeight: FontWeight.w600,
+                    fontSize: 13.5,
+                    fontWeight: FontWeight.w500,
                   ),
                 ),
-                const SizedBox(height: 2),
-                Text(
-                  action.description,
-                  style: const TextStyle(
-                    color: kLightGreyColor,
-                    fontSize: 11,
-                    height: 1.4,
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                flex: 5,
+                child: Align(
+                  alignment: Alignment.centerRight,
+                  child: Wrap(
+                    alignment: WrapAlignment.end,
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    spacing: 6,
+                    runSpacing: 4,
+                    children: [
+                      if (chords.isEmpty)
+                        const Padding(
+                          padding: EdgeInsets.symmetric(horizontal: 2),
+                          child: Text(
+                            'Not set',
+                            style: TextStyle(
+                              color: kSecondaryTextColor,
+                              fontSize: 12,
+                            ),
+                          ),
+                        ),
+                      for (final chord in chords)
+                        _ChordPill(
+                          label: chord.label,
+                          onRemove: () => notifier.removeChord(action, chord),
+                        ),
+                    ],
                   ),
                 ),
-              ],
-            ),
+              ),
+              const SizedBox(width: 4),
+              _GhostIcon(
+                icon: Icons.add_rounded,
+                tooltip: 'Add a key for ${action.label}',
+                onPress: record,
+              ),
+              SizedBox(
+                width: 28,
+                child:
+                    changed
+                        ? _GhostIcon(
+                          icon: Icons.restart_alt_rounded,
+                          tooltip: 'Restore the default',
+                          onPress: () => notifier.resetAction(action),
+                        )
+                        : null,
+              ),
+            ],
           ),
-          const SizedBox(width: 16),
-          Expanded(
-            flex: 5,
-            child: Wrap(
-              alignment: WrapAlignment.end,
-              crossAxisAlignment: WrapCrossAlignment.center,
-              spacing: 6,
-              runSpacing: 6,
-              children: [
-                for (final chord in chords)
-                  _ChordPill(
-                    label: chord.label,
-                    onRemove: () => notifier.removeChord(action, chord),
-                  ),
-                _AddChordButton(
-                  onTap: () async {
-                    final chord = await _showChordRecorder(
-                      context,
-                      action: action,
-                      currentBindings: bindings,
-                    );
-                    if (chord == null) return;
-                    await notifier.addChord(action, chord);
-                  },
-                ),
-                if (_isOverridden(action, chords)) ...[
-                  const SizedBox(width: 4),
-                  _ResetActionButton(onTap: () => notifier.resetAction(action)),
-                ],
-              ],
-            ),
-          ),
-        ],
+        ),
       ),
     );
-  }
-
-  bool _isOverridden(BoardActionKey action, List<KeyChord> chords) {
-    final defaults = defaultBoardShortcuts()[action] ?? const <KeyChord>[];
-    if (defaults.length != chords.length) return true;
-    // Compare as sets — the user can reorder chords without that
-    // counting as an override.
-    final defaultSet = defaults.toSet();
-    for (final chord in chords) {
-      if (!defaultSet.contains(chord)) return true;
-    }
-    return false;
   }
 }
 
@@ -290,141 +745,23 @@ class _ChordPillState extends State<_ChordPill> {
   @override
   Widget build(BuildContext context) {
     return DesktopTooltip(
-      message: 'Remove this binding',
-      child: ClickCursor(
-        child: MouseRegion(
-          onEnter: (_) => setState(() => _hovered = true),
-          onExit: (_) => setState(() => _hovered = false),
-          child: GestureDetector(
-            behavior: HitTestBehavior.opaque,
-            onTap: widget.onRemove,
-            // Fill, border, label colour and the close glyph's slot all ride
-            // ONE hover spring. The glyph used to pop in (widening the pill
-            // and shoving its neighbours 18 px in one frame) while the label
-            // colour snapped beside a 90 ms linear fill fade.
-            child: SingleMotionBuilder(
-              value: _hovered ? 1.0 : 0.0,
-              motion: DesktopMotion.hover,
-              builder: (context, h, _) {
-                final t = h.clamp(0.0, 1.0);
-                return Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 10,
-                    vertical: 5,
-                  ),
-                  decoration: BoxDecoration(
-                    color: Color.lerp(
-                      kBlack3Color,
-                      kRedColor.withValues(alpha: 0.18),
-                      t,
-                    ),
-                    borderRadius: BorderRadius.circular(6),
-                    border: Border.all(
-                      color:
-                          Color.lerp(
-                            kDividerColor,
-                            kRedColor.withValues(alpha: 0.6),
-                            t,
-                          )!,
-                    ),
-                  ),
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Text(
-                        widget.label,
-                        style: TextStyle(
-                          color: Color.lerp(kWhiteColor, kRedColor, t),
-                          fontSize: 12,
-                          fontWeight: FontWeight.w600,
-                          fontFeatures: const [FontFeature.tabularFigures()],
-                        ),
-                      ),
-                      if (t > 0)
-                        // The slot opens from the label's trailing edge, so
-                        // the label itself never moves.
-                        ClipRect(
-                          child: Align(
-                            alignment: Alignment.centerLeft,
-                            widthFactor: t,
-                            child: Opacity(
-                              opacity: t,
-                              child: const Padding(
-                                padding: EdgeInsets.only(left: 6),
-                                child: Icon(
-                                  Icons.close_rounded,
-                                  size: 12,
-                                  color: kRedColor,
-                                ),
-                              ),
-                            ),
-                          ),
-                        ),
-                    ],
-                  ),
-                );
-              },
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-class _AddChordButton extends StatefulWidget {
-  const _AddChordButton({required this.onTap});
-  final VoidCallback onTap;
-
-  @override
-  State<_AddChordButton> createState() => _AddChordButtonState();
-}
-
-class _AddChordButtonState extends State<_AddChordButton> {
-  bool _hovered = false;
-
-  @override
-  Widget build(BuildContext context) {
-    return DesktopTooltip(
-      message: 'Record a new keystroke',
-      child: ClickCursor(
-        child: MouseRegion(
-          onEnter: (_) => setState(() => _hovered = true),
-          onExit: (_) => setState(() => _hovered = false),
-          child: GestureDetector(
-            behavior: HitTestBehavior.opaque,
-            onTap: widget.onTap,
-            child: AnimatedContainer(
-              duration: const Duration(milliseconds: 120),
-              curve: Curves.easeOutCubic,
-              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
-              decoration: BoxDecoration(
-                color:
-                    _hovered
-                        ? kPrimaryColor.withValues(alpha: 0.18)
-                        : Colors.transparent,
-                borderRadius: BorderRadius.circular(6),
-                border: Border.all(
-                  color:
-                      _hovered
-                          ? kPrimaryColor.withValues(alpha: 0.6)
-                          : kDividerColor,
-                ),
-              ),
-              child: const Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Icon(Icons.add_rounded, size: 14, color: kPrimaryColor),
-                  SizedBox(width: 4),
-                  Text(
-                    'Add',
-                    style: TextStyle(
-                      color: kPrimaryColor,
-                      fontSize: 12,
-                      fontWeight: FontWeight.w600,
-                    ),
-                  ),
-                ],
+      message: 'Remove ${widget.label}',
+      child: DesktopKeyboardAction(
+        onPress: widget.onRemove,
+        label: 'Remove ${widget.label}',
+        focusRingRadius: 6,
+        child: ClickCursor(
+          child: MouseRegion(
+            onEnter: (_) => setState(() => _hovered = true),
+            onExit: (_) => setState(() => _hovered = false),
+            child: GestureDetector(
+              behavior: HitTestBehavior.opaque,
+              onTap: widget.onRemove,
+              child: TweenAnimationBuilder<double>(
+                tween: Tween(end: _hovered ? 1 : 0),
+                duration: const Duration(milliseconds: 120),
+                curve: Curves.easeOutCubic,
+                builder: (context, t, _) => _Keycap(widget.label, highlight: t),
               ),
             ),
           ),
@@ -434,80 +771,54 @@ class _AddChordButtonState extends State<_AddChordButton> {
   }
 }
 
-class _ResetActionButton extends StatelessWidget {
-  const _ResetActionButton({required this.onTap});
-  final VoidCallback onTap;
+class _GhostIcon extends StatefulWidget {
+  const _GhostIcon({
+    required this.icon,
+    required this.tooltip,
+    required this.onPress,
+  });
+
+  final IconData icon;
+  final String tooltip;
+  final VoidCallback onPress;
 
   @override
-  Widget build(BuildContext context) {
-    return DesktopTooltip(
-      message: 'Restore the default binding',
-      child: ClickCursor(
-        child: GestureDetector(
-          behavior: HitTestBehavior.opaque,
-          onTap: onTap,
-          child: const Padding(
-            padding: EdgeInsets.all(4),
-            child: Icon(
-              Icons.refresh_rounded,
-              size: 14,
-              color: kLightGreyColor,
-            ),
-          ),
-        ),
-      ),
-    );
-  }
+  State<_GhostIcon> createState() => _GhostIconState();
 }
 
-class _ResetAllButton extends StatefulWidget {
-  const _ResetAllButton({required this.onTap});
-  final VoidCallback? onTap;
-
-  @override
-  State<_ResetAllButton> createState() => _ResetAllButtonState();
-}
-
-class _ResetAllButtonState extends State<_ResetAllButton> {
+class _GhostIconState extends State<_GhostIcon> {
   bool _hovered = false;
 
   @override
   Widget build(BuildContext context) {
-    final disabled = widget.onTap == null;
-    return ClickCursor(
-      enabled: !disabled,
-      child: MouseRegion(
-        onEnter: (_) => setState(() => _hovered = true),
-        onExit: (_) => setState(() => _hovered = false),
-        child: GestureDetector(
-          behavior: HitTestBehavior.opaque,
-          onTap: widget.onTap,
-          child: AnimatedContainer(
-            duration: const Duration(milliseconds: 120),
-            curve: Curves.easeOutCubic,
-            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
-            decoration: BoxDecoration(
-              color: _hovered ? kBlack3Color : Colors.transparent,
-              borderRadius: BorderRadius.circular(6),
-            ),
-            child: const Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Icon(
-                  Icons.restart_alt_rounded,
-                  size: 14,
-                  color: kLightGreyColor,
+    return DesktopTooltip(
+      message: widget.tooltip,
+      child: DesktopKeyboardAction(
+        onPress: widget.onPress,
+        label: widget.tooltip,
+        focusRingRadius: 6,
+        child: ClickCursor(
+          child: MouseRegion(
+            onEnter: (_) => setState(() => _hovered = true),
+            onExit: (_) => setState(() => _hovered = false),
+            child: GestureDetector(
+              behavior: HitTestBehavior.opaque,
+              onTap: widget.onPress,
+              child: AnimatedContainer(
+                duration: const Duration(milliseconds: 120),
+                width: 26,
+                height: 26,
+                alignment: Alignment.center,
+                decoration: BoxDecoration(
+                  color: _hovered ? kBlack3Color : Colors.transparent,
+                  borderRadius: BorderRadius.circular(6),
                 ),
-                SizedBox(width: 6),
-                Text(
-                  'Reset all',
-                  style: TextStyle(
-                    color: kLightGreyColor,
-                    fontSize: 11,
-                    fontWeight: FontWeight.w600,
-                  ),
+                child: Icon(
+                  widget.icon,
+                  size: 16,
+                  color: _hovered ? kWhiteColor : kSecondaryTextColor,
                 ),
-              ],
+              ),
             ),
           ),
         ),
