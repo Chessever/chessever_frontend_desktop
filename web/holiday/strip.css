@@ -44,7 +44,9 @@ a { text-decoration: none; }
 }
 .site-season__cta:hover, .site-season--gift:hover .site-season__cta { background: #ffd08a; }
 /* Two actions in the sale: Premium for yourself is the lit tile, the gift
-   is the same tile unlit beside it. */
+   is the same tile unlit beside it. A tile is a flex box, so a label with a
+   part that hides sits in one inline span: as separate flex items, " Premium"
+   would lose its leading space and read "GivePremium". */
 .site-season__actions { display: inline-flex; align-items: center; gap: 8px; }
 .site-season__cta--gift {
  background: transparent;
