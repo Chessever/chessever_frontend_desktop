@@ -6,6 +6,7 @@ import 'dart:typed_data';
 
 import 'package:chessever/desktop/services/collection_offer_publisher.dart';
 import 'package:chessever/desktop/services/collection_publisher.dart';
+import 'package:chessever/desktop/widgets/collections/collection_admin_review_view.dart';
 import 'package:chessever/desktop/widgets/collections/collection_book_editor.dart';
 import 'package:chessever/desktop/widgets/collections/collection_sections_editor.dart';
 import 'package:chessever/desktop/widgets/desktop_dialog_button.dart';
@@ -52,18 +53,43 @@ Map<String, Object?> _detailJson() => {
 };
 
 class _FakePublisher implements CollectionPublisher {
+  _FakePublisher({this.role = 'publisher', PublisherBookDetail? initialDetail})
+    : detail = initialDetail ?? PublisherBookDetail.fromJson(_detailJson());
+
+  final String role;
   Map<String, Object?>? patchedBody;
-  PublisherBookDetail detail = PublisherBookDetail.fromJson(_detailJson());
+  ({String? ifUpdatedAt, bool ifPending})? publishedWith;
+  String? requestedChangesNote;
+  PublisherBookDetail detail;
 
   @override
   bool get isConfigured => true;
 
   @override
   Future<PublisherIdentity> me() async =>
-      const PublisherIdentity(role: 'publisher', userId: 'u1');
+      PublisherIdentity(role: role, userId: 'u1', email: 'staff@chessever.com');
 
   @override
   Future<List<OwnBook>> listOwnBooks() async => [detail.ownBook];
+
+  @override
+  Future<CollectionBookPage> listBooks({
+    AdminBookFilter filter = AdminBookFilter.all,
+    String query = '',
+    int limit = 50,
+    int offset = 0,
+  }) async {
+    final matches =
+        filter == AdminBookFilter.review
+            ? (detail.inReview ? [detail.ownBook] : <OwnBook>[])
+            : [detail.ownBook];
+    return CollectionBookPage(
+      items: matches,
+      total: matches.length,
+      limit: limit,
+      offset: offset,
+    );
+  }
 
   @override
   Future<String> createBook({
@@ -90,12 +116,57 @@ class _FakePublisher implements CollectionPublisher {
 
   @override
   Future<PublisherBookDetail> submitBook(String bookId) async => detail;
+
+  @override
+  Future<PublisherBookDetail> publishBook(
+    String bookId, {
+    String? ifUpdatedAt,
+    bool ifPending = false,
+  }) async {
+    publishedWith = (ifUpdatedAt: ifUpdatedAt, ifPending: ifPending);
+    detail = PublisherBookDetail.fromJson(
+      _detailJson()..['status'] = 'published',
+    );
+    return detail;
+  }
+
+  @override
+  Future<PublisherBookDetail> requestChanges(
+    String bookId, {
+    required String note,
+  }) async {
+    requestedChangesNote = note;
+    detail = PublisherBookDetail.fromJson(
+      _detailJson()
+        ..['review'] = {
+          'state': 'changes_requested',
+          'note': note,
+          'decidedAt': '2026-12-10T11:00:00.000Z',
+        },
+    );
+    return detail;
+  }
+
   @override
   Future<PublisherBookDetail> unpublishBook(String bookId) async => detail;
   @override
   Future<PublisherBookDetail> archiveBook(String bookId) async => detail;
   @override
   Future<PublisherBookDetail> restoreBook(String bookId) async => detail;
+  @override
+  Future<PublisherGamesPage> listBookGames(
+    String bookId, {
+    int limit = 50,
+    int offset = 0,
+  }) async => const PublisherGamesPage(items: [], total: 0);
+  @override
+  Future<String> getGamePgn(String bookId, String gameId) async =>
+      '[Event "Sample"]\n\n1. e4 e5 *';
+  @override
+  Future<List<CollectionAuditEntry>> listAudit(
+    String bookId, {
+    int limit = 50,
+  }) async => const [];
   @override
   Future<void> uploadCover(String bookId, Uint8List image) async {}
   @override
@@ -293,6 +364,131 @@ void main() {
     expect(saved!.first['id'], 'part-1');
     expect(saved!.last['clientKey'], startsWith('new-'));
     expect(saved!.last['kind'], 'chapter');
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('superadmin can approve and publish a pending submission', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(1280, 900);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+
+    final pendingDetail = PublisherBookDetail.fromJson({
+      ..._detailJson(),
+      'createdBy': 'partner@example.test',
+      'mode': 'paid_discount',
+      'priceTier': 3,
+      'premiumPriceTier': 2,
+      'paidEnabled': true,
+      'review': {
+        'state': 'pending',
+        'submittedAt': '2026-12-10T10:00:00.000Z',
+      },
+    });
+    final publisher = _FakePublisher(
+      role: 'superadmin',
+      initialDetail: pendingDetail,
+    );
+
+    await tester.pumpWidget(
+      _app(
+        publisher,
+        home: Builder(
+          builder:
+              (context) => Scaffold(
+                body: Center(
+                  child: TextButton(
+                    onPressed:
+                        () => showCollectionBookEditor(
+                          context,
+                          bookId: _bookId,
+                          isSuperadmin: true,
+                        ),
+                    child: const Text('Review submission'),
+                  ),
+                ),
+              ),
+        ),
+      ),
+    );
+    await tester.tap(find.text('Review submission'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Pending review · Superadmin decision'), findsOneWidget);
+    expect(find.textContaining('Sold, \$29.99 (\$19.99 with Premium)'), findsOneWidget);
+    expect(find.byKey(const ValueKey('superadmin-approve-button')), findsOneWidget);
+
+    await tester.tap(find.byKey(const ValueKey('superadmin-approve-button')));
+    await tester.pumpAndSettle();
+
+    expect(publisher.publishedWith, (
+      ifUpdatedAt: '2026-01-02T00:00:00.000Z',
+      ifPending: true,
+    ));
+    expect(
+      find.text('Approved and published. Readers can now see this collection.'),
+      findsOneWidget,
+    );
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('superadmin can request changes with a note on a pending submission', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(1280, 900);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+
+    final pendingDetail = PublisherBookDetail.fromJson({
+      ..._detailJson(),
+      'createdBy': 'partner@example.test',
+      'review': {
+        'state': 'pending',
+        'submittedAt': '2026-12-10T10:00:00.000Z',
+      },
+    });
+    final publisher = _FakePublisher(
+      role: 'superadmin',
+      initialDetail: pendingDetail,
+    );
+
+    await tester.pumpWidget(
+      _app(
+        publisher,
+        home: const Scaffold(body: CollectionAdminReviewView()),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('My study'), findsOneWidget);
+    expect(find.text('Review'), findsOneWidget);
+
+    await tester.tap(find.widgetWithText(DesktopToolbarPillButton, 'Review'));
+    await tester.pumpAndSettle();
+
+    await tester.tap(
+      find.byKey(const ValueKey('superadmin-request-changes-button')),
+    );
+    await tester.pumpAndSettle();
+
+    final noteField = find.descendant(
+      of: find.byKey(const ValueKey('superadmin-review-note-field')),
+      matching: find.byType(EditableText),
+    );
+    await tester.enterText(noteField, 'Please add annotations to game 2.');
+    await tester.pump();
+
+    await tester.tap(find.byKey(const ValueKey('superadmin-send-back-confirm')));
+    await tester.pumpAndSettle();
+
+    expect(publisher.requestedChangesNote, 'Please add annotations to game 2.');
+    expect(
+      find.text(
+        'Sent back to the author with your note. It is a private draft again.',
+      ),
+      findsOneWidget,
+    );
     expect(tester.takeException(), isNull);
   });
 }

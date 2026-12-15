@@ -4,6 +4,7 @@ import 'package:forui/forui.dart';
 import 'package:intl/intl.dart';
 
 import 'package:chessever/desktop/events/desktop_events.dart';
+import 'package:chessever/desktop/events/event_artwork.dart';
 import 'package:chessever/theme/app_theme.dart';
 import 'package:chessever/utils/location_service_provider.dart';
 import 'package:chessever/widgets/event_card/event_image_provider.dart'
@@ -193,7 +194,7 @@ class _EventCover extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final uri = Uri.tryParse(card.image ?? '');
+    final url = eventArtworkUrl(card.image);
     final height = width * .8;
     return ClipRRect(
       borderRadius: BorderRadius.circular(6),
@@ -201,12 +202,15 @@ class _EventCover extends StatelessWidget {
         width: width,
         height: height,
         child:
-            uri != null && uri.scheme == 'https' && uri.host.isNotEmpty
-                ? Image.network(
-                  uri.toString(),
+            url != null
+                ? Image(
+                  image: eventBannerImage(
+                    url,
+                    desktopEventBannerDecodeWidth(
+                      width * MediaQuery.devicePixelRatioOf(context),
+                    ),
+                  ),
                   fit: BoxFit.cover,
-                  cacheWidth:
-                      (width * MediaQuery.devicePixelRatioOf(context)).ceil(),
                   errorBuilder: (_, _, _) => _fallback(height),
                 )
                 : _fallback(height),

@@ -13,6 +13,8 @@ import 'package:chessever/desktop/services/desktop_web_location.dart';
 import 'package:chessever/desktop/state/active_board_game.dart';
 import 'package:chessever/desktop/state/active_tournament.dart';
 import 'package:chessever/desktop/state/desktop_tabs.dart';
+import 'package:chessever/desktop/state/event_artwork_provider.dart';
+import 'package:chessever/widgets/event_card/event_image_provider.dart';
 import 'package:chessever/desktop/panes/tournament_detail_pane.dart';
 import 'package:chessever/providers/for_you_games_logic.dart';
 import 'package:chessever/providers/for_you_games_provider.dart';
@@ -173,9 +175,21 @@ void main() {
         overrides: [
           groupBroadcastRepositoryProvider.overrideWithValue(repo),
           desktopEventsReaderProvider.overrideWithValue(reader),
+          eventArtworkProvider.overrideWith(
+            (_, key) async => EventImageData(
+              imageUrl: 'https://example.org/$key.webp',
+              location: 'Belgrade',
+            ),
+          ),
         ],
       );
       addTearDown(container.dispose);
+      final cover = container.listen(
+        eventArtworkProvider('event-1'),
+        (_, _) {},
+      );
+      addTearDown(cover.close);
+      await container.read(eventArtworkProvider('event-1').future);
       container.read(forYouTopGamesSnapshotCacheProvider.notifier).state = {
         'event-1': ForYouEventGamesSnapshot(
           eventId: 'event-1',
@@ -202,6 +216,10 @@ void main() {
         _event(),
         preferEventRoute: true,
       );
+      final activeId = container.read(desktopTabsProvider).activeId!;
+      final card = container.read(eventPreviewByTabProvider)[activeId]!.card;
+      expect(card.image, 'https://example.org/event-1.webp');
+      expect(card.location, 'Belgrade');
       await tester.pump();
       expect(
         container.read(desktopTabsProvider).active?.kind,

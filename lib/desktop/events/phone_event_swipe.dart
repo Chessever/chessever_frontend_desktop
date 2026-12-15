@@ -52,11 +52,16 @@ class PhoneEventMotion extends State<PhoneEventSwipe>
   void didUpdateWidget(PhoneEventSwipe oldWidget) {
     super.didUpdateWidget(oldWidget);
     final old = oldWidget.tabs;
-    if (old.length != widget.tabs.length ||
-        old.indexWhere((t) => t.selected) != _current ||
-        old.indexed.any(
-          (item) => item.$2.label != widget.tabs[item.$1].label,
-        )) {
+    // A late catalog can add News or other links while a tap is settling.
+    // Only cancel if the source or the destination actually changed.
+    bool changed(int index) =>
+        index >= 0 &&
+        (index >= old.length ||
+            index >= widget.tabs.length ||
+            old[index].label != widget.tabs[index].label);
+    if (old.indexWhere((t) => t.selected) != _current ||
+        changed(_current) ||
+        changed(_target ?? -1)) {
       _cancelled = true;
       _reset();
     }
@@ -204,6 +209,53 @@ class PhoneEventMotion extends State<PhoneEventSwipe>
       );
     },
   );
+}
+
+/// Visited lists retain their place across tab changes. The phone swipe
+/// supplies only the translation, so a drag never creates a second live feed.
+class PhoneRetainedPage extends StatelessWidget {
+  const PhoneRetainedPage({
+    super.key,
+    required this.index,
+    required this.selected,
+    required this.opened,
+    required this.child,
+  });
+  final int index;
+  final bool selected;
+  final bool opened;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    final motion = PhoneEventSwipe.maybeOf(context);
+    if (motion == null) return child;
+    final sign = Directionality.of(context) == TextDirection.ltr ? 1 : -1;
+    return ClipRect(
+      child: AnimatedBuilder(
+        animation: motion.page,
+        child: TickerMode(
+          enabled: selected,
+          child: RepaintBoundary(child: child),
+        ),
+        builder: (context, content) {
+          final distance = index - motion.page.value;
+          final hidden = distance.abs() >= 1;
+          if (hidden && !opened) return const SizedBox.shrink();
+          return Offstage(
+            offstage: hidden,
+            child: IgnorePointer(
+              ignoring: !selected,
+              child: FractionalTranslation(
+                translation: Offset(distance * sign, 0),
+                child: content,
+              ),
+            ),
+          );
+        },
+      ),
+    );
+  }
 }
 
 /// Only the area below the header moves. The mounted list is the static

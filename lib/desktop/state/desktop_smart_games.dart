@@ -34,17 +34,19 @@ final desktopSmartEventViewProvider =
       (_, _) => DesktopSmartEventView.games,
     );
 
+/// Shared by Smart Events and the Repertoire feed's rating picker.
+const desktopSmartRatingLevels = {
+  'super-gm': ('Super GM', 2700),
+  'gm': ('GM', 2500),
+  'im': ('IM', 2400),
+  'fm': ('FM', 2300),
+  'cm': ('CM', 2200),
+};
+
 /// Same rating floors and time-control filters as the phone's Smart Events picker.
 SmartEventRequest? desktopLinkedSmartPreset(String id) {
-  const levels = {
-    'super-gm': ('Super GM', 2700),
-    'gm': ('GM', 2500),
-    'im': ('IM', 2400),
-    'fm': ('FM', 2300),
-    'cm': ('CM', 2200),
-  };
   const formats = {'classical': 'standard', 'rapid': 'rapid', 'blitz': 'blitz'};
-  final level = levels[id];
+  final level = desktopSmartRatingLevels[id];
   final format = formats[id];
   if (level == null && format == null) return null;
   final label = level?.$1 ?? '${id[0].toUpperCase()}${id.substring(1)}';

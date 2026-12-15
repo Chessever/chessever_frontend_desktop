@@ -123,9 +123,10 @@ test('every carried SitePage loads Flutter on its exact public path', async () =
     '../../lib/desktop/site_pages/site_page_model.dart', import.meta.url,
   ), 'utf8');
   const paths = [...model.matchAll(/^  \w+\('([^']+)', /gm)].map(match => match[1]);
+  assert.ok(paths.includes('/premium'));
   assert.ok(paths.includes('/watch/about'));
   assert.ok(paths.includes('/events/chesscom'));
-  for (const path of [...paths, '/', '/download/app', '/use-cases/chess-opening-training',
+  for (const path of [...paths, '/', '/premium?utm_source=home', '/download/app', '/use-cases/chess-opening-training',
     '/events/chesscom/titled-tuesday', '/events/chesscom/results',
     '/events/chesscom/earnings', '/events/chesscom/thursday/results?year=all',
     '/events/chesscom/titled-tuesday/earnings?q=Nakamura',
@@ -299,7 +300,7 @@ test('website-only indexed pages, system files and transactions keep their origi
     '/broadcast/name/teams', '/broadcast/name/tour1234?game=abcdefgh', '/broadcast/name/tour1234/teams',
     '/news/123', '/news/partners/rookreview/456', '/auxnews/123/article', '/discovery', '/gift/claim?code=GIFT', '/gift/sent',
     '/download/macos', '/app', '/app/calendar?date=2026-12-14',
-    '/premium?action=checkout&interval=month', '/premium?return_to=desktop', '/account',
+    '/premium?action=checkout&interval=month', '/premium?return_to=desktop', '/account', '/api/pricing',
     '/premium?promo=WINTER', '/apps?promo_code=PARTNER&af_sub1=affiliate',
     '/player/magnus-carlsen/1503014/streaming', '/player/1503014',
     '/player/magnus-carlsen/1503014-2',
@@ -327,6 +328,30 @@ test('website-only indexed pages, system files and transactions keep their origi
     },
   }));
   assert.equal(post.status, 405);
+});
+
+test('Premium checkout preserves the signed request and regional pricing cookie', async () => {
+  const url = apex + '/api/stripe-checkout';
+  const body = JSON.stringify({ interval: 'year', return_to: 'web', currency: 'usd' });
+  const res = await worker.fetch(new Request(url, {
+    method: 'POST',
+    headers: {
+      'content-type': 'application/json',
+      authorization: 'Bearer example',
+      cookie: 'region=example',
+    },
+    body,
+  }), environment({
+    website: async input => {
+      assert.equal(input.url, url);
+      assert.equal(input.method, 'POST');
+      assert.equal(input.headers.get('authorization'), 'Bearer example');
+      assert.equal(input.headers.get('cookie'), 'region=example');
+      assert.equal(await input.text(), body);
+      return new Response('checkout');
+    },
+  }));
+  assert.equal(await res.text(), 'checkout');
 });
 
 test('the normal app deploy leaves apex takeover disabled', async () => {

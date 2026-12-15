@@ -88,8 +88,16 @@ promotes a desktop option. The Apple Silicon and Intel DMGs stay separate.
 The four public installer links keep HTTPS and bypass the desktop updater.
 
 More in the sidebar and compact menu opens Watch, Chess Creators, How to use,
-and Feedback. Premium has a separate sidebar entry. Learn, Chess.com Events,
-and Premium also open app pages from Important links. Watch uses the website's
+and Feedback. Learn and Chess.com Events open app pages from Important links.
+The sidebar, menu, Important links and direct `/premium` links show the
+illustrated comparison inside the workspace. It uses the site's regional
+pricing and holiday cutoffs. Selecting a plan only updates the comparison.
+In the browser, Upgrade asks guests to sign in within the app, checks for an
+existing membership and sends the chosen plan to the website's authenticated
+checkout endpoint. Only a validated Stripe URL opens. A full-page sign-in
+can restore the selection and requires another tap to start checkout.
+Campaign links, receipts and store-specific billing retain their existing
+flows. Watch uses the website's
 section tabs, language filter, and expandable thumbnail cards. The public
 broadcast index supplies videos as results arrive and the website supplies
 event artwork where available. The expanded cards open the in-app player at
@@ -212,6 +220,10 @@ and the browser's compositor-thread scrolling never applies:
 | Match-play knockouts (22.50.1) | Same | Shared code, no platform mechanism: `lib/desktop/knockout/match_play.dart` groups a match-play round by match in the board rail and the Games tab (side A fixed first, White/Black marks, A–B score, match order) and follows the next game of the watched match. Rule: AGENTS.md "Match-play knockouts" |
 | Feedback reports and optional screenshots | Same | Shared feedback dialog and screenshot capture; the feedback relay allows the exact app origin and returns CORS headers on success and failure |
 | Event card artwork | Same | `event_artwork_provider.dart` batches artwork-only tour queries, retains successful covers for 10 minutes across scrolling and tab switches, and retries a failed lookup once. Player metadata no longer delays cover requests; raw tour IDs still resolve sibling artwork |
+| Likes, Collections and Reports on phones | Compact layout | These panes share the Events swipe behavior and the same board and pairing layouts as Today. Likes has period controls and player rankings. Collections includes author pages, chapters and player filters. Reports groups games by date and category. Collections and Reports use floating search. Wide panes, saved preferences and access checks stay shared. |
+| Library on phones | Compact layout | Open folders one level at a time, filter by source and search the catalog. My Likes, saved cloud games and the ChessEver Database use phone game cards and preserve the existing search, filters, game actions and access checks. Local files and import previews still open in their existing viewers. |
+| Repertoire on phones | Compact layout | Games and Saved share the account’s openings, positions, filters and star. A saved line opens its own games with Back to Saved. Positions remain free and opening games use the existing Premium check. Add accepts board moves and the web app’s text input. |
+| Prepare on phones | Compact layout | Prepare opens the shared player profile. FIDE players have About, Games and Events. Account-only and PGN profiles skip public lookups and show About and Games. Public profiles and Prepare share the compact Overall Performance and Performance by Color cards. FIDE profiles start with the public ChessEver record even when an older download exists. The download remains available at the end of About. A pinned source switch keeps the selected account between tabs. Local tournaments open filtered Games. Build Tree is a separate action with the web app’s colour and database choices. Sources manages accounts, downloads and PGN import. Existing web access checks apply before loading profile data. |
 | Likes (community ranking from the phone's Discovery) | Same | Library > My Likes > Most liked (free) and the Events > For You shelf open `TabKind.likes` (`desktop_likes_pane.dart`); the `most_liked_ranking_page` RPC plus Gamebase lookups, no platform code. Shared `/app/likes/<period>` links route through `DesktopDeepLinkRouter` in both builds |
 | Head to Head (the phone's Discovery Versus) | Same (hidden on both for now) | Hidden in 22.64.15: the Discovery tile and the `/app/head-to-head` routes are commented out. Discovery has no Events tile either (Home is the events list); Favorites stands two rows tall to fill the grid. When restored, the Discovery tile opens `TabKind.headToHead` (`desktop_head_to_head_pane.dart`, `lib/desktop/head_to_head/`): two players or two countries, their score from the Gamebase archive and every broadcast game between them, narrowed by search and the game filters. Choosing sides is free; the score and games are Premium (`DesktopFeature.headToHead`). Supabase and Gamebase reads only, no platform code |
 | Like a game from the board | Same | Heart button first in the board's action row (`board_like_button.dart`): writes the same Liked Games row as the phone and shows the `game_like_count` RPC count. Guests and anonymous accounts get the sign-in prompt first, in both builds |
@@ -349,6 +361,13 @@ screens it remains Blue. An explicit palette, including Blue, takes
 precedence on both. Older saved settings keep their stored palette.
 
 ## Phone events
+
+On desktop and phone, opening a broadcast from Home reuses the Home cover.
+Once the primary tour and group match, About can show broadcast details.
+The round list enables the schedule and the Players or Standings tab.
+These controls work while the website resolves the event address and loads
+editorial content. A selection made during that time follows the confirmed
+tour. Redirects to a different tour use the destination's own selections.
 
 Event pages and direct broadcast links use the Home breakpoint. The first
 three headings are About, Games and Players when available. Players becomes

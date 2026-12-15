@@ -212,6 +212,7 @@ void main() {
     addTearDown(container.dispose);
     for (final query in [
       'view=plans',
+      'view=plans&interval=lifetime',
       'interval=month',
       'interval=year',
       'interval=lifetime',

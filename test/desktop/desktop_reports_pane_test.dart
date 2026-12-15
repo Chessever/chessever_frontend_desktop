@@ -1,12 +1,19 @@
+import 'dart:io';
+
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:forui/forui.dart' show FTheme, FThemes, FToaster;
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
+import 'package:chessever/desktop/events/phone_event_header.dart';
 import 'package:chessever/desktop/panes/desktop_reports_pane.dart';
 import 'package:chessever/desktop/reports/report_game_type.dart';
 import 'package:chessever/desktop/reports/reports_providers.dart';
 import 'package:chessever/desktop/reports/reports_repository.dart';
+import 'package:chessever/desktop/shell/compact_web_layout.dart';
 import 'package:chessever/desktop/widgets/desktop_game_card.dart';
+import 'package:chessever/desktop/widgets/phone_discovery.dart';
 import 'package:chessever/desktop/widgets/tournament_games_view.dart';
 import 'package:chessever/providers/board_settings_provider_new.dart';
 import 'package:chessever/providers/engine_settings_provider.dart';
@@ -17,6 +24,7 @@ import 'package:chessever/screens/tour_detail/games_tour/providers/games_list_vi
 import 'package:chessever/utils/responsive_helper.dart';
 
 import 'support/collections_fakes.dart';
+import 'support/phone_screenshots.dart';
 
 const _kFen =
     'r1bqkbnr/pppp1ppp/2n5/4p3/4P3/5N2/PPPP1PPP/RNBQKB1R w KQkq - 2 3';
@@ -90,12 +98,12 @@ class _NoGaugeEngineSettings extends EngineSettingsNotifierNew {
   }
 }
 
-PlayerCard _player(String name, int rating) => PlayerCard(
+PlayerCard _player(String name, int rating, [String fed = 'NOR']) => PlayerCard(
   name: name,
-  federation: 'NOR',
+  federation: fed,
   title: 'GM',
   rating: rating,
-  countryCode: 'NOR',
+  countryCode: fed,
   fideId: name.hashCode,
   team: null,
 );
@@ -129,8 +137,9 @@ Future<(_FakeReportsRepository, ProviderContainer)> _pumpWith(
   WidgetTester tester,
   _FakeReportsRepository repository, {
   GamesListViewMode viewMode = GamesListViewMode.gamesCard,
+  Size? phoneSize,
 }) async {
-  tester.view.physicalSize = const Size(1440, 900);
+  tester.view.physicalSize = phoneSize ?? const Size(1440, 900);
   tester.view.devicePixelRatio = 1;
   addTearDown(tester.view.reset);
   await tester.pumpWidget(
@@ -147,10 +156,29 @@ Future<(_FakeReportsRepository, ProviderContainer)> _pumpWith(
         engineSettingsProviderNew.overrideWith(_NoGaugeEngineSettings.new),
       ],
       child: MaterialApp(
+        builder:
+            phoneSize == null
+                ? null
+                : (_, child) => RepaintBoundary(
+                  key: phoneShotKey,
+                  child: FTheme(
+                    data: FThemes.zinc.dark,
+                    child: FToaster(child: child!),
+                  ),
+                ),
+        theme:
+            phoneSize == null
+                ? null
+                : ThemeData.dark().copyWith(
+                  scaffoldBackgroundColor: Colors.black,
+                ),
         home: Builder(
           builder: (context) {
             ResponsiveHelper.init(context);
-            return const Scaffold(body: DesktopReportsPane(tabId: 'reports-1'));
+            const pane = Scaffold(body: DesktopReportsPane(tabId: 'reports-1'));
+            return phoneSize == null
+                ? pane
+                : const CompactWebLayout(enabled: true, child: pane);
           },
         ),
       ),
@@ -172,6 +200,257 @@ Future<void> _settle(WidgetTester tester) async {
 void main() {
   final today = DateTime.now().toUtc();
   final yesterday = today.subtract(const Duration(days: 1));
+  group('Phone reports', () {
+    final shots = Platform.environment['PHONE_SHOTS_DIR'];
+    if (shots != null) setUpAll(loadPhoneFonts);
+    final games = [
+      _game('one', today).copyWith(
+        whitePlayer: _player('Magnus Carlsen', 2831),
+        blackPlayer: _player('Fabiano Caruana', 2792, 'USA'),
+        eventName: 'Norway Chess',
+        eco: 'C67',
+        fen:
+            'r1bq1rk1/ppp1bppp/2np1n2/4p3/B3P3/2P2N2/PP1P1PPP/RNBQR1K1 w - - 1 8',
+      ),
+      _game('two', today).copyWith(
+        whitePlayer: _player('Gukesh Dommaraju', 2783, 'IND'),
+        blackPlayer: _player('Hikaru Nakamura', 2802, 'USA'),
+        gameStatus: GameStatus.draw,
+        eventName: 'Norway Chess',
+        eco: 'D37',
+        fen:
+            'r1bq1rk1/ppp1bppp/2n1pn2/3p4/2PP1B2/2N1PN2/PP3PPP/R2QKB1R w KQ - 5 7',
+      ),
+      _game('three', yesterday).copyWith(
+        whitePlayer: _player('Judit Polgar', 2675, 'HUN'),
+        blackPlayer: _player('Viswanathan Anand', 2751, 'IND'),
+        gameStatus: GameStatus.blackWins,
+        eventName: 'World Rapid Championship',
+        eco: 'C44',
+      ),
+      _game('four', yesterday).copyWith(
+        whitePlayer: _player('Hou Yifan', 2633, 'CHN'),
+        blackPlayer: _player('Anna Muzychuk', 2549, 'UKR'),
+        eventName: 'World Blitz Championship',
+        eco: 'B90',
+        fen: 'rnbqkb1r/1p2pppp/p2p1n2/8/3NP3/2N5/PPP2PPP/R1BQKB1R w KQkq - 0 6',
+      ),
+    ];
+    for (final mode in GamesListViewMode.values) {
+      testWidgets('${mode.name} uses the mobile layout for each date', (
+        tester,
+      ) async {
+        await _pumpWith(
+          tester,
+          _FakeReportsRepository({null: ReportsPage(items: games)}),
+          phoneSize: const Size(390, 800),
+          viewMode: mode,
+        );
+        expect(find.byType(PhoneGameSliver), findsWidgets);
+        expect(find.byType(PhoneGameViewButton), findsOneWidget);
+        expect(find.text('2 reports'), findsNothing);
+        final cards = find.byType(LiveDesktopGameCard);
+        expect(
+          tester.getTopLeft(cards.first).dy ==
+              tester.getTopLeft(cards.at(1)).dy,
+          mode == GamesListViewMode.chessBoardGrid,
+        );
+        if (mode == GamesListViewMode.gamesCard) {
+          expect(find.text('C67'), findsOneWidget);
+          expect(find.text('Norway Chess'), findsNWidgets(2));
+        }
+        if (shots != null) {
+          await capturePhoneShot(tester, shots, 'reports-${mode.name}');
+        }
+        expect(tester.takeException(), isNull);
+        await _settle(tester);
+      });
+    }
+
+    testWidgets('narrow screen can filter by category and toggle back to all', (
+      tester,
+    ) async {
+      final (repository, container) = await _pumpWith(
+        tester,
+        _FakeReportsRepository({
+          null: ReportsPage(items: games),
+          ReportGameType.brilliant: ReportsPage(items: [games.last]),
+          ReportGameType.missedChance: ReportsPage(items: [games[1], games[2]]),
+        }),
+        phoneSize: const Size(320, 568),
+      );
+      await tester.ensureVisible(find.text('Brilliant'));
+      await tester.tap(find.text('Brilliant'));
+      await tester.pumpAndSettle();
+      expect(repository.requested.last, ReportGameType.brilliant);
+      expect(find.byType(LiveDesktopGameCard), findsOneWidget);
+      if (shots != null) {
+        tester.view.physicalSize = const Size(390, 800);
+        await capturePhoneShot(tester, shots, 'reports-brilliant');
+      }
+      await tester.tap(find.text('Brilliant'));
+      await tester.pumpAndSettle();
+      expect(container.read(reportsGameTypeProvider), isNull);
+      await tester.tap(find.text('Missed Chance'));
+      await tester.pumpAndSettle();
+      expect(repository.requested.last, ReportGameType.missedChance);
+      expect(find.byType(LiveDesktopGameCard), findsNWidgets(2));
+      if (shots != null) {
+        await capturePhoneShot(tester, shots, 'reports-missed');
+      }
+      await _settle(tester);
+    });
+
+    testWidgets('search expands matching folds, then restores prior folds', (
+      tester,
+    ) async {
+      await _pumpWith(
+        tester,
+        _FakeReportsRepository({null: ReportsPage(items: games)}),
+        phoneSize: const Size(390, 800),
+      );
+      await tester.tap(find.text('Today'));
+      await tester.pump();
+      expect(find.byType(LiveDesktopGameCard), findsNWidgets(2));
+      if (shots != null) {
+        await capturePhoneShot(tester, shots, 'reports-folded');
+      }
+      await tester.tap(find.byKey(const ValueKey('event-search')));
+      await tester.pump(const Duration(milliseconds: 240));
+      await tester.enterText(find.byType(EditableText), 'Carlsen');
+      await tester.pump();
+      final match = tester.widget<LiveDesktopGameCard>(
+        find.byType(LiveDesktopGameCard),
+      );
+      expect(match.game.gameId, 'one');
+      if (shots != null) {
+        await capturePhoneShot(tester, shots, 'reports-search');
+      }
+      await tester.enterText(find.byType(EditableText), 'nobody');
+      await tester.pump();
+      expect(find.text('No reports with "nobody"'), findsOneWidget);
+      await tester.tap(
+        find.byWidgetPredicate(
+          (w) => w is PhoneEventButton && w.label == 'Close search',
+        ),
+      );
+      await tester.pump();
+      expect(find.byType(LiveDesktopGameCard), findsNWidgets(2));
+      expect(find.byType(EditableText), findsNothing);
+      await _settle(tester);
+    });
+
+    testWidgets('holding a date offers sharing without folding the day', (
+      tester,
+    ) async {
+      await _pumpWith(
+        tester,
+        _FakeReportsRepository({null: ReportsPage(items: games)}),
+        phoneSize: const Size(390, 800),
+      );
+      await tester.longPress(find.text('Today'));
+      await tester.pumpAndSettle();
+      expect(find.text('Share reports'), findsOneWidget);
+      expect(find.text('Copy link'), findsOneWidget);
+      expect(find.byType(LiveDesktopGameCard), findsNWidgets(4));
+      if (shots != null) {
+        await capturePhoneShot(tester, shots, 'reports-share');
+      }
+      final messenger = tester.binding.defaultBinaryMessenger;
+      String? copied;
+      messenger.setMockMethodCallHandler(SystemChannels.platform, (call) async {
+        if (call.method == 'Clipboard.setData') {
+          copied = (call.arguments as Map)['text'] as String;
+        }
+        return null;
+      });
+      addTearDown(
+        () => messenger.setMockMethodCallHandler(SystemChannels.platform, null),
+      );
+      await tester.tap(find.text('Copy link'));
+      await tester.pumpAndSettle();
+      expect(find.text('Link copied to clipboard'), findsOneWidget);
+      await tester.pump(const Duration(seconds: 5));
+      await tester.pumpAndSettle();
+      expect(
+        copied,
+        'https://chessever.com/app/reports/all?date=${today.toIso8601String().split('T').first}',
+      );
+      await _settle(tester);
+    });
+
+    testWidgets(
+      'a linked category reveals its chip and can be shared on hold',
+      (tester) async {
+        final (_, container) = await _pumpWith(
+          tester,
+          _FakeReportsRepository({
+            null: ReportsPage(items: games),
+            ReportGameType.marathon: ReportsPage(items: [games.first]),
+          }),
+          phoneSize: const Size(320, 568),
+        );
+        container.read(reportsGameTypeProvider.notifier).state =
+            ReportGameType.marathon;
+        await tester.pumpAndSettle();
+        final chip = find.text('Marathon');
+        expect(chip.hitTestable(), findsOneWidget);
+        await tester.longPress(chip);
+        await tester.pumpAndSettle();
+        expect(find.text('Share reports'), findsOneWidget);
+        expect(
+          container.read(reportsGameTypeProvider),
+          ReportGameType.marathon,
+        );
+        await _settle(tester);
+      },
+    );
+
+    testWidgets('pull to refresh works even on empty reports', (tester) async {
+      final (repository, _) = await _pumpWith(
+        tester,
+        _FakeReportsRepository({}),
+        phoneSize: const Size(320, 568),
+      );
+      expect(find.text('No reports yet'), findsOneWidget);
+      repository.pages[null] = ReportsPage(items: games);
+      await tester.dragFrom(const Offset(120, 140), const Offset(0, 320));
+      await tester.pumpAndSettle();
+      expect(repository.requested, [null, null]);
+      expect(find.byType(LiveDesktopGameCard), findsNWidgets(4));
+      await _settle(tester);
+    });
+
+    testWidgets('clear an empty linked day without losing its report type', (
+      tester,
+    ) async {
+      final (repository, container) = await _pumpWith(
+        tester,
+        _FakeReportsRepository({}),
+        phoneSize: const Size(320, 568),
+      );
+      container.read(reportsGameTypeProvider.notifier).state =
+          ReportGameType.brilliant;
+      container.read(reportsDateProvider.notifier).state = DateTime.utc(
+        2026,
+        1,
+        9,
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('Jan 9, 2026'), findsOneWidget);
+      expect(find.byType(LiveDesktopGameCard), findsNothing);
+      repository.pages[ReportGameType.brilliant] = ReportsPage(
+        items: [games.first],
+      );
+      await tester.tap(find.byKey(const ValueKey('reports_clear_date')));
+      await tester.pumpAndSettle();
+      expect(container.read(reportsDateProvider), isNull);
+      expect(container.read(reportsGameTypeProvider), ReportGameType.brilliant);
+      expect(find.text('Jan 9, 2026'), findsNothing);
+      expect(find.byType(LiveDesktopGameCard), findsOneWidget);
+      await _settle(tester);
+    });
+  });
 
   for (final mode in GamesListViewMode.values) {
     testWidgets('${mode.name} renders report cards grouped by day', (

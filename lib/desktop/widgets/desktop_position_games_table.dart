@@ -214,6 +214,7 @@ class DesktopPositionGamesTable extends ConsumerStatefulWidget {
     this.moves = const <String>[],
     this.uci,
     this.exactFenSearch = false,
+    this.openOnSingleTap = false,
     this.useFixedRowAlignment = false,
     this.externalScrollController,
     this.controller,
@@ -304,6 +305,10 @@ class DesktopPositionGamesTable extends ConsumerStatefulWidget {
   final String fen;
   final List<String> moves;
   final bool exactFenSearch;
+
+  /// Phone Repertoire has no attached board to preview a selected row.
+  /// Explorer and desktop tables keep single-click selection by default.
+  final bool openOnSingleTap;
 
   /// When set, restrict the listing to games where this UCI move was the
   /// next move played from [fen]. Set by the explorer pane when the user
@@ -1521,7 +1526,7 @@ class _DesktopPositionGamesTableState
         now.difference(_lastTapAt!) <= const Duration(milliseconds: 500);
     _lastTappedRowId = id;
     _lastTapAt = now;
-    if (doubleClick) {
+    if (widget.openOnSingleTap || doubleClick) {
       unawaited(_openGame(row, focus: true));
       return;
     }
@@ -1663,6 +1668,10 @@ class _DesktopPositionGamesTableState
   }
 
   void _handleNotationStepTap(Map<String, dynamic> row, int index, int step) {
+    if (widget.openOnSingleTap) {
+      unawaited(_openGame(row, continuationStep: step));
+      return;
+    }
     if (index >= 0) {
       widget.onActivateContinuationStep?.call(index, step);
     }

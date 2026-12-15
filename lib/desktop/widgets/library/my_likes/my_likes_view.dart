@@ -6,12 +6,15 @@ import 'package:flutter/material.dart';
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/services.dart';
 import 'package:flutter_hooks/flutter_hooks.dart';
+import 'package:forui/forui.dart' show FIcons;
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:intl/intl.dart';
 
 import 'package:chessever/desktop/widgets/desktop_scroll_controller.dart';
 import 'package:chessever/desktop/auth/desktop_access_context.dart';
 import 'package:chessever/desktop/auth/desktop_access_providers.dart';
+import 'package:chessever/desktop/events/phone_event_header.dart';
+import 'package:chessever/desktop/shell/compact_web_layout.dart';
 import 'package:chessever/desktop/state/desktop_tabs.dart';
 import 'package:chessever/desktop/state/my_likes_provider.dart';
 import 'package:chessever/desktop/widgets/desktop_context_menu.dart';
@@ -20,11 +23,15 @@ import 'package:chessever/desktop/widgets/desktop_dialog.dart';
 import 'package:chessever/desktop/widgets/desktop_lock_reasons.dart';
 import 'package:chessever/desktop/widgets/desktop_locked_content.dart';
 import 'package:chessever/desktop/widgets/desktop_search_field.dart';
+import 'package:chessever/desktop/widgets/desktop_tappable.dart';
 import 'package:chessever/desktop/widgets/desktop_toast.dart';
 import 'package:chessever/desktop/widgets/desktop_toolbar_metrics.dart';
 import 'package:chessever/desktop/widgets/desktop_toolbar_pill_button.dart';
 import 'package:chessever/desktop/widgets/library/library_table_row_style.dart';
 import 'package:chessever/desktop/widgets/library/my_likes/like_tags_dialog.dart';
+import 'package:chessever/desktop/widgets/library/phone_library_game_card.dart';
+import 'package:chessever/desktop/widgets/library/phone_library_heart.dart';
+import 'package:chessever/desktop/widgets/phone_discovery.dart';
 import 'package:chessever/desktop/auth/desktop_access_decision.dart';
 import 'package:chessever/desktop/auth/desktop_access_policy.dart';
 import 'package:chessever/desktop/auth/web_pgn_access.dart';
@@ -41,6 +48,8 @@ import 'package:chessever/theme/app_theme.dart';
 import 'package:chessever/utils/save_to_library_guard.dart';
 import 'package:chessever/widgets/paywall/premium_paywall_sheet.dart';
 import 'package:chessever/desktop/widgets/desktop_spinner.dart';
+
+part 'phone_my_likes.dart';
 
 /// Selection id the Library rail uses for the My Likes destination.
 const String kMyLikesDestinationId = '__library_my_likes__';
@@ -67,16 +76,19 @@ class MyLikesView extends HookConsumerWidget {
   const MyLikesView({
     super.key,
     required this.onOpen,
+    this.onPhoneBack,
     this.databaseTargets = const <LibraryFolder>[],
   });
 
   final MyLikesOpenCallback onOpen;
+  final VoidCallback? onPhoneBack;
 
   /// Regular cloud databases a like can be copied or moved into.
   final List<LibraryFolder> databaseTargets;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    final phone = isCompactWebLayout(context);
     final viewAsync = ref.watch(myLikesViewProvider);
     final query = ref.watch(myLikesQueryProvider);
     final tagCounts = ref.watch(myLikesTagCountsProvider);
@@ -96,10 +108,28 @@ class MyLikesView extends HookConsumerWidget {
 
     void onSearchChanged(String value) {
       debounce.value?.cancel();
+      if (phone && value.isEmpty) {
+        ref.read(myLikesQueryProvider.notifier).clearSearch();
+        return;
+      }
       debounce.value = Timer(const Duration(milliseconds: 250), () {
         ref.read(myLikesQueryProvider.notifier).setSearch(value);
       });
     }
+
+    void clearAll() {
+      debounce.value?.cancel();
+      searchController.clear();
+      ref.read(myLikesQueryProvider.notifier).clearAll();
+    }
+
+    void refresh() {
+      ref.invalidate(myLikesRowsProvider);
+      unawaited(ref.read(likedGamesProvider.notifier).refresh());
+    }
+
+    void mostLiked() =>
+        ref.read(desktopTabsProvider.notifier).open(TabKind.likes);
 
     Future<void> openLike(SavedAnalysis analysis, {bool newWindow = false}) =>
         _openLike(
@@ -156,6 +186,37 @@ class MyLikesView extends HookConsumerWidget {
         if ((tagCounts[tag.label] ?? 0) > 0 || query.tags.contains(tag.label))
           tag,
     ];
+
+    if (phone) {
+      return _PhoneMyLikes(
+        view: viewAsync,
+        query: query,
+        tags: visibleTags,
+        counts: tagCounts,
+        search: searchController,
+        onSearch: onSearchChanged,
+        onBack: onPhoneBack,
+        onClear: clearAll,
+        onRefresh: refresh,
+        onMostLiked: mostLiked,
+        onExport: () => _exportLikes(context, ref, visibleOrder()),
+        onOpen: (analysis) => openLike(analysis),
+        onMore:
+            (analysis) => showPhoneEventSheet(context, [
+              for (final item
+                  in _likeMenuEntries(
+                    analysis,
+                    canCopyOrMove: databaseTargets.isNotEmpty,
+                  ).whereType<DesktopContextMenuItem<_LikeRowAction>>())
+                if (item.enabled)
+                  PhoneEventAction(
+                    label: item.label,
+                    icon: item.icon,
+                    onPress: () => onRowAction(analysis, item.value),
+                  ),
+            ]),
+      );
+    }
 
     return Focus(
       focusNode: focusNode,
@@ -249,10 +310,7 @@ class MyLikesView extends HookConsumerWidget {
                     icon: Icons.leaderboard_outlined,
                     height: desktopToolbarControlHeight,
                     tooltip: 'The games the community liked most',
-                    onPress:
-                        () => ref
-                            .read(desktopTabsProvider.notifier)
-                            .open(TabKind.likes),
+                    onPress: mostLiked,
                   ),
                   const SizedBox(width: 8),
                   DesktopToolbarPillButton(
@@ -323,12 +381,7 @@ class MyLikesView extends HookConsumerWidget {
                       body: 'Check your connection and try again.',
                       actionLabel: 'Retry',
                       actionIcon: Icons.refresh_rounded,
-                      onAction: () {
-                        ref.invalidate(myLikesRowsProvider);
-                        unawaited(
-                          ref.read(likedGamesProvider.notifier).refresh(),
-                        );
-                      },
+                      onAction: refresh,
                     ),
                 data: (data) {
                   if (data.isEmpty) {
@@ -344,11 +397,7 @@ class MyLikesView extends HookConsumerWidget {
                       body: 'Try a different search, tag or filter.',
                       actionLabel: 'Clear all',
                       actionIcon: Icons.filter_alt_off_rounded,
-                      onAction: () {
-                        debounce.value?.cancel();
-                        searchController.clear();
-                        ref.read(myLikesQueryProvider.notifier).clearAll();
-                      },
+                      onAction: clearAll,
                     );
                   }
                   return _MyLikesList(
@@ -463,6 +512,10 @@ Future<void> _handleRowAction(
     case _LikeRowAction.tags:
       final likeId = analysis.sourceGameId;
       if (likeId == null || likeId.isEmpty) return;
+      if (isCompactWebLayout(context)) {
+        _showPhoneTags(context, likeId);
+        return;
+      }
       await showLikeTagsDialog(context, likeId);
     case _LikeRowAction.copyPgn:
       if (!await ensureWebPgnAccess(context, importing: false)) return;
@@ -671,55 +724,62 @@ Future<_LikeRowAction?> _showRowMenu(
   SavedAnalysis analysis, {
   required bool canCopyOrMove,
 }) {
-  final hasLikeId = analysis.sourceGameId?.isNotEmpty == true;
   return showDesktopContextMenu<_LikeRowAction>(
     context: context,
     position: position,
     width: 248,
-    entries: [
-      const DesktopContextMenuItem(
-        value: _LikeRowAction.open,
-        icon: Icons.open_in_new_rounded,
-        label: 'Open in board',
-      ),
-      const DesktopContextMenuItem(
-        value: _LikeRowAction.openWindow,
-        icon: Icons.open_in_new_rounded,
-        label: 'Open in new window',
-      ),
-      const DesktopContextMenuDivider(),
-      DesktopContextMenuItem(
-        value: _LikeRowAction.tags,
-        icon: Icons.sell_outlined,
-        label: 'Edit tags',
-        enabled: hasLikeId,
-      ),
-      const DesktopContextMenuItem(
-        value: _LikeRowAction.copyPgn,
-        icon: Icons.content_copy_rounded,
-        label: 'Copy PGN',
-      ),
-      DesktopContextMenuItem(
-        value: _LikeRowAction.copyTo,
-        icon: Icons.library_add_outlined,
-        label: 'Save a copy to database',
-        enabled: canCopyOrMove,
-      ),
-      DesktopContextMenuItem(
-        value: _LikeRowAction.moveTo,
-        icon: Icons.drive_file_move_outline,
-        label: 'Move to database',
-        enabled: canCopyOrMove,
-      ),
-      const DesktopContextMenuDivider(),
-      const DesktopContextMenuItem(
-        value: _LikeRowAction.remove,
-        icon: Icons.heart_broken_outlined,
-        label: 'Remove like',
-        destructive: true,
-      ),
-    ],
+    entries: _likeMenuEntries(analysis, canCopyOrMove: canCopyOrMove),
   );
+}
+
+List<DesktopContextMenuEntry<_LikeRowAction>> _likeMenuEntries(
+  SavedAnalysis analysis, {
+  required bool canCopyOrMove,
+}) {
+  final hasLikeId = analysis.sourceGameId?.isNotEmpty == true;
+  return [
+    const DesktopContextMenuItem(
+      value: _LikeRowAction.open,
+      icon: Icons.open_in_new_rounded,
+      label: 'Open in board',
+    ),
+    const DesktopContextMenuItem(
+      value: _LikeRowAction.openWindow,
+      icon: Icons.open_in_new_rounded,
+      label: 'Open in new window',
+    ),
+    const DesktopContextMenuDivider(),
+    DesktopContextMenuItem(
+      value: _LikeRowAction.tags,
+      icon: Icons.sell_outlined,
+      label: 'Edit tags',
+      enabled: hasLikeId,
+    ),
+    const DesktopContextMenuItem(
+      value: _LikeRowAction.copyPgn,
+      icon: Icons.content_copy_rounded,
+      label: 'Copy PGN',
+    ),
+    DesktopContextMenuItem(
+      value: _LikeRowAction.copyTo,
+      icon: Icons.library_add_outlined,
+      label: 'Save a copy to database',
+      enabled: canCopyOrMove,
+    ),
+    DesktopContextMenuItem(
+      value: _LikeRowAction.moveTo,
+      icon: Icons.drive_file_move_outline,
+      label: 'Move to database',
+      enabled: canCopyOrMove,
+    ),
+    const DesktopContextMenuDivider(),
+    const DesktopContextMenuItem(
+      value: _LikeRowAction.remove,
+      icon: Icons.heart_broken_outlined,
+      label: 'Remove like',
+      destructive: true,
+    ),
+  ];
 }
 
 Future<void> _pickSort(

@@ -16,6 +16,7 @@ test('routes marketing, news, rankings, games, and player tabs through the publi
     ['/news/123/chess-news', '/news/123/chess-news'], ['/memorial', '/memorial'],
     ['/collections/published-chess-book', '/collections/published-chess-book'],
     ['/chess-players/country/india?list=rapid&email=private@example.org', '/chess-players/country/india?list=rapid'],
+    ['/premium?utm_source=home', '/premium'],
     ['/games/Game1234?fen=private', '/games/Game1234'], ['/games/chess.com%3A123', '/games/chess.com%3A123'],
     ['/player/magnus-carlsen/1503014/news', '/player/magnus-carlsen/1503014/news'],
     ['/events/chesscom/titled-tuesday/results?year=2025', '/events/chesscom/titled-tuesday/results?year=2025'],

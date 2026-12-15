@@ -29,16 +29,29 @@ const Duration _eventRailSafetyRefreshInterval = Duration(seconds: 5);
 /// resting event rarely changes, and realtime still carries visible rows.
 const Duration _eventRailQuietRefreshInterval = Duration(seconds: 30);
 const Duration _eventRailRoundStartWindow = Duration(minutes: 30);
+const Duration _eventRailRecentActivityWindow = Duration(minutes: 15);
+const Duration _eventRailRoundPublishLeadWindow = Duration(minutes: 5);
 
-/// Whether the rail holds a game still being played (or with no result yet)
-/// or a round that starts, or started, within [_eventRailRoundStartWindow].
+/// Whether the rail holds a game still being played (or with no result yet),
+/// a recently active game during a live round transition, an explicitly
+/// expanded empty round waiting for pairings, or a round that starts/started
+/// within [_eventRailRoundStartWindow].
 @visibleForTesting
 bool eventRailHasLiveActivity(
   EventRailGamesState state, {
   required DateTime now,
 }) {
+  if (state.loadingRoundIds.isNotEmpty || state.watchedEmptyRoundIds.isNotEmpty) {
+    return true;
+  }
   for (final game in state.games) {
     if (!game.status.isFinished) return true;
+    final lastMove = game.lastMoveTime;
+    if (lastMove != null &&
+        !lastMove.isAfter(now.add(_eventRailRoundPublishLeadWindow)) &&
+        now.difference(lastMove) <= _eventRailRecentActivityWindow) {
+      return true;
+    }
   }
   for (final round in state.roundCatalog) {
     final startsAt = round.startsAt;
@@ -79,6 +92,9 @@ class EventRailGamesState {
     this.isLoadingMore = false,
     this.loadMoreError,
     this.roundCatalog = const <EventRailRoundMetadata>[],
+    this.loadingRoundIds = const <String>{},
+    this.failedRoundIds = const <String>{},
+    this.watchedEmptyRoundIds = const <String>{},
   });
 
   final List<TournamentGameSummary> games;
@@ -96,6 +112,17 @@ class EventRailGamesState {
   final bool isLoadingMore;
   final String? loadMoreError;
 
+  /// Round ids currently being fetched on demand after the user expanded an
+  /// unloaded catalog header.
+  final Set<String> loadingRoundIds;
+
+  /// Round ids whose latest on-demand load failed and can be retried.
+  final Set<String> failedRoundIds;
+
+  /// User-expanded catalog rounds that returned no games yet and are polled
+  /// automatically until pairings arrive.
+  final Set<String> watchedEmptyRoundIds;
+
   EventRailGamesState copyWith({
     List<TournamentGameSummary>? games,
     int? nextOffset,
@@ -105,6 +132,9 @@ class EventRailGamesState {
     String? loadMoreError,
     bool clearLoadMoreError = false,
     List<EventRailRoundMetadata>? roundCatalog,
+    Set<String>? loadingRoundIds,
+    Set<String>? failedRoundIds,
+    Set<String>? watchedEmptyRoundIds,
   }) {
     return EventRailGamesState(
       games: games ?? this.games,
@@ -115,6 +145,10 @@ class EventRailGamesState {
       loadMoreError:
           clearLoadMoreError ? null : loadMoreError ?? this.loadMoreError,
       roundCatalog: roundCatalog ?? this.roundCatalog,
+      loadingRoundIds: loadingRoundIds ?? this.loadingRoundIds,
+      failedRoundIds: failedRoundIds ?? this.failedRoundIds,
+      watchedEmptyRoundIds:
+          watchedEmptyRoundIds ?? this.watchedEmptyRoundIds,
     );
   }
 }
@@ -197,6 +231,8 @@ class EventRailGamesNotifier
   bool _selectedRoundRepeatsPairing = false;
   Games? _selectedGameSeed;
   bool _selectedRoundBaselineInitialized = false;
+  final Set<String> _requestedRoundIds = <String>{};
+  final Set<String> _inFlightRoundLoads = <String>{};
 
   bool get _isActive => _tabForeground && _lifecycleAllowsStreaming;
 
@@ -224,6 +260,8 @@ class EventRailGamesNotifier
     _selectedGameSeed = null;
     _selectedRoundBaselineInitialized = false;
     _selectedContextHydratedSelectionEpoch = null;
+    _requestedRoundIds.clear();
+    _inFlightRoundLoads.clear();
     ref.listen<bool>(liveGameStreamingLifecycleProvider, (_, next) {
       _setLifecycleAllowsStreaming(next);
     });
@@ -622,9 +660,11 @@ class EventRailGamesNotifier
           )!.compareTo(_eventRailGenericRoundNumber(a.name)!),
         );
       }
+      final publishCutoff = now.add(_eventRailRoundPublishLeadWindow);
       final startedStages = orderedStages
           .where(
-            (stage) => stage.startsAt == null || !stage.startsAt!.isAfter(now),
+            (stage) =>
+                stage.startsAt == null || !stage.startsAt!.isAfter(publishCutoff),
           )
           .toList(growable: false);
       if (startedStages.isEmpty) return const <Games>[];
@@ -1004,6 +1044,131 @@ class EventRailGamesNotifier
     }
   }
 
+  /// Loads games for a catalog round the user expanded in the rail.
+  ///
+  /// If the round has no published games yet, it stays tracked in
+  /// [EventRailGamesState.watchedEmptyRoundIds] so the safety refresh polls it
+  /// automatically until pairings arrive.
+  Future<bool> loadRoundGames(Iterable<String> roundIds) async {
+    if (_disposed) return false;
+    final normalized = <String>[
+      for (final raw in roundIds)
+        if (raw.trim().isNotEmpty) raw.trim(),
+    ];
+    if (normalized.isEmpty) return false;
+    final current = state.valueOrNull;
+    if (current == null) return false;
+
+    final pendingIds = <String>[
+      for (final id in normalized)
+        if (!_inFlightRoundLoads.contains(id)) id,
+    ];
+    if (pendingIds.isEmpty) return false;
+
+    final activityEpoch = _activityEpoch;
+    _requestedRoundIds.addAll(pendingIds);
+    _inFlightRoundLoads.addAll(pendingIds);
+    state = AsyncData(
+      current.copyWith(
+        loadingRoundIds: Set<String>.unmodifiable(<String>{
+          ...current.loadingRoundIds,
+          ...pendingIds,
+        }),
+        failedRoundIds: Set<String>.unmodifiable(
+          current.failedRoundIds.difference(pendingIds.toSet()),
+        ),
+      ),
+    );
+
+    try {
+      final repository = ref.read(gameRepositoryProvider);
+      final rows = await repository.getEventRailGamesByRoundIds(
+        pendingIds,
+        limit: kEventRailGamesPageSize,
+        offset: 0,
+      );
+      if (_disposed || activityEpoch != _activityEpoch) return false;
+      final latest = state.valueOrNull;
+      if (latest == null) return false;
+
+      final mergedGames =
+          rows.isEmpty
+              ? latest.games
+              : _mergeMetadataPages(rows, const <Games>[], existing: latest.games);
+      final loadedRoundIds = <String>{
+        for (final game in mergedGames)
+          if (game.roundId.trim().isNotEmpty) game.roundId.trim(),
+      };
+      final stillEmpty = <String>{
+        for (final id in pendingIds)
+          if (!loadedRoundIds.contains(id)) id,
+      };
+      final nextWatched = <String>{
+        ...latest.watchedEmptyRoundIds,
+        ...stillEmpty,
+      }..removeAll(loadedRoundIds);
+      final nextLoading = <String>{...latest.loadingRoundIds}
+        ..removeAll(pendingIds);
+      final nextFailed = <String>{...latest.failedRoundIds}
+        ..removeAll(pendingIds);
+
+      state = AsyncData(
+        latest.copyWith(
+          games: mergedGames,
+          loadingRoundIds: Set<String>.unmodifiable(nextLoading),
+          failedRoundIds: Set<String>.unmodifiable(nextFailed),
+          watchedEmptyRoundIds: Set<String>.unmodifiable(nextWatched),
+        ),
+      );
+      if (stillEmpty.isNotEmpty && _isActive) {
+        _startSafetyRefresh();
+      }
+      return rows.isNotEmpty;
+    } catch (_) {
+      if (_disposed || activityEpoch != _activityEpoch) return false;
+      final latest = state.valueOrNull;
+      if (latest != null) {
+        final nextLoading = <String>{...latest.loadingRoundIds}
+          ..removeAll(pendingIds);
+        final nextFailed = <String>{...latest.failedRoundIds, ...pendingIds};
+        state = AsyncData(
+          latest.copyWith(
+            loadingRoundIds: Set<String>.unmodifiable(nextLoading),
+            failedRoundIds: Set<String>.unmodifiable(nextFailed),
+          ),
+        );
+      }
+      return false;
+    } finally {
+      _inFlightRoundLoads.removeAll(pendingIds);
+    }
+  }
+
+  Future<List<Games>> _loadRequestedEmptyRoundPages(
+    GameRepository repository,
+    List<TournamentGameSummary> loadedGames,
+  ) async {
+    if (_requestedRoundIds.isEmpty) return const <Games>[];
+    final loadedRoundIds = <String>{
+      for (final game in loadedGames)
+        if (game.roundId.trim().isNotEmpty) game.roundId.trim(),
+    };
+    final emptyRequested = <String>[
+      for (final id in _requestedRoundIds)
+        if (!loadedRoundIds.contains(id)) id,
+    ];
+    if (emptyRequested.isEmpty) return const <Games>[];
+    try {
+      return await repository.getEventRailGamesByRoundIds(
+        emptyRequested,
+        limit: kEventRailGamesPageSize,
+        offset: 0,
+      );
+    } catch (_) {
+      return const <Games>[];
+    }
+  }
+
   /// Refreshes the first lightweight canonical page, one rotating loaded
   /// page, the selected-round window, and the exact count.
   ///
@@ -1046,6 +1211,10 @@ class EventRailGamesNotifier
         (catalog) =>
             _loadNewestStartedRoundPage(repository, catalog, current.games),
       );
+      final requestedEmptyRoundsFuture = _loadRequestedEmptyRoundPages(
+        repository,
+        current.games,
+      );
       final canonicalFuture = repository.getEventRailGamesByTourId(
         tourId,
         limit: kEventRailGamesPageSize,
@@ -1071,6 +1240,7 @@ class EventRailGamesNotifier
       final selectedRoundGames = pages[1];
       final sampledPageGames = pages[2];
       final newestStartedRoundGames = await newestStartedRoundFuture;
+      final requestedEmptyRoundGames = await requestedEmptyRoundsFuture;
       final roundCatalog = await roundCatalogFuture;
       final fetchedTotalCount = await totalCountFuture;
       if (_disposed ||
@@ -1083,6 +1253,8 @@ class EventRailGamesNotifier
       final canonicalFirstPageIds = _gameIds(canonicalGames);
       final selectedRoundPageIds = _gameIds(selectedRoundGames);
       final sampledPageIds = _gameIds(sampledPageGames);
+      final newestStartedRoundIds = _gameIds(newestStartedRoundGames);
+      final requestedRoundGameIds = _gameIds(requestedEmptyRoundGames);
       final gameSetChanged =
           !listEquals(
             canonicalFirstPageIds,
@@ -1111,6 +1283,7 @@ class EventRailGamesNotifier
         ...selectedRoundGames,
         ...sampledPageGames,
         ...newestStartedRoundGames,
+        ...requestedEmptyRoundGames,
       ]);
       final resetHasMore =
           pageCanContinue && (totalCount == null || nextOffset < totalCount);
@@ -1133,24 +1306,46 @@ class EventRailGamesNotifier
                 ],
               );
       refreshedGames = _mergeMetadataPages(
-        newestStartedRoundGames,
+        <Games>[...newestStartedRoundGames, ...requestedEmptyRoundGames],
         const <Games>[],
         existing: refreshedGames,
       );
       if (gameSetChanged && !resetHasMore) {
+        final preservedRequestedIds = <String>{
+          ...newestStartedRoundIds,
+          ...requestedRoundGameIds,
+          for (final game in refreshedGames)
+            if (_requestedRoundIds.contains(game.roundId.trim()) &&
+                game.id.trim().isNotEmpty)
+              game.id.trim(),
+        };
         refreshedGames = _retainAuthoritativeRows(
           refreshedGames,
           canonicalIds: canonicalFirstPageIds.toSet(),
           selectedRoundIds: selectedRoundPageIds.toSet(),
           selectedGameId: _eventKey.selectedGameId.trim(),
+          preservedIds: preservedRequestedIds,
         );
       }
+      final populatedRoundIds = <String>{
+        for (final game in refreshedGames)
+          if (game.roundId.trim().isNotEmpty) game.roundId.trim(),
+      };
+      final refreshedWatchedEmpty = Set<String>.unmodifiable(
+        current.watchedEmptyRoundIds.difference(populatedRoundIds),
+      );
+      final refreshedFailed = Set<String>.unmodifiable(
+        current.failedRoundIds.difference(populatedRoundIds),
+      );
       final refreshed = EventRailGamesState(
         games: refreshedGames,
         nextOffset: nextOffset,
         totalCount: totalCount,
         // Discover appended rounds even when the retained game pages are stable.
         roundCatalog: roundCatalog,
+        loadingRoundIds: current.loadingRoundIds,
+        failedRoundIds: refreshedFailed,
+        watchedEmptyRoundIds: refreshedWatchedEmpty,
         hasMore:
             gameSetChanged
                 ? resetHasMore
@@ -1535,7 +1730,10 @@ bool _eventRailStatesEqual(
       current.isLoadingMore != incoming.isLoadingMore ||
       current.loadMoreError != incoming.loadMoreError ||
       current.games.length != incoming.games.length ||
-      current.roundCatalog.length != incoming.roundCatalog.length) {
+      current.roundCatalog.length != incoming.roundCatalog.length ||
+      !setEquals(current.loadingRoundIds, incoming.loadingRoundIds) ||
+      !setEquals(current.failedRoundIds, incoming.failedRoundIds) ||
+      !setEquals(current.watchedEmptyRoundIds, incoming.watchedEmptyRoundIds)) {
     return false;
   }
 
@@ -1626,12 +1824,14 @@ List<TournamentGameSummary> _retainAuthoritativeRows(
   required Set<String> canonicalIds,
   required Set<String> selectedRoundIds,
   required String selectedGameId,
+  Set<String> preservedIds = const <String>{},
 }) {
   return List<TournamentGameSummary>.unmodifiable(
     games.where((game) {
       final id = game.id.trim();
       return canonicalIds.contains(id) ||
           selectedRoundIds.contains(id) ||
+          preservedIds.contains(id) ||
           (selectedGameId.isNotEmpty && id == selectedGameId);
     }),
   );

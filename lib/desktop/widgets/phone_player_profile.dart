@@ -1,13 +1,61 @@
 part of 'player_profile_view.dart';
 
+/// Prepare owns the selected source and swipes. It mounts the public
+/// player's pages only when the reader is viewing the ChessEver database.
+class PhonePrepProfileContent {
+  const PhonePrepProfileContent({
+    required this.builder,
+    required this.section,
+    required this.onEvents,
+    required this.onBack,
+    required this.onOptions,
+    required this.accountOnly,
+    this.compactHeader = false,
+    this.localRatings,
+  });
+
+  final Widget Function(
+    Widget header,
+    Widget overview,
+    Widget games,
+    Widget events,
+    int? totalGames,
+  )
+  builder;
+  final PlayerProfileSection section;
+  final VoidCallback onEvents;
+  final VoidCallback? onBack;
+  final VoidCallback onOptions;
+  final bool accountOnly;
+  final bool compactHeader;
+
+  /// Downloaded games have their own filters. Never change the public
+  /// player's search when the reader taps a rating for a local account.
+  final ({
+    GameTimeControlFilter selected,
+    ValueChanged<GameTimeControlFilter> onSelect,
+  })?
+  localRatings;
+}
+
 /// Keep the player and ratings in view when following a direct link to any
 /// section. The same cards still filter games and select the history series.
 class _PhonePlayerHeader extends ConsumerWidget {
-  const _PhonePlayerHeader(this.profile);
+  const _PhonePlayerHeader(_Header profile, {this.prep})
+    : _profile = profile,
+      _account = null;
 
-  final _Header profile;
+  const _PhonePlayerHeader.account(
+    PlayerProfileArgs account,
+    PhonePrepProfileContent this.prep,
+  ) : _profile = null,
+      _account = account;
 
-  Future<void> _showActions(BuildContext anchor) async {
+  final _Header? _profile;
+  final PlayerProfileArgs? _account;
+  final PhonePrepProfileContent? prep;
+
+  Future<void> _showActions(BuildContext anchor, _Header profile) async {
     final box = anchor.findRenderObject() as RenderBox;
     final action = await showDesktopContextMenu<VoidCallback>(
       context: anchor,
@@ -33,17 +81,24 @@ class _PhonePlayerHeader extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    final profile = _profile;
+    final prep = this.prep;
+    final compact = prep?.compactHeader ?? false;
     final history =
-        profile.hasFideId &&
+        !compact &&
+                profile != null &&
+                profile.hasFideId &&
                 (profile.memorialSourceIdentity ?? '').trim().isEmpty
             ? ref.watch(fideRatingHistoryProvider(profile.fideId!))
             : null;
-    final back = PhoneWebActions.maybeOf(context)?.onBack;
-    final title = profile.title?.trim() ?? '';
-    final federation = profile.federation?.trim() ?? '';
-    final birthday = profile.birthday?.trim() ?? '';
-    final busy = profile.isBuildingProfile || profile.isBuildingTree;
-    final name = _Header._formatDisplayName(profile.name);
+    final back =
+        prep == null ? PhoneWebActions.maybeOf(context)?.onBack : prep.onBack;
+    final title = (profile?.title ?? _account?.title)?.trim() ?? '';
+    final federation =
+        (profile?.federation ?? _account?.federation)?.trim() ?? '';
+    final birthday = profile?.birthday?.trim() ?? '';
+    final name =
+        _account?.playerName ?? _Header._formatDisplayName(profile!.name);
     final identity = Column(
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -111,36 +166,47 @@ class _PhonePlayerHeader extends ConsumerWidget {
                 ),
               ),
             ),
-            PhoneEventButton(
-              label:
-                  profile.isFavorite
-                      ? 'Remove favorite player'
-                      : 'Favorite this player',
-              icon: Icon(
-                profile.isFavorite ? Icons.favorite : Icons.favorite_border,
-                color: profile.isFavorite ? kRedColor : kWhiteColor,
+            if (profile != null)
+              PhoneEventButton(
+                label:
+                    profile.isFavorite
+                        ? 'Remove favorite player'
+                        : 'Favorite this player',
+                icon: Icon(
+                  profile.isFavorite ? Icons.favorite : Icons.favorite_border,
+                  color: profile.isFavorite ? kRedColor : kWhiteColor,
+                ),
+                onPress: profile.onToggleFavorite,
               ),
-              onPress: profile.onToggleFavorite,
-            ),
-            if (busy)
+            if (prep != null)
+              PhoneEventButton(
+                label: 'Profile options',
+                icon: const Icon(Icons.more_horiz_rounded),
+                onPress: prep.onOptions,
+              )
+            else if (profile != null &&
+                (profile.isBuildingProfile || profile.isBuildingTree))
               const SizedBox.square(
                 dimension: 44,
                 child: Center(child: DesktopSpinner(strokeWidth: 2)),
               )
-            else if (profile.hasFideId || profile.hasBuildTree)
+            else if (profile != null &&
+                (profile.hasFideId || profile.hasBuildTree))
               Builder(
                 builder:
                     (anchor) => PhoneEventButton(
                       label: 'Player actions',
                       icon: const Icon(Icons.more_horiz_rounded),
-                      onPress: () => _showActions(anchor),
+                      onPress: () => _showActions(anchor, profile),
                     ),
               ),
           ],
         ),
-        if (profile.hasFideId ||
-            birthday.isNotEmpty ||
-            profile.accounts.isNotEmpty)
+        if (!compact &&
+            profile != null &&
+            (profile.hasFideId ||
+                birthday.isNotEmpty ||
+                profile.accounts.isNotEmpty))
           Padding(
             padding: EdgeInsets.only(
               left: back == null ? 8 : 48,
@@ -162,6 +228,9 @@ class _PhonePlayerHeader extends ConsumerWidget {
           ),
       ],
     );
+    if (compact || profile == null) {
+      return FTheme(data: FThemes.zinc.dark, child: identity);
+    }
     return FTheme(
       data: FThemes.zinc.dark,
       child: LayoutBuilder(
@@ -183,8 +252,12 @@ class _PhonePlayerHeader extends ConsumerWidget {
                     ratings: profile.ratings,
                     history: history?.valueOrNull,
                     historyLoading: history?.isLoading ?? false,
-                    selected: profile.currentTimeControl,
-                    onSelect: profile.onSelectTimeControl,
+                    selected:
+                        prep?.localRatings?.selected ??
+                        profile.currentTimeControl,
+                    onSelect:
+                        prep?.localRatings?.onSelect ??
+                        profile.onSelectTimeControl,
                   ),
                 ),
               ],

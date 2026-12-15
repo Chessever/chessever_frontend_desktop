@@ -58,6 +58,21 @@ import 'package:chessever/theme/app_theme.dart';
 import 'package:chessever/utils/local_pgn_metadata.dart';
 import 'package:chessever/utils/host_platform.dart';
 import 'package:chessever/desktop/widgets/desktop_spinner.dart';
+import 'package:chessever/desktop/events/phone_event_header.dart';
+import 'package:chessever/desktop/shell/phone_scroll_actions.dart';
+import 'package:chessever/desktop/shell/phone_web_home.dart'
+    show PhoneGlassButton;
+import 'package:chessever/desktop/widgets/desktop_game_card.dart';
+import 'package:chessever/desktop/widgets/game_card_data.dart';
+
+import 'package:chessever/desktop/widgets/library/phone_library_game_card.dart';
+import 'package:chessever/screens/chessboard/analysis/chess_game.dart'
+    show ChessGame;
+import 'package:chessever/screens/tour_detail/games_tour/providers/games_list_view_mode_provider.dart';
+import 'package:chessever/services/pgn_file_intake_service.dart'
+    show chessGameToImportedGamesTourModel;
+
+part 'phone_prep_catalog.dart';
 
 /// Commands an embedded [LocalChessFilesView] without moving its filter and
 /// pagination state into the parent toolbar.
@@ -82,6 +97,7 @@ class LocalChessFilesView extends ConsumerWidget {
     this.showLatestGamesFirst = false,
     this.showDatabaseHeader = true,
     this.compactTablePadding = false,
+    this.phonePrep,
     this.controller,
     this.openingTreeIndexOverride,
     this.onOpenTreeOverride,
@@ -109,6 +125,9 @@ class LocalChessFilesView extends ConsumerWidget {
 
   /// Pulls the games table closer to the pane edge in embedded layouts.
   final bool compactTablePadding;
+
+  /// Opt in only for a Prepare profile's header-only PGN catalog.
+  final PhonePrepToolbar? phonePrep;
 
   /// Optional command bridge for toolbar actions owned by an embedding view.
   final LocalChessFilesViewController? controller;
@@ -347,8 +366,13 @@ class LocalChessFilesView extends ConsumerWidget {
     final fallbackFiltered = useMemoized(
       () {
         final q = query.value.trim().toLowerCase();
+        final event = phonePrep?.event?.toLowerCase();
         final base =
             allGames.where((game) {
+              if (event != null &&
+                  phonePrepEventName(game)?.toLowerCase() != event) {
+                return false;
+              }
               if (q.isNotEmpty && !_matches(game, q)) return false;
               return localChessGameMatchesFilter(
                 game,
@@ -367,6 +391,7 @@ class LocalChessFilesView extends ConsumerWidget {
         gameFilter.value,
         playerFideId,
         Object.hashAll(playerAliases),
+        phonePrep?.event,
       ],
     );
     // The table keeps its search and filters. Cloud save builds a separate
@@ -787,6 +812,31 @@ class LocalChessFilesView extends ConsumerWidget {
       ref
           .read(localChessLibraryProvider.notifier)
           .cancelOpeningTreeBuild(database.path);
+    }
+
+    // Prepare uses a complete, header-only PGN catalog. Keep the query,
+    // player-relative filters and source admission in this shared reader.
+    final phone = phonePrep;
+    if (phone != null && selectedDatabase != null) {
+      return _PhonePrepCatalog(
+        toolbar: phone,
+        database: selectedDatabase,
+        games: fallbackFiltered,
+        query: query,
+        search: searchController,
+        filter: gameFilter.value,
+        onFilter: (next) {
+          gameFilter.value = next;
+          onFilterChanged?.call(next);
+        },
+        sort: sort.value,
+        onSort: (next) => sort.value = next,
+        onRefresh: onRefreshOverride,
+        onSelectPath: onSelectPath,
+        onPaste: pasteIntoLocalDatabase,
+        onSaveDatabase: saveVisible,
+        tree: openableTreeIndex,
+      );
     }
 
     return CallbackShortcuts(
@@ -1889,99 +1939,22 @@ class _LocalGamesTable extends HookConsumerWidget {
       return handled ? KeyEventResult.handled : KeyEventResult.ignored;
     }
 
-    Future<void> copySelectedGames({List<LocalChessGame>? scope}) async {
-      if (!await ensureWebPgnAccess(context, importing: false)) return;
-      if (!context.mounted) return;
-      final gamesToCopy = scope ?? currentSelectedGames();
-      final parts = gamesToCopy
-          .map((game) => game.rawPgn.trim())
-          .where(
-            (pgn) => pgn.isNotEmpty && appendableLocalPgnParts(pgn).isNotEmpty,
-          )
-          .toList(growable: false);
-      if (parts.isEmpty) {
-        showDesktopToast(
-          context,
-          'No selected PGN with moves available to copy.',
-          error: true,
-        );
-        return;
-      }
-      await Clipboard.setData(
-        ClipboardData(text: toExternalCompatiblePgn(parts.join('\n\n'))),
-      );
-      if (!context.mounted) return;
-      final skipped = gamesToCopy.length - parts.length;
-      showDesktopToast(
-        context,
-        skipped == 0
-            ? 'Copied ${parts.length} ${parts.length == 1 ? 'game' : 'games'} as PGN.'
-            : 'Copied ${parts.length} ${parts.length == 1 ? 'game' : 'games'}; $skipped had no PGN moves available.',
-      );
-    }
+    Future<void> copySelectedGames({List<LocalChessGame>? scope}) =>
+        _copyLocalGames(context, scope ?? currentSelectedGames());
 
-    Future<void> deleteSelectedGames({List<LocalChessGame>? scope}) async {
-      final target = database;
-      final gamesToDelete = scope ?? currentSelectedGames();
-      if (target == null || gamesToDelete.isEmpty) return;
-      final localLibrary = ref.read(localChessLibraryProvider.notifier);
-      // Capture selection identity before the asynchronous confirmation.
-      final revisions = <int, String>{};
-      try {
-        for (final game in gamesToDelete) {
-          revisions[game.indexInFile] = game.recordRevision;
-        }
-      } catch (error) {
-        if (context.mounted) showDesktopToast(context, '$error', error: true);
-        return;
-      }
-      final confirmed = await showLocalPgnDeleteGamesConfirmation(
-        context,
-        count: gamesToDelete.length,
-        databaseName: target.name,
-      );
-      if (!confirmed) return;
-      try {
-        final removed = await removeLocalPgnGamesFromDatabaseFile(
-          repository: ref.read(localChessDatabaseRepositoryProvider),
-          filePath: target.path,
-          indexesInFile: gamesToDelete.map((game) => game.indexInFile).toSet(),
-          expectedRecordRevisions: revisions,
-          expectedFileGameCount: gamesToDelete.first.fileGameCount,
-        );
-        // Invalidate every session snapshot even if this view closed meanwhile.
-        await localLibrary.refreshSavedFile(target.path);
-        if (!context.mounted) return;
-        if (onRefresh != null) {
-          await onRefresh!();
-        }
-        if (!context.mounted) return;
-        ref.read(localChessLibraryProvider.notifier).selectPath(target.path);
-        onSelectPath(target.path);
-        selectedIds.value = <String>{};
-        selectedId.value = null;
-        showDesktopToast(
+    Future<void> deleteSelectedGames({List<LocalChessGame>? scope}) =>
+        _deleteLocalGames(
           context,
-          'Deleted $removed ${removed == 1 ? 'game' : 'games'} from ${target.name}.',
+          ref,
+          target: database,
+          gamesToDelete: scope ?? currentSelectedGames(),
+          onRefresh: onRefresh,
+          onSelectPath: onSelectPath,
+          clearSelection: () {
+            selectedIds.value = <String>{};
+            selectedId.value = null;
+          },
         );
-      } on LocalChessPgnSavedCacheRefreshException catch (e) {
-        await localLibrary.refreshSavedFile(target.path, warning: e.toString());
-        if (!context.mounted) return;
-        selectedIds.value = <String>{};
-        selectedId.value = null;
-        showDesktopToast(
-          context,
-          'Games deleted. The database cache needs refresh.',
-        );
-      } catch (e) {
-        if (!context.mounted) return;
-        showDesktopToast(
-          context,
-          'Could not delete from local PGN: $e',
-          error: true,
-        );
-      }
-    }
 
     Future<void> openRowMenu(LocalChessGame game, Offset position) async {
       final rowIndex = rowIndexById[game.id] ?? -1;
@@ -3477,6 +3450,104 @@ bool _matchesTerm(LocalChessGame game, String term) {
     if (value is String && value.toLowerCase().contains(term)) return true;
   }
   return false;
+}
+
+Future<void> _copyLocalGames(
+  BuildContext context,
+  List<LocalChessGame> gamesToCopy,
+) async {
+  if (!await ensureWebPgnAccess(context, importing: false)) return;
+  if (!context.mounted) return;
+  final parts = gamesToCopy
+      .map((game) => game.rawPgn.trim())
+      .where((pgn) => pgn.isNotEmpty && appendableLocalPgnParts(pgn).isNotEmpty)
+      .toList(growable: false);
+  if (parts.isEmpty) {
+    showDesktopToast(
+      context,
+      'No selected PGN with moves available to copy.',
+      error: true,
+    );
+    return;
+  }
+  await Clipboard.setData(
+    ClipboardData(text: toExternalCompatiblePgn(parts.join('\n\n'))),
+  );
+  if (!context.mounted) return;
+  final skipped = gamesToCopy.length - parts.length;
+  showDesktopToast(
+    context,
+    skipped == 0
+        ? 'Copied ${parts.length} ${parts.length == 1 ? 'game' : 'games'} as PGN.'
+        : 'Copied ${parts.length} ${parts.length == 1 ? 'game' : 'games'}; $skipped had no PGN moves available.',
+  );
+}
+
+Future<void> _deleteLocalGames(
+  BuildContext context,
+  WidgetRef ref, {
+  required LocalChessFileNode? target,
+  required List<LocalChessGame> gamesToDelete,
+  required Future<void> Function()? onRefresh,
+  required ValueChanged<String> onSelectPath,
+  required VoidCallback clearSelection,
+}) async {
+  if (target == null || gamesToDelete.isEmpty) return;
+  final localLibrary = ref.read(localChessLibraryProvider.notifier);
+  // Capture selection identity before the asynchronous confirmation.
+  final revisions = <int, String>{};
+  try {
+    for (final game in gamesToDelete) {
+      revisions[game.indexInFile] = game.recordRevision;
+    }
+  } catch (error) {
+    if (context.mounted) showDesktopToast(context, '$error', error: true);
+    return;
+  }
+  final confirmed = await showLocalPgnDeleteGamesConfirmation(
+    context,
+    count: gamesToDelete.length,
+    databaseName: target.name,
+  );
+  if (!confirmed || !context.mounted) return;
+  try {
+    final removed = await removeLocalPgnGamesFromDatabaseFile(
+      repository: ref.read(localChessDatabaseRepositoryProvider),
+      filePath: target.path,
+      indexesInFile: gamesToDelete.map((game) => game.indexInFile).toSet(),
+      expectedRecordRevisions: revisions,
+      expectedFileGameCount: gamesToDelete.first.fileGameCount,
+    );
+    // Invalidate every session snapshot even if this view closed meanwhile.
+    await localLibrary.refreshSavedFile(target.path);
+    if (!context.mounted) return;
+    if (onRefresh != null) {
+      await onRefresh();
+    }
+    if (!context.mounted) return;
+    ref.read(localChessLibraryProvider.notifier).selectPath(target.path);
+    onSelectPath(target.path);
+    clearSelection();
+    showDesktopToast(
+      context,
+      'Deleted $removed ${removed == 1 ? 'game' : 'games'} from ${target.name}.',
+    );
+  } on LocalChessPgnSavedCacheRefreshException catch (e) {
+    await localLibrary.refreshSavedFile(target.path, warning: e.toString());
+    if (!context.mounted) return;
+    clearSelection();
+    showDesktopToast(
+      context,
+      'Games deleted. The database cache needs refresh.',
+    );
+  } catch (e) {
+    if (!context.mounted) return;
+    showDesktopToast(
+      context,
+      'Could not delete from local PGN: $e',
+      error: true,
+    );
+  }
 }
 
 Future<bool> showLocalPgnDeleteGamesConfirmation(

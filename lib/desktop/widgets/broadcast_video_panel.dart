@@ -139,6 +139,10 @@ class _BroadcastVideoPanelState extends ConsumerState<BroadcastVideoPanel> {
 
   WebViewController? _controller;
   String? _loadedEmbedUrl;
+  BroadcastVideoStreamIdentity? _loadedStreamIdentity;
+  String? _loadedStreamId;
+  ResolvedBroadcastVideoStreams? _lastResolvedBroadcast;
+  String? _lastResolvedTourId;
   bool _overviewVideoVisible = false;
   bool _watchVideoVisible = true;
 
@@ -230,6 +234,10 @@ class _BroadcastVideoPanelState extends ConsumerState<BroadcastVideoPanel> {
   @override
   void didUpdateWidget(covariant BroadcastVideoPanel oldWidget) {
     super.didUpdateWidget(oldWidget);
+    if (oldWidget.tourId != widget.tourId) {
+      _lastResolvedBroadcast = null;
+      _lastResolvedTourId = null;
+    }
     if (oldWidget.gameId != widget.gameId &&
         (_loadedEmbedUrl?.contains('/embed/analysis-video') ?? false)) {
       _stopPlaybackNow();
@@ -239,6 +247,8 @@ class _BroadcastVideoPanelState extends ConsumerState<BroadcastVideoPanel> {
   void _stopPlaybackNow() {
     if (_loadedEmbedUrl == null) return;
     _loadedEmbedUrl = null;
+    _loadedStreamIdentity = null;
+    _loadedStreamId = null;
     _exitWindowsFullscreen(leavePage: false);
     final controller = _controller;
     if (controller != null) {
@@ -259,6 +269,8 @@ class _BroadcastVideoPanelState extends ConsumerState<BroadcastVideoPanel> {
       _frameFailed = false;
       // Forget the failed load so the next build issues a fresh request.
       _loadedEmbedUrl = null;
+      _loadedStreamIdentity = null;
+      _loadedStreamId = null;
     });
   }
 
@@ -598,15 +610,25 @@ class _BroadcastVideoPanelState extends ConsumerState<BroadcastVideoPanel> {
     _markFrameFailed();
   }
 
-  void _scheduleEmbedLoad(Uri url) {
+  void _scheduleEmbedLoad(
+    Uri url, {
+    BroadcastVideoStreamIdentity? streamIdentity,
+    String? streamId,
+  }) {
     final key = url.toString();
     if (!shouldReloadBroadcastVideoEmbed(
       loadedEmbedUrl: _loadedEmbedUrl,
       nextEmbedUrl: key,
+      loadedStreamIdentity: _loadedStreamIdentity,
+      nextStreamIdentity: streamIdentity,
+      frameFailed: _frameFailed,
     )) {
+      if (streamId != null) _loadedStreamId = streamId;
       return;
     }
     _loadedEmbedUrl = key;
+    _loadedStreamIdentity = streamIdentity;
+    _loadedStreamId = streamId;
     _frameFailed = false;
     WidgetsBinding.instance.addPostFrameCallback((_) {
       // A newer selection (or a stop) already claimed the slot in this frame.
@@ -616,6 +638,8 @@ class _BroadcastVideoPanelState extends ConsumerState<BroadcastVideoPanel> {
           !ref.read(liveGameStreamingLifecycleProvider) ||
           !_visibilityAllowsPlayback()) {
         _loadedEmbedUrl = null;
+        _loadedStreamIdentity = null;
+        _loadedStreamId = null;
         return;
       }
       unawaited(_loadEmbed(url));
@@ -637,6 +661,8 @@ class _BroadcastVideoPanelState extends ConsumerState<BroadcastVideoPanel> {
   void _scheduleStopPlayback() {
     if (_loadedEmbedUrl == null) return;
     _loadedEmbedUrl = null;
+    _loadedStreamIdentity = null;
+    _loadedStreamId = null;
     _scheduleExitWindowsFullscreen();
     final controller = _controller;
     if (controller == null) return;
@@ -900,7 +926,22 @@ class _BroadcastVideoPanelState extends ConsumerState<BroadcastVideoPanel> {
     final preferences =
         ref.watch(broadcastVideoSessionPreferencesProvider)[_storageKey] ??
         const BroadcastVideoPreference();
-    final broadcast = streamsState.valueOrNull;
+    final resolvedBroadcast = streamsState.valueOrNull;
+    if (resolvedBroadcast != null && widget.tourId.isNotEmpty) {
+      _lastResolvedBroadcast = resolvedBroadcast;
+      _lastResolvedTourId = widget.tourId;
+    }
+    // Switching games or rounds within the same event briefly puts the
+    // per-game family into AsyncLoading. Carry the last resolved broadcast
+    // list across that gap so the toolbar never collapses and an active
+    // stream never stops or flickers.
+    final broadcast =
+        resolvedBroadcast ??
+        (streamsState.isLoading &&
+                widget.tourId.isNotEmpty &&
+                _lastResolvedTourId == widget.tourId
+            ? _lastResolvedBroadcast
+            : null);
     analysisStreams.sort(
       (a, b) => compareAnalysisVideoRanks(
         a.analysisRank,
@@ -930,6 +971,14 @@ class _BroadcastVideoPanelState extends ConsumerState<BroadcastVideoPanel> {
       _scheduleStopPlayback();
       return const SizedBox.shrink();
     }
+    final keepPlayingLiveBroadcast =
+        _hasPreservedPlayer &&
+        _loadedStreamIdentity != null &&
+        !_loadedStreamIdentity!.isAnalysis &&
+        _loadedStreamId != null &&
+        streams.any(
+          (stream) => !stream.isAnalysis && stream.id == _loadedStreamId,
+        );
     final selected =
         data == null
             ? null
@@ -937,7 +986,9 @@ class _BroadcastVideoPanelState extends ConsumerState<BroadcastVideoPanel> {
               streams,
               selectedId:
                   preferences.selectedId ??
-                  (widget.completed && analysisStreams.isNotEmpty
+                  (keepPlayingLiveBroadcast
+                      ? _loadedStreamId
+                      : widget.completed && analysisStreams.isNotEmpty
                       ? analysisStreams.first.id
                       : null),
               language:
@@ -1233,7 +1284,21 @@ class _BroadcastVideoPanelState extends ConsumerState<BroadcastVideoPanel> {
         // must not start a newly selected stream, and a loading gap has no
         // URL yet. The loaded page of a kept player is left untouched.
         final embedUrl = hidePlayer || !mayLoad ? null : embedPage;
-        if (embedUrl != null) _scheduleEmbedLoad(embedUrl);
+        if (embedUrl != null) {
+          final streamIdentity =
+              stream == null
+                  ? null
+                  : BroadcastVideoStreamIdentity(
+                    provider: stream.provider,
+                    url: stream.url.trim(),
+                    isAnalysis: stream.isAnalysis,
+                  );
+          _scheduleEmbedLoad(
+            embedUrl,
+            streamIdentity: streamIdentity,
+            streamId: stream?.id,
+          );
+        }
         // 16:9 for the rail width, never below the provider's minimum player
         // height, and capped so the notation below keeps a usable share of
         // the rail on short windows.

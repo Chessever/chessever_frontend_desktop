@@ -59,9 +59,22 @@ void main() {
     final source = _singleFileSource(
       filePath,
       status: LocalChessFileStatus.noGames,
+      isWritableEmptyDatabase: true,
     );
 
     expect(localDatabaseWorkspacePath(source, source.root.path), filePath);
+  });
+
+  test('a no-games source alone does not qualify as a writable PGN', () {
+    final source = _singleFileSource(
+      '/db/no-games.pgn',
+      status: LocalChessFileStatus.noGames,
+    );
+
+    expect(
+      localDatabaseWorkspacePath(source, source.root.path),
+      source.root.path,
+    );
   });
 
   test('local database workspace opens the live preview while indexing', () {
@@ -143,6 +156,7 @@ void main() {
 LocalChessSource _singleFileSource(
   String filePath, {
   LocalChessFileStatus status = LocalChessFileStatus.parsed,
+  bool isWritableEmptyDatabase = false,
 }) {
   return LocalChessSource(
     id: 'local',
@@ -162,6 +176,7 @@ LocalChessSource _singleFileSource(
           extension: 'pgn',
           sizeBytes: 0,
           status: status,
+          isWritableEmptyDatabase: isWritableEmptyDatabase,
           games: <LocalChessGame>[],
         ),
       ],

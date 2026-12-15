@@ -238,11 +238,23 @@ jobs:
             fi
             # Cloudflare bot protection may refuse requests from CI; the Worker
             # version check above is the authoritative one.
+            path="/version.json?ci=$GITHUB_RUN_ID"
             for attempt in 1 2 3 4 5 6; do
-              served="$(curl -fsS -A 'ChessEver web deploy check' "https://$host/version.json?ci=$GITHUB_RUN_ID" 2>/dev/null || true)"
-              if [ -n "$served" ]; then
-                echo "Served version.json: $served"
+              # The retired hostname redirects before the Worker runs. Verify
+              # the path and query without passing the 301 HTML to Python.
+              if [ "$host" = app.chessever.com ]; then
+                if redirect="$(curl -fsS -A 'ChessEver web deploy check' -o /dev/null \
+                    -w '%{http_code} %{redirect_url}' "https://$host$path")"; then
+                  if [ "$redirect" != "301 https://chessever.com$path" ]; then
+                    echo "::error::Expected $host to redirect permanently to https://chessever.com$path"
+                    exit 1
+                  fi
+                  echo "Verified $host redirect to https://chessever.com$path"
+                  continue 2
+                fi
+              elif served="$(curl -fsS -A 'ChessEver web deploy check' "https://$host$path")" && [ -n "$served" ]; then
                 python3 -c 'import json, os, sys; d = json.loads(sys.argv[1]); v = d["version"] + "+" + d["build_number"]; sys.exit(0 if v == os.environ["VERSION"] else "served " + v + ", expected " + os.environ["VERSION"])' "$served"
+                echo "Verified $host version $VERSION"
                 continue 2
               fi
               sleep 10

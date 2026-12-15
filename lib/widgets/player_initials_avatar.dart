@@ -228,7 +228,7 @@ class _ValidatedNetworkImageState extends State<_ValidatedNetworkImage> {
 
           // Very small images are placeholders
           if (width < 10 || height < 10) {
-            _setFallback();
+            _setFallback(synchronous: synchronousCall);
           }
         },
         onError: (exception, stackTrace) {
@@ -244,12 +244,19 @@ class _ValidatedNetworkImageState extends State<_ValidatedNetworkImage> {
     }
   }
 
-  void _setFallback() {
-    if (mounted) {
-      setState(() {
-        _showFallback = true;
+  void _setFallback({bool synchronous = false}) {
+    if (!mounted || _showFallback) return;
+    if (synchronous) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted && !_showFallback) {
+          setState(() => _showFallback = true);
+        }
       });
+      return;
     }
+    setState(() {
+      _showFallback = true;
+    });
   }
 }
 
@@ -459,7 +466,7 @@ class _ValidatedNetworkImageCompactState
 
           // Very small images are placeholders
           if (width < 10 || height < 10) {
-            _setFallback();
+            _setFallback(synchronous: synchronousCall);
           }
         },
         onError: (exception, stackTrace) {
@@ -475,12 +482,19 @@ class _ValidatedNetworkImageCompactState
     }
   }
 
-  void _setFallback() {
-    if (mounted) {
-      setState(() {
-        _showFallback = true;
+  void _setFallback({bool synchronous = false}) {
+    if (!mounted || _showFallback) return;
+    if (synchronous) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted && !_showFallback) {
+          setState(() => _showFallback = true);
+        }
       });
+      return;
     }
+    setState(() {
+      _showFallback = true;
+    });
   }
 }
 

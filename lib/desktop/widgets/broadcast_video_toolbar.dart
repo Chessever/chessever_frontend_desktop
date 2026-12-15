@@ -13,7 +13,7 @@ import 'package:chessever/theme/app_theme.dart';
 import 'package:chessever/utils/country_utils.dart';
 import 'package:chessever/utils/png_asset.dart';
 import 'package:chessever/widgets/federation_flag.dart';
-import 'package:country_flags/country_flags.dart';
+import 'package:chessever/widgets/raster_country_flag.dart';
 
 /// In-board stream language rail. Visual and grouping contract is the web
 /// `VideoStreamToolbar`: an unboxed camera at the far left, circular 34px
@@ -836,12 +836,10 @@ Widget? _rectangularFlagArtwork(String raw) {
     _ => CountryUtils.countryNameToIso2(code),
   };
   if (iso2.length != 2) return null;
-  return CountryFlag.fromCountryCode(
+  return RasterCountryFlag(
     iso2,
-    theme: const ImageTheme(
-      width: _CircularLanguageFlag.flagWidth,
-      height: _CircularLanguageFlag.flagHeight,
-    ),
+    width: _CircularLanguageFlag.flagWidth,
+    height: _CircularLanguageFlag.flagHeight,
   );
 }
 

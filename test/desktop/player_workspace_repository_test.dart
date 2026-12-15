@@ -1119,9 +1119,9 @@ void main() {
       () async {
         final registry = _CapturedLocalLibraryRegistry();
         final loadGate = Completer<void>();
-        final sourcePath = '${temp.path}/player-workspace/player-1/alpha.pgn';
-        final combinedPath =
-            '${temp.path}/player-workspace/player-1/combined.pgn';
+        final folder = p.join(temp.path, 'player-workspace', 'player-1');
+        final sourcePath = p.join(folder, 'alpha.pgn');
+        final combinedPath = p.join(folder, 'combined.pgn');
         final workspaceRepository = _FakePlayerWorkspaceRepository(
             root: temp,
             loadGate: loadGate,
@@ -1179,10 +1179,10 @@ void main() {
 
     test('library player folder deletion removes the whole player', () async {
       final registry = _CapturedLocalLibraryRegistry();
-      final sourcePath = '${temp.path}/player-workspace/player-1/alpha.pgn';
-      final extraPath = '${temp.path}/player-workspace/player-1/beta.pgn';
-      final combinedPath =
-          '${temp.path}/player-workspace/player-1/combined.pgn';
+      final folder = p.join(temp.path, 'player-workspace', 'player-1');
+      final sourcePath = p.join(folder, 'alpha.pgn');
+      final extraPath = p.join(folder, 'beta.pgn');
+      final combinedPath = p.join(folder, 'combined.pgn');
       final workspaceRepository = _FakePlayerWorkspaceRepository(root: temp)
         ..snapshot = PlayerWorkspaceSnapshot(
           selectedPlayerId: 'player-1',
@@ -5296,11 +5296,11 @@ class _FakePlayerWorkspaceRepository extends PlayerWorkspaceRepository {
     String? username,
   }) async {
     final dir = Directory(
-      '${root.path}/player-workspace/${_fakeSafeFilePart(playerId)}',
+      p.join(root.path, 'player-workspace', _fakeSafeFilePart(playerId)),
     );
     await dir.create(recursive: true);
     final suffix = _fakeSafeFilePart(username ?? source.label);
-    return '${dir.path}/${source.storageKey}-$suffix.pgn';
+    return p.join(dir.path, '${source.storageKey}-$suffix.pgn');
   }
 
   @override
@@ -5310,10 +5310,10 @@ class _FakePlayerWorkspaceRepository extends PlayerWorkspaceRepository {
     String? fideId,
   }) async {
     final dir = Directory(
-      '${root.path}/player-workspace/${_fakeSafeFilePart(playerId)}',
+      p.join(root.path, 'player-workspace', _fakeSafeFilePart(playerId)),
     );
     await dir.create(recursive: true);
-    return '${dir.path}/combined.pgn';
+    return p.join(dir.path, 'combined.pgn');
   }
 
   @override

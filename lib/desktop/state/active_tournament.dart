@@ -5,6 +5,7 @@ import 'package:chessever/desktop/events/desktop_events.dart';
 import 'package:chessever/desktop/services/desktop_web_location.dart';
 
 import 'package:chessever/desktop/state/desktop_tabs.dart';
+import 'package:chessever/desktop/state/event_artwork_provider.dart';
 import 'package:chessever/providers/for_you_games_provider.dart';
 import 'package:chessever/repository/supabase/group_broadcast/group_broadcast.dart';
 import 'package:chessever/repository/supabase/group_broadcast/group_tour_repository.dart';
@@ -332,6 +333,11 @@ Future<void> setActiveTournament(
           : tabsNotifier.navigateActive(kind, title: tournament.title)) ??
       tabsNotifier.open(kind, title: tournament.title, reuseExisting: false);
   if (opensWithPreview) {
+    // The card usually already has its cover decoded. Reuse the exact URL,
+    // without starting another artwork query on a cold or text-only row.
+    final cover = eventArtworkProvider(tournament.id);
+    final artwork =
+        container.exists(cover) ? container.read(cover).valueOrNull : null;
     EventCardData card(String slug) => EventCardData.preview(
       slug: slug,
       title: tournament.title,
@@ -342,7 +348,8 @@ Future<void> setActiveTournament(
       },
       start: tournament.startDate?.toIso8601String(),
       end: tournament.endDate?.toIso8601String(),
-      location: tournament.location,
+      location: tournament.location ?? artwork?.location,
+      image: artwork?.imageUrl,
     );
     final cache = container.read(_homeEventLocationsProvider);
     final cached = cache[tournament.id];
@@ -392,6 +399,7 @@ Future<void> setActiveTournament(
         from: originPath!,
         groupId: tournament.id,
         tourHint: hint,
+        section: EventSection.games,
         round: null,
       ),
       primaryTour: null,
@@ -439,25 +447,25 @@ Future<void> setActiveTournament(
         primaryTour: canonical.tourId,
       );
       if (cache.length > 128) cache.remove(cache.keys.first);
-      // A round picked on the already-visible board belongs to this visit
-      // only. Never cache it or carry it across a redirected section.
+      // Early selections belong to this visit only. The cached Home link
+      // remains Games. Never transfer selections across a redirected tour.
       final target = canonical.location;
-      final round =
-          container.read(eventPreviewByTabProvider)[tabId]?.opening?.round;
-      final keepRound =
-          round != null &&
+      final intent = container.read(eventPreviewByTabProvider)[tabId]?.opening;
+      final keepIntent =
+          intent != null &&
+          (intent.section != EventSection.games || intent.round != null) &&
           target.section == EventSection.games &&
           target.coverage == null &&
           !target.combined &&
           (target.tour == null || target.tour == canonical.tourId);
       publish(
-        keepRound
+        keepIntent
             ? (
               slug: target.slug,
-              section: target.section,
+              section: intent.section,
               edition: target.edition,
               tour: target.tour,
-              round: round,
+              round: intent.round,
               coverage: null,
               combined: false,
             )

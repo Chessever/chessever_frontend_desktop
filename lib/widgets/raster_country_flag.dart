@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:math' as math;
 import 'dart:ui' as ui;
 
@@ -58,6 +59,7 @@ class RasterCountryFlag extends StatelessWidget {
             fit: BoxFit.fill,
             filterQuality: FilterQuality.low,
             excludeFromSemantics: true,
+            errorBuilder: (_, _, _) => const SizedBox.shrink(),
           );
         },
       ),
@@ -67,6 +69,16 @@ class RasterCountryFlag extends StatelessWidget {
 
 class _FlagImage extends ImageProvider<_FlagImageKey> {
   const _FlagImage(this.flagCode, this.size, this.borderRadius);
+
+  /// Shared `.si` asset byte cache per [AssetBundle].
+  ///
+  /// `PlatformAssetBundle.load` does not cache binary bytes on Flutter Web, so
+  /// rendering one country at multiple display sizes (rail 16x11, board header
+  /// 24x17, video toolbar 33x22) previously made separate HTTP requests for the
+  /// exact same `.si` file. Failed loads are evicted immediately so a transient
+  /// glitch never leaves flags blank permanently.
+  static final Expando<Map<String, Future<ByteData>>> _siBytesByBundle =
+      Expando<Map<String, Future<ByteData>>>('raster-country-flag-si-bytes');
 
   final String flagCode;
   final Size size;
@@ -113,11 +125,64 @@ class _FlagImage extends ImageProvider<_FlagImageKey> {
     return OneFrameImageStreamCompleter(_rasterize(key));
   }
 
+  static Future<String> _resolveWebAssetKey(
+    AssetBundle bundle,
+    String logicalKey,
+  ) async {
+    if (!kIsWeb) return logicalKey;
+    try {
+      final manifest = await AssetManifest.loadFromAssetBundle(bundle);
+      final variants = manifest.getAssetVariants(logicalKey);
+      if (variants != null && variants.isNotEmpty) {
+        return variants.first.key;
+      }
+    } catch (_) {
+      // Fall back to the logical key when a custom/test bundle lacks a manifest.
+    }
+    return logicalKey;
+  }
+
+  static Future<ByteData> _loadSiBytes(AssetBundle bundle, String flagCode) {
+    final cache =
+        _siBytesByBundle[bundle] ??= <String, Future<ByteData>>{};
+    final existing = cache[flagCode];
+    if (existing != null) return existing;
+
+    final logicalKey = 'packages/country_flags/res/si/$flagCode.si';
+    Future<ByteData> fetchOnce() async {
+      final resolvedKey = await _resolveWebAssetKey(bundle, logicalKey);
+      try {
+        return await bundle.load(resolvedKey);
+      } catch (_) {
+        if (resolvedKey == logicalKey) rethrow;
+        return bundle.load(logicalKey);
+      }
+    }
+
+    late final Future<ByteData> future;
+    future = () async {
+      try {
+        return await fetchOnce();
+      } catch (_) {
+        if (!kIsWeb) rethrow;
+        // One short retry absorbs transient browser/edge hiccups without
+        // leaving a flag blank for the rest of the session.
+        await Future<void>.delayed(const Duration(milliseconds: 350));
+        return fetchOnce();
+      }
+    }().catchError((Object error, StackTrace stackTrace) {
+      if (identical(cache[flagCode], future)) {
+        cache.remove(flagCode);
+      }
+      Error.throwWithStackTrace(error, stackTrace);
+    });
+    cache[flagCode] = future;
+    return future;
+  }
+
   Future<ImageInfo> _rasterize(_FlagImageKey key) async {
-    final scalable = await ScalableImage.fromSIAsset(
-      key.bundle,
-      'packages/country_flags/res/si/${key.flagCode}.si',
-    );
+    final data = await _loadSiBytes(key.bundle, key.flagCode);
+    final scalable = ScalableImage.fromSIBytes(Uint8List.sublistView(data));
     await scalable.prepareImages();
     ui.Picture? picture;
     try {

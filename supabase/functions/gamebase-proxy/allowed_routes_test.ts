@@ -130,30 +130,27 @@ Deno.test("book publishing: a member's own folder, as the member", () => {
   );
 });
 
-Deno.test("book publishing: nothing here approves, and nothing else opens", () => {
+Deno.test("book publishing: console routes require UUIDs and stay scoped", () => {
   const book = `/api/library/folders/${FOLDER}/book`;
   const own = `/api/superadmin/collections/${FOLDER}`;
   const refused: [string, string][] = [
-    // Approval and every other staff decision live on the superadmin console.
+    // Non-UUID ids and unreviewed superadmin mutations stay closed.
     ["POST", "/api/superadmin/collections/c1/publish"],
-    ["POST", `${own}/publish`],
-    ["POST", `${own}/submit`],
-    ["POST", `${own}/request-changes`],
-    ["POST", `${own}/unpublish`],
-    ["POST", `${own}/restore`],
     ["POST", "/api/superadmin/collections/c1/request-changes"],
-    ["GET", "/api/superadmin/collections"],
-    ["POST", "/api/superadmin/collections"],
-    ["GET", "/api/superadmin/me"],
     ["DELETE", own],
     ["PUT", own],
     ["PATCH", `${own}/games`],
     ["DELETE", `${own}/games/${FOLDER}`],
-    ["GET", `${own}/games/${FOLDER}/pgn`],
     ["GET", "/api/superadmin/collections/c1/games"],
+    ["GET", `${own}/games/not-a-uuid/pgn`],
     ["PATCH", "/api/superadmin/collections/c1"],
     ["PATCH", `${own}/`],
     ["PATCH", "/api/admin/collections/c1"],
+    ["GET", "/api/superadmin/authors/u1"],
+    ["PUT", "/api/superadmin/authors/u1"],
+    ["DELETE", "/api/superadmin/authors/u1"],
+    ["GET", `${own}/events`],
+    ["POST", `${own}/events`],
     ["POST", "/api/library/author"],
     ["POST", book],
     ["PATCH", book],
@@ -174,13 +171,38 @@ Deno.test("book publishing: nothing here approves, and nothing else opens", () =
   }
 });
 
-Deno.test("collection offer: the author's own book, read and set as the member", () => {
+Deno.test("collections console and superadmin review routes run as member", () => {
   const own = `/api/superadmin/collections/${FOLDER}`;
-  for (const method of ["GET", "PATCH"]) {
-    assertEquals(matchGamebaseProxyRoute(method, own)?.member, true, method);
+  const allowed: [string, string][] = [
+    ["GET", "/api/superadmin/me"],
+    ["GET", "/api/superadmin/collections"],
+    ["POST", "/api/superadmin/collections"],
+    ["GET", own],
+    ["PATCH", own],
+    ["POST", `${own}/submit`],
+    ["POST", `${own}/publish`],
+    ["POST", `${own}/request-changes`],
+    ["POST", `${own}/unpublish`],
+    ["POST", `${own}/archive`],
+    ["POST", `${own}/restore`],
+    ["POST", `${own}/import`],
+    ["POST", `${own}/cover`],
+    ["DELETE", `${own}/cover`],
+    ["POST", `${own}/author-photo`],
+    ["DELETE", `${own}/author-photo`],
+    ["PUT", `${own}/sections`],
+    ["GET", `${own}/games`],
+    ["GET", `${own}/games/${FOLDER}/pgn`],
+    ["GET", `${own}/stats`],
+    ["GET", `${own}/audit`],
+  ];
+  for (const [method, path] of allowed) {
+    assertEquals(
+      matchGamebaseProxyRoute(method, path)?.member,
+      true,
+      `${method} ${path}`,
+    );
   }
-  // Its games, read as the member, for the per-game copy level.
-  assertEquals(matchGamebaseProxyRoute("GET", `${own}/games`)?.member, true);
 });
 
 Deno.test("collections: the catalog is the same for everyone", () => {

@@ -96,24 +96,57 @@ const allowedRoutes: AllowedRoute[] = [
     member: true,
   })),
 
-  // How an author's own collection is offered (CONTRACT §11.3): its mode,
-  // its ladder prices and its copy rules, read and set on the console route
-  // for that one collection. Gamebase lets a publisher reach only a book
-  // they own, refuses a paid mode while paid collections are switched off,
-  // and sends a published book back to review when its mode or price
-  // changes. Nothing here publishes: approval stays a superadmin's
-  // `POST .../publish`, which is not on this list.
+  // Collections console & review routes (CONTRACT §11):
+  //  - Publishers (affiliates, collection_publisher) manage only their own
+  //    books and submit for review; Gamebase enforces ownership (`ownedBy`) on
+  //    every route and forbids `publish` / `request-changes` with 403.
+  //  - Superadmins (roster or verified `app_metadata`) list all collections
+  //    including the pending review queue, inspect games/PGN/audit history,
+  //    edit offer/copy rules, and decide submissions via `publish` or
+  //    `request-changes`.
+  // Gamebase verifies the forwarded member JWT and role on every request.
+  { method: "GET", pattern: /^\/api\/superadmin\/me$/, member: true },
+  ...(["GET", "POST"] as const).map((method): AllowedRoute => ({
+    method,
+    pattern: /^\/api\/superadmin\/collections$/,
+    member: true,
+  })),
   ...(["GET", "PATCH"] as const).map((method): AllowedRoute => ({
     method,
     pattern: new RegExp(`^/api/superadmin/collections/${UUID}$`),
     member: true,
   })),
-  // The same book's games, read only, so its author can set what a copy of
-  // each game holds (CONTRACT §10.2, `gameCopy` is written on the PATCH
-  // above). Moving or deleting games stays on the console.
+  {
+    method: "POST",
+    pattern: new RegExp(
+      `^/api/superadmin/collections/${UUID}/(?:submit|publish|request-changes|unpublish|archive|restore|import)$`,
+    ),
+    member: true,
+  },
+  ...(["POST", "DELETE"] as const).map((method): AllowedRoute => ({
+    method,
+    pattern: new RegExp(
+      `^/api/superadmin/collections/${UUID}/(?:cover|author-photo)$`,
+    ),
+    member: true,
+  })),
+  {
+    method: "PUT",
+    pattern: new RegExp(`^/api/superadmin/collections/${UUID}/sections$`),
+    member: true,
+  },
   {
     method: "GET",
-    pattern: new RegExp(`^/api/superadmin/collections/${UUID}/games$`),
+    pattern: new RegExp(
+      `^/api/superadmin/collections/${UUID}/(?:games|stats|audit)$`,
+    ),
+    member: true,
+  },
+  {
+    method: "GET",
+    pattern: new RegExp(
+      `^/api/superadmin/collections/${UUID}/games/${UUID}/pgn$`,
+    ),
     member: true,
   },
 

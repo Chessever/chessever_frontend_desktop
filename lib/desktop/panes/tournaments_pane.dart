@@ -4,6 +4,8 @@ import 'dart:math' as math;
 import 'package:chessever/desktop/auth/web_account.dart'
     show needsWebAccount, requestWebAccount;
 import 'package:chessever/desktop/auth/web_visitor.dart';
+import 'package:chessever/desktop/events/event_artwork.dart'
+    show desktopEventBannerDecodeWidth;
 import 'package:chessever/desktop/events/visitor_live_feed.dart';
 import 'package:chessever/desktop/events/web_event_filters.dart';
 import 'package:chessever/desktop/site_pages/widgets/site_watch_directory.dart'
@@ -1967,15 +1969,6 @@ String _eventInitials(String title) {
         .toUpperCase();
   }
   return '${parts.first[0]}${parts[1][0]}'.toUpperCase();
-}
-
-/// The decode width for an event banner [physicalWidth] pixels wide: never
-/// narrower than the box, in 128 px steps, within 96 to 900.
-@visibleForTesting
-int desktopEventBannerDecodeWidth(double physicalWidth) {
-  const bucket = 128;
-  final bucketed = (physicalWidth / bucket).ceil() * bucket;
-  return bucketed.clamp(96, 900).toInt();
 }
 
 /// Resolved country codes by raw location string. A miss walks every part of

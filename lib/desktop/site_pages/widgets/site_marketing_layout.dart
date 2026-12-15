@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:math' as math;
 
 import 'package:flutter/widgets.dart';
@@ -14,6 +15,7 @@ import 'package:chessever/desktop/widgets/desktop_keyboard_action.dart';
 import 'package:chessever/theme/app_theme.dart';
 
 part 'site_download_pages.dart';
+part 'site_premium_sections.dart';
 
 typedef SiteMarketingSection = ({SiteHeading? heading, WidgetBuilder build});
 
@@ -21,8 +23,9 @@ typedef SiteMarketingSection = ({SiteHeading? heading, WidgetBuilder build});
 /// links still come from the same documents as the other site pages.
 List<SiteMarketingSection> siteMarketingSections(
   SitePageDocument document,
-  SiteHrefHandler onLink,
-) {
+  SiteHrefHandler onLink, {
+  required WidgetBuilder premiumPlans,
+}) {
   final copy = [_Copy()];
   for (final block in document.blocks) {
     if (block case SiteHeading(level: 2)) {
@@ -33,6 +36,27 @@ List<SiteMarketingSection> siteMarketingSections(
   }
   final layout = _MarketingLayout(document, onLink);
   return switch ((document.page, copy)) {
+    (
+      SitePage.premium,
+      [
+        _,
+        final plans,
+        final features,
+        final benefits,
+        final desktop,
+        final faq,
+        final closing,
+      ],
+    ) =>
+      layout.premium(
+        plans,
+        features,
+        benefits,
+        desktop,
+        faq,
+        closing,
+        premiumPlans,
+      ),
     (
       SitePage.mobile,
       [final hero, final boards, final events, final analysis],

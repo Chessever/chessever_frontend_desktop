@@ -244,7 +244,7 @@ class PhoneEventHeader extends ConsumerWidget {
         if (tabs.isNotEmpty || loading)
           Padding(
             padding: EdgeInsets.fromLTRB(gutter, 8, gutter, 8),
-            child: _EventStrip(tabs: tabs, loading: loading),
+            child: PhoneEventStrip(tabs: tabs, loading: loading),
           ),
       ],
     );
@@ -339,15 +339,15 @@ class PhoneGameViewButton extends ConsumerWidget {
 
 /// Three headings fit at a time. A drag moves the strip and the incoming
 /// page together, keeping one option ahead visible where possible.
-class _EventStrip extends StatefulWidget {
-  const _EventStrip({required this.tabs, required this.loading});
+class PhoneEventStrip extends StatefulWidget {
+  const PhoneEventStrip({super.key, required this.tabs, this.loading = false});
   final List<PhoneEventTab> tabs;
   final bool loading;
   @override
-  State<_EventStrip> createState() => _EventStripState();
+  State<PhoneEventStrip> createState() => _EventStripState();
 }
 
-class _EventStripState extends State<_EventStrip> {
+class _EventStripState extends State<PhoneEventStrip> {
   ScrollController? _scroll;
   PhoneEventMotion? _motion;
   ({double from, double to, double pixels})? _tap;
@@ -413,7 +413,7 @@ class _EventStripState extends State<_EventStrip> {
   }
 
   @override
-  void didUpdateWidget(_EventStrip oldWidget) {
+  void didUpdateWidget(PhoneEventStrip oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.loading != widget.loading ||
         oldWidget.tabs.length != widget.tabs.length ||

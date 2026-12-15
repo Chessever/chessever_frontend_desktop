@@ -54,6 +54,7 @@ class PlayRatingChart extends StatefulWidget {
     required this.accent,
     this.range = PlayRatingChartRange.last90Days,
     this.showAxisLabels = true,
+    this.axisFontFamily,
     this.height = 220,
   });
 
@@ -61,6 +62,7 @@ class PlayRatingChart extends StatefulWidget {
   final Color accent;
   final PlayRatingChartRange range;
   final bool showAxisLabels;
+  final String? axisFontFamily;
   final double height;
 
   @override
@@ -160,6 +162,7 @@ class _PlayRatingChartState extends State<PlayRatingChart>
                     progress: _progress.value,
                     hover: _hover,
                     showAxisLabels: widget.showAxisLabels,
+                    axisFontFamily: widget.axisFontFamily,
                   ),
                 );
               },
@@ -178,6 +181,7 @@ class _PlayRatingChartPainter extends CustomPainter {
     required this.progress,
     required this.hover,
     required this.showAxisLabels,
+    required this.axisFontFamily,
   });
 
   final List<PlayRatingPoint> points;
@@ -185,6 +189,7 @@ class _PlayRatingChartPainter extends CustomPainter {
   final double progress;
   final Offset? hover;
   final bool showAxisLabels;
+  final String? axisFontFamily;
 
   static const double _padLeft = 44;
   static const double _padRight = 12;
@@ -355,10 +360,11 @@ class _PlayRatingChartPainter extends CustomPainter {
       final tp = TextPainter(
         text: TextSpan(
           text: value.round().toString(),
-          style: const TextStyle(
+          style: TextStyle(
+            fontFamily: axisFontFamily,
             color: kSecondaryTextColor,
             fontSize: 10,
-            fontFeatures: [FontFeature.tabularFigures()],
+            fontFeatures: const [FontFeature.tabularFigures()],
             fontWeight: FontWeight.w700,
           ),
         ),
@@ -401,7 +407,8 @@ class _PlayRatingChartPainter extends CustomPainter {
     final leftTp = TextPainter(
       text: TextSpan(
         text: fmt(first),
-        style: const TextStyle(
+        style: TextStyle(
+          fontFamily: axisFontFamily,
           color: kSecondaryTextColor,
           fontSize: 10,
           fontWeight: FontWeight.w700,
@@ -414,7 +421,8 @@ class _PlayRatingChartPainter extends CustomPainter {
     final rightTp = TextPainter(
       text: TextSpan(
         text: fmt(last),
-        style: const TextStyle(
+        style: TextStyle(
+          fontFamily: axisFontFamily,
           color: kSecondaryTextColor,
           fontSize: 10,
           fontWeight: FontWeight.w700,
@@ -579,6 +587,8 @@ class _PlayRatingChartPainter extends CustomPainter {
   bool shouldRepaint(covariant _PlayRatingChartPainter old) =>
       old.points != points ||
       old.progress != progress ||
+      old.axisFontFamily != axisFontFamily ||
+      old.showAxisLabels != showAxisLabels ||
       old.hover != hover ||
       old.accent != accent;
 }

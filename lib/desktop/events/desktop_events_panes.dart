@@ -14,6 +14,9 @@ import 'package:url_launcher/url_launcher.dart';
 import 'package:chessever/web/web_analytics.dart';
 import 'package:chessever/desktop/events/desktop_events.dart';
 import 'package:chessever/desktop/events/event_month_filter.dart';
+import 'package:chessever/desktop/events/event_artwork.dart';
+import 'package:chessever/repository/supabase/tour/tour.dart';
+import 'package:chessever/repository/supabase/round/round.dart';
 import 'package:chessever/desktop/events/event_news.dart';
 import 'package:chessever/desktop/events/event_player_navigation.dart';
 import 'package:chessever/desktop/events/event_directory_card.dart';
@@ -201,6 +204,65 @@ class _LiveEventStatus extends StatelessWidget {
   }
 }
 
+// A verified broadcast has its own overview, round list and standings.
+// The website can enrich these with editorial content, sections and news.
+class _BroadcastPreview {
+  const _BroadcastPreview(this.tour, this.rounds, this.homeImage);
+
+  final Tour tour;
+  final List<Round> rounds;
+  final String? homeImage;
+  String? get image => homeImage ?? tour.image;
+
+  List<Map<String, dynamic>> entries(EventSection? section) {
+    if (section == EventSection.about) {
+      final facts = {
+        'Tournament': tour.name,
+        'Location': tour.info.location,
+        'Format': tour.info.format,
+        'Time control': tour.info.tc,
+        if (rounds.isNotEmpty) 'Rounds': rounds.length.toString(),
+      };
+      return [
+        for (final fact in facts.entries)
+          if (fact.value?.trim().isNotEmpty == true)
+            {'title': fact.key, 'description': fact.value},
+      ];
+    }
+    if (section != EventSection.schedule) return const [];
+    return [
+      for (final round in rounds)
+        {
+          'group': 'schedule',
+          'round': round.id,
+          'cells': [
+            if (round.startsAt?.toUtc().toIso8601String()
+                case final stamp?) ...[
+              stamp.substring(0, 10),
+              '${stamp.substring(11, 16)} UTC',
+            ] else ...[
+              '',
+              '',
+            ],
+            round.name,
+          ],
+        },
+    ];
+  }
+
+  EventDetails details(EventCardData card, EventLocation location) =>
+      EventDetails.broadcastPreview(
+        card: card,
+        edition: location.edition,
+        tour: tour.id,
+        rounds: [
+          for (final round in rounds)
+            {'id': round.id, 'slug': round.slug, 'title': round.name},
+        ],
+        entries: entries(location.section),
+      );
+}
+
 class DesktopEventDetailPane extends HookConsumerWidget {
   const DesktopEventDetailPane({super.key, required this.tabId});
   final String tabId;
@@ -222,6 +284,23 @@ class DesktopEventDetailPane extends HookConsumerWidget {
       desktopTabsProvider.select((tabs) => tabs.activeId == tabId),
     );
     final opening = preview?.opening;
+    final broadcast = useRef<_BroadcastPreview?>(null);
+
+    // Share the requests already needed for the first board. Subscribe from
+    // the first primary frame so an auto-disposed round list isn't read twice.
+    _BroadcastPreview? readBroadcast(String groupId, String primary) {
+      final group = ref.watch(_eventBroadcastProvider(groupId)).valueOrNull;
+      final tours = ref.watch(initialGroupToursProvider(groupId)).valueOrNull;
+      final rounds = ref.watch(initialTourRoundsProvider(primary)).valueOrNull;
+      final tour = tours?.where((item) => item.id == primary).firstOrNull;
+      if (group?.id != groupId || tour == null) return null;
+      return broadcast.value = _BroadcastPreview(
+        tour,
+        rounds ?? const [],
+        preview?.card.image,
+      );
+    }
+
     if (opening != null) {
       // Load the known group's independent records alongside both the primary
       // tour check and the website's lookup of the shareable address.
@@ -229,36 +308,32 @@ class DesktopEventDetailPane extends HookConsumerWidget {
         // Let the games loader prefer live boards even on a cold Home visit.
         // Do not wait for the stream before loading the schedule.
         ref.watch(liveRoundsIdProvider.future);
-        final group = ref.watch(_eventBroadcastProvider(opening.groupId));
-        final tours = ref.watch(initialGroupToursProvider(opening.groupId));
         final primary = preview!.primaryTour;
         if (primary == null) {
+          ref.watch(_eventBroadcastProvider(opening.groupId));
+          ref.watch(initialGroupToursProvider(opening.groupId));
           if (opening.tourHint case final hint?) {
             ref.watch(initialTourRoundsProvider(hint).future);
           }
         } else {
           ref.watch(gamesTourProvider(primary).notifier);
-          // Never select a featured tour on speculation. Check the current
-          // group and membership before exposing interactive boards.
-          if (group.valueOrNull?.id == opening.groupId &&
-              tours.valueOrNull?.any((tour) => tour.id == primary) == true) {
+          final source = readBroadcast(opening.groupId, primary);
+          if (source != null) {
+            final EventLocation target = (
+              slug: '',
+              section: opening.section,
+              edition: null,
+              tour: primary,
+              round: opening.round,
+              coverage: null,
+              combined: false,
+            );
             return _EventPage(
               tabId: tabId,
-              location: (
-                slug: '',
-                section: EventSection.games,
-                edition: null,
-                tour: primary,
-                round: opening.round,
-                coverage: null,
-                combined: false,
-              ),
-              details: EventDetails.gamesPreview(
-                card: preview.card,
-                edition: null,
-                tour: primary,
-              ),
-              loadingTabs: true,
+              location: target,
+              details: source.details(preview.card, target),
+              broadcast: source,
+              provisional: true,
               opening: opening,
             );
           }
@@ -304,39 +379,63 @@ class DesktopEventDetailPane extends HookConsumerWidget {
           .watch(gamesTourProvider(tour).notifier)
           .prioritizeInitialRound(location.round);
     }
+    final sameHome =
+        home != null &&
+        home.slug == location.slug &&
+        home.edition == location.edition &&
+        (location.tour == null || location.tour == home.tourId) &&
+        preview?.card.slug == location.slug;
+    final source =
+        sameHome && broadcast.value?.tour.id == home.tourId
+            ? broadcast.value
+            : null;
     Widget pending(Widget content, {bool loading = false}) {
       final card = preview?.card;
-      if (loading &&
-          location.section == EventSection.games &&
-          location.coverage == null &&
-          !location.combined &&
-          home != null &&
-          home.slug == location.slug &&
-          home.edition == location.edition &&
-          (location.tour == null || location.tour == home.tourId) &&
-          card?.slug == location.slug) {
-        return _EventPage(
-          tabId: tabId,
-          location: location,
-          details: EventDetails.gamesPreview(
-            card: card!,
-            edition: home.edition,
-            tour: home.tourId,
-          ),
-          loadingTabs: true,
-        );
-      }
       final previous = retained.value;
       if (previous != null &&
           previous.details.card.slug == location.slug &&
           previous.request.edition == request.edition &&
           previous.request.tour == request.tour) {
+        final last = previous.details;
+        final local = source?.tour.id == last.tour ? source : null;
         return _EventPage(
           tabId: tabId,
           location: location,
-          details: previous.details,
+          details: last,
+          broadcast: local,
+          provisional: loading,
           pendingContent: content,
         );
+      }
+      if (loading &&
+          sameHome &&
+          active &&
+          location.coverage == null &&
+          !location.combined &&
+          const {
+            EventSection.games,
+            EventSection.players,
+            EventSection.about,
+            EventSection.schedule,
+          }.contains(location.section)) {
+        final current = readBroadcast(home.groupId, home.tourId);
+        if (current != null || location.section == EventSection.games) {
+          return _EventPage(
+            tabId: tabId,
+            location: location,
+            details:
+                current?.details(card!, location) ??
+                EventDetails.broadcastPreview(
+                  card: card!,
+                  edition: location.edition,
+                  tour: home.tourId,
+                  rounds: const [],
+                  entries: const [],
+                ),
+            broadcast: current,
+            provisional: true,
+          );
+        }
       }
       final currentCard = card?.slug == location.slug ? card : null;
       if (currentCard == null && !loading && !phone) return content;
@@ -363,7 +462,12 @@ class DesktopEventDetailPane extends HookConsumerWidget {
           return pending(const _EventsMessage('Event not found.'));
         }
         retained.value = (request: request, details: details);
-        return _EventPage(tabId: tabId, location: location, details: details);
+        return _EventPage(
+          tabId: tabId,
+          location: location,
+          details: details,
+          broadcast: source?.tour.id == details.tour ? source : null,
+        );
       },
     );
   }
@@ -478,7 +582,8 @@ class _EventPage extends HookConsumerWidget {
     required this.details,
     this.pendingContent,
     this.opening,
-    this.loadingTabs = false,
+    this.provisional = false,
+    this.broadcast,
   });
 
   final String tabId;
@@ -486,7 +591,8 @@ class _EventPage extends HookConsumerWidget {
   final EventDetails details;
   final Widget? pendingContent;
   final HomeEventOpening? opening;
-  final bool loadingTabs;
+  final bool provisional;
+  final _BroadcastPreview? broadcast;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -498,7 +604,7 @@ class _EventPage extends HookConsumerWidget {
     final started = ref.watch(eventStandingsReadyProvider(details));
     final waitingForTour =
         !details.hasStandings &&
-        !loadingTabs &&
+        !provisional &&
         pendingContent == null &&
         card.state != 'past' &&
         details.sections.contains(EventSection.players) &&
@@ -525,14 +631,13 @@ class _EventPage extends HookConsumerWidget {
     final canSelectCombined = isGames && details.canCombine;
     final coverageTabs = details.navigationCoverage;
     final visibleSections = [
-      if (!loadingTabs)
-        for (final item in details.sections)
-          if (details.showTab(item.name, section)) item,
+      for (final item in details.sections)
+        if (details.showTab(item.name, section)) item,
     ];
     final selectedTab = details.activeTab(location, section);
     const combinedOption = '';
     final normalized =
-        loadingTabs || pendingContent != null
+        provisional || pendingContent != null
             ? location
             : (
               slug: card.slug,
@@ -570,7 +675,8 @@ class _EventPage extends HookConsumerWidget {
       }
       if (opening case final pending?) {
         // Keep the origin in browser history until we have a real URL.
-        if (next.round == pending.round) return;
+        final section = next.section ?? EventSection.games;
+        if (next.round == pending.round && section == pending.section) return;
         final preview = ref.read(eventPreviewByTabProvider)[tabId];
         if (preview == null || preview.opening != pending) return;
         ref
@@ -585,6 +691,7 @@ class _EventPage extends HookConsumerWidget {
                     from: pending.from,
                     groupId: pending.groupId,
                     tourHint: pending.tourHint,
+                    section: section,
                     round: next.round,
                   ),
                 ),
@@ -598,7 +705,7 @@ class _EventPage extends HookConsumerWidget {
     }
 
     useEffect(() {
-      if (loadingTabs || pendingContent != null) return null;
+      if (provisional || pendingContent != null) return null;
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (!context.mounted ||
             ref.read(eventLocationByTabProvider)[tabId] != location) {
@@ -615,7 +722,7 @@ class _EventPage extends HookConsumerWidget {
         }
       });
       return null;
-    }, [location, normalized, card.title, pendingContent != null, loadingTabs]);
+    }, [location, normalized, card.title, pendingContent != null, provisional]);
 
     final phone = isCompactWebLayout(context);
     Widget directoryContent(EventDetails data, EventLocation target) =>
@@ -691,9 +798,11 @@ class _EventPage extends HookConsumerWidget {
         // Share the request with the destination so a swipe hands off to
         // an already loading or ready page, without changing the URL.
         final data =
-            ref
-                .watch(eventDetailsProvider(detailsForEvent(target)))
-                .valueOrNull;
+            target.slug.isEmpty
+                ? null
+                : ref
+                    .watch(eventDetailsProvider(detailsForEvent(target)))
+                    .valueOrNull;
         final standings =
             target.section == EventSection.players &&
             details.hasStandings &&
@@ -710,6 +819,10 @@ class _EventPage extends HookConsumerWidget {
             tourId: data?.tour ?? target.tour ?? tour,
             roundId: target.round,
           );
+        }
+        if (data == null && broadcast != null) {
+          final early = broadcast!.details(details.card, target);
+          if (early.entries.isNotEmpty) return directoryContent(early, target);
         }
         return data == null
             ? const _EventsLoading()
@@ -775,6 +888,7 @@ class _EventPage extends HookConsumerWidget {
             children: [
               _EventHero(
                 card: card,
+                tourImage: broadcast?.image,
                 isSeries: details.isSeries,
                 ticketUrl: details.ticketUrl,
                 search: search,
@@ -861,7 +975,6 @@ class _EventPage extends HookConsumerWidget {
                   mainAxisSize: MainAxisSize.min,
                   spacing: 4,
                   children: [
-                    if (loadingTabs) const _EventTabsPending(),
                     for (final item in visibleSections) ...[
                       _EventTextButton(
                         label: item.label,
@@ -903,7 +1016,6 @@ class _EventPage extends HookConsumerWidget {
         return PhoneEventHeader(
           title: card.title,
           isLive: card.state == 'live',
-          loading: true,
           tabs: tabs,
           controls: controls,
           actions: [if (roundActions != null) roundActions],
@@ -915,9 +1027,10 @@ class _EventPage extends HookConsumerWidget {
         details: details,
         navigate: navigate,
         tabs: tabs,
-        loading: loadingTabs,
+        loading: false,
         hero: _EventHero(
           card: card,
+          tourImage: broadcast?.image,
           isSeries: details.isSeries,
           ticketUrl: details.ticketUrl,
         ),
@@ -927,17 +1040,18 @@ class _EventPage extends HookConsumerWidget {
     }
 
     final Widget body;
-    if (pendingContent case final pending?) {
-      body = Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          buildHeader(null, null, null),
-          Expanded(child: phone ? PhoneEventBody(child: pending) : pending),
-        ],
-      );
-    } else if (normalized.coverage != 'board-prizes' &&
+    // While a section request is pending, use only data known to belong
+    // to this section. Never paint the previous section's entries in it.
+    final panelReady =
+        normalized.coverage != 'board-prizes' &&
         (isGames || showStandings) &&
-        tour != null) {
+        tour != null;
+    final reusePanel =
+        provisional &&
+        !normalized.combined &&
+        (normalized.section == EventSection.games ||
+            (normalized.section == EventSection.players && showStandings));
+    if (panelReady && (pendingContent == null || reusePanel)) {
       body = _EventGames(
         tabId: tabId,
         openingGroupId: opening?.groupId,
@@ -956,18 +1070,28 @@ class _EventPage extends HookConsumerWidget {
             )),
       );
     } else {
+      Widget content() {
+        if (pendingContent == null) {
+          return directoryContent(details, normalized);
+        }
+        if (provisional &&
+            broadcast != null &&
+            (section == EventSection.schedule ||
+                section == EventSection.about)) {
+          final early = broadcast!.details(card, normalized);
+          if (early.entries.isNotEmpty) {
+            return directoryContent(early, normalized);
+          }
+        }
+        return pendingContent!;
+      }
+
+      final child = content();
       body = Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           buildHeader(null, null, null),
-          Expanded(
-            child:
-                phone
-                    ? PhoneEventBody(
-                      child: directoryContent(details, normalized),
-                    )
-                    : directoryContent(details, normalized),
-          ),
+          Expanded(child: phone ? PhoneEventBody(child: child) : child),
         ],
       );
     }
@@ -984,6 +1108,7 @@ class _EventPage extends HookConsumerWidget {
 class _EventHero extends StatelessWidget {
   const _EventHero({
     required this.card,
+    this.tourImage,
     this.isSeries = false,
     this.ticketUrl,
     this.selectors = const [],
@@ -997,16 +1122,12 @@ class _EventHero extends StatelessWidget {
   final Widget? roundActions;
   final Widget? gamesControls;
   final EventCardData card;
+  final String? tourImage;
   final bool isSeries;
   final String? ticketUrl;
 
   @override
   Widget build(BuildContext context) {
-    final image = Uri.tryParse(card.image ?? '');
-    final artwork =
-        image == null || card.image == null
-            ? null
-            : Uri.https('chessever.com').resolveUri(image);
     final heroDates = [
       _eventDate(card.start ?? card.end),
       if (card.start != null &&
@@ -1018,14 +1139,6 @@ class _EventHero extends StatelessWidget {
       builder: (context, bounds) {
         final compact = bounds.maxWidth < 940;
         final imageWidth = compact ? 96.0 : 176.0;
-        final fallback = Center(
-          child: Image.asset(
-            'assets/pngs/chessever-logo-mark.png',
-            width: imageWidth * .28,
-            cacheWidth: 128,
-            cacheHeight: 128,
-          ),
-        );
         final padding = compact ? 12.0 : 20.0;
         final width = bounds.maxWidth - padding * 2;
         final inline = width >= 900;
@@ -1067,19 +1180,10 @@ class _EventHero extends StatelessWidget {
         );
         final identity = Row(
           children: [
-            SizedBox(
+            EventHeroArtwork(
+              image: card.image,
+              tourImage: tourImage,
               width: imageWidth,
-              height: imageWidth * 9 / 16,
-              child:
-                  artwork?.scheme == 'https'
-                      ? Image.network(
-                        artwork.toString(),
-                        fit: BoxFit.cover,
-                        cacheWidth: 352,
-                        cacheHeight: 198,
-                        errorBuilder: (_, _, _) => fallback,
-                      )
-                      : fallback,
             ),
             SizedBox(width: compact ? 12 : 20),
             Expanded(
@@ -1581,7 +1685,7 @@ class _EventGames extends HookConsumerWidget {
         previous.tour == tour &&
         (previous.round == location.round ||
             ref.read(userSelectedRoundProvider)?.id == location.round) &&
-        location.coverage == null &&
+        previous.coverage == location.coverage &&
         !location.combined &&
         groupId == group?.id &&
         ownEvent?.id == groupId;
@@ -1589,7 +1693,6 @@ class _EventGames extends HookConsumerWidget {
     // changes the visible panel. Waiting on the post-frame provider sync
     // would flash a loader in place of the page the swipe just revealed.
     final switchingPanel =
-        isCompactWebLayout(context) &&
         active &&
         previous != null &&
         previous.slug == location.slug &&

@@ -3,6 +3,8 @@
 // ignore_for_file: avoid_print
 import 'dart:async';
 
+import 'package:cached_network_image/cached_network_image.dart'
+    show CachedNetworkImageProvider;
 import 'package:flutter/foundation.dart'
     show debugPrint, kDebugMode, kReleaseMode;
 import 'package:flutter/services.dart' show BrowserContextMenu;
@@ -38,6 +40,7 @@ import 'package:chessever/web/shims/local_sqlite_web.dart'
     show webSqliteWasmUri;
 import 'package:chessever/web/chessconnect_adapter_web.dart';
 import 'package:chessever/web/web_file_system.dart';
+import 'package:chessever/web/web_image_cache_manager.dart';
 import 'package:chessever/web/web_storage_notice.dart';
 import 'package:chessever/web/web_frame_stats.dart';
 import 'package:chessever/web/web_path_provider.dart';
@@ -106,6 +109,10 @@ void _dropDebugPrint(String? message, {int? wrapWidth}) {}
 
 Future<void> _boot() async {
   WidgetsFlutterBinding.ensureInitialized();
+  // Replace flutter_cache_manager's default web manager (10-slot global queue
+  // with no timeout, no cache hits, and unbounded MemoryFileSystem copies) so
+  // slow or stalled hosts cannot wedge image loading across the app.
+  CachedNetworkImageProvider.defaultCacheManager = WebImageCacheManager();
   unawaited(_startSentry());
   // The app has no Flutter routes to mirror; WebUrlSync owns the address bar
   // and history. Flutter's own strategy would add its sentinel entry and

@@ -1,9 +1,18 @@
-import 'support/current_broadcast_games.dart';
+import 'dart:io';
 
+import 'support/current_broadcast_games.dart';
+import 'support/phone_screenshots.dart';
+
+import 'package:chessever/desktop/events/phone_event_header.dart';
+import 'package:chessever/providers/board_settings_provider_new.dart';
+import 'package:chessever/providers/engine_settings_provider.dart';
+import 'package:chessever/desktop/shell/compact_web_layout.dart';
+import 'package:chessever/desktop/widgets/phone_discovery.dart';
+import 'package:chessever/desktop/widgets/phone_standing_row.dart';
 import 'package:chessever/desktop/panes/collections_pane.dart';
 import 'package:chessground/chessground.dart' as cg;
 import 'package:chessever/desktop/panes/library_pane.dart'
-    show libraryReadOnlyGamesFit;
+    show LibraryReadOnlyGamesPreview, libraryReadOnlyGamesFit;
 import 'package:chessever/desktop/services/collections_reader.dart';
 import 'package:chessever/desktop/state/active_board_game.dart';
 import 'package:chessever/desktop/state/collections_catalog.dart';
@@ -17,6 +26,7 @@ import 'package:chessever/providers/favorite_events_provider.dart';
 import 'package:chessever/repository/favorites/models/favorite_event.dart';
 import 'package:chessever/revenue_cat_service/subscribe_state.dart';
 import 'package:chessever/utils/svg_asset.dart';
+import 'package:chessever/utils/responsive_helper.dart';
 import 'package:chessever/widgets/game_filter/game_filter_model.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
@@ -30,6 +40,23 @@ import 'support/collections_fakes.dart';
 
 /// Wide enough for the Library's games table to lay out all its columns.
 const Size _window = Size(2600, 1400);
+
+class _PhoneBoardSettings extends BoardSettingsNotifierNew {
+  @override
+  Future<BoardSettingsNew> build() async => const BoardSettingsNew();
+
+  @override
+  Future<void> setGamesListViewModeIndex(int index) async {
+    state = AsyncData(
+      state.requireValue.copyWith(gamesListViewModeIndex: index),
+    );
+  }
+}
+
+class _PhoneEngineSettings extends EngineSettingsNotifierNew {
+  @override
+  Future<EngineSettings> build() async => const EngineSettings();
+}
 
 Future<ProviderContainer> _pump(
   WidgetTester tester,
@@ -143,6 +170,226 @@ Rect _ink(WidgetTester tester, Finder finder, {String? of}) {
 void main() {
   setUp(() => SharedPreferences.setMockInitialValues({}));
 
+  group('phone collections', () {
+    setUpAll(loadPhoneFonts);
+    final shots = Platform.environment['PHONE_SHOTS_DIR'];
+    Future<void> capture(WidgetTester tester, String name) async {
+      if (shots != null) await capturePhoneShot(tester, shots, name);
+    }
+
+    Future<ProviderContainer> phone(
+      WidgetTester tester,
+      FakeCollectionsReader reader, {
+      Collection? book,
+      bool premium = true,
+      Size size = const Size(390, 760),
+    }) => _pump(
+      tester,
+      CompactWebLayout(
+        enabled: true,
+        child: Builder(
+          builder: (context) {
+            ResponsiveHelper.init(context);
+            return book == null
+                ? const CollectionsPane()
+                : const CollectionWorkspacePane(tabId: 't1');
+          },
+        ),
+      ),
+      reader: reader,
+      window: size,
+      toaster: true,
+      capture: phoneShotKey,
+      theme: ThemeData(brightness: Brightness.dark, fontFamily: 'Geist'),
+      premium: premium,
+      overrides: [
+        boardSettingsProviderNew.overrideWith(_PhoneBoardSettings.new),
+        engineSettingsProviderNew.overrideWith(_PhoneEngineSettings.new),
+        if (book != null)
+          collectionWorkspaceArgsByTabIdProvider.overrideWith(
+            (_) => {
+              't1': CollectionWorkspaceArgs(slug: book.slug, title: book.title),
+            },
+          ),
+      ],
+    );
+
+    testWidgets('browse, search and switch to an author on the phone', (
+      tester,
+    ) async {
+      final reader = FakeCollectionsReader();
+      final container = await phone(tester, reader, premium: false);
+      expect(find.text(freeBook.title), findsOneWidget);
+      expect(find.text(premiumBook.title), findsOneWidget);
+      await capture(tester, 'collections');
+      await tester.tap(find.bySemanticsLabel('Collection options'));
+      await _settle(tester);
+      expect(find.text('Refresh'), findsOneWidget);
+      await capture(tester, 'collections-options');
+      await tester.tapAt(const Offset(60, 32));
+      await _settle(tester);
+      await tester.tap(find.bySemanticsLabel('Search collections'));
+      await _settle(tester);
+      await tester.enterText(find.byType(EditableText), 'Zurich');
+      await _settle(tester);
+      expect(reader.bookQueries.last.text, 'Zurich');
+      expect(find.text(freeBook.title), findsNothing);
+      await capture(tester, 'collections-search');
+      await tester.tap(find.bySemanticsLabel('Close search'));
+      await _settle(tester);
+      await tester.tap(find.text('About'));
+      await _settle(tester);
+      await capture(tester, 'collections-about');
+      await tester.tap(find.text('Authors'));
+      await _settle(tester);
+      await capture(tester, 'authors');
+      await tester.tap(find.text('Bobby Fischer'));
+      await _settle(tester);
+      expect(find.text(freeBook.title), findsOneWidget);
+      expect(find.text(premiumBook.title), findsNothing);
+      await capture(tester, 'author-books');
+      await tester.tap(find.text('About'));
+      await _settle(tester);
+      expect(find.text('Eleventh World Chess Champion.'), findsOneWidget);
+      await capture(tester, 'author-about');
+      await tester.tap(find.bySemanticsLabel('Back'));
+      await _settle(tester);
+      expect(find.text('David Bronstein'), findsOneWidget);
+      await tester.tap(find.text('Collections').last);
+      await _settle(tester);
+      await tester.tap(find.text(freeBook.title));
+      await _settle(tester);
+      expect(
+        container
+            .read(collectionWorkspaceArgsByTabIdProvider)
+            .values
+            .single
+            .slug,
+        freeBook.slug,
+      );
+    });
+
+    testWidgets(
+      'narrow catalog can retry, then follow a request to show authors',
+      (tester) async {
+        final reader =
+            FakeCollectionsReader()..booksError = StateError('offline');
+        final container = await phone(
+          tester,
+          reader,
+          size: const Size(320, 568),
+        );
+        expect(find.bySemanticsLabel('Back'), findsOneWidget);
+        reader.booksError = null;
+        await tester.tap(find.text('Try again'));
+        await _settle(tester);
+        expect(find.text(freeBook.title), findsOneWidget);
+        container.read(collectionsCatalogRequestProvider.notifier).state =
+            'authors';
+        await _settle(tester);
+        expect(find.text('Bobby Fischer'), findsOneWidget);
+        expect(find.text(freeBook.title), findsNothing);
+      },
+    );
+
+    testWidgets('missing book arguments and failed reads both keep Back', (
+      tester,
+    ) async {
+      final reader = FakeCollectionsReader(books: const []);
+      final container = await phone(tester, reader, book: freeBook);
+      expect(find.bySemanticsLabel('Back'), findsOneWidget);
+      expect(find.text("Couldn't load this collection."), findsOneWidget);
+      container.read(collectionWorkspaceArgsByTabIdProvider.notifier).state =
+          {};
+      await _settle(tester);
+      expect(find.text('This collection is no longer open'), findsOneWidget);
+      expect(find.bySemanticsLabel('Back'), findsOneWidget);
+    });
+
+    testWidgets('swipe to players and open a game with the filtered rail', (
+      tester,
+    ) async {
+      final reader = FakeCollectionsReader();
+      final container = await phone(tester, reader, book: freeBook);
+      expect(find.byType(PhoneGameSliver), findsOneWidget);
+      await capture(tester, 'collection-games');
+      for (final mode in ['large', 'pairings', 'grid']) {
+        await tester.tap(find.byType(PhoneGameViewButton));
+        await _settle(tester);
+        expect(
+          tester
+              .widget<PhoneGameSliver>(find.byType(PhoneGameSliver))
+              .itemCount,
+          3,
+        );
+        if (mode != 'grid') await capture(tester, 'collection-$mode');
+      }
+      await tester.dragFrom(const Offset(300, 350), const Offset(-240, 0));
+      await _settle(tester);
+      expect(find.byType(PhoneStandingFrame), findsWidgets);
+      await capture(tester, 'collection-players');
+      await tester.tap(find.byType(PhoneStandingFrame).first);
+      await _settle(tester);
+      expect(
+        tester.widget<PhoneGameSliver>(find.byType(PhoneGameSliver)).itemCount,
+        2,
+      );
+      await capture(tester, 'collection-filter');
+      await tester.tap(find.byKey(const ValueKey('collection-game-g0')));
+      await _settle(tester);
+      final args =
+          container.read(boardTabGameArgsByTabIdProvider).values.single;
+      expect(args.databaseGames.map((game) => game.id), ['g0', 'g1']);
+      expect(args.pgn, sampleCard(0).pgn!.trim());
+      expect(args.accessContext?.isCollectionContent, isTrue);
+      expect(args.offersGameCopy, isFalse);
+      expect(args.offersGameSave, isFalse);
+      expect(reader.views, [freeBook.slug]);
+    });
+
+    testWidgets('book details and chapter picker preserve scope', (
+      tester,
+    ) async {
+      await phone(tester, FakeCollectionsReader(), book: freeBook);
+      await tester.tap(find.text('About'));
+      await _settle(tester);
+      await capture(tester, 'collection-about');
+      await tester.tap(find.text('Games'));
+      await _settle(tester);
+      await tester.tap(find.text('All games'));
+      await _settle(tester);
+      await capture(tester, 'collection-chapters');
+      await tester.tap(find.textContaining('Openings'));
+      await _settle(tester);
+      await capture(tester, 'collection-chapter-one');
+      expect(
+        tester.widget<PhoneGameSliver>(find.byType(PhoneGameSliver)).itemCount,
+        2,
+      );
+    });
+
+    testWidgets('a locked book never requests games or players', (
+      tester,
+    ) async {
+      final reader = FakeCollectionsReader();
+      await phone(
+        tester,
+        reader,
+        book: premiumBook,
+        premium: false,
+        size: const Size(320, 568),
+      );
+      await tester.tap(find.text('Games'));
+      await _settle(tester);
+      expect(find.byType(PhoneGameSliver), findsNothing);
+      await capture(tester, 'collection-locked');
+      await tester.tap(find.text('Players'));
+      await _settle(tester);
+      expect(reader.gameReads, isEmpty);
+      expect(reader.playerReads, isEmpty);
+    });
+  });
+
   group('the catalog', () {
     testWidgets('narrow catalog keeps publication sorting available', (
       tester,
@@ -223,8 +470,8 @@ void main() {
 
       expect(reader.gameReads, ['my-60-memorable-games']);
       expect(find.text('About collections'), findsNothing);
-      // The Library's own table: abbreviated names, no "Saved" column.
-      expect(find.text('Larsen, B.'), findsWidgets);
+      // The Library table shows full names and omits the Saved column.
+      expect(find.text('Larsen, Bent'), findsWidgets);
       expect(find.text('White'), findsOneWidget);
       expect(find.text('Saved'), findsNothing);
     });
@@ -427,7 +674,7 @@ void main() {
         overrides: opened('my-60-memorable-games', 'My 60 Memorable Games'),
       );
 
-      expect(find.text('Larsen, B.'), findsWidgets);
+      expect(find.text('Larsen, Bent'), findsWidgets);
       expect(
         find.text('by Bobby Fischer · 3 games · Simon & Schuster · 1969'),
         findsOneWidget,
@@ -474,7 +721,12 @@ void main() {
         findsOneWidget,
       );
       expect(find.text('2'), findsNothing, reason: 'one game is left');
-      expect(find.text('Tal, M.'), findsOneWidget);
+      // The selected game also shows both full names on its board.
+      final round = tester.widget<LibraryReadOnlyGamesPreview>(
+        find.byType(LibraryReadOnlyGamesPreview),
+      );
+      expect(round.rows.single.id, 'g1');
+      expect(find.text('Tal, Mikhail'), findsWidgets);
 
       await tester.tap(
         find.widgetWithText(DesktopToolbarPillButton, 'Round 2'),
@@ -510,7 +762,10 @@ void main() {
         'Larsen, Bent',
       );
       expect(scope, findsOneWidget);
-      expect(find.text('Larsen, B.'), findsNWidgets(2));
+      final games = tester.widget<LibraryReadOnlyGamesPreview>(
+        find.byType(LibraryReadOnlyGamesPreview),
+      );
+      expect(games.rows.map((row) => row.id), unorderedEquals(['g0', 'g2']));
       expect(
         find.text('3'),
         findsNothing,
@@ -610,7 +865,7 @@ void main() {
       await tester.tap(find.text('Try again'));
       await _settle(tester);
 
-      expect(find.text('Larsen, B.'), findsWidgets);
+      expect(find.text('Larsen, Bent'), findsWidgets);
     });
 
     testWidgets('a game opens on the board as the collection published it', (
@@ -623,7 +878,7 @@ void main() {
         overrides: opened('my-60-memorable-games', 'My 60 Memorable Games'),
       );
 
-      await _doubleTap(tester, find.text('Larsen, B.').first);
+      await _doubleTap(tester, find.text('Larsen, Bent').first);
 
       final boards = container.read(boardTabGameArgsByTabIdProvider);
       expect(boards, hasLength(1));

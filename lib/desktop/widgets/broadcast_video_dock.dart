@@ -31,6 +31,7 @@ class BroadcastVideoDock extends InheritedWidget {
     required this.inGamesRail,
     required this.railHeight,
     required this.buildPlayer,
+    this.config,
     required super.child,
   });
 
@@ -38,11 +39,18 @@ class BroadcastVideoDock extends InheritedWidget {
   final double railHeight;
   final Widget Function(double? maxPlayerHeight) buildPlayer;
 
+  /// Value-equatable snapshot of the inputs read by [buildPlayer]. Supplying
+  /// this prevents fresh closures allocated on every `BoardPane` build (clock
+  /// ticks, moves, hover previews) from rebuilding [BroadcastVideoPanel].
+  final Object? config;
+
   @override
   bool updateShouldNotify(BroadcastVideoDock oldWidget) =>
       inGamesRail != oldWidget.inGamesRail ||
       railHeight != oldWidget.railHeight ||
-      buildPlayer != oldWidget.buildPlayer;
+      (config != null || oldWidget.config != null
+          ? config != oldWidget.config
+          : buildPlayer != oldWidget.buildPlayer);
 }
 
 class BroadcastVideoDockSlot extends StatelessWidget {

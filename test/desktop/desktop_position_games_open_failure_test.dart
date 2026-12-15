@@ -40,7 +40,8 @@ void main() {
     // raw native string, and must still offer a way forward.
     expect(find.text("Couldn't load games"), findsOneWidget);
     expect(find.textContaining('Failed to open database at'), findsNothing);
-    expect(find.textContaining('Retry'), findsOneWidget);
+    // The explanation can also mention Retry. Check the action itself.
+    expect(find.text('Retry'), findsOneWidget);
     expect(find.text('Carlsen'), findsNothing);
 
     // The bounded auto-retry runs without the user leaving the tab.

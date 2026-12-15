@@ -87,4 +87,37 @@ void main() {
       const Duration(seconds: 5),
     );
   });
+
+  test(
+    'keeps live cadence right after a round finishes or while watching an empty round',
+    () {
+      final recentlyFinished = EventRailGamesState(
+        games: [
+          TournamentGameSummary(
+            id: 'recent',
+            name: 'recent',
+            whitePlayer: 'White',
+            blackPlayer: 'Black',
+            hasPgn: false,
+            status: GameStatus.whiteWins,
+            lastMoveTime: now.subtract(const Duration(minutes: 4)),
+          ),
+        ],
+      );
+      expect(eventRailHasLiveActivity(recentlyFinished, now: now), isTrue);
+      expect(
+        eventRailSafetyRefreshInterval(recentlyFinished, now: now),
+        const Duration(seconds: 5),
+      );
+
+      final waitingOnExpandedRound = EventRailGamesState(
+        games: [_row('done', GameStatus.draw)],
+        watchedEmptyRoundIds: const <String>{'round-2'},
+      );
+      expect(
+        eventRailHasLiveActivity(waitingOnExpandedRound, now: now),
+        isTrue,
+      );
+    },
+  );
 }

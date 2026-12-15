@@ -1,4 +1,17 @@
 import 'dart:async';
+import 'package:chessever/desktop/events/phone_event_header.dart';
+import 'package:chessever/desktop/widgets/phone_discovery.dart'
+    show PhoneDiscoveryPage;
+import 'package:chessever/desktop/events/phone_event_swipe.dart';
+import 'package:chessever/desktop/widgets/desktop_tappable.dart';
+import 'package:chessever/desktop/shell/compact_web_layout.dart';
+import 'package:chessever/desktop/shell/phone_web_home.dart';
+import 'package:chessever/desktop/rankings/rankings_reader.dart';
+import 'package:chessever/desktop/rankings/rankings_location.dart'
+    show RankingList, RankingGroup, rankingCategory;
+import 'package:chessever/providers/favorite_players_provider.dart';
+import 'package:chessever/repository/gamebase/gamebase_repository.dart'
+    show gamebaseRepositoryProvider;
 
 import 'package:chessever/desktop/widgets/desktop_scroll_controller.dart';
 import 'package:chessever/desktop/auth/desktop_access_admission.dart';
@@ -36,6 +49,11 @@ import 'package:chessever/desktop/services/player_pgn_catalog.dart';
 import 'package:chessever/desktop/services/player_opening_tree_builder.dart';
 import 'package:chessever/desktop/services/web_file_intake.dart';
 import 'package:chessever/desktop/state/active_board_game.dart';
+import 'package:chessever/desktop/state/active_player.dart'
+    show PlayerProfileArgs, PlayerProfileSection;
+import 'package:chessever/desktop/widgets/player_profile_view.dart'
+    show PlayerProfileView, PhonePrepProfileContent;
+import 'package:chessever/desktop/widgets/phone_profile_sources.dart';
 import 'package:chessever/desktop/state/board_explorer_scope.dart';
 import 'package:chessever/desktop/state/desktop_tabs.dart';
 import 'package:chessever/desktop/utils/player_build_tree_filters.dart';
@@ -79,6 +97,12 @@ import 'package:chessever/utils/host_platform.dart';
 import 'package:chessever/desktop/widgets/desktop_spinner.dart';
 import 'package:chessever/desktop/widgets/desktop_linear_progress.dart';
 import '../widgets/motion_translate.dart';
+
+part 'phone_prep_home.dart';
+part 'phone_prep_games.dart';
+part 'phone_prep_events.dart';
+part 'phone_prep_profile.dart';
+part 'phone_prep_sources.dart';
 
 const _startingFen = 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1';
 
@@ -129,7 +153,8 @@ final _cachedPlayerWorkspaceTreeIndexProvider = FutureProvider.autoDispose
       return index?.isUsable == true ? index : null;
     });
 
-final _playerWorkspaceGamesSourceProvider = FutureProvider.autoDispose
+@visibleForTesting
+final playerWorkspaceGamesSourceProvider = FutureProvider.autoDispose
     .family<LocalChessSource, LocalDatabaseWorkspaceKey>((ref, key) async {
       return PlayerPgnCatalog.instance.load(key.path);
     });
@@ -368,10 +393,20 @@ class PlayerWorkspacePane extends HookConsumerWidget {
       }),
       (_, __) => navigationGeneration.value++,
     );
-    _PlayerWorkspaceTab initialProfileTab() =>
-        !kIsWeb || readDesktopAccess(ref.read, webPrepContentAccess).isAllowed
-            ? _PlayerWorkspaceTab.overview
-            : _PlayerWorkspaceTab.accounts;
+    final compact = isCompactWebLayout(context);
+    _PlayerWorkspaceTab initialProfileTab() {
+      final canOpen =
+          compact
+              ? ref
+                  .read(desktopAccessDecisionProvider(webPrepContentAccess))
+                  .isAllowed
+              : !kIsWeb ||
+                  readDesktopAccess(ref.read, webPrepContentAccess).isAllowed;
+      return canOpen
+          ? _PlayerWorkspaceTab.overview
+          : _PlayerWorkspaceTab.accounts;
+    }
+
     final tab = useState(initialProfileTab());
     final attachment =
         activeTabId == null
@@ -448,7 +483,7 @@ class PlayerWorkspacePane extends HookConsumerWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          if (selected == null && pinnedPlayerId == null)
+          if (selected == null && pinnedPlayerId == null && !compact)
             _Header(
               onAddPlayer:
                   () => unawaited(
@@ -478,7 +513,8 @@ class PlayerWorkspacePane extends HookConsumerWidget {
                           ),
                       onAddFromSearch: (query, player) async {
                         if (activeTabId != null &&
-                            ref.read(desktopTabsProvider).activeId != activeTabId) {
+                            ref.read(desktopTabsProvider).activeId !=
+                                activeTabId) {
                           return;
                         }
                         final generation = navigationGeneration.value;
@@ -501,7 +537,8 @@ class PlayerWorkspacePane extends HookConsumerWidget {
                             connectUsernames: player != null,
                           ),
                           openPlayer,
-                          navigationGeneration: () => navigationGeneration.value,
+                          navigationGeneration:
+                              () => navigationGeneration.value,
                         );
                       },
                       onOpenPlayer: openPlayer,
@@ -514,88 +551,79 @@ class PlayerWorkspacePane extends HookConsumerWidget {
                             _confirmRemovePlayer(context, ref, player),
                           ),
                     )
-                    : Padding(
-                      padding: const EdgeInsets.fromLTRB(24, 16, 24, 24),
-                      child: Row(
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        children: [
-                          SizedBox(
-                            width: 330,
-                            child: _PlayerSourceRail(
-                              player: selected,
-                              onAddAccount:
-                                  (source) => unawaited(
-                                    _showAccountConnectFlow(
-                                      context,
-                                      ref,
-                                      source,
-                                    ),
-                                  ),
-                              onEditAccount:
-                                  (account) => unawaited(
-                                    _showEditAccountDialog(
-                                      context,
-                                      ref,
-                                      account,
-                                    ),
-                                  ),
-                              onRefreshAccount:
-                                  (account) => unawaited(
-                                    _runRefreshAccountEntry(
-                                      context,
-                                      ref,
-                                      account,
-                                    ),
-                                  ),
-                              onRemoveAccount:
-                                  (account) => unawaited(
-                                    _confirmRemoveAccountEntry(
-                                      context,
-                                      ref,
-                                      account,
-                                    ),
-                                  ),
-                              onSync:
-                                  (account) => unawaited(
-                                    _runAccountSync(context, ref, account),
-                                  ),
-                              onReinstall:
-                                  (account) => unawaited(
-                                    _confirmReinstallAccount(
-                                      context,
-                                      ref,
-                                      account,
-                                    ),
-                                  ),
-                              onCancelOperation:
-                                  (account) => unawaited(
-                                    _runCancelAccountOperation(
-                                      context,
-                                      ref,
-                                      account,
-                                    ),
-                                  ),
-                            ),
-                          ),
-                          const SizedBox(width: 16),
-                          Expanded(
-                            child: _PlayerWorkspaceMain(
-                              selectedTab: tab.value,
-                              onTabChanged: (value) => tab.value = value,
-                              player: selected,
-                              onGoToAccounts:
-                                  () =>
-                                      tab.value = _PlayerWorkspaceTab.accounts,
-                              gamesFilter: gamesFilter.value,
-                              gamesSourcePath: gamesSourcePath.value,
-                              gamesFilterNonce: gamesFilterNonce.value,
-                              onOverviewFilter: applyOverviewFilter,
-                              onGamesFilterChanged: (next) {
-                                gamesFilter.value = next;
+                    : _PrepLayout(
+                      key: ValueKey(selected.id),
+                      tabId: activeTabId,
+                      embedded: pinnedPlayerId != null,
+                      onLocalBack:
+                          pinnedPlayerId != null
+                              ? null
+                              : tabId == null
+                              ? () => openedPlayerId.value = null
+                              : () {
+                                // The list and its profile both live at /players.
+                                // A browser traversal here would skip the list.
+                                final tabs = ref.read(desktopTabsProvider);
+                                if (tabs.activeId != tabId) return;
+                                if (tabs.active?.backHistory.lastOrNull?.kind ==
+                                    TabKind.players) {
+                                  ref
+                                      .read(desktopTabsProvider.notifier)
+                                      .goBack();
+                                } else {
+                                  (PhoneWebActions.maybeOf(context)?.onBack ??
+                                      () =>
+                                          ref
+                                              .read(
+                                                desktopTabsProvider.notifier,
+                                              )
+                                              .showHome())();
+                                }
                               },
+                      sources: _PlayerSourceRail(
+                        player: selected,
+                        onAddAccount:
+                            (source) => unawaited(
+                              _showAccountConnectFlow(context, ref, source),
                             ),
-                          ),
-                        ],
+                        onEditAccount:
+                            (account) => unawaited(
+                              _showEditAccountDialog(context, ref, account),
+                            ),
+                        onRefreshAccount:
+                            (account) => unawaited(
+                              _runRefreshAccountEntry(context, ref, account),
+                            ),
+                        onRemoveAccount:
+                            (account) => unawaited(
+                              _confirmRemoveAccountEntry(context, ref, account),
+                            ),
+                        onSync:
+                            (account) => unawaited(
+                              _runAccountSync(context, ref, account),
+                            ),
+                        onReinstall:
+                            (account) => unawaited(
+                              _confirmReinstallAccount(context, ref, account),
+                            ),
+                        onCancelOperation:
+                            (account) => unawaited(
+                              _runCancelAccountOperation(context, ref, account),
+                            ),
+                      ),
+                      profile: _PlayerWorkspaceMain(
+                        selectedTab: tab.value,
+                        onTabChanged: (value) => tab.value = value,
+                        player: selected,
+                        onGoToAccounts:
+                            () => tab.value = _PlayerWorkspaceTab.accounts,
+                        gamesFilter: gamesFilter.value,
+                        gamesSourcePath: gamesSourcePath.value,
+                        gamesFilterNonce: gamesFilterNonce.value,
+                        onOverviewFilter: applyOverviewFilter,
+                        onGamesFilterChanged: (next) {
+                          gamesFilter.value = next;
+                        },
                       ),
                     ),
           ),
@@ -692,7 +720,7 @@ class _PlayerLibraryHome extends HookWidget {
   final String? error;
   final VoidCallback onAddPlayer;
   final Future<void> Function(String query, GamebasePlayer? player)
-      onAddFromSearch;
+  onAddFromSearch;
   final bool isActive;
   final ValueChanged<String> onOpenPlayer;
   final ValueChanged<PlayerWorkspacePlayer> onRenamePlayer;
@@ -700,6 +728,7 @@ class _PlayerLibraryHome extends HookWidget {
 
   @override
   Widget build(BuildContext context) {
+    if (isCompactWebLayout(context)) return _PhonePrepHome(home: this);
     final searchController = useTextEditingController();
     final query = useState('');
     final adding = useState(false);
@@ -752,28 +781,30 @@ class _PlayerLibraryHome extends HookWidget {
             const SizedBox(height: 12),
           ],
           Expanded(
-            child: filtered.isNotEmpty
-                ? _PlayerLibraryList(
-                  players: filtered,
-                  onOpenPlayer: onOpenPlayer,
-                  onRenamePlayer: onRenamePlayer,
-                  onRemovePlayer: onRemovePlayer,
-                )
-                : cleanQuery.isEmpty
-                ? _EmptyPlayerWorkspace(onAddPlayer: onAddPlayer)
-                : cleanQuery.length < 2
-                ? const _InlineEmpty(
-                  icon: Icons.search_outlined,
-                  title: 'No saved match',
-                  subtitle: 'Type at least two characters to search ChessEver.',
-                )
-                : !isActive
-                ? const SizedBox.shrink()
-                : _ChessEverLibrarySearch(
-                  key: ValueKey(cleanQuery),
-                  query: cleanQuery,
-                  onAdd: adding.value ? null : addFromSearch,
-                ),
+            child:
+                filtered.isNotEmpty
+                    ? _PlayerLibraryList(
+                      players: filtered,
+                      onOpenPlayer: onOpenPlayer,
+                      onRenamePlayer: onRenamePlayer,
+                      onRemovePlayer: onRemovePlayer,
+                    )
+                    : cleanQuery.isEmpty
+                    ? _EmptyPlayerWorkspace(onAddPlayer: onAddPlayer)
+                    : cleanQuery.length < 2
+                    ? const _InlineEmpty(
+                      icon: Icons.search_outlined,
+                      title: 'No saved match',
+                      subtitle:
+                          'Type at least two characters to search ChessEver.',
+                    )
+                    : !isActive
+                    ? const SizedBox.shrink()
+                    : _ChessEverLibrarySearch(
+                      key: ValueKey(cleanQuery),
+                      query: cleanQuery,
+                      onAdd: adding.value ? null : addFromSearch,
+                    ),
           ),
         ],
       ),
@@ -1525,9 +1556,10 @@ class _ChessEverLibrarySearch extends ConsumerWidget {
       );
     }
     return _ChessEverLibraryMatches(
-      onSearch: () => ref
-          .read(playerWorkspaceProvider.notifier)
-          .searchChessEverPlayers(query),
+      onSearch:
+          () => ref
+              .read(playerWorkspaceProvider.notifier)
+              .searchChessEverPlayers(query),
       onAdd: onAdd,
     );
   }
@@ -1592,10 +1624,7 @@ class _ChessEverLibraryMatches extends HookWidget {
           padding: EdgeInsets.fromLTRB(4, 0, 4, 8),
           child: Text(
             'From ChessEver',
-            style: TextStyle(
-              color: kWhiteColor,
-              fontWeight: FontWeight.w800,
-            ),
+            style: TextStyle(color: kWhiteColor, fontWeight: FontWeight.w800),
           ),
         ),
         Expanded(
@@ -1758,6 +1787,9 @@ class _PlayerSourceRail extends ConsumerWidget {
     final operations = ref.watch(
       playerWorkspaceProvider.select((state) => state.operations),
     );
+    if (isCompactWebLayout(context)) {
+      return _PhonePrepSources(rail: this, operations: operations);
+    }
     return DecoratedBox(
       decoration: BoxDecoration(
         color: kBlack2Color,
@@ -2155,7 +2187,11 @@ List<_IdentityMetric> _identityMetrics(
       ),
       sources,
       if (since != null)
-        _metric('Since', '$since', tooltip: 'The oldest account opened in $since')
+        _metric(
+          'Since',
+          '$since',
+          tooltip: 'The oldest account opened in $since',
+        )
       else if (peak != null)
         _metric(
           'Peak',
@@ -2181,7 +2217,12 @@ List<_IdentityMetric> _identityMetrics(
 /// handle for: `Lichess · @DrNykterstein · ~12,000 games` and one tap to
 /// connect it (contract 13). "Not connected" otherwise.
 class _KnownAccountOffer extends ConsumerWidget {
-  const _KnownAccountOffer({required this.fideId, required this.source});
+  const _KnownAccountOffer({
+    required this.fideId,
+    required this.source,
+    this.showPlaceholder = true,
+  });
+  final bool showPlaceholder;
 
   final String fideId;
   final PlayerWorkspaceSource source;
@@ -2204,13 +2245,17 @@ class _KnownAccountOffer extends ConsumerWidget {
       context,
       listen: false,
     ).exists(importJobsProvider);
-    if (!shellRunning) return _notConnected;
+    if (!shellRunning) {
+      return showPlaceholder ? _notConnected : const SizedBox.shrink();
+    }
     final known = ref.watch(knownOnlineAccountsProvider(fideId)).valueOrNull;
     final handles = [
       for (final account in known ?? const <KnownOnlineAccount>[])
         if (account.source == source) account.username,
     ];
-    if (handles.isEmpty) return _notConnected;
+    if (handles.isEmpty) {
+      return showPlaceholder ? _notConnected : const SizedBox.shrink();
+    }
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -2738,16 +2783,19 @@ class _SourceImportProgress extends ConsumerWidget {
         current == null || !jobsRunning
             ? null
             : playerWorkspaceAccountOperationKey(current);
-    final found = key == null ? null : ref.watch(
-      importJobsProvider.select((state) {
-        for (final job in state.jobs) {
-          if (!job.isOpen && job.seen) continue;
-          final task = job.task(key);
-          if (task != null) return (job: job, task: task);
-        }
-        return null;
-      }),
-    );
+    final found =
+        key == null
+            ? null
+            : ref.watch(
+              importJobsProvider.select((state) {
+                for (final job in state.jobs) {
+                  if (!job.isOpen && job.seen) continue;
+                  final task = job.task(key);
+                  if (task != null) return (job: job, task: task);
+                }
+                return null;
+              }),
+            );
     if (found == null) {
       final fallbackWidget = fallback;
       if (fallbackWidget == null) return const SizedBox.shrink();
@@ -3168,6 +3216,9 @@ class _OverviewTab extends StatelessWidget {
   Widget build(BuildContext context) {
     final sources = playerOverviewStatsSources(player);
     if (sources.isEmpty) {
+      if (isCompactWebLayout(context)) {
+        return _PrepNeedsGames(onSources: onGoToAccounts);
+      }
       return _InlineEmpty(
         icon: Icons.query_stats_outlined,
         title: 'No games to analyze yet',
@@ -3349,6 +3400,10 @@ class _AccountsTab extends ConsumerWidget {
 /// one source or the merged combined set.
 class _GamesTab extends HookConsumerWidget {
   const _GamesTab({
+    this.onGoToAccounts,
+    this.onChooseSource,
+    this.event,
+    this.clearEvent,
     required this.player,
     required this.gamesFilter,
     required this.preferredSourcePath,
@@ -3358,12 +3413,17 @@ class _GamesTab extends HookConsumerWidget {
 
   final PlayerWorkspacePlayer player;
   final LocalChessGameFilter gamesFilter;
+  final VoidCallback? onGoToAccounts;
+  final ValueChanged<String>? onChooseSource;
+  final String? event;
+  final VoidCallback? clearEvent;
   final String? preferredSourcePath;
   final int filterNonce;
   final ValueChanged<LocalChessGameFilter> onFilterChanged;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    if (isCompactWebLayout(context)) return _PhonePrepGames(tab: this);
     final sources = _statsSources(player);
     if (sources.isEmpty) {
       return const _InlineEmpty(
@@ -3455,6 +3515,7 @@ class _GamesTab extends HookConsumerWidget {
 class _EmbeddedLocalGames extends ConsumerWidget {
   const _EmbeddedLocalGames({
     super.key,
+    this.phonePrep,
     required this.path,
     required this.controller,
     this.revision = 0,
@@ -3465,6 +3526,7 @@ class _EmbeddedLocalGames extends ConsumerWidget {
   });
 
   final String path;
+  final PhonePrepToolbar? phonePrep;
   final LocalChessFilesViewController controller;
   final int revision;
   final LocalChessGameFilter? initialFilter;
@@ -3477,7 +3539,7 @@ class _EmbeddedLocalGames extends ConsumerWidget {
     final key = LocalDatabaseWorkspaceKey(path, revision: revision);
     final treeIndex =
         ref.watch(_cachedPlayerWorkspaceTreeIndexProvider(path)).valueOrNull;
-    final async = ref.watch(_playerWorkspaceGamesSourceProvider(key));
+    final async = ref.watch(playerWorkspaceGamesSourceProvider(key));
     return async.when(
       loading:
           () => const Center(
@@ -3488,14 +3550,28 @@ class _EmbeddedLocalGames extends ConsumerWidget {
             ),
           ),
       error:
-          (error, _) => _InlineEmpty(
-            icon: Icons.error_outline_rounded,
-            title: 'Could not open games',
-            subtitle: '$error',
-          ),
+          (error, _) =>
+              phonePrep == null
+                  ? _InlineEmpty(
+                    icon: Icons.error_outline_rounded,
+                    title: 'Could not open games',
+                    subtitle: '$error',
+                  )
+                  : SingleChildScrollView(
+                    padding: const EdgeInsets.all(16),
+                    child: _InlineEmpty(
+                      icon: Icons.error_outline_rounded,
+                      title: 'Could not open games',
+                      subtitle:
+                          'Download the games again from Sources or choose another account.',
+                      actionLabel: 'Choose source',
+                      onAction: phonePrep!.chooseSource,
+                    ),
+                  ),
       data:
           (source) => LocalChessFilesView(
-            key: ValueKey<Object?>(initialFilter),
+            key: phonePrep == null ? ValueKey<Object?>(initialFilter) : null,
+            phonePrep: phonePrep,
             selectedPath: path,
             onSelectPath: (_) {},
             stateOverride: LocalChessLibraryState(
@@ -3504,8 +3580,8 @@ class _EmbeddedLocalGames extends ConsumerWidget {
             ),
             onRefreshOverride: () async {
               PlayerPgnCatalog.instance.invalidate(path);
-              ref.invalidate(_playerWorkspaceGamesSourceProvider(key));
-              await ref.read(_playerWorkspaceGamesSourceProvider(key).future);
+              ref.invalidate(playerWorkspaceGamesSourceProvider(key));
+              await ref.read(playerWorkspaceGamesSourceProvider(key).future);
             },
             initialFilter: initialFilter,
             onFilterChanged: onFilterChanged,
@@ -3603,6 +3679,42 @@ class _BuildTreeTab extends HookConsumerWidget {
           .cancelCombinedDatabasePreparation(player.id);
     }
 
+    final phone = isCompactWebLayout(context);
+    if (phone && !hasAnyGames) {
+      return _PrepNeedsGames(onSources: onGoToAccounts);
+    }
+    final targets = <Widget>[
+      for (final choice in choices) ...[
+        if (choice.source == PlayerWorkspaceSource.combined &&
+            (combinedBuildQueued.value ||
+                (choice.target == null && canPrepareCombined)))
+          _PreparingCombinedTreeTargetCard(
+            choice: choice,
+            operation: preparationOperation,
+            queued: combinedBuildQueued.value,
+            onBuild: queueCombinedTreeBuild,
+            onStop: stopCombinedTreeBuild,
+          )
+        else if (choice.target case final target?)
+          _TreeTargetCard(
+            target: target,
+            preparationSide: side.value,
+            player: player,
+          )
+        else if (!phone || choice.needsSync)
+          _DisabledTreeTargetCard(choice: choice),
+        const SizedBox(height: 10),
+      ],
+    ];
+    if (phone) {
+      return _PhoneTrees(
+        side: side.value,
+        onChanged: (value) => side.value = value,
+        onSources: onGoToAccounts,
+        targets: targets,
+      );
+    }
+
     return DesktopScrollHost(
       child: ListView(
         padding: const EdgeInsets.all(18),
@@ -3637,27 +3749,7 @@ class _BuildTreeTab extends HookConsumerWidget {
             ),
             const SizedBox(height: 12),
           ],
-          for (final choice in choices) ...[
-            if (choice.source == PlayerWorkspaceSource.combined &&
-                (combinedBuildQueued.value ||
-                    (choice.target == null && canPrepareCombined)))
-              _PreparingCombinedTreeTargetCard(
-                choice: choice,
-                operation: preparationOperation,
-                queued: combinedBuildQueued.value,
-                onBuild: queueCombinedTreeBuild,
-                onStop: stopCombinedTreeBuild,
-              )
-            else if (choice.target case final target?)
-              _TreeTargetCard(
-                target: target,
-                preparationSide: side.value,
-                player: player,
-              )
-            else
-              _DisabledTreeTargetCard(choice: choice),
-            const SizedBox(height: 10),
-          ],
+          ...targets,
         ],
       ),
     );
@@ -4135,6 +4227,32 @@ class _TreeTargetCard extends HookConsumerWidget {
           .cancelOpeningTreeBuild(target.path);
     }
 
+    final action = LocalTreeActionButton(
+      progress: progress,
+      preparingBuild: startingBuild.value && progress?.isActive != true,
+      checkingCache: liveIndex == null && cachedIndexState.isLoading,
+      onOpen:
+          openingTreeIndex != null
+              ? () => _openLocalTree(
+                ref,
+                target,
+                openingTreeIndex,
+                preparationSide: preparationSide,
+                player: player,
+              )
+              : null,
+      onBuild: startBuild,
+      onCancel:
+          startingBuild.value || progress?.isActive == true ? stopBuild : null,
+    );
+    if (isCompactWebLayout(context)) {
+      return _PhoneTreeCard(
+        source: target.source,
+        title: target.account?.sourceName ?? 'All sources',
+        subtitle: '${_formatInt(target.gameCount)} games',
+        action: action,
+      );
+    }
     return DecoratedBox(
       decoration: BoxDecoration(
         color: kBackgroundColor.withValues(alpha: 0.45),
@@ -4173,26 +4291,7 @@ class _TreeTargetCard extends HookConsumerWidget {
                 ],
               ),
             ),
-            LocalTreeActionButton(
-              progress: progress,
-              preparingBuild: startingBuild.value && progress?.isActive != true,
-              checkingCache: liveIndex == null && cachedIndexState.isLoading,
-              onOpen:
-                  openingTreeIndex != null
-                      ? () => _openLocalTree(
-                        ref,
-                        target,
-                        openingTreeIndex,
-                        preparationSide: preparationSide,
-                        player: player,
-                      )
-                      : null,
-              onBuild: startBuild,
-              onCancel:
-                  startingBuild.value || progress?.isActive == true
-                      ? stopBuild
-                      : null,
-            ),
+            action,
           ],
         ),
       ),
@@ -4278,6 +4377,22 @@ class _PreparingCombinedTreeTargetCard extends StatelessWidget {
     final isPreparing = queued || operation != null;
     final progressValue =
         progress != null && progress > 0 && progress < 1 ? progress : null;
+    if (isCompactWebLayout(context)) {
+      return _PhoneTreeCard(
+        source: choice.source,
+        title: 'All sources',
+        subtitle:
+            isPreparing
+                ? operation?.message ?? 'Preparing games…'
+                : 'Combine downloaded games',
+        action: DesktopDialogButton(
+          key: const ValueKey('queue-combined-tree-build'),
+          label: queued ? 'Stop' : 'Build tree',
+          icon: queued ? Icons.stop_rounded : Icons.account_tree_outlined,
+          onPress: queued ? onStop : onBuild,
+        ),
+      );
+    }
     final preparationPercent = operation?.percent;
     final message =
         queued
@@ -4492,6 +4607,7 @@ class _DatabaseTarget {
 
 class _TreeChoice {
   const _TreeChoice({
+    this.needsSync = false,
     required this.source,
     required this.title,
     required this.disabledReason,
@@ -4501,6 +4617,7 @@ class _TreeChoice {
   final PlayerWorkspaceSource source;
   final String title;
   final String disabledReason;
+  final bool needsSync;
   final _DatabaseTarget? target;
 }
 
@@ -4791,6 +4908,7 @@ _TreeChoice _treeChoiceFor({
       source: source,
       title: title,
       disabledReason: 'Re-sync games first.',
+      needsSync: true,
     );
   }
   return _TreeChoice(
@@ -5471,8 +5589,7 @@ class _AddAccountChoiceDialog extends StatelessWidget {
       animation: animation,
       constraints: const BoxConstraints(maxWidth: 460),
       builder: (context, _) {
-        return Padding(
-          padding: const EdgeInsets.fromLTRB(22, 20, 22, 18),
+        return _PrepDialogBody(
           child: Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -5684,8 +5801,7 @@ class _ManualPgnDialogState extends State<_ManualPgnDialog> {
       animation: widget.animation,
       constraints: const BoxConstraints(maxWidth: 620, maxHeight: 720),
       builder: (context, _) {
-        return Padding(
-          padding: const EdgeInsets.fromLTRB(22, 20, 22, 18),
+        return _PrepDialogBody(
           child: Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -5793,8 +5909,7 @@ class _ConfirmRemoveAccountDialog extends StatelessWidget {
       animation: animation,
       constraints: const BoxConstraints(maxWidth: 430),
       builder: (context, _) {
-        return Padding(
-          padding: const EdgeInsets.fromLTRB(22, 20, 22, 18),
+        return _PrepDialogBody(
           child: Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -5827,8 +5942,7 @@ class _ConfirmRemoveAccountDialog extends StatelessWidget {
                 ),
               ),
               const SizedBox(height: 18),
-              Row(
-                mainAxisAlignment: MainAxisAlignment.end,
+              _PrepDialogActions(
                 children: [
                   DesktopDialogButton(
                     label: 'Cancel',
@@ -5877,8 +5991,7 @@ class _ConfirmReinstallAccountDialog extends StatelessWidget {
       animation: animation,
       constraints: const BoxConstraints(maxWidth: 450),
       builder: (context, _) {
-        return Padding(
-          padding: const EdgeInsets.fromLTRB(22, 20, 22, 18),
+        return _PrepDialogBody(
           child: Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -5911,8 +6024,7 @@ class _ConfirmReinstallAccountDialog extends StatelessWidget {
                 ),
               ),
               const SizedBox(height: 18),
-              Row(
-                mainAxisAlignment: MainAxisAlignment.end,
+              _PrepDialogActions(
                 children: [
                   DesktopDialogButton(
                     label: 'Cancel',
@@ -5999,8 +6111,7 @@ class _RenamePlayerDialogState extends State<_RenamePlayerDialog> {
       animation: widget.animation,
       constraints: const BoxConstraints(maxWidth: 440),
       builder: (context, _) {
-        return Padding(
-          padding: const EdgeInsets.fromLTRB(22, 20, 22, 18),
+        return _PrepDialogBody(
           child: Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -6040,8 +6151,7 @@ class _RenamePlayerDialogState extends State<_RenamePlayerDialog> {
                 ),
               ],
               const SizedBox(height: 18),
-              Row(
-                mainAxisAlignment: MainAxisAlignment.end,
+              _PrepDialogActions(
                 children: [
                   DesktopDialogButton(
                     label: 'Cancel',
@@ -6084,8 +6194,7 @@ class _ConfirmRemovePlayerDialog extends StatelessWidget {
       animation: animation,
       constraints: const BoxConstraints(maxWidth: 450),
       builder: (context, _) {
-        return Padding(
-          padding: const EdgeInsets.fromLTRB(22, 20, 22, 18),
+        return _PrepDialogBody(
           child: Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -6122,8 +6231,7 @@ class _ConfirmRemovePlayerDialog extends StatelessWidget {
                 ),
               ),
               const SizedBox(height: 18),
-              Row(
-                mainAxisAlignment: MainAxisAlignment.end,
+              _PrepDialogActions(
                 children: [
                   DesktopDialogButton(
                     label: 'Cancel',
@@ -6218,8 +6326,7 @@ class _ConnectAccountDialogState extends State<_ConnectAccountDialog> {
       animation: widget.animation,
       constraints: const BoxConstraints(maxWidth: 440),
       builder: (context, _) {
-        return Padding(
-          padding: const EdgeInsets.fromLTRB(22, 20, 22, 18),
+        return _PrepDialogBody(
           child: Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -6255,8 +6362,7 @@ class _ConnectAccountDialogState extends State<_ConnectAccountDialog> {
                 ),
               ],
               const SizedBox(height: 18),
-              Row(
-                mainAxisAlignment: MainAxisAlignment.end,
+              _PrepDialogActions(
                 children: [
                   DesktopDialogButton(
                     label: 'Cancel',
@@ -6455,8 +6561,7 @@ class _ConnectAccountsDialogState extends State<_ConnectAccountsDialog> {
       animation: widget.animation,
       constraints: const BoxConstraints(maxWidth: 460),
       builder: (context, _) {
-        return Padding(
-          padding: const EdgeInsets.fromLTRB(22, 20, 22, 18),
+        return _PrepDialogBody(
           child: Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -6505,8 +6610,7 @@ class _ConnectAccountsDialogState extends State<_ConnectAccountsDialog> {
               const SizedBox(height: 14),
               _buildStaged(),
               const SizedBox(height: 16),
-              Row(
-                mainAxisAlignment: MainAxisAlignment.end,
+              _PrepDialogActions(
                 children: [
                   DesktopDialogButton(
                     label: 'Cancel',
@@ -7305,8 +7409,7 @@ class _AddPlayerDialogState extends ConsumerState<_AddPlayerDialog> {
       animation: widget.animation,
       constraints: const BoxConstraints(maxWidth: 620, maxHeight: 640),
       builder: (context, _) {
-        return Padding(
-          padding: const EdgeInsets.fromLTRB(22, 20, 22, 18),
+        return _PrepDialogBody(
           child: Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -7337,7 +7440,9 @@ class _AddPlayerDialogState extends ConsumerState<_AddPlayerDialog> {
                 autofocus: true,
                 hintText:
                     lockedFideId == null
-                        ? 'Search ChessEver player or type a name'
+                        ? isCompactWebLayout(context)
+                            ? 'Search or enter a name'
+                            : 'Search ChessEver player or type a name'
                         : 'Search ChessEver FIDE $lockedFideId',
                 onChanged: _onQueryChanged,
               ),
@@ -7362,7 +7467,13 @@ class _AddPlayerDialogState extends ConsumerState<_AddPlayerDialog> {
               ],
               const SizedBox(height: 12),
               SizedBox(
-                height: 330,
+                height:
+                    isCompactWebLayout(context)
+                        ? (MediaQuery.sizeOf(context).height * 0.31).clamp(
+                          144.0,
+                          240.0,
+                        )
+                        : 330,
                 child:
                     _locked != null
                         ? DesktopAccessLockedSurface(

@@ -43,6 +43,7 @@ import 'package:chessever/desktop/state/active_board_game.dart';
 import 'package:chessever/desktop/state/board_pane_session.dart';
 import 'package:chessever/desktop/state/desktop_tabs.dart';
 import 'package:chessever/desktop/state/event_rail_games.dart';
+import 'package:chessever/desktop/state/live_round_board_follow.dart';
 import 'package:chessever/desktop/state/tournament_games.dart';
 import 'package:chessever/desktop/utils/desktop_smart_game_sections.dart';
 import 'package:chessever/desktop/widgets/adaptive_games_table.dart';
@@ -637,6 +638,18 @@ class _EventGamesTableState extends ConsumerState<EventGamesTable>
   /// [decideMatchPlayFocusFollow]); scoped to [_matchPlayFollowTabId].
   MatchPlayFollowState? _matchPlayFollow;
   String? _matchPlayFollowTabId;
+
+  /// Focus-follow bookkeeping for live-round same-board transitions (see
+  /// [decideLiveRoundBoardFollow]); scoped to [_liveRoundBoardFollowTabId].
+  LiveRoundBoardFollowState? _liveRoundBoardFollow;
+  String? _liveRoundBoardFollowTabId;
+
+  /// Tracks which rounds have already produced games in the active event rail
+  /// so a newly started round (Round 2, Round 3, …) expands automatically when
+  /// its pairings arrive without re-expanding rounds the user collapsed.
+  String? _knownPopulatedRoundsScope;
+  final Set<String> _knownPopulatedRoundIds = <String>{};
+  final Set<String> _userCollapsedRoundIds = <String>{};
 
   /// Ordered-row count behind the current window, so growth stops at the end
   /// of what is loaded instead of climbing forever.
@@ -1877,7 +1890,7 @@ class _EventGamesTableState extends ConsumerState<EventGamesTable>
   /// game of the same match gets its first move while the reader watches,
   /// open that game in this Board tab. The decision is
   /// [decideMatchPlayFocusFollow]; this only observes and acts on it.
-  void _followMatchPlayFocus({
+  bool _followMatchPlayFocus({
     required List<_EventRoundGroup> groups,
     required String activeTabId,
     required String? focusedGameId,
@@ -1892,7 +1905,7 @@ class _EventGamesTableState extends ConsumerState<EventGamesTable>
     }
     // A hidden rail keeps its last observation; a start that lands while the
     // reader is away is judged when the board is on screen again.
-    if (!watching) return;
+    if (!watching) return false;
     final focusId = focusedGameId?.trim() ?? '';
     List<MatchPlayGameFacts>? chronology;
     if (focusId.isNotEmpty) {
@@ -1916,9 +1929,9 @@ class _EventGamesTableState extends ConsumerState<EventGamesTable>
     );
     _matchPlayFollow = decision.state;
     final targetId = decision.followGameId;
-    if (targetId == null) return;
+    if (targetId == null) return false;
     final target = eventGames.where((game) => game.id == targetId).firstOrNull;
-    if (target == null) return;
+    if (target == null) return false;
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
       // Only the Board tab the reader is on, still on the game it was on, and
@@ -1945,6 +1958,177 @@ class _EventGamesTableState extends ConsumerState<EventGamesTable>
           activeArgs: activeArgs,
         ),
       );
+    });
+    return true;
+  }
+
+  /// Live-round same-board auto-follow: while live-watching board K of the
+  /// active round, automatically jump in place to board K of the next round
+  /// as soon as that round starts (keeping the live video stream mounted).
+  void _followLiveRoundSameBoard({
+    required List<_EventRoundGroup> groups,
+    required String activeTabId,
+    required String expandedRoundScope,
+    required String? focusedGameId,
+    required bool watching,
+    required List<TournamentGameSummary> eventGames,
+    required String tournamentTitle,
+    required BoardTabGameArgs? activeArgs,
+  }) {
+    if (_liveRoundBoardFollowTabId != activeTabId) {
+      _liveRoundBoardFollowTabId = activeTabId;
+      _liveRoundBoardFollow = null;
+    }
+    if (!watching) return;
+    final focusId = focusedGameId?.trim() ?? '';
+    if (focusId.isEmpty || groups.isEmpty) {
+      _liveRoundBoardFollow = null;
+      return;
+    }
+    final activeSourceStatus =
+        activeArgs?.gameId == focusId ? activeArgs?.sourceGame?.gameStatus : null;
+    final roundFacts = <LiveRoundBoardRoundFacts>[
+      for (final group in groups)
+        LiveRoundBoardRoundFacts(
+          roundId: group.id,
+          games: <LiveRoundBoardGameFacts>[
+            for (var index = 0; index < group.games.length; index++)
+              () {
+                final raw = group.games[index];
+                final current = _eventSummaryWithCurrentLiveUpdate(
+                  ref,
+                  raw,
+                  _railLatestLiveBatchKeys[raw.id],
+                );
+                final effectiveStatus =
+                    current.id == focusId &&
+                            activeSourceStatus != null &&
+                            activeSourceStatus.isFinished
+                        ? activeSourceStatus
+                        : current.status;
+                final isFinished = effectiveStatus.isFinished;
+                final isLive = effectiveStatus.isOngoing && !isFinished;
+                final isStarted =
+                    isLive ||
+                    isFinished ||
+                    current.hasStarted ||
+                    pgnHasMoves(current.pgn);
+                return LiveRoundBoardGameFacts(
+                  id: current.id,
+                  boardNumber: current.boardNumber,
+                  displayIndex: index + 1,
+                  isStarted: isStarted,
+                  isLive: isLive,
+                  isFinished: isFinished,
+                );
+              }(),
+          ],
+        ),
+    ];
+    final decision = decideLiveRoundBoardFollow(
+      previous: _liveRoundBoardFollow,
+      focusedGameId: focusId,
+      rounds: roundFacts,
+      isUserAnalysing:
+          () => boardTabHasUnsavedAnalysis(tabId: activeTabId, read: ref.read),
+    );
+    _liveRoundBoardFollow = decision.state;
+    final targetId = decision.followGameId;
+    if (targetId == null) return;
+    final target = eventGames.where((game) => game.id == targetId).firstOrNull;
+    if (target == null) return;
+    final targetRoundId = decision.followRoundId;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      if (ref.read(desktopTabsProvider).activeId != activeTabId) return;
+      final args = ref.read(boardTabGameArgsByTabIdProvider)[activeTabId];
+      if (_selectedGameIdForArgs(args) != focusId) return;
+      if (boardTabHasUnsavedAnalysis(tabId: activeTabId, read: ref.read)) {
+        return;
+      }
+      if (targetRoundId != null && targetRoundId.isNotEmpty) {
+        final notifier = ref.read(
+          _eventRailExpandedRoundsProvider(expandedRoundScope).notifier,
+        );
+        final currentExpanded = notifier.state;
+        if (currentExpanded != null &&
+            !currentExpanded.contains(targetRoundId)) {
+          notifier.state = Set<String>.unmodifiable(<String>{
+            ...currentExpanded,
+            targetRoundId,
+          });
+        }
+      }
+      unawaited(
+        _openEventGame(
+          ref: ref,
+          context: context,
+          container: ProviderScope.containerOf(context, listen: false),
+          kind: _GameListKind.event,
+          game: _eventSummaryWithCurrentLiveUpdate(
+            ref,
+            target,
+            _railLatestLiveBatchKeys[target.id],
+          ),
+          eventGames: eventGames,
+          tournamentTitle: tournamentTitle,
+          activeArgs: activeArgs,
+        ),
+      );
+    });
+  }
+
+  /// Automatically expands a newly started round at the top of the event rail
+  /// when its first games arrive while the spectator watches live.
+  void _autoExpandNewlyPopulatedRounds({
+    required String scope,
+    required List<_EventRoundGroup> roundGroups,
+    required Set<String> expandedRoundIds,
+  }) {
+    final currentPopulated = <String>{
+      for (final group in roundGroups)
+        if (group.games.isNotEmpty) group.id,
+    };
+    if (_knownPopulatedRoundsScope != scope) {
+      _knownPopulatedRoundsScope = scope;
+      _knownPopulatedRoundIds
+        ..clear()
+        ..addAll(currentPopulated);
+      _userCollapsedRoundIds.clear();
+      return;
+    }
+    if (currentPopulated.isEmpty) return;
+
+    // Rounds are ordered newest-first. Find the newest round that was already
+    // populated on the previous build; any round above it that just gained
+    // games is a newly started round.
+    final firstKnownIndex = roundGroups.indexWhere(
+      (group) => _knownPopulatedRoundIds.contains(group.id),
+    );
+    final newlyStartedToExpand = <String>[];
+    if (firstKnownIndex > 0) {
+      for (var i = 0; i < firstKnownIndex; i++) {
+        final group = roundGroups[i];
+        if (group.games.isEmpty) continue;
+        if (_knownPopulatedRoundIds.contains(group.id)) continue;
+        if (_userCollapsedRoundIds.contains(group.id)) continue;
+        if (!expandedRoundIds.contains(group.id)) {
+          newlyStartedToExpand.add(group.id);
+        }
+      }
+    }
+    _knownPopulatedRoundIds.addAll(currentPopulated);
+
+    if (newlyStartedToExpand.isEmpty) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || _knownPopulatedRoundsScope != scope) return;
+      final notifier = ref.read(
+        _eventRailExpandedRoundsProvider(scope).notifier,
+      );
+      final current = notifier.state ?? expandedRoundIds;
+      final next = <String>{...current, ...newlyStartedToExpand};
+      if (next.length == current.length) return;
+      notifier.state = Set<String>.unmodifiable(next);
     });
   }
 
@@ -2335,8 +2519,15 @@ class _EventGamesTableState extends ConsumerState<EventGamesTable>
             : allRoundGroups
                 .expand((round) => round.games)
                 .toList(growable: false);
+    final expandedRoundScope =
+        '$activeTabId:${eventRailProviderKey?.eventKey.tourId.trim() ?? eventTourId ?? resolved.title}';
+    final searchingGames =
+        isEventRail &&
+        eventView == _BoardEventRailView.games &&
+        !_search.isEmpty;
+    var matchPlayFollowed = false;
     if (knockoutEvent) {
-      _followMatchPlayFocus(
+      matchPlayFollowed = _followMatchPlayFocus(
         groups: allRoundGroups,
         activeTabId: activeTabId,
         focusedGameId: activeSelectedGameId,
@@ -2348,10 +2539,23 @@ class _EventGamesTableState extends ConsumerState<EventGamesTable>
     } else {
       _matchPlayFollow = null;
     }
-    final searchingGames =
+    if (!matchPlayFollowed &&
         isEventRail &&
-        eventView == _BoardEventRailView.games &&
-        !_search.isEmpty;
+        !searchingGames &&
+        effectiveArgs?.eventPlayerScope == null) {
+      _followLiveRoundSameBoard(
+        groups: allRoundGroups,
+        activeTabId: activeTabId,
+        expandedRoundScope: expandedRoundScope,
+        focusedGameId: activeSelectedGameId,
+        watching: isForegroundTab,
+        eventGames: allOrderedGames,
+        tournamentTitle: resolved.title,
+        activeArgs: effectiveArgs,
+      );
+    } else {
+      _liveRoundBoardFollow = null;
+    }
     final pageGames =
         searchingGames
             ? allOrderedGames
@@ -2422,8 +2626,6 @@ class _EventGamesTableState extends ConsumerState<EventGamesTable>
     // Open the selected game's round without moving its header out of sequence,
     // then preserve each user-controlled expansion. The event window bounds
     // how many rows are built and streamed at once for large broadcasts.
-    final expandedRoundScope =
-        '$activeTabId:${eventRailProviderKey?.eventKey.tourId.trim() ?? eventTourId ?? resolved.title}';
     final matchupExpansionState =
         isEventRail && !searchingGames
             ? ref.watch(_eventRailMatchupExpansionProvider(expandedRoundScope))
@@ -2450,6 +2652,13 @@ class _EventGamesTableState extends ConsumerState<EventGamesTable>
               ],
             )
             : const <String>{};
+    if (isEventRail && !searchingGames && isForegroundTab) {
+      _autoExpandNewlyPopulatedRounds(
+        scope: expandedRoundScope,
+        roundGroups: roundGroups,
+        expandedRoundIds: expandedRoundIds,
+      );
+    }
     final expandedByGroup = <String, bool>{
       for (final group in roundGroups)
         group.id:
@@ -2898,6 +3107,25 @@ class _EventGamesTableState extends ConsumerState<EventGamesTable>
                           hasEventRailPagination:
                               resolved.kind == _GameListKind.event &&
                               eventRailSnapshot != null,
+                          loadingRoundIds:
+                              eventRailValue?.loadingRoundIds ??
+                              const <String>{},
+                          failedRoundIds:
+                              eventRailValue?.failedRoundIds ??
+                              const <String>{},
+                          onLoadRoundGames:
+                              eventRailProviderKey != null &&
+                                      _eventRailWasActivated
+                                  ? (roundIds) => unawaited(
+                                    ref
+                                        .read(
+                                          eventRailGamesProvider(
+                                            eventRailProviderKey,
+                                          ).notifier,
+                                        )
+                                        .loadRoundGames(roundIds),
+                                  )
+                                  : null,
                           isLoadingMoreContinuation: isLoadingMoreContinuation,
                           continuationHasMore:
                               continuationSnapshot?.hasMore == true,
@@ -3167,6 +3395,9 @@ class _EventGamesTableState extends ConsumerState<EventGamesTable>
     required EventRailMatchupExpansionState matchupExpansionState,
     required _EventRailWindow? eventWindow,
     required bool hasEventRailPagination,
+    required Set<String> loadingRoundIds,
+    required Set<String> failedRoundIds,
+    required void Function(List<String> roundIds)? onLoadRoundGames,
     required bool isLoadingMoreContinuation,
     required bool continuationHasMore,
     required String? continuationLoadError,
@@ -3294,9 +3525,17 @@ class _EventGamesTableState extends ConsumerState<EventGamesTable>
                           };
                           if (expanded) {
                             nextExpandedRoundIds.remove(group.id);
+                            if (group.games.isNotEmpty) {
+                              _userCollapsedRoundIds.add(group.id);
+                            }
                           } else {
                             nextExpandedRoundIds.add(group.id);
+                            _userCollapsedRoundIds.remove(group.id);
                             _revealCombinedRound(group.id, eventGames);
+                            if (group.games.isEmpty &&
+                                group.catalogRoundIds.isNotEmpty) {
+                              onLoadRoundGames?.call(group.catalogRoundIds);
+                            }
                           }
                           ref
                               .read(
@@ -3320,6 +3559,25 @@ class _EventGamesTableState extends ConsumerState<EventGamesTable>
             ),
       );
       if (expanded) {
+        if (isEventRail && group.games.isEmpty) {
+          final roundIds = group.catalogRoundIds;
+          final isLoadingRound = roundIds.any(loadingRoundIds.contains);
+          final hasRoundError =
+              !isLoadingRound && roundIds.any(failedRoundIds.contains);
+          entry(
+            id: 'rail-empty-${group.id}',
+            build:
+                () => _EmptyEventRoundStatusRow(
+                  loading: isLoadingRound,
+                  failed: hasRoundError,
+                  upcoming: group.status == RoundStatus.upcoming,
+                  onRefresh:
+                      roundIds.isNotEmpty && onLoadRoundGames != null
+                          ? () => onLoadRoundGames(roundIds)
+                          : null,
+                ),
+          );
+        }
         for (final segment in group.displaySegments) {
           final matchupId = _eventRailMatchupId(group, segment);
           final segmentExpanded = eventRailMatchupIsExpanded(
@@ -4820,6 +5078,7 @@ class _EventRoundGroup {
     required this.games,
     this.pairingOnly = false,
     this.catalogOnly = false,
+    this.catalogRoundIds = const <String>[],
     this.segments,
   });
 
@@ -4841,6 +5100,10 @@ class _EventRoundGroup {
   /// no loaded rows yet. It renders as a collapsed heading, so the full round
   /// list is stable from first paint and nothing appears later.
   final bool catalogOnly;
+
+  /// Underlying Supabase round ids represented by this header, used to fetch
+  /// games on demand when a spectator expands an unloaded catalog round.
+  final List<String> catalogRoundIds;
 
   /// Matchup slices for team / knockout rounds; null for plain rounds.
   final List<_EventRoundSegment>? segments;
@@ -4873,6 +5136,7 @@ List<_EventRoundGroup> _roundGroupsInWindow(
           games: visible(group.games),
           pairingOnly: group.pairingOnly,
           catalogOnly: group.catalogOnly,
+          catalogRoundIds: group.catalogRoundIds,
           segments:
               group.segments == null
                   ? null
@@ -5200,9 +5464,14 @@ List<_EventRoundGroup> _catalogOrderedRoundGroups({
   final effectiveNow = now ?? DateTime.now();
   final seen = <String>{};
   final catalogRounds = <EventRailRoundMetadata>[];
+  final roundIdsByKey = <String, List<String>>{};
   for (final round in roundCatalog) {
-    if (round.id.trim().isEmpty) continue;
-    if (!seen.add(_catalogRoundKey(round))) continue;
+    final trimmedId = round.id.trim();
+    if (trimmedId.isEmpty) continue;
+    final key = _catalogRoundKey(round);
+    final ids = roundIdsByKey.putIfAbsent(key, () => <String>[]);
+    if (!ids.contains(trimmedId)) ids.add(trimmedId);
+    if (!seen.add(key)) continue;
     catalogRounds.add(round);
   }
   final orderedRounds = _orderEventRailRounds(
@@ -5214,6 +5483,9 @@ List<_EventRoundGroup> _catalogOrderedRoundGroups({
   final ordered = <_EventRoundGroup>[];
   for (final round in orderedRounds) {
     final key = _catalogRoundKey(round);
+    final catalogIds = List<String>.unmodifiable(
+      roundIdsByKey[key] ?? const <String>[],
+    );
     final rows = gamesByRoundKey[key] ?? const <TournamentGameSummary>[];
     if (rows.isEmpty) {
       ordered.add(
@@ -5227,6 +5499,7 @@ List<_EventRoundGroup> _catalogOrderedRoundGroups({
           startsAt: round.startsAt,
           games: const <TournamentGameSummary>[],
           catalogOnly: true,
+          catalogRoundIds: catalogIds,
         ),
       );
       continue;
@@ -6739,6 +7012,129 @@ Future<void> _openEventGame({
     if (!stillOwnsOpen()) return;
   }
 
+  GamesTourModel? fallbackSourceGameFor(TournamentGameSummary summary) =>
+      summary.tourId.trim().isEmpty
+          ? null
+          : gamesTourModelFromTournamentSummary(
+            summary,
+            source: activeArgs?.sourceGame?.source ?? GameSource.supabase,
+          );
+
+  // Event-rail switches replace the active board immediately from the summary
+  // we already hold (avoiding a blanking wait or stream teardown), then
+  // hydrate the full PGN + authoritative row into the same tab in place.
+  if (kind == _GameListKind.event && !inNewTab && !inNewWindow) {
+    final immediatePgn = game.pgn?.trim() ?? '';
+    if (activeArgs?.eventPlayerScope == null) {
+      ownerContainer.read(tournamentGamesProvider.notifier).markActive(game.id);
+    }
+    final initialArgs = BoardTabGameArgs(
+      gameId: game.id,
+      pgn: immediatePgn,
+      label:
+          activeArgs?.eventPlayerScope != null
+              ? (activeArgs!.eventPlayerScope!).title
+              : game.name.isEmpty
+              ? '${game.whitePlayer} vs ${game.blackPlayer}'
+              : game.name,
+      whiteName: game.whitePlayer,
+      blackName: game.blackPlayer,
+      whiteFederation: game.whiteFederation,
+      blackFederation: game.blackFederation,
+      whiteTitle: game.whiteTitle,
+      blackTitle: game.blackTitle,
+      whiteRating: game.whiteRating,
+      blackRating: game.blackRating,
+      whiteFideId: game.whiteFideId,
+      blackFideId: game.blackFideId,
+      fenSeed: game.fen,
+      sourceGame: fallbackSourceGameFor(game),
+      eventBroadcastId: activeArgs?.eventBroadcastId,
+      viewSource: activeArgs?.viewSource ?? ChessboardView.tour,
+      tournamentTitle: tournamentTitle,
+      eventGames: eventGames,
+      eventGamesKey: eventGamesKeyForSummary(game, activeArgs),
+      eventGamesContinuation: activeArgs?.eventGamesContinuation,
+      eventPlayerScope: activeArgs?.eventPlayerScope,
+      routeTitle: activeArgs?.routeTitle ?? '',
+      routeGames: activeArgs?.routeGames ?? const <TournamentGameSummary>[],
+      routeGamesContinuation: activeArgs?.routeGamesContinuation,
+      gameListSelectedId: game.id,
+      accessContext: railAccess,
+    );
+    final tabId = openBoardGameTabFromContainer(
+      ownerContainer,
+      initialArgs,
+      focus: true,
+      reuseExisting: false,
+      replaceActive: true,
+    );
+    if (gameRepository == null || tabId.isEmpty) return;
+
+    final openSeed = await _resolveEventGameOpenSeed(
+      gameRepository: gameRepository,
+      game: game,
+    );
+    if (!ownerContext.mounted ||
+        !identical(_railOpenRequestByContainer[ownerContainer], request)) {
+      return;
+    }
+    final openGame = openSeed.game;
+    final hydratedPgn = openGame.pgn?.trim() ?? '';
+    final hydratedSource = openSeed.sourceGame;
+    ownerContainer.read(boardTabGameArgsByTabIdProvider.notifier).update((
+      tabs,
+    ) {
+      final current = tabs[tabId];
+      if (current == null || current.gameId != game.id) return tabs;
+      final shouldUpdatePgn =
+          hydratedPgn.isNotEmpty &&
+          hydratedPgn != current.pgn.trim() &&
+          (pgnHasMoves(hydratedPgn) || !pgnHasMoves(current.pgn));
+      final hydratedFen = openGame.fen?.trim();
+      final shouldUpdateFen =
+          hydratedFen != null &&
+          hydratedFen.isNotEmpty &&
+          hydratedFen != current.fenSeed?.trim();
+      final shouldUpdateSource =
+          hydratedSource != null && current.sourceGame != hydratedSource;
+      final hydratedEventGames = _replaceEventSummary(
+        current.eventGames,
+        openGame,
+      );
+      if (!shouldUpdatePgn &&
+          !shouldUpdateFen &&
+          !shouldUpdateSource &&
+          identical(hydratedEventGames, current.eventGames)) {
+        return tabs;
+      }
+      return <String, BoardTabGameArgs>{
+        ...tabs,
+        tabId: current.copyWith(
+          retainedSeedIdentity: current.retainedSeedIdentity ?? current,
+          pgn: shouldUpdatePgn ? hydratedPgn : null,
+          fenSeed: shouldUpdateFen ? hydratedFen : null,
+          sourceGame: shouldUpdateSource ? hydratedSource : null,
+          whiteName: openGame.whitePlayer,
+          blackName: openGame.blackPlayer,
+          whiteFederation: openGame.whiteFederation,
+          blackFederation: openGame.blackFederation,
+          whiteTitle: openGame.whiteTitle,
+          blackTitle: openGame.blackTitle,
+          whiteRating: openGame.whiteRating,
+          blackRating: openGame.blackRating,
+          whiteFideId: openGame.whiteFideId,
+          blackFideId: openGame.blackFideId,
+          eventGames:
+              identical(hydratedEventGames, current.eventGames)
+                  ? null
+                  : hydratedEventGames,
+        ),
+      };
+    });
+    return;
+  }
+
   final openSeed =
       gameRepository == null
           ? _EventGameOpenSeed(game: localGame)
@@ -6855,7 +7251,7 @@ Future<void> _openEventGame({
       blackFideId: openGame.blackFideId,
       fenSeed: openGame.fen,
       initialFen: activeArgs?.initialFen ?? openGame.fen,
-      sourceGame: openSeed.sourceGame,
+      sourceGame: openSeed.sourceGame ?? fallbackSourceGameFor(openGame),
       eventBroadcastId: activeArgs?.eventBroadcastId,
       viewSource: activeArgs?.viewSource ?? ChessboardView.tour,
       tournamentTitle: _eventTitleForGame(openGame, activeArgs),
@@ -6911,7 +7307,7 @@ Future<void> _openEventGame({
     whiteFideId: openGame.whiteFideId,
     blackFideId: openGame.blackFideId,
     fenSeed: openGame.fen,
-    sourceGame: openSeed.sourceGame,
+    sourceGame: openSeed.sourceGame ?? fallbackSourceGameFor(openGame),
     eventBroadcastId: activeArgs?.eventBroadcastId,
     viewSource: activeArgs?.viewSource ?? ChessboardView.tour,
     tournamentTitle: tournamentTitle,
@@ -7810,6 +8206,81 @@ class _BoardEventRailTabState extends State<_BoardEventRailTab> {
             ),
           ),
         ),
+      ),
+    );
+  }
+}
+
+class _EmptyEventRoundStatusRow extends StatelessWidget {
+  const _EmptyEventRoundStatusRow({
+    required this.loading,
+    required this.failed,
+    required this.upcoming,
+    this.onRefresh,
+  });
+
+  final bool loading;
+  final bool failed;
+  final bool upcoming;
+  final VoidCallback? onRefresh;
+
+  @override
+  Widget build(BuildContext context) {
+    final label =
+        loading
+            ? 'Loading games…'
+            : failed
+            ? 'Could not load games.'
+            : upcoming
+            ? 'Waiting for pairings…'
+            : 'No games published yet.';
+    final actionLabel = failed ? 'Retry' : 'Refresh';
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(12, 8, 12, 10),
+      child: Row(
+        children: [
+          if (loading) ...[
+            const SizedBox(
+              width: 12,
+              height: 12,
+              child: CircularProgressIndicator(
+                strokeWidth: 1.6,
+                color: kWhiteColor70,
+              ),
+            ),
+            const SizedBox(width: 8),
+          ],
+          Expanded(
+            child: Text(
+              label,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(color: kWhiteColor70, fontSize: 12),
+            ),
+          ),
+          if (!loading && onRefresh != null)
+            MouseRegion(
+              cursor: SystemMouseCursors.click,
+              child: GestureDetector(
+                behavior: HitTestBehavior.opaque,
+                onTap: onRefresh,
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 6,
+                    vertical: 2,
+                  ),
+                  child: Text(
+                    actionLabel,
+                    style: const TextStyle(
+                      color: kPrimaryColor,
+                      fontSize: 12,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                ),
+              ),
+            ),
+        ],
       ),
     );
   }

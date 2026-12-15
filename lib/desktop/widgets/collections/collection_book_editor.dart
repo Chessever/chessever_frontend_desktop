@@ -17,8 +17,11 @@ import 'package:flutter/services.dart';
 import 'package:forui/forui.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
+import 'package:chessever/desktop/services/collection_offer_publisher.dart';
 import 'package:chessever/desktop/services/collection_publisher.dart';
 import 'package:chessever/desktop/services/library_book_publication.dart';
+import 'package:chessever/desktop/widgets/collections/collection_admin_review_view.dart'
+    show collectionWaitingLabel;
 import 'package:chessever/desktop/widgets/collections/collection_book_import.dart';
 import 'package:chessever/desktop/widgets/collections/collection_book_stats.dart';
 import 'package:chessever/desktop/widgets/collections/collection_sections_editor.dart';
@@ -40,10 +43,11 @@ const _headingStyle = TextStyle(
 );
 
 /// Opens the editor for [bookId]. Answers whether anything changed, so
-/// the own-books list can be read again.
+/// the own-books or review list can be read again.
 Future<bool> showCollectionBookEditor(
   BuildContext context, {
   required String bookId,
+  bool isSuperadmin = false,
 }) async {
   final changed = await showGeneralDialog<bool>(
     context: context,
@@ -54,7 +58,10 @@ Future<bool> showCollectionBookEditor(
     pageBuilder:
         (_, _, _) => FTheme(
           data: FThemes.zinc.dark,
-          child: _CollectionBookEditor(bookId: bookId),
+          child: _CollectionBookEditor(
+            bookId: bookId,
+            isSuperadmin: isSuperadmin,
+          ),
         ),
   );
   return changed ?? false;
@@ -79,9 +86,13 @@ class _CoAuthorRow {
 }
 
 class _CollectionBookEditor extends ConsumerStatefulWidget {
-  const _CollectionBookEditor({required this.bookId});
+  const _CollectionBookEditor({
+    required this.bookId,
+    this.isSuperadmin = false,
+  });
 
   final String bookId;
+  final bool isSuperadmin;
 
   @override
   ConsumerState<_CollectionBookEditor> createState() =>
@@ -100,6 +111,7 @@ class _CollectionBookEditorState extends ConsumerState<_CollectionBookEditor> {
   final _foreword = TextEditingController();
   final _slug = TextEditingController();
   final _annotator = TextEditingController();
+  final _reviewNote = TextEditingController();
   final List<_CoAuthorRow> _coAuthors = [];
 
   PublisherBookDetail? _detail;
@@ -114,10 +126,24 @@ class _CollectionBookEditorState extends ConsumerState<_CollectionBookEditor> {
   bool _confirmArchive = false;
   bool _confirmRemoveCover = false;
   bool _confirmRemovePhoto = false;
+  bool _sendingBack = false;
+  String? _reviewNoteError;
+  bool _gamesOpen = false;
+  bool _gamesLoading = false;
+  List<CollectionGameCopyRow> _games = const [];
+  int _gamesTotal = 0;
+  String? _gamesError;
+  String? _expandedGameId;
+  final Map<String, String> _gamePgns = {};
+  String? _loadingPgnId;
+  String? _pgnError;
   Uint8List? _coverPreview;
   Uint8List? _photoPreview;
 
   bool get _frozen => _detail?.isArchived ?? false;
+  bool get _isSuperadmin =>
+      widget.isSuperadmin ||
+      (ref.read(publisherIdentityProvider).valueOrNull?.isSuperadmin ?? false);
 
   @override
   void initState() {
@@ -139,6 +165,7 @@ class _CollectionBookEditorState extends ConsumerState<_CollectionBookEditor> {
       _foreword,
       _slug,
       _annotator,
+      _reviewNote,
     ]) {
       controller.dispose();
     }
@@ -208,6 +235,10 @@ class _CollectionBookEditorState extends ConsumerState<_CollectionBookEditor> {
     _confirmArchive = false;
     _confirmRemoveCover = false;
     _confirmRemovePhoto = false;
+    if (!detail.inReview) {
+      _sendingBack = false;
+      _reviewNoteError = null;
+    }
   }
 
   String _words(Object e) =>
@@ -369,7 +400,7 @@ class _CollectionBookEditorState extends ConsumerState<_CollectionBookEditor> {
         _busy = false;
         _changed = true;
         _notice =
-            wasPublished
+            wasPublished && !_isSuperadmin
                 ? 'Saved. ChessEver reviews the change before readers see it again.'
                 : 'Collection saved.';
       });
@@ -403,9 +434,120 @@ class _CollectionBookEditorState extends ConsumerState<_CollectionBookEditor> {
       });
     } catch (e) {
       if (!mounted) return;
+      final stale = e is CollectionPublisherException && e.statusCode == 409;
+      if (stale) {
+        try {
+          final fresh = await ref
+              .read(collectionPublisherProvider)
+              .loadBook(widget.bookId);
+          if (mounted) {
+            setState(() {
+              _applyDetail(fresh);
+              _busy = false;
+              _changed = true;
+              _error = _words(e);
+            });
+            return;
+          }
+        } catch (_) {
+          // Fall through and surface the conflict error directly.
+        }
+      }
       setState(() {
         _busy = false;
         _error = _words(e);
+      });
+    }
+  }
+
+  Future<void> _approveAndPublish(PublisherBookDetail detail) => _lifecycle(
+    (p) => p.publishBook(
+      widget.bookId,
+      ifUpdatedAt: detail.inReview ? detail.updatedAt : null,
+      ifPending: detail.inReview,
+    ),
+    done:
+        detail.inReview
+            ? 'Approved and published. Readers can now see this collection.'
+            : 'Published. Readers can now see this collection.',
+  );
+
+  Future<void> _submitRequestChanges() async {
+    final text = _reviewNote.text.trim();
+    if (text.isEmpty) {
+      setState(() => _reviewNoteError = 'Say what needs to change.');
+      return;
+    }
+    setState(() => _reviewNoteError = null);
+    await _lifecycle(
+      (p) => p.requestChanges(widget.bookId, note: text),
+      done:
+          'Sent back to the author with your note. It is a private draft again.',
+    );
+    if (!mounted) return;
+    if (_error == null) {
+      _reviewNote.clear();
+      setState(() => _sendingBack = false);
+    }
+  }
+
+  Future<void> _loadGames({bool more = false}) async {
+    if (_gamesLoading) return;
+    setState(() {
+      _gamesLoading = true;
+      _gamesError = null;
+    });
+    try {
+      final page = await ref
+          .read(collectionPublisherProvider)
+          .listBookGames(
+            widget.bookId,
+            limit: 25,
+            offset: more ? _games.length : 0,
+          );
+      if (!mounted) return;
+      setState(() {
+        _games = more ? [..._games, ...page.items] : page.items;
+        _gamesTotal = page.total;
+        _gamesLoading = false;
+      });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _gamesLoading = false;
+        _gamesError = _words(e);
+      });
+    }
+  }
+
+  Future<void> _toggleGamePgn(String gameId) async {
+    if (_expandedGameId == gameId) {
+      setState(() {
+        _expandedGameId = null;
+        _pgnError = null;
+      });
+      return;
+    }
+    setState(() {
+      _expandedGameId = gameId;
+      _pgnError = null;
+    });
+    if (_gamePgns.containsKey(gameId)) return;
+    setState(() => _loadingPgnId = gameId);
+    try {
+      final pgn = await ref
+          .read(collectionPublisherProvider)
+          .getGamePgn(widget.bookId, gameId);
+      if (!mounted) return;
+      setState(() {
+        _gamePgns[gameId] = pgn;
+        if (_loadingPgnId == gameId) _loadingPgnId = null;
+      });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        if (_loadingPgnId == gameId) _loadingPgnId = null;
+        _pgnError = _words(e);
       });
     }
   }
@@ -450,7 +592,7 @@ class _CollectionBookEditorState extends ConsumerState<_CollectionBookEditor> {
       if (!mounted) return;
       setState(() => _coverBusy = false);
       await _reloadAfterContentChange(
-        wasPublished
+        wasPublished && !_isSuperadmin
             ? 'Cover saved. The collection is back in review until ChessEver approves it.'
             : 'Cover saved.',
       );
@@ -504,7 +646,7 @@ class _CollectionBookEditorState extends ConsumerState<_CollectionBookEditor> {
       if (!mounted) return;
       setState(() => _photoBusy = false);
       await _reloadAfterContentChange(
-        wasPublished
+        wasPublished && !_isSuperadmin
             ? 'Author photo saved. The collection is back in review until ChessEver approves it.'
             : 'Author photo saved.',
       );
@@ -539,6 +681,11 @@ class _CollectionBookEditorState extends ConsumerState<_CollectionBookEditor> {
 
   @override
   Widget build(BuildContext context) {
+    // Watch identity so superadmin controls appear as soon as /me resolves.
+    final isSuperadmin =
+        widget.isSuperadmin ||
+        (ref.watch(publisherIdentityProvider).valueOrNull?.isSuperadmin ??
+            false);
     final size = MediaQuery.sizeOf(context);
     final detail = _detail;
     return PopScope(
@@ -552,7 +699,10 @@ class _CollectionBookEditorState extends ConsumerState<_CollectionBookEditor> {
         child: Focus(
           autofocus: true,
           child: FDialog.raw(
-            semanticsLabel: 'Edit collection',
+            semanticsLabel:
+                isSuperadmin && (detail?.inReview ?? false)
+                    ? 'Review collection'
+                    : 'Edit collection',
             constraints: BoxConstraints(
               maxWidth: 960,
               maxHeight: size.height - 48,
@@ -570,6 +720,8 @@ class _CollectionBookEditorState extends ConsumerState<_CollectionBookEditor> {
                             child: Text(
                               detail == null
                                   ? 'Edit collection'
+                                  : isSuperadmin && detail.inReview
+                                  ? 'Review submission'
                                   : detail.isPublished
                                   ? 'Edit collection'
                                   : 'Publish collection',
@@ -645,16 +797,22 @@ class _CollectionBookEditorState extends ConsumerState<_CollectionBookEditor> {
 
   Widget _body(PublisherBookDetail detail) {
     final own = detail.ownBook;
+    final staff = _isSuperadmin;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Text(own.stageLine, style: _headingStyle),
-        if (detail.changesRequested && detail.review.note.isNotEmpty) ...[
-          const SizedBox(height: 6),
-          Text(detail.review.note, style: _noteStyle),
+        if (staff) ...[
+          _staffReviewPanel(detail),
+          const SizedBox(height: 14),
+        ] else ...[
+          Text(own.stageLine, style: _headingStyle),
+          if (detail.changesRequested && detail.review.note.isNotEmpty) ...[
+            const SizedBox(height: 6),
+            Text(detail.review.note, style: _noteStyle),
+          ],
+          const SizedBox(height: 10),
         ],
-        const SizedBox(height: 10),
-        _lifecycleRow(detail),
+        _lifecycleRow(detail, staff: staff),
         if (_confirmUnpublish)
           _confirmRow(
             'Remove this collection from Collections? Your saved collection details will remain.',
@@ -678,10 +836,12 @@ class _CollectionBookEditorState extends ConsumerState<_CollectionBookEditor> {
         const SizedBox(height: 18),
         const Text('Details', style: _headingStyle),
         const SizedBox(height: 4),
-        const Text(
-          'Everything is needed to submit unless marked Optional. Saving '
-          'a change to a published collection takes it out of Collections '
-          'until ChessEver approves it again.',
+        Text(
+          staff
+              ? 'Edit metadata directly. As a superadmin, saving changes on a published collection keeps it live.'
+              : 'Everything is needed to submit unless marked Optional. Saving '
+                  'a change to a published collection takes it out of Collections '
+                  'until ChessEver approves it again.',
           style: _noteStyle,
         ),
         const SizedBox(height: 14),
@@ -775,7 +935,9 @@ class _CollectionBookEditorState extends ConsumerState<_CollectionBookEditor> {
             if (offerChanged && !_hasUnsavedDetails) {
               unawaited(
                 _reloadAfterContentChange(
-                  'Saved. ChessEver reviews the new offer before readers see it again.',
+                  _isSuperadmin
+                      ? 'Offer and pricing saved.'
+                      : 'Saved. ChessEver reviews the new offer before readers see it again.',
                 ),
               );
             }
@@ -801,7 +963,7 @@ class _CollectionBookEditorState extends ConsumerState<_CollectionBookEditor> {
                   deleteIds: deleteIds,
                 );
             await _reloadAfterContentChange(
-              wasPublished
+              wasPublished && !_isSuperadmin
                   ? 'Contents saved. The collection is back in review until ChessEver approves it.'
                   : 'Contents saved.',
             );
@@ -814,12 +976,16 @@ class _CollectionBookEditorState extends ConsumerState<_CollectionBookEditor> {
           enabled: !_busy && !_frozen,
           onImported: () async {
             await _reloadAfterContentChange(
-              detail.isPublished
+              detail.isPublished && !_isSuperadmin
                   ? 'Imported. The collection is back in review until ChessEver approves it.'
                   : 'Imported.',
             );
           },
         ),
+        if (detail.collection.gameCount > 0) ...[
+          const SizedBox(height: 22),
+          _gamesPreviewSection(detail),
+        ],
         const SizedBox(height: 22),
         const Text('Readers and sales', style: _headingStyle),
         const SizedBox(height: 10),
@@ -866,7 +1032,475 @@ class _CollectionBookEditorState extends ConsumerState<_CollectionBookEditor> {
     );
   }
 
-  Widget _lifecycleRow(PublisherBookDetail detail) {
+  Widget _staffReviewPanel(PublisherBookDetail detail) {
+    final issues = detail.publicationIssues;
+    final offer = detail.offer;
+    final canApprove = !_busy && !_hasUnsavedDetails && issues.isEmpty;
+    final accent =
+        detail.inReview
+            ? kPrimaryColor
+            : detail.changesRequested
+            ? kRedColor
+            : detail.isPublished
+            ? kGreenColor2
+            : kDividerColor;
+    final subtitle =
+        detail.inReview
+            ? [
+              if (detail.createdBy?.trim().isNotEmpty ?? false)
+                'Submitted by ${detail.createdBy!.trim()}',
+              collectionWaitingLabel(detail.review.submittedAt),
+            ].join(' · ')
+            : detail.isPublished
+            ? [
+              'Live in Collections',
+              if (detail.publishedBy?.trim().isNotEmpty ?? false)
+                'approved by ${detail.publishedBy!.trim()}',
+            ].join(' · ')
+            : detail.ownBook.stageLine;
+
+    return Container(
+      key: const ValueKey('superadmin-review-panel'),
+      padding: const EdgeInsets.fromLTRB(16, 14, 16, 14),
+      decoration: BoxDecoration(
+        color:
+            detail.inReview
+                ? kPrimaryColor.withValues(alpha: 0.08)
+                : kWhiteColor.withValues(alpha: 0.03),
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(
+          color: detail.inReview ? accent.withValues(alpha: 0.35) : kDividerColor,
+        ),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            children: [
+              Icon(
+                detail.inReview
+                    ? Icons.fact_check_outlined
+                    : detail.isPublished
+                    ? Icons.check_circle_outline_rounded
+                    : detail.changesRequested
+                    ? Icons.edit_note_rounded
+                    : Icons.menu_book_outlined,
+                size: 18,
+                color: detail.inReview || detail.isPublished || detail.changesRequested
+                    ? accent
+                    : kWhiteColor70,
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      detail.inReview
+                          ? 'Pending review · Superadmin decision'
+                          : 'Superadmin · ${detail.ownBook.statusLabel}',
+                      style: const TextStyle(
+                        color: kWhiteColor,
+                        fontSize: 14,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                    const SizedBox(height: 2),
+                    Text(subtitle, style: _noteStyle),
+                  ],
+                ),
+              ),
+            ],
+          ),
+          if (offer != null) ...[
+            const SizedBox(height: 12),
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+              decoration: BoxDecoration(
+                color: kBlack2Color,
+                borderRadius: BorderRadius.circular(8),
+                border: Border.all(color: kDividerColor),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Text(
+                    'What readers get',
+                    style: TextStyle(
+                      color: kWhiteColor,
+                      fontSize: 12,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                  const SizedBox(height: 4),
+                  Text(
+                    'Access & price: ${collectionOfferSummary(offer)} · '
+                    '${detail.collection.gameCount} '
+                    '${detail.collection.gameCount == 1 ? 'game' : 'games'}',
+                    style: _noteStyle,
+                  ),
+                  const SizedBox(height: 2),
+                  Text(
+                    'PGN policy: ${collectionCopySummary(offer.copyRules)}',
+                    style: _noteStyle,
+                  ),
+                ],
+              ),
+            ),
+          ],
+          if (detail.changesRequested && detail.review.note.isNotEmpty) ...[
+            const SizedBox(height: 10),
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+              decoration: BoxDecoration(
+                color: kRedColor.withValues(alpha: 0.08),
+                borderRadius: BorderRadius.circular(8),
+                border: Border.all(color: kRedColor.withValues(alpha: 0.3)),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Text(
+                    'Sent back to author',
+                    style: TextStyle(
+                      color: kRedColor,
+                      fontSize: 12,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                  const SizedBox(height: 4),
+                  Text(detail.review.note, style: _noteStyle),
+                ],
+              ),
+            ),
+          ],
+          if (!detail.isPublished && issues.isNotEmpty) ...[
+            const SizedBox(height: 10),
+            Text(
+              'Before publishing, add ${issues.join(', ')} in Details.',
+              style: const TextStyle(color: kRedColor, fontSize: 12),
+            ),
+          ],
+          if (!detail.isPublished && detail.collection.gameCount == 0) ...[
+            const SizedBox(height: 6),
+            const Text(
+              'Heads up: this collection has 0 games imported yet.',
+              style: _noteStyle,
+            ),
+          ],
+          if (detail.inReview) ...[
+            const SizedBox(height: 12),
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: [
+                DesktopToolbarPillButton(
+                  key: const ValueKey('superadmin-approve-button'),
+                  label: 'Approve & publish',
+                  icon: Icons.check_circle_outline_rounded,
+                  height: 30,
+                  tone: DesktopToolbarPillTone.primary,
+                  onPress:
+                      canApprove ? () => _approveAndPublish(detail) : null,
+                  tooltip:
+                      _hasUnsavedDetails
+                          ? 'Save your edits in Details first'
+                          : issues.isNotEmpty
+                          ? 'Add ${issues.join(', ')} first'
+                          : 'Approve this submission and publish it to Collections',
+                ),
+                DesktopToolbarPillButton(
+                  key: const ValueKey('superadmin-request-changes-button'),
+                  label: _sendingBack ? 'Cancel note' : 'Request changes',
+                  icon: Icons.edit_note_rounded,
+                  height: 30,
+                  onPress:
+                      _busy
+                          ? null
+                          : () => setState(() {
+                            _sendingBack = !_sendingBack;
+                            _reviewNoteError = null;
+                          }),
+                ),
+              ],
+            ),
+            if (_sendingBack) ...[
+              const SizedBox(height: 12),
+              FTextFormField(
+                key: const ValueKey('superadmin-review-note-field'),
+                controller: _reviewNote,
+                enabled: !_busy,
+                label: const Text('What needs to change'),
+                hint:
+                    'The author reads this note next to their collection and can edit and resubmit.',
+                maxLines: 3,
+                minLines: 3,
+                maxLength: 1000,
+                maxLengthEnforcement: MaxLengthEnforcement.enforced,
+                onChange: (_) {
+                  if (_reviewNoteError != null) {
+                    setState(() => _reviewNoteError = null);
+                  } else {
+                    setState(() {});
+                  }
+                },
+              ),
+              if (_reviewNoteError != null) ...[
+                const SizedBox(height: 4),
+                Text(
+                  _reviewNoteError!,
+                  style: const TextStyle(color: kRedColor, fontSize: 12),
+                ),
+              ],
+              const SizedBox(height: 8),
+              Row(
+                children: [
+                  DesktopDialogButton(
+                    key: const ValueKey('superadmin-send-back-confirm'),
+                    label: 'Send back to author',
+                    tone: DesktopDialogButtonTone.danger,
+                    onPress: _busy ? null : _submitRequestChanges,
+                  ),
+                  const SizedBox(width: 8),
+                  DesktopDialogButton(
+                    label: 'Cancel',
+                    tone: DesktopDialogButtonTone.ghost,
+                    onPress:
+                        _busy
+                            ? null
+                            : () => setState(() {
+                              _sendingBack = false;
+                              _reviewNoteError = null;
+                            }),
+                  ),
+                  const Spacer(),
+                  Text(
+                    '${_reviewNote.text.length} / 1000',
+                    style: _noteStyle,
+                  ),
+                ],
+              ),
+            ],
+          ] else if (!detail.isPublished && !detail.isArchived) ...[
+            const SizedBox(height: 12),
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: [
+                DesktopToolbarPillButton(
+                  key: const ValueKey('superadmin-publish-draft-button'),
+                  label: 'Publish collection',
+                  icon: Icons.publish_rounded,
+                  height: 30,
+                  tone: DesktopToolbarPillTone.primary,
+                  onPress:
+                      canApprove ? () => _approveAndPublish(detail) : null,
+                  tooltip:
+                      _hasUnsavedDetails
+                          ? 'Save your edits in Details first'
+                          : issues.isNotEmpty
+                          ? 'Add ${issues.join(', ')} first'
+                          : 'Publish this draft directly to Collections',
+                ),
+              ],
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+
+  Widget _gamesPreviewSection(PublisherBookDetail detail) {
+    return Container(
+      padding: const EdgeInsets.fromLTRB(16, 14, 16, 14),
+      decoration: BoxDecoration(
+        color: kWhiteColor.withValues(alpha: 0.03),
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(color: kDividerColor),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            children: [
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'Games preview (${detail.collection.gameCount})',
+                      style: _headingStyle,
+                    ),
+                    const SizedBox(height: 2),
+                    const Text(
+                      'Inspect games and their PGN annotations before publishing.',
+                      style: _noteStyle,
+                    ),
+                  ],
+                ),
+              ),
+              DesktopToolbarPillButton(
+                label: _gamesOpen ? 'Hide games' : 'Inspect games',
+                icon:
+                    _gamesOpen
+                        ? Icons.expand_less_rounded
+                        : Icons.visibility_outlined,
+                height: 30,
+                onPress: () {
+                  final next = !_gamesOpen;
+                  setState(() => _gamesOpen = next);
+                  if (next && _games.isEmpty && !_gamesLoading) {
+                    unawaited(_loadGames());
+                  }
+                },
+              ),
+            ],
+          ),
+          if (_gamesOpen) ...[
+            const SizedBox(height: 12),
+            if (_gamesLoading && _games.isEmpty)
+              const Padding(
+                padding: EdgeInsets.symmetric(vertical: 12),
+                child: Text('Loading games…', style: _noteStyle),
+              )
+            else if (_gamesError != null && _games.isEmpty)
+              Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    _gamesError!,
+                    style: const TextStyle(color: kRedColor, fontSize: 12),
+                  ),
+                  const SizedBox(height: 8),
+                  DesktopToolbarPillButton(
+                    label: 'Retry',
+                    icon: Icons.refresh_rounded,
+                    height: 28,
+                    onPress: () => unawaited(_loadGames()),
+                  ),
+                ],
+              )
+            else ...[
+              for (final row in _games) ...[
+                _gamePreviewRow(row),
+                Divider(height: 1, color: kWhiteColor.withValues(alpha: 0.06)),
+              ],
+              if (_games.length < _gamesTotal) ...[
+                const SizedBox(height: 10),
+                Align(
+                  alignment: Alignment.centerLeft,
+                  child: DesktopToolbarPillButton(
+                    label:
+                        _gamesLoading
+                            ? 'Loading…'
+                            : 'Show more (${_gamesTotal - _games.length} left)',
+                    icon: Icons.expand_more_rounded,
+                    height: 28,
+                    busy: _gamesLoading,
+                    onPress:
+                        _gamesLoading
+                            ? null
+                            : () => unawaited(_loadGames(more: true)),
+                  ),
+                ),
+              ],
+            ],
+          ],
+        ],
+      ),
+    );
+  }
+
+  Widget _gamePreviewRow(CollectionGameCopyRow row) {
+    final card = row.card;
+    final expanded = _expandedGameId == row.id;
+    final pgn = _gamePgns[row.id];
+    final loadingPgn = _loadingPgnId == row.id;
+    final title = '${card.white.name} vs ${card.black.name}';
+    final meta = [
+      if (card.result.trim().isNotEmpty) card.result.trim(),
+      if (card.eco?.trim().isNotEmpty ?? false) card.eco!.trim(),
+      if (card.event?.trim().isNotEmpty ?? false) card.event!.trim(),
+      if (card.playedOn != null) '${card.playedOn!.year}',
+    ].join(' · ');
+
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 8),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            children: [
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      title,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        color: kWhiteColor,
+                        fontSize: 13,
+                        fontWeight: FontWeight.w500,
+                      ),
+                    ),
+                    if (meta.isNotEmpty)
+                      Text(
+                        meta,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: _noteStyle,
+                      ),
+                  ],
+                ),
+              ),
+              const SizedBox(width: 8),
+              DesktopToolbarPillButton(
+                label: expanded ? 'Hide PGN' : 'View PGN',
+                icon:
+                    expanded
+                        ? Icons.expand_less_rounded
+                        : Icons.code_rounded,
+                height: 26,
+                onPress: () => unawaited(_toggleGamePgn(row.id)),
+              ),
+            ],
+          ),
+          if (expanded) ...[
+            const SizedBox(height: 8),
+            Container(
+              padding: const EdgeInsets.all(10),
+              decoration: BoxDecoration(
+                color: kBackgroundColor,
+                borderRadius: BorderRadius.circular(6),
+                border: Border.all(color: kDividerColor),
+              ),
+              child:
+                  loadingPgn
+                      ? const Text('Loading PGN…', style: _noteStyle)
+                      : _pgnError != null && pgn == null
+                      ? Text(
+                        _pgnError!,
+                        style: const TextStyle(color: kRedColor, fontSize: 12),
+                      )
+                      : SelectableText(
+                        (pgn ?? '').trim().isEmpty ? '(Empty PGN)' : pgn!,
+                        style: const TextStyle(
+                          color: kWhiteColor70,
+                          fontSize: 11.5,
+                          height: 1.45,
+                          fontFamily: 'monospace',
+                        ),
+                      ),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+
+  Widget _lifecycleRow(PublisherBookDetail detail, {required bool staff}) {
     final canSubmit =
         !detail.isArchived &&
         !detail.isPublished &&
@@ -876,7 +1510,7 @@ class _CollectionBookEditorState extends ConsumerState<_CollectionBookEditor> {
       spacing: 8,
       runSpacing: 8,
       children: [
-        if (!detail.isArchived && !detail.isPublished && !detail.inReview)
+        if (!staff && !detail.isArchived && !detail.isPublished && !detail.inReview)
           DesktopToolbarPillButton(
             label:
                 detail.changesRequested ? 'Submit again' : 'Submit for review',
@@ -889,7 +1523,7 @@ class _CollectionBookEditorState extends ConsumerState<_CollectionBookEditor> {
                     ? 'Save the details first'
                     : 'Send this collection to ChessEver for approval',
           ),
-        if (detail.inReview) const _InReviewLine(),
+        if (!staff && detail.inReview) const _InReviewLine(),
         if (detail.isPublished)
           DesktopToolbarPillButton(
             label: 'Unpublish collection',

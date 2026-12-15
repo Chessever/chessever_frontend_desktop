@@ -69,17 +69,28 @@ folder is theirs, and the answer is `private, no-store`.
 None of these routes can publish. Gamebase keeps every submission a private
 draft until a ChessEver superadmin approves it from chessever.com/account.
 
-## The author's offer (CONTRACT §11.3)
+## Collections console & superadmin review (CONTRACT §11)
 
-Two console routes for one collection are open as member routes:
-`GET` and `PATCH /api/superadmin/collections/{id}` (a UUID). The desktop and
-web apps read and set a book's mode, ladder prices and copy rules there,
-with the author's own bearer. Gamebase answers a publisher only for a book
-they own, refuses paid modes while `COLLECTIONS_PAID_ENABLED` is off, and
-sends a published book back to review when its mode or price changes.
-Everything else on the console (the lists, creating books, `publish`,
-`request-changes`, archive and restore, staff video review) stays
-unreachable here, so approval is still a superadmin's alone.
+The desktop and web apps host both the author's publishing workspace ("My books")
+and the superadmin review queue ("Review queue") over the `/api/superadmin/...`
+member routes:
+
+- `GET /api/superadmin/me`
+- `GET`, `POST /api/superadmin/collections`
+- `GET`, `PATCH /api/superadmin/collections/{id}`
+- `POST /api/superadmin/collections/{id}/{submit,publish,request-changes,unpublish,archive,restore,import}`
+- `POST`, `DELETE /api/superadmin/collections/{id}/{cover,author-photo}`
+- `PUT /api/superadmin/collections/{id}/sections`
+- `GET /api/superadmin/collections/{id}/{games,stats,audit}`
+- `GET /api/superadmin/collections/{id}/games/{gameId}/pgn`
+
+Every route forwards the signed-in member's own Supabase JWT upstream and is
+never cached. Gamebase verifies the token and enforces role and ownership:
+publishers only ever see and edit their own books and cannot approve (`403`),
+while superadmins (the `superadmin` roster or verified `app_metadata` marker)
+can inspect any submission and approve (`publish`) or send it back
+(`request-changes`). Unreviewed staff routes (author grants, event bindings,
+game video moderation) stay closed on this proxy.
 
 ## Viewer routes
 

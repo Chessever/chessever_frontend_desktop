@@ -9,6 +9,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
 import 'package:chessever/desktop/auth/desktop_access_context.dart';
+import 'package:chessever/desktop/reports/report_game_type.dart';
+import 'package:chessever/desktop/reports/reports_providers.dart';
 import 'package:chessever/desktop/services/desktop_deep_link_router.dart';
 import 'package:chessever/desktop/services/desktop_web_location.dart';
 import 'package:chessever/desktop/services/desktop_web_navigation.dart';
@@ -251,6 +253,26 @@ void main() {
       );
     },
   );
+
+  test('Reports history restores or clears both type and day', () async {
+    final container = ProviderContainer();
+    addTearDown(container.dispose);
+    const shared = '/app/reports/brilliant?date=2026-10-20';
+    await openDesktopWebLocation(Uri.parse(shared), container);
+    final filtered = captureDesktopWebPage(container);
+    container.read(reportsGameTypeProvider.notifier).state = null;
+    container.read(reportsDateProvider.notifier).state = null;
+    final all = captureDesktopWebPage(container);
+
+    filtered();
+    expect(container.read(reportsGameTypeProvider), ReportGameType.brilliant);
+    expect(container.read(reportsDateProvider), DateTime.utc(2026, 10, 20));
+    expect(container.read(desktopWebLocationProvider), shared);
+    all();
+    expect(container.read(reportsGameTypeProvider), isNull);
+    expect(container.read(reportsDateProvider), isNull);
+    expect(container.read(desktopWebLocationProvider), '/app/reports');
+  });
 
   test('Likes view/day are navigable state', () async {
     final container = ProviderContainer();

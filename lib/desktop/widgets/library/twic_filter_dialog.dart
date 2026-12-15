@@ -54,22 +54,25 @@ bool twicFilterCanReset(GamebaseFilter draft) => draft.hasActiveFilters;
 Future<GamebaseFilter?> showTwicFilterDialog({
   required BuildContext context,
   required GamebaseFilter currentFilter,
+  String title = 'Filter TWIC games',
 }) {
   return showGeneralDialog<GamebaseFilter>(
     context: context,
     barrierDismissible: true,
-    barrierLabel: 'TWIC filters',
+    barrierLabel: title,
     barrierColor: Colors.black.withValues(alpha: 0.55),
     transitionDuration: const Duration(milliseconds: 160),
-    pageBuilder: (_, _, _) => _TwicFilterDialog(initial: currentFilter),
+    pageBuilder:
+        (_, _, _) => _TwicFilterDialog(initial: currentFilter, title: title),
     transitionBuilder:
         (_, anim, _, child) => _dialogEntrance(anim, child, rise: 0.02),
   );
 }
 
 class _TwicFilterDialog extends StatefulWidget {
-  const _TwicFilterDialog({required this.initial});
+  const _TwicFilterDialog({required this.initial, required this.title});
   final GamebaseFilter initial;
+  final String title;
 
   @override
   State<_TwicFilterDialog> createState() => _TwicFilterDialogState();
@@ -278,10 +281,10 @@ class _TwicFilterDialogState extends State<_TwicFilterDialog> {
         children: [
           const Icon(Icons.tune_rounded, size: 18, color: kPrimaryColor),
           const SizedBox(width: 10),
-          const Expanded(
+          Expanded(
             child: Text(
-              'Filter TWIC games',
-              style: TextStyle(
+              widget.title,
+              style: const TextStyle(
                 color: kWhiteColor,
                 fontSize: 14,
                 fontWeight: FontWeight.w700,

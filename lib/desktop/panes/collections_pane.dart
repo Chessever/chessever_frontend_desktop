@@ -20,6 +20,20 @@ import 'package:flutter_hooks/flutter_hooks.dart';
 import 'package:forui/forui.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
+import 'package:chessever/desktop/events/phone_event_header.dart';
+import 'package:chessever/desktop/services/billing/collection_purchase_client.dart';
+import 'package:chessever/desktop/shell/compact_web_layout.dart';
+import 'package:chessever/desktop/widgets/desktop_game_card.dart';
+import 'package:chessever/desktop/widgets/desktop_icon.dart';
+import 'package:chessever/desktop/widgets/desktop_tappable.dart';
+import 'package:chessever/desktop/widgets/game_card_data.dart';
+import 'package:chessever/desktop/widgets/phone_discovery.dart';
+import 'package:chessever/desktop/widgets/phone_standing_row.dart';
+import 'package:chessever/screens/tour_detail/games_tour/providers/games_list_view_mode_provider.dart';
+import 'package:chessever/services/fide_photo_service.dart';
+import 'package:chessever/utils/svg_asset.dart';
+import 'package:chessever/widgets/federation_flag.dart';
+import 'package:chessever/widgets/player_initials_avatar.dart';
 import 'package:chessever/desktop/widgets/collections/collection_counts_refresher.dart';
 import 'package:chessever/desktop/panes/library_pane.dart'
     show
@@ -34,6 +48,7 @@ import 'package:chessever/desktop/panes/library_pane.dart'
         LibraryWorkspaceToolbar;
 import 'package:chessever/desktop/services/collection_publisher.dart';
 import 'package:chessever/desktop/services/collections_reader.dart';
+import 'package:chessever/desktop/widgets/collections/collection_admin_review_view.dart';
 import 'package:chessever/desktop/widgets/collections/collection_book_editor.dart';
 import 'package:chessever/desktop/widgets/collections/collection_create_dialog.dart';
 import 'package:chessever/desktop/shell/desktop_pane.dart';
@@ -56,6 +71,8 @@ import 'package:chessever/desktop/widgets/spring_scroll_physics.dart';
 import 'package:chessever/repository/library/models/saved_analysis.dart';
 import 'package:chessever/theme/app_theme.dart';
 import 'package:chessever/widgets/game_filter/game_filter_model.dart';
+
+part 'phone_collections.dart';
 
 /// An author the catalog should narrow to, asked for from outside the pane
 /// (the "by ..." credit of an opened collection). The pane takes it and
@@ -180,21 +197,28 @@ CollectionAuthor? resolveCollectionAuthor(
       chosen;
 }
 
+enum _CollectionsViewMode { catalog, reviewQueue, myBooks }
+
 class CollectionsPane extends HookConsumerWidget {
   const CollectionsPane({super.key});
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     useCollectionCountsRefresh(context, ref);
+    final phone = isCompactWebLayout(context);
     final searchController = useTextEditingController();
     final typed = useState('');
-    final text = _useDebounced(typed.value, const Duration(milliseconds: 300));
+    final debounced = _useDebounced(
+      typed.value,
+      const Duration(milliseconds: 300),
+    );
+    final text = phone && typed.value.isEmpty ? '' : debounced;
     final filter = useState(GameFilter());
     final author = useState<CollectionAuthor?>(null);
-    // A publisher's own books, in place of the catalog: the console-route
-    // surface (create, edit, submit, stats), offered only when the
-    // account may publish, as partner.chessever.com offers it there.
-    final myBooks = useState(false);
+    final catalogTab = useState(1);
+    final authorTab = useState(1);
+    // Catalog, a superadmin's review queue, or a publisher's own books.
+    final viewMode = useState(_CollectionsViewMode.catalog);
     final selectedSlug = useState<String?>(null);
     final splitController = useMemoized(ResizableSplitViewController.new);
     final catalogPanels = useMemoized(ResizableSplitViewController.new);
@@ -212,7 +236,13 @@ class CollectionsPane extends HookConsumerWidget {
           return;
         }
         author.value = requestedAuthor;
-        myBooks.value = false;
+        catalogTab.value = switch (requestedCatalog) {
+          'authors' => 2,
+          'about' => 0,
+          _ => 1,
+        };
+        authorTab.value = 1;
+        viewMode.value = _CollectionsViewMode.catalog;
         selectedSlug.value = null;
         searchController.clear();
         typed.value = '';
@@ -242,9 +272,11 @@ class CollectionsPane extends HookConsumerWidget {
     // until its column is come to afresh.
     final refusedSorts = useRef(<CollectionCatalogSort>{});
 
+    final searchingAuthors =
+        phone && shownAuthor == null && catalogTab.value == 2;
     CollectionSearchQuery queryIn(CollectionCatalogSort order) =>
         collectionQueryFor(
-          text: text,
+          text: searchingAuthors ? '' : text,
           filter: filter.value,
           author: shownAuthor,
           sort: order,
@@ -300,7 +332,7 @@ class CollectionsPane extends HookConsumerWidget {
 
     void selectAuthor(CollectionAuthor? next) {
       author.value = next;
-      myBooks.value = false;
+      viewMode.value = _CollectionsViewMode.catalog;
       selectedSlug.value = null;
     }
 
@@ -336,6 +368,38 @@ class CollectionsPane extends HookConsumerWidget {
       ref.read(collectionAuthorsProvider.notifier).refresh();
     }
 
+    if (phone) {
+      void resetSearch() {
+        searchController.clear();
+        typed.value = '';
+      }
+
+      return _PhoneCollections(
+        catalog: catalog,
+        query: query,
+        authorSearch: searchingAuthors ? text.trim() : '',
+        selected: shownAuthor == null ? catalogTab : authorTab,
+        author: shownAuthor,
+        viewMode: viewMode,
+        onAuthor: (next) {
+          resetSearch();
+          authorTab.value = 1;
+          selectAuthor(next);
+        },
+        search: searchController,
+        onSearch: (value) => typed.value = value,
+        filterCount: _collectionFilterCount(filter.value),
+        onFilters: editFilters,
+        onReset: () {
+          resetSearch();
+          filter.value = GameFilter();
+        },
+        sort: sort.value,
+        onSort: pressSort,
+        onRefresh: refresh,
+      );
+    }
+
     return FTheme(
       data: FThemes.zinc.dark,
       child: Container(
@@ -354,11 +418,16 @@ class CollectionsPane extends HookConsumerWidget {
               child: _CollectionsRail(
                 selectedAuthor: shownAuthor,
                 onSelectAuthor: selectAuthor,
-                myBooksSelected: myBooks.value,
+                viewMode: viewMode.value,
+                onSelectReviewQueue: () {
+                  author.value = null;
+                  selectedSlug.value = null;
+                  viewMode.value = _CollectionsViewMode.reviewQueue;
+                },
                 onSelectMyBooks: () {
                   author.value = null;
                   selectedSlug.value = null;
-                  myBooks.value = true;
+                  viewMode.value = _CollectionsViewMode.myBooks;
                 },
                 onCollapse: () => splitController.collapse(0),
               ),
@@ -368,12 +437,16 @@ class CollectionsPane extends HookConsumerWidget {
               initialWeight: 0.80,
               label: 'Content',
               dismissible: false,
-              child:
-                  myBooks.value
-                      ? const _MyBooksView()
-                      : Column(
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        children: [
+              child: switch (viewMode.value) {
+                _CollectionsViewMode.reviewQueue => CollectionAdminReviewView(
+                  onCatalogChanged: refresh,
+                ),
+                _CollectionsViewMode.myBooks => _MyBooksView(
+                  onCatalogChanged: refresh,
+                ),
+                _CollectionsViewMode.catalog => Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
                           _CollectionsBar(
                             author: shownAuthor,
                             onBack: () => selectAuthor(null),
@@ -471,6 +544,7 @@ class CollectionsPane extends HookConsumerWidget {
                           ),
                         ],
                       ),
+              },
             ),
           ],
         ),
@@ -486,24 +560,31 @@ class _CollectionsRail extends ConsumerWidget {
   const _CollectionsRail({
     required this.selectedAuthor,
     required this.onSelectAuthor,
-    required this.myBooksSelected,
+    required this.viewMode,
+    required this.onSelectReviewQueue,
     required this.onSelectMyBooks,
     required this.onCollapse,
   });
 
   final CollectionAuthor? selectedAuthor;
   final ValueChanged<CollectionAuthor?> onSelectAuthor;
-  final bool myBooksSelected;
+  final _CollectionsViewMode viewMode;
+  final VoidCallback onSelectReviewQueue;
   final VoidCallback onSelectMyBooks;
   final VoidCallback onCollapse;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final authors = ref.watch(collectionAuthorsProvider);
-    // The publisher surface exists only for an account the console calls
-    // a publisher: a reader's rail is exactly as it was.
-    final canPublish =
-        ref.watch(publisherIdentityProvider).valueOrNull?.canPublish ?? false;
+    // The publisher and superadmin review surfaces exist only for accounts
+    // the console authorises: a reader's rail is unchanged.
+    final identity = ref.watch(publisherIdentityProvider).valueOrNull;
+    final canPublish = identity?.canPublish ?? false;
+    final isSuperadmin = identity?.isSuperadmin ?? false;
+    final pendingCount =
+        isSuperadmin
+            ? ref.watch(pendingReviewCountProvider).valueOrNull ?? 0
+            : 0;
     final ownCount =
         canPublish ? ref.watch(ownBooksProvider).valueOrNull?.length : null;
     final all = ref.watch(
@@ -525,9 +606,26 @@ class _CollectionsRail extends ConsumerWidget {
                   LibraryRailRow(
                     label: 'All collections',
                     icon: Icons.auto_stories_outlined,
-                    selected: selectedAuthor == null && !myBooksSelected,
+                    selected:
+                        selectedAuthor == null &&
+                        viewMode == _CollectionsViewMode.catalog,
                     onTap: () => onSelectAuthor(null),
                   ),
+                  if (isSuperadmin) ...[
+                    const SizedBox(height: 12),
+                    LibraryRailGroupHeader(
+                      label: 'Admin review',
+                      count: pendingCount,
+                    ),
+                    LibraryRailRow(
+                      label: 'Review queue',
+                      icon: Icons.fact_check_outlined,
+                      trailingLabel:
+                          pendingCount > 0 ? '$pendingCount' : null,
+                      selected: viewMode == _CollectionsViewMode.reviewQueue,
+                      onTap: onSelectReviewQueue,
+                    ),
+                  ],
                   if (canPublish) ...[
                     const SizedBox(height: 12),
                     LibraryRailGroupHeader(
@@ -537,7 +635,7 @@ class _CollectionsRail extends ConsumerWidget {
                     LibraryRailRow(
                       label: 'My books',
                       icon: Icons.menu_book_outlined,
-                      selected: myBooksSelected,
+                      selected: viewMode == _CollectionsViewMode.myBooks,
                       onTap: onSelectMyBooks,
                     ),
                   ],
@@ -612,7 +710,9 @@ class _CollectionsRail extends ConsumerWidget {
 /// standing and its readers. Opening one (or double-clicking its row)
 /// edits it; "New collection" starts an empty draft.
 class _MyBooksView extends ConsumerWidget {
-  const _MyBooksView();
+  const _MyBooksView({this.onCatalogChanged});
+
+  final VoidCallback? onCatalogChanged;
 
   Future<void> _openEditor(
     BuildContext context,
@@ -620,7 +720,11 @@ class _MyBooksView extends ConsumerWidget {
     String bookId,
   ) async {
     final changed = await showCollectionBookEditor(context, bookId: bookId);
-    if (changed) ref.invalidate(ownBooksProvider);
+    if (changed) {
+      ref.invalidate(ownBooksProvider);
+      ref.invalidate(pendingReviewCountProvider);
+      onCatalogChanged?.call();
+    }
   }
 
   Future<void> _newCollection(BuildContext context, WidgetRef ref) async {
@@ -642,14 +746,15 @@ class _MyBooksView extends ConsumerWidget {
             padding: const EdgeInsets.fromLTRB(20, 14, 20, 10),
             child: Row(
               children: [
-                const Text(
-                  'My books',
-                  style: TextStyle(
-                    color: kWhiteColor,
-                    fontSize: 17,
-                    fontWeight: FontWeight.w600,
+                if (!isCompactWebLayout(context))
+                  const Text(
+                    'My books',
+                    style: TextStyle(
+                      color: kWhiteColor,
+                      fontSize: 17,
+                      fontWeight: FontWeight.w600,
+                    ),
                   ),
-                ),
                 const Spacer(),
                 DesktopToolbarPillButton(
                   label: 'Refresh',
@@ -1406,6 +1511,33 @@ class _CollectionGames extends ConsumerWidget {
           );
         }
         final rows = [for (final game in scoped) game.row];
+        if (isCompactWebLayout(context)) {
+          final layout = ref.watch(gamesListViewModeProvider).phoneLayout;
+          return CustomScrollView(
+            key: PageStorageKey((slug, query, player?.key, sectionId)),
+            slivers: [
+              PhoneGameSliver(
+                itemCount: rows.length,
+                itemBuilder:
+                    (context, index) => DesktopGameCard(
+                      key: ValueKey('collection-game-${rows[index].id}'),
+                      data: GameCardData.fromSavedAnalysis(rows[index]),
+                      layout: layout,
+                      onTap:
+                          () => openCollectionGame(
+                            ref,
+                            collectionTitle: collection.title,
+                            games: scoped,
+                            row: rows[index],
+                            displayed: rows,
+                            collection: collection,
+                          ),
+                    ),
+              ),
+              const SliverToBoxAdapter(child: SizedBox(height: 80)),
+            ],
+          );
+        }
         return LibraryReadOnlyGamesPreview(
           scopeId: [
             slug,
@@ -1576,11 +1708,18 @@ class CollectionWorkspacePane extends HookConsumerWidget {
       collectionWorkspaceArgsByTabIdProvider.select((byTab) => byTab[tabId]),
     );
     if (args == null) {
-      return const LibraryEmptyState(
+      const empty = LibraryEmptyState(
         icon: Icons.auto_stories_outlined,
         title: 'This collection is no longer open',
         message: 'Open it again from Collections.',
       );
+      if (isCompactWebLayout(context)) {
+        return PhoneDiscoveryPage(
+          title: 'Collection',
+          pageBuilder: (_, _) => empty,
+        );
+      }
+      return empty;
     }
     return FTheme(
       data: FThemes.zinc.dark,
@@ -1613,7 +1752,12 @@ class _CollectionWorkspace extends HookConsumerWidget {
     final detail = detailAsync.valueOrNull;
     final searchController = useTextEditingController();
     final typed = useState('');
-    final text = _useDebounced(typed.value, const Duration(milliseconds: 200));
+    final phone = isCompactWebLayout(context);
+    final debounced = _useDebounced(
+      typed.value,
+      const Duration(milliseconds: 200),
+    );
+    final text = phone && typed.value.isEmpty ? '' : debounced;
     final filter = useState(GameFilter());
     final tab = ref.watch(collectionWorkspaceSectionProvider(tabId));
     void selectTab(CollectionWorkspaceSection section) =>
@@ -1637,6 +1781,22 @@ class _CollectionWorkspace extends HookConsumerWidget {
     }, [detail?.slug]);
 
     if (detail == null) {
+      if (phone) {
+        return PhoneDiscoveryPage(
+          title: args.title,
+          pageBuilder:
+              (_, _) =>
+                  detailAsync.hasError
+                      ? CollectionLoadError(
+                        title: "Couldn't load this collection.",
+                        error: detailAsync.error,
+                        onRetry:
+                            () =>
+                                ref.invalidate(collectionDetailProvider(slug)),
+                      )
+                      : const CollectionLoading(),
+        );
+      }
       return Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -1735,6 +1895,105 @@ class _CollectionWorkspace extends HookConsumerWidget {
       onPress: () => selectTab(value),
     );
 
+    Widget content(CollectionWorkspaceSection sectionTab) =>
+        switch (sectionTab) {
+          CollectionWorkspaceSection.about => CollectionAboutView(
+            collection: detail,
+            locked: locked,
+            playerCount: players?.length,
+            onShowAuthor: showAuthor,
+          ),
+          CollectionWorkspaceSection.games => _CollectionGames(
+            collection: detail,
+            splitStorageKey: 'collections_pane.workspace.wide',
+            emptyMessage: 'Its games will appear here once it has some.',
+            query: query,
+            player: player.value,
+            section: section,
+          ),
+          CollectionWorkspaceSection.players => _CollectionPlayers(
+            collection: detail,
+            locked: locked,
+            players: playersAsync,
+            filterText: text,
+            onShowGames: (picked) {
+              if (phone) {
+                searchController.clear();
+                typed.value = '';
+                sectionId.value = null;
+              }
+              player.value = picked;
+              selectTab(CollectionWorkspaceSection.games);
+            },
+            onRetry: () => ref.invalidate(collectionPlayersProvider(slug)),
+          ),
+        };
+
+    if (phone) {
+      final searchingGames = shownTab == CollectionWorkspaceSection.games;
+      final activeFilters = _collectionFilterCount(filter.value);
+      final starred = ref.watch(collectionStarredProvider(detail.slug));
+      return PhoneDiscoveryPage(
+        key: ValueKey((slug, shownTab == CollectionWorkspaceSection.players)),
+        title: detail.title,
+        tabs: const ['About', 'Games', 'Players'],
+        selected: shownTab.index,
+        onSelected:
+            (index) => selectTab(CollectionWorkspaceSection.values[index]),
+        trailing: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            if (searchingGames && !locked) const PhoneGameViewButton(),
+            PhoneEventButton(
+              label: 'More options',
+              icon: const Icon(FIcons.ellipsisVertical),
+              onPress:
+                  () => showPhoneEventSheet(context, [
+                    if (searchingGames && !locked)
+                      PhoneEventAction(
+                        label:
+                            activeFilters > 0
+                                ? 'Filters ($activeFilters)'
+                                : 'Filters',
+                        icon: Icons.tune_rounded,
+                        onPress: editFilters,
+                      ),
+                    ..._phoneCollectionActions(context, detail, starred),
+                  ]),
+            ),
+          ],
+        ),
+        searchController: searchController,
+        onSearch: (value) => typed.value = value,
+        canSearch: !locked && shownTab != CollectionWorkspaceSection.about,
+        searchHint: searchingGames ? 'Search collection' : 'Search players',
+        searchTrailing:
+            searchingGames ? _filterButton(activeFilters, editFilters) : null,
+        pageBuilder: (_, index) {
+          final page = CollectionWorkspaceSection.values[index];
+          final body = content(page);
+          if (page != CollectionWorkspaceSection.games || locked) return body;
+          return Column(
+            children: [
+              if (sections.isNotEmpty ||
+                  player.value != null ||
+                  activeFilters > 0)
+                _PhoneCollectionScope(
+                  sections: sections,
+                  selected: section,
+                  onSection: (selected) => sectionId.value = selected?.id,
+                  player: player.value,
+                  onClearPlayer: () => player.value = null,
+                  filterCount: activeFilters,
+                  onReset: () => filter.value = GameFilter(),
+                ),
+              Expanded(child: body),
+            ],
+          );
+        },
+      );
+    }
+
     final views = collectionViewCount(ref, detail);
 
     return Column(
@@ -1827,35 +2086,7 @@ class _CollectionWorkspace extends HookConsumerWidget {
             onClearPlayer: () => player.value = null,
           ),
         const FDivider(),
-        Expanded(
-          child: switch (shownTab) {
-            CollectionWorkspaceSection.about => CollectionAboutView(
-              collection: detail,
-              locked: locked,
-              playerCount: players?.length,
-              onShowAuthor: showAuthor,
-            ),
-            CollectionWorkspaceSection.games => _CollectionGames(
-              collection: detail,
-              splitStorageKey: 'collections_pane.workspace.wide',
-              emptyMessage: 'Its games will appear here once it has some.',
-              query: query,
-              player: player.value,
-              section: section,
-            ),
-            CollectionWorkspaceSection.players => _CollectionPlayers(
-              collection: detail,
-              locked: locked,
-              players: playersAsync,
-              filterText: text,
-              onShowGames: (picked) {
-                player.value = picked;
-                selectTab(CollectionWorkspaceSection.games);
-              },
-              onRetry: () => ref.invalidate(collectionPlayersProvider(slug)),
-            ),
-          },
-        ),
+        Expanded(child: content(shownTab)),
       ],
     );
   }
@@ -1998,6 +2229,19 @@ class _CollectionPlayers extends StatelessWidget {
                 needle.isEmpty
                     ? 'They appear here with its games.'
                     : 'Try another search.',
+          );
+        }
+        if (isCompactWebLayout(context)) {
+          return ListView.builder(
+            key: PageStorageKey((collection.slug, 'players', needle)),
+            padding: const EdgeInsets.only(bottom: 80),
+            itemCount: shown.length,
+            itemBuilder:
+                (_, index) => _PhoneCollectionPlayer(
+                  rank: index + 1,
+                  player: shown[index],
+                  onOpen: () => onShowGames(shown[index]),
+                ),
           );
         }
         return CollectionPlayersTable(players: shown, onShowGames: onShowGames);

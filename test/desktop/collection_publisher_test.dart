@@ -443,4 +443,177 @@ void main() {
     );
     expect(adapter.requests, isEmpty);
   });
+
+  group('superadmin review and approval', () {
+    test('listBooks queries review=pending without owner=me', () async {
+      final adapter = _Adapter(
+        (_) => _json({
+          'status': 'success',
+          'data': {
+            'items': [
+              _detail(
+                extra: {
+                  'createdBy': 'author@example.test',
+                  'mode': 'paid_discount',
+                  'priceTier': 3,
+                  'premiumPriceTier': 2,
+                  'paidEnabled': true,
+                  'review': {
+                    'state': 'pending',
+                    'submittedAt': '2026-12-10T10:00:00.000Z',
+                  },
+                },
+              ),
+            ],
+            'total': 1,
+            'limit': 50,
+            'offset': 0,
+          },
+        }),
+      );
+      final page = await _publisher(
+        adapter,
+      ).listBooks(filter: AdminBookFilter.review, query: 'study');
+      expect(page.total, 1);
+      expect(page.items.single.inReview, isTrue);
+      expect(page.items.single.createdBy, 'author@example.test');
+      expect(page.items.single.offer?.priceTier, 3);
+      expect(page.items.single.offer?.premiumPriceTier, 2);
+      final qp = adapter.requests.single.queryParameters;
+      expect(qp['review'], 'pending');
+      expect(qp['q'], 'study');
+      expect(qp.containsKey('owner'), isFalse);
+      expect(qp.containsKey('status'), isFalse);
+    });
+
+    test('publishBook sends ifUpdatedAt and ifPending for waiting reviews', () async {
+      final adapter = _Adapter(
+        (_) => _json({
+          'status': 'success',
+          'data': _detail(status: 'published'),
+        }),
+      );
+      final published = await _publisher(adapter).publishBook(
+        _bookId,
+        ifUpdatedAt: '2026-01-02T00:00:00.000Z',
+        ifPending: true,
+      );
+      expect(published.isPublished, isTrue);
+      final req = adapter.requests.single;
+      expect(req.method, 'POST');
+      expect(req.path, endsWith('/collections/$_bookId/publish'));
+      expect(_sentBody(req), {
+        'ifUpdatedAt': '2026-01-02T00:00:00.000Z',
+        'ifPending': true,
+      });
+    });
+
+    test('publishBook maps 409 stale_review clearly', () async {
+      final adapter = _Adapter(
+        (_) => _json({
+          'status': 'error',
+          'error': {'code': 'stale_review', 'message': 'changed'},
+        }, 409),
+      );
+      await expectLater(
+        _publisher(adapter).publishBook(
+          _bookId,
+          ifUpdatedAt: '2026-01-02T00:00:00.000Z',
+          ifPending: true,
+        ),
+        throwsA(
+          isA<CollectionPublisherException>()
+              .having((e) => e.code, 'code', 'stale_review')
+              .having((e) => e.statusCode, 'statusCode', 409)
+              .having((e) => e.message, 'message', contains('Reload')),
+        ),
+      );
+    });
+
+    test('requestChanges validates non-empty note and posts to request-changes', () async {
+      final adapter = _Adapter(
+        (_) => _json({
+          'status': 'success',
+          'data': _detail(
+            extra: {
+              'review': {
+                'state': 'changes_requested',
+                'note': 'Please add game annotations.',
+                'decidedAt': '2026-12-10T11:00:00.000Z',
+              },
+            },
+          ),
+        }),
+      );
+      await expectLater(
+        _publisher(adapter).requestChanges(_bookId, note: '   '),
+        throwsA(isA<CollectionPublisherException>()),
+      );
+      expect(adapter.requests, isEmpty);
+
+      final result = await _publisher(
+        adapter,
+      ).requestChanges(_bookId, note: '  Please add game annotations.  ');
+      expect(result.changesRequested, isTrue);
+      expect(result.review.note, 'Please add game annotations.');
+      final req = adapter.requests.single;
+      expect(req.method, 'POST');
+      expect(req.path, endsWith('/collections/$_bookId/request-changes'));
+      expect(_sentBody(req), {'note': 'Please add game annotations.'});
+    });
+
+    test('getGamePgn validates gameId UUID and reads plain text', () async {
+      const gameId = '22222222-3333-4444-8555-666666666666';
+      final adapter = _Adapter(
+        (_) => ResponseBody.fromString(
+          '[Event "Test"]\n\n1. e4 e5 *',
+          200,
+          headers: {
+            Headers.contentTypeHeader: ['text/plain; charset=utf-8'],
+          },
+        ),
+      );
+      await expectLater(
+        _publisher(adapter).getGamePgn(_bookId, 'bad-id'),
+        throwsA(isA<CollectionPublisherException>()),
+      );
+      expect(adapter.requests, isEmpty);
+
+      final pgn = await _publisher(adapter).getGamePgn(_bookId, gameId);
+      expect(pgn, contains('1. e4 e5'));
+      expect(
+        adapter.requests.single.path,
+        endsWith('/collections/$_bookId/games/$gameId/pgn'),
+      );
+    });
+
+    test('publicationIssues mirrors Gamebase v1 and v2 requirements', () {
+      final v2Missing = PublisherBookDetail.fromJson(
+        _detail(
+          extra: {
+            'authoringRequirementsVersion': 2,
+            'author': '',
+            'authors': const [],
+            'about': '',
+            'coverUrl': null,
+          },
+        ),
+      );
+      expect(v2Missing.publicationIssues, [
+        'an author credit',
+        'a description',
+        'a cover',
+      ]);
+
+      final v2Complete = PublisherBookDetail.fromJson(
+        _detail(
+          extra: {
+            'authoringRequirementsVersion': 2,
+            'coverUrl': 'https://cdn.example.test/cover.jpg',
+          },
+        ),
+      );
+      expect(v2Complete.publicationIssues, isEmpty);
+    });
+  });
 }

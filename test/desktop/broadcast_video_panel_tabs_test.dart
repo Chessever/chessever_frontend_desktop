@@ -9,7 +9,7 @@ import 'package:chessever/desktop/state/broadcast_video_streams_provider.dart';
 import 'package:chessever/desktop/widgets/broadcast_video_panel.dart';
 import 'package:chessever/desktop/widgets/broadcast_video_toolbar.dart';
 import 'package:chessever/widgets/persistent_tab_state.dart';
-import 'package:country_flags/country_flags.dart';
+import 'package:chessever/widgets/raster_country_flag.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
@@ -153,7 +153,7 @@ void main() {
     );
     await tester.pumpAndSettle();
     expect(paths, ['/api/broadcast/round/event-round/video-streams']);
-    expect(find.byType(CountryFlag), findsNWidgets(2));
+    expect(find.byType(RasterCountryFlag), findsNWidgets(2));
     final showVideo = find.byKey(
       const ValueKey('desktop-broadcast-video-toggle'),
     );
@@ -283,7 +283,7 @@ void main() {
     );
     await _pumpUntilLoads(tester, 1);
 
-    final flags = find.byType(CountryFlag);
+    final flags = find.byType(RasterCountryFlag);
     expect(flags, findsNWidgets(2));
     final loads = _FakeWebViewPlatform.controllers.single.loads;
     expect(loads.single.path, '/embed/analysis-video');
@@ -683,6 +683,103 @@ void main() {
     );
     addTearDown(() => disposeTree(tester));
   });
+
+  testWidgets(
+    'switching games and rounds in the same event keeps the live player and toolbar mounted without reloading',
+    (tester) async {
+      addTearDown(() => disposeTree(tester));
+      final selection = ValueNotifier<({String roundId, String gameId})>((
+        roundId: 'round-1',
+        gameId: 'game-r1-b1',
+      ));
+      addTearDown(selection.dispose);
+      const panelKey = Key('broadcast-panel-persistent-switch');
+
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            broadcastVideoStreamsClientProvider.overrideWithValue(
+              BroadcastVideoStreamsClient(
+                httpClient: MockClient((request) async {
+                  final roundId =
+                      request.url.path.contains('round-2')
+                          ? 'round-2'
+                          : 'round-1';
+                  return http.Response(
+                    jsonEncode(<String, Object?>{
+                      'source': <String, Object?>{
+                        'scope': 'round',
+                        'id': roundId,
+                      },
+                      'streams': <Object?>[
+                        <String, Object?>{
+                          'id': 'hikaru',
+                          'label': 'GMHikaru',
+                          'provider': 'kick',
+                          'sourceId': 'gmhikaru',
+                          'url': 'https://kick.com/gmhikaru',
+                          'language': 'en',
+                          'platforms': const ['web', 'desktop'],
+                        },
+                      ],
+                    }),
+                    200,
+                  );
+                }),
+              ),
+            ),
+          ],
+          child: MaterialApp(
+            home: Scaffold(
+              body: ValueListenableBuilder<({String roundId, String gameId})>(
+                valueListenable: selection,
+                builder: (context, current, _) {
+                  return Center(
+                    child: SizedBox(
+                      width: 500,
+                      child: BroadcastVideoPanel(
+                        key: panelKey,
+                        tourId: 'titled-tuesday',
+                        tournamentStorageId: 'titled-tuesday',
+                        roundId: current.roundId,
+                        gameId: current.gameId,
+                      ),
+                    ),
+                  );
+                },
+              ),
+            ),
+          ),
+        ),
+      );
+
+      await _pumpUntilLoads(tester, 1);
+      final elementBefore = _webViewElement(tester, panelKey);
+      final controllerBefore = _FakeWebViewPlatform.controllers.single;
+      expect(controllerBefore.loads, hasLength(1));
+      expect(find.byType(BroadcastVideoToolbar), findsOneWidget);
+
+      // Switch to another game in the same round: toolbar stays visible on the
+      // very first frame and no reload happens.
+      selection.value = (roundId: 'round-1', gameId: 'game-r1-b2');
+      await tester.pump();
+      expect(find.byType(BroadcastVideoToolbar), findsOneWidget);
+      await tester.pump(const Duration(milliseconds: 200));
+      expect(_FakeWebViewPlatform.controllers, hasLength(1));
+      expect(controllerBefore.loads, hasLength(1));
+      expect(_webViewElement(tester, panelKey), same(elementBefore));
+
+      // Switch to Round 2 with the exact same Kick stream URL under round-2's
+      // embed scope: controller, WebViewElement, and iframe stay untouched!
+      selection.value = (roundId: 'round-2', gameId: 'game-r2-b1');
+      await tester.pump();
+      expect(find.byType(BroadcastVideoToolbar), findsOneWidget);
+      await tester.pump(const Duration(milliseconds: 200));
+      expect(_FakeWebViewPlatform.controllers, hasLength(1));
+      expect(controllerBefore.loads, hasLength(1));
+      expect(_webViewElement(tester, panelKey), same(elementBefore));
+    },
+  );
 }
 
 Element _webViewElement(WidgetTester tester, Key panelKey) {

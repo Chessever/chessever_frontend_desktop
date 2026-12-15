@@ -1,4 +1,12 @@
 import 'package:flutter/material.dart';
+import 'package:intl/intl.dart';
+import 'package:chessever/desktop/events/phone_event_header.dart';
+import 'package:chessever/desktop/services/desktop_player_favorite_actions.dart';
+import 'package:chessever/desktop/widgets/desktop_tappable.dart';
+import 'package:chessever/desktop/widgets/phone_discovery.dart';
+import 'package:chessever/desktop/widgets/phone_standing_row.dart';
+import 'package:chessever/providers/favorite_players_provider.dart';
+import 'package:chessever/screens/standings/player_standing_model.dart';
 import 'package:forui/forui.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
@@ -81,6 +89,8 @@ class _InitialRankingSelection {
 
 class _DesktopLikesPaneState extends ConsumerState<DesktopLikesPane> {
   final _initialSelection = _InitialRankingSelection();
+  // A cancelled swipe must not select another period in the background.
+  final _previewSelection = _InitialRankingSelection()..complete();
   CommunityLikesPlayer? _player;
 
   @override
@@ -138,85 +148,102 @@ class _DesktopLikesPaneState extends ConsumerState<DesktopLikesPane> {
     final query = communityLikesActiveQuery(ref, now: now);
     final current = ref.watch(communityLikesSectionProvider);
     final browsing = current != _LikesSection.about;
-    final compact = isCompactWebLayout(context);
-    final sections = DesktopSegmentedTabs<CommunityLikesSection>(
-      expand: compact,
-      height: compact ? 44 : 38,
-      selected: current,
-      onChanged: (section) {
-        if (section != current) _showSection(section);
-      },
-      tabs: [
-        for (final section in _LikesSection.values)
-          DesktopSegmentedTab(
-            value: section,
-            label: section.label,
-            icon: compact ? null : section.icon,
-          ),
-      ],
-    );
-    final views =
-        current == _LikesSection.games
-            ? GameViewModeToggle(buttonSize: compact ? 44 : 38)
-            : null;
-    // The reader's own likes, one click from the community's: a destination,
-    // so it sits with the sections. The phone width keeps the heart alone at
-    // the row's end so the section tabs keep their room.
-    final myLikes =
-        compact
-            ? _StepButton(
-              icon: Icons.favorite_rounded,
-              tooltip: 'My Likes',
-              onPress: _openMyLikes,
-              iconSize: 19,
-              compact: true,
-            )
-            : _LikesActionButton(
-              label: 'My Likes',
-              icon: Icons.favorite_rounded,
-              tooltip: 'Open the games you liked',
-              height: 38,
-              onPress: _openMyLikes,
-            );
-
+    Widget page(CommunityLikesSection section) => switch (section) {
+      _LikesSection.about => _LikesAboutView(onMyLikes: _openMyLikes),
+      _LikesSection.games => _RankedGamesView(
+        tabId: widget.tabId,
+        query: query,
+        player: _player,
+        initialSelection:
+            section == current ? _initialSelection : _previewSelection,
+        readOnlyPresentation: widget.readOnlyPresentation || section != current,
+        onClearPlayer: () => setState(() => _player = null),
+      ),
+      _LikesSection.players => _RankedPlayersView(
+        query: query,
+        selected: _player,
+        initialSelection:
+            section == current ? _initialSelection : _previewSelection,
+        onPick: _pickPlayer,
+      ),
+    };
+    if (isCompactWebLayout(context)) {
+      return PhoneDiscoveryPage(
+        title: 'Likes',
+        icon: Icons.favorite_rounded,
+        tabs: [for (final section in _LikesSection.values) section.label],
+        selected: current.index,
+        onSelected: (index) => _showSection(_LikesSection.values[index]),
+        trailing:
+            current == _LikesSection.games ? const PhoneGameViewButton() : null,
+        pageBuilder: (context, index) {
+          final section = _LikesSection.values[index];
+          if (section == _LikesSection.about) return page(section);
+          return Column(
+            children: [
+              _PeriodControl(
+                query: query,
+                now: now,
+                onPeriod: _setPeriod,
+                onStep: _step,
+                compact: true,
+                refresh: () => _refresh(query),
+                onMyLikes: _openMyLikes,
+              ),
+              Expanded(child: page(section)),
+            ],
+          );
+        },
+      );
+    }
     return ColoredBox(
       color: kBackgroundColor,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          // The home page's toolbar: what to show on the left, how to show
-          // it on the right.
           Padding(
-            padding:
-                compact
-                    ? const EdgeInsets.fromLTRB(12, 8, 12, 8)
-                    : const EdgeInsets.fromLTRB(20, 14, 20, 8),
+            padding: const EdgeInsets.fromLTRB(20, 14, 20, 8),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 Row(
                   children: [
-                    if (compact) Expanded(child: sections) else sections,
-                    if (!compact) ...[
-                      const SizedBox(width: 10),
-                      myLikes,
-                      const Spacer(),
-                    ],
-                    if (!compact && views != null) ...[
-                      views,
+                    DesktopSegmentedTabs<CommunityLikesSection>(
+                      expand: false,
+                      height: 38,
+                      selected: current,
+                      onChanged: (section) {
+                        if (section != current) _showSection(section);
+                      },
+                      tabs: [
+                        for (final section in _LikesSection.values)
+                          DesktopSegmentedTab(
+                            value: section,
+                            label: section.label,
+                            icon: section.icon,
+                          ),
+                      ],
+                    ),
+                    const SizedBox(width: 10),
+                    _LikesActionButton(
+                      label: 'My Likes',
+                      icon: Icons.favorite_rounded,
+                      tooltip: 'Open the games you liked',
+                      height: 38,
+                      onPress: _openMyLikes,
+                    ),
+                    const Spacer(),
+                    if (current == _LikesSection.games) ...[
+                      const GameViewModeToggle(buttonSize: 38),
                       const SizedBox(width: 8),
                     ],
-                    if (browsing) ...[
-                      if (compact) const SizedBox(width: 4),
+                    if (browsing)
                       _StepButton(
                         icon: Icons.refresh_rounded,
                         tooltip: 'Refresh',
                         onPress: () => _refresh(query),
                         iconSize: 18,
-                        compact: compact,
                       ),
-                    ],
-                    if (compact) ...[const SizedBox(width: 4), myLikes],
                   ],
                 ),
                 if (browsing) ...[
@@ -228,33 +255,14 @@ class _DesktopLikesPaneState extends ConsumerState<DesktopLikesPane> {
                       now: now,
                       onPeriod: _setPeriod,
                       onStep: _step,
-                      compact: compact,
-                      trailing: compact ? views : null,
+                      compact: false,
                     ),
                   ),
                 ],
               ],
             ),
           ),
-          Expanded(
-            child: switch (current) {
-              _LikesSection.about => const _LikesAboutView(),
-              _LikesSection.games => _RankedGamesView(
-                tabId: widget.tabId,
-                query: query,
-                player: _player,
-                initialSelection: _initialSelection,
-                readOnlyPresentation: widget.readOnlyPresentation,
-                onClearPlayer: () => setState(() => _player = null),
-              ),
-              _LikesSection.players => _RankedPlayersView(
-                query: query,
-                selected: _player,
-                initialSelection: _initialSelection,
-                onPick: _pickPlayer,
-              ),
-            },
-          ),
+          Expanded(child: page(current)),
         ],
       ),
     );
@@ -271,7 +279,8 @@ class _PeriodControl extends StatelessWidget {
     required this.onPeriod,
     required this.onStep,
     required this.compact,
-    this.trailing,
+    this.onMyLikes,
+    this.refresh,
   });
 
   final CommunityLikesQuery query;
@@ -279,7 +288,8 @@ class _PeriodControl extends StatelessWidget {
   final ValueChanged<CommunityLikesPeriod> onPeriod;
   final ValueChanged<CommunityLikesQuery?> onStep;
   final bool compact;
-  final Widget? trailing;
+  final VoidCallback? onMyLikes;
+  final VoidCallback? refresh;
 
   @override
   Widget build(BuildContext context) {
@@ -336,18 +346,33 @@ class _PeriodControl extends StatelessWidget {
         children: [periods, const SizedBox(width: 14), arrows],
       );
     }
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
+    final short = MediaQuery.sizeOf(context).height < 500;
+    final controls = Row(
       children: [
-        periods,
-        const SizedBox(height: 4),
-        Wrap(
-          alignment: WrapAlignment.spaceBetween,
-          crossAxisAlignment: WrapCrossAlignment.center,
-          spacing: 4,
-          children: [arrows, if (trailing case final widget?) widget],
+        PhoneEventButton(
+          label: 'My Likes',
+          icon: const Icon(Icons.favorite_outline_rounded, size: 21),
+          onPress: onMyLikes!,
+        ),
+        Expanded(child: Center(child: arrows)),
+        PhoneEventButton(
+          label: 'Refresh',
+          icon: const Icon(Icons.refresh_rounded, size: 20),
+          onPress: refresh!,
         ),
       ],
+    );
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 4),
+      child:
+          short && MediaQuery.sizeOf(context).width >= 600
+              ? Row(
+                children: [Expanded(child: periods), Expanded(child: controls)],
+              )
+              : Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [periods, controls],
+              ),
     );
   }
 }
@@ -516,7 +541,9 @@ class _RankedGamesViewState extends ConsumerState<_RankedGamesView>
   Widget build(BuildContext context) {
     final now = DateTime.now();
     final query = widget.query;
-    final layout = ref.watch(gamesListViewModeProvider).desktopLayout;
+    final phone = isCompactWebLayout(context);
+    final mode = ref.watch(gamesListViewModeProvider);
+    final layout = phone ? mode.phoneLayout : mode.desktopLayout;
     final ranking = _watchRanking(
       ref,
       query,
@@ -550,7 +577,6 @@ class _RankedGamesViewState extends ConsumerState<_RankedGamesView>
         ref.watch(
           desktopTabsProvider.select((tabs) => tabs.activeId == widget.tabId),
         );
-    final metrics = DesktopGameCardsFlow.metricsFor(layout);
     final compact = layout == DesktopCardLayout.compact;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -566,118 +592,209 @@ class _RankedGamesViewState extends ConsumerState<_RankedGamesView>
                   )
                   : DesktopGameKeyboardFocus(
                     scopeId: 'community-likes-${query.hashCode}',
-                    enabled: !widget.readOnlyPresentation,
-                    ensureInitialSelectionVisible: !widget.readOnlyPresentation,
+                    enabled: !phone && !widget.readOnlyPresentation,
+                    ensureInitialSelectionVisible:
+                        !phone && !widget.readOnlyPresentation,
                     games: games,
                     scrollController: _scroll,
                     resolveColumnCount: () => _columns,
                     onActivateGame: widget.readOnlyPresentation ? null : open,
                     builder: (context, selectedId, select, keyFor) {
-                      return LayoutBuilder(
-                        builder: (context, constraints) {
-                          _columns = DesktopGameCardsFlow.columnCountForWidth(
-                            layout,
-                            constraints.maxWidth - 40,
-                          );
-                          final SliverGridDelegate delegate =
-                              layout == DesktopCardLayout.grid
-                                  ? SliverGridDelegateWithFixedCrossAxisCount(
-                                    crossAxisCount: _columns,
-                                    mainAxisSpacing: metrics.spacing,
-                                    crossAxisSpacing: metrics.spacing,
-                                    childAspectRatio: 0.95,
+                      Widget buildCard(BuildContext context, int i) {
+                        final entry = entries[i];
+                        final game = entry.game;
+                        final card = LiveDesktopGameCard(
+                          game: game,
+                          tournamentTitle:
+                              game.eventName ?? game.tourName ?? 'Likes',
+                          layout: layout,
+                          selected: !phone && selectedId == game.gameId,
+                          // Drawn as Premium sees it, like
+                          // Countrymen; a denied open (click or
+                          // menu) shows the paywall instead.
+                          accessContext: accessContext,
+                          onTap: () => open(game),
+                          streamingEnabled:
+                              active && (!phone || query.isCurrent(now)),
+                          allowStockfishFallback: !phone,
+                          readOnlyPresentation: widget.readOnlyPresentation,
+                        );
+                        return DesktopGameKeyboardItem(
+                          itemKey: keyFor(game.gameId),
+                          gameId: game.gameId,
+                          onSelect: select,
+                          child:
+                              compact
+                                  ? Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.stretch,
+                                    children: [
+                                      _LikesMeta(entry: entry),
+                                      Expanded(
+                                        child:
+                                            phone &&
+                                                    _LikesFooter.hasDetails(
+                                                      game,
+                                                    )
+                                                ? PhonePairingFooter(
+                                                  footer: _LikesFooter(
+                                                    game: game,
+                                                  ),
+                                                  child: card,
+                                                )
+                                                : card,
+                                      ),
+                                    ],
                                   )
-                                  : SliverGridDelegateWithFixedCrossAxisCount(
-                                    crossAxisCount: _columns,
-                                    mainAxisSpacing: metrics.spacing,
-                                    crossAxisSpacing: metrics.spacing,
-                                    mainAxisExtent:
-                                        metrics.tileHeight +
-                                        (compact ? _metaHeight : 0),
-                                  );
-                          return CustomScrollView(
-                            controller: _scroll,
-                            physics: const DesktopScrollPhysics(),
-                            slivers: [
-                              SliverPadding(
-                                padding: const EdgeInsets.fromLTRB(
-                                  20,
-                                  4,
-                                  20,
-                                  16,
-                                ),
-                                sliver: SliverGrid(
-                                  gridDelegate: delegate,
-                                  delegate: SliverChildBuilderDelegate((
-                                    context,
-                                    i,
-                                  ) {
-                                    final entry = entries[i];
-                                    final game = entry.game;
-                                    final card = LiveDesktopGameCard(
-                                      game: game,
-                                      tournamentTitle:
-                                          game.eventName ??
-                                          game.tourName ??
-                                          'Likes',
-                                      layout: layout,
-                                      selected: selectedId == game.gameId,
-                                      // Drawn as Premium sees it, like
-                                      // Countrymen; a denied open (click or
-                                      // menu) shows the paywall instead.
-                                      accessContext: accessContext,
-                                      onTap: () => open(game),
-                                      streamingEnabled: active,
-                                      readOnlyPresentation:
-                                          widget.readOnlyPresentation,
-                                    );
-                                    return DesktopGameKeyboardItem(
-                                      itemKey: keyFor(game.gameId),
-                                      gameId: game.gameId,
-                                      onSelect: select,
-                                      child:
-                                          compact
-                                              ? Column(
-                                                crossAxisAlignment:
-                                                    CrossAxisAlignment.stretch,
-                                                children: [
-                                                  _LikesMeta(entry: entry),
-                                                  Expanded(child: card),
-                                                ],
-                                              )
-                                              : DesktopBoardLikeBadge(
-                                                likes: entry.likes,
-                                                child: card,
-                                              ),
-                                    );
-                                  },
-                                  childCount: entries.length,
-                                  addAutomaticKeepAlives: false,
-                                ),
-                                ),
-                              ),
-                              SliverToBoxAdapter(
-                                child: _LoadMore(
-                                  paging: ranking.paging,
-                                  onLoad:
-                                      () =>
-                                          ref
-                                              .read(
-                                                communityLikesPagesProvider(
-                                                  query,
-                                                ).notifier,
-                                              )
-                                              .loadMore(),
-                                ),
-                              ),
-                            ],
-                          );
-                        },
+                                  : DesktopBoardLikeBadge(
+                                    likes: entry.likes,
+                                    child: card,
+                                  ),
+                        );
+                      }
+
+                      return CustomScrollView(
+                        key:
+                            phone
+                                ? PageStorageKey((
+                                  'likes-games',
+                                  query,
+                                  player?.key,
+                                ))
+                                : null,
+                        controller: _scroll,
+                        physics: const DesktopScrollPhysics(),
+                        slivers: [
+                          if (phone)
+                            PhoneGameSliver(
+                              itemCount: entries.length,
+                              itemBuilder: buildCard,
+                              extraHeight: compact ? _metaHeight : 0,
+                              onColumnsResolved: (count) => _columns = count,
+                            )
+                          else
+                            _DesktopRankingGrid(
+                              layout: layout,
+                              itemCount: entries.length,
+                              itemBuilder: buildCard,
+                              onColumnsResolved: (count) => _columns = count,
+                            ),
+                          SliverToBoxAdapter(
+                            child: _LoadMore(
+                              paging: ranking.paging,
+                              onLoad:
+                                  () =>
+                                      ref
+                                          .read(
+                                            communityLikesPagesProvider(
+                                              query,
+                                            ).notifier,
+                                          )
+                                          .loadMore(),
+                            ),
+                          ),
+                        ],
                       );
                     },
                   ),
         ),
       ],
+    );
+  }
+}
+
+class _DesktopRankingGrid extends StatelessWidget {
+  const _DesktopRankingGrid({
+    required this.layout,
+    required this.itemCount,
+    required this.itemBuilder,
+    required this.onColumnsResolved,
+  });
+  final DesktopCardLayout layout;
+  final int itemCount;
+  final IndexedWidgetBuilder itemBuilder;
+  final ValueChanged<int> onColumnsResolved;
+
+  @override
+  Widget build(BuildContext context) {
+    final metrics = DesktopGameCardsFlow.metricsFor(layout);
+    final delegate = SliverChildBuilderDelegate(
+      itemBuilder,
+      childCount: itemCount,
+      addAutomaticKeepAlives: false,
+    );
+    return SliverPadding(
+      padding: const EdgeInsets.fromLTRB(20, 4, 20, 16),
+      sliver: SliverLayoutBuilder(
+        builder: (context, constraints) {
+          final columns = DesktopGameCardsFlow.columnCountForWidth(
+            layout,
+            constraints.crossAxisExtent,
+          );
+          onColumnsResolved(columns);
+          return SliverGrid(
+            gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+              crossAxisCount: columns,
+              mainAxisSpacing: metrics.spacing,
+              crossAxisSpacing: metrics.spacing,
+              childAspectRatio: .95,
+              mainAxisExtent:
+                  layout == DesktopCardLayout.grid
+                      ? null
+                      : metrics.tileHeight +
+                          (layout == DesktopCardLayout.compact
+                              ? _RankedGamesViewState._metaHeight
+                              : 0),
+            ),
+            delegate: delegate,
+          );
+        },
+      ),
+    );
+  }
+}
+
+class _LikesFooter extends StatelessWidget {
+  const _LikesFooter({required this.game});
+
+  static bool hasDetails(GamesTourModel game) =>
+      game.bucketDate != null ||
+      game.eco?.trim().isNotEmpty == true ||
+      game.openingName?.trim().isNotEmpty == true;
+
+  final GamesTourModel game;
+
+  @override
+  Widget build(BuildContext context) {
+    final opening = [
+      game.eco,
+      game.openingName,
+    ].whereType<String>().where((s) => s.trim().isNotEmpty).join(' ');
+    final date = game.bucketDate;
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 10),
+      child: DefaultTextStyle.merge(
+        style: const TextStyle(
+          color: kWhiteColor,
+          fontSize: 11,
+          fontWeight: FontWeight.w500,
+        ),
+        child: Row(
+          children: [
+            Expanded(
+              child: Text(
+                opening,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+              ),
+            ),
+            if (date != null) ...[
+              const SizedBox(width: 6),
+              Text(DateFormat.yMMMd('en_US').format(date), maxLines: 1),
+            ],
+          ],
+        ),
+      ),
     );
   }
 }
@@ -839,15 +956,21 @@ class _RankedPlayersView extends ConsumerWidget {
     final placeholder = ranking.placeholder;
     if (placeholder != null) return placeholder;
     final players = aggregateCommunityLikesPlayers(ranking.entries!);
+    final phone = isCompactWebLayout(context);
 
     return DesktopScrollHost(
       child: ListView.builder(
         physics: const DesktopScrollPhysics(),
-        padding: const EdgeInsets.fromLTRB(17, 0, 20, 24),
+        key: phone ? PageStorageKey(('likes-players', query)) : null,
+        padding:
+            phone
+                ? const EdgeInsets.only(bottom: 24)
+                : const EdgeInsets.fromLTRB(17, 0, 20, 24),
         addAutomaticKeepAlives: false,
         itemCount: players.length + 2,
         itemBuilder: (context, index) {
           if (index == 0) {
+            if (phone) return const SizedBox.shrink();
             return const Padding(
               padding: EdgeInsets.only(bottom: 6),
               child: _PlayerColumnsHeader(),
@@ -962,6 +1085,92 @@ class _PlayerRowState extends ConsumerState<_PlayerRow> {
   Widget build(BuildContext context) {
     final row = widget.row;
     final p = row.player;
+    if (isCompactWebLayout(context)) {
+      final favorite = ref.watch(
+        favoritePlayersProviderNew.select(
+          (state) =>
+              state.valueOrNull?.any(
+                (player) => favoritePlayerMatchesIdentity(
+                  player,
+                  fideId: p.fideId?.toString(),
+                  playerName: p.name,
+                ),
+              ) ==
+              true,
+        ),
+      );
+      final likes = communityLikesLabel(row.likes);
+      final games = row.games == 1 ? '1 game' : '${row.games} games';
+      return Row(
+        children: [
+          Expanded(
+            child: Semantics(
+              onLongPress: _openProfile,
+              onLongPressHint: 'Open profile',
+              child: GestureDetector(
+                excludeFromSemantics: true,
+                onLongPress: _openProfile,
+                child: PhoneStandingRow(
+                  rank: row.rank,
+                  semanticsLabel:
+                      '${row.rank}, ${p.title} ${p.name}, ${p.rating}, $games, $likes. Show games.',
+                  player: PlayerStandingModel(
+                    name: p.name,
+                    fideId: p.fideId,
+                    gamebasePlayerId: p.gamebasePlayerId,
+                    countryCode: p.countryCode,
+                    title: p.title,
+                    score: p.rating,
+                    scoreChange: 0,
+                    matchScore: null,
+                  ),
+                  onOpenScoreCard: widget.onPick,
+                  trailing: Column(
+                    crossAxisAlignment: CrossAxisAlignment.end,
+                    children: [
+                      Text(
+                        likes,
+                        style: const TextStyle(
+                          color: kWhiteColor,
+                          fontSize: 14,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                      Text(
+                        games,
+                        style: const TextStyle(
+                          color: kWhiteColor70,
+                          fontSize: 12,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ),
+          PhoneEventButton(
+            label: favorite ? 'Remove favorite player' : 'Favorite this player',
+            icon: Icon(
+              favorite ? Icons.star_rounded : Icons.star_border_rounded,
+              color: favorite ? kPrimaryColor : kWhiteColor70,
+            ),
+            onPress:
+                () => setDesktopPlayerFavorite(
+                  context,
+                  ref,
+                  favorite: !favorite,
+                  playerName: p.name,
+                  fideId: p.fideId?.toString(),
+                  countryCode: p.countryCode,
+                  title: p.title,
+                  rating: p.rating,
+                  gamebasePlayerId: p.gamebasePlayerId,
+                ),
+          ),
+        ],
+      );
+    }
     const tabular = [FontFeature.tabularFigures()];
     return Semantics(
       button: true,
@@ -1091,7 +1300,8 @@ class _PlayerRowState extends ConsumerState<_PlayerRow> {
 
 /// What the ranking is, what is free, and where the user's own likes live.
 class _LikesAboutView extends ConsumerWidget {
-  const _LikesAboutView();
+  const _LikesAboutView({required this.onMyLikes});
+  final VoidCallback onMyLikes;
 
   static const List<(String, String)> _rules = [
     (
@@ -1111,8 +1321,8 @@ class _LikesAboutView extends ConsumerWidget {
     ),
     (
       'Free',
-      "Every ranking to browse, and opening games from today's ranking. "
-          'Premium opens games from every period.',
+      "Browse all rankings and open games from today’s list for free. "
+          'Premium lets you open games from any period.',
     ),
   ];
 
@@ -1128,6 +1338,44 @@ class _LikesAboutView extends ConsumerWidget {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
+                if (isCompactWebLayout(context)) ...[
+                  DesktopTappable(
+                    onPress: onMyLikes,
+                    child: Container(
+                      padding: const EdgeInsets.all(16),
+                      decoration: BoxDecoration(
+                        color: kBlack3Color,
+                        borderRadius: BorderRadius.circular(12),
+                      ),
+                      child: const Row(
+                        children: [
+                          Icon(
+                            Icons.favorite_rounded,
+                            size: 26,
+                            color: kPrimaryColor,
+                          ),
+                          SizedBox(width: 14),
+                          Expanded(
+                            child: Text(
+                              'My Likes',
+                              style: TextStyle(
+                                color: kWhiteColor,
+                                fontSize: 16,
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                          ),
+                          Icon(
+                            FIcons.chevronRight,
+                            size: 19,
+                            color: kWhiteColor70,
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 24),
+                ],
                 const Text(
                   'Games the community loves.',
                   style: TextStyle(
@@ -1189,17 +1437,19 @@ class _LikesAboutView extends ConsumerWidget {
                       ),
                   ],
                 ),
-                const SizedBox(height: 30),
-                const Text(
-                  'The games you liked are saved in Library, under My Likes. '
-                  'Most liked there brings you back here.',
-                  style: TextStyle(
-                    color: kWhiteColor70,
-                    fontSize: 13,
-                    height: 1.5,
+                if (!isCompactWebLayout(context)) ...[
+                  const SizedBox(height: 30),
+                  const Text(
+                    'The games you liked are saved in Library, under My Likes. '
+                    'Most liked there brings you back here.',
+                    style: TextStyle(
+                      color: kWhiteColor70,
+                      fontSize: 13,
+                      height: 1.5,
+                    ),
                   ),
-                ),
-                const SizedBox(height: 12),
+                ],
+                SizedBox(height: isCompactWebLayout(context) ? 24 : 12),
                 Align(
                   alignment: Alignment.centerLeft,
                   child: _LikesActionButton(

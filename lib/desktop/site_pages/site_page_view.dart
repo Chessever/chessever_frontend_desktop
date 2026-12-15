@@ -9,7 +9,7 @@ import 'package:flutter/services.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
 import 'package:chessever/web/web_analytics.dart';
-import 'package:chessever/desktop/widgets/desktop_paywall_dialog.dart';
+import 'package:chessever/desktop/site_pages/widgets/site_premium_plans.dart';
 import 'package:chessever/desktop/services/broadcast_watch.dart';
 import 'package:chessever/desktop/news/news_rich_blocks.dart'
     show NewsLinkSurface, NewsOutArrow;
@@ -299,6 +299,12 @@ class _SitePageViewState extends ConsumerState<SitePageView> {
       WebEvent.premiumClick.track(WebPlacement.site);
       if (uri.queryParameters.containsKey('interval')) {
         WebEvent.planSelect.track(WebPlacement.site);
+        if (widget.document.page == SitePage.premium &&
+            uri.queryParameters['view'] == 'plans' &&
+            widget.onOpenLink == null) {
+          unawaited(openSitePageInBrowser(context, uri));
+          return;
+        }
       }
     } else if (uri.path.startsWith('/watch/') &&
         const {
@@ -448,7 +454,23 @@ class _SitePageViewState extends ConsumerState<SitePageView> {
       ];
     }
     if (SitePage.marketingPages.contains(document.page)) {
-      final marketing = siteMarketingSections(document, _openHref);
+      final marketing = siteMarketingSections(
+        document,
+        _openHref,
+        premiumPlans:
+            (_) => Consumer(
+              builder: (_, ref, _) {
+                final interval =
+                    _siteLocation(ref)?.queryParameters['interval'];
+                return SitePremiumPlans(
+                  key: ValueKey(interval),
+                  document: document,
+                  onLink: _openHref,
+                  initialInterval: interval,
+                );
+              },
+            ),
+      );
       if (marketing.isNotEmpty) {
         return [
           for (final section in marketing)
@@ -483,23 +505,6 @@ class _SitePageViewState extends ConsumerState<SitePageView> {
               (_) => SiteHeadingText(text: block.text, level: block.level),
             ),
           );
-          if (document.page == SitePage.premium && block.anchor == 'plans') {
-            next.entries.add(
-              _Entry(
-                16,
-                (_) => Consumer(
-                  builder: (_, ref, _) {
-                    final interval =
-                        _siteLocation(ref)?.queryParameters['interval'];
-                    return DesktopPaywallView.premiumPage(
-                      key: ValueKey(interval),
-                      interval: interval,
-                    );
-                  },
-                ),
-              ),
-            );
-          }
           sections.add(next);
         case SiteParagraph(:final spans):
           section.entries.add(

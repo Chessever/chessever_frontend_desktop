@@ -20,7 +20,6 @@ import 'package:chessever/desktop/shell/desktop_activity_row.dart';
 import 'package:chessever/desktop/services/desktop_shutdown_coordinator.dart';
 import 'package:chessever/desktop/services/import_jobs/import_dock.dart';
 import 'package:chessever/desktop/state/import_jobs.dart';
-import 'package:chessever/desktop/state/desktop_web_board_position.dart';
 import 'package:chessever/desktop/panes/inbox_pane.dart';
 import 'dart:async';
 
@@ -102,6 +101,7 @@ import 'package:chessever/desktop/shell/board_split_workspace.dart';
 import 'package:chessever/desktop/state/board_split_view.dart';
 import 'package:chessever/desktop/widgets/pane_keyboard_scroll.dart';
 import 'package:chessever/desktop/state/active_board_game.dart';
+import 'package:chessever/desktop/state/library_import_buffer.dart';
 import 'package:chessever/desktop/state/active_board_shortcuts.dart';
 import 'package:chessever/desktop/state/active_database_workspace_paste.dart';
 import 'package:chessever/desktop/state/active_player.dart';
@@ -266,8 +266,32 @@ class DesktopShell extends HookConsumerWidget {
       }
     });
     final tabsState = ref.watch(desktopTabsProvider);
+    // Keep a way out on the account gate, local files and import preview.
+    final libraryHeader = switch (tabsState.active?.kind) {
+      TabKind.library =>
+        !ref.watch(webVisitorProvider) &&
+            ref.watch(libraryImportBufferProvider) == null,
+      TabKind.databaseWorkspace => switch (ref.watch(
+        databaseWorkspaceArgsByTabIdProvider.select(
+          (args) => args[tabsState.activeId]?.source,
+        ),
+      )) {
+        DatabaseWorkspaceSource.folder => !ref.watch(webVisitorProvider),
+        DatabaseWorkspaceSource.twic => true,
+        _ => false,
+      },
+      _ => false,
+    };
     final paneHasPhoneHeader =
         (phonePaneHasFloatingSearch(tabsState.active?.kind) ||
+            libraryHeader ||
+            (tabsState.active?.kind == TabKind.repertoire &&
+                !ref.watch(webVisitorProvider)) ||
+            tabsState.active?.kind == TabKind.players ||
+            tabsState.active?.kind == TabKind.likes ||
+            tabsState.active?.kind == TabKind.reports ||
+            tabsState.active?.kind == TabKind.collections ||
+            tabsState.active?.kind == TabKind.collectionWorkspace ||
             tabsState.active?.kind == TabKind.events ||
             tabsState.active?.kind == TabKind.tournamentDetail ||
             tabsState.active?.kind == TabKind.eventDetail ||
@@ -743,7 +767,7 @@ class DesktopShell extends HookConsumerWidget {
               return;
             }
             openDetachedPgnTab(ref, label: 'Clipboard PGN', pgn: text);
-WebEvent.pgnImport.track(WebPlacement.shell);
+            WebEvent.pgnImport.track(WebPlacement.shell);
           }
 
           final shellShortcuts = <ShortcutActivator, Intent>{
@@ -1514,18 +1538,12 @@ Widget resolveDesktopTabContent(
         child: InboxPane(tabId: tab.id),
       );
     case TabKind.board:
-      return Consumer(
-        builder: (context, ref, _) {
-          final epoch = ref.watch(
-            desktopWebBoardRestorationEpochProvider.select(
-              (epochs) => epochs[tab.id] ?? 0,
-            ),
-          );
-          return BoardPane(
-            key: ValueKey('${tab.id}:browser-history:$epoch'),
-            tabId: tab.id,
-          );
-        },
+      // Keep one mounted BoardPane per tab across browser Back/Forward so the
+      // games rail, engine, and live video iframe survive history jumps;
+      // BoardPane observes desktopWebBoardRestorationEpochProvider in place.
+      return BoardPane(
+        key: ValueKey('desktop-board:${tab.id}'),
+        tabId: tab.id,
       );
     case TabKind.tournaments:
       return TournamentsPane(tabId: tab.id);

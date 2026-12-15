@@ -46,6 +46,7 @@ enum SitePage {
     mobile,
     desktop,
     chessbaseAlternative,
+    premium,
   ];
 
   static const landingPages = [

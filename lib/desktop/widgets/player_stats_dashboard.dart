@@ -2,9 +2,13 @@ import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:forui/forui.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
+import 'package:chessever/desktop/events/phone_event_header.dart';
+import 'package:chessever/desktop/shell/compact_web_layout.dart';
 import 'package:chessever/desktop/widgets/desktop_scroll_controller.dart';
+import 'package:chessever/desktop/widgets/desktop_tappable.dart';
 import 'package:chessever/desktop/models/player_stats.dart';
 import 'package:chessever/desktop/models/player_workspace_models.dart';
 import 'package:chessever/desktop/services/local_chess_game_filter.dart';
@@ -15,10 +19,15 @@ import 'package:chessever/desktop/widgets/cursor_mode.dart';
 import 'package:chessever/desktop/widgets/desktop_selector_segment.dart';
 import 'package:chessever/desktop/widgets/desktop_tooltip.dart';
 import 'package:chessever/desktop/widgets/play_rating_chart.dart';
+import 'package:chessever/desktop/widgets/phone_profile_performance.dart';
 import 'package:chessever/desktop/widgets/player_source_selector.dart';
 import 'package:chessever/desktop/widgets/tempo_icon.dart';
 import 'package:chessever/theme/app_theme.dart';
+import 'package:chessever/widgets/game_filter/game_filter_model.dart'
+    show GameColorFilter;
 import 'package:chessever/desktop/widgets/desktop_spinner.dart';
+
+part 'phone_prep_about.dart';
 
 // Result palette — wins use brand primary (not green), draw slate, loss red.
 const Color _kWin = kPrimaryColor;
@@ -115,6 +124,7 @@ class PlayerStatsDashboard extends ConsumerStatefulWidget {
     this.revision = 0,
     this.onDownloadGames,
     this.onOverviewFilter,
+    this.phoneGames,
   });
 
   final List<PlayerStatsSource> sources;
@@ -122,6 +132,14 @@ class PlayerStatsDashboard extends ConsumerStatefulWidget {
   final String? playerFideId;
   final int revision;
   final VoidCallback? onDownloadGames;
+
+  /// Local Prepare shares result and side with the retained Games tab.
+  /// Changes in either tab should be reflected when swiping back.
+  final ({
+    LocalChessGameFilter filter,
+    ValueChanged<LocalChessGameFilter> update,
+  })?
+  phoneGames;
 
   /// When a stats surface is tapped, seed Games-tab filters and navigate.
   final ValueChanged<PlayerOverviewFilterRequest>? onOverviewFilter;
@@ -158,7 +176,20 @@ class _PlayerStatsDashboardState extends ConsumerState<PlayerStatsDashboard> {
     final source = sources[index];
     // The source preference selects the rating ladder, not game scope.
     final timeControl = _timeControl;
-    final request = PlayerStatsRequest(
+    final shared = widget.phoneGames;
+    final outcome =
+        shared == null
+            ? _outcome
+            : PlayerStatsOutcomeFilter.values.byName(
+              shared.filter.playerOutcome.name,
+            );
+    final side = switch (shared?.filter.base.color) {
+      null => _playerColor,
+      GameColorFilter.all => null,
+      GameColorFilter.white => 'w',
+      GameColorFilter.black => 'b',
+    };
+    PlayerStatsRequest makeRequest({bool results = true}) => PlayerStatsRequest(
       databasePath: source.path,
       aliases: widget.aliases,
       playerFideId: widget.playerFideId,
@@ -167,9 +198,10 @@ class _PlayerStatsDashboardState extends ConsumerState<PlayerStatsDashboard> {
       timeControlCategory: timeControl,
       preferredRatingTimeControl: source.preferredTimeControl,
       unclassifiedTimeControlCategory: source.unclassifiedTimeControlCategory,
-      playerOutcome: _outcome,
-      playerColor: _playerColor,
+      playerOutcome: results ? outcome : PlayerStatsOutcomeFilter.all,
+      playerColor: results ? side : null,
     );
+    final request = makeRequest();
     final async = ref.watch(playerStatsProvider(request));
 
     // Toolbar scrolls with the dashboard body (not a sticky/pinned header).
@@ -191,6 +223,60 @@ class _PlayerStatsDashboardState extends ConsumerState<PlayerStatsDashboard> {
       onWindow: (w) => setState(() => _window = w),
       onTimeControl: (tc) => setState(() => _timeControl = tc),
     );
+
+    if (isCompactWebLayout(context)) {
+      void select(PlayerStatsOutcomeFilter result, String? color) {
+        if (shared == null) {
+          setState(() {
+            _outcome = result;
+            _playerColor = color;
+          });
+          return;
+        }
+        shared.update(
+          shared.filter.copyWith(
+            playerOutcome: LocalPlayerOutcomeFilter.values.byName(result.name),
+            base: shared.filter.base.copyWith(
+              color: switch (color) {
+                'w' => GameColorFilter.white,
+                'b' => GameColorFilter.black,
+                _ => GameColorFilter.all,
+              },
+            ),
+          ),
+        );
+      }
+
+      return _PhonePrepAbout(
+        sources: sources,
+        index: index,
+        onSource: toolbar.onSource,
+        onManage: widget.onDownloadGames,
+        request: request,
+        stats: async,
+        // Keep the comparison and tap targets stable as the details below
+        // are filtered. This reuses the original provider subscription.
+        comparison:
+            outcome == PlayerStatsOutcomeFilter.all && side == null
+                ? async.valueOrNull
+                : ref
+                    .watch(playerStatsProvider(makeRequest(results: false)))
+                    .valueOrNull,
+        window: _window,
+        onWindow: toolbar.onWindow,
+        onTempo: toolbar.onTimeControl,
+        onOutcome: (value) => select(value, side),
+        onSide: (value) => select(outcome, value),
+        onReset: () {
+          setState(() {
+            _window = PlayerStatsWindow.all;
+            _timeControl = null;
+          });
+          select(PlayerStatsOutcomeFilter.all, null);
+        },
+        onFilter: widget.onOverviewFilter,
+      );
+    }
 
     return async.when(
       loading:
@@ -379,7 +465,9 @@ class _PrepToolbar extends StatelessWidget {
                     // platform mark; selection is the shared tint, not a
                     // colour per time control.
                     leading: TempoIcon(
-                      key: ValueKey<String>('player-overview-tempo-${chip.key}'),
+                      key: ValueKey<String>(
+                        'player-overview-tempo-${chip.key}',
+                      ),
                       category: chip.key,
                       size: 16,
                     ),
@@ -953,6 +1041,7 @@ class _ScoreBar extends StatelessWidget {
       child: SizedBox(
         height: height,
         child: Row(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             if (tally.wins > 0)
               Expanded(flex: tally.wins, child: ColoredBox(color: _kWin)),
@@ -1039,7 +1128,7 @@ class _RatingSection extends StatelessWidget {
     );
   }
 
-  List<PlayRatingPoint> _toPoints(List<PlayerRatingSpot> spots) {
+  static List<PlayRatingPoint> _toPoints(List<PlayerRatingSpot> spots) {
     final points = <PlayRatingPoint>[];
     int? prev;
     for (final spot in spots) {

@@ -171,7 +171,6 @@ class LibraryGameContextMenu extends StatelessWidget {
 /// Board-only and local-file actions (open in board/new tab/window, share,
 /// copy FEN, export to disk) stay out of this table menu: those rows are already
 /// library records and the surrounding pane previews them in place.
-@visibleForTesting
 List<DesktopContextMenuEntry<LibraryGameAction>> cloudDatabaseGameMenuEntries({
   required bool writable,
 }) => [
