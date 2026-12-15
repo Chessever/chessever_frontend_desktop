@@ -30,9 +30,10 @@ function fixture(t) {
     put: async (key, value) => cache.set(key.url, value),
   } };
   t.after(() => { globalThis.caches = original; });
-  const stores = { apple: ios, google: play };
+  const stores = { apple: ios, google: play, listing: () => new Response('', {status: 503}) };
   t.mock.method(globalThis, 'fetch', async (url, init) => {
     calls.push({url, init});
+    if (url.startsWith('https://apps.apple.com/')) return stores.listing();
     return url.startsWith('https://itunes.apple.com/') ? stores.apple() : stores.google();
   });
   const read = async () => {
@@ -87,6 +88,36 @@ test('invalid, unrelated or unrated listings never produce stars', async t => {
   }
 });
 
+const listing = (id = '6752567269', name = 'ChessEver: Follow Live Chess', count = 56) =>
+  new Response('<link rel="canonical" href="https://apps.apple.com/us/app/chessever-follow-live-chess/id' + id + '">' +
+    '<script type="application/ld+json">{"@type":"Organization"}</script>' +
+    '<script type="application/ld+json">' + JSON.stringify({
+      '@type': 'SoftwareApplication', name, aggregateRating: { ratingValue: 4.96, reviewCount: count },
+    }) + '</script>');
+
+test('an unavailable Apple lookup falls back to the official US listing and caches it', async t => {
+  const { stores, calls, read } = fixture(t);
+  stores.apple = () => { throw new Error('timeout'); };
+  stores.listing = listing;
+  assert.deepEqual(await read(), { ios: 5, android: 4.8 });
+  assert.deepEqual(await read(), { ios: 5, android: 4.8 });
+  assert.equal(calls.length, 3);
+  const fallback = calls.find(c => c.url.startsWith('https://apps.apple.com/'));
+  assert.equal(fallback.url, 'https://apps.apple.com/us/app/chessever-follow-live-chess/id6752567269');
+  assert.equal(fallback.init.redirect, 'manual');
+  assert.deepEqual(fallback.init.headers, { Accept: 'text/html' });
+});
+
+test('Apple fallback rejects wrong app IDs, unrelated software and zero reviews', async t => {
+  const { stores, read, advance } = fixture(t);
+  stores.apple = () => new Response('', {status: 429});
+  for (const source of [() => listing('1234'), () => listing(undefined, 'Other'), () => listing(undefined, undefined, 0)]) {
+    stores.listing = source;
+    assert.deepEqual(await read(), { ios: null, android: 4.8 });
+    advance(900);
+  }
+});
+
 test('a cold partial failure retries only the missing store after 15 minutes', async t => {
   const { stores, calls, read, advance } = fixture(t);
   stores.apple = () => new Response('', {status: 503});
@@ -96,7 +127,7 @@ test('a cold partial failure retries only the missing store after 15 minutes', a
   assert.deepEqual(await read(), { ios: null, android: 4.8 });
   advance(1);
   assert.deepEqual(await read(), { ios: 5, android: 4.8 });
-  assert.equal(calls.length, 3);
+  assert.equal(calls.length, 4);
 });
 
 test('refreshes in the background daily and drops an unavailable score at 72 hours', async t => {

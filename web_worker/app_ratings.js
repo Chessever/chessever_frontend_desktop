@@ -1,6 +1,7 @@
 // Public US storefronts. Each has its own refresh window so a temporary
 // outage on one never causes extra calls to the other.
 const APPLE = 'https://itunes.apple.com/lookup?id=6752567269&country=us';
+const APP_STORE = 'https://apps.apple.com/us/app/chessever-follow-live-chess/id6752567269';
 const PLAY = 'https://play.google.com/store/apps/details?id=com.chessEver.app&hl=en_US&gl=US';
 const DAY = 86400;
 const RETRY = 900;
@@ -15,7 +16,10 @@ function rating(value, count) {
   return Math.round(value * 10) / 10;
 }
 
-function playRating(html) {
+function listingRating(html, ios) {
+  // Apple's JSON-LD has no URL. Check the listing's canonical app ID
+  // before reading its aggregate, never an individual review.
+  if (ios && !/<link\b[^>]*\brel=["']canonical["'][^>]*\bhref=["']https:\/\/apps\.apple\.com\/us\/app\/[^/"']+\/id6752567269["']/i.test(html)) return null;
   // Use only the application's structured aggregate. The listing also
   // contains individual reviews and recommendations for unrelated apps.
   const scripts = /<script\b[^>]*\btype\s*=\s*["']application\/ld\+json["'][^>]*>([\s\S]*?)<\/script\s*>/gi;
@@ -23,6 +27,10 @@ function playRating(html) {
     try {
       const app = JSON.parse(json);
       if (app?.['@type'] !== 'SoftwareApplication') continue;
+      if (ios) {
+        if (!/^ChessEver\b/i.test(app.name)) continue;
+        return rating(app.aggregateRating?.ratingValue, app.aggregateRating?.reviewCount);
+      }
       const url = new URL(app.url);
       if (url.origin !== 'https://play.google.com' || url.searchParams.get('id') !== 'com.chessEver.app') continue;
       return rating(app.aggregateRating?.ratingValue, app.aggregateRating?.ratingCount);
@@ -35,19 +43,34 @@ function playRating(html) {
 
 async function readStore(platform) {
   const ios = platform === 'ios';
-  const res = await fetch(ios ? APPLE : PLAY, {
+  // Keep both Apple attempts within the five-second client budget.
+  if (ios) {
+    try {
+      const lookup = await fetch(APPLE, {
+        redirect: 'manual',
+        signal: AbortSignal.timeout(1600),
+        headers: { Accept: 'application/json' },
+      });
+      if (lookup.status === 200) {
+        const app = (await lookup.json()).results?.find(item => item.trackId === 6752567269);
+        const score = rating(app?.averageUserRating, app?.userRatingCount);
+        if (score !== null) return score;
+      }
+    } catch {
+      // Apple may still publish the aggregate on its public listing.
+    }
+  }
+  const res = await fetch(ios ? APP_STORE : PLAY, {
     redirect: 'manual',
-    signal: AbortSignal.timeout(4000),
-    headers: { Accept: ios ? 'application/json' : 'text/html' },
+    signal: AbortSignal.timeout(ios ? 2400 : 4000),
+    headers: { Accept: 'text/html' },
   });
   if (res.status !== 200) return null;
-  if (!ios) return playRating(await res.text());
-  const app = (await res.json()).results?.find(item => item.trackId === 6752567269);
-  return rating(app?.averageUserRating, app?.userRatingCount);
+  return listingRating(await res.text(), ios);
 }
 
 async function storeRating(platform, origin, ctx) {
-  const key = new Request(origin + '/_rankings/app-ratings/cache-v1/' + platform);
+  const key = new Request(origin + '/_rankings/app-ratings/cache-v2/' + platform);
   const now = Math.floor(Date.now() / 1000);
   const cache = globalThis.caches?.default;
   let previous;
