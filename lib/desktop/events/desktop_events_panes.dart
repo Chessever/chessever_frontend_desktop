@@ -292,6 +292,36 @@ class DesktopEventDetailPane extends HookConsumerWidget {
     );
     final opening = preview?.opening;
     final broadcast = useRef<_BroadcastPreview?>(null);
+    // Only the initial, bare directory selection can use a timeline hint.
+    // Keep the decision stable across rebuilds while its catalog is in flight.
+    final directoryTour = useMemoized(() {
+      if (!active ||
+          preview == null ||
+          preview.primaryTour != null ||
+          opening != null ||
+          location == null ||
+          location.tour != null ||
+          location.coverage != null ||
+          location.combined) {
+        return null;
+      }
+      final hint = preview.card.openingTourAt(DateTime.now());
+      if (location.section == null && location.round == null) return hint;
+      // An explicit round gets its own catalog request. Keep the board only
+      // when the visitor just selected a known round on this loaded tour.
+      final current = broadcast.value;
+      if (hint != null &&
+          current != null &&
+          current.tour.id == hint &&
+          location.section == EventSection.games &&
+          location.round != null &&
+          current.rounds.any((round) => round.id == location.round) &&
+          ref.read(userSelectedRoundProvider) ==
+              (id: location.round, userSelected: true)) {
+        return hint;
+      }
+      return null;
+    }, [preview, location, active]);
     if (opening != null || gamesHandoff.value?.target != location) {
       gamesHandoff.value = null;
     }
@@ -388,8 +418,8 @@ class DesktopEventDetailPane extends HookConsumerWidget {
     final catalog = detail.valueOrNull;
     final section = catalog?.sectionFor(location) ?? location.section;
     final tour = catalog == null ? location.tour : catalog.tour;
-    // A live directory card can name a broadcast group, but only the catalog
-    // decides which section to open. Prepare its membership list in parallel.
+    // A group alone never identifies the default section. Load its current
+    // membership alongside the catalog, even on older directory responses.
     final directory = preview != null && preview.primaryTour == null;
     final singleGroup =
         directory &&
@@ -405,8 +435,7 @@ class DesktopEventDetailPane extends HookConsumerWidget {
         active && singleGroup != null && singleGroup.isNotEmpty
             ? ref.watch(initialGroupToursProvider(singleGroup)).valueOrNull
             : null;
-    // Overlap only the small metadata reads with a slow catalog. A group
-    // hint can be stale. Never start the games loader on a guessed tour.
+    // Multi-section groups and unverified cards can only warm metadata.
     if (members != null &&
         catalog == null &&
         detail.isLoading &&
@@ -476,6 +505,32 @@ class DesktopEventDetailPane extends HookConsumerWidget {
           pendingContent: content,
           retryRefresh: loading ? null : retry,
         );
+      }
+      // A fresh server selection and the independent membership lookup must
+      // agree. Render the normal Games pane, keeping the bare URL and its
+      // original request until the catalog confirms (or corrects) the choice.
+      final onlyTour = members?.singleOrNull;
+      if (directoryTour != null &&
+          onlyTour != null &&
+          onlyTour.id == directoryTour &&
+          onlyTour.slug == location.slug &&
+          !onlyTour.isMirror &&
+          singleGroup != null &&
+          onlyTour.groupBroadcastId == singleGroup) {
+        ref.watch(gamesTourProvider(directoryTour).notifier);
+        final target = selectEventSection(location, EventSection.games);
+        final current = readBroadcast(singleGroup, directoryTour);
+        if (current != null) {
+          return _EventPage(
+            tabId: tabId,
+            location: target,
+            details: current.details(card!, target),
+            directoryGroupId: singleGroup,
+            broadcast: current,
+            provisional: true,
+            retryRefresh: loading ? null : retry,
+          );
+        }
       }
       if (sameHome &&
           active &&
@@ -1843,22 +1898,34 @@ class _EventGames extends HookConsumerWidget {
         !location.combined &&
         groupId == group?.id &&
         ownEvent?.id == groupId;
-    // A switch between Games and Standings on the same loaded tour only
-    // changes the visible panel. Waiting on the post-frame provider sync
-    // would flash a loader in place of the page the swipe just revealed.
-    final switchingPanel =
+    // The round picker updates the provider before publishing the URL.
+    // Keep that board mounted just as we do when switching to Standings.
+    final sameEvent =
         active &&
         previous != null &&
         previous.slug == location.slug &&
         previous.edition == location.edition &&
         previous.tour == location.tour &&
-        previous.round == location.round &&
         previous.combined == location.combined &&
-        previous.coverage != location.coverage &&
         ownEvent?.id == group?.id;
+    final switchingPanel =
+        sameEvent &&
+        previous.round == location.round &&
+        previous.coverage != location.coverage;
+    final selectedRound =
+        sameEvent &&
+        previous.section == location.section &&
+        previous.coverage == location.coverage &&
+        previous.round != location.round &&
+        location.round != null &&
+        ref.read(userSelectedRoundProvider) ==
+            (id: location.round, userSelected: true);
     if (group != null &&
         matchingTour &&
-        (ready.value == location || publishingAddress || switchingPanel)) {
+        (ready.value == location ||
+            publishingAddress ||
+            switchingPanel ||
+            selectedRound)) {
       final roundBar = ref.watch(gamesAppBarProvider).valueOrNull;
       final defaultRound =
           roundBar?.gamesAppBarModels

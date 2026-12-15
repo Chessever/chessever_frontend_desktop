@@ -545,12 +545,21 @@ id-based deep links, so `settings` and `search` cannot become event/game ids.
 
 The Events directory, event details, and legacy resolver read public data from the website’s `/api/events/` endpoints. Publish those endpoints before releasing a Flutter client that uses them. Game access is evaluated by the existing broadcast workspace.
 
-On desktop and web, a live Events card can prepare the list of sections
-while the catalog chooses the tour. A confirmed group can load its metadata
-immediately. For a single matching section, the app also prepares the rounds.
-Only the catalog selects the tour whose games can load. Missing, ambiguous
-or stale hints fall back to the normal tour lookup. Home follows the same
-rule of waiting for primary tour confirmation before requesting games.
+On desktop and web, selecting a live card in Current starts the event detail
+request and loads group membership in parallel. The timeline can supply an
+optional `openingTourId` for an unambiguous broadcast. On a bare event link
+from that card, the app accepts it only when the page's `renderedAt` timestamp
+is at most 60 seconds old and the group has exactly one non-mirror tour with
+the same ID, slug and group. That lets the games load alongside the group
+details and lets visitors use the board while the event description loads.
+The initial address stays unchanged until the catalog selects the final
+section or the visitor navigates. A different selection replaces the
+provisional one. Selecting a known round on an already visible board keeps
+the board mounted while the new address gets its own detail response.
+
+Older servers and stale, conflicting or multi-section entries keep the
+catalog-first selection. The app can still prepare group metadata and rounds.
+Direct links, selected editions and Home use their existing selection rules.
 
 When the initial response selects Games, the pane keeps that response through
 the automatic URL change to Games. A different event, edition, tour, round or

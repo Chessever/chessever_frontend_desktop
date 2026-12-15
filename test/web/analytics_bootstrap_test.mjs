@@ -85,6 +85,48 @@ test('a slow public detail read reports only numeric timings on direct arrivals'
   assert.equal(b.commands().length, start + 3);
 });
 
+test('foreground first-byte waits outside the event service have a separate, bounded signal', () => {
+  let sample;
+  const b = boot('https://chessever.com/events', {
+    window: {
+      performance: { now: () => 100 },
+      PerformanceObserver: class {
+        constructor(cb) { sample = (...entries) => cb({ getEntries: () => entries }); }
+        observe() {}
+      },
+    },
+  });
+  const api = { name: 'event-api', duration: 10.5 };
+  const cached = {
+    initiatorType: 'fetch', name: 'https://chessever.com/api/events/detail?slug=PRIVATE',
+    startTime: 200, duration: 1400, responseStart: 1500, responseEnd: 1600,
+    serverTiming: [api, { name: 'edge-cache', description: 'hit' }],
+  };
+  const start = b.commands().length;
+  sample(cached,
+    { ...cached, serverTiming: [api, { name: 'edge-cache', description: 'PRIVATE' }] },
+    { ...cached, responseStart: 1210.5 },
+    { ...cached, responseStart: 1210.4 },
+    { ...cached, serverTiming: [] },
+    { ...cached, serverTiming: [{ name: 'event-api', duration: '10' }] },
+    { ...cached, duration: 3000, responseEnd: 3200,
+      serverTiming: [api, { name: 'edge-cache', description: 'miss' }] });
+  const events = b.commands().slice(start);
+  assert.deepEqual(events.map(([, name, fields]) => [name, fields.edge_cache]), [
+    ['event_detail_wait', 'hit'], ['event_detail_wait', undefined],
+    ['event_detail_wait', 'hit'], ['event_detail_slow', 'miss'],
+  ]);
+  assert.equal(events[0][2].first_byte_ms, 1300);
+  assert.equal(events[0][2].event_api_ms, 10);
+  assert.ok(!JSON.stringify(events).includes('PRIVATE'));
+  b.document.hidden = true;
+  sample(cached);
+  b.document.hidden = false;
+  b.navigator.doNotTrack = '1';
+  sample(cached);
+  assert.equal(b.commands().length, start + 4);
+});
+
 test('unsupported resource timing leaves the rest of analytics active', () => {
   const b = boot('https://chessever.com/events', {
     window: { performance: { now: () => 50 }, PerformanceObserver: class {
@@ -293,7 +335,7 @@ test('directory to first board measures one elapsed duration with fixed labels o
       send_to: id, page_name: 'event_games', device_layout: 'compact',
       page_title: 'ChessEver | event_games', page_referrer: '',
       page_location: 'https://chessever.com/event_games',
-      placement: 'event', board_ms: Math.floor(elapsed), board_delay: bucket,
+      placement: 'event', board_ms: Math.floor(elapsed), board_delay: bucket, board_order: 'board_first',
     }]]);
   }
 });
@@ -353,10 +395,13 @@ test('first board includes the initial detail time and never sends partial data'
   assert.equal(first[1], 'event_first_board');
   assert.equal(first[2].board_ms, 810);
   assert.equal(first[2].detail_ms, 390);
+  assert.equal(first[2].board_order, 'details_first');
   send('start');
   clock += 100;
   send('ready');
   assert.equal(hits(b).at(-1)[2].detail_ms, undefined);
+  assert.equal(hits(b).at(-1)[2].board_order, 'board_first');
+  assert.equal(send('details'), false);
   send('start');
   b.navigator.doNotTrack = '1';
   send('details');

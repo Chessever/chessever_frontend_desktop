@@ -250,6 +250,7 @@
         }
         var timing = {
           placement: 'event', board_ms: ms,
+          board_order: detailMs === null ? 'board_first' : 'details_first',
           board_delay: ms < 1000 ? 'under_1s' : ms < 2000 ? '1_to_2s' :
             ms < 3000 ? '2_to_3s' : ms < 5000 ? '3_to_5s' :
             ms < 10000 ? '5_to_10s' : ms < 20000 ? '10_to_20s' : '20_to_60s'
@@ -263,10 +264,10 @@
       if (window.PerformanceObserver && window.performance) {
         try {
           var foregroundSince = window.performance.now();
-          var slowDetails = new window.PerformanceObserver(function (list) {
+          var detailTimings = new window.PerformanceObserver(function (list) {
             if (document.hidden || !allowed()) return;
             for (var entry of list.getEntries()) {
-              if (entry.initiatorType !== 'fetch' || !(entry.duration >= 3000 && entry.duration < 60000) ||
+              if (entry.initiatorType !== 'fetch' || !(entry.duration >= 1000 && entry.duration < 60000) ||
                   !entry.name.startsWith(origin + '/api/events/detail?') ||
                   !(entry.startTime >= foregroundSince && entry.responseStart > entry.startTime &&
                     entry.responseStart <= entry.responseEnd)) continue;
@@ -280,10 +281,22 @@
               if (timing && Number.isFinite(timing.duration) && timing.duration >= 0 && timing.duration < 60000) {
                 fields.event_api_ms = Math.floor(timing.duration);
               }
-              emit('event_detail_slow', fields);
+              // The rest of the first-byte wait includes connection setup,
+              // browser scheduling and the path to and from the edge.
+              var slow = entry.duration >= 3000;
+              if (!slow && (fields.event_api_ms === undefined ||
+                  fields.first_byte_ms > fields.elapsed_ms ||
+                  entry.responseStart - entry.startTime - timing.duration < 1000)) continue;
+              var cache = entry.serverTiming && entry.serverTiming.find(function (t) {
+                return t.name === 'edge-cache';
+              });
+              if (cache && (cache.description === 'hit' || cache.description === 'miss')) {
+                fields.edge_cache = cache.description;
+              }
+              emit(slow ? 'event_detail_slow' : 'event_detail_wait', fields);
             }
           });
-          slowDetails.observe({entryTypes: ['resource']});
+          detailTimings.observe({entryTypes: ['resource']});
           document.addEventListener('visibilitychange', function () {
             foregroundSince = window.performance.now();
           });

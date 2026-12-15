@@ -369,7 +369,7 @@ String openEventLocation(
 }
 
 class EventCardData {
-  EventCardData(Map<String, dynamic> json)
+  EventCardData(Map<String, dynamic> json, {int? timelineRenderedAt})
     : slug = json['slug'] as String,
       title = json['title'] as String,
       state = json['state'] as String,
@@ -381,6 +381,16 @@ class EventCardData {
       image = json['image'] as String?,
       groupIds =
           (json['groupIds'] as List?)?.whereType<String>().toList() ?? const [],
+      _opening = switch ((
+        timelineRenderedAt,
+        json['openingTourId'],
+        json['groupIds'],
+      )) {
+        (int time, String tour, [String group])
+            when _id.hasMatch(tour) && _id.hasMatch(group) =>
+          (time: time, tour: tour),
+        _ => null,
+      },
       maxAvgElo = (json['maxAvgElo'] as num?)?.round() ?? 0,
       pinnedAt = DateTime.tryParse(json['pinnedAt'] as String? ?? ''),
       round = json['round'] as String?,
@@ -396,6 +406,7 @@ class EventCardData {
     this.image,
   }) : startsAt = null,
        groupIds = const [],
+       _opening = null,
        maxAvgElo = 0,
        pinnedAt = null,
        round = null,
@@ -414,6 +425,22 @@ class EventCardData {
   final String? edition;
   final String? image;
   final List<String> groupIds;
+  final ({int time, String tour})? _opening;
+  static final _id = RegExp(r'^[a-zA-Z0-9_-]{1,200}$');
+
+  // Check at selection time. A directory tab can outlive its server snapshot.
+  String? openingTourAt(DateTime now) {
+    final hint = _opening;
+    if (hint == null ||
+        state != 'live' ||
+        edition != null ||
+        !_id.hasMatch(slug)) {
+      return null;
+    }
+    final age = now.millisecondsSinceEpoch - hint.time;
+    return age >= 0 && age <= Duration.millisecondsPerMinute ? hint.tour : null;
+  }
+
   final int maxAvgElo;
   final DateTime? pinnedAt;
 }
@@ -473,11 +500,13 @@ List<String> localScheduleCells(List<String> cells) {
 }
 
 class EventDirectoryPage {
-  EventDirectoryPage(Map<String, dynamic> json)
+  EventDirectoryPage(Map<String, dynamic> json, {int? timelineRenderedAt})
     : groups = {
         for (final group in _objects(json['groups']))
-          group['title'] as String:
-              _objects(group['cards']).map(EventCardData.new).toList(),
+          group['title'] as String: [
+            for (final card in _objects(group['cards']))
+              EventCardData(card, timelineRenderedAt: timelineRenderedAt),
+          ],
       },
       nextPage = json['nextPage'] as int?;
 
@@ -492,7 +521,13 @@ class EventDirectoryPage {
     DateTime? now,
   }) {
     if (json['view'] == 'timeline' || period == EventPeriod.past) {
-      return EventDirectoryPage(json);
+      return EventDirectoryPage(
+        json,
+        timelineRenderedAt:
+            period == EventPeriod.current && json['renderedAt'] is int
+                ? json['renderedAt'] as int
+                : null,
+      );
     }
     final instant = (now ?? DateTime.now()).toUtc();
     final today = instant.toIso8601String().substring(0, 10);

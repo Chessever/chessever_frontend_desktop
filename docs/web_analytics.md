@@ -85,7 +85,7 @@ these virtual paths as share links.
 | Acquisition | `download_click` measures a store or installer link. `promotion_view`, `promotion_click` and `promotion_dismiss` measure the seasonal strip. |
 | Reliability | `web_app_ready` fires once after URL initialization. `feature_error` indicates a guarded web app error and carries no error text. |
 | Event loading | `event_first_board` records the first painted game card following an Events selection. `event_board_failed` records an initial event detail failure or timeout. |
-| Slow event requests | `event_detail_slow` records browser timings for slow public detail fetches, including requests on direct arrivals. |
+| Event request timing | `event_detail_slow` records public detail fetches lasting at least three seconds. `event_detail_wait` flags shorter requests with a long wait outside the event service. |
 
 ## Time to the first board
 
@@ -99,7 +99,10 @@ Home shortcuts and the later time to open an individual game.
 - `event_first_board` carries `board_ms` from selection to the end of the
   painted frame. When available, `detail_ms` measures the first part of that
   same interval. Subtract it from `board_ms` to estimate additional waiting
-  after the event details arrived.
+  after the event details arrived. The `board_order` dimension is
+  `details_first` in that case. If a verified board appears before the
+  details, the sample records `board_first` and omits `detail_ms`.
+  A later response cannot produce a second board sample.
 - `board_delay` groups those durations into `under_1s`, `1_to_2s`, `2_to_3s`,
   `3_to_5s`, `5_to_10s`, `10_to_20s` and `20_to_60s`. Each range includes
   its lower bound. Compare the share in the first two buckets by
@@ -124,11 +127,15 @@ under 60 seconds with a recorded response start, `event_detail_slow` sends
 `elapsed_ms` for the resource, `first_byte_ms` from the start of the fetch to
 the first byte, and, when present, `event_api_ms` from the existing
 `event-api` Server-Timing header. The last measurement covers the outer
-Worker's wait for headers from the event service.
+Worker's wait for headers from the event service. For shorter fetches,
+`event_detail_wait` sends the same measurements only if the first byte took
+at least one second longer than the measured service wait. Both signals
+include `edge_cache` only for a reported `hit` or `miss`.
 
 Compare the three intervals within a single observation. A long wait for the
 first byte with a short upstream wait warrants checking the rest of the
-request path. No URL, query, header text or request ID is sent. A single
+request path. Browser scheduling, connection setup and time in transit can
+all contribute to that difference. No URL, query, raw header text or request ID is sent. A single
 visit can generate multiple observations, including retries. A canceled read
 that never receives headers can have no usable measurement. An inline
 response from the page's initial HTML has no separate fetch to measure.
@@ -150,8 +157,8 @@ indirect steps so intervening page views are allowed.
    website handoffs from app flows. A default plan may skip selection.
 5. App invitation impression → store click by variant and platform.
 
-For the loading report, use event-scoped dimensions `board_delay` and
-`failure_kind` and numeric metrics `board_ms`, `detail_ms`, `elapsed_ms`,
+For the loading report, use event-scoped dimensions `board_delay`,
+`board_order`, `edge_cache` and `failure_kind` and numeric metrics `board_ms`, `detail_ms`, `elapsed_ms`,
 `first_byte_ms` and `event_api_ms`.
 These reporting definitions require separate setup in the app property.
 

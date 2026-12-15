@@ -89,6 +89,24 @@ class _Stars extends FavoriteEventsNotifier {
   }
 }
 
+enum _OpeningHint {
+  fresh,
+  slowGroup,
+  selectRound,
+  corrected,
+  stale,
+  noTimestamp,
+  wrongTour,
+  wrongGroup,
+  wrongSlug,
+  mirror,
+  multipleGroups,
+  multipleTours,
+  malformed,
+  edition,
+  betweenRounds,
+}
+
 void main() {
   group('Event recovery', () {
     setUpAll(loadPhoneFonts);
@@ -1507,6 +1525,7 @@ void main() {
     bool slowStandings = false,
     bool failCatalog = false,
     List<String>? directoryGroups,
+    _OpeningHint? hint,
     Duration catalogDelay = const Duration(milliseconds: 240),
     bool holdPrimary = false,
   }) async {
@@ -1545,18 +1564,29 @@ void main() {
       name: 'League',
       search: const [],
     );
-    final tour = Tour(
-      id: 'league-open',
+    final alternate = GroupBroadcast(
+      id: 'official-tour',
+      createdAt: group.createdAt,
+      name: 'Official',
+      search: const [],
+    );
+    Tour membership(String id, String groupId) => Tour(
+      id: id,
       name: 'League Open',
-      slug: 'league-open',
+      slug: hint == null || hint == _OpeningHint.wrongSlug ? id : 'league',
       info: const TourInfo(format: 'Double round robin', tc: '10+5'),
       createdAt: DateTime.utc(2025),
       url: '',
       tier: 1,
       dates: [DateTime.utc(2025)],
       players: const [],
-      groupBroadcastId: group.id,
+      groupBroadcastId: groupId,
+      isMirror: hint == _OpeningHint.mirror,
     );
+    final tour = membership('league-open', group.id);
+    final correction = hint == _OpeningHint.corrected;
+    final selectRound = hint == _OpeningHint.selectRound;
+    final selected = correction ? membership(alternate.id, alternate.id) : tour;
     final boards = [
       Games(
         id: 'early-board',
@@ -1573,6 +1603,24 @@ void main() {
         ],
       ),
     ];
+    if (selectRound) {
+      boards.add(
+        boards.first.copyWith(
+          id: 'latest-board',
+          roundId: 'latest',
+          roundSlug: 'latest',
+        ),
+      );
+    }
+    if (correction) {
+      boards.add(
+        boards.first.copyWith(
+          id: 'official-board',
+          tourId: selected.id,
+          tourSlug: selected.slug,
+        ),
+      );
+    }
     final container = ProviderContainer(
       overrides: [
         if (directory) favoriteEventsProvider.overrideWith(_Stars.new),
@@ -1581,10 +1629,16 @@ void main() {
             MockClient((request) {
               if (request.url.path.endsWith('/resolve')) return resolver.future;
               if (request.url.path.endsWith('/directory')) {
+                final age = hint == _OpeningHint.stale ? 61 : 0;
                 return Future.value(
                   http.Response(
                     jsonEncode({
                       'view': 'timeline',
+                      if (hint != null && hint != _OpeningHint.noTimestamp)
+                        'renderedAt':
+                            DateTime.now()
+                                .subtract(Duration(seconds: age))
+                                .millisecondsSinceEpoch,
                       'groups': [
                         {
                           'title': 'Live now',
@@ -1592,8 +1646,19 @@ void main() {
                             {
                               'title': 'League',
                               'slug': 'league',
-                              'state': 'live',
+                              'state':
+                                  hint == _OpeningHint.betweenRounds
+                                      ? 'current'
+                                      : 'live',
                               'groupIds': directoryGroups,
+                              if (hint == _OpeningHint.edition)
+                                'editionId': 'old',
+                              if (hint != null)
+                                'openingTourId': switch (hint) {
+                                  _OpeningHint.wrongTour => alternate.id,
+                                  _OpeningHint.malformed => [tour.id],
+                                  _ => tour.id,
+                                },
                             },
                           ],
                         },
@@ -1616,6 +1681,11 @@ void main() {
             Future.value(group),
             onLookup: directory ? groupRequests.add : null,
             primary: primary?.future,
+            alternate: correction ? alternate : null,
+            lookupDelay:
+                hint == _OpeningHint.slowGroup
+                    ? const Duration(milliseconds: 1200)
+                    : delay,
           ),
         ),
         broadcastVideoStreamsClientProvider.overrideWithValue(
@@ -1634,7 +1704,15 @@ void main() {
         initialGroupToursProvider.overrideWith((_, id) async {
           tourRequests.add(id);
           if (directory) await Future<void>.delayed(delay);
-          return id == group.id ? [tour] : <Tour>[];
+          if (id == alternate.id && correction) return [selected];
+          if (id != group.id) return <Tour>[];
+          return [
+            hint == _OpeningHint.wrongGroup
+                ? membership(tour.id, alternate.id)
+                : tour,
+            if (hint == _OpeningHint.multipleTours)
+              membership(alternate.id, group.id),
+          ];
         }),
         roundRepositoryProvider.overrideWithValue(rounds),
         gamesLocalStorage.overrideWith(
@@ -1743,9 +1821,153 @@ void main() {
       primary.complete();
     }
     if (directory) {
+      final early =
+          hint == _OpeningHint.fresh ||
+          hint == _OpeningHint.slowGroup ||
+          selectRound ||
+          correction;
+      const frame = Duration(milliseconds: 16);
+      http.Response directoryDetails() => http.Response(
+        jsonEncode({
+          'card': {'slug': 'league', 'title': 'League', 'state': 'live'},
+          'sections': ['about', 'games'],
+          'initialSection': 'games',
+          'tour': selected.id,
+          'tours': [
+            {'id': selected.id, 'title': selected.name},
+          ],
+          'rounds': [
+            {'id': 'first', 'slug': 'first', 'title': 'Round 1'},
+            if (selectRound)
+              {'id': 'latest', 'slug': 'latest', 'title': 'Round 2'},
+          ],
+        }),
+        200,
+      );
+
+      Future<void> waitForBoard(Finder card) async {
+        for (var i = 0; i < 100 && card.hitTestable().evaluate().isEmpty; i++) {
+          await tester.pump(frame);
+          if (requests.isNotEmpty) {
+            await tester.runAsync(
+              () => Future<void>.delayed(const Duration(milliseconds: 10)),
+            );
+          }
+        }
+        expect(card.hitTestable(), findsOneWidget);
+      }
+
       await tester.pump();
-      await tester.pump(delay);
-      if (slowCatalog) {
+      if (early) {
+        // The card alone cannot trigger a games read before membership.
+        await tester.pump(delay - frame);
+        expect(requests, isEmpty);
+        await tester.pump(frame);
+      } else {
+        await tester.pump(delay);
+      }
+      Element? earlyPane;
+      if (early) {
+        // Hold the catalog open past the usual slow loading message.
+        if (hint == _OpeningHint.slowGroup) {
+          for (var i = 0; i < 32; i++) {
+            await tester.pump(frame);
+          }
+          expect(requests, [
+            (tour.id, 'first'),
+          ], reason: 'The group title should not block reading games');
+        }
+        await waitForBoard(board);
+        final elapsed = tester.binding.clock.now().difference(start);
+        expect(firstPaint, elapsed);
+        expect(
+          elapsed,
+          lessThan(delay * (hint == _OpeningHint.slowGroup ? 7 : 4)),
+        );
+        debugPrint(
+          'Events opening hint ${hint!.name} (${catalogDelay.inMilliseconds}ms catalog, '
+          'phone: $phone) ${elapsed.inMilliseconds}ms to playable board',
+        );
+        earlyPane = tester.element(find.byType(TournamentDetailPane));
+        await tester.pump(catalogDelay - elapsed);
+        expect(catalog.isCompleted, isFalse);
+        expect(board.hitTestable(), findsOneWidget);
+        expect(signals, [WebBoardSignal.start, WebBoardSignal.ready]);
+        expect(requests, [(tour.id, 'first')]);
+        expect(container.read(desktopWebLocationProvider), '/events/league');
+        expect(container.read(eventCanonicalizationProvider), isNull);
+        expect(detailQueries, [
+          {'slug': 'league'},
+        ]);
+        if (selectRound) {
+          final original = catalog;
+          catalog = Completer<http.Response>();
+          final picker = container.read(gamesAppBarProvider).requireValue;
+          final latest = picker.gamesAppBarModels.singleWhere(
+            (round) => round.id == 'latest',
+          );
+          container.read(gamesAppBarProvider.notifier).select(latest);
+          const url = '/events/league/games?round=latest';
+          for (var i = 0; i < 4; i++) {
+            await tester.pump(frame);
+            expect(
+              tester.element(find.byType(TournamentDetailPane)),
+              same(earlyPane),
+            );
+          }
+          expect(container.read(desktopWebLocationProvider), url);
+          expect(detailQueries, [
+            {'slug': 'league'},
+            {'slug': 'league', 'section': 'games', 'round': 'latest'},
+          ]);
+          original.complete(http.Response('', 404));
+          await tester.pump(frame);
+          expect(
+            tester.element(find.byType(TournamentDetailPane)),
+            same(earlyPane),
+          );
+          catalog.complete(directoryDetails());
+          for (var i = 0; i < 6; i++) {
+            await tester.pump(frame);
+            expect(
+              tester.element(find.byType(TournamentDetailPane)),
+              same(earlyPane),
+            );
+          }
+          expect(container.read(desktopWebLocationProvider), url);
+          expect(container.read(userSelectedRoundProvider)?.id, 'latest');
+          expect(
+            container.read(gamesAppBarProvider).valueOrNull?.selectedId,
+            'latest',
+          );
+          expect(requests, [(tour.id, 'first')]);
+          expect(signals, [WebBoardSignal.start, WebBoardSignal.ready]);
+          await unmountBoards();
+          return;
+        }
+      } else if (hint != null) {
+        // Reject untrusted hints after allowing membership, metadata and
+        // rounds to resolve, even when the only available tour is live.
+        for (var i = 0; i < 8; i++) {
+          await tester.pump(delay);
+        }
+        expect(detailQueries, [
+          {
+            'slug': 'league',
+            if (hint == _OpeningHint.edition) 'edition': 'old',
+          },
+        ]);
+        expect(signals, [WebBoardSignal.start]);
+        expect(requests, isEmpty);
+        expect(board, findsNothing);
+        catalog.complete(http.Response('', 404));
+        await tester.pump();
+        await tester.pump();
+        expect(find.text('Event not found.'), findsOneWidget);
+        expect(requests, isEmpty);
+        await unmountBoards();
+        return;
+      } else if (slowCatalog) {
         // Give the 240 ms membership and round lookups enough frames to
         // complete while the server is still deciding which tour to show.
         final remaining = catalogDelay - delay;
@@ -1756,53 +1978,68 @@ void main() {
         expect(groupRequests, [group.id]);
         expect(signals, [WebBoardSignal.start]);
       }
-      expect(requests, isEmpty, reason: 'Only the catalog can pick the tour');
-      catalog.complete(
-        http.Response(
-          jsonEncode({
-            'card': {'slug': 'league', 'title': 'League', 'state': 'live'},
-            'sections': ['about', 'games'],
-            'initialSection': 'games',
-            'tour': tour.id,
-            'tours': [
-              {'id': tour.id, 'title': tour.name},
-            ],
-            'rounds': [
-              {'id': 'first', 'slug': 'first', 'title': 'Round 1'},
-            ],
-          }),
-          200,
-        ),
-      );
-      for (
-        var frame = 0;
-        frame < 100 && board.hitTestable().evaluate().isEmpty;
-        frame++
-      ) {
-        await tester.pump(const Duration(milliseconds: 16));
-        if (requests.isNotEmpty) {
-          await tester.runAsync(
-            () => Future<void>.delayed(const Duration(milliseconds: 10)),
-          );
+      if (!early) {
+        expect(requests, isEmpty, reason: 'Only the catalog can pick the tour');
+      }
+      catalog.complete(directoryDetails());
+      if (early) {
+        for (var i = 0; i < 8; i++) {
+          await tester.pump(frame);
+          if (!correction) {
+            expect(board.hitTestable(), findsOneWidget);
+            expect(
+              tester.element(find.byType(TournamentDetailPane)),
+              same(earlyPane),
+            );
+          }
         }
+        if (correction) {
+          await waitForBoard(
+            find.byWidgetPredicate(
+              (widget) =>
+                  widget is LiveDesktopGameCard &&
+                  widget.game.gameId == 'official-board',
+            ),
+          );
+          expect(board, findsNothing);
+        } else {
+          expect(rounds.requests, 1);
+        }
+        expect(signals, [WebBoardSignal.start, WebBoardSignal.ready]);
+        expect(container.read(eventCanonicalizationProvider), (
+          tabId: tabId,
+          from: '/events/league',
+          to: '/events/league/games',
+        ));
+      } else {
+        await waitForBoard(board);
       }
       final elapsed = tester.binding.clock.now().difference(start);
-      debugPrint(
-        'Events to playable board (${catalogDelay.inMilliseconds}ms catalog, '
-        'phone: $phone, groups: $directoryGroups) '
-        '${elapsed.inMilliseconds}ms, groups $groupRequests, tours $tourRequests, games $requests',
-      );
-      expect(board.hitTestable(), findsOneWidget);
-      expect(requests, [(tour.id, 'first')]);
+      if (!early) {
+        debugPrint(
+          'Events to playable board (${catalogDelay.inMilliseconds}ms catalog, '
+          'phone: $phone, groups: $directoryGroups) '
+          '${elapsed.inMilliseconds}ms, groups $groupRequests, tours $tourRequests, games $requests',
+        );
+      }
+      expect(requests, [
+        (tour.id, 'first'),
+        if (correction) (selected.id, 'first'),
+      ]);
       expect(tourRequests.where((id) => id == group.id), hasLength(1));
       final verified = directoryGroups.singleOrNull == group.id;
-      expect(groupRequests, [verified ? group.id : tour.id]);
+      expect(groupRequests, [
+        verified ? group.id : tour.id,
+        if (correction) selected.id,
+      ]);
       // Count virtual frames only. Allow time to mount and lay out the
       // board, but never an additional serial network stage.
-      if (slowCatalog) {
+      if (slowCatalog && !early) {
         expect(rounds.requests, 1);
         expect(elapsed, lessThan(catalogDelay + delay * 2));
-        expect(elapsed, lessThan(const Duration(seconds: 2)));
+        if (catalogDelay < const Duration(seconds: 2)) {
+          expect(elapsed, lessThan(const Duration(seconds: 2)));
+        }
         expect(signals, [
           WebBoardSignal.start,
           WebBoardSignal.details,
@@ -1813,7 +2050,7 @@ void main() {
           elapsed,
           reason: 'Only the first tappable board counts',
         );
-      } else {
+      } else if (!slowCatalog) {
         expect(elapsed, lessThan(delay * (verified ? 3 : 4)));
       }
       if (shots != null && verified && !slowCatalog) {
@@ -1831,7 +2068,7 @@ void main() {
       expect(detailQueries, [
         {'slug': 'league'},
       ], reason: 'Normalizing the URL to Games must reuse the event response');
-      if (slowCatalog) {
+      if (slowCatalog && !early) {
         catalog = Completer<http.Response>();
         openEventLocation(
           container,
@@ -2258,7 +2495,22 @@ void main() {
   }
 
   for (final phone in [false, true]) {
-    for (final ms in [720, 1440]) {
+    for (final hint in _OpeningHint.values) {
+      testWidgets(
+        'Events opening hint ${hint.name} (phone: $phone)',
+        (tester) => verifyEarlyBoards(
+          tester,
+          phone: phone,
+          hint: hint,
+          directoryGroups: [
+            'league-group',
+            if (hint == _OpeningHint.multipleGroups) 'other',
+          ],
+          catalogDelay: const Duration(milliseconds: 3200),
+        ),
+      );
+    }
+    for (final ms in [720, 1440, 3200]) {
       testWidgets(
         'Events prepare rounds during a slow catalog read (${ms}ms, phone: $phone)',
         (tester) => verifyEarlyBoards(
@@ -2631,10 +2883,18 @@ void main() {
 }
 
 class _WaitingEventGroup implements GroupBroadcastRepository {
-  const _WaitingEventGroup(this.result, {this.onLookup, this.primary});
+  const _WaitingEventGroup(
+    this.result, {
+    this.onLookup,
+    this.primary,
+    this.alternate,
+    this.lookupDelay = const Duration(milliseconds: 240),
+  });
   final Future<GroupBroadcast> result;
   final ValueChanged<String>? onLookup;
   final Future<void>? primary;
+  final GroupBroadcast? alternate;
+  final Duration lookupDelay;
 
   @override
   Future<({String id, String slug})?> getPrimaryTourSlugAndId(String id) async {
@@ -2646,8 +2906,9 @@ class _WaitingEventGroup implements GroupBroadcastRepository {
   Future<GroupBroadcast> getGroupBroadcastById(String id) async {
     if (onLookup != null) {
       onLookup!(id);
-      await Future<void>.delayed(const Duration(milliseconds: 240));
+      await Future<void>.delayed(lookupDelay);
     }
+    if (alternate?.id == id) return alternate!;
     return result;
   }
 
@@ -2712,6 +2973,6 @@ class _RecordedEventBoards extends GamesLocalStorage {
   }) async {
     requests.add((tourId, priorityRoundId));
     if (delay != null) await Future<void>.delayed(delay!);
-    return boards;
+    return boards.where((game) => game.tourId == tourId).toList();
   }
 }
