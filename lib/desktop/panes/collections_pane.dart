@@ -48,6 +48,7 @@ import 'package:chessever/desktop/panes/library_pane.dart'
         LibraryWorkspaceToolbar;
 import 'package:chessever/desktop/services/collection_publisher.dart';
 import 'package:chessever/desktop/services/collections_reader.dart';
+import 'package:chessever/desktop/widgets/collections/collection_admin_review_view.dart';
 import 'package:chessever/desktop/widgets/collections/collection_book_editor.dart';
 import 'package:chessever/desktop/widgets/collections/collection_create_dialog.dart';
 import 'package:chessever/desktop/shell/desktop_pane.dart';
@@ -196,6 +197,8 @@ CollectionAuthor? resolveCollectionAuthor(
       chosen;
 }
 
+enum _CollectionsViewMode { catalog, reviewQueue, myBooks }
+
 class CollectionsPane extends HookConsumerWidget {
   const CollectionsPane({super.key});
 
@@ -214,10 +217,8 @@ class CollectionsPane extends HookConsumerWidget {
     final author = useState<CollectionAuthor?>(null);
     final catalogTab = useState(1);
     final authorTab = useState(1);
-    // A publisher's own books, in place of the catalog: the console-route
-    // surface (create, edit, submit, stats), offered only when the
-    // account may publish, as partner.chessever.com offers it there.
-    final myBooks = useState(false);
+    // Catalog, a superadmin's review queue, or a publisher's own books.
+    final viewMode = useState(_CollectionsViewMode.catalog);
     final selectedSlug = useState<String?>(null);
     final splitController = useMemoized(ResizableSplitViewController.new);
     final catalogPanels = useMemoized(ResizableSplitViewController.new);
@@ -241,7 +242,7 @@ class CollectionsPane extends HookConsumerWidget {
           _ => 1,
         };
         authorTab.value = 1;
-        myBooks.value = false;
+        viewMode.value = _CollectionsViewMode.catalog;
         selectedSlug.value = null;
         searchController.clear();
         typed.value = '';
@@ -331,7 +332,7 @@ class CollectionsPane extends HookConsumerWidget {
 
     void selectAuthor(CollectionAuthor? next) {
       author.value = next;
-      myBooks.value = false;
+      viewMode.value = _CollectionsViewMode.catalog;
       selectedSlug.value = null;
     }
 
@@ -379,7 +380,7 @@ class CollectionsPane extends HookConsumerWidget {
         authorSearch: searchingAuthors ? text.trim() : '',
         selected: shownAuthor == null ? catalogTab : authorTab,
         author: shownAuthor,
-        myBooks: myBooks,
+        viewMode: viewMode,
         onAuthor: (next) {
           resetSearch();
           authorTab.value = 1;
@@ -417,11 +418,16 @@ class CollectionsPane extends HookConsumerWidget {
               child: _CollectionsRail(
                 selectedAuthor: shownAuthor,
                 onSelectAuthor: selectAuthor,
-                myBooksSelected: myBooks.value,
+                viewMode: viewMode.value,
+                onSelectReviewQueue: () {
+                  author.value = null;
+                  selectedSlug.value = null;
+                  viewMode.value = _CollectionsViewMode.reviewQueue;
+                },
                 onSelectMyBooks: () {
                   author.value = null;
                   selectedSlug.value = null;
-                  myBooks.value = true;
+                  viewMode.value = _CollectionsViewMode.myBooks;
                 },
                 onCollapse: () => splitController.collapse(0),
               ),
@@ -431,12 +437,16 @@ class CollectionsPane extends HookConsumerWidget {
               initialWeight: 0.80,
               label: 'Content',
               dismissible: false,
-              child:
-                  myBooks.value
-                      ? const _MyBooksView()
-                      : Column(
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        children: [
+              child: switch (viewMode.value) {
+                _CollectionsViewMode.reviewQueue => CollectionAdminReviewView(
+                  onCatalogChanged: refresh,
+                ),
+                _CollectionsViewMode.myBooks => _MyBooksView(
+                  onCatalogChanged: refresh,
+                ),
+                _CollectionsViewMode.catalog => Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
                           _CollectionsBar(
                             author: shownAuthor,
                             onBack: () => selectAuthor(null),
@@ -534,6 +544,7 @@ class CollectionsPane extends HookConsumerWidget {
                           ),
                         ],
                       ),
+              },
             ),
           ],
         ),
@@ -549,24 +560,31 @@ class _CollectionsRail extends ConsumerWidget {
   const _CollectionsRail({
     required this.selectedAuthor,
     required this.onSelectAuthor,
-    required this.myBooksSelected,
+    required this.viewMode,
+    required this.onSelectReviewQueue,
     required this.onSelectMyBooks,
     required this.onCollapse,
   });
 
   final CollectionAuthor? selectedAuthor;
   final ValueChanged<CollectionAuthor?> onSelectAuthor;
-  final bool myBooksSelected;
+  final _CollectionsViewMode viewMode;
+  final VoidCallback onSelectReviewQueue;
   final VoidCallback onSelectMyBooks;
   final VoidCallback onCollapse;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final authors = ref.watch(collectionAuthorsProvider);
-    // The publisher surface exists only for an account the console calls
-    // a publisher: a reader's rail is exactly as it was.
-    final canPublish =
-        ref.watch(publisherIdentityProvider).valueOrNull?.canPublish ?? false;
+    // The publisher and superadmin review surfaces exist only for accounts
+    // the console authorises: a reader's rail is unchanged.
+    final identity = ref.watch(publisherIdentityProvider).valueOrNull;
+    final canPublish = identity?.canPublish ?? false;
+    final isSuperadmin = identity?.isSuperadmin ?? false;
+    final pendingCount =
+        isSuperadmin
+            ? ref.watch(pendingReviewCountProvider).valueOrNull ?? 0
+            : 0;
     final ownCount =
         canPublish ? ref.watch(ownBooksProvider).valueOrNull?.length : null;
     final all = ref.watch(
@@ -588,9 +606,26 @@ class _CollectionsRail extends ConsumerWidget {
                   LibraryRailRow(
                     label: 'All collections',
                     icon: Icons.auto_stories_outlined,
-                    selected: selectedAuthor == null && !myBooksSelected,
+                    selected:
+                        selectedAuthor == null &&
+                        viewMode == _CollectionsViewMode.catalog,
                     onTap: () => onSelectAuthor(null),
                   ),
+                  if (isSuperadmin) ...[
+                    const SizedBox(height: 12),
+                    LibraryRailGroupHeader(
+                      label: 'Admin review',
+                      count: pendingCount,
+                    ),
+                    LibraryRailRow(
+                      label: 'Review queue',
+                      icon: Icons.fact_check_outlined,
+                      trailingLabel:
+                          pendingCount > 0 ? '$pendingCount' : null,
+                      selected: viewMode == _CollectionsViewMode.reviewQueue,
+                      onTap: onSelectReviewQueue,
+                    ),
+                  ],
                   if (canPublish) ...[
                     const SizedBox(height: 12),
                     LibraryRailGroupHeader(
@@ -600,7 +635,7 @@ class _CollectionsRail extends ConsumerWidget {
                     LibraryRailRow(
                       label: 'My books',
                       icon: Icons.menu_book_outlined,
-                      selected: myBooksSelected,
+                      selected: viewMode == _CollectionsViewMode.myBooks,
                       onTap: onSelectMyBooks,
                     ),
                   ],
@@ -675,7 +710,9 @@ class _CollectionsRail extends ConsumerWidget {
 /// standing and its readers. Opening one (or double-clicking its row)
 /// edits it; "New collection" starts an empty draft.
 class _MyBooksView extends ConsumerWidget {
-  const _MyBooksView();
+  const _MyBooksView({this.onCatalogChanged});
+
+  final VoidCallback? onCatalogChanged;
 
   Future<void> _openEditor(
     BuildContext context,
@@ -683,7 +720,11 @@ class _MyBooksView extends ConsumerWidget {
     String bookId,
   ) async {
     final changed = await showCollectionBookEditor(context, bookId: bookId);
-    if (changed) ref.invalidate(ownBooksProvider);
+    if (changed) {
+      ref.invalidate(ownBooksProvider);
+      ref.invalidate(pendingReviewCountProvider);
+      onCatalogChanged?.call();
+    }
   }
 
   Future<void> _newCollection(BuildContext context, WidgetRef ref) async {

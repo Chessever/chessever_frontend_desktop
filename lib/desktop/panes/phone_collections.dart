@@ -21,7 +21,7 @@ class _PhoneCollections extends ConsumerWidget {
     required this.authorSearch,
     required this.selected,
     required this.author,
-    required this.myBooks,
+    required this.viewMode,
     required this.onAuthor,
     required this.search,
     required this.onSearch,
@@ -38,7 +38,7 @@ class _PhoneCollections extends ConsumerWidget {
   final String authorSearch;
   final ValueNotifier<int> selected;
   final CollectionAuthor? author;
-  final ValueNotifier<bool> myBooks;
+  final ValueNotifier<_CollectionsViewMode> viewMode;
   final ValueChanged<CollectionAuthor?> onAuthor;
   final TextEditingController search;
   final ValueChanged<String> onSearch;
@@ -51,13 +51,26 @@ class _PhoneCollections extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final canPublish =
-        ref.watch(publisherIdentityProvider).valueOrNull?.canPublish ?? false;
-    if (myBooks.value && canPublish) {
+    final identity = ref.watch(publisherIdentityProvider).valueOrNull;
+    final canPublish = identity?.canPublish ?? false;
+    final isSuperadmin = identity?.isSuperadmin ?? false;
+    final pendingCount =
+        isSuperadmin
+            ? ref.watch(pendingReviewCountProvider).valueOrNull ?? 0
+            : 0;
+    if (viewMode.value == _CollectionsViewMode.reviewQueue && isSuperadmin) {
+      return PhoneDiscoveryPage(
+        title: 'Review queue',
+        onBack: () => viewMode.value = _CollectionsViewMode.catalog,
+        pageBuilder:
+            (_, _) => CollectionAdminReviewView(onCatalogChanged: onRefresh),
+      );
+    }
+    if (viewMode.value == _CollectionsViewMode.myBooks && canPublish) {
       return PhoneDiscoveryPage(
         title: 'My books',
-        onBack: () => myBooks.value = false,
-        pageBuilder: (_, _) => const _MyBooksView(),
+        onBack: () => viewMode.value = _CollectionsViewMode.catalog,
+        pageBuilder: (_, _) => _MyBooksView(onCatalogChanged: onRefresh),
       );
     }
     final writer = author;
@@ -77,11 +90,20 @@ class _PhoneCollections extends ConsumerWidget {
     final authors = ref.watch(authorsProvider);
 
     void actions() => showPhoneEventSheet(context, [
+      if (isSuperadmin && writer == null)
+        PhoneEventAction(
+          label:
+              pendingCount > 0
+                  ? 'Review queue ($pendingCount)'
+                  : 'Review queue',
+          icon: Icons.fact_check_outlined,
+          onPress: () => viewMode.value = _CollectionsViewMode.reviewQueue,
+        ),
       if (canPublish && writer == null)
         PhoneEventAction(
           label: 'My books',
           icon: Icons.menu_book_outlined,
-          onPress: () => myBooks.value = true,
+          onPress: () => viewMode.value = _CollectionsViewMode.myBooks,
         ),
       PhoneEventAction(
         label: 'Refresh',

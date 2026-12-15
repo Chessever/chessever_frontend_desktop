@@ -19,6 +19,7 @@ import 'package:flutter/foundation.dart' show immutable;
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:supabase_flutter/supabase_flutter.dart' hide Headers;
 
+import 'package:chessever/desktop/services/collection_offer_publisher.dart';
 import 'package:chessever/desktop/services/library_book_publication.dart';
 import 'package:chessever/repository/gamebase/collections/collections_models.dart';
 
@@ -43,24 +44,156 @@ class PublisherIdentity {
       );
 }
 
-/// One of the publisher's own books, as the list reads it.
+/// Which slice of collections a superadmin is reviewing or managing.
+enum AdminBookFilter {
+  review,
+  all,
+  draft,
+  published,
+  archived;
+
+  String get label => switch (this) {
+    AdminBookFilter.review => 'In review',
+    AdminBookFilter.all => 'All',
+    AdminBookFilter.draft => 'Drafts',
+    AdminBookFilter.published => 'Published',
+    AdminBookFilter.archived => 'Archived',
+  };
+
+  String? get statusParam => switch (this) {
+    AdminBookFilter.draft => 'draft',
+    AdminBookFilter.published => 'published',
+    AdminBookFilter.archived => 'archived',
+    AdminBookFilter.review || AdminBookFilter.all => null,
+  };
+}
+
+/// Parameters for one superadmin list read.
+@immutable
+class AdminBooksQuery {
+  const AdminBooksQuery({
+    this.filter = AdminBookFilter.review,
+    this.query = '',
+    this.limit = 50,
+    this.offset = 0,
+  });
+
+  final AdminBookFilter filter;
+  final String query;
+  final int limit;
+  final int offset;
+
+  @override
+  bool operator ==(Object other) =>
+      other is AdminBooksQuery &&
+      other.filter == filter &&
+      other.query == query &&
+      other.limit == limit &&
+      other.offset == offset;
+
+  @override
+  int get hashCode => Object.hash(filter, query, limit, offset);
+}
+
+/// One page of books returned by `GET /api/superadmin/collections`.
+@immutable
+class CollectionBookPage {
+  const CollectionBookPage({
+    required this.items,
+    required this.total,
+    this.limit = 50,
+    this.offset = 0,
+  });
+
+  final List<OwnBook> items;
+  final int total;
+  final int limit;
+  final int offset;
+
+  bool get hasMore => offset + items.length < total;
+}
+
+/// One page of games returned by `GET /api/superadmin/collections/:id/games`.
+@immutable
+class PublisherGamesPage {
+  const PublisherGamesPage({
+    required this.items,
+    required this.total,
+    this.limit = 50,
+    this.offset = 0,
+  });
+
+  final List<CollectionGameCopyRow> items;
+  final int total;
+  final int limit;
+  final int offset;
+
+  bool get hasMore => offset + items.length < total;
+}
+
+/// One audit-log entry returned by `GET /api/superadmin/collections/:id/audit`.
+@immutable
+class CollectionAuditEntry {
+  const CollectionAuditEntry({
+    required this.id,
+    required this.action,
+    this.actorEmail,
+    this.actorUserId,
+    this.detail = const {},
+    this.createdAt,
+  });
+
+  final String id;
+  final String action;
+  final String? actorEmail;
+  final String? actorUserId;
+  final Map<String, dynamic> detail;
+  final DateTime? createdAt;
+
+  factory CollectionAuditEntry.fromJson(Map<String, dynamic> json) =>
+      CollectionAuditEntry(
+        id: json['id']?.toString() ?? '',
+        action: json['action']?.toString() ?? '',
+        actorEmail: json['actorEmail'] as String?,
+        actorUserId: json['actorUserId'] as String?,
+        detail:
+            json['detail'] is Map
+                ? Map<String, dynamic>.from(json['detail'] as Map)
+                : const {},
+        createdAt:
+            json['createdAt'] is String
+                ? DateTime.tryParse(json['createdAt'] as String)?.toLocal()
+                : null,
+      );
+}
+
+/// One book, as the console list reads it (own books or superadmin queue).
 @immutable
 class OwnBook {
   const OwnBook({
     required this.collection,
     required this.status,
     this.review = LibraryBookReview.none,
+    this.createdBy,
+    this.updatedAt,
+    this.offer,
+    this.authoringRequirementsVersion,
   });
 
   final Collection collection;
   final String status;
   final LibraryBookReview review;
+  final String? createdBy;
+  final String? updatedAt;
+  final CollectionOfferSettings? offer;
+  final int? authoringRequirementsVersion;
 
   String get id => collection.id;
   bool get isPublished => status == 'published';
   bool get isArchived => status == 'archived';
-  bool get inReview => review.state == LibraryBookReviewState.pending;
+  bool get inReview => status == 'draft' && review.state == LibraryBookReviewState.pending;
   bool get changesRequested =>
+      status == 'draft' &&
       review.state == LibraryBookReviewState.changesRequested;
 
   /// Where the book stands, in the words the list and editor use.
@@ -79,10 +212,26 @@ class OwnBook {
     };
   }
 
+  /// Short status badge text for dense admin/review lists.
+  String get statusLabel {
+    if (isArchived) return 'Archived';
+    if (isPublished) return 'Published';
+    return switch (review.state) {
+      LibraryBookReviewState.pending => 'In review',
+      LibraryBookReviewState.changesRequested => 'Changes requested',
+      LibraryBookReviewState.none => 'Draft',
+    };
+  }
+
   factory OwnBook.fromJson(Map<String, dynamic> json) => OwnBook(
     collection: Collection.fromJson(json),
     status: json['status'] as String? ?? 'draft',
     review: LibraryBookReview.fromJson(json['review']),
+    createdBy: json['createdBy'] as String?,
+    updatedAt: json['updatedAt'] as String?,
+    offer: CollectionOfferSettings.fromConsoleJson(json),
+    authoringRequirementsVersion:
+        (json['authoringRequirementsVersion'] as num?)?.toInt(),
   );
 }
 
@@ -95,22 +244,57 @@ class PublisherBookDetail {
     required this.metadata,
     required this.status,
     this.review = LibraryBookReview.none,
+    this.createdBy,
+    this.updatedBy,
+    this.publishedBy,
+    this.updatedAt,
+    this.offer,
+    this.authoringRequirementsVersion,
   });
 
   final Collection collection;
   final LibraryBookMetadata metadata;
   final String status;
   final LibraryBookReview review;
+  final String? createdBy;
+  final String? updatedBy;
+  final String? publishedBy;
+
+  /// Raw ISO timestamp as returned by Gamebase, sent back as `ifUpdatedAt`
+  /// when a superadmin approves a pending submission.
+  final String? updatedAt;
+  final CollectionOfferSettings? offer;
+  final int? authoringRequirementsVersion;
 
   String get id => collection.id;
   bool get isPublished => status == 'published';
   bool get isArchived => status == 'archived';
-  bool get inReview => review.state == LibraryBookReviewState.pending;
+  bool get inReview => status == 'draft' && review.state == LibraryBookReviewState.pending;
   bool get changesRequested =>
+      status == 'draft' &&
       review.state == LibraryBookReviewState.changesRequested;
 
-  OwnBook get ownBook =>
-      OwnBook(collection: collection, status: status, review: review);
+  /// Required details missing before this book can be published (mirrors
+  /// Gamebase's `publicationDetailsMissing`).
+  List<String> get publicationIssues {
+    final req = authoringRequirementsVersion;
+    if (req != 1 && req != 2) return const [];
+    return [
+      if (metadata.author.trim().isEmpty) 'an author credit',
+      if (metadata.about.trim().isEmpty) 'a description',
+      if (req == 2 && metadata.coverUrl.trim().isEmpty) 'a cover',
+    ];
+  }
+
+  OwnBook get ownBook => OwnBook(
+    collection: collection,
+    status: status,
+    review: review,
+    createdBy: createdBy,
+    updatedAt: updatedAt,
+    offer: offer,
+    authoringRequirementsVersion: authoringRequirementsVersion,
+  );
 
   factory PublisherBookDetail.fromJson(Map<String, dynamic> json) =>
       PublisherBookDetail(
@@ -118,6 +302,13 @@ class PublisherBookDetail {
         metadata: LibraryBookMetadata.fromJson(json),
         status: json['status'] as String? ?? 'draft',
         review: LibraryBookReview.fromJson(json['review']),
+        createdBy: json['createdBy'] as String?,
+        updatedBy: json['updatedBy'] as String?,
+        publishedBy: json['publishedBy'] as String?,
+        updatedAt: json['updatedAt'] as String?,
+        offer: CollectionOfferSettings.fromConsoleJson(json),
+        authoringRequirementsVersion:
+            (json['authoringRequirementsVersion'] as num?)?.toInt(),
       );
 }
 
@@ -382,6 +573,16 @@ abstract class CollectionPublisher {
   /// The publisher's own books, newest first.
   Future<List<OwnBook>> listOwnBooks();
 
+  /// Superadmin book listing across all authors: the review queue
+  /// (`filter: AdminBookFilter.review`, oldest waiting first) or all/filtered
+  /// books.
+  Future<CollectionBookPage> listBooks({
+    AdminBookFilter filter = AdminBookFilter.all,
+    String query = '',
+    int limit = 50,
+    int offset = 0,
+  });
+
   /// Creates an empty draft book and answers its id. The create form asks
   /// only title, subtitle, author and about (partner's new-collection
   /// form); everything else is set in the editor.
@@ -402,9 +603,43 @@ abstract class CollectionPublisher {
   );
 
   Future<PublisherBookDetail> submitBook(String bookId);
+
+  /// Superadmin approval: publishes [bookId]. When reviewing a waiting
+  /// submission, pass [ifUpdatedAt] and [ifPending] = true so Gamebase refuses
+  /// with 409 `stale_review` if the author edited or withdrew it meanwhile.
+  Future<PublisherBookDetail> publishBook(
+    String bookId, {
+    String? ifUpdatedAt,
+    bool ifPending = false,
+  });
+
+  /// Superadmin rejection: sends a pending submission back to its author as a
+  /// private draft with [note] (1..1,000 chars).
+  Future<PublisherBookDetail> requestChanges(
+    String bookId, {
+    required String note,
+  });
+
   Future<PublisherBookDetail> unpublishBook(String bookId);
   Future<PublisherBookDetail> archiveBook(String bookId);
   Future<PublisherBookDetail> restoreBook(String bookId);
+
+  /// Games inside [bookId] as the console sees them, for inspecting submitted
+  /// content before approving.
+  Future<PublisherGamesPage> listBookGames(
+    String bookId, {
+    int limit = 50,
+    int offset = 0,
+  });
+
+  /// Raw annotated PGN of one game inside [bookId], for superadmin review.
+  Future<String> getGamePgn(String bookId, String gameId);
+
+  /// Audit log of [bookId], newest first.
+  Future<List<CollectionAuditEntry>> listAudit(
+    String bookId, {
+    int limit = 50,
+  });
 
   Future<void> uploadCover(String bookId, Uint8List image);
   Future<void> removeCover(String bookId);
@@ -552,6 +787,45 @@ class GamebaseCollectionPublisher implements CollectionPublisher {
   }
 
   @override
+  Future<CollectionBookPage> listBooks({
+    AdminBookFilter filter = AdminBookFilter.all,
+    String query = '',
+    int limit = 50,
+    int offset = 0,
+  }) async {
+    final trimmed = query.trim();
+    final data = await _data(
+      '/collections',
+      query: {
+        'kind': 'book',
+        if (filter == AdminBookFilter.review) 'review': 'pending',
+        if (filter.statusParam != null) 'status': filter.statusParam!,
+        if (trimmed.isNotEmpty) 'q': trimmed,
+        'limit': limit,
+        'offset': offset,
+      },
+    );
+    final items = data['items'];
+    if (items is! List) {
+      throw const CollectionPublisherException(
+        "Couldn't load the collections list.",
+      );
+    }
+    final parsed = [
+      for (final item in items)
+        if (item is Map) OwnBook.fromJson(Map<String, dynamic>.from(item)),
+    ];
+    final total =
+        data['total'] is num ? (data['total'] as num).toInt() : parsed.length;
+    return CollectionBookPage(
+      items: parsed,
+      total: total,
+      limit: limit,
+      offset: offset,
+    );
+  }
+
+  @override
   Future<String> createBook({
     required String title,
     String subtitle = '',
@@ -598,19 +872,53 @@ class GamebaseCollectionPublisher implements CollectionPublisher {
     ),
   );
 
-  Future<PublisherBookDetail> _lifecycle(String bookId, String action) async =>
-      PublisherBookDetail.fromJson(
-        await _data(
-          '/collections/${Uri.encodeComponent(bookId)}/$action',
-          method: 'POST',
-          body: const {},
-          bookId: bookId,
-        ),
-      );
+  Future<PublisherBookDetail> _lifecycle(
+    String bookId,
+    String action, {
+    Map<String, Object?> body = const {},
+  }) async => PublisherBookDetail.fromJson(
+    await _data(
+      '/collections/${Uri.encodeComponent(bookId)}/$action',
+      method: 'POST',
+      body: body,
+      bookId: bookId,
+    ),
+  );
 
   @override
   Future<PublisherBookDetail> submitBook(String bookId) =>
       _lifecycle(bookId, 'submit');
+
+  @override
+  Future<PublisherBookDetail> publishBook(
+    String bookId, {
+    String? ifUpdatedAt,
+    bool ifPending = false,
+  }) => _lifecycle(
+    bookId,
+    'publish',
+    body: {
+      if (ifUpdatedAt != null && ifUpdatedAt.isNotEmpty)
+        'ifUpdatedAt': ifUpdatedAt,
+      if (ifPending) 'ifPending': true,
+    },
+  );
+
+  @override
+  Future<PublisherBookDetail> requestChanges(
+    String bookId, {
+    required String note,
+  }) async {
+    final trimmed = note.trim();
+    if (trimmed.isEmpty) {
+      throw const CollectionPublisherException(
+        'Say what needs to change before sending the collection back.',
+        code: 'validation',
+        statusCode: 400,
+      );
+    }
+    return _lifecycle(bookId, 'request-changes', body: {'note': trimmed});
+  }
 
   @override
   Future<PublisherBookDetail> unpublishBook(String bookId) =>
@@ -623,6 +931,88 @@ class GamebaseCollectionPublisher implements CollectionPublisher {
   @override
   Future<PublisherBookDetail> restoreBook(String bookId) =>
       _lifecycle(bookId, 'restore');
+
+  @override
+  Future<PublisherGamesPage> listBookGames(
+    String bookId, {
+    int limit = 50,
+    int offset = 0,
+  }) async {
+    final data = await _data(
+      '/collections/${Uri.encodeComponent(bookId)}/games',
+      query: {'limit': limit, 'offset': offset},
+      bookId: bookId,
+    );
+    final items = data['items'];
+    if (items is! List) {
+      throw const CollectionPublisherException(
+        "Couldn't load this collection's games.",
+      );
+    }
+    final parsed = [
+      for (final item in items)
+        if (item is Map)
+          CollectionGameCopyRow.fromConsoleJson(
+            Map<String, dynamic>.from(item),
+          ),
+    ];
+    final total =
+        data['total'] is num ? (data['total'] as num).toInt() : parsed.length;
+    return PublisherGamesPage(
+      items: parsed,
+      total: total,
+      limit: limit,
+      offset: offset,
+    );
+  }
+
+  @override
+  Future<String> getGamePgn(String bookId, String gameId) async {
+    if (!_id.hasMatch(gameId)) {
+      throw const CollectionPublisherException(
+        'Invalid game identifier.',
+        code: 'validation',
+        statusCode: 400,
+      );
+    }
+    final endpoint = _endpointFor(bookId);
+    try {
+      final response = await _dio.get<String>(
+        '${endpoint.base}/api/superadmin/collections/${Uri.encodeComponent(bookId)}/games/${Uri.encodeComponent(gameId)}/pgn',
+        options: Options(
+          responseType: ResponseType.plain,
+          followRedirects: false,
+          maxRedirects: 0,
+          headers: {...endpoint.headers, 'Accept': 'text/plain'},
+        ),
+      );
+      return response.data ?? '';
+    } on DioException catch (error) {
+      throw collectionPublisherErrorFrom(
+        error.response?.statusCode,
+        error.response?.data,
+      );
+    }
+  }
+
+  @override
+  Future<List<CollectionAuditEntry>> listAudit(
+    String bookId, {
+    int limit = 50,
+  }) async {
+    final data = await _data(
+      '/collections/${Uri.encodeComponent(bookId)}/audit',
+      query: {'limit': limit},
+      bookId: bookId,
+    );
+    final items = data['items'];
+    if (items is! List) return const [];
+    return [
+      for (final item in items)
+        if (item is Map)
+          CollectionAuditEntry.fromJson(Map<String, dynamic>.from(item)),
+    ];
+  }
 
   Future<void> _image(
     String bookId,
@@ -831,10 +1221,16 @@ CollectionPublisherException collectionPublisherErrorFrom(
       'ChessEver took this collection down. Ask ChessEver to restore it.',
     'plan_changed' =>
       'The collection changed after the check. Check the file again.',
+    'stale_review' =>
+      'This collection changed after you opened it. Reload it, then decide.',
     _ => switch (statusCode) {
       401 => 'Your session expired. Sign in again to continue.',
       403 => 'You do not have permission to change this collection.',
       404 => 'This collection is not on ChessEver yet.',
+      409 =>
+        said is String && said.trim().isNotEmpty && said.length <= 240
+            ? said.trim()
+            : 'This collection changed after you opened it. Reload it and try again.',
       400 || 422 =>
         said is String && said.trim().isNotEmpty && said.length <= 240
             ? said.trim()
@@ -904,3 +1300,42 @@ final publisherIdentityProvider = FutureProvider<PublisherIdentity?>((
     return null;
   }
 });
+
+/// How many submitted collections are currently waiting for superadmin review.
+/// Resolves to 0 for non-superadmins or unreachable endpoints.
+final pendingReviewCountProvider = FutureProvider<int>((ref) async {
+  final identity = await ref.watch(publisherIdentityProvider.future);
+  if (identity == null || !identity.isSuperadmin) return 0;
+  final publisher = ref.watch(collectionPublisherProvider);
+  if (!publisher.isConfigured) return 0;
+  try {
+    final page = await publisher.listBooks(
+      filter: AdminBookFilter.review,
+      limit: 1,
+    );
+    return page.total;
+  } catch (_) {
+    return 0;
+  }
+});
+
+/// Superadmin collection list for one filter/search/page query.
+final adminBooksProvider =
+    FutureProvider.family<CollectionBookPage, AdminBooksQuery>((
+      ref,
+      query,
+    ) async {
+      final publisher = ref.watch(collectionPublisherProvider);
+      if (!publisher.isConfigured) {
+        throw const CollectionPublisherException(
+          'Sign in to review collections.',
+          code: 'not_configured',
+        );
+      }
+      return publisher.listBooks(
+        filter: query.filter,
+        query: query.query,
+        limit: query.limit,
+        offset: query.offset,
+      );
+    });
