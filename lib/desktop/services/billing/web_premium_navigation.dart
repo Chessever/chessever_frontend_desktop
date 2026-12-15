@@ -1,12 +1,17 @@
 import 'package:url_launcher/url_launcher.dart';
 
-/// Navigation only. The Premium website owns authentication, regional pricing,
-/// trial disclosure and checkout. Never put account/session data in this URL.
-Uri webPremiumPageUri(String interval) {
-  if (interval != 'month' && interval != 'year') {
-    throw ArgumentError.value(interval, 'interval', 'Expected month or year');
+/// Only an https Stripe Checkout session may receive a purchase handoff.
+Uri premiumCheckoutUri(String url) {
+  final uri = Uri.tryParse(url);
+  if (uri == null ||
+      uri.scheme != 'https' ||
+      uri.host != 'checkout.stripe.com' ||
+      uri.userInfo.isNotEmpty ||
+      uri.port != 443 ||
+      uri.pathSegments.isEmpty) {
+    throw StateError('Invalid Stripe Checkout URL');
   }
-  return Uri.https('chessever.com', '/premium', {'interval': interval});
+  return uri;
 }
 
 typedef WebPremiumNavigator =
@@ -15,16 +20,8 @@ typedef WebPremiumNavigator =
 Future<bool> _navigate(Uri uri, {required String windowName}) =>
     launchUrl(uri, webOnlyWindowName: windowName);
 
-/// Called directly from the user's click, without auth/network work first.
-/// Same-tab navigation avoids asynchronous popup blocking and does not create
-/// a Stripe session merely to open the pricing page.
-Future<void> openWebPremiumPage({
-  required String interval,
+/// The authenticated request finishes after the click, so use the same tab.
+Future<bool> openWebPremiumCheckout(
+  String url, {
   WebPremiumNavigator? navigate,
-}) async {
-  final uri = webPremiumPageUri(interval);
-  final opened = await (navigate ?? _navigate)(uri, windowName: '_self');
-  if (!opened) {
-    throw StateError('Could not open the Premium page.');
-  }
-}
+}) => (navigate ?? _navigate)(premiumCheckoutUri(url), windowName: '_self');

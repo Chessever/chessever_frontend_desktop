@@ -1,24 +1,15 @@
 import 'package:chessever/desktop/site_pages/site_page_model.dart';
 
-/// The public Premium overview. Chessever.com owns verified prices,
+/// The public Premium overview. The billing service owns verified prices,
 /// regional availability, gift purchases, and checkout.
 const kPremiumPage = SitePageDocument(
   page: SitePage.premium,
   title: 'Your chess. Without the ads.',
   description:
       'More room for your games. Every favorite player. Your own setup. '
-      'Full Premium access in ChessEver Desktop.',
+      'One membership across web, desktop and mobile.',
   blocks: [
     SiteHeading('Premium plans', anchor: 'plans'),
-    SiteFacts([
-      SiteFact('Monthly', 'Recurring access with monthly billing.'),
-      SiteFact('Annual', 'Recurring access with annual billing.'),
-      SiteFact('Lifetime', 'One payment for permanent access.'),
-    ]),
-    SiteCallToAction(
-      label: 'Compare plans and subscribe',
-      href: 'https://chessever.com/premium?view=plans',
-    ),
     SiteCallToAction(label: 'Give a year of Premium', href: '/gift'),
     SiteHeading('Built around the chess you care about.', anchor: 'features'),
     SiteParagraph([

@@ -36,7 +36,25 @@ Future<DesktopResolvedPricing> resolveDesktopPricing({
       const DesktopPricingCountryLockStore(),
   PricingApiFetch? fetchApiBody,
   TraceFetch? fetchTraceBody,
+  bool web = kIsWeb,
 }) async {
+  if (web) {
+    // Use the same country cookie as Stripe checkout. Never sell a fallback
+    // price from device storage when the website cannot confirm the quote.
+    final body = await (fetchApiBody ?? _fetchPricingApiBody)().timeout(
+      const Duration(seconds: 8),
+    );
+    final resolved = parsePricingApiBody(body);
+    if (resolved == null ||
+        body['currency'] != 'USD' ||
+        body['monthlyAmount'] is! num ||
+        body['annualAmount'] is! num ||
+        resolved.pricing.monthlyAmount <= 0 ||
+        resolved.pricing.annualAmount <= 0) {
+      throw StateError('Invalid pricing response');
+    }
+    return resolved;
+  }
   final locked = await lockStore.load();
   if (locked != null) {
     return DesktopPricing.resolveForCountry(locked.country, isRemote: true);
@@ -114,7 +132,9 @@ String? parseTraceCountry(String traceBody) {
 
 Future<Map<String, dynamic>> _fetchPricingApiBody() async {
   final response = await http.get(
-    Uri.https('chessever.com', '/api/pricing'),
+    kIsWeb
+        ? Uri.base.resolve('/api/pricing')
+        : Uri.https('chessever.com', '/api/pricing'),
     headers: const {'accept': 'application/json'},
   );
 

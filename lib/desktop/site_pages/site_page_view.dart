@@ -9,6 +9,7 @@ import 'package:flutter/services.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
 import 'package:chessever/web/web_analytics.dart';
+import 'package:chessever/desktop/widgets/desktop_paywall_dialog.dart';
 import 'package:chessever/desktop/services/broadcast_watch.dart';
 import 'package:chessever/desktop/news/news_rich_blocks.dart'
     show NewsLinkSurface, NewsOutArrow;
@@ -482,6 +483,23 @@ class _SitePageViewState extends ConsumerState<SitePageView> {
               (_) => SiteHeadingText(text: block.text, level: block.level),
             ),
           );
+          if (document.page == SitePage.premium && block.anchor == 'plans') {
+            next.entries.add(
+              _Entry(
+                16,
+                (_) => Consumer(
+                  builder: (_, ref, _) {
+                    final interval =
+                        _siteLocation(ref)?.queryParameters['interval'];
+                    return DesktopPaywallView.premiumPage(
+                      key: ValueKey(interval),
+                      interval: interval,
+                    );
+                  },
+                ),
+              ),
+            );
+          }
           sections.add(next);
         case SiteParagraph(:final spans):
           section.entries.add(

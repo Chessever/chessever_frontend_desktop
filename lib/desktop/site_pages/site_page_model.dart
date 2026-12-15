@@ -76,17 +76,16 @@ enum SitePage {
     const promo = {'promo_code', 'promo', 'discount_code', 'af_sub2'};
     final query = uri.queryParameters;
     return switch (ofPath(uri.path)) {
-      premium =>
-        query['view'] == 'plans' ||
-            query.keys.any(
-              const {
-                'action',
-                'interval',
-                'return_to',
-                'currency',
-                ...promo,
-              }.contains,
-            ),
+      premium => query.keys.any(
+        const {
+          'action',
+          'affiliate_code',
+          'af_sub1',
+          'return_to',
+          'currency',
+          ...promo,
+        }.contains,
+      ),
       apps => query.keys.any(
         const {...promo, 'affiliate_code', 'af_sub1'}.contains,
       ),

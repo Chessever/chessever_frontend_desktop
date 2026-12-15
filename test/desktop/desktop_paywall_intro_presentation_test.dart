@@ -71,6 +71,7 @@ void main() {
     WidgetTester tester, {
     DesktopEntitlementSnapshot entitlement = _member,
     WebIntroOffer? offer = _offer,
+    String? pageInterval,
     Future<WebIntroOffer?>? pendingOffer,
   }) async {
     // Run the actual native DesktopPaywallView branch, not a stand-alone
@@ -115,13 +116,18 @@ void main() {
                       borderRadius: BorderRadius.circular(18),
                     ),
                     clipBehavior: Clip.antiAlias,
-                    child: const DesktopPaywallView(
-                      decision: DesktopAccessDecision(
-                        DesktopAccess.premiumRequired,
-                        DesktopAccessReason.premiumPaidSource,
-                      ),
-                      accessContext: _countrymen,
-                    ),
+                    child:
+                        pageInterval != null
+                            ? DesktopPaywallView.premiumPage(
+                              interval: pageInterval,
+                            )
+                            : const DesktopPaywallView(
+                              decision: DesktopAccessDecision(
+                                DesktopAccess.premiumRequired,
+                                DesktopAccessReason.premiumPaidSource,
+                              ),
+                              accessContext: _countrymen,
+                            ),
                   ),
                 ),
               ),
@@ -133,6 +139,20 @@ void main() {
     await tester.pumpAndSettle();
     expect(tester.takeException(), isNull);
   }
+
+  testWidgets(
+    'Premium page shows the requested plan inline without dialog chrome',
+    (tester) async {
+      await mount(tester, pageInterval: 'year');
+      expect(find.byType(WebPremiumPaywall), findsNothing);
+      expect(find.text(r'$99.99'), findsOneWidget);
+      expect(find.text('Continue to checkout'), findsOneWidget);
+      await tester.tap(find.text('Monthly'));
+      await tester.pump(const Duration(milliseconds: 300));
+      await tester.pumpAndSettle();
+      expect(find.text(r'$0.99'), findsOneWidget);
+    },
+  );
 
   Future<void> capture(WidgetTester tester, String name) async {
     final directory = Platform.environment['CHESSEVER_PAYWALL_QA_DIR'];

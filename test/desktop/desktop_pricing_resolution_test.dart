@@ -29,6 +29,27 @@ DesktopPricingCountryLock _lock(String country, {DateTime? at}) {
 }
 
 void main() {
+  test(
+    'web uses the server quote and never substitutes a default price',
+    () async {
+      final quote = await resolveDesktopPricing(
+        web: true,
+        fetchApiBody:
+            () async => {
+              'currency': 'USD',
+              'tier': 2,
+              'monthlyAmount': 8.99,
+              'annualAmount': 79.99,
+            },
+      );
+      expect(quote.pricing.annualAmount, 79.99);
+      await expectLater(
+        resolveDesktopPricing(web: true, fetchApiBody: () async => {'tier': 1}),
+        throwsStateError,
+      );
+    },
+  );
+
   group('normalizePricingCountry', () {
     test('normalizes and rejects like the website proxies', () {
       expect(normalizePricingCountry('tr'), 'TR');

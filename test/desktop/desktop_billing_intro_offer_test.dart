@@ -40,7 +40,7 @@ void main() {
   late Future<http.Response> Function(http.Request) response;
   late Session? session;
 
-  DesktopBillingService service({bool appStore = false}) =>
+  DesktopBillingService service({bool appStore = false, bool web = false}) =>
       DesktopBillingService.forTesting(
         client: client,
         activeSession: ({required forceRefresh}) async {
@@ -49,6 +49,7 @@ void main() {
         },
         baseUrl: 'https://example.invalid/functions/v1',
         appStore: appStore,
+        web: web,
       );
 
   setUp(() {
@@ -70,6 +71,60 @@ void main() {
     });
   });
   tearDown(() => client.close());
+
+  test(
+    'Stripe session creation does not grant Premium before server confirmation',
+    () async {
+      final billing = service(web: true);
+      await billing.createCheckoutSession(tier: 1, interval: 'year');
+      var paid = false;
+      response = (req) async {
+        expect(req.url.path, '/functions/v1/entitlement');
+        return http.Response(
+          jsonEncode({'is_premium': paid, 'provider': 'stripe'}),
+          200,
+        );
+      };
+      expect((await billing.currentEntitlement())!.isActive, isFalse);
+      paid = true;
+      expect(
+        (await billing.currentEntitlement(forceSessionRefresh: true))!.isActive,
+        isTrue,
+      );
+    },
+  );
+
+  for (final interval in ['month', 'year', 'lifetime']) {
+    test('web $interval uses the website proxy with a web return', () async {
+      final checkout = await service(
+        web: true,
+      ).createCheckoutSession(tier: 1, interval: interval);
+      expect(requests.single.url.path, '/api/stripe-checkout');
+      expect(requests.single.headers['authorization'], 'Bearer test-session');
+      expect(jsonDecode(requests.single.body), {
+        'return_to': 'web',
+        'interval': interval,
+      });
+      expect(checkout.url, 'https://checkout.stripe.com/c/pay/test-fixture');
+    });
+  }
+
+  test('sold-out Lifetime never opens a session', () async {
+    response = (_) async => http.Response('{}', 409);
+    await expectLater(
+      service(web: true).createCheckoutSession(tier: 1, interval: 'lifetime'),
+      throwsA(isA<DesktopCheckoutException>()),
+    );
+  });
+
+  test('web guests cannot create a checkout session', () async {
+    session = _session(anonymous: true);
+    await expectLater(
+      service(web: true).createCheckoutSession(tier: 1, interval: 'year'),
+      throwsStateError,
+    );
+    expect(requests, isEmpty);
+  });
 
   test(
     'desktop explicitly requests and confirms the displayed offer',

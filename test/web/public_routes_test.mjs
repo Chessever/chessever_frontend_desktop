@@ -256,6 +256,27 @@ test('dynamic broadcast redirects use the bound catalog and preserve context', a
     '/events/chess-cup/games?edition=2026&tour=abcdefgh&round=round-2&tab=standings&combined=1');
 });
 
+test('ordinary Premium links stay in Flutter and checkout stays on the website API', async () => {
+  for (const path of ['/premium', '/premium?view=plans', '/premium?interval=month',
+    '/premium?interval=year', '/premium?interval=lifetime']) {
+    const response = await worker.fetch(request(path), environment({assets: () => new Response('Flutter')}));
+    assert.equal(await response.text(), 'Flutter', path);
+  }
+  for (const origin of [apex, 'https://uat.app.chessever.com', 'https://legacy-app.chessever.com']) {
+    const env = environment({website: async input => {
+      assert.equal(input.url, apex + '/api/stripe-checkout');
+      assert.equal(input.headers.get('authorization'), 'Bearer fixture');
+      assert.deepEqual(await input.json(), {interval: 'year', return_to: 'web'});
+      return Response.json({ok: true});
+    }});
+    const res = await worker.fetch(new Request(origin + '/api/stripe-checkout', {
+      method: 'POST', headers: {origin, authorization: 'Bearer fixture', 'content-type': 'application/json'},
+      body: JSON.stringify({interval: 'year', return_to: 'web'}),
+    }), env);
+    assert.deepEqual(await res.json(), {ok: true});
+  }
+});
+
 test('website-only indexed pages, system files and transactions keep their original destinations', async () => {
   for (const path of [
     '/sitemap.xml', '/video-sitemap.xml', '/robots.txt', '/rss.xml',
@@ -266,7 +287,7 @@ test('website-only indexed pages, system files and transactions keep their origi
     '/broadcast/name/teams', '/broadcast/name/tour1234?game=abcdefgh', '/broadcast/name/tour1234/teams',
     '/news/123', '/news/partners/rookreview/456', '/auxnews/123/article', '/discovery', '/gift/claim?code=GIFT', '/gift/sent',
     '/download/macos', '/app', '/app/calendar?date=2026-12-14',
-    '/premium?view=plans', '/premium?interval=month', '/account',
+    '/premium?action=checkout&interval=month', '/premium?return_to=desktop', '/account',
     '/premium?promo=WINTER', '/apps?promo_code=PARTNER&af_sub1=affiliate',
     '/player/magnus-carlsen/1503014/streaming', '/player/1503014',
     '/player/magnus-carlsen/1503014-2',

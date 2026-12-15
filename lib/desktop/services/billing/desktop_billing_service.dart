@@ -4,8 +4,9 @@ import 'dart:convert';
 import 'package:chessever/desktop/services/mac_app_store.dart';
 import 'package:chessever/desktop/services/desktop_env.dart';
 import 'package:chessever/desktop/services/billing/web_intro_offer.dart';
+import 'package:chessever/desktop/services/billing/web_premium_navigation.dart';
 import 'package:flutter/foundation.dart'
-    show debugPrint, immutable, kDebugMode, visibleForTesting;
+    show debugPrint, immutable, kDebugMode, kIsWeb, visibleForTesting;
 import 'package:http/http.dart' as http;
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:url_launcher/url_launcher.dart';
@@ -37,7 +38,8 @@ class DesktopBillingService {
     : _http = http.Client(),
       _activeSessionOverride = null,
       _baseUrlOverride = null,
-      _appStoreOverride = null;
+      _appStoreOverride = null,
+      _web = kIsWeb;
 
   @visibleForTesting
   DesktopBillingService.forTesting({
@@ -46,10 +48,12 @@ class DesktopBillingService {
     activeSession,
     required String baseUrl,
     bool appStore = false,
+    bool web = false,
   }) : _http = client,
        _activeSessionOverride = activeSession,
        _baseUrlOverride = baseUrl,
-       _appStoreOverride = appStore;
+       _appStoreOverride = appStore,
+       _web = web;
 
   static final DesktopBillingService instance = DesktopBillingService._();
   final http.Client _http;
@@ -57,6 +61,7 @@ class DesktopBillingService {
   _activeSessionOverride;
   final String? _baseUrlOverride;
   final bool? _appStoreOverride;
+  final bool _web;
 
   bool get _usesAppStore => isMacAppStore || _appStoreOverride == true;
 
@@ -144,6 +149,11 @@ class DesktopBillingService {
     if (_usesAppStore) {
       throw StateError('Use Apple in-app purchases in this edition.');
     }
+    if (interval != 'month' &&
+        interval != 'year' &&
+        !(_web && interval == 'lifetime')) {
+      throw ArgumentError.value(interval, 'interval');
+    }
     if (introOffer != null &&
         (interval != 'month' || introOffer.requiresSignIn)) {
       throw const DesktopIntroOfferException(
@@ -171,10 +181,13 @@ class DesktopBillingService {
 
   /// Opens a session created by [createCheckoutSession] in the browser.
   Future<void> launchCheckoutUrl(String url) async {
-    final opened = await launchUrl(
-      Uri.parse(url),
-      mode: LaunchMode.externalApplication,
-    );
+    final opened =
+        _web
+            ? await openWebPremiumCheckout(url)
+            : await launchUrl(
+              premiumCheckoutUri(url),
+              mode: LaunchMode.externalApplication,
+            );
     if (!opened) {
       throw StateError('Could not open browser for Stripe Checkout.');
     }
@@ -296,16 +309,20 @@ class DesktopBillingService {
     required String interval,
     WebIntroOffer? introOffer,
   }) async {
+    // Same-origin website proxy checks the signed pricing cookie and Lifetime
+    // inventory. Never send browser users to a desktop callback.
     final resp = await _http.post(
-      Uri.parse('$_baseUrl/stripe-checkout'),
+      _web
+          ? Uri.base.resolve('/api/stripe-checkout')
+          : Uri.parse('$_baseUrl/stripe-checkout'),
       headers: <String, String>{
         'authorization': 'Bearer $authToken',
         'content-type': 'application/json',
       },
       body: jsonEncode({
-        'tier': tier,
+        if (!_web) 'tier': tier,
         'interval': interval,
-        'return_to': 'desktop',
+        'return_to': _web ? 'web' : 'desktop',
         if (introOffer != null) ...{
           'intro_offer': WebIntroOffer.id,
           'expected_renewal_amount_cents': introOffer.renewalAmountCents,
@@ -318,6 +335,13 @@ class DesktopBillingService {
         failure = jsonDecode(resp.body);
       } on FormatException {
         // Gateways can return an HTML error instead of the function's JSON.
+      }
+      if (_web &&
+          interval == 'lifetime' &&
+          (resp.statusCode == 409 || resp.statusCode == 503)) {
+        throw const DesktopCheckoutException(
+          'Lifetime is currently unavailable. Please choose another plan or try again later.',
+        );
       }
       if (introOffer != null && failure is Map) {
         final code = failure['error'];
@@ -352,14 +376,7 @@ class DesktopBillingService {
     }
     final url = body['url'] as String?;
     if (url == null) throw StateError('checkout response missing a Stripe url');
-    // Same guard as the website's checkout proxy: the browser must only
-    // ever be handed a real Stripe Checkout URL.
-    final uri = Uri.tryParse(url);
-    if (uri == null ||
-        uri.scheme != 'https' ||
-        uri.host != 'checkout.stripe.com') {
-      throw StateError('checkout response missing a Stripe url');
-    }
+    premiumCheckoutUri(url);
     final trialDays = body['trial_days'];
     return DesktopCheckoutSession(
       url: url,

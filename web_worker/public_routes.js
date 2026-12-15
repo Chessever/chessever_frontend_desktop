@@ -232,8 +232,7 @@ export function isApexAppPage(url) {
 // Pricing and player-provider fallbacks use the currently published site.
 export function requiresWebsite(path, query) {
   if (path === '/premium') {
-    return query.get('view') === 'plans' ||
-      ['action', 'interval', 'return_to', 'promo_code', 'af_sub2', 'currency']
+    return ['action', 'return_to', 'currency', 'affiliate_code', 'af_sub1']
         .concat(PROMO_QUERY).some(key => query.has(key));
   }
   if (path === '/apps') {

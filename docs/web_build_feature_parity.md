@@ -100,9 +100,25 @@ selected game in the existing board workspace. Chess Creators uses the
 website's filters, statistics, and horizontally scrollable rankings and account rows through the app's
 read-only Worker relay. Learn uses the website's published guides and
 Chess.com Events uses its bundled prize archive for competition overviews,
-results, earnings, edition details, and player prize histories. Official
-videos, event sources, and Premium pricing and checkout keep their public
-destinations.
+results, earnings, edition details, and player prize histories. Official videos and event sources keep their public destinations.
+
+Premium shows plans in Flutter. Ordinary `/premium?view=plans` and
+`?interval=month|year|lifetime` links open the selector. Campaign links,
+explicit checkout actions and desktop returns keep their website handling.
+The browser gets regional prices from `/api/pricing` and posts the selected
+plan to `/api/stripe-checkout` with a signed-in session. That website API
+checks the pricing cookie and Lifetime inventory. The web Lifetime price
+mirrors the website's global USD SKU. Update both when that SKU changes.
+Stripe opens in the current tab. The website confirms the session on
+`/thank-you` and Flutter reads membership from the entitlement service.
+
+For payment QA, use an isolated test account and a staging website and
+billing backend configured with Stripe sandbox prices, keys and webhooks.
+Verify the Checkout session is in test mode before entering a Stripe test
+card. Check that a completed payment confirms on the receipt and unlocks
+Premium after reloading Flutter with the same account. Cancellation or a
+decline must leave a free account free. Never infer payment from a return
+URL or from creation of a Checkout session.
 
 Give Premium opens the public `/gift` composer from Premium and Important
 links. Recipient details, the card preview, and delivery scheduling work in
@@ -523,7 +539,7 @@ resolver to identify the destination when a catalog lookup is required.
 Keep the `chessever-web` Worker deployed. The apex app Worker forwards
 requests the app does not handle through its service binding. This preserves
 site redirects and real 404s for unported routes, including Auxiliary News,
-Discovery, gift receipts and claims, pricing and account checkout, sitemaps,
+Discovery, gift receipts and claims, campaign and account checkout, sitemaps,
 robots.txt, feeds, app association files, downloads and website APIs. The
 Flutter shell still requires sign-in for protected workspaces. On direct
 visits, the Worker streams public page previews for Home, Events, player

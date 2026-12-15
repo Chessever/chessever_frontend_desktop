@@ -207,9 +207,28 @@ void main() {
     },
   );
 
-  test('links to interactive pricing can leave the Premium overview', () {
-    final uri = Uri.parse('https://chessever.com/premium?view=plans');
-    expect(desktopAttachmentLocation(uri), (location: uri, website: true));
+  test('Premium plan links stay in Flutter and retain the selection', () async {
+    final container = ProviderContainer();
+    addTearDown(container.dispose);
+    for (final query in [
+      'view=plans',
+      'interval=month',
+      'interval=year',
+      'interval=lifetime',
+    ]) {
+      final uri = Uri.parse('https://chessever.com/premium?$query');
+      expect(desktopAttachmentLocation(uri), (location: uri, website: false));
+      expect(await openDesktopWebLocation(uri, container), isTrue);
+      expect(container.read(desktopWebLocationProvider), '/premium?$query');
+    }
+    for (final query in [
+      'action=checkout',
+      'promo_code=partner',
+      'return_to=desktop',
+    ]) {
+      final uri = Uri.parse('https://chessever.com/premium?$query');
+      expect(desktopAttachmentLocation(uri), (location: uri, website: true));
+    }
   });
 
   test('a restored tab finds its page by title', () {

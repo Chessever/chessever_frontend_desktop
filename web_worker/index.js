@@ -141,6 +141,30 @@ async function serveApex(request, url, env, ctx) {
 }
 
 async function route(request, url, env, ctx) {
+  // The apex already forwards these APIs to the website. On the legacy
+  // and UAT hosts use their own website binding instead of the SPA fallback.
+  if (url.pathname === '/api/pricing' || url.pathname === '/api/stripe-checkout') {
+    const checkout = url.pathname === '/api/stripe-checkout';
+    if (request.method !== (checkout ? 'POST' : 'GET')) {
+      return new Response(null, { status: 405 });
+    }
+    if (checkout && request.headers.get('Origin') !== url.origin) {
+      return new Response(null, { status: 403 });
+    }
+    const headers = new Headers({ Accept: 'application/json' });
+    const country = request.headers.get('Cookie')?.match(/(?:^|;\s*)(chessever_pricing_country=[^;]{1,512})(?:;|$)/)?.[1];
+    if (country) headers.set('Cookie', country);
+    if (checkout) {
+      const auth = request.headers.get('Authorization');
+      if (!auth) return new Response(null, { status: 401 });
+      headers.set('Authorization', auth);
+      headers.set('Content-Type', 'application/json');
+    }
+    return env.RANKINGS_SITE.fetch(new Request('https://chessever.com' + url.pathname, {
+      method: request.method, headers, body: request.body, redirect: 'manual',
+      cf: request.cf, duplex: 'half',
+    }));
+  }
   if (url.pathname === GIFT_CHECKOUT_PATH) {
     return relayGiftCheckout(request, url, env.RANKINGS_SITE);
   }
