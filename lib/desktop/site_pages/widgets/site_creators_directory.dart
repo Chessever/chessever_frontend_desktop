@@ -15,6 +15,9 @@ import 'package:chessever/desktop/widgets/desktop_keyboard_action.dart';
 import 'package:chessever/desktop/widgets/desktop_tooltip.dart';
 import 'package:chessever/theme/app_theme.dart';
 import 'package:chessever/widgets/raster_country_flag.dart';
+import 'package:chessever/widgets/player_initials_avatar.dart'
+    show getPlayerInitials;
+import 'package:chessever/desktop/services/desktop_env.dart';
 
 // Commentary cohorts offered by the public creator directory.
 const _languages = [
@@ -97,7 +100,7 @@ class SiteCreatorsDirectory extends HookConsumerWidget {
     final initialQuery = (params['q'] ?? '').characters.take(160).toString();
     final query = useState(initialQuery);
     final serverQuery = useState(initialQuery);
-    final expanded = useState<Set<String>?>(null);
+    final expanded = useState(<String>{});
     final limit = useState(40);
     final filter = (
       language: language.value,
@@ -131,46 +134,28 @@ class SiteCreatorsDirectory extends HookConsumerWidget {
       }
       return a.name.compareTo(b.name);
     });
-    final top = rows.fold<CreatorRow?>(null, (best, row) {
-      final value = row.metrics[sort.value.metric]?.value;
-      final bestValue = best?.metrics[sort.value.metric]?.value;
-      return value != null && (bestValue == null || value > bestValue)
-          ? row
-          : best;
-    });
-    final topValue = top?.metrics[sort.value.metric]?.value;
-    final tied =
-        topValue == null
-            ? 0
-            : rows
-                    .where(
-                      (row) =>
-                          row.metrics[sort.value.metric]?.value == topValue,
-                    )
-                    .length -
-                1;
-    final openRows = expanded.value ?? {if (rows.isNotEmpty) rows.first.path};
+    final openRows = expanded.value;
+    void changeSort(CreatorMetric metric) {
+      sort.value = (
+        metric: metric,
+        ascending: metric == sort.value.metric && !sort.value.ascending,
+      );
+    }
+
     void resetListing() {
       limit.value = 40;
-      expanded.value = null;
+      expanded.value = <String>{};
     }
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         const SizedBox(height: 24),
-        _CreatorsHero(
-          all: all.value,
-          language: language.value,
-          rows: result.hasValue ? rows.length : null,
-          channels: result.valueOrNull?.linkedChannels,
-          live: result.valueOrNull?.liveCount,
-          top: top,
-          tied: tied,
-          metric: sort.value.metric,
-        ),
-        const SizedBox(height: 20),
+        _DirectoryHeading(language: language.value, data: result.valueOrNull),
+        const SizedBox(height: 16),
         _CreatorFilters(
+          sort: sort.value,
+          onSort: changeSort,
           language: language.value,
           gender: gender.value,
           all: all.value,
@@ -213,22 +198,7 @@ class SiteCreatorsDirectory extends HookConsumerWidget {
           },
           onLiveFirst: (value) => liveFirst.value = value,
         ),
-        if (!all.value) ...[
-          const SizedBox(height: 8),
-          const Text(
-            'Active view excludes confirmed inactive creators. Creators with unknown activity remain visible.',
-            style: _caption,
-          ),
-        ],
-        const SizedBox(height: 14),
-        const Text(
-          'Avg. and Total audience use recorded YouTube subscribers and Twitch followers only. '
-          'If a recorded primary account has no count, both derived figures stay unavailable. '
-          'Select a numeric heading to sort and select it again to reverse. '
-          'All columns remain available in the scrollable table on narrow screens.',
-          style: _caption,
-        ),
-        const SizedBox(height: 16),
+        const SizedBox(height: 12),
         if (result.hasError)
           SiteWatchUnavailable(
             message: 'Creator profiles are temporarily unavailable.',
@@ -243,13 +213,7 @@ class SiteCreatorsDirectory extends HookConsumerWidget {
             filter: filter,
             sort: sort.value,
             expanded: openRows,
-            onSort:
-                (metric) =>
-                    sort.value = (
-                      metric: metric,
-                      ascending:
-                          metric == sort.value.metric && !sort.value.ascending,
-                    ),
+            onSort: changeSort,
             onExpand: (row) {
               final next = {...openRows};
               if (!next.remove(row.path)) next.add(row.path);
@@ -294,233 +258,94 @@ class SiteCreatorsDirectory extends HookConsumerWidget {
   }
 }
 
-class _CreatorsHero extends HookWidget {
-  const _CreatorsHero({
-    required this.all,
-    required this.language,
-    required this.rows,
-    required this.channels,
-    required this.live,
-    required this.top,
-    required this.tied,
-    required this.metric,
-  });
-
-  final bool all;
+class _DirectoryHeading extends HookWidget {
+  const _DirectoryHeading({required this.language, required this.data});
   final String language;
-  final int? rows;
-  final String? channels, live;
-  final CreatorRow? top;
-  final int tied;
-  final CreatorMetric metric;
+  final CreatorDirectoryData? data;
 
   @override
   Widget build(BuildContext context) {
     final details = useState(false);
-    return LayoutBuilder(
-      builder: (context, bounds) {
-        final compact = bounds.maxWidth < 600;
-        final heading =
-            language == 'All languages' || language == 'Language unknown'
-                ? 'Chess Creators'
-                : '$language-speaking Chess Creators';
-        return Container(
-          padding: EdgeInsets.all(compact ? 16 : 28),
-          decoration: BoxDecoration(
-            border: Border.all(color: kDividerColor),
-            gradient: const LinearGradient(
-              begin: Alignment.topLeft,
-              end: Alignment.bottomRight,
-              colors: [kBackgroundColor, kBlack2Color],
-            ),
-          ),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                spacing: compact ? 10 : 16,
-                children: [
-                  Container(
-                    width: compact ? 36 : 44,
-                    height: compact ? 36 : 44,
-                    decoration: BoxDecoration(
-                      color: kPrimaryColor.withValues(alpha: .08),
-                      border: Border.all(
-                        color: kPrimaryColor.withValues(alpha: .32),
-                      ),
-                    ),
-                    child: const Icon(
-                      FIcons.video,
-                      color: kPrimaryColor,
-                      size: 26,
-                    ),
-                  ),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          'CHESS VIDEOS & CHANNELS · ${all ? 'ALL CREATORS' : 'ACTIVE CREATORS'}',
-                          style: const TextStyle(
-                            color: kPrimaryColor,
-                            fontSize: 12,
-                            fontWeight: FontWeight.w700,
-                            letterSpacing: 1.5,
-                          ),
-                        ),
-                        const SizedBox(height: 5),
-                        Semantics(
-                          header: true,
-                          child: Text(
-                            heading,
-                            style: TextStyle(
-                              color: kWhiteColor,
-                              fontWeight: FontWeight.w700,
-                              fontSize: (bounds.maxWidth * .04).clamp(
-                                30.0,
-                                48.0,
-                              ),
-                              height: 1.05,
-                              letterSpacing: -1.2,
-                            ),
-                          ),
-                        ),
-                        const SizedBox(height: 12),
-                        const Text(
-                          'Explore chess creators and their verified channels. Compare available '
-                          'YouTube subscribers, Twitch followers and FIDE classical ratings. '
-                          'Browse recorded commentary languages where available; not every creator streams live.',
-                          style: TextStyle(
-                            fontSize: 16,
-                            color: kWhiteColor70,
-                            height: 1.5,
-                          ),
-                        ),
-                        const SizedBox(height: 8),
-                        const Text(
-                          'Creators appear here if they have a verified YouTube or Twitch channel linked to their ChessEver player profile.',
-                          style: _caption,
-                        ),
-                        Semantics(
-                          expanded: details.value,
-                          child: DesktopKeyboardAction(
-                            label: 'Methodology',
-                            focusRingRadius: 0,
-                            onPress: () => details.value = !details.value,
-                            child: SizedBox(
-                              height: 32,
-                              child: Row(
-                                mainAxisSize: MainAxisSize.min,
-                                spacing: 6,
-                                children: [
-                                  const Text('Methodology', style: _caption),
-                                  Icon(
-                                    details.value ? FIcons.minus : FIcons.plus,
-                                    size: 14,
-                                    color: kWhiteColor70,
-                                  ),
-                                ],
-                              ),
-                            ),
-                          ),
-                        ),
-                        if (details.value)
-                          const Text(
-                            'This is a selected directory, not a worldwide list. Languages describe recorded '
-                            'commentary when available, not nationality. Audiences may overlap across channels and platforms.',
-                            style: _caption,
-                          ),
-                      ],
-                    ),
-                  ),
-                ],
-              ),
-              if (rows != null) ...[
-                const SizedBox(height: 18),
-                Row(
-                  spacing: 8,
-                  children: [
-                    Expanded(child: _Stat('Creators in this view', '$rows')),
-                    Expanded(child: _Stat('Linked channels', channels ?? '–')),
-                    Expanded(child: _Stat('Live now', live ?? '–')),
-                  ],
-                ),
-              ],
-              if (top case final leader?) ...[
-                const SizedBox(height: 16),
-                Text.rich(
-                  TextSpan(
-                    children: [
-                      TextSpan(
-                        text: leader.name,
-                        style: const TextStyle(
-                          fontWeight: FontWeight.w700,
-                          color: kWhiteColor,
-                        ),
-                      ),
-                      TextSpan(
-                        text:
-                            tied == 0
-                                ? ' leads this view on ${metric.label} with '
-                                : ' and $tied tied creator${tied == 1 ? '' : 's'} lead this view on ${metric.label} with ',
-                      ),
-                      TextSpan(
-                        text: leader.metrics[metric]?.label,
-                        style: const TextStyle(
-                          fontWeight: FontWeight.w700,
-                          color: kWhiteColor,
-                        ),
-                      ),
-                      const TextSpan(text: '.'),
-                    ],
-                  ),
+    final heading =
+        language == 'All languages' || language == 'Language unknown'
+            ? 'Chess Creators'
+            : '$language-speaking Chess Creators';
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Row(
+          children: [
+            Expanded(
+              child: Semantics(
+                header: true,
+                child: Text(
+                  heading,
                   style: const TextStyle(
-                    fontSize: 14,
-                    color: kWhiteColor70,
-                    height: 1.5,
+                    fontSize: 30,
+                    height: 1.15,
+                    letterSpacing: -.8,
+                    fontWeight: FontWeight.w700,
                   ),
                 ),
-              ],
+              ),
+            ),
+            DesktopDialogIconButton(
+              icon: details.value ? FIcons.chevronUp : FIcons.info,
+              tooltip: 'About the rankings',
+              onPress: () => details.value = !details.value,
+            ),
+          ],
+        ),
+        if (data case final directory?) ...[
+          const SizedBox(height: 6),
+          Wrap(
+            spacing: 18,
+            runSpacing: 4,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [
+              Text(
+                '${directory.rows.length} ${directory.rows.length == 1 ? 'creator' : 'creators'}',
+                style: _caption,
+              ),
+              if (directory.linkedChannels case final count?)
+                Text(
+                  '$count ${count == '1' ? 'channel' : 'channels'}',
+                  style: _caption,
+                ),
+              if (directory.liveCount case final count? when count != '0')
+                Text(
+                  '$count live now',
+                  style: _caption.copyWith(
+                    color: kPrimaryColor,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
             ],
           ),
-        );
-      },
+        ],
+        if (details.value)
+          Padding(
+            padding: const EdgeInsets.only(top: 12),
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 710),
+              child: const Text(
+                'Creators have a verified YouTube or Twitch account linked to a player profile. The active list excludes only confirmed inactive creators. Languages describe recorded commentary.\n\n'
+                'Audience totals and averages use YouTube subscribers and Twitch followers. People can follow both. A missing count leaves the total and average unavailable. Shared channels count once in the directory total. Classical ratings come from FIDE.',
+                style: _caption,
+              ),
+            ),
+          ),
+      ],
     );
   }
 }
 
-class _Stat extends StatelessWidget {
-  const _Stat(this.label, this.value);
-  final String label, value;
-
-  @override
-  Widget build(BuildContext context) => Container(
-    constraints: const BoxConstraints(minHeight: 64),
-    padding: const EdgeInsets.all(12),
-    decoration: BoxDecoration(
-      color: kPopUpColor.withValues(alpha: .3),
-      border: Border.all(color: kDividerColor),
-    ),
-    child: Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      spacing: 4,
-      children: [
-        Text(label.toUpperCase(), style: _label.copyWith(fontSize: 10)),
-        Text(
-          value,
-          style: _tableNumber.copyWith(
-            fontSize: 20,
-            fontWeight: FontWeight.w700,
-          ),
-        ),
-      ],
-    ),
-  );
-}
-
-class _CreatorFilters extends StatelessWidget {
+class _CreatorFilters extends HookWidget {
+  final ({CreatorMetric metric, bool ascending}) sort;
+  final ValueChanged<CreatorMetric> onSort;
   const _CreatorFilters({
+    required this.sort,
+    required this.onSort,
     required this.language,
     required this.gender,
     required this.all,
@@ -540,139 +365,163 @@ class _CreatorFilters extends StatelessWidget {
   final ValueChanged<bool> onActivity, onLiveFirst;
 
   @override
-  Widget build(BuildContext context) => LayoutBuilder(
-    builder: (context, bounds) {
-      const gap = 12.0;
-      const activityWidth = 216.0;
-      const liveWidth = 152.0;
-      final width = bounds.maxWidth;
-      final wide = width >= 1000;
-      final pairFields = width >= 340;
-      final languageWidth =
-          wide
-              ? 228.0
-              : pairFields
-              ? ((width - gap) * .58).floorToDouble()
-              : width;
-      final genderWidth =
-          wide
-              ? 132.0
-              : pairFields
-              ? width - gap - languageWidth
-              : width;
-      final searchWidth =
-          wide
-              ? width -
-                  languageWidth -
-                  genderWidth -
-                  activityWidth -
-                  liveWidth -
-                  4 * gap
-              : width;
-
-      return Wrap(
-        spacing: gap,
-        runSpacing: gap,
-        crossAxisAlignment: WrapCrossAlignment.end,
-        children: [
-          SizedBox(
-            width: searchWidth,
-            child: SiteWatchField(
-              label: 'Search creators',
-              child: FTextField(
-                initialText: initialQuery,
-                hint: 'Creator name',
-                onChange: onSearch,
-              ),
-            ),
+  Widget build(BuildContext context) {
+    final showFilters = useState(false);
+    final count =
+        [
+          language != 'All languages',
+          gender != 'all',
+          all,
+        ].where((active) => active).length;
+    return LayoutBuilder(
+      builder: (context, bounds) {
+        final wide = bounds.maxWidth >= 980;
+        final field = Semantics(
+          label: 'Search creators',
+          child: FTextField(
+            initialText: initialQuery,
+            hint: 'Search creators',
+            onChange: onSearch,
           ),
-          SizedBox(
-            width: languageWidth,
-            child: SiteWatchField(
-              label: 'Commentary language',
-              child: FSelect<String>.search(
-                initialValue: language,
-                items: {
-                  for (final item in {..._languages, language}) item: item,
-                },
-                searchFieldProperties: const FSelectSearchFieldProperties(
-                  hint: 'Search languages',
-                ),
-                onChange: (value) {
-                  if (value != null) onLanguage(value);
-                },
-              ),
+        );
+        final languages = Semantics(
+          label: 'Commentary language',
+          child: FSelect<String>.search(
+            initialValue: language,
+            items: {
+              for (final item in {..._languages, language}) item: item,
+            },
+            searchFieldProperties: const FSelectSearchFieldProperties(
+              hint: 'Search languages',
             ),
+            onChange: (value) {
+              if (value != null) onLanguage(value);
+            },
           ),
-          SizedBox(
-            width: genderWidth,
-            child: SiteWatchField(
-              label: 'Gender',
-              child: FSelect<String>(
-                initialValue: gender,
-                items: const {
-                  'All genders': 'all',
-                  'Women': 'women',
-                  'Men': 'men',
-                },
-                onChange: (value) {
-                  if (value != null) onGender(value);
-                },
-              ),
-            ),
+        );
+        final genders = Semantics(
+          label: 'Gender',
+          child: FSelect<String>(
+            initialValue: gender,
+            items: const {'All genders': 'all', 'Women': 'women', 'Men': 'men'},
+            onChange: (value) {
+              if (value != null) onGender(value);
+            },
           ),
-          Container(
-            width: activityWidth,
-            height: 44,
-            padding: const EdgeInsets.all(3),
-            decoration: BoxDecoration(
-              color: kBlack2Color,
-              border: Border.all(color: kDividerColor),
-            ),
-            child: Row(
-              children: [
-                for (final (label, option) in [
-                  ('Active creators', false),
-                  ('All creators', true),
-                ])
-                  Expanded(
-                    child: _CreatorChoice(
-                      label: label,
-                      selected: all == option,
-                      onPress: () => onActivity(option),
-                    ),
+        );
+        final activity = Container(
+          height: 40,
+          padding: const EdgeInsets.all(3),
+          decoration: BoxDecoration(
+            color: kBlack2Color,
+            border: Border.all(color: kDividerColor),
+          ),
+          child: Row(
+            children: [
+              for (final (label, option) in [
+                ('Active creators', false),
+                ('All creators', true),
+              ])
+                Expanded(
+                  child: _CreatorChoice(
+                    label: label,
+                    selected: all == option,
+                    onPress: () => onActivity(option),
                   ),
+                ),
+            ],
+          ),
+        );
+        final live = SizedBox(
+          width: 152,
+          child: FSwitch(
+            label: const Text(
+              'Live first',
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(fontSize: 13),
+            ),
+            value: liveFirst,
+            onChange: onLiveFirst,
+          ),
+        );
+        if (wide) {
+          return Row(
+            spacing: 12,
+            children: [
+              Expanded(child: field),
+              SizedBox(width: 190, child: languages),
+              SizedBox(width: 144, child: genders),
+              SizedBox(width: 230, child: activity),
+              live,
+            ],
+          );
+        }
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          spacing: 10,
+          children: [
+            Row(
+              spacing: 8,
+              children: [
+                Expanded(child: field),
+                DesktopDialogButton(
+                  label: count == 0 ? 'Filters' : 'Filters ($count)',
+                  onPress: () => showFilters.value = !showFilters.value,
+                ),
               ],
             ),
-          ),
-          Container(
-            width: liveWidth,
-            padding: const EdgeInsets.symmetric(horizontal: 10),
-            height: 44,
-            decoration: BoxDecoration(
-              color:
-                  liveFirst
-                      ? kPrimaryColor.withValues(alpha: .1)
-                      : kBlack2Color,
-              border: Border.all(
-                color: liveFirst ? kPrimaryColor : kDividerColor,
-              ),
+            if (showFilters.value) ...[
+              if (bounds.maxWidth < 340) ...[
+                languages,
+                genders,
+              ] else
+                Row(
+                  spacing: 8,
+                  children: [
+                    Expanded(flex: 6, child: languages),
+                    Expanded(flex: 5, child: genders),
+                  ],
+                ),
+              activity,
+            ],
+            if (bounds.maxWidth < 350)
+              Align(alignment: Alignment.centerLeft, child: live),
+            Row(
+              spacing: 4,
+              children: [
+                if (bounds.maxWidth >= 350)
+                  live
+                else
+                  const Text('Sort by', style: _caption),
+                Expanded(
+                  child: Semantics(
+                    label: 'Sort by',
+                    child: FSelect<CreatorMetric>(
+                      initialValue: sort.metric,
+                      items: {
+                        for (final metric in CreatorMetric.values)
+                          metric.label: metric,
+                      },
+                      onChange: (key) {
+                        if (key != null && key != sort.metric) onSort(key);
+                      },
+                    ),
+                  ),
+                ),
+                DesktopDialogIconButton(
+                  icon: sort.ascending ? FIcons.arrowUp : FIcons.arrowDown,
+                  tooltip:
+                      sort.ascending ? 'Sort descending' : 'Sort ascending',
+                  onPress: () => onSort(sort.metric),
+                ),
+              ],
             ),
-            child: FSwitch(
-              label: const Text(
-                'Live first',
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: TextStyle(fontSize: 13),
-              ),
-              value: liveFirst,
-              onChange: onLiveFirst,
-            ),
-          ),
-        ],
-      );
-    },
-  );
+          ],
+        );
+      },
+    );
+  }
 }
 
 class _CreatorChoice extends StatelessWidget {
@@ -714,7 +563,7 @@ class _CreatorChoice extends StatelessWidget {
   );
 }
 
-class _CreatorTable extends HookWidget {
+class _CreatorTable extends StatelessWidget {
   const _CreatorTable({
     required this.rows,
     required this.filter,
@@ -734,221 +583,337 @@ class _CreatorTable extends HookWidget {
   final SiteHrefHandler onLink;
 
   @override
-  Widget build(BuildContext context) {
-    final controller = useScrollController();
-    return LayoutBuilder(
-      builder: (context, bounds) {
-        const minimum = 1072.0;
-        final width = math.max(bounds.maxWidth, minimum);
-        final table = SizedBox(
-          width: width,
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              ColoredBox(
-                color: kBlack3Color.withValues(alpha: .62),
-                child: _tableLine(
-                  rank: const Text('RANK', style: _label),
-                  identity: const Text('CREATOR', style: _label),
-                  metric:
-                      (metric) => DesktopKeyboardAction(
-                        onPress: () => onSort(metric),
-                        focusRingRadius: 0,
-                        label: 'Sort by ${metric.label}',
-                        child: Align(
-                          alignment: Alignment.centerRight,
-                          child: Text(
-                            '${metric.label.toUpperCase()}${sort.metric == metric ? (sort.ascending ? ' ↑' : ' ↓') : ''}',
-                            style: _label.copyWith(
-                              color:
-                                  sort.metric == metric
-                                      ? kPrimaryColor
-                                      : kWhiteColor70,
-                            ),
+  Widget build(BuildContext context) => LayoutBuilder(
+    builder: (context, bounds) {
+      final compact = bounds.maxWidth < 980;
+      final maximum = rows.fold<num>(
+        0,
+        (total, row) => math.max(total, row.metrics[sort.metric]?.value ?? 0),
+      );
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          if (!compact)
+            ColoredBox(
+              color: kBlack2Color,
+              child: _line(
+                compact: false,
+                rank: const Text('#', style: _label),
+                identity: const Text('Creator', style: _label),
+                metric:
+                    (key) => DesktopKeyboardAction(
+                      label: 'Sort by ${key.label}',
+                      onPress: () => onSort(key),
+                      focusRingRadius: 0,
+                      child: Align(
+                        alignment: Alignment.centerRight,
+                        child: Text(
+                          '${key.label}${key == sort.metric ? (sort.ascending ? ' ↑' : ' ↓') : ''}',
+                          style: _label.copyWith(
+                            fontSize: 12,
+                            letterSpacing: 0,
+                            color:
+                                key == sort.metric
+                                    ? kPrimaryColor
+                                    : kWhiteColor70,
                           ),
                         ),
                       ),
-                  end: const Center(child: Text('EXPAND', style: _label)),
-                  height: 58,
+                    ),
+                end: const SizedBox.shrink(),
+                header: true,
+              ),
+            ),
+          for (final (index, row) in rows.indexed) ...[
+            _line(
+              compact: compact,
+              rank: Text(
+                '${index + 1}',
+                style: _tableNumber.copyWith(
+                  color: kWhiteColor70,
+                  fontSize: 12,
                 ),
               ),
-              for (final (index, row) in rows.indexed) ...[
-                _tableLine(
-                  rank: Text(
-                    '${index + 1}',
-                    style: _tableNumber.copyWith(color: kWhiteColor70),
-                  ),
-                  identity: _CreatorIdentity(row: row, onLink: onLink),
-                  metric: (metric) {
-                    final cell = row.metrics[metric];
-                    final value = Text(
+              identity: _CreatorIdentity(
+                row: row,
+                onLink: onLink,
+                compact: compact,
+              ),
+              metric: (key) {
+                final cell = row.metrics[key];
+                final active = key == sort.metric;
+                final value = Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.end,
+                  children: [
+                    Text(
                       cell?.label ?? '–',
                       textAlign: TextAlign.end,
                       style: _tableNumber.copyWith(
-                        color:
-                            sort.metric == metric
-                                ? kPrimaryColor
-                                : kWhiteColor70,
-                        fontSize: metric == CreatorMetric.rating ? 16 : 13,
+                        color: active ? kPrimaryColor : kWhiteColor70,
+                        fontSize: compact ? 13 : 14,
                       ),
-                    );
-                    final description = cell?.description;
-                    return description == null
-                        ? value
-                        : DesktopTooltip(message: description, child: value);
-                  },
-                  end: Center(
-                    child: DesktopDialogIconButton(
-                      icon:
-                          expanded.contains(row.path)
-                              ? FIcons.chevronUp
-                              : FIcons.chevronDown,
-                      onPress: () => onExpand(row),
-                      tooltip:
-                          '${expanded.contains(row.path) ? 'Collapse' : 'Expand'} accounts for ${row.name}',
                     ),
-                  ),
-                ),
-                if (expanded.contains(row.path))
-                  _AccountsPanel(row: row, filter: filter, onLink: onLink),
-              ],
-              if (rows.isEmpty)
-                const Padding(
-                  padding: EdgeInsets.all(20),
-                  child: Text(
-                    'No creators match these filters.',
-                    style: _caption,
-                  ),
-                ),
-            ],
-          ),
-        );
-        return DecoratedBox(
-          decoration: BoxDecoration(
-            color: kBackgroundColor,
-            border: Border.all(color: kDividerColor),
-          ),
-          child: RawScrollbar(
-            controller: controller,
-            thumbVisibility: bounds.maxWidth < minimum,
-            child: SingleChildScrollView(
-              controller: controller,
-              scrollDirection: Axis.horizontal,
-              primary: false,
-              child: table,
+                    if (active &&
+                        key != CreatorMetric.rating &&
+                        maximum > 0 &&
+                        cell?.value != null)
+                      Padding(
+                        padding: const EdgeInsets.only(top: 5),
+                        child: FractionallySizedBox(
+                          alignment: Alignment.centerRight,
+                          widthFactor: (cell!.value! / maximum).clamp(0.0, 1.0),
+                          child: Container(
+                            height: 2,
+                            color: kPrimaryColor.withValues(alpha: .65),
+                          ),
+                        ),
+                      ),
+                  ],
+                );
+                return cell?.description == null
+                    ? value
+                    : DesktopTooltip(message: cell!.description!, child: value);
+              },
+              end: DesktopDialogIconButton(
+                icon:
+                    expanded.contains(row.path)
+                        ? FIcons.chevronUp
+                        : FIcons.chevronDown,
+                onPress: () => onExpand(row),
+                tooltip:
+                    '${expanded.contains(row.path) ? 'Collapse' : 'Expand'} accounts for ${row.name}',
+              ),
             ),
-          ),
-        );
-      },
-    );
-  }
+            if (expanded.contains(row.path))
+              _AccountsPanel(
+                row: row,
+                filter: filter,
+                onLink: onLink,
+                compact: compact,
+              ),
+          ],
+          if (rows.isEmpty)
+            const Padding(
+              padding: EdgeInsets.all(20),
+              child: Text('No creators match these filters.', style: _caption),
+            ),
+        ],
+      );
+    },
+  );
 
-  Widget _tableLine({
+  Widget _line({
+    required bool compact,
     required Widget rank,
     required Widget identity,
     required Widget Function(CreatorMetric) metric,
     required Widget end,
-    double height = 60,
+    bool header = false,
   }) => Container(
-    height: height,
-    padding: const EdgeInsets.symmetric(horizontal: 16),
+    constraints: BoxConstraints(minHeight: header ? 44 : 70),
+    padding: EdgeInsets.symmetric(
+      horizontal: compact ? 0 : 12,
+      vertical: header ? 0 : 10,
+    ),
     decoration: const BoxDecoration(
       border: Border(bottom: BorderSide(color: kDividerColor)),
     ),
     child: Row(
-      spacing: 12,
+      spacing: compact ? 5 : 14,
       children: [
-        SizedBox(
-          width: 48,
-          child: Align(alignment: Alignment.centerRight, child: rank),
-        ),
+        SizedBox(width: compact ? 22 : 32, child: rank),
         Expanded(child: identity),
-        for (final key in CreatorMetric.values)
-          SizedBox(width: key.width, child: metric(key)),
-        SizedBox(width: 65, child: end),
+        if (compact)
+          SizedBox(width: 70, child: metric(sort.metric))
+        else
+          for (final key in CreatorMetric.values)
+            SizedBox(width: key.width, child: metric(key)),
+        SizedBox(width: 36, child: end),
       ],
     ),
   );
 }
 
 class _CreatorIdentity extends StatelessWidget {
-  const _CreatorIdentity({required this.row, required this.onLink});
+  const _CreatorIdentity({
+    required this.row,
+    required this.onLink,
+    required this.compact,
+  });
   final CreatorRow row;
   final SiteHrefHandler onLink;
+  final bool compact;
 
   @override
-  Widget build(BuildContext context) => Row(
-    spacing: 6,
-    children: [
-      if (row.country case final country?)
-        if (row.countryRanking case final ranking?)
-          DesktopTooltip(
-            message: ranking.label,
-            child: DesktopKeyboardAction(
-              label: ranking.label,
-              onPress: () => onLink(ranking.href),
-              child: RasterCountryFlag(country, width: 20, height: 14),
-            ),
-          )
-        else
-          RasterCountryFlag(country, width: 20, height: 14),
-      Flexible(
-        child: DesktopKeyboardAction(
-          label: 'View player profile for ${row.name}',
-          focusRingRadius: 0,
-          onPress: () => onLink(row.path),
-          child: Text.rich(
-            TextSpan(
-              children: [
-                if (row.title.isNotEmpty)
-                  TextSpan(
-                    text: '${row.title} ',
-                    style: const TextStyle(color: kPrimaryColor),
+  Widget build(BuildContext context) {
+    final country = row.country;
+    final ranking = row.countryRanking;
+    final flag =
+        country == null
+            ? null
+            : RasterCountryFlag(country, width: 18, height: 12);
+    return LayoutBuilder(
+      builder: (context, bounds) {
+        final narrow = bounds.maxWidth < 225;
+        return Row(
+          spacing: compact ? 8 : 12,
+          children: [
+            if (bounds.maxWidth >= 175)
+              _Portrait(row: row, size: compact ? 34 : 40),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Row(
+                    spacing: 5,
+                    children: [
+                      Flexible(
+                        child: DesktopKeyboardAction(
+                          label: 'View player profile for ${row.name}',
+                          focusRingRadius: 0,
+                          onPress: () => onLink(row.path),
+                          child: Text(
+                            row.name,
+                            maxLines: compact ? 2 : 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              fontSize: compact ? 14 : 16,
+                              fontWeight: FontWeight.w600,
+                              height: 1.3,
+                            ),
+                          ),
+                        ),
+                      ),
+                      if (row.sharedNote case final note?)
+                        DesktopTooltip(
+                          message: note,
+                          maxWidth: 320,
+                          child: Semantics(
+                            label: note,
+                            child: const ExcludeSemantics(
+                              child: Text('*', style: _caption),
+                            ),
+                          ),
+                        ),
+                    ],
                   ),
-                TextSpan(text: row.name),
-              ],
+                  if (flag != null ||
+                      row.title.isNotEmpty ||
+                      row.live.isNotEmpty)
+                    Padding(
+                      padding: const EdgeInsets.only(top: 4),
+                      child: Wrap(
+                        spacing: 6,
+                        runSpacing: 4,
+                        crossAxisAlignment: WrapCrossAlignment.center,
+                        children: [
+                          if (flag != null)
+                            if (ranking == null)
+                              flag
+                            else
+                              DesktopTooltip(
+                                message: ranking.label,
+                                child: DesktopKeyboardAction(
+                                  label: ranking.label,
+                                  onPress: () => onLink(ranking.href),
+                                  child: flag,
+                                ),
+                              ),
+                          if (row.title.isNotEmpty)
+                            Text(row.title, style: _label),
+                          if (!narrow && ranking != null)
+                            Text(
+                              ranking.label
+                                  .replaceFirst('Browse ', '')
+                                  .replaceFirst(RegExp(r' players$'), ''),
+                              style: _caption,
+                            ),
+                          for (final link in row.live.take(2))
+                            DesktopTooltip(
+                              message: link.label,
+                              child: DesktopKeyboardAction(
+                                label: link.label,
+                                onPress: () => onLink(link.href),
+                                child: Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  spacing: 4,
+                                  children: [
+                                    const Icon(
+                                      FIcons.tvMinimalPlay,
+                                      size: 14,
+                                      color: kPrimaryColor,
+                                    ),
+                                    Flexible(
+                                      child: Text(
+                                        Uri.parse(
+                                              link.href,
+                                            ).host.contains('twitch')
+                                            ? 'Live on Twitch'
+                                            : 'Live on YouTube',
+                                        style: _caption.copyWith(
+                                          color: kPrimaryColor,
+                                          fontWeight: FontWeight.w600,
+                                        ),
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ),
+                        ],
+                      ),
+                    ),
+                ],
+              ),
             ),
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w700),
-          ),
+          ],
+        );
+      },
+    );
+  }
+}
+
+class _Portrait extends StatelessWidget {
+  const _Portrait({required this.row, required this.size});
+  final CreatorRow row;
+  final double size;
+
+  @override
+  Widget build(BuildContext context) {
+    final id = row.path.split('/').last;
+    final base = DesktopEnv.maybeGet('SUPABASE_URL') ?? '';
+    final initials = Center(
+      child: Text(getPlayerInitials(row.name), style: _label),
+    );
+    return ExcludeSemantics(
+      child: ClipOval(
+        child: Container(
+          width: size,
+          height: size,
+          color: kBlack3Color,
+          child:
+              base.isEmpty || !RegExp(r'^\d{4,12}$').hasMatch(id)
+                  ? initials
+                  : Image.network(
+                    '$base/storage/v1/render/image/public/player-photos/fide/$id.jpg?width=88&height=88&resize=cover&quality=80',
+                    fit: BoxFit.cover,
+                    frameBuilder:
+                        (_, image, frame, _) =>
+                            frame == null ? initials : image,
+                    errorBuilder: (_, _, _) => initials,
+                  ),
         ),
       ),
-      if (row.sharedNote case final note?)
-        DesktopTooltip(
-          message: note,
-          maxWidth: 320,
-          child: Semantics(
-            label: note,
-            child: const ExcludeSemantics(
-              child: Text('*', style: TextStyle(color: kPrimaryColor)),
-            ),
-          ),
-        ),
-      for (final link in row.live.take(2))
-        if (const {
-          'youtube.com',
-          'www.youtube.com',
-          'youtu.be',
-        }.contains(Uri.parse(link.href).host))
-          DesktopDialogButton(
-            label: 'YouTube',
-            onPress: () => onLink(link.href),
-            tooltip: link.label,
-          )
-        else
-          DesktopDialogIconButton(
-            icon: FIcons.tvMinimalPlay,
-            onPress: () => onLink(link.href),
-            tooltip: link.label,
-            tone: DesktopDialogButtonTone.danger,
-          ),
-    ],
-  );
+    );
+  }
 }
 
 class _AccountsPanel extends ConsumerWidget {
+  final bool compact;
   const _AccountsPanel({
+    required this.compact,
     required this.row,
     required this.filter,
     required this.onLink,
@@ -977,6 +942,22 @@ class _AccountsPanel extends ConsumerWidget {
         crossAxisAlignment: CrossAxisAlignment.start,
         spacing: 8,
         children: [
+          if (compact)
+            Wrap(
+              spacing: 20,
+              runSpacing: 10,
+              children: [
+                for (final key in CreatorMetric.values)
+                  Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(key.label, style: _caption),
+                      Text(row.metrics[key]?.label ?? '–', style: _tableNumber),
+                    ],
+                  ),
+              ],
+            ),
           const Text('ACCOUNTS', style: _label),
           if (row.sharedNote case final note?) Text(note, style: _caption),
           if (result?.isLoading == true)

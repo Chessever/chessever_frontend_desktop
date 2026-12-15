@@ -489,7 +489,12 @@ void main() {
         await tester.pumpAndSettle();
         expect(find.text('Chess Creator'), findsOneWidget);
         expect(find.text('12K'), findsOneWidget);
-        expect(find.text('CLASSICAL'), findsOneWidget);
+        expect(find.text('Classical'), findsOneWidget);
+        expect(find.text('ACCOUNTS'), findsNothing);
+        await tester.tap(
+          find.bySemanticsLabel('Expand accounts for Chess Creator').first,
+        );
+        await tester.pumpAndSettle();
         expect(find.text('ACCOUNTS'), findsOneWidget);
         expect(find.text('YouTube Chess Creator'), findsOneWidget);
         expect(find.text('Observed Nov 28, 2026'), findsOneWidget);
@@ -499,7 +504,7 @@ void main() {
         );
         expect(find.text('Commentary languages · English'), findsOneWidget);
         expect(find.text('Watch with boards'), findsOneWidget);
-        final methodology = find.text('Methodology');
+        final methodology = find.bySemanticsLabel('About the rankings').first;
         await tester.tap(methodology);
         await tester.pumpAndSettle();
         expect(
@@ -511,7 +516,7 @@ void main() {
         expect(opened, [
           Uri.https('chessever.com', '/player/chess-creator/123'),
         ]);
-        await tester.tap(find.text('YouTube'));
+        await tester.tap(find.text('Live on YouTube'));
         await tester.pumpAndSettle();
         expect(
           opened.last,
@@ -546,38 +551,44 @@ void main() {
     );
   });
 
-  testWidgets('the creator table scrolls horizontally in a narrow pane', (
-    tester,
-  ) async {
-    await http.runWithClient(
-      () async {
-        await _pump(
-          tester,
-          SitePageView(document: sitePageDocument(SitePage.creators)),
-          [],
-          size: const Size(390, 880),
-        );
-        await tester.pumpAndSettle();
-        final table = find.byWidgetPredicate(
-          (widget) =>
-              widget is SingleChildScrollView &&
-              widget.scrollDirection == Axis.horizontal,
-        );
-        await tester.ensureVisible(table);
-        await tester.pumpAndSettle();
-        await tester.drag(table, const Offset(-720, 0));
-        await tester.pumpAndSettle();
-        expect(find.text('CLASSICAL').hitTestable(), findsOneWidget);
-        expect(tester.takeException(), isNull);
-      },
-      () => MockClient(
-        (_) async => http.Response(
-          '<section class="sr-directory"><p class="wh-empty">No creators</p></section>',
-          200,
+  testWidgets(
+    'the narrow creator list exposes every metric without sideways scrolling',
+    (tester) async {
+      await http.runWithClient(
+        () async {
+          await _pump(
+            tester,
+            SitePageView(document: sitePageDocument(SitePage.creators)),
+            [],
+            size: const Size(390, 880),
+          );
+          await tester.pumpAndSettle();
+          final table = find.byWidgetPredicate(
+            (widget) =>
+                widget is SingleChildScrollView &&
+                widget.scrollDirection == Axis.horizontal,
+          );
+          expect(table, findsNothing);
+          expect(find.text('Avg. audience'), findsOneWidget);
+          await tester.tap(
+            find.bySemanticsLabel('Expand accounts for Chess Creator').first,
+          );
+          await tester.pumpAndSettle();
+          expect(find.text('Classical'), findsOneWidget);
+          expect(find.text('2150'), findsOneWidget);
+          expect(tester.takeException(), isNull);
+        },
+        () => MockClient(
+          (_) async => http.Response(
+            '<section class="sr-directory"><div class="sr-entry"><div class="sr-row">'
+            '<a class="sr-player" title="Chess Creator" href="/player/chess-creator/123">Name</a>'
+            '<span data-metric="rating">2150</span></div><div class="sr-details"></div></div></section>',
+            200,
+          ),
         ),
-      ),
-    );
-  });
+      );
+    },
+  );
 
   for (final width in [1400.0, 390.0, 320.0]) {
     testWidgets('creator filters fit and work in a ${width.toInt()} px pane', (
@@ -607,6 +618,10 @@ void main() {
           await tester.pumpAndSettle();
           expect(tester.widget<FSwitch>(toggle).value, isFalse);
 
+          if (width < 1000) {
+            await tester.tap(find.text('Filters'));
+            await tester.pumpAndSettle();
+          }
           for (final (label, choice) in [
             ('All languages', 'English'),
             ('All genders', 'Women'),

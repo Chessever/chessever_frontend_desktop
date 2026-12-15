@@ -19,6 +19,34 @@
 > `kIsWeb`. Rules, deploy steps and gap tracking: "Web port parity and
 > synchronized updates" in Part I, and `docs/web_build_feature_parity.md`.
 
+### chessever.com: which repo owns what (since the 2026-12-14/15 cutover)
+
+- `chessever_frontend_desktop` owns the chessever.com **front end**.
+  Its apex Worker `chessever-app-apex` (`wrangler.web.apex.jsonc`) receives all of
+  `chessever.com/*` and serves the Flutter web app for the migrated pages
+  (listed in `web_worker/public_routes.js`: home, events, news, rankings,
+  premium, gift, about/faq, download, player/event pages, watch, workspace pages).
+  For crawlers it injects server-rendered HTML (title, description, canonical,
+  readable content) into those Flutter pages (`web_worker/*_ssr.js`).
+
+- `chessever_web_frontend` is **no longer the front end, but it is still live as
+  the backend**. The apex Worker forwards everything else to its Next.js Worker
+  `chessever-web` through the `RANKINGS_SITE` service binding:
+  - all `/api/*` (pricing, stripe-checkout, gift checkout, lifetime-seats,
+    events API, rankings search)
+  - `sitemap.xml`, `robots.txt`, embeds
+  - older pages that have no Flutter screen yet
+  - the data the SEO HTML above is built from
+
+  Pushing to its `main` still auto-deploys `chessever-web` to production.
+
+- Routing:
+  - Website UI, pages, layout, Premium/paywall screens → `chessever_frontend_desktop`
+  - chessever.com APIs, checkout/pricing backend, sitemap, SEO data,
+    not-yet-migrated pages → `chessever_web_frontend`
+  - Moving a route out of `chessever_web_frontend` = add the Flutter page or the
+    Worker handler in desktop first, then remove it from web_frontend.
+
 ## Fast checks — run these first
 
 | What | Fast (while iterating) | Reference / gate |
@@ -311,8 +339,8 @@ app. The site Worker permanently redirects old bookmarks to the browser app.
 Use `lib/web/web_mount.dart` for same-origin paths. This repository owns its
 Flutter source and deployment:
 `lib/web/web_main.dart` boots the shared `lib/desktop/` shell. The sibling
-`../chessever_web_frontend` repository owns the separate Next.js site at
-chessever.com, not the app.chessever.com deployment. Keep this policy in both
+`../chessever_web_frontend` repository owns the Next.js backend and remaining
+legacy routes. Both the apex Flutter UI and app.chessever.com live here. Keep this policy in both
 repositories' `AGENTS.md` files.
 
 - For every desktop feature, fix, auth change or shared behavior change,
