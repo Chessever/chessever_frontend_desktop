@@ -34,6 +34,7 @@ class _HistoryPage {
     this.board,
     this.restore, {
     this.provisionalGroup,
+    this.boardSettled = false,
   });
   final String? tabId;
   final String path;
@@ -48,6 +49,12 @@ class _HistoryPage {
   /// event, or reopens the address, instead of restoring that state.
   final String? provisionalGroup;
   bool get provisional => provisionalGroup != null;
+
+  /// A board entry recorded after its game was placed on the board. The
+  /// first placement (`/games/<id>` becoming `?ply=…`) completes the same
+  /// entry; recording it as a new one left the earlier, unplaced entry
+  /// behind, and Back to it placed the game again and pushed forward.
+  final bool boardSettled;
 }
 
 /// Owns browser navigation for the shared desktop shell. Flutter's Navigator
@@ -159,6 +166,16 @@ class WebUrlSync {
     );
   }
 
+  static bool _boardSettled(ProviderContainer container) {
+    final tab = container.read(desktopTabsProvider).active;
+    if (tab == null || tab.kind != TabKind.board) return false;
+    final session = container.read(boardPaneSessionByTabIdProvider)[tab.id];
+    if (session == null) return false;
+    final gameId =
+        container.read(boardTabGameArgsByTabIdProvider)[tab.id]?.gameId;
+    return gameId == null || session.lastAppliedGameId == gameId;
+  }
+
   static Size _viewport() =>
       Size(web.window.innerWidth.toDouble(), web.window.innerHeight.toDouble());
 
@@ -226,6 +243,7 @@ class WebUrlSync {
       workspace,
       _boardIdentity(container),
       captureDesktopWebPage(container),
+      boardSettled: _boardSettled(container),
       provisionalGroup:
           waiting
               ? container
@@ -331,7 +349,8 @@ class WebUrlSync {
           // and a swipe can change games without changing tabs.
           if (previous.board != null &&
               previous.board == _boardIdentity(container) &&
-              (isCompactWebViewport(viewport()) ||
+              (!previous.boardSettled ||
+                  isCompactWebViewport(viewport()) ||
                   _resolvesPositionSearch(container, previous))) {
             _pages[_index] = _capture(container, path, previous.workspaceStart);
             _stamp(path, replace: true);
