@@ -27,7 +27,7 @@ class SitePremiumPrices {
   double get annualSavings => pricing.annualSavingsAmount;
 
   // The website's src/lib/pricing.ts defines one worldwide Lifetime SKU.
-  // Availability is checked on the confirmation page, never inferred here.
+  // The checkout service verifies availability before opening Stripe.
   static const lifetimeAmount = 499.99;
   double get lifetime => lifetimeAmount;
 

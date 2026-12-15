@@ -1,5 +1,7 @@
 import 'dart:async';
 
+import 'package:chessever/desktop/auth/desktop_guest_upgrade_dialog.dart';
+import 'package:chessever/desktop/services/billing/site_premium_checkout.dart';
 import 'package:chessever/desktop/site_pages/site_page_model.dart';
 import 'package:chessever/desktop/site_pages/widgets/site_premium_prices.dart';
 import 'package:chessever/desktop/site_pages/widgets/site_premium_scene.dart';
@@ -7,6 +9,9 @@ import 'package:chessever/desktop/site_pages/widgets/site_rich_text.dart';
 import 'package:chessever/desktop/widgets/desktop_keyboard_action.dart';
 import 'package:chessever/theme/app_theme.dart';
 import 'package:chessever/web/holiday_strip.dart';
+import 'package:chessever/web/premium_attribution.dart';
+import 'package:chessever/web/premium_plan_memory.dart';
+import 'package:chessever/web/web_analytics.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:forui/forui.dart' show FIcons;
@@ -46,17 +51,116 @@ class SitePremiumPlans extends ConsumerStatefulWidget {
 
 class _PlansState extends ConsumerState<SitePremiumPlans> {
   _Plan _plan = _Plan.annual;
+  bool _busy = false;
+  bool _signingIn = false;
+  String? _problem;
+  PremiumAttribution _attribution = readPremiumAttribution();
   Timer? _cutoff;
   late final AppLifecycleListener _lifecycle;
 
   @override
   void initState() {
     super.initState();
+    final pending = takePendingPremiumPlan();
+    for (final plan in _Plan.values) {
+      if (plan.interval == pending) _plan = plan;
+    }
     _lifecycle = AppLifecycleListener(onResume: _refresh);
   }
 
   void _refresh() {
-    if (mounted) setState(() {});
+    if (mounted) setState(() => _attribution = readPremiumAttribution());
+  }
+
+  bool _stillHere() =>
+      mounted &&
+      TickerMode.valuesOf(context).enabled &&
+      (ModalRoute.of(context)?.isCurrent ?? true);
+
+  Future<void> _upgrade() async {
+    if (_busy) return;
+    final checkout = ref.read(sitePremiumCheckoutProvider);
+    final interval = _plan.interval;
+    if (checkout == null) {
+      widget.onLink(
+        Uri(
+          path: '/premium',
+          queryParameters: {'view': 'plans', 'interval': interval},
+        ).toString(),
+      );
+      return;
+    }
+    setState(() {
+      _signingIn = checkout.accountId == null;
+      _busy = true;
+      _problem = null;
+    });
+    WebEvent.planSelect.track(WebPlacement.premium);
+    try {
+      if (_signingIn) {
+        rememberPendingPremiumPlan(interval);
+        try {
+          final signedIn = await showDesktopAccountSignIn(
+            context,
+            surface: 'premium_checkout',
+            title: 'Sign in to upgrade',
+            message:
+                'Sign in to continue with the ${_plan.title} plan. You’ll review the price before paying.',
+          );
+          if (!signedIn || !_stillHere()) return;
+          setState(() => _signingIn = false);
+        } finally {
+          clearPendingPremiumPlan();
+        }
+      }
+      final account = checkout.accountId;
+      if (account == null) throw PremiumCheckoutProblem.signedOut;
+      final prices = ref.read(sitePremiumPricesProvider).valueOrNull;
+      if (prices == null) {
+        ref.invalidate(sitePremiumPricesProvider);
+        throw const PremiumCheckoutProblem(
+          'Checking local prices. Try again when the price appears.',
+        );
+      }
+      final attribution = readPremiumAttribution();
+      final url = await checkout.create(
+        account: account,
+        interval: interval,
+        attribution: attribution,
+        stillHere: _stillHere,
+      );
+      if (!_stillHere()) return;
+      if (account != checkout.accountId) throw PremiumCheckoutProblem.signedOut;
+      attribution.rememberCheckout(
+        tier: prices.pricing.tier,
+        interval: interval,
+        amount: switch (_plan) {
+          _Plan.monthly => prices.monthly,
+          _Plan.annual => prices.annual,
+          _Plan.lifetime => prices.lifetime,
+        },
+      );
+      // Cancel and browser Back can restore the selected plan, never an action.
+      rememberPendingPremiumPlan(interval);
+      WebEvent.beginCheckout.track(WebPlacement.premium);
+      if (!await checkout.open(url)) throw PremiumCheckoutProblem.unavailable;
+    } catch (error) {
+      clearPendingPremiumPlan();
+      WebEvent.checkoutError.track(WebPlacement.premium);
+      if (mounted) {
+        _problem =
+            error is PremiumCheckoutProblem
+                ? error.message
+                : PremiumCheckoutProblem.unavailable.message;
+      }
+    } finally {
+      if (mounted) {
+        setState(() {
+          _busy = false;
+          _signingIn = false;
+        });
+      }
+    }
   }
 
   @override
@@ -71,7 +175,7 @@ class _PlansState extends ConsumerState<SitePremiumPlans> {
     final prices = ref.watch(sitePremiumPricesProvider);
     final now = ref.watch(sitePremiumClockProvider)();
     final phase = HolidayPhase.at(now);
-    final sale = phase == HolidayPhase.sale;
+    final sale = phase == HolidayPhase.sale && !_attribution.hasPromo;
     _cutoff?.cancel();
     if (phase.next case final next?) {
       _cutoff = Timer(next.difference(now), _refresh);
@@ -84,7 +188,7 @@ class _PlansState extends ConsumerState<SitePremiumPlans> {
         height: 1.45,
       ),
       child: SitePremiumScene(
-        winter: sale || phase == HolidayPhase.gift,
+        winter: phase == HolidayPhase.sale || phase == HolidayPhase.gift,
         child: LayoutBuilder(
           builder: (context, box) {
             final width = box.maxWidth;
@@ -196,7 +300,13 @@ class _PlansState extends ConsumerState<SitePremiumPlans> {
               child: DesktopKeyboardAction(
                 label: plan.title,
                 focusRingRadius: 2,
-                onPress: () => setState(() => _plan = plan),
+                onPress:
+                    _busy
+                        ? null
+                        : () => setState(() {
+                          _plan = plan;
+                          _problem = null;
+                        }),
                 child: ColoredBox(
                   color: plan == _plan ? _cyan : kBlackColor,
                   child: Container(
@@ -257,11 +367,6 @@ class _PlansState extends ConsumerState<SitePremiumPlans> {
   }) {
     final lifetime = _plan == _Plan.lifetime;
     final yearly = _plan == _Plan.annual;
-    final link =
-        Uri(
-          path: '/premium',
-          queryParameters: {'view': 'plans', 'interval': _plan.interval},
-        ).toString();
     final features =
         paid
             ? [
@@ -386,14 +491,26 @@ class _PlansState extends ConsumerState<SitePremiumPlans> {
               const SizedBox(height: 22),
               _button(
                 paid
-                    ? (lifetime
+                    ? (_busy && !_signingIn
+                        ? 'Opening checkout…'
+                        : lifetime
                         ? 'Check Lifetime availability'
                         : 'Upgrade to Premium')
                     : 'Get the app',
                 paid ? _cyan : const Color(0xff2b2d30),
-                () => widget.onLink(paid ? link : '/apps#download'),
+                paid
+                    ? (_busy ? null : _upgrade)
+                    : () => widget.onLink('/apps#download'),
                 darkText: paid,
               ),
+              if (paid && _problem != null)
+                Padding(
+                  padding: const EdgeInsets.only(top: 10),
+                  child: Semantics(
+                    liveRegion: true,
+                    child: Text(_problem!, style: _note.copyWith(color: _gold)),
+                  ),
+                ),
               if (paid) ...[
                 const SizedBox(height: 10),
                 Text(
@@ -512,7 +629,7 @@ class _PlansState extends ConsumerState<SitePremiumPlans> {
 Widget _button(
   String text,
   Color background,
-  VoidCallback onPress, {
+  VoidCallback? onPress, {
   bool darkText = true,
 }) => DesktopKeyboardAction(
   label: text,

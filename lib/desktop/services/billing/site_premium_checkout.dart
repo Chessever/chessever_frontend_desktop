@@ -1,0 +1,128 @@
+import 'dart:convert';
+
+import 'package:chessever/desktop/services/auth/desktop_guest_upgrade.dart';
+import 'package:chessever/desktop/services/billing/collection_purchase_client.dart';
+import 'package:chessever/desktop/services/billing/desktop_billing_service.dart';
+import 'package:chessever/desktop/services/desktop_web_link_launcher.dart';
+import 'package:chessever/web/premium_attribution.dart';
+import 'package:flutter/foundation.dart';
+import 'package:hooks_riverpod/hooks_riverpod.dart';
+import 'package:http/http.dart' as http;
+import 'package:supabase_flutter/supabase_flutter.dart';
+
+/// The browser has the signed pricing cookie. Native clients keep their
+/// website handoff and store-specific purchase mechanisms.
+final sitePremiumCheckoutProvider = Provider<SitePremiumCheckout?>(
+  (ref) => kIsWeb ? const SitePremiumCheckout() : null,
+);
+
+class PremiumCheckoutProblem implements Exception {
+  const PremiumCheckoutProblem(this.message);
+  final String message;
+
+  static const signedOut = PremiumCheckoutProblem(
+    'Your account changed. Sign in and try again.',
+  );
+  static const unavailable = PremiumCheckoutProblem(
+    'Could not open checkout. Please try again.',
+  );
+}
+
+class SitePremiumCheckout {
+  const SitePremiumCheckout();
+
+  String? get accountId =>
+      desktopCurrentUserIsPermanent()
+          ? Supabase.instance.client.auth.currentUser?.id
+          : null;
+
+  Future<bool> alreadyPremium() async {
+    final membership =
+        await DesktopBillingService.instance.currentEntitlement();
+    if (membership == null) throw PremiumCheckoutProblem.signedOut;
+    return membership.isActive;
+  }
+
+  Future<String> accessToken(String account) async {
+    final auth = Supabase.instance.client.auth;
+    var session = auth.currentSession;
+    if (session != null && session.isExpired) {
+      session = (await auth.refreshSession()).session;
+    }
+    if (session == null ||
+        session.user.isAnonymous ||
+        session.user.id != account ||
+        session.isExpired) {
+      throw PremiumCheckoutProblem.signedOut;
+    }
+    return session.accessToken;
+  }
+
+  Future<bool> open(Uri uri) => launchDesktopAttachmentWebsite(uri);
+
+  Future<http.Response> send(http.Request request) async =>
+      http.Response.fromStream(await request.send());
+
+  /// Use the website's checkout endpoint so region, pricing and Lifetime
+  /// availability are decided there. Keep its web receipt/confirmation flow.
+  Future<Uri> create({
+    required String account,
+    required String interval,
+    required PremiumAttribution attribution,
+    required bool Function() stillHere,
+  }) async {
+    void checkAccount() {
+      if (!stillHere() || accountId != account) {
+        throw PremiumCheckoutProblem.signedOut;
+      }
+    }
+
+    checkAccount();
+    final active = await alreadyPremium();
+    checkAccount();
+    if (active) {
+      throw const PremiumCheckoutProblem(
+        'You already have Premium on this account.',
+      );
+    }
+    final token = await accessToken(account);
+    checkAccount();
+    if (token.isEmpty) throw PremiumCheckoutProblem.signedOut;
+    final request =
+        http.Request('POST', Uri.https('chessever.com', '/api/stripe-checkout'))
+          ..followRedirects = false
+          ..headers.addAll({
+            'authorization': 'Bearer $token',
+            'content-type': 'application/json',
+          })
+          ..body = jsonEncode({
+            'interval': interval,
+            'return_to': 'web',
+            'currency': 'usd',
+            'cancel_url': 'https://chessever.com/premium',
+            ...attribution.checkoutFields,
+          });
+    final response = await send(request).timeout(const Duration(seconds: 20));
+    checkAccount();
+    if (response.statusCode == 401) throw PremiumCheckoutProblem.signedOut;
+    if (interval == 'lifetime') {
+      if (response.statusCode == 409) {
+        throw const PremiumCheckoutProblem(
+          'Lifetime memberships are sold out.',
+        );
+      }
+      if (response.statusCode == 503) {
+        throw const PremiumCheckoutProblem(
+          'Could not check Lifetime availability. Please try again.',
+        );
+      }
+    }
+    if (response.statusCode != 200) throw PremiumCheckoutProblem.unavailable;
+    final data = jsonDecode(response.body);
+    final url = data is Map ? data['url'] : null;
+    if (url is! String || !isStripeCheckoutUrl(url)) {
+      throw PremiumCheckoutProblem.unavailable;
+    }
+    return Uri.parse(url);
+  }
+}

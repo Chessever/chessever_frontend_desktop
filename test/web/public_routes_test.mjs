@@ -298,6 +298,30 @@ test('website-only indexed pages, system files and transactions keep their origi
   assert.equal(post.status, 405);
 });
 
+test('Premium checkout preserves the signed request and regional pricing cookie', async () => {
+  const url = apex + '/api/stripe-checkout';
+  const body = JSON.stringify({ interval: 'year', return_to: 'web', currency: 'usd' });
+  const res = await worker.fetch(new Request(url, {
+    method: 'POST',
+    headers: {
+      'content-type': 'application/json',
+      authorization: 'Bearer example',
+      cookie: 'region=example',
+    },
+    body,
+  }), environment({
+    website: async input => {
+      assert.equal(input.url, url);
+      assert.equal(input.method, 'POST');
+      assert.equal(input.headers.get('authorization'), 'Bearer example');
+      assert.equal(input.headers.get('cookie'), 'region=example');
+      assert.equal(await input.text(), body);
+      return new Response('checkout');
+    },
+  }));
+  assert.equal(await res.text(), 'checkout');
+});
+
 test('the normal app deploy leaves apex takeover disabled', async () => {
   const assets = () => assert.fail('Unexpected asset request');
   const response = await worker.fetch(request('/watch'), environment({ assets, cutover: false }));

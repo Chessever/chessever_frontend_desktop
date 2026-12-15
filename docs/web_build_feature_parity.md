@@ -92,8 +92,12 @@ and Feedback. Learn and Chess.com Events open app pages from Important links.
 The sidebar, menu, Important links and direct `/premium` links show the
 illustrated comparison inside the workspace. It uses the site's regional
 pricing and holiday cutoffs. Selecting a plan only updates the comparison.
-Confirmation, campaign URLs, account checks and payment stay with the
-existing website. Store-specific billing is unchanged. Watch uses the website's
+In the browser, Upgrade asks guests to sign in within the app, checks for an
+existing membership and sends the chosen plan to the website's authenticated
+checkout endpoint. Only a validated Stripe URL opens. A full-page sign-in
+can restore the selection and requires another tap to start checkout.
+Campaign links, receipts and store-specific billing retain their existing
+flows. Watch uses the website's
 section tabs, language filter, and expandable thumbnail cards. The public
 broadcast index supplies videos as results arrive and the website supplies
 event artwork where available. The expanded cards open the in-app player at
