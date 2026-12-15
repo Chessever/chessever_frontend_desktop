@@ -175,6 +175,7 @@ async function serveAppDocument(request, url, env) {
   }), { status: asset.status, headers: asset.headers, encodeBody: 'manual' });
   // Avoid edge recompression buffering the loader chunk until the next write.
   response.headers.set('Cache-Control', 'no-store, no-transform');
+  response.headers.append('Link', `<${event.canonical}>; rel="canonical"`);
   for (const header of ['ETag', 'Last-Modified', 'Content-Length', 'Content-Encoding']) {
     response.headers.delete(header);
   }

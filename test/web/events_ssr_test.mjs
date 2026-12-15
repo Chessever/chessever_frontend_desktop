@@ -52,6 +52,10 @@ const detail = {
   entries: [{ title: '</script><script>alert(1)</script>', description: 'Event summary' }],
 };
 
+function breadcrumbs(html) {
+  return JSON.parse(html.match(/<script type="application\/ld\+json">([^<]+)<\/script>/)[1]);
+}
+
 for (const [name, origin, mount, apex] of [
   ['app', 'https://app.chessever.com', '', false],
   ['legacy mount', 'https://chessever.com', '/webapp', false],
@@ -74,6 +78,17 @@ for (const [name, origin, mount, apex] of [
     if (mount) assert.match(html, /<base href="\/webapp\/">/);
     assert.match(html, /<h1>World &lt;Championship&gt;<\/h1>/);
     assert.match(html, /Live · City &amp; Hall/);
+    assert.equal(response.headers.get('Link'), '<https://chessever.com/events/world-championship/games>; rel="canonical"');
+    assert.deepEqual(breadcrumbs(html), {
+      '@context': 'https://schema.org',
+      '@type': 'BreadcrumbList',
+      itemListElement: [
+        { '@type': 'ListItem', position: 1, name: 'ChessEver', item: 'https://chessever.com/' },
+        { '@type': 'ListItem', position: 2, name: 'Chess Events', item: 'https://chessever.com/events' },
+        { '@type': 'ListItem', position: 3, name: detail.card.title, item: 'https://chessever.com/events/world-championship' },
+        { '@type': 'ListItem', position: 4, name: 'Games', item: 'https://chessever.com/events/world-championship/games' },
+      ],
+    });
     assert.match(html, /href="events\/world-championship\/games\?edition=2026&amp;tour=qfkdt8mn" aria-current="page"/);
     assert.doesNotMatch(html, /href="events\/world-championship\/players|<script>alert\(1\)/);
     assert.ok(html.indexOf('{{flutter_bootstrap_js}}') < html.indexOf('<h1>World'));
@@ -93,6 +108,8 @@ test('renders filtered directory links and pagination', async () => {
   assert.match(html, /href="events\/world-championship"/);
   assert.match(html, /page=3">Next page/);
   assert.match(html, /page=1">Previous page/);
+  assert.equal(response.headers.get('Link'), '<https://chessever.com/events>; rel="canonical"');
+  assert.deepEqual(breadcrumbs(html).itemListElement.map(({ name }) => name), ['ChessEver', 'Chess Events']);
 });
 
 test('keeps the Flutter shell when the event API fails', async () => {
