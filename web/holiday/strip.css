@@ -1,5 +1,5 @@
 /* Mirrors the website header in src/components/header-grid.css. */
-:host { display: block; font-family: Geist, system-ui, sans-serif; }
+:host { display: block; position: relative; font-family: Geist, system-ui, sans-serif; }
 a { text-decoration: none; }
 .site-season {
  position: relative;
@@ -9,7 +9,7 @@ a { text-decoration: none; }
  align-items: center;
  justify-content: center;
  height: 36px;
- padding-inline: min(4vw, 24px);
+ padding-inline: 44px;
  /* The winter square's sky (public/gift/winter-poster.png, row 0). */
  background: #0e171d;
  color: #f4f5f7;
@@ -45,6 +45,22 @@ a { text-decoration: none; }
 .site-season__cta:hover, .site-season--gift:hover .site-season__cta { background: #ffd08a; }
 a.site-season:focus-visible { outline: 2px solid #a5f1ff; outline-offset: -2px; }
 .site-season--sale a:focus-visible { outline: 2px solid #a5f1ff; outline-offset: 2px; }
+.site-season__close {
+ position: absolute;
+ z-index: 1;
+ inset-block: 0;
+ inset-inline-end: 4px;
+ width: 36px;
+ padding: 0;
+ border: 0;
+ border-radius: 4px;
+ background: transparent;
+ color: #f4f5f7;
+ font: 22px/1 system-ui, sans-serif;
+ cursor: pointer;
+}
+.site-season__close:hover { background: rgb(255 255 255 / .12); }
+.site-season__close:focus-visible { outline: 2px solid #a5f1ff; outline-offset: -3px; }
 @media (max-width: 759px) {
  .site-season__news,
  .site-season__deal-what { display: none; }
@@ -55,6 +71,7 @@ a.site-season:focus-visible { outline: 2px solid #a5f1ff; outline-offset: -2px; 
 @media (max-width: 419px) {
  .site-season__from { display: none; }
  .site-season__line { gap: 12px; }
+ .site-season { padding-inline-start: 8px; }
 }
 
 /*
