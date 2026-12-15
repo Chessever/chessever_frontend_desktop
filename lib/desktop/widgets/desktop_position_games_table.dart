@@ -2914,67 +2914,79 @@ class _NotationCellState extends State<_NotationCell> {
         widget.activePlyIndex?.clamp(0, sanTokens.length - 1).toInt();
     return SizedBox(
       height: height,
-      child: ShaderMask(
-        // Soft right-edge fade telegraphs that the row continues past the
-        // visible width without the visual jolt of a hard mid-letter clip.
-        shaderCallback:
-            (rect) => const LinearGradient(
-              begin: Alignment.centerLeft,
-              end: Alignment.centerRight,
-              stops: [0.0, 0.92, 1.0],
-              colors: [Colors.black, Colors.black, Colors.transparent],
-            ).createShader(rect),
-        blendMode: BlendMode.dstIn,
-        child: ClipRect(
-          child: OverflowBox(
-            alignment: Alignment.centerLeft,
-            minWidth: 0,
-            maxWidth: double.infinity,
-            minHeight: height,
-            maxHeight: height,
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 1),
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  for (var i = 0; i < sanTokens.length; i++) ...[
-                    _NotationHoverToken(
-                      tokenKey: ValueKey<String>(
-                        'position-game-notation-token-${widget.indicatorNamespace}-${widget.rowId}-$i',
+      child: Stack(
+        fit: StackFit.expand,
+        children: [
+          ClipRect(
+            child: OverflowBox(
+              alignment: Alignment.centerLeft,
+              minWidth: 0,
+              maxWidth: double.infinity,
+              minHeight: height,
+              maxHeight: height,
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 1),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    for (var i = 0; i < sanTokens.length; i++) ...[
+                      _NotationHoverToken(
+                        tokenKey: ValueKey<String>(
+                          'position-game-notation-token-${widget.indicatorNamespace}-${widget.rowId}-$i',
+                        ),
+                        startingFen: widget.fen,
+                        movesUpToHover: _hoverLines[i],
+                        replay: (
+                          fen: _notation.positions[i + 1],
+                          preFen: _notation.positions[i],
+                          lastMove: Move.parse(_cappedContinuation[i]),
+                        ),
+                        token: sanTokens[i],
+                        useFigurine: widget.useFigurine,
+                        pieceAssets: widget.pieceAssets,
+                        style: style,
+                        active: activeIndex == i,
+                        autoplaying: activeIndex == i && widget.activeAutoplay,
+                        activeKey:
+                            activeIndex == i
+                                ? ValueKey<String>(
+                                  'position-game-notation-active-${widget.indicatorNamespace}-${widget.rowId}-$i',
+                                )
+                                : null,
+                        onTap: () => widget.onTapStep(i),
                       ),
-                      startingFen: widget.fen,
-                      movesUpToHover: _hoverLines[i],
-                      replay: (
-                        fen: _notation.positions[i + 1],
-                        preFen: _notation.positions[i],
-                        lastMove: Move.parse(_cappedContinuation[i]),
-                      ),
-                      token: sanTokens[i],
-                      useFigurine: widget.useFigurine,
-                      pieceAssets: widget.pieceAssets,
-                      style: style,
-                      active: activeIndex == i,
-                      autoplaying: activeIndex == i && widget.activeAutoplay,
-                      activeKey:
-                          activeIndex == i
-                              ? ValueKey<String>(
-                                'position-game-notation-active-${widget.indicatorNamespace}-${widget.rowId}-$i',
-                              )
-                              : null,
-                      onTap: () => widget.onTapStep(i),
-                    ),
-                    // Larger whitespace between full moves (after a black
-                    // ply, i.e. odd index) than between the two plies of
-                    // the same move — keeps the rhythm "12.e4 e5 13.Nf3
-                    // Nc6" easy to scan.
-                    if (i < sanTokens.length - 1)
-                      SizedBox(width: i.isOdd ? 4 : 1),
+                      // Larger whitespace between full moves (after a black
+                      // ply, i.e. odd index) than between the two plies of
+                      // the same move — keeps the rhythm "12.e4 e5 13.Nf3
+                      // Nc6" easy to scan.
+                      if (i < sanTokens.length - 1)
+                        SizedBox(width: i.isOdd ? 4 : 1),
+                    ],
                   ],
-                ],
+                ),
               ),
             ),
           ),
-        ),
+          // Soft right-edge fade painted directly with a foreground gradient
+          // instead of a ShaderMask saveLayer per visible row.
+          const Positioned(
+            top: 0,
+            bottom: 0,
+            right: 0,
+            width: 24,
+            child: IgnorePointer(
+              child: DecoratedBox(
+                decoration: BoxDecoration(
+                  gradient: LinearGradient(
+                    begin: Alignment.centerLeft,
+                    end: Alignment.centerRight,
+                    colors: [Color(0x00141416), kBackgroundColor],
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ],
       ),
     );
   }
@@ -3080,16 +3092,6 @@ class _NotationHoverTokenState extends State<_NotationHoverToken> {
                       : Colors.transparent),
           width: 0.8,
         ),
-        boxShadow:
-            widget.active
-                ? [
-                  BoxShadow(
-                    color: kPrimaryColor.withValues(alpha: 0.20),
-                    blurRadius: 10,
-                    offset: const Offset(0, 2),
-                  ),
-                ]
-                : null,
       ),
       child: Stack(
         clipBehavior: Clip.none,
@@ -3123,8 +3125,19 @@ class _NotationHoverTokenState extends State<_NotationHoverToken> {
         size: 180,
         child: MouseRegion(
           cursor: SystemMouseCursors.click,
-          onEnter: (_) => setState(() => _hovered = true),
-          onExit: (_) => setState(() => _hovered = false),
+          onEnter: (_) {
+            if (!scrollHoverSuppressed && !_hovered) {
+              setState(() => _hovered = true);
+            }
+          },
+          onHover: (_) {
+            if (!scrollHoverSuppressed && !_hovered) {
+              setState(() => _hovered = true);
+            }
+          },
+          onExit: (_) {
+            if (_hovered) setState(() => _hovered = false);
+          },
           child: GestureDetector(
             behavior: HitTestBehavior.opaque,
             onTap: widget.onTap,

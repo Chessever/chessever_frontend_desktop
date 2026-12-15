@@ -44,8 +44,13 @@ class _CutItemFadeState extends State<CutItemFade> {
     super.dispose();
   }
 
-  bool _moved(Notification _) {
-    _groups.moved();
+  bool _onScrollUpdate(ScrollUpdateNotification notification) {
+    if (notification.depth == 0) _groups.moved();
+    return false;
+  }
+
+  bool _onMetrics(ScrollMetricsNotification notification) {
+    if (notification.depth == 0) _groups.moved();
     return false;
   }
 
@@ -53,10 +58,10 @@ class _CutItemFadeState extends State<CutItemFade> {
   Widget build(BuildContext context) {
     return _FadeScope(
       groups: _groups,
-      child: NotificationListener<ScrollNotification>(
-        onNotification: _moved,
+      child: NotificationListener<ScrollUpdateNotification>(
+        onNotification: _onScrollUpdate,
         child: NotificationListener<ScrollMetricsNotification>(
-          onNotification: _moved,
+          onNotification: _onMetrics,
           child: _CutItemFade(
             groups: _groups,
             color: widget.color,

@@ -29,6 +29,7 @@ class PhoneCardPlayerRow extends StatelessWidget {
     required this.showEvaluationBar,
     this.locked = false,
     this.pinned = false,
+    this.labelBuilder,
   });
 
   static const gridHeight = 20.0;
@@ -42,6 +43,7 @@ class PhoneCardPlayerRow extends StatelessWidget {
   final bool showEvaluationBar;
   final bool locked;
   final bool pinned;
+  final Widget Function(Widget label)? labelBuilder;
 
   @override
   Widget build(BuildContext context) {
@@ -59,6 +61,18 @@ class PhoneCardPlayerRow extends StatelessWidget {
       color: kWhiteColor,
     );
 
+    final label = _PlayerLabel(
+      grid: grid,
+      federation: federation,
+      fideId: fideId,
+      name: isWhite ? data.whiteName : data.blackName,
+      title: desktopTableDisplayValue(
+        isWhite ? data.whiteTitle : data.blackTitle,
+      ),
+      rating: isWhite ? data.whiteRating : data.blackRating,
+      style: nameStyle,
+      locked: locked,
+    );
     return MediaQuery.withNoTextScaling(
       child: SizedBox(
         height: grid ? gridHeight : fullHeight,
@@ -81,20 +95,7 @@ class PhoneCardPlayerRow extends StatelessWidget {
                     MatchPlayColorMark(isWhite: isWhite),
                     const SizedBox(width: 4),
                   ],
-                  Expanded(
-                    child: _PlayerLabel(
-                      grid: grid,
-                      federation: federation,
-                      fideId: fideId,
-                      name: isWhite ? data.whiteName : data.blackName,
-                      title: desktopTableDisplayValue(
-                        isWhite ? data.whiteTitle : data.blackTitle,
-                      ),
-                      rating: isWhite ? data.whiteRating : data.blackRating,
-                      style: nameStyle,
-                      locked: locked,
-                    ),
-                  ),
+                  Expanded(child: labelBuilder?.call(label) ?? label),
                   if (pinned || showClock) const SizedBox(width: 6),
                   if (pinned)
                     SvgPicture.asset(

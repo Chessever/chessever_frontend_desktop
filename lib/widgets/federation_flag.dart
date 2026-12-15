@@ -98,12 +98,16 @@ class FederationFlag extends StatelessWidget {
 
   Widget _fideFlag() {
     final radius = borderRadius ?? BorderRadius.circular(3);
+    final w = width ?? 60;
+    final h = height ?? 40;
     return ClipRRect(
       borderRadius: radius,
       child: Image.asset(
         'assets/pngs/fide_logo.webp',
         width: width,
         height: height,
+        cacheWidth: (w * 2).round().clamp(24, 160),
+        cacheHeight: (h * 2).round().clamp(24, 160),
         // Logo is roughly square; contain avoids cropping it in the flag slot.
         fit: BoxFit.contain,
       ),

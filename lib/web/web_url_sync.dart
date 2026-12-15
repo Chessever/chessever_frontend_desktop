@@ -7,8 +7,11 @@ import 'package:web/web.dart' as web;
 
 import 'package:chessever/desktop/events/desktop_events.dart';
 import 'package:chessever/desktop/news/news_links.dart';
+import 'package:chessever/desktop/position_search/position_search_location.dart';
 import 'package:chessever/desktop/shell/compact_web_layout.dart';
 import 'package:chessever/desktop/state/active_board_game.dart';
+import 'package:chessever/desktop/state/board_pane_session.dart';
+import 'package:chessever/screens/chessboard/analysis/chess_game_navigator.dart';
 import 'package:chessever/desktop/rankings/rankings_location.dart';
 import 'package:chessever/desktop/services/desktop_web_location.dart';
 import 'package:chessever/desktop/services/desktop_web_navigation.dart';
@@ -108,6 +111,7 @@ class WebUrlSync {
   static bool _usesCanonicalPath(String location) {
     final uri = Uri.parse(location);
     return _isEventsPath(location) ||
+        isPositionSearchLocation(uri) ||
         parseRankingsLocation(uri) != null ||
         SitePage.ofPath(uri.path) != null ||
         NewsLink.fromAppLocation(uri) != null;
@@ -153,6 +157,30 @@ class WebUrlSync {
 
   static Size _viewport() =>
       Size(web.window.innerWidth.toDouble(), web.window.innerHeight.toDouble());
+
+  // The board tab opens before replay has mapped the requested FEN to a
+  // move. Replace that temporary entry only when we reach the search
+  // position. A deliberate move away from a final position still pushes.
+  static bool _resolvesPositionSearch(
+    ProviderContainer container,
+    _HistoryPage previous,
+  ) {
+    final origin = _pages[_index - 1]?.path;
+    if (origin == null || !origin.startsWith('/games/search?')) return false;
+    final search = Uri.parse(origin);
+    if (!isPositionSearchLocation(search)) return false;
+    final query = Uri.parse(previous.path).queryParameters;
+    if (query.containsKey('ply') || query.containsKey('fen')) return false;
+    final session =
+        container.read(boardPaneSessionByTabIdProvider)[previous.tabId];
+    if (session == null) return false;
+    final fen =
+        ChessGameNavigatorState(
+          game: session.game,
+          movePointer: session.pointer,
+        ).currentFen;
+    return matchesSearchPosition(search.queryParameters['fen']!, fen);
+  }
 
   static _HistoryPage _capture(
     ProviderContainer container,
@@ -253,8 +281,9 @@ class WebUrlSync {
           // since a variation can switch /games/<id> to /analysis?fen=...
           // and a swipe can change games without changing tabs.
           if (previous.board != null &&
-              isCompactWebViewport(viewport()) &&
-              previous.board == _boardIdentity(container)) {
+              previous.board == _boardIdentity(container) &&
+              (isCompactWebViewport(viewport()) ||
+                  _resolvesPositionSearch(container, previous))) {
             _pages[_index] = _capture(container, path, previous.workspaceStart);
             _stamp(path, replace: true);
             return;
@@ -284,8 +313,9 @@ class WebUrlSync {
             final from = parseEventDirectory(Uri.parse(previous.path));
             final to = parseEventDirectory(Uri.parse(path));
             if (from.filter == to.filter &&
-                from.past == to.past &&
+                from.period == to.period &&
                 from.date == to.date &&
+                from.month == to.month &&
                 from.query != to.query) {
               _pages[_index] = _capture(
                 container,

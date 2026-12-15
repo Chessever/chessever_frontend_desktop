@@ -17,6 +17,7 @@ import 'package:chessever/desktop/widgets/desktop_scroll_controller.dart'
 import 'package:chessever/desktop/widgets/desktop_endgame_board_overlay.dart';
 import 'package:chessever/desktop/widgets/desktop_like_count_heart.dart';
 import 'package:chessever/desktop/widgets/desktop_locked_content.dart';
+import 'package:chessever/desktop/widgets/desktop_tappable.dart';
 import 'package:chessever/desktop/widgets/game_card_data.dart';
 import 'package:chessever/desktop/widgets/phone_card_player_row.dart';
 import 'package:chessever/desktop/widgets/phone_board_settings.dart';
@@ -46,6 +47,50 @@ import 'package:chessever/widgets/backfilled_federation_flag.dart';
 export 'package:chessever/desktop/widgets/phone_board_settings.dart';
 
 part 'phone_game_card.dart';
+
+/// Only the tournament grid supplies these actions. The same card in Today,
+/// search or a library keeps its single tap target.
+class GameCardPlayerActions extends InheritedWidget {
+  const GameCardPlayerActions({
+    super.key,
+    required this.open,
+    required super.child,
+  });
+
+  final ValueChanged<bool> open;
+
+  static Widget link(
+    BuildContext context, {
+    required bool isWhite,
+    required String name,
+    required Widget child,
+  }) {
+    if (name.isEmpty ||
+        context.getInheritedWidgetOfExactType<GameCardPlayerActions>() ==
+            null) {
+      return child;
+    }
+    return DesktopTappable(
+      semanticsLabel: 'Open $name',
+      hoverColor: kPrimaryColor.withValues(alpha: 0.12),
+      borderRadius: BorderRadius.circular(4),
+      onPress: () {
+        final card =
+            context
+                .findAncestorStateOfType<_DesktopGameCardGestureRegionState>();
+        if (card?._openInNewTabIfRequested() == true) return;
+        // Read at tap time so a memoized card sees fresh event data.
+        context.getInheritedWidgetOfExactType<GameCardPlayerActions>()?.open(
+          isWhite,
+        );
+      },
+      child: child,
+    );
+  }
+
+  @override
+  bool updateShouldNotify(GameCardPlayerActions oldWidget) => false;
+}
 
 const String _kStartFen =
     'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1';
@@ -302,11 +347,14 @@ class _DesktopGameCardGestureRegionState
     _tapDownInNewTab = false;
   }
 
+  bool _openInNewTabIfRequested() {
+    if (!_consumeNewTabIntent()) return false;
+    widget.onOpenInBackground();
+    return true;
+  }
+
   void _handleTap() {
-    if (_consumeNewTabIntent()) {
-      widget.onOpenInBackground();
-      return;
-    }
+    if (_openInNewTabIfRequested()) return;
     widget.onTap?.call();
   }
 
@@ -1034,12 +1082,17 @@ class _ListPlayerUnit extends StatelessWidget {
           const SizedBox(width: 5),
         ],
         Flexible(
-          child: DesktopCompactPlayerNameText(
+          child: GameCardPlayerActions.link(
+            context,
+            isWhite: isWhite,
             name: name,
-            textAlign: mirrored ? TextAlign.right : TextAlign.left,
-            style: _kListText.copyWith(
-              color: lost ? kWhiteColor.withValues(alpha: 0.55) : kWhiteColor,
-              fontWeight: won ? FontWeight.w700 : FontWeight.w600,
+            child: DesktopCompactPlayerNameText(
+              name: name,
+              textAlign: mirrored ? TextAlign.right : TextAlign.left,
+              style: _kListText.copyWith(
+                color: lost ? kWhiteColor.withValues(alpha: 0.55) : kWhiteColor,
+                fontWeight: won ? FontWeight.w700 : FontWeight.w600,
+              ),
             ),
           ),
         ),
@@ -1333,12 +1386,17 @@ class _CardPlayerLine extends StatelessWidget {
             child: Row(
               children: [
                 Flexible(
-                  child: DesktopCompactPlayerNameText(
+                  child: GameCardPlayerActions.link(
+                    context,
+                    isWhite: isWhite,
                     name: name,
-                    style: TextStyle(
-                      color: nameColor,
-                      fontSize: 13,
-                      fontWeight: won ? FontWeight.w700 : FontWeight.w600,
+                    child: DesktopCompactPlayerNameText(
+                      name: name,
+                      style: TextStyle(
+                        color: nameColor,
+                        fontSize: 13,
+                        fontWeight: won ? FontWeight.w700 : FontWeight.w600,
+                      ),
                     ),
                   ),
                 ),
@@ -1457,145 +1515,135 @@ class _GridLayout extends StatelessWidget {
         // the card's full inner width so a lock can sit centred in the
         // gutter beside the board.
         padding: EdgeInsets.symmetric(vertical: inset),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Padding(
-              padding: EdgeInsets.symmetric(horizontal: inset),
-              child: DesktopDesaturated(
-                enabled: lockedReason != null,
-                child: _PlayerRow(
-                  data: data,
-                  isWhite: _gridTopIsWhite(data),
-                  result: _resultFor(data, isWhite: _gridTopIsWhite(data)),
-                  compact: true,
-                  locked: lockedReason != null,
+        child: Builder(
+          builder: (context) {
+            final isLocked = lockedReason != null;
+            final railWidth = showEvaluationBar ? 14.0 : 0.0;
+            final column = Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Padding(
+                  padding: EdgeInsets.symmetric(horizontal: inset),
+                  child: _PlayerRow(
+                    data: data,
+                    isWhite: _gridTopIsWhite(data),
+                    result: _resultFor(data, isWhite: _gridTopIsWhite(data)),
+                    compact: true,
+                    locked: isLocked,
+                  ),
                 ),
-              ),
-            ),
-            const SizedBox(height: 10),
-            Expanded(
-              // Build the eval-bar + board-preview square *off the cell
-              // width*, not via AspectRatio inside the Expanded. The
-              // AspectRatio approach NaN'd during GridView.shrinkWrap's
-              // intrinsic-sizing pass: the parent column hands its
-              // Expanded child unbounded height for intrinsic-dry
-              // layout, AspectRatio of 1 then returns infinity ×
-              // infinity, the inner LayoutBuilder receives
-              // maxHeight=infinity, the eval bar's `whiteHeight = ratio
-              // × infinity` collapses to NaN, and every constraint
-              // downstream goes NaN. Reading `maxWidth` first (always
-              // finite for a grid cell from
-              // SliverGridDelegateWithFixedCrossAxisCount) and forcing
-              // a square via SizedBox keeps the chain finite.
-              child: LayoutBuilder(
-                builder: (context, constraints) {
-                  // The board still fits inside the side padding the
-                  // player rows use.
-                  final w = constraints.maxWidth - 2 * inset;
-                  final h = constraints.maxHeight;
-                  if (!w.isFinite || w <= 0) {
-                    return const SizedBox.shrink();
-                  }
-                  // Defensive: if maxHeight isn't finite (shrink-wrap
-                  // intrinsic pass), fall back to the cell width so
-                  // the square still has a valid size. The parent
-                  // re-lays-out with finite constraints on the next
-                  // pass; this just keeps us from emitting NaN.
-                  final hSafe = h.isFinite ? h : w;
-                  final side = math.min(w, hSafe);
-                  if (!side.isFinite || side <= 0) {
-                    return const SizedBox.shrink();
-                  }
-                  final railWidth = showEvaluationBar ? 14.0 : 0.0;
-                  final boardSide = math.min(w - railWidth, hSafe);
-                  if (!boardSide.isFinite || boardSide <= 0) {
-                    return const SizedBox.shrink();
-                  }
-                  final board = Center(
-                    child: SizedBox(
-                      width: boardSide + railWidth,
-                      height: boardSide,
-                      child: ClipRRect(
-                        borderRadius: BorderRadius.circular(6),
-                        child: Row(
-                          crossAxisAlignment: CrossAxisAlignment.stretch,
-                          children: [
-                            if (showEvaluationBar)
-                              // Give the mini-board eval rail enough
-                              // left-side width for readable numeric
-                              // labels. The earlier 8px sliver made the
-                              // top readout effectively disappear in dense
-                              // tournament grids.
-                              SizedBox(
-                                width: railWidth,
-                                height: boardSide,
-                                child: _EvalRail(
-                                  fen: data.fen,
-                                  width: railWidth,
-                                  height: boardSide,
-                                  view: PlayerView.gridView,
-                                  flipped: _gridTopIsWhite(data),
-                                  allowStockfishFallback:
-                                      allowStockfishFallback,
+                const SizedBox(height: 10),
+                Expanded(
+                  // Build the eval-bar + board-preview square *off the cell
+                  // width*, not via AspectRatio inside the Expanded.
+                  child: LayoutBuilder(
+                    builder: (context, constraints) {
+                      final innerW = constraints.maxWidth - 2 * inset;
+                      final h = constraints.maxHeight;
+                      if (!innerW.isFinite || innerW <= 0) {
+                        return const SizedBox.shrink();
+                      }
+                      final hSafe = h.isFinite ? h : innerW;
+                      final side = math.min(innerW, hSafe);
+                      if (!side.isFinite || side <= 0) {
+                        return const SizedBox.shrink();
+                      }
+                      final boardSide = math.min(innerW - railWidth, hSafe);
+                      if (!boardSide.isFinite || boardSide <= 0) {
+                        return const SizedBox.shrink();
+                      }
+                      return Center(
+                        child: SizedBox(
+                          width: boardSide + railWidth,
+                          height: boardSide,
+                          child: ClipRRect(
+                            borderRadius: BorderRadius.circular(6),
+                            child: Row(
+                              crossAxisAlignment: CrossAxisAlignment.stretch,
+                              children: [
+                                if (showEvaluationBar)
+                                  SizedBox(
+                                    width: railWidth,
+                                    height: boardSide,
+                                    child: _EvalRail(
+                                      fen: data.fen,
+                                      width: railWidth,
+                                      height: boardSide,
+                                      view: PlayerView.gridView,
+                                      flipped: _gridTopIsWhite(data),
+                                      allowStockfishFallback:
+                                          allowStockfishFallback,
+                                    ),
+                                  ),
+                                Expanded(
+                                  child: _BoardPreview(
+                                    data: data,
+                                    size: boardSide,
+                                    // The names sit on the board's edges, so
+                                    // the board turns with them.
+                                    flipped: _gridTopIsWhite(data),
+                                  ),
                                 ),
-                              ),
-                            Expanded(
-                              child: _BoardPreview(
-                                data: data,
-                                // The names sit on the board's edges, so
-                                // the board turns with them.
-                                flipped: _gridTopIsWhite(data),
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ),
-                  );
-                  final reason = lockedReason;
-                  if (reason == null) return board;
-                  // Centred in the empty gutter between the board and the
-                  // card's right edge: no text, badge or square is there.
-                  final gutter =
-                      (constraints.maxWidth - boardSide - railWidth) / 2;
-                  const lockSize = 14.0;
-                  return Stack(
-                    children: [
-                      DesktopDesaturated(enabled: true, child: board),
-                      if (gutter >= lockSize + 6)
-                        Positioned(
-                          top: 0,
-                          bottom: 0,
-                          right: 0,
-                          width: gutter,
-                          child: Center(
-                            child: DesktopLockGlyph(
-                              reason: reason,
-                              size: lockSize,
+                              ],
                             ),
                           ),
                         ),
-                    ],
-                  );
-                },
-              ),
-            ),
-            const SizedBox(height: 10),
-            Padding(
-              padding: EdgeInsets.symmetric(horizontal: inset),
-              child: DesktopDesaturated(
-                enabled: lockedReason != null,
-                child: _PlayerRow(
-                  data: data,
-                  isWhite: !_gridTopIsWhite(data),
-                  result: _resultFor(data, isWhite: !_gridTopIsWhite(data)),
-                  compact: true,
-                  locked: lockedReason != null,
+                      );
+                    },
+                  ),
                 ),
-              ),
-            ),
-          ],
+                const SizedBox(height: 10),
+                Padding(
+                  padding: EdgeInsets.symmetric(horizontal: inset),
+                  child: _PlayerRow(
+                    data: data,
+                    isWhite: !_gridTopIsWhite(data),
+                    result: _resultFor(data, isWhite: !_gridTopIsWhite(data)),
+                    compact: true,
+                    locked: isLocked,
+                  ),
+                ),
+              ],
+            );
+            final reason = lockedReason;
+            if (reason == null) return column;
+            final desaturated = DesktopDesaturated(
+              enabled: true,
+              child: column,
+            );
+            return LayoutBuilder(
+              builder: (context, cardConstraints) {
+                final w = cardConstraints.maxWidth - 2 * inset;
+                if (!w.isFinite || w <= 0) return desaturated;
+                final estBoardH =
+                    cardConstraints.maxHeight.isFinite
+                        ? (cardConstraints.maxHeight - 56).clamp(
+                          0.0,
+                          double.infinity,
+                        )
+                        : w;
+                final boardSide = math.min(w - railWidth, estBoardH);
+                final gutter =
+                    (cardConstraints.maxWidth - boardSide - railWidth) / 2;
+                const lockSize = 14.0;
+                if (gutter < lockSize + 6) return desaturated;
+                return Stack(
+                  children: [
+                    desaturated,
+                    Positioned(
+                      top: 0,
+                      bottom: 0,
+                      right: 0,
+                      width: gutter,
+                      child: Center(
+                        child: DesktopLockGlyph(reason: reason, size: lockSize),
+                      ),
+                    ),
+                  ],
+                );
+              },
+            );
+          },
         ),
       ),
     );
@@ -1712,9 +1760,14 @@ class _ScrollGatedEvalFallbackState
 /// Static (non-interactive) chessground preview of a FEN. Used inside grid
 /// game cards as the "second visual cue" beside the eval bar.
 class _BoardPreview extends ConsumerWidget {
-  const _BoardPreview({required this.data, required this.flipped});
+  const _BoardPreview({
+    required this.data,
+    required this.size,
+    required this.flipped,
+  });
 
   final GameCardData data;
+  final double size;
   final bool flipped;
 
   @override
@@ -1757,45 +1810,36 @@ class _BoardPreview extends ConsumerWidget {
             ? phonePreviewSettings(preferences)
             : preferences;
     final likes = DesktopBoardLikeBadge.maybeOf(context);
-    return LayoutBuilder(
-      builder: (context, constraints) {
-        // Chessground takes a fixed `size` and renders square. Use the
-        // shorter side so it always fits, and center inside the parent so
-        // any extra vertical space stays balanced.
-        final side = constraints.biggest.shortestSide;
-        // Finished games get the toppled-king / dove endgame treatment;
-        // ongoing games fall through to a plain board inside this widget.
-        final board = DesktopEndgameBoard(
-          size: side,
-          fen: resolvedFen,
-          orientation: flipped ? Side.black : Side.white,
-          status: data.status,
-          settings: settings,
-          lastMove: _uciToMove(data.lastMove ?? ''),
-        );
-        if (likes == null) return Center(child: board);
-        // The Likes ranking sets each game's count on its board's top-left
-        // corner, as the phone does.
-        final inset = (side * 0.025).clamp(2.0, 6.0);
-        return Center(
-          child: SizedBox.square(
-            dimension: side,
-            child: Stack(
-              children: [
-                board,
-                Positioned(
-                  top: inset,
-                  left: inset,
-                  child: DesktopLikeCountHeart(
-                    likes: likes,
-                    size: desktopLikeHeartSizeFor(side),
-                  ),
-                ),
-              ],
+    final side = size;
+    final board = DesktopEndgameBoard(
+      size: side,
+      fen: resolvedFen,
+      orientation: flipped ? Side.black : Side.white,
+      status: data.status,
+      settings: settings,
+      lastMove: _uciToMove(data.lastMove ?? ''),
+    );
+    if (likes == null) return Center(child: board);
+    // The Likes ranking sets each game's count on its board's top-left
+    // corner, as the phone does.
+    final inset = (side * 0.025).clamp(2.0, 6.0);
+    return Center(
+      child: SizedBox.square(
+        dimension: side,
+        child: Stack(
+          children: [
+            board,
+            Positioned(
+              top: inset,
+              left: inset,
+              child: DesktopLikeCountHeart(
+                likes: likes,
+                size: desktopLikeHeartSizeFor(side),
+              ),
             ),
-          ),
-        );
-      },
+          ],
+        ),
+      ),
     );
   }
 }
@@ -1881,16 +1925,21 @@ class _PlayerRow extends StatelessWidget {
               // Only the name yields when a narrow card needs space for the
               // adjacent recorded rating and the trailing clock/result.
               Flexible(
-                child: Text(
-                  displayName.isEmpty ? 'Unknown' : displayName,
-                  maxLines: 1,
-                  softWrap: false,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    color: kWhiteColor,
-                    fontSize: compact ? 11.5 : 14,
-                    fontWeight: FontWeight.w600,
-                    letterSpacing: 0.05,
+                child: GameCardPlayerActions.link(
+                  context,
+                  isWhite: isWhite,
+                  name: displayName,
+                  child: Text(
+                    displayName.isEmpty ? 'Unknown' : displayName,
+                    maxLines: 1,
+                    softWrap: false,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      color: kWhiteColor,
+                      fontSize: compact ? 11.5 : 14,
+                      fontWeight: FontWeight.w600,
+                      letterSpacing: 0.05,
+                    ),
                   ),
                 ),
               ),

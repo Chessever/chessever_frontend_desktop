@@ -2,12 +2,14 @@ part of '../panes/players_pane.dart';
 
 class _CountryRankingFilters extends StatelessWidget {
   const _CountryRankingFilters({
+    required this.search,
     required this.list,
     required this.all,
     required this.select,
   });
 
   final RankingList list;
+  final Widget search;
   final bool all;
   final void Function(RankingList, bool) select;
 
@@ -32,6 +34,7 @@ class _CountryRankingFilters extends StatelessWidget {
               square: true,
             ),
         ]),
+        search,
         _CountryFilterGroup('Player status', [
           _Action(
             'Active',
@@ -110,7 +113,7 @@ class _CountryRankingDetails extends StatelessWidget {
         'How are the $countryName chess rankings ordered?',
         'Players are ordered by FIDE ${list.name} rating, highest first. '
             '${all ? 'This view includes players marked inactive by FIDE.' : 'The default ranking excludes players marked inactive by FIDE.'} '
-            'Equal ratings are ordered consistently by FIDE ID. '
+            'Ties are sorted by games played, then name and FIDE ID. '
             'Federation does not necessarily indicate citizenship.',
       ),
     ];

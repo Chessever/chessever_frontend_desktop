@@ -19,9 +19,11 @@ import 'package:chessever/desktop/widgets/desktop_game_card.dart'
     show DesktopCardLayout;
 import 'package:chessever/desktop/widgets/desktop_game_filter_dialog.dart';
 import 'package:chessever/desktop/widgets/desktop_position_games_table.dart';
+import 'package:chessever/desktop/widgets/desktop_scroll_controller.dart';
 import 'package:chessever/desktop/widgets/desktop_spinner.dart';
 import 'package:chessever/desktop/widgets/desktop_toast.dart';
 import 'package:chessever/desktop/widgets/desktop_toolbar_pill_button.dart';
+import 'package:chessever/desktop/widgets/live_cards_scroll_pause.dart';
 import 'package:chessever/desktop/widgets/repertoire/repertoire_ui.dart';
 import 'package:chessever/desktop/widgets/spring_scroll_physics.dart';
 import 'package:chessever/desktop/widgets/tournament_games_view.dart'
@@ -87,9 +89,14 @@ class RepertoireFeedView extends ConsumerStatefulWidget {
   ConsumerState<RepertoireFeedView> createState() => _RepertoireFeedViewState();
 }
 
-class _RepertoireFeedViewState extends ConsumerState<RepertoireFeedView> {
-  final _scroll = ScrollController();
+class _RepertoireFeedViewState extends ConsumerState<RepertoireFeedView>
+    with LiveCardsScrollPause<RepertoireFeedView> {
+  final _scroll = DesktopScrollController();
   Timer? _refresh;
+
+  @override
+  late final String liveCardsPauseReason =
+      'desktop_repertoire_scroll_${widget.entry?.id ?? 'whole'}';
 
   RepertoireMatch get _match =>
       widget.entry?.match ??
@@ -298,8 +305,10 @@ class _RepertoireFeedViewState extends ConsumerState<RepertoireFeedView> {
     }
     final key = _key;
     final state = ref.watch(repertoireFeedProvider(key));
-    return NotificationListener<ScrollNotification>(
+    return NotificationListener<ScrollUpdateNotification>(
       onNotification: (notification) {
+        if (notification.depth != 0) return false;
+        markLiveCardsScrolling();
         if (notification.metrics.extentAfter < 600 &&
             state.hasMore &&
             !state.loadingOlder &&
@@ -417,7 +426,10 @@ class _RepertoireFeedViewState extends ConsumerState<RepertoireFeedView> {
                         layout: DesktopCardLayout.grid,
                         onTap: () => _openGame(game, route),
                       );
-                    }, childCount: groups[i].games.length),
+                    },
+                    childCount: groups[i].games.length,
+                    addAutomaticKeepAlives: false,
+                  ),
                   ),
                 ),
               ],

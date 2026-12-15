@@ -17,6 +17,17 @@ test('the bootstrap leaves Events JSON requests on the site and relays artwork',
     document: { baseURI: 'https://app.chessever.com/' },
   });
   const api = 'https://chessever.com/api/events/directory?page=0';
+  const article = new URL('/_rankings/api/news/858/events', location).href;
+  assert.equal(window.fetch(article), article);
+  assert.equal(new XMLHttpRequest().open('GET', article), article);
+  const search = new URL('/_rankings/api/games/search?fen=8%2F8&page=1', location).href;
+  assert.equal(window.fetch(search), search);
+  assert.equal(new XMLHttpRequest().open('GET', search), search);
+  const direct = 'https://chessever.com/api/games/search?fen=8%2F8&page=1';
+  assert.equal(window.fetch(direct), direct);
+  assert.equal(new XMLHttpRequest().open('GET', direct), direct);
+  const other = 'https://chessever.com/api/games/search/image.png';
+  assert.equal(window.fetch(other), '/_img?u=' + encodeURIComponent(other));
   const artwork = 'https://chessever.com/images/chesscom-events/titled-tuesday.png';
   assert.equal(window.fetch(api), api);
   assert.equal(new XMLHttpRequest().open('GET', api), api);

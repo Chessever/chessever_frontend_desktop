@@ -4,6 +4,8 @@ import 'package:flutter/foundation.dart';
 
 import 'board_eval.dart';
 
+final RegExp _kRawUciMovePattern = RegExp(r'^[a-h][1-8][a-h][1-8][qrbn]?$');
+
 /// One display-only reading. Its source FEN and SAN never become current-board
 /// evaluation data; arrows, reports and saves continue using boardEvalProvider.
 class FormattedEngineReading {
@@ -155,8 +157,7 @@ class EngineFormattedDisplay extends ChangeNotifier {
               );
       if (labels.length != source.pvs.length) return;
       if (!current()) return;
-      final rawUci = RegExp(r'^[a-h][1-8][a-h][1-8][qrbn]?$');
-      if (labels.any((row) => row.isEmpty || row.any(rawUci.hasMatch))) {
+      if (labels.any((row) => row.isEmpty || row.any(_kRawUciMovePattern.hasMatch))) {
         return;
       }
       _snapshot = FormattedEngineReading(

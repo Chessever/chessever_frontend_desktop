@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:cached_network_image/cached_network_image.dart';
+import 'package:cached_network_image_platform_interface/cached_network_image_platform_interface.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -78,6 +79,7 @@ class CollectionCoverThumb extends StatelessWidget {
         height: size,
         fit: BoxFit.cover,
         memCacheWidth: collectionThumbDecodeWidth(context, size),
+        imageRenderMethodForWeb: ImageRenderMethodForWeb.HttpGet,
         // A portrait cover keeps its title edge in a square crop.
         alignment: Alignment.topCenter,
         fadeInDuration: const Duration(milliseconds: 120),
@@ -270,14 +272,15 @@ class _LineGlyph extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return ColorFiltered(
+    return DesktopIcon(
+      asset,
+      size: size,
       colorFilter: ColorFilter.matrix(<double>[
         0, 0, 0, 0, color.r * 255, //
         0, 0, 0, 0, color.g * 255, //
         0, 0, 0, 0, color.b * 255, //
         0, 0, 0, color.a / _strokeOpacity, 0, //
       ]),
-      child: DesktopIcon(asset, size: size),
     );
   }
 }

@@ -12,7 +12,10 @@ import 'package:chessever/desktop/events/phone_event_header.dart';
 import 'package:chessever/desktop/events/phone_event_swipe.dart';
 import 'package:chessever/desktop/events/phone_games.dart';
 import 'package:chessever/desktop/shell/compact_web_layout.dart';
+import 'package:chessever/desktop/state/active_player.dart';
+import 'package:chessever/desktop/state/desktop_tabs.dart';
 import 'package:chessever/desktop/widgets/desktop_game_card.dart';
+import 'package:chessever/desktop/widgets/desktop_tappable.dart';
 import 'package:chessever/desktop/widgets/desktop_grouped_game_keyboard_focus.dart';
 import 'package:chessever/desktop/widgets/round_header_card.dart';
 import 'package:chessever/desktop/widgets/tournament_games_view.dart';
@@ -24,6 +27,7 @@ import 'package:chessever/screens/tour_detail/games_tour/models/games_app_bar_vi
 import 'package:chessever/screens/tour_detail/games_tour/models/games_tour_model.dart';
 import 'package:chessever/screens/tour_detail/games_tour/providers/games_tour_grouped_provider.dart';
 import 'package:chessever/screens/tour_detail/games_tour/providers/games_tour_provider.dart';
+import 'package:chessever/screens/tour_detail/games_tour/providers/games_list_view_mode_provider.dart';
 import 'package:chessever/screens/tour_detail/games_tour/providers/games_tour_screen_provider.dart';
 import 'package:chessever/screens/tour_detail/games_tour/utils/knockout_match_detector.dart';
 import 'package:chessever/utils/responsive_helper.dart';
@@ -34,6 +38,87 @@ final _searchFocusGroupedStateProvider = StateProvider<GroupedGamesData>(
 );
 
 void main() {
+  for (final phone in [true, false]) {
+    for (final mode in GamesListViewMode.values) {
+      testWidgets(
+        'tournament $mode player tap opens only that section, phone=$phone',
+        (tester) async {
+          await _mountPhoneGames(
+            tester,
+            phone ? const Size(390, 800) : const Size(1400, 900),
+            mode: mode,
+            phone: phone,
+            linkTours: true,
+          );
+          final card = find.byType(LiveDesktopGameCard).first;
+          final container = ProviderScope.containerOf(
+            tester.element(card),
+            listen: false,
+          );
+          final name = find.descendant(
+            of: card,
+            matching: find.byWidgetPredicate(
+              (w) =>
+                  w is DesktopTappable &&
+                  w.semanticsLabel == 'Open Nakamura, Hikaru',
+            ),
+          );
+          await tester.tap(name);
+          await tester.pump(const Duration(milliseconds: 250));
+          final active = container.read(desktopTabsProvider).active!;
+          expect(active.kind, TabKind.playerScoreCard);
+          expect(
+            container.read(playerScoreCardByTabIdProvider)[active.id]?.name,
+            'Nakamura, Hikaru',
+          );
+          final context =
+              container.read(playerScoreCardContextByTabIdProvider)[active.id]!;
+          expect(context.tourId, 'open');
+          expect(context.gamesContext, hasLength(30));
+          expect(
+            context.gamesContext!.every((g) => g.tourId == 'open'),
+            isTrue,
+          );
+          expect(tester.takeException(), isNull);
+        },
+      );
+    }
+  }
+
+  testWidgets('tournament player taps before play open the profile', (
+    tester,
+  ) async {
+    await _mountPhoneGames(
+      tester,
+      const Size(390, 800),
+      linkTours: true,
+      upcoming: true,
+    );
+    final card = find.byType(LiveDesktopGameCard).first;
+    final container = ProviderScope.containerOf(
+      tester.element(card),
+      listen: false,
+    );
+    await tester.tap(
+      find.descendant(
+        of: card,
+        matching: find.byWidgetPredicate(
+          (w) =>
+              w is DesktopTappable &&
+              w.semanticsLabel == 'Open Carlsen, Magnus',
+        ),
+      ),
+    );
+    await tester.pump(const Duration(milliseconds: 250));
+    final active = container.read(desktopTabsProvider).active!;
+    expect(active.kind, TabKind.playerProfile);
+    expect(
+      container.read(playerProfileByTabIdProvider)[active.id]?.playerName,
+      'Carlsen, Magnus',
+    );
+    expect(container.read(playerScoreCardByTabIdProvider), isEmpty);
+  });
+
   test(
     'a linked leg opens its stage ahead of live without dropping siblings',
     () {
@@ -1299,6 +1384,10 @@ Future<void> _mountPhoneGames(
   String? linkedRound,
   List<String>? opened,
   ValueNotifier<bool>? inGames,
+  bool linkTours = false,
+  bool upcoming = false,
+  bool phone = true,
+  GamesListViewMode? mode,
 }) async {
   tester.view.devicePixelRatio = 1;
   tester.view.physicalSize = size;
@@ -1319,17 +1408,25 @@ Future<void> _mountPhoneGames(
           GamesTourModel(
             gameId: '${r.id}-$i',
             roundId: r.id,
-            tourId: '',
+            tourId:
+                !linkTours
+                    ? ''
+                    : r.id == 'r2'
+                    ? 'open'
+                    : 'other',
             whitePlayer: _player('Carlsen, Magnus'),
             blackPlayer: _player('Nakamura, Hikaru'),
             whiteTimeDisplay: '05:30',
             blackTimeDisplay: '04:02',
             whiteClockCentiseconds: 33000,
             blackClockCentiseconds: 24200,
-            lastMove: 'e2e4',
-            fen: 'rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq e3 0 1',
+            lastMove: upcoming ? null : 'e2e4',
+            fen:
+                upcoming
+                    ? null
+                    : 'rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq e3 0 1',
             gameStatus:
-                i.isOdd && r.id == 'r2'
+                upcoming || i.isOdd && r.id == 'r2'
                     ? GameStatus.ongoing
                     : GameStatus.whiteWins,
           ),
@@ -1360,6 +1457,9 @@ Future<void> _mountPhoneGames(
     ProviderScope(
       overrides: [
         gamesTourGroupedProvider.overrideWith((ref) => grouped),
+        if (linkTours)
+          gamesTourProvider.overrideWith((ref, id) => _NoPollingGames()),
+        if (mode != null) gamesListViewModeProvider.overrideWithValue(mode),
         gamesTourScreenProvider.overrideWith(
           (ref) => _SearchFocusGamesNotifier(ref),
         ),
@@ -1375,7 +1475,7 @@ Future<void> _mountPhoneGames(
           body: FTheme(
             data: FThemes.zinc.dark,
             child: CompactWebLayout(
-              enabled: true,
+              enabled: phone,
               child: ValueListenableBuilder<bool>(
                 valueListenable: inGames ?? const AlwaysStoppedAnimation(true),
                 builder:
@@ -1388,13 +1488,15 @@ Future<void> _mountPhoneGames(
                     tournamentId: 'tournament',
                     selectedRoundId: linkedRound,
                     headerBuilder:
-                        (_, actions) => PhoneEventHeader(
-                          title: 'International Masters',
-                          subtitle: 'Open',
-                          controls: const PhoneGameViewButton(),
-                          tabs: tabs,
-                          actions: [if (actions != null) actions],
-                        ),
+                        !phone
+                            ? null
+                            : (_, actions) => PhoneEventHeader(
+                              title: 'International Masters',
+                              subtitle: 'Open',
+                              controls: const PhoneGameViewButton(),
+                              tabs: tabs,
+                              actions: [if (actions != null) actions],
+                            ),
                   ),
                 ),
               ),

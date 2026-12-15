@@ -39,8 +39,12 @@ class AtomicCountdownText extends ConsumerWidget {
       return Text('--:--', style: style);
     }
 
-    // Only watch dateTimeProvider if clock is actively counting down
-    if (!isActive || lastMoveTime == null) {
+    // Only watch dateTimeProvider when the clock is active AND mounted on a
+    // visible surface. Hidden tabs sit under TickerMode(enabled: false); waking
+    // every offscreen clock at 1 Hz burns main-thread work on web.
+    if (!isActive ||
+        lastMoveTime == null ||
+        !TickerMode.valuesOf(context).enabled) {
       if (useClockSeconds) {
         final staticTime = _formatTimeFromSeconds(clockSeconds!);
         return Text(_formatTimeWithHours(staticTime), style: style);

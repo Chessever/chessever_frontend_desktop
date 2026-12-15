@@ -3,6 +3,8 @@ import 'package:motor/motor.dart';
 
 import 'package:chessever/desktop/shell/compact_web_layout.dart';
 import 'package:chessever/desktop/widgets/cursor_mode.dart';
+import 'package:chessever/desktop/widgets/desktop_scroll_controller.dart'
+    show scrollHoverSuppressed;
 import 'package:chessever/desktop/widgets/desktop_tappable.dart';
 import 'package:chessever/desktop/widgets/spring_tokens.dart';
 import 'package:chessever/screens/tour_detail/games_tour/models/games_app_bar_view_model.dart';
@@ -132,12 +134,24 @@ class _RoundHeaderCardState extends State<RoundHeaderCard> {
     );
     return ClickCursor(
       child: MouseRegion(
-        onEnter: (_) => setState(() => _hovered = true),
-        onExit:
-            (_) => setState(() {
+        onEnter: (_) {
+          if (!scrollHoverSuppressed && !_hovered) {
+            setState(() => _hovered = true);
+          }
+        },
+        onHover: (_) {
+          if (!scrollHoverSuppressed && !_hovered) {
+            setState(() => _hovered = true);
+          }
+        },
+        onExit: (_) {
+          if (_hovered || _pressed) {
+            setState(() {
               _hovered = false;
               _pressed = false;
-            }),
+            });
+          }
+        },
         child: GestureDetector(
           behavior: HitTestBehavior.opaque,
           onTap: widget.onToggle,

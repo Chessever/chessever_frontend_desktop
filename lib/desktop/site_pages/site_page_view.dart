@@ -412,6 +412,22 @@ class _SitePageViewState extends ConsumerState<SitePageView> {
     if (document.page == SitePage.gift) {
       return [_Section(null, marketing: (_) => const SiteGiftPage())];
     }
+    if (document.page == SitePage.download) {
+      return [
+        _Section(
+          null,
+          marketing:
+              (_) => Consumer(
+                builder:
+                    (_, ref, _) => SiteDownloadChoices(
+                      document: document,
+                      onLink: _openHref,
+                      platform: _siteLocation(ref)?.queryParameters['platform'],
+                    ),
+              ),
+        ),
+      ];
+    }
     if (SitePage.marketingPages.contains(document.page)) {
       final marketing = siteMarketingSections(document, _openHref);
       if (marketing.isNotEmpty) {

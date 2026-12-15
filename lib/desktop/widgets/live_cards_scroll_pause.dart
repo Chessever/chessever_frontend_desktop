@@ -27,6 +27,47 @@ void releaseGameCardEvalScrollGate(Object owner) {
 @visibleForTesting
 int get debugGameCardEvalGateHolderCount => _evalGateHolders.length;
 
+/// Coalesces high-frequency scroll pings into at most one active [Timer] per
+/// idle window instead of calling `Timer.cancel()` + `Timer(...)` (which
+/// crosses JS interop `clearTimeout`/`setTimeout` on Web) on every scroll
+/// pixel.
+class ScrollIdleTimer {
+  ScrollIdleTimer(this.delay, this.onIdle);
+
+  final Duration delay;
+  final VoidCallback onIdle;
+
+  Timer? _timer;
+  bool _dirty = false;
+
+  bool get isActive => _timer != null;
+
+  void ping() {
+    if (_timer != null) {
+      _dirty = true;
+      return;
+    }
+    _dirty = false;
+    _timer = Timer(delay, _onTick);
+  }
+
+  void _onTick() {
+    if (_dirty) {
+      _dirty = false;
+      _timer = Timer(delay, _onTick);
+      return;
+    }
+    _timer = null;
+    onIdle();
+  }
+
+  void cancel() {
+    _timer?.cancel();
+    _timer = null;
+    _dirty = false;
+  }
+}
+
 /// Pauses live game cards and closes the eval gate while a card surface
 /// scrolls, then resumes [scrollIdleDelay] after the last scroll event.
 ///
@@ -41,7 +82,10 @@ mixin LiveCardsScrollPause<T extends ConsumerStatefulWidget>
 
   Duration get scrollIdleDelay => const Duration(milliseconds: 180);
 
-  Timer? _liveCardsIdleTimer;
+  late final ScrollIdleTimer _liveCardsIdleTimer = ScrollIdleTimer(
+    scrollIdleDelay,
+    _markLiveCardsIdle,
+  );
   bool _liveCardsPausedForScroll = false;
 
   // Read once in initState: dispose() releases the pause and `ref` throws
@@ -58,7 +102,7 @@ mixin LiveCardsScrollPause<T extends ConsumerStatefulWidget>
 
   @override
   void dispose() {
-    _liveCardsIdleTimer?.cancel();
+    _liveCardsIdleTimer.cancel();
     releaseGameCardEvalScrollGate(this);
     final controller = _liveCardsPauseReasons;
     if (_liveCardsPausedForScroll) {
@@ -81,8 +125,7 @@ mixin LiveCardsScrollPause<T extends ConsumerStatefulWidget>
   void markLiveCardsScrolling() {
     _setPaused(true);
     holdGameCardEvalScrollGate(this);
-    _liveCardsIdleTimer?.cancel();
-    _liveCardsIdleTimer = Timer(scrollIdleDelay, _markLiveCardsIdle);
+    _liveCardsIdleTimer.ping();
   }
 
   void _markLiveCardsIdle() {

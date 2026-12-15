@@ -7,7 +7,8 @@ It does not initialize Firebase or connect the native AnalyticsService.
 
 - One explicit `page_view` per eligible full page load, not per Flutter tab or
   history transition. Initial automatic page views are disabled.
-- Location is always `https://app.chessever.com/`, referrer always empty, title
+- Location is always the mount root (`https://app.chessever.com/` or
+  `https://chessever.com/webapp/`), referrer always empty, title
   always `ChessEver Web App`. No route, slug, game/player ID, chess content,
   account identifier, search, campaign, query or fragment is provided.
 - Arrival URLs containing **any query or fragment** skip analytics entirely,
@@ -17,12 +18,27 @@ It does not initialize Firebase or connect the native AnalyticsService.
 - Production HTTPS origin only. Preview/localhost never load Google. GPC,
   Do Not Track and the stream's `ga-disable-G-06TRX0SNEF` opt-out prevent loading.
 - One async loader even if the bootstrap is evaluated twice. Its script request
-  has `referrerPolicy=no-referrer`. No listener reads forms, clicks, titles,
-  history changes, account storage or custom app events.
+  has `referrerPolicy=no-referrer`. There is no generic listener for clicks,
+  forms, titles, history changes, account storage or custom app events.
 - Google signals and advertising personalization disabled; advertising storage,
   ad user data and ad personalization consent default denied. Campaign fields
   are empty and URL passthrough is disabled. Analytics cookies are host-scoped
   with an app-only prefix, not shared with the main website.
+
+## Phone app invitation
+
+The phone banner calls a narrow browser hook for `app_cta_impression`,
+`app_cta_click` and `app_cta_dismiss`. It accepts only the four message IDs
+(`better_in_app`, `favorite_alerts`, `smoother_live_chess`, `never_miss_move`)
+and the platform (`ios` or `android`). Placement is always `phone_dock`.
+It checks the current URL and opt-outs again for each action. The hook
+receives no route, store URL, user details or free-form message text.
+
+Compare clicks divided by impressions per `variant_id` and platform.
+A click measures a tap on Get app. It cannot confirm an install. The first
+message is random, then each eligible visit advances to the next message
+after an impression. Only the previous message ID and reminder deadline
+are stored by the banner. Storage restrictions can reset the order.
 
 ## Consent precedent and limits
 

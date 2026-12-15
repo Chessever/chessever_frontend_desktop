@@ -44,22 +44,22 @@ class _PhonePlayerHeader extends ConsumerWidget {
     final birthday = profile.birthday?.trim() ?? '';
     final busy = profile.isBuildingProfile || profile.isBuildingTree;
     final name = _Header._formatDisplayName(profile.name);
-    final identity = Row(
+    final identity = Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        if (back != null)
-          PhoneEventButton(
-            label: 'Back',
-            icon: const Icon(FIcons.chevronLeft, size: 26),
-            onPress: back,
-          ),
-        Expanded(
-          child: Padding(
-            padding: const EdgeInsets.symmetric(vertical: 6, horizontal: 4),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                LayoutBuilder(
+        Row(
+          children: [
+            if (back != null)
+              PhoneEventButton(
+                label: 'Back',
+                icon: const Icon(FIcons.chevronLeft, size: 26),
+                onPress: back,
+              ),
+            Expanded(
+              child: Padding(
+                padding: const EdgeInsets.symmetric(vertical: 6, horizontal: 4),
+                child: LayoutBuilder(
                   builder: (context, constraints) {
                     final narrow = constraints.maxWidth < 208;
                     return Row(
@@ -109,47 +109,56 @@ class _PhonePlayerHeader extends ConsumerWidget {
                     );
                   },
                 ),
-                if (profile.hasFideId || birthday.isNotEmpty) ...[
-                  const SizedBox(height: 5),
-                  Wrap(
-                    spacing: 16,
-                    runSpacing: 3,
-                    children: [
-                      if (profile.hasFideId)
-                        _HeaderMeta(label: 'FIDE ID ${profile.fideId}'),
-                      if (birthday.isNotEmpty)
-                        _HeaderMeta(label: 'Born $birthday'),
-                    ],
-                  ),
-                ],
+              ),
+            ),
+            PhoneEventButton(
+              label:
+                  profile.isFavorite
+                      ? 'Remove favorite player'
+                      : 'Favorite this player',
+              icon: Icon(
+                profile.isFavorite ? Icons.favorite : Icons.favorite_border,
+                color: profile.isFavorite ? kRedColor : kWhiteColor,
+              ),
+              onPress: profile.onToggleFavorite,
+            ),
+            if (busy)
+              const SizedBox.square(
+                dimension: 44,
+                child: Center(child: DesktopSpinner(strokeWidth: 2)),
+              )
+            else if (profile.hasFideId || profile.hasBuildTree)
+              Builder(
+                builder:
+                    (anchor) => PhoneEventButton(
+                      label: 'Player actions',
+                      icon: const Icon(Icons.more_horiz_rounded),
+                      onPress: () => _showActions(anchor),
+                    ),
+              ),
+          ],
+        ),
+        if (profile.hasFideId ||
+            birthday.isNotEmpty ||
+            profile.accounts.isNotEmpty)
+          Padding(
+            padding: EdgeInsets.only(
+              left: back == null ? 8 : 48,
+              right: 4,
+              bottom: 4,
+            ),
+            child: Wrap(
+              spacing: 14,
+              runSpacing: 4,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              children: [
+                if (profile.hasFideId)
+                  _HeaderMeta(label: 'FIDE ID ${profile.fideId}'),
+                if (birthday.isNotEmpty) _HeaderMeta(label: 'Born $birthday'),
+                if (profile.accounts.isNotEmpty)
+                  PlayerLinksButton(name: name, accounts: profile.accounts),
               ],
             ),
-          ),
-        ),
-        PhoneEventButton(
-          label:
-              profile.isFavorite
-                  ? 'Remove favorite player'
-                  : 'Favorite this player',
-          icon: Icon(
-            profile.isFavorite ? Icons.favorite : Icons.favorite_border,
-            color: profile.isFavorite ? kRedColor : kWhiteColor,
-          ),
-          onPress: profile.onToggleFavorite,
-        ),
-        if (busy)
-          const SizedBox.square(
-            dimension: 44,
-            child: Center(child: DesktopSpinner(strokeWidth: 2)),
-          )
-        else if (profile.hasFideId || profile.hasBuildTree)
-          Builder(
-            builder:
-                (anchor) => PhoneEventButton(
-                  label: 'Player actions',
-                  icon: const Icon(Icons.more_horiz_rounded),
-                  onPress: () => _showActions(anchor),
-                ),
           ),
       ],
     );

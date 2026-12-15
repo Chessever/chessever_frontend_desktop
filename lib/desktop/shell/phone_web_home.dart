@@ -10,8 +10,13 @@ import 'package:motor/motor.dart';
 
 import 'package:chessever/chat/botvinnik_provider.dart';
 import 'package:chessever/chat/chat_api.dart';
+import 'package:chessever/desktop/auth/web_visitor.dart';
+import 'package:chessever/desktop/rankings/rankings_location.dart';
 import 'package:chessever/desktop/shell/compact_web_chrome.dart';
 import 'package:chessever/desktop/shell/desktop_pane.dart';
+import 'package:chessever/desktop/shell/phone_app_banner.dart';
+import 'package:chessever/desktop/shell/phone_scroll_actions.dart';
+import 'package:chessever/desktop/state/active_player.dart';
 import 'package:chessever/desktop/state/desktop_tabs.dart';
 import 'package:chessever/desktop/state/global_search_query.dart';
 import 'package:chessever/desktop/state/play_session.dart';
@@ -30,6 +35,7 @@ class PhoneWebActions extends InheritedWidget {
   const PhoneWebActions({
     super.key,
     this.onBack,
+    this.keyboardVisible = false,
     required this.onSearch,
     required this.onProfile,
     required this.onBotvinnik,
@@ -38,6 +44,7 @@ class PhoneWebActions extends InheritedWidget {
   });
 
   final VoidCallback? onBack;
+  final bool keyboardVisible;
   final VoidCallback onSearch;
   final void Function({VoidCallback? onTodayOptions}) onProfile;
   final VoidCallback onBotvinnik;
@@ -46,9 +53,15 @@ class PhoneWebActions extends InheritedWidget {
   static PhoneWebActions? maybeOf(BuildContext context) =>
       context.dependOnInheritedWidgetOfExactType<PhoneWebActions>();
 
+  // Scaffold can consume the inset before it reaches the workspace.
+  static bool keyboardVisibleOf(BuildContext context) =>
+      maybeOf(context)?.keyboardVisible == true ||
+      MediaQuery.viewInsetsOf(context).bottom > 0;
+
   @override
   bool updateShouldNotify(PhoneWebActions oldWidget) =>
       onBack != oldWidget.onBack ||
+      keyboardVisible != oldWidget.keyboardVisible ||
       onSearch != oldWidget.onSearch ||
       onProfile != oldWidget.onProfile ||
       onBotvinnik != oldWidget.onBotvinnik ||
@@ -67,6 +80,68 @@ double _phoneSearchSize(Size size) =>
 // player row on screen. The dock has room on either side in landscape.
 bool _searchBesideDock(Size size) => size.height < 500 && size.width >= 520;
 
+/// Portrait Search floats inside the workspace. In landscape it sits beside
+/// the dock, so listen for vertical scrolls above both siblings.
+class PhoneWorkspaceColumn extends ConsumerWidget {
+  const PhoneWorkspaceColumn({
+    super.key,
+    required this.tabs,
+    required this.compact,
+    required this.keyboardVisible,
+    required this.children,
+  });
+
+  final DesktopTabsState tabs;
+  final bool compact;
+  final bool keyboardVisible;
+  final List<Widget> children;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final kind = tabs.active?.kind;
+    final browsing =
+        compact && !keyboardVisible && !ref.watch(botvinnikDockVisibleProvider);
+    final enabled = browsing && phonePaneHasFloatingSearch(kind);
+    final id = tabs.activeId;
+    final page = switch (enabled ? kind : null) {
+      TabKind.rankings => ref.watch(
+        rankingsLocationByTabProvider.select((pages) => pages[id]),
+      ),
+      TabKind.playerProfile => (
+        ref.watch(
+          playerProfileByTabIdProvider.select((players) => players[id]),
+        ),
+        ref.watch(
+          playerProfileSectionByTabIdProvider.select((tabs) => tabs[id]),
+        ),
+      ),
+      _ => null,
+    };
+    // Only the For You surface mounts Home's floating dock. A tournament
+    // search or category view shares the tab but has no invitation slot.
+    final canOffer =
+        browsing &&
+        appOfferPage(kind) &&
+        ref.watch(webVisitorProvider) &&
+        (kind != TabKind.tournaments ||
+            (ref.watch(ge.selectedGroupCategoryProvider) ==
+                    ge.GroupEventCategory.forYou &&
+                ref.watch(
+                  desktopGlobalSearchQueryProvider.select(
+                    (query) => (query?.trim().length ?? 0) < 2,
+                  ),
+                )));
+    return PhoneScrollScope(
+      enabled: enabled,
+      page: (id, kind, page),
+      child: PhoneAppOfferHost(
+        page: canOffer ? kind : null,
+        child: Column(children: children),
+      ),
+    );
+  }
+}
+
 class PhoneWorkspaceSearch extends StatelessWidget {
   const PhoneWorkspaceSearch({super.key});
 
@@ -75,16 +150,18 @@ class PhoneWorkspaceSearch extends StatelessWidget {
     final search = PhoneWebActions.maybeOf(context)?.onSearch;
     if (search == null ||
         _searchBesideDock(MediaQuery.sizeOf(context)) ||
-        MediaQuery.viewInsetsOf(context).bottom > 0) {
+        PhoneWebActions.keyboardVisibleOf(context)) {
       return const SizedBox.shrink();
     }
     return PositionedDirectional(
       end: 12,
       bottom: 10,
-      child: PhoneGlassButton(
-        label: 'Search',
-        onPress: search,
-        disc: _phoneSearchSize(MediaQuery.sizeOf(context)),
+      child: PhoneFloatingActions(
+        child: PhoneGlassButton(
+          label: 'Search',
+          onPress: search,
+          disc: _phoneSearchSize(MediaQuery.sizeOf(context)),
+        ),
       ),
     );
   }
@@ -174,7 +251,10 @@ class PhoneWorkspaceDock extends ConsumerWidget {
     );
     if (!phonePaneHasFloatingSearch(kind) ||
         !_searchBesideDock(MediaQuery.sizeOf(context))) {
-      return dock;
+      return Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [const PhoneAppOfferSlot(home: false), dock],
+      );
     }
     return Stack(
       alignment: Alignment.center,
@@ -185,7 +265,13 @@ class PhoneWorkspaceDock extends ConsumerWidget {
         ),
         PositionedDirectional(
           end: 10,
-          child: PhoneGlassButton(label: 'Search', onPress: onSearch, disc: 44),
+          child: PhoneFloatingActions(
+            child: PhoneGlassButton(
+              label: 'Search',
+              onPress: onSearch,
+              disc: 44,
+            ),
+          ),
         ),
       ],
     );
@@ -407,6 +493,17 @@ class _PhoneWebHomeState extends State<PhoneWebHome> {
   final _discovery = ScrollController();
   _Page _page = _Page.today;
   bool _hidden = false;
+  bool _hasOffer = false;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final offer = PhoneAppOfferHost.bannerOf(context, home: true) != null;
+    // Reveal the dock once, after the user has stopped scrolling. The next
+    // downward scroll hides the whole group as usual.
+    if (offer && !_hasOffer) _hidden = false;
+    _hasOffer = offer;
+  }
 
   @override
   void dispose() {
@@ -461,7 +558,17 @@ class _PhoneWebHomeState extends State<PhoneWebHome> {
         MediaQuery.disableAnimationsOf(context)
             ? Duration.zero
             : const Duration(milliseconds: 210);
-    final tabs = _Titles(controller: _pages, page: _page, onTap: _select);
+    final tabs = PhoneSectionTitles(
+      controller: _pages,
+      labels: [for (final page in _Page.values) page.title],
+      selected: _page.index,
+      onTap: (index) => _select(_Page.values[index]),
+      position:
+          () =>
+              _pages.hasClients && _pages.position.hasContentDimensions
+                  ? _pages.page ?? _page.index.toDouble()
+                  : _page.index.toDouble(),
+    );
     return Column(
       children: [
         Padding(padding: const EdgeInsets.fromLTRB(8, 6, 8, 0), child: tabs),
@@ -469,35 +576,50 @@ class _PhoneWebHomeState extends State<PhoneWebHome> {
           child: Stack(
             fit: StackFit.expand,
             children: [
-              NotificationListener<ScrollUpdateNotification>(
-                onNotification: (n) {
-                  if (_hidden &&
-                      n.metrics.axis == Axis.vertical &&
-                      (n.metrics.extentBefore <= 0 ||
-                          n.metrics.extentAfter <= 16)) {
-                    setState(() => _hidden = false);
-                  }
-                  return false;
-                },
-                child: NotificationListener<UserScrollNotification>(
-                  onNotification: _onScroll,
-                  child: PageView(
-                    controller: _pages,
-                    onPageChanged: (index) {
-                      FocusScope.of(context).unfocus();
-                      setState(() {
-                        _page = _Page.values[index];
-                        _hidden = false;
-                      });
-                    },
-                    children: [
-                      _shortcuts(_Page.space, _space, widget.space),
-                      _RetainedToday(
-                        active: _page == _Page.today,
-                        child: widget.today,
-                      ),
-                      _shortcuts(_Page.discovery, _discovery, widget.discovery),
-                    ],
+              // Home floats its dock over the page. Leave the last row
+              // reachable even while the invitation is above the dock.
+              AnimatedPadding(
+                duration: duration,
+                padding: EdgeInsets.only(
+                  bottom:
+                      _hasOffer && !_hidden
+                          ? PhoneAppBanner.clearance(context)
+                          : 0,
+                ),
+                child: NotificationListener<ScrollUpdateNotification>(
+                  onNotification: (n) {
+                    if (_hidden &&
+                        n.metrics.axis == Axis.vertical &&
+                        (n.metrics.extentBefore <= 0 ||
+                            n.metrics.extentAfter <= 16)) {
+                      setState(() => _hidden = false);
+                    }
+                    return false;
+                  },
+                  child: NotificationListener<UserScrollNotification>(
+                    onNotification: _onScroll,
+                    child: PageView(
+                      controller: _pages,
+                      onPageChanged: (index) {
+                        FocusScope.of(context).unfocus();
+                        setState(() {
+                          _page = _Page.values[index];
+                          _hidden = false;
+                        });
+                      },
+                      children: [
+                        _shortcuts(_Page.space, _space, widget.space),
+                        _RetainedToday(
+                          active: _page == _Page.today,
+                          child: widget.today,
+                        ),
+                        _shortcuts(
+                          _Page.discovery,
+                          _discovery,
+                          widget.discovery,
+                        ),
+                      ],
+                    ),
                   ),
                 ),
               ),
@@ -618,6 +740,7 @@ class _HomeActions extends StatelessWidget {
           children: [
             Align(alignment: AlignmentDirectional.centerEnd, child: buttons),
             const SizedBox(height: margin),
+            const PhoneAppOfferSlot(home: true),
             SizedBox(height: dockSlot, child: dock),
           ],
         );
@@ -813,15 +936,21 @@ class _RetainedTodayState extends State<_RetainedToday>
   }
 }
 
-class _Titles extends StatelessWidget {
-  const _Titles({
+/// The three pinned pages on Home and Events share a finger-following underline.
+class PhoneSectionTitles extends StatelessWidget {
+  const PhoneSectionTitles({
+    super.key,
     required this.controller,
-    required this.page,
+    required this.labels,
+    required this.selected,
+    required this.position,
     required this.onTap,
-  });
-  final PageController controller;
-  final _Page page;
-  final ValueChanged<_Page> onTap;
+  }) : assert(labels.length == 3);
+  final Listenable controller;
+  final List<String> labels;
+  final int selected;
+  final double Function() position;
+  final ValueChanged<int> onTap;
 
   @override
   Widget build(BuildContext context) => SizedBox(
@@ -831,23 +960,23 @@ class _Titles extends StatelessWidget {
         Row(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            for (final tab in _Page.values)
+            for (final (index, label) in labels.indexed)
               Expanded(
                 child: Semantics(
-                  selected: tab == page,
+                  selected: index == selected,
                   child: DesktopTappable(
-                    onPress: () => onTap(tab),
+                    onPress: () => onTap(index),
                     child: Padding(
                       padding: const EdgeInsets.symmetric(horizontal: 3),
                       child: Center(
                         child: FittedBox(
                           fit: BoxFit.scaleDown,
                           child: Text(
-                            tab.title,
+                            label,
                             style: TextStyle(
                               fontSize: 19,
                               fontWeight:
-                                  tab == page
+                                  index == selected
                                       ? FontWeight.w700
                                       : FontWeight.w500,
                               color: kWhiteColor,
@@ -865,16 +994,9 @@ class _Titles extends StatelessWidget {
           child: ListenableBuilder(
             listenable: controller,
             builder: (context, _) {
-              final position =
-                  controller.hasClients &&
-                          controller.position.hasContentDimensions
-                      ? controller.page ?? page.index.toDouble()
-                      : page.index.toDouble();
+              final offset = position();
               return Align(
-                alignment: AlignmentDirectional(
-                  position.clamp(0.0, 2.0) - 1,
-                  1,
-                ),
+                alignment: AlignmentDirectional(offset.clamp(0.0, 2.0) - 1, 1),
                 child: const FractionallySizedBox(
                   widthFactor: 1 / 3,
                   child: Center(

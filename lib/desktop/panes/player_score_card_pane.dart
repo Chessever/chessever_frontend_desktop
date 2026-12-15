@@ -57,6 +57,7 @@ class PlayerScoreCardPane extends ConsumerWidget {
     return OnScreenTours(
       consumerId: 'score-card:$tabId',
       tourIds: [
+        if (tabContext?.tourId case final tourId?) tourId,
         for (final game in tabContext?.gamesContext ?? const []) game.tourId,
       ],
       includeSelectedEvent: true,

@@ -12,11 +12,13 @@ import 'package:chessever/desktop/state/active_player.dart';
 import 'package:chessever/desktop/state/desktop_tabs.dart';
 import 'package:chessever/desktop/widgets/desktop_context_menu.dart';
 import 'package:chessever/desktop/widgets/desktop_rankings_button.dart';
+import 'package:chessever/desktop/widgets/desktop_scroll_controller.dart';
 import 'package:chessever/desktop/widgets/desktop_search_field.dart';
 import 'package:chessever/desktop/widgets/desktop_segmented_tabs.dart';
 import 'package:chessever/desktop/widgets/desktop_spinner.dart';
 import 'package:chessever/desktop/widgets/desktop_toolbar_metrics.dart';
 import 'package:chessever/desktop/widgets/new_tab_modifier.dart';
+import 'package:chessever/desktop/widgets/spring_scroll_physics.dart';
 import 'package:chessever/desktop/widgets/tempo_icon.dart';
 import 'package:chessever/providers/favorite_players_provider.dart';
 import 'package:chessever/theme/app_theme.dart';
@@ -102,7 +104,7 @@ class _RankingsHub extends HookWidget {
   Widget build(BuildContext context) {
     final players = useMemoized(GlobalKey.new);
     final federations = useMemoized(GlobalKey.new);
-    final scroll = useScrollController();
+    final scroll = useDesktopScrollController();
 
     void goTo(String section) {
       final target =
@@ -124,9 +126,11 @@ class _RankingsHub extends HookWidget {
 
     return _RankingPageFrame(
       maxWidth: 1280,
-      child: SingleChildScrollView(
-        controller: scroll,
-        child: Column(
+      child: DesktopScrollHost(
+        child: SingleChildScrollView(
+          controller: scroll,
+          physics: const DesktopScrollPhysics(),
+          child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             LayoutBuilder(
@@ -241,6 +245,7 @@ class _RankingsHub extends HookWidget {
             else
               const SizedBox(height: 24),
           ],
+        ),
         ),
       ),
     );
@@ -547,7 +552,6 @@ class _CategoryPage extends StatelessWidget {
     ];
 
     return _RankingTable(
-      key: ValueKey(location),
       query: (
         category: category.slug,
         country: null,
@@ -555,7 +559,7 @@ class _CategoryPage extends StatelessWidget {
         all: location.all,
       ),
       heading:
-          (players) => [
+          (players, search) => [
             _Breadcrumbs(
               navigate: navigate,
               parent: ('Chess Player Rankings', RankingsPage.players),
@@ -569,13 +573,13 @@ class _CategoryPage extends StatelessWidget {
               list: category.list,
             ),
             SizedBox(height: isCompactWebLayout(context) ? 8 : 24),
-            _RankingFilters(options),
+            _RankingFilters(options, search: search),
           ],
       about:
           (_) => _BodyCopy(
             'Players are ordered by FIDE ${category.list.name} rating, highest '
-            'first. Equal ratings are ordered by FIDE ID. Ratings come from '
-            'FIDE’s monthly rating list.',
+            'first. Ties are sorted by games played, then name and FIDE ID. '
+            'Ratings come from FIDE’s monthly rating list.',
           ),
     );
   }
@@ -877,10 +881,11 @@ class _CountryPage extends ConsumerWidget {
           }
 
           return _RankingTable(
-            key: ValueKey(location),
+            key: ValueKey(country.code),
             query: query,
+            countryName: country.name,
             heading:
-                (players) => [
+                (players, search) => [
                   ...heading(players),
                   if (overview.hasError)
                     _Message(
@@ -900,9 +905,10 @@ class _CountryPage extends ConsumerWidget {
                         location.all,
                         (all) => select(location.list, all),
                       ),
-                    ])
+                    ], search: search)
                   else
                     _CountryRankingFilters(
+                      search: search,
                       list: location.list,
                       all: location.all,
                       select: select,
@@ -931,6 +937,7 @@ String _ratingLabel(RankingList list, bool all) =>
 class _RankingTable extends ConsumerStatefulWidget {
   const _RankingTable({
     required this.query,
+    this.countryName,
     required this.heading,
     required this.about,
     this.footer,
@@ -938,7 +945,8 @@ class _RankingTable extends ConsumerStatefulWidget {
   });
 
   final RankingQuery query;
-  final List<Widget> Function(List<RankedPlayer>) heading;
+  final String? countryName;
+  final List<Widget> Function(List<RankedPlayer>, Widget) heading;
   final Widget Function(List<RankedPlayer>) about;
   final Widget? footer;
 
@@ -946,73 +954,193 @@ class _RankingTable extends ConsumerStatefulWidget {
   ConsumerState<_RankingTable> createState() => _RankingTableState();
 }
 
+/// Keep the complete list and its pagination cursor while a filter is active.
+/// The header and country statistics must always describe the full ranking.
+class _RankingRows {
+  _RankingRows([this.term = '']);
+  final String term;
+  final players = <RankedPlayer>[];
+  final seenPlayers = <int>{};
+  final usedCursors = <String>{};
+  String? nextCursor;
+  bool loading = false;
+  String? error;
+}
+
 class _RankingTableState extends ConsumerState<_RankingTable> {
-  final _players = <RankedPlayer>[];
-  final _seenPlayers = <int>{};
-  final _usedCursors = <String>{};
-  String? _nextCursor;
-  bool _loading = false;
-  bool _failed = false;
+  final _controller = TextEditingController();
+  final _focus = FocusNode();
+  Timer? _debounce;
+  bool _expanded = false;
+  var _all = _RankingRows();
+  _RankingRows? _matches;
 
   @override
   void initState() {
     super.initState();
-    unawaited(_load());
+    unawaited(_load(_all));
   }
 
-  Future<void> _load() async {
-    if (_loading) return;
-    final cursor = _nextCursor;
-    setState(() {
-      _loading = true;
-      _failed = false;
-    });
-    try {
-      final result = await ref
-          .read(rankingsReaderProvider)
-          .players(widget.query, cursor: cursor);
-      if (!mounted) return;
-      setState(() {
-        _players.addAll(
-          result.players.where((player) => _seenPlayers.add(player.id)),
-        );
-        if (cursor != null) _usedCursors.add(cursor);
-        final next = result.nextCursor;
-        _nextCursor = _usedCursors.contains(next) ? null : next;
-        _loading = false;
-      });
-    } catch (_) {
-      if (!mounted) return;
-      setState(() {
-        _loading = false;
-        _failed = true;
-      });
+  @override
+  void didUpdateWidget(_RankingTable oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.query != oldWidget.query) {
+      _all = _RankingRows();
+      unawaited(_load(_all));
+      _search(_controller.text);
     }
   }
 
   @override
-  Widget build(BuildContext context) {
-    final status =
-        _loading
-            ? const _Loading()
-            : _failed
-            ? _Message(
-              'Could not load rankings.',
-              action: _Action('Retry', _load),
-            )
-            : _players.isEmpty
-            ? const _Message('No rated players in this list.')
-            : _nextCursor != null
-            ? _Message(
-              widget.query.country == null
-                  ? null
-                  : '${_players.length} players loaded',
-              action: _Action('Load more', _load),
-            )
-            : widget.query.country == null
+  void dispose() {
+    _debounce?.cancel();
+    _controller.dispose();
+    _focus.dispose();
+    super.dispose();
+  }
+
+  String? _prompt(String term) {
+    final length = term.runes.length;
+    if (length < 2) return 'Enter at least 2 characters.';
+    if (length > 80) return 'Enter up to 80 characters.';
+    return null;
+  }
+
+  void _search(String value) {
+    _debounce?.cancel();
+    final term = value.trim();
+    final matches = term.isEmpty ? null : _RankingRows(term);
+    setState(() {
+      _matches = matches;
+      if (matches != null) _expanded = true;
+    });
+    if (matches == null || _prompt(term) != null) return;
+    _debounce = Timer(const Duration(milliseconds: 320), () => _load(matches));
+  }
+
+  void _toggleSearch() {
+    if (_expanded) {
+      _focus.unfocus();
+      _controller.clear();
+      _search('');
+    } else {
+      _focus.requestFocus();
+    }
+    setState(() => _expanded = !_expanded);
+  }
+
+  Future<void> _load(_RankingRows rows) async {
+    if (rows.loading) return;
+    final cursor = rows.nextCursor;
+    setState(() {
+      rows.loading = true;
+      rows.error = null;
+    });
+    try {
+      final result = await ref
+          .read(rankingsReaderProvider)
+          .players(widget.query, cursor: cursor, search: rows.term);
+      if (!mounted || (rows != _all && rows != _matches)) return;
+      setState(() {
+        rows.players.addAll(
+          result.players.where((p) => rows.seenPlayers.add(p.id)),
+        );
+        if (cursor != null) rows.usedCursors.add(cursor);
+        final next = result.nextCursor;
+        rows.nextCursor = rows.usedCursors.contains(next) ? null : next;
+        rows.loading = false;
+      });
+    } catch (error) {
+      if (!mounted || (rows != _all && rows != _matches)) return;
+      setState(() {
+        rows.loading = false;
+        rows.error =
+            error is RankingSearchLimit
+                ? 'Too many searches. Try again in a minute.'
+                : rows.term.isEmpty
+                ? 'Could not load rankings.'
+                : 'Could not search this list.';
+      });
+    }
+  }
+
+  Widget? _status(_RankingRows rows) {
+    final filtered = rows.term.isNotEmpty;
+    if (filtered) {
+      final hint = _prompt(rows.term);
+      if (hint != null) return _Message(hint);
+    }
+    if (rows.loading || (filtered && (_debounce?.isActive ?? false))) {
+      return const _Loading();
+    }
+    if (rows.error case final message?) {
+      return _Message(message, action: _Action('Retry', () => _load(rows)));
+    }
+    if (rows.players.isEmpty) {
+      return _Message(
+        filtered
+            ? 'No matching players in this list.'
+            : 'No rated players in this list.',
+      );
+    }
+    if (rows.nextCursor != null) {
+      return _Message(
+        filtered || widget.query.country == null
             ? null
-            : _Message(
-              'All ${_players.length} ${widget.query.all ? '' : 'active '}rated players shown',
+            : '${rows.players.length} players loaded',
+        action: _Action('Load more', () => _load(rows)),
+      );
+    }
+    if (filtered || widget.query.country == null) return null;
+    return _Message(
+      'All ${rows.players.length} ${widget.query.all ? '' : 'active '}rated players shown',
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final rows = _matches ?? _all;
+    final status = _status(rows);
+    final phone = isCompactWebLayout(context);
+    final field = DesktopSearchField(
+      key: const ValueKey('ranking-list-search'),
+      controller: _controller,
+      focusNode: _focus,
+      hintText: 'Name or FIDE ID',
+      onChanged: _search,
+      onEditingComplete: _focus.unfocus,
+    );
+    final search =
+        phone
+            ? PhoneEventButton(
+              key: const ValueKey('ranking-list-search-toggle'),
+              label: _expanded ? 'Close list search' : 'Search this list',
+              icon: Icon(
+                _expanded ? FIcons.x : FIcons.search,
+                size: 19,
+                color: _expanded ? kPrimaryColor : kWhiteColor,
+              ),
+              onPress: _toggleSearch,
+            )
+            : SizedBox(
+              width: 250,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    widget.countryName == null
+                        ? 'Search this list'
+                        : 'Search in ${widget.countryName}',
+                    style: const TextStyle(
+                      color: kWhiteColor70,
+                      fontSize: 12,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                  const SizedBox(height: 6),
+                  field,
+                ],
+              ),
             );
     return _RankingPageFrame(
       maxWidth: 1152,
@@ -1020,11 +1148,20 @@ class _RankingTableState extends ConsumerState<_RankingTable> {
         builder: (context, constraints) {
           final wide = constraints.maxWidth >= _wideRankingTable;
           return CustomScrollView(
+            // A different list starts at the top, but keeps the search term.
+            key: ValueKey(widget.query),
             slivers: [
               SliverToBoxAdapter(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: widget.heading(_players),
+                  children: [
+                    ...widget.heading(_all.players, search),
+                    if (phone && _expanded)
+                      Padding(
+                        padding: const EdgeInsets.only(bottom: 10),
+                        child: field,
+                      ),
+                  ],
                 ),
               ),
               DecoratedSliver(
@@ -1048,12 +1185,15 @@ class _RankingTableState extends ConsumerState<_RankingTable> {
                       ),
                     ),
                     SliverList.builder(
-                      itemCount: _players.length,
+                      itemCount: rows.players.length,
                       itemBuilder:
                           (_, index) => _PlayerRow(
-                            _players[index],
+                            rows.players[index],
                             widget.query.list,
-                            rank: index + 1,
+                            rank:
+                                rows.term.isEmpty
+                                    ? index + 1
+                                    : rows.players[index].listRank,
                             showDetails: true,
                             wide: wide,
                           ),
@@ -1070,7 +1210,7 @@ class _RankingTableState extends ConsumerState<_RankingTable> {
                     children: [
                       const _Title('About this ranking', small: true),
                       const SizedBox(height: 10),
-                      widget.about(_players),
+                      widget.about(_all.players),
                     ],
                   ),
                 ),
@@ -1314,8 +1454,8 @@ class _Row extends StatelessWidget {
                     compact
                         ? 26
                         : isCompactWebLayout(context)
-                        ? 32
-                        : 48,
+                        ? (rank!.length > 4 ? 54 : 32)
+                        : (rank!.length > 5 ? 66 : 48),
                 child: Text(
                   rank!,
                   style: TextStyle(

@@ -1,7 +1,10 @@
+import 'dart:math' as math;
+
 import 'package:flutter/widgets.dart';
 import 'package:flutter_svg/flutter_svg.dart';
 import 'package:forui/forui.dart' show FIcons;
 
+import 'package:chessever/desktop/shell/compact_web_layout.dart';
 import 'package:chessever/desktop/site_pages/site_page_model.dart';
 import 'package:chessever/desktop/site_pages/widgets/site_blocks.dart';
 import 'package:chessever/desktop/site_pages/widgets/site_rich_text.dart';
@@ -9,6 +12,8 @@ import 'package:chessever/desktop/widgets/desktop_dialog.dart';
 import 'package:chessever/desktop/widgets/desktop_dialog_button.dart';
 import 'package:chessever/desktop/widgets/desktop_keyboard_action.dart';
 import 'package:chessever/theme/app_theme.dart';
+
+part 'site_download_pages.dart';
 
 typedef SiteMarketingSection = ({SiteHeading? heading, WidgetBuilder build});
 
@@ -28,6 +33,13 @@ List<SiteMarketingSection> siteMarketingSections(
   }
   final layout = _MarketingLayout(document, onLink);
   return switch ((document.page, copy)) {
+    (
+      SitePage.mobile,
+      [final hero, final boards, final events, final analysis],
+    ) =>
+      layout.mobileShowcase(hero, boards, events, analysis),
+    (SitePage.desktop, [final hero, final report, final prep, final install]) =>
+      layout.desktopShowcase(hero, report, prep, install),
     (
       SitePage.apps,
       [
@@ -982,9 +994,18 @@ Widget _appTitle(
 );
 
 Widget _platformIcon(IconData icon, double size, Color color) {
-  if (icon == FIcons.apple) {
+  // Use the website's transparent store glyphs. The sign-in Apple asset
+  // includes a white background that becomes a solid block when tinted.
+  final platform = switch (icon) {
+    FIcons.apple => 'apple',
+    FIcons.play => 'play',
+    FIcons.panelsTopLeft => 'windows',
+    FIcons.terminal => 'linux',
+    _ => null,
+  };
+  if (platform != null) {
     return SvgPicture.asset(
-      'assets/svgs/sign_in_with_apple_logo_black.svg',
+      'assets/marketing/store-$platform.svg',
       width: size,
       height: size,
       colorFilter: ColorFilter.mode(color, BlendMode.srcIn),
@@ -1144,7 +1165,9 @@ class _Screenshot extends StatelessWidget {
                       onPress: () => Navigator.of(context).pop(),
                     ),
                   ),
-                  Flexible(child: _image()),
+                  Flexible(
+                    child: InteractiveViewer(maxScale: 5, child: _image()),
+                  ),
                 ],
                 gap: 8,
                 alignment: CrossAxisAlignment.center,

@@ -178,9 +178,11 @@ class BoardEvalNotifier extends StateNotifier<BoardEvalState> {
     this.config, {
     @visibleForTesting StockfishSingleton? stockfish,
   }) : _stockfish = stockfish ?? StockfishSingleton(),
-       super(
-         terminalBoardEvalStateForFen(fen) ?? const BoardEvalState.evaluating(),
-       ) {
+       _terminalState = terminalBoardEvalStateForFen(fen),
+       super(const BoardEvalState.evaluating()) {
+    if (_terminalState != null) {
+      state = _terminalState;
+    }
     ref.onCancel(() {
       _listening = false;
       _generation++;
@@ -210,6 +212,7 @@ class BoardEvalNotifier extends StateNotifier<BoardEvalState> {
   final String fen;
   final BoardEvalConfig config;
   final StockfishSingleton _stockfish;
+  final BoardEvalState? _terminalState;
   static const Duration _minUiUpdateInterval = Duration(milliseconds: 80);
   Timer? _startTimer;
   bool _listening = true;
@@ -280,7 +283,7 @@ class BoardEvalNotifier extends StateNotifier<BoardEvalState> {
       );
       return;
     }
-    final terminalState = terminalBoardEvalStateForFen(fen);
+    final terminalState = _terminalState;
     if (terminalState != null) {
       _clearDepth();
       state = terminalState;

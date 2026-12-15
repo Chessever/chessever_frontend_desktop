@@ -4,6 +4,8 @@ import 'package:forui/forui.dart';
 
 import 'package:chessever/desktop/widgets/cursor_mode.dart';
 import 'package:chessever/desktop/widgets/deferred_pointer_state.dart';
+import 'package:chessever/desktop/widgets/desktop_scroll_controller.dart'
+    show scrollHoverSuppressed;
 import 'package:chessever/theme/app_theme.dart';
 
 /// The pieces a Library catalog list is made of: the column header strip,
@@ -262,8 +264,19 @@ class _LibraryCatalogRowFrameState extends State<LibraryCatalogRowFrame>
         },
         child: ClickCursor(
           child: MouseRegion(
-            onEnter: (_) => setStateAfterPointerEvent(() => _hovered = true),
-            onExit: (_) => setStateAfterPointerEvent(() => _hovered = false),
+            onEnter: (_) {
+              if (!scrollHoverSuppressed && !_hovered) {
+                setStateAfterPointerEvent(() => _hovered = true);
+              }
+            },
+            onHover: (_) {
+              if (!scrollHoverSuppressed && !_hovered) {
+                setStateAfterPointerEvent(() => _hovered = true);
+              }
+            },
+            onExit: (_) {
+              if (_hovered) setStateAfterPointerEvent(() => _hovered = false);
+            },
             child: GestureDetector(
               behavior: HitTestBehavior.opaque,
               onTap:

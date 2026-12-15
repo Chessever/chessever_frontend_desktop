@@ -3432,18 +3432,32 @@ class _BoardPaneContent extends HookConsumerWidget {
       gameId: videoRightGameId,
       source: videoSourceGame?.source,
     );
-    final localVideoKey = desktopLocalGameVideoKey(
-      sendsForReview: videoSendsForReview,
-      gameId: videoRightGameId,
-      pgn: videoKeyPgn,
+    final localVideoKey = useMemoized(
+      () => desktopLocalGameVideoKey(
+        sendsForReview: videoSendsForReview,
+        gameId: videoRightGameId,
+        pgn: videoKeyPgn,
+      ),
+      [videoSendsForReview, videoRightGameId, videoKeyPgn],
     );
-    final analysisVideoLookup = desktopGameVideoRemoteLookup(
-      sendsForReview: videoSendsForReview,
-      gameId: videoRightGameId,
-      pgn: videoRightPgn,
-      finished: pgnHeaders.value['Result'] != '*',
-      source: videoSourceGame?.source,
-      sourceGameId: videoSourceGame?.sourceGameId,
+    final videoFinished = pgnHeaders.value['Result'] != '*';
+    final analysisVideoLookup = useMemoized(
+      () => desktopGameVideoRemoteLookup(
+        sendsForReview: videoSendsForReview,
+        gameId: videoRightGameId,
+        pgn: videoRightPgn,
+        finished: videoFinished,
+        source: videoSourceGame?.source,
+        sourceGameId: videoSourceGame?.sourceGameId,
+      ),
+      [
+        videoSendsForReview,
+        videoRightGameId,
+        videoRightPgn,
+        videoFinished,
+        videoSourceGame?.source,
+        videoSourceGame?.sourceGameId,
+      ],
     );
     final canAttachVideo =
         gameVideoAddOffered((gameId: videoRightGameId, pgn: videoKeyPgn)) &&
@@ -11548,10 +11562,11 @@ class _BoardArea extends ConsumerWidget {
       sourceGame?.tourName,
       pgn('Event'),
     ];
-    final eventSlug = RegExp(r'^[a-z0-9]+(?:-[a-z0-9]+)+$');
     final eventTitle =
         firstGameInfo(
-          eventNames.where((name) => !eventSlug.hasMatch(name?.trim() ?? '')),
+          eventNames.where(
+            (name) => !_kEventSlugPattern.hasMatch(name?.trim() ?? ''),
+          ),
         ) ??
         firstGameInfo(eventNames)
             ?.split('-')
@@ -11567,7 +11582,7 @@ class _BoardArea extends ConsumerWidget {
         firstGameInfo([gameSummary?.roundName, gameSummary?.roundLabel]) ??
         (pgnRound == null
             ? null
-            : RegExp(r'^\d').hasMatch(pgnRound)
+            : _kLeadingDigitPattern.hasMatch(pgnRound)
             ? 'Round $pgnRound'
             : pgnRound);
     // On a phone the app bar names the game and the menu holds the rest,
@@ -12298,7 +12313,7 @@ class _BoardWithAnnotations extends ConsumerWidget {
         ),
       );
       final now =
-          live.lastMoveTime == null
+          live.lastMoveTime == null || !TickerMode.valuesOf(context).enabled
               ? null
               : ref.watch(
                 dateTimeProvider.select((state) => state.valueOrNull),
@@ -12662,7 +12677,7 @@ List<cg.Shape> _enginePvArrowShapes({
 String _firstPvMove(String moves) {
   final trimmed = moves.trim();
   if (trimmed.isEmpty) return '';
-  final separator = trimmed.indexOf(RegExp(r'\s'));
+  final separator = trimmed.indexOf(_kSingleWhitespacePattern);
   return separator < 0 ? trimmed : trimmed.substring(0, separator);
 }
 
@@ -13218,7 +13233,17 @@ class DesktopBoardPlayerHeader extends HookConsumerWidget {
     return ClickCursor(
       child: GestureDetector(
         behavior: HitTestBehavior.opaque,
-        onTap: () => _openPlayer(ref),
+        onTap:
+            () => _openPlayer(
+              ref,
+              showEventScoreCard:
+                  viewSource == ChessboardView.tour &&
+                  _canOpenEventPlayerGames &&
+                  (boardArgs?.eventBroadcastId != null ||
+                      boardArgs?.eventGamesKey != null ||
+                      boardArgs?.eventPlayerScope != null ||
+                      boardArgs?.eventGames.isNotEmpty == true),
+            ),
         child: body,
       ),
     );
@@ -13598,6 +13623,23 @@ class DesktopBoardPlayerHeader extends HookConsumerWidget {
     }
 
     ref.read(chessboardViewFromProviderNew.notifier).state = viewSource;
+    if (eventGame.source == GameSource.supabase &&
+        eventGame.tourId.trim().isNotEmpty &&
+        viewSource == ChessboardView.tour) {
+      final selected = ref.read(selectedBroadcastModelProvider);
+      openEventPlayerScoreCard(
+        ref,
+        player,
+        tourId: eventGame.tourId,
+        broadcast:
+            selected?.id == boardArgs?.eventBroadcastId ? selected : null,
+        games: _scoreCardGamesContextForBoardTap(eventGame, boardArgs)
+            .where((row) => row.tourId == eventGame.tourId)
+            .toList(growable: false),
+        accessContext: boardArgs?.sourceAccessContext,
+      );
+      return;
+    }
     ref.read(scoreCardHasEventContextProvider.notifier).state = true;
     ref.read(scoreCardPlayerProfileDataSourceProvider.notifier).state =
         profileSource;
@@ -14141,10 +14183,11 @@ class _PlayerClock extends StatelessWidget {
     final countdownActive =
         hasLive && liveCountdownActive && liveLastMoveTime != null;
 
-    return SingleMotionBuilder(
-      value: isToMove && result == null ? 1.0 : 0.0,
-      motion: DesktopMotion.layout,
-      builder: (context, t, _) {
+    return RepaintBoundary(
+      child: SingleMotionBuilder(
+        value: isToMove && result == null ? 1.0 : 0.0,
+        motion: DesktopMotion.layout,
+        builder: (context, t, _) {
         final bg = Color.lerp(
           kBlack2Color,
           kPrimaryColor.withValues(alpha: 0.18),
@@ -14250,6 +14293,7 @@ class _PlayerClock extends StatelessWidget {
           ),
         );
       },
+      ),
     );
   }
 }
@@ -14278,7 +14322,7 @@ class _ClockText extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     var display = fallbackText;
-    if (countdownActive) {
+    if (countdownActive && TickerMode.valuesOf(context).enabled) {
       final now = ref.watch(
         dateTimeProvider.select((async) => async.valueOrNull),
       );
@@ -14360,6 +14404,21 @@ String _moveLabel(List<_Ply> history, int cursor) {
 /// the dartchess gameId fallback. Lichess game ids are exactly 8
 /// alphanumeric characters; broadcast URLs encode them as the last
 /// segment.
+final RegExp _kEventSlugPattern = RegExp(r'^[a-z0-9]+(?:-[a-z0-9]+)+$');
+final RegExp _kLeadingDigitPattern = RegExp(r'^\d');
+final RegExp _kSingleWhitespacePattern = RegExp(r'\s');
+final RegExp _kWhitespaceRunPattern = RegExp(r'\s+');
+final RegExp _kLichessIdPattern = RegExp(r'^[a-zA-Z0-9]{8}$');
+final RegExp _kLichessUrlPattern = RegExp(
+  r'lichess\.org/([a-zA-Z0-9]{8})(?:[/?#]|$)',
+);
+final RegExp _kLichessBroadcastPattern = RegExp(
+  r'lichess\.org/broadcast/[^/]+/[^/]+/[a-zA-Z0-9]{8}/([a-zA-Z0-9]{8})',
+);
+final RegExp _kMoveSignatureStripPattern = RegExp(r'[+#]');
+final RegExp _kCalCommentPattern = RegExp(r'\[%cal\s+([^\]]+)\]');
+final RegExp _kCslCommentPattern = RegExp(r'\[%csl\s+([^\]]+)\]');
+
 String? _extractLichessGameId(Map<String, String> headers) {
   final candidates = <String?>[
     headers['LichessId'],
@@ -14369,18 +14428,13 @@ String? _extractLichessGameId(Map<String, String> headers) {
     headers['SiteUrl'],
     headers['Source'],
   ];
-  final idRegex = RegExp(r'^[a-zA-Z0-9]{8}$');
-  final urlRegex = RegExp(r'lichess\.org/([a-zA-Z0-9]{8})(?:[/?#]|$)');
-  final broadcastRegex = RegExp(
-    r'lichess\.org/broadcast/[^/]+/[^/]+/[a-zA-Z0-9]{8}/([a-zA-Z0-9]{8})',
-  );
   for (final candidate in candidates) {
     if (candidate == null || candidate.isEmpty) continue;
     final trimmed = candidate.trim();
-    final broadcastMatch = broadcastRegex.firstMatch(trimmed);
+    final broadcastMatch = _kLichessBroadcastPattern.firstMatch(trimmed);
     if (broadcastMatch != null) return broadcastMatch.group(1);
-    if (idRegex.hasMatch(trimmed)) return trimmed;
-    final m = urlRegex.firstMatch(trimmed);
+    if (_kLichessIdPattern.hasMatch(trimmed)) return trimmed;
+    final m = _kLichessUrlPattern.firstMatch(trimmed);
     if (m != null) return m.group(1);
   }
   return null;
@@ -14400,7 +14454,9 @@ String? _extractLichessSiteUrl(Map<String, String> headers) {
 /// or the Edge Function will return null.
 String _buildMovesSignature(List<String> moveSans) {
   final normalized =
-      moveSans.map((san) => san.replaceAll(RegExp(r'[+#]'), '')).toList();
+      moveSans
+          .map((san) => san.replaceAll(_kMoveSignatureStripPattern, ''))
+          .toList();
   return '${normalized.length}:${normalized.join('|')}';
 }
 
@@ -14514,10 +14570,8 @@ Color _pgnAnnotationColor(String code) {
 Iterable<cg.Shape> _shapesFromPgnComments(List<String> comments) {
   if (comments.isEmpty) return const [];
   final shapes = <cg.Shape>[];
-  final calRegex = RegExp(r'\[%cal\s+([^\]]+)\]');
-  final cslRegex = RegExp(r'\[%csl\s+([^\]]+)\]');
   for (final comment in comments) {
-    for (final match in calRegex.allMatches(comment)) {
+    for (final match in _kCalCommentPattern.allMatches(comment)) {
       final content = match.group(1);
       if (content == null) continue;
       for (final raw in content.split(',')) {
@@ -14537,7 +14591,7 @@ Iterable<cg.Shape> _shapesFromPgnComments(List<String> comments) {
         } catch (_) {}
       }
     }
-    for (final match in cslRegex.allMatches(comment)) {
+    for (final match in _kCslCommentPattern.allMatches(comment)) {
       final content = match.group(1);
       if (content == null) continue;
       for (final raw in content.split(',')) {
@@ -14580,7 +14634,7 @@ _GameEndingData? _gameEndingFor(String result, Position position) {
   // form mobile already expects. Avoids the failure mode where an
   // unusual PGN header silently dropped end-game rendering.
   final normalised = result
-      .replaceAll(RegExp(r'\s+'), '')
+      .replaceAll(_kWhitespaceRunPattern, '')
       .replaceAll('½', '1/2');
   if (normalised.isEmpty || normalised == '*') return null;
   final board = position.board;
@@ -14856,26 +14910,20 @@ class _AnimatedPeaceIconState extends State<_AnimatedPeaceIcon> {
           child: Container(
             width: containerSize,
             height: containerSize,
-            decoration: const BoxDecoration(
+            decoration: BoxDecoration(
               color: Colors.white,
               shape: BoxShape.circle,
-              boxShadow: [
-                BoxShadow(
-                  color: Color(0x33000000),
-                  blurRadius: 2,
-                  offset: Offset(0, 1),
-                ),
-              ],
+              border: Border.all(
+                color: const Color(0x33000000),
+                width: 0.75,
+              ),
             ),
             child: Center(
-              child: ColorFiltered(
-                colorFilter: const ColorFilter.mode(
-                  Colors.black,
-                  BlendMode.srcIn,
-                ),
-                child: Text(
-                  '🕊️',
-                  style: TextStyle(fontSize: containerSize * 0.6),
+              child: Text(
+                '🕊️',
+                style: TextStyle(
+                  fontSize: containerSize * 0.6,
+                  foreground: _kBlackDovePaint,
                 ),
               ),
             ),
@@ -14886,8 +14934,12 @@ class _AnimatedPeaceIconState extends State<_AnimatedPeaceIcon> {
   }
 }
 
+final Paint _kBlackDovePaint =
+    Paint()
+      ..colorFilter = const ColorFilter.mode(Colors.black, BlendMode.srcIn);
+
 String _fenPositionKey(String fen) {
-  final parts = fen.trim().split(RegExp(r'\s+'));
+  final parts = fen.trim().split(_kWhitespaceRunPattern);
   if (parts.length < 4) return fen.trim();
   return parts.take(4).join(' ');
 }
@@ -15066,8 +15118,30 @@ String? _nonBlank(String? value) {
 }
 
 ChessMovePointer? _pointerForInitialFen(ChessGame game, String? initialFen) {
-  final targetKey = _nullableFenPositionKey(initialFen);
-  if (targetKey == null) return null;
+  final key = _nullableFenPositionKey(initialFen);
+  if (key == null) return null;
+  final exact = _pointerForPositionKey(game, key);
+  if (exact != null || key.endsWith(' -')) return exact;
+
+  // A shared FEN can record a double pawn push even when nobody can take
+  // en passant. The replay stores only legal captures. Let the chess rules
+  // decide whether the square matters, without changing the search URL.
+  try {
+    final position = Chess.fromSetup(
+      Setup.parseFen('$key 0 1'),
+      ignoreImpossibleCheck: true,
+    );
+    final replayKey = _fenPositionKey(position.fen);
+    if (replayKey.endsWith(' -')) {
+      return _pointerForPositionKey(game, replayKey);
+    }
+  } on Exception {
+    // An unrecognized setup still has its original exact-match behavior.
+  }
+  return null;
+}
+
+ChessMovePointer? _pointerForPositionKey(ChessGame game, String targetKey) {
   if (_fenPositionKey(game.startingFen) == targetKey) return const <int>[];
 
   for (var i = 0; i < game.mainline.length; i++) {

@@ -30,9 +30,6 @@ const kChesscomEventsPage = SitePageDocument(
       'Explore documented Chess.com tournament results, winners, prize recipients '
       'and available ChessEver games. Reported awards do not confirm payment.',
   blocks: [
-    SiteParagraph([
-      SiteSpan('Backfill in progress. Totals cover documented awards only.'),
-    ]),
     SiteLinks([
       SiteLink(label: 'All ChessEver events', href: '/events'),
       SiteLink(label: 'Player earnings', href: '/events/chesscom/earnings'),

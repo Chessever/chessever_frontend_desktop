@@ -463,6 +463,23 @@ class _NotationLadderViewState extends State<NotationLadderView> {
   // (PGN reloaded, mainline length grew, etc.). We can't use ChessGame
   // identity because callers may rebuild the same logical game.
   String? _lastTreeSignature;
+  ChessLine? _treeSignatureMainline;
+  int _collapseEpoch = 0;
+  ChessGame? _visibleOrderGame;
+  int _visibleOrderCollapseEpoch = -1;
+  Set<String> _visibleOrderForcedOpenIds = const <String>{};
+  int? _visibleOrderAutoCollapseDepth;
+  int? _visibleOrderAutoCollapseThreshold;
+  bool? _visibleOrderRawPgnMode;
+  List<ChessMovePointer> _cachedVisibleMoveOrder = const <ChessMovePointer>[];
+  List<RenderedNotationMovePosition>? _cachedRenderedPositions;
+  Size? _cachedRenderedRootSize;
+  String? _cachedRenderedSignature;
+  int _cachedRenderedCollapseEpoch = -1;
+  bool? _cachedRenderedAnnotationsHidden;
+  bool _renderedOrderPublishScheduled = false;
+  List<ChessMovePointer> _pendingRenderedFallbackOrder =
+      const <ChessMovePointer>[];
   NotationLayoutMode _layoutMode = NotationLayoutMode.ladder;
   bool _annotationsHidden = false;
 
@@ -570,6 +587,7 @@ class _NotationLadderViewState extends State<NotationLadderView> {
     if (old.game.gameId != widget.game.gameId ||
         old.game.startingFen != widget.game.startingFen) {
       _inlineMoveCache.clear();
+      _cachedRenderedPositions = null;
       _rowCache.clear();
       _activeSlotKey = null;
     }
@@ -591,12 +609,14 @@ class _NotationLadderViewState extends State<NotationLadderView> {
     setState(() {
       _layoutMode = controller.value;
       _activeKey = GlobalKey();
+      _cachedRenderedPositions = null;
     });
     _scrollActiveIntoView();
   }
 
   void _toggleCollapsed(String id, bool defaultCollapsed) {
     setState(() {
+      _collapseEpoch++;
       if (defaultCollapsed) {
         // Default state is collapsed → toggle "manually expanded".
         if (_expanded.remove(id)) {
@@ -619,6 +639,7 @@ class _NotationLadderViewState extends State<NotationLadderView> {
 
   void _collapseAllVariations() {
     setState(() {
+      _collapseEpoch++;
       _expanded.clear();
       _collapsed.clear();
       _collapsed.addAll(_allCollapsibleVariationIds(widget.game.mainline));
@@ -627,6 +648,7 @@ class _NotationLadderViewState extends State<NotationLadderView> {
 
   void _expandAllVariations() {
     setState(() {
+      _collapseEpoch++;
       _collapsed.clear();
       _expanded.clear();
       _expanded.addAll(_allCollapsibleVariationIds(widget.game.mainline));
@@ -737,46 +759,74 @@ class _NotationLadderViewState extends State<NotationLadderView> {
   ) {
     final controller = widget.visibleMoveOrderController;
     if (controller == null) return;
+    _pendingRenderedFallbackOrder = fallbackOrder;
+    if (_renderedOrderPublishScheduled) return;
+    _renderedOrderPublishScheduled = true;
     WidgetsBinding.instance.addPostFrameCallback((_) {
+      _renderedOrderPublishScheduled = false;
       if (!mounted || _layoutMode != NotationLayoutMode.inline) return;
+      final fallback = _pendingRenderedFallbackOrder;
       final rootContext = _inlineNotationKey.currentContext;
       if (rootContext == null) {
-        _publishVisibleMoveOrder(fallbackOrder);
+        _cachedRenderedPositions = null;
+        _publishVisibleMoveOrder(fallback);
         return;
       }
       final rootBox = rootContext.findRenderObject();
       if (rootBox is! RenderBox || !rootBox.hasSize) {
-        _publishVisibleMoveOrder(fallbackOrder);
+        _cachedRenderedPositions = null;
+        _publishVisibleMoveOrder(fallback);
         return;
       }
 
-      final positions = <RenderedNotationMovePosition>[];
-      void visit(Element element) {
-        final elementWidget = element.widget;
-        if (elementWidget is _InlineMove) {
-          final box = element.renderObject;
-          if (box is RenderBox && box.hasSize) {
-            final topLeft = box.localToGlobal(Offset.zero, ancestor: rootBox);
-            final center = topLeft + box.size.center(Offset.zero);
-            positions.add(
-              RenderedNotationMovePosition(
-                pointer: elementWidget.pointer,
-                centerX: center.dx,
-                centerY: center.dy,
-              ),
-            );
+      // Reuse the measured inline move coordinates while the tree shape,
+      // collapse state, annotation visibility, and root box size are unchanged:
+      // stepping through plies never moves any chip's (x, y) coordinates and
+      // shouldn't walk the entire Element tree + call localToGlobal 200 times.
+      final size = rootBox.size;
+      final annotationsHidden = _effectiveAnnotationsHidden;
+      List<RenderedNotationMovePosition> positions;
+      if (_cachedRenderedPositions != null &&
+          _cachedRenderedRootSize == size &&
+          _cachedRenderedSignature == _lastTreeSignature &&
+          _cachedRenderedCollapseEpoch == _collapseEpoch &&
+          _cachedRenderedAnnotationsHidden == annotationsHidden) {
+        positions = _cachedRenderedPositions!;
+      } else {
+        positions = <RenderedNotationMovePosition>[];
+        void visit(Element element) {
+          final elementWidget = element.widget;
+          if (elementWidget is _InlineMove) {
+            final box = element.renderObject;
+            if (box is RenderBox && box.hasSize) {
+              final topLeft = box.localToGlobal(Offset.zero, ancestor: rootBox);
+              final center = topLeft + box.size.center(Offset.zero);
+              positions.add(
+                RenderedNotationMovePosition(
+                  pointer: elementWidget.pointer,
+                  centerX: center.dx,
+                  centerY: center.dy,
+                ),
+              );
+            }
           }
+          element.visitChildElements(visit);
         }
-        element.visitChildElements(visit);
+
+        rootContext.visitChildElements(visit);
+        _cachedRenderedPositions = positions;
+        _cachedRenderedRootSize = size;
+        _cachedRenderedSignature = _lastTreeSignature;
+        _cachedRenderedCollapseEpoch = _collapseEpoch;
+        _cachedRenderedAnnotationsHidden = annotationsHidden;
       }
 
-      rootContext.visitChildElements(visit);
       final renderedOrder = renderedNotationVerticalMoveOrder(
         positions: positions,
         activePointer: widget.activePointer,
       );
       _publishVisibleMoveOrder(
-        renderedOrder.isEmpty ? fallbackOrder : renderedOrder,
+        renderedOrder.isEmpty ? fallback : renderedOrder,
       );
     });
   }
@@ -798,12 +848,22 @@ class _NotationLadderViewState extends State<NotationLadderView> {
       widget.game.metadata['Result'] as String?,
     );
 
-    // Drop manual collapse state when the tree shape changes.
-    final signature = _treeSignature(mainline);
-    if (signature != _lastTreeSignature) {
-      _lastTreeSignature = signature;
-      _collapsed.clear();
-      _expanded.clear();
+    // Drop manual collapse state when the tree shape changes. Cache by
+    // mainline identity so stepping plies doesn't re-walk the entire tree.
+    final String signature;
+    if (identical(_treeSignatureMainline, mainline) &&
+        _lastTreeSignature != null) {
+      signature = _lastTreeSignature!;
+    } else {
+      signature = _treeSignature(mainline);
+      _treeSignatureMainline = mainline;
+      if (signature != _lastTreeSignature) {
+        _lastTreeSignature = signature;
+        _collapseEpoch++;
+        _collapsed.clear();
+        _expanded.clear();
+        _cachedRenderedPositions = null;
+      }
     }
     if (!identical(_indexedMainline, mainline) ||
         _indexedStartingFen != widget.game.startingFen ||
@@ -824,18 +884,37 @@ class _NotationLadderViewState extends State<NotationLadderView> {
 
     // Variations whose head-pointer-id is on the active pointer's path
     // are always force-expanded so the user's cursor cannot hide inside
-    // a collapsed branch. Computed each build from the current tree.
+    // a collapsed branch. Reuse the cached move order when neither the game
+    // tree nor the effective collapse set changed (true on every mainline ply).
     final forcedOpenIds = _ancestorVariationIds(widget.activePointer);
-    final visibleMoveOrder = visibleNotationMoveOrder(
-      game: widget.game,
-      activePointer: widget.activePointer,
-      forcedOpenIds: forcedOpenIds,
-      collapsedIds: _collapsed,
-      expandedIds: _expanded,
-      autoCollapseDepth: autoCollapseDepth,
-      autoCollapseMoveThreshold: widget.autoCollapseMoveThreshold,
-      mainlineOnly: widget.rawPgnMode,
-    );
+    final List<ChessMovePointer> visibleMoveOrder;
+    if (identical(_visibleOrderGame, widget.game) &&
+        _visibleOrderCollapseEpoch == _collapseEpoch &&
+        _visibleOrderAutoCollapseDepth == autoCollapseDepth &&
+        _visibleOrderAutoCollapseThreshold ==
+            widget.autoCollapseMoveThreshold &&
+        _visibleOrderRawPgnMode == widget.rawPgnMode &&
+        setEquals(_visibleOrderForcedOpenIds, forcedOpenIds)) {
+      visibleMoveOrder = _cachedVisibleMoveOrder;
+    } else {
+      visibleMoveOrder = visibleNotationMoveOrder(
+        game: widget.game,
+        activePointer: widget.activePointer,
+        forcedOpenIds: forcedOpenIds,
+        collapsedIds: _collapsed,
+        expandedIds: _expanded,
+        autoCollapseDepth: autoCollapseDepth,
+        autoCollapseMoveThreshold: widget.autoCollapseMoveThreshold,
+        mainlineOnly: widget.rawPgnMode,
+      );
+      _visibleOrderGame = widget.game;
+      _visibleOrderCollapseEpoch = _collapseEpoch;
+      _visibleOrderForcedOpenIds = forcedOpenIds;
+      _visibleOrderAutoCollapseDepth = autoCollapseDepth;
+      _visibleOrderAutoCollapseThreshold = widget.autoCollapseMoveThreshold;
+      _visibleOrderRawPgnMode = widget.rawPgnMode;
+      _cachedVisibleMoveOrder = visibleMoveOrder;
+    }
     if (_layoutMode == NotationLayoutMode.inline) {
       _scheduleRenderedInlineMoveOrderPublish(visibleMoveOrder);
     } else {
@@ -4488,8 +4567,19 @@ class _LadderChipState extends State<_LadderChip>
 
     final chip = ClickCursor(
       child: MouseRegion(
-        onEnter: (_) => setStateAfterPointerEvent(() => _hovered = true),
-        onExit: (_) => setStateAfterPointerEvent(() => _hovered = false),
+        onEnter: (_) {
+          if (!scrollHoverSuppressed && !_hovered) {
+            setStateAfterPointerEvent(() => _hovered = true);
+          }
+        },
+        onHover: (_) {
+          if (!scrollHoverSuppressed && !_hovered) {
+            setStateAfterPointerEvent(() => _hovered = true);
+          }
+        },
+        onExit: (_) {
+          if (_hovered) setStateAfterPointerEvent(() => _hovered = false);
+        },
         child: GestureDetector(
           onTap: widget.onTap,
           onLongPressStart:

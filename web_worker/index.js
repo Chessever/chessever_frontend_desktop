@@ -1,5 +1,6 @@
 import { GIFT_CHECKOUT_PATH, relayGiftCheckout } from './gift_checkout.js';
 import { relayRankings } from './rankings_relay.js';
+import { appRatings } from './app_ratings.js';
 import { handleSignInPreview } from './signin_preview.js';
 import { legacyEventsRedirect } from './legacy_events_redirect.js';
 import { isApexAppPage, isDocumentRequest, publicRedirect, requiresWebsite } from './public_routes.js';
@@ -7,7 +8,7 @@ import { eventDocument, loadEventDocument } from './events_ssr.js';
 
 // app.chessever.com: the Flutter web build is served straight from static
 // assets; this script only runs for /_img, /_broadcast/, /_rankings/, the sign-in preview
-// API, Events documents and redirects, /webapp and the content-hashed build files (run_worker_first in
+// API, Events documents and redirects, /games/search, /webapp and the content-hashed build files (run_worker_first in
 // wrangler.web.jsonc).
 //
 // The same build is also served at chessever.com/webapp/. The chessever.com
@@ -125,8 +126,9 @@ async function route(request, url, env, ctx) {
   if (url.pathname.startsWith('/api/signin-preview/')) {
     return handleSignInPreview(request, env, ctx);
   }
+  if (url.pathname === '/_rankings/app-ratings') return appRatings(request, ctx);
   if (url.pathname.startsWith('/_rankings/')) {
-    return relayRankings(request, url, env.RANKINGS_SITE);
+    return relayRankings(request, url, env.RANKINGS_SITE, env.RANKING_SEARCH_LIMITER);
   }
   if (url.pathname === '/_img') return relayImage(request, url, ctx);
   if (url.pathname.startsWith(BROADCAST_RELAY_PREFIX)) {
@@ -144,7 +146,7 @@ async function route(request, url, env, ctx) {
 
 async function serveAppDocument(request, url, env) {
   const event = env.RANKINGS_SITE && eventDocument(request, url);
-  if (!event) return serveAsset(request, env);
+  if (!event) return serveAsset(request, env, url.pathname.replace(/\/$/, ''));
 
   // The HTML includes current event data even when index.html itself is unchanged.
   const headers = new Headers(request.headers);
@@ -180,7 +182,7 @@ async function serveAppDocument(request, url, env) {
   return response;
 }
 
-async function serveAsset(request, env) {
+async function serveAsset(request, env, documentPath) {
   const asset = await env.ASSETS.fetch(request);
   const path = new URL(request.url).pathname;
   const build = BUILD_PATH.test(path);
@@ -194,6 +196,13 @@ async function serveAsset(request, env) {
   const response = new Response(asset.body, asset);
   for (const [name, value] of Object.entries(ASSET_HEADERS)) {
     response.headers.set(name, value);
+  }
+  // Keep the website's search policy across mounts. At apex the requested
+  // path is already mapped to /index.html for the asset fetch.
+  if (documentPath === '/games/search' && isDocumentRequest(request) &&
+      (asset.status === 304 || (asset.ok && asset.headers.get('Content-Type')?.startsWith('text/html')))) {
+    response.headers.set('X-Robots-Tag', 'noindex, follow');
+    response.headers.append('Link', '<https://chessever.com/games/search>; rel="canonical"');
   }
   // A 304 refreshes the stored headers, so it carries the policy too.
   if (build && HASHED_NAME.test(path) && (asset.ok || asset.status === 304)) {

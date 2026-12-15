@@ -1,6 +1,5 @@
 import 'dart:math' as math;
 
-import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
@@ -162,6 +161,7 @@ MosaicLayout layoutMosaic({
   required int faceCount,
   double tilt = 0,
   double targetCell = 52,
+  bool loop = true,
 }) {
   final count = math.max(1, faceCount);
   final sinT = math.sin(tilt.abs());
@@ -176,8 +176,11 @@ MosaicLayout layoutMosaic({
   final cell = math.max(4.0, (usable - (rows - 1) * _kCellSpacing) / rows);
   final step = cell + _kCellSpacing;
   final patternWidth = count * step;
-  // Enough columns to cover the box and one more full pattern beyond it.
-  final columns = ((size.width + patternWidth) / step).ceil() + 2;
+  // When drifting, build enough columns to cover the box plus one full pattern
+  // beyond it; when static (e.g. the 34x34 sticky toolbar dock chip), cover
+  // only the visible box so we don't mount dozens of offscreen image widgets.
+  final columns =
+      ((size.width + (loop ? patternWidth : 0)) / step).ceil() + 2;
   // Rows start their faces this far along the list.
   final rowShift = math.max(1, (count / rows).ceil());
   final cells = <MosaicCell>[];
@@ -227,6 +230,7 @@ class DesktopFavoritesMosaic extends ConsumerStatefulWidget {
     this.animate = false,
     this.tilt = kMosaicTilt,
     this.feather = true,
+    this.featherColor = kBlack2Color,
     this.targetCell = 52,
   });
 
@@ -235,6 +239,10 @@ class DesktopFavoritesMosaic extends ConsumerStatefulWidget {
   final bool animate;
   final double tilt;
   final bool feather;
+
+  /// Surface colour the feather dissolves into (avoids an offscreen ShaderMask
+  /// saveLayer on every scroll frame).
+  final Color featherColor;
   final double targetCell;
 
   @override
@@ -248,21 +256,21 @@ class _DesktopFavoritesMosaicState extends ConsumerState<DesktopFavoritesMosaic>
     vsync: this,
     duration: _kDriftLoop,
   );
+  bool _hasAnimated = false;
 
-  static const _ramp = LinearGradient(
-    colors: [
-      Color(0x00FFFFFF),
-      Color(0x0DFFFFFF),
-      Color(0x33FFFFFF),
-      Color(0x73FFFFFF),
-      Color(0xB3FFFFFF),
-      Color(0xE6FFFFFF),
-      Color(0xFFFFFFFF),
-      Color(0xFFFFFFFF),
-      Color(0x00FFFFFF),
-    ],
-    stops: [0, 0.08, 0.18, 0.3, 0.42, 0.54, 0.66, 0.9, 1],
-  );
+  void _syncDrift() {
+    if (MediaQuery.disableAnimationsOf(context)) {
+      _drift
+        ..stop()
+        ..value = 0;
+    } else if (widget.animate) {
+      _hasAnimated = true;
+      // Resumes from where a paused drift stopped.
+      if (!_drift.isAnimating) _drift.repeat();
+    } else {
+      _drift.stop();
+    }
+  }
 
   @override
   void didChangeDependencies() {
@@ -274,19 +282,6 @@ class _DesktopFavoritesMosaicState extends ConsumerState<DesktopFavoritesMosaic>
   void didUpdateWidget(DesktopFavoritesMosaic oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.animate != widget.animate) _syncDrift();
-  }
-
-  void _syncDrift() {
-    if (MediaQuery.disableAnimationsOf(context)) {
-      _drift
-        ..stop()
-        ..value = 0;
-    } else if (widget.animate) {
-      // Resumes from where a paused drift stopped.
-      if (!_drift.isAnimating) _drift.repeat();
-    } else {
-      _drift.stop();
-    }
   }
 
   @override
@@ -321,6 +316,7 @@ class _DesktopFavoritesMosaicState extends ConsumerState<DesktopFavoritesMosaic>
             faceCount: count,
             tilt: widget.tilt,
             targetCell: widget.targetCell,
+            loop: widget.animate || _hasAnimated,
           );
           final strip = RepaintBoundary(
             child: Stack(
@@ -379,10 +375,35 @@ class _DesktopFavoritesMosaicState extends ConsumerState<DesktopFavoritesMosaic>
       ),
     );
     if (widget.feather) {
-      mosaic = ShaderMask(
-        blendMode: BlendMode.dstIn,
-        shaderCallback: _ramp.createShader,
-        child: mosaic,
+      final surface = widget.featherColor;
+      // Paint a foreground gradient matching the opaque tile surface instead
+      // of a dstIn ShaderMask, eliminating an offscreen saveLayer on every
+      // scroll frame in Skwasm.
+      mosaic = Stack(
+        fit: StackFit.expand,
+        children: [
+          mosaic,
+          IgnorePointer(
+            child: DecoratedBox(
+              decoration: BoxDecoration(
+                gradient: LinearGradient(
+                  colors: [
+                    surface,
+                    surface.withValues(alpha: 0.95),
+                    surface.withValues(alpha: 0.8),
+                    surface.withValues(alpha: 0.55),
+                    surface.withValues(alpha: 0.3),
+                    surface.withValues(alpha: 0.1),
+                    surface.withValues(alpha: 0.0),
+                    surface.withValues(alpha: 0.0),
+                    surface,
+                  ],
+                  stops: const [0, 0.08, 0.18, 0.3, 0.42, 0.54, 0.66, 0.9, 1],
+                ),
+              ),
+            ),
+          ),
+        ],
       );
     }
     return RepaintBoundary(child: mosaic);

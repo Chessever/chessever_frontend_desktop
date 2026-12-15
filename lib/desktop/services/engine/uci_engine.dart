@@ -10,6 +10,7 @@ import 'package:path_provider/path_provider.dart';
 import 'package:chessever/desktop/services/engine/stockfish_version.dart';
 import 'package:chessever/desktop/services/mac_app_store.dart';
 import 'package:chessever/utils/host_platform.dart';
+import 'package:chessever/desktop/services/engine/direct_line_process.dart';
 import 'package:chessever/web/web_engine_process_stub.dart'
     if (dart.library.js_interop) 'package:chessever/web/web_engine_process.dart';
 
@@ -234,10 +235,13 @@ class UciEngine {
   static const _engineOutputDecoder = Utf8Decoder(allowMalformed: true);
 
   void _bindProcessStreams() {
-    _stdoutSub = _process.stdout
-        .transform(_engineOutputDecoder)
-        .transform(const LineSplitter())
-        .listen(
+    final Stream<String> stdoutStream =
+        _process is DirectLineProcess
+            ? _process.stdoutLines
+            : _process.stdout
+                .transform(_engineOutputDecoder)
+                .transform(const LineSplitter());
+    _stdoutSub = stdoutStream.listen(
           _stdoutLines.add,
           onError: (Object e) {
             if (kDebugMode) debugPrint('UCI stdout error: $e');

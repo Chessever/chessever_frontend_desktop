@@ -1,8 +1,9 @@
 import 'dart:async';
+import 'dart:collection';
 import 'dart:math' as math;
 
 import 'package:chessground/chessground.dart' as cg;
-import 'package:country_flags/country_flags.dart';
+import 'package:chessever/widgets/raster_country_flag.dart';
 import 'package:dartchess/dartchess.dart';
 import 'package:fast_immutable_collections/fast_immutable_collections.dart';
 import 'package:flutter/foundation.dart' show listEquals;
@@ -330,7 +331,12 @@ class _PlayActiveGameViewState extends ConsumerState<PlayActiveGameView> {
     }
 
     final sessionProvider = playSessionProviderFor(widget.tabId);
-    final state = ref.watch(sessionProvider);
+    // Watch only non-clock structural fields here. Clock ticks (up to 10 Hz
+    // in time trouble) only change whiteMillis/blackMillis/lastClockTick and
+    // are observed directly by the leaf _LivePlayClockChip widgets so ticks
+    // never rebuild the board, notation ladder, or analysis rail.
+    final state =
+        ref.watch(sessionProvider.select(_PlayBoardSnapshot.new)).state;
     final totalPlies = state.history.length;
     if (_lastHistoryLength != null && totalPlies < _lastHistoryLength!) {
       _reviewPly = null;
@@ -1559,8 +1565,6 @@ class _PlayerRow extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final isHuman = side == state.humanSide;
     final profile = ref.watch(playUserProfileProvider).valueOrNull;
-    final clockMs = side == Side.white ? state.whiteMillis : state.blackMillis;
-    final isActive = state.activeClock == side && !state.isGameOver;
     final label =
         isHuman
             ? (profile?.displayName.trim().isNotEmpty == true
@@ -1603,17 +1607,22 @@ class _PlayerRow extends ConsumerWidget {
             width: compact ? 30 : 42,
             height: compact ? 30 : 42,
             child: Center(
-              child: SizedBox(
-                width: compact ? 28 : 36,
-                height: compact ? 19 : 24,
-                child: ClipRRect(
-                  borderRadius: BorderRadius.circular(3),
-                  child:
-                      countryCode != null
-                          ? CountryFlag.fromCountryCode(countryCode)
-                          : Container(color: kBlack3Color),
-                ),
-              ),
+              child:
+                  countryCode != null
+                      ? RasterCountryFlag(
+                        countryCode,
+                        width: compact ? 28 : 36,
+                        height: compact ? 19 : 24,
+                        borderRadius: BorderRadius.circular(3),
+                      )
+                      : ClipRRect(
+                        borderRadius: BorderRadius.circular(3),
+                        child: SizedBox(
+                          width: compact ? 28 : 36,
+                          height: compact ? 19 : 24,
+                          child: const ColoredBox(color: kBlack3Color),
+                        ),
+                      ),
             ),
           ),
         SizedBox(width: compact ? 6 : 12),
@@ -1629,13 +1638,11 @@ class _PlayerRow extends ConsumerWidget {
                 mainAxisSize: MainAxisSize.min,
                 children: [
                   if (humanFed != null) ...[
-                    SizedBox(
+                    RasterCountryFlag(
+                      humanFed,
                       width: 20,
                       height: 14,
-                      child: ClipRRect(
-                        borderRadius: BorderRadius.circular(2),
-                        child: CountryFlag.fromCountryCode(humanFed),
-                      ),
+                      borderRadius: BorderRadius.circular(2),
                     ),
                     const SizedBox(width: 7),
                   ],
@@ -1685,13 +1692,42 @@ class _PlayerRow extends ConsumerWidget {
           ),
           SizedBox(width: compact ? 6 : 12),
         ],
-        _ClockChip(
-          key: ValueKey('play-clock-${side.name}'),
-          millis: clockMs,
-          active: isActive,
-          compact: compact,
-        ),
+        _LivePlayClockChip(tabId: tabId, side: side, compact: compact),
       ],
+    );
+  }
+}
+
+/// Leaf clock watcher isolated in its own [RepaintBoundary] so 1-10 Hz clock
+/// ticks repaint only this pill instead of rebuilding [PlayActiveGameView].
+class _LivePlayClockChip extends ConsumerWidget {
+  const _LivePlayClockChip({
+    required this.tabId,
+    required this.side,
+    required this.compact,
+  });
+
+  final String tabId;
+  final Side side;
+  final bool compact;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final (millis, active) = ref.watch(
+      playSessionProviderFor(tabId).select(
+        (s) => (
+          side == Side.white ? s.whiteMillis : s.blackMillis,
+          s.activeClock == side && !s.isGameOver,
+        ),
+      ),
+    );
+    return RepaintBoundary(
+      child: _ClockChip(
+        key: ValueKey('play-clock-${side.name}'),
+        millis: millis,
+        active: active,
+        compact: compact,
+      ),
     );
   }
 }
@@ -2007,34 +2043,53 @@ class _BoardInteractiveState extends ConsumerState<_BoardInteractive> {
         ref.watch(playThreatShownProvider) &&
         !state.isGameOver &&
         playThreatApplies(review.position, humanSide: state.humanSide);
-    final threatArrows =
+    final maxEngineArrows = engineSettings.getMaxArrowsOnBoard();
+    final threatFirstMoves =
         !threatShown
+            ? ''
+            : ref.watch(
+              boardEvalProvider(threatFenForBoardEval(shownFen)).select(
+                (s) => _pvFirstMovesKey(s.pvs, maxEngineArrows),
+              ),
+            );
+    final threatArrows =
+        threatFirstMoves.isEmpty
             ? const ISet<cg.Shape>.empty()
             : ISet<cg.Shape>(
               boardEnginePvArrowShapes(
                 fen: shownFen,
-                pvs: ref.watch(
-                  boardEvalProvider(
-                    threatFenForBoardEval(shownFen),
-                  ).select((s) => s.pvs),
-                ),
+                pvs: _pvsFromFirstMovesKey(threatFirstMoves),
                 settings: engineSettings,
                 threatMode: true,
               ),
             );
-    final engineArrows =
+    final engineFirstMoves =
         threatShown || modules.arrows != PlayHelpArrows.stockfish
+            ? ''
+            : ref.watch(
+              boardEvalProvider(shownFen).select(
+                (s) => _pvFirstMovesKey(s.pvs, maxEngineArrows),
+              ),
+            );
+    final engineArrows =
+        engineFirstMoves.isEmpty
             ? const ISet<cg.Shape>.empty()
             : ISet<cg.Shape>(
               boardEnginePvArrowShapes(
                 fen: shownFen,
-                pvs: ref.watch(
-                  boardEvalProvider(shownFen).select((s) => s.pvs),
-                ),
+                pvs: _pvsFromFirstMovesKey(engineFirstMoves),
                 settings: engineSettings,
               ),
             );
     final helpArrows = threatShown ? threatArrows : engineArrows;
+    final threeDClocks =
+        threeD && isLiveTip
+            ? ref.watch(
+              playSessionProviderFor(widget.tabId).select(
+                (s) => (white: s.whiteMillis, black: s.blackMillis),
+              ),
+            )
+            : null;
     // The player's own arrows that are legal moves here, for their evals.
     final ownArrows = <cg.Arrow>[
       if (modules.arrowEvals)
@@ -2094,8 +2149,8 @@ class _BoardInteractiveState extends ConsumerState<_BoardInteractive> {
                                       ? ''
                                       : '${state.botIdentity.elo}',
                               clock:
-                                  isLiveTip
-                                      ? formatClock(state.whiteMillis)
+                                  threeDClocks != null
+                                      ? formatClock(threeDClocks.white)
                                       : '',
                             ),
                             black: (
@@ -2108,8 +2163,8 @@ class _BoardInteractiveState extends ConsumerState<_BoardInteractive> {
                                       ? ''
                                       : '${state.botIdentity.elo}',
                               clock:
-                                  isLiveTip
-                                      ? formatClock(state.blackMillis)
+                                  threeDClocks != null
+                                      ? formatClock(threeDClocks.black)
                                       : '',
                             ),
                           ),
@@ -2876,21 +2931,119 @@ class _BotEngineStatus extends ConsumerWidget {
   }
 }
 
-// Session states are immutable, so a replay is cached on the state object it
-// was built from. Dragging the board-size handle or resizing the window
-// rebuilds the pane every frame without changing the state, and each build
-// used to replay the whole game twice (plus once more while reviewing).
-final Expando<ChessGame> _playNotationGameCache = Expando<ChessGame>(
-  'playNotationGame',
-);
-final Expando<_PlayReviewSnapshotCacheEntry> _playReviewSnapshotCache =
-    Expando<_PlayReviewSnapshotCacheEntry>('playReviewSnapshot');
+/// Non-clock structural view of [PlaySessionState]. Clock ticks (up to 10 Hz
+/// in time trouble) only mutate [whiteMillis], [blackMillis], and
+/// [lastClockTick], so watching this selector keeps the board, notation
+/// ladder, and analysis rail completely idle between moves.
+final class _PlayBoardSnapshot {
+  const _PlayBoardSnapshot(this.state);
 
-typedef _PlayReviewSnapshotCacheEntry =
-    ({int? reviewPly, _PlayReviewSnapshot snapshot});
+  final PlaySessionState state;
 
-ChessGame _playNotationGame(PlaySessionState state) =>
-    _playNotationGameCache[state] ??= _buildPlayNotationGame(state);
+  @override
+  bool operator ==(Object other) =>
+      other is _PlayBoardSnapshot &&
+      identical(state.history, other.state.history) &&
+      identical(
+        state.clockAfterMoveMillis,
+        other.state.clockAfterMoveMillis,
+      ) &&
+      identical(state.premoves, other.state.premoves) &&
+      state.position == other.state.position &&
+      state.startingFen == other.state.startingFen &&
+      state.humanSide == other.state.humanSide &&
+      state.botIdentity == other.state.botIdentity &&
+      state.config == other.state.config &&
+      state.activeClock == other.state.activeClock &&
+      state.engineThinking == other.state.engineThinking &&
+      state.engineReady == other.state.engineReady &&
+      state.engineStatus == other.state.engineStatus &&
+      state.engineFailed == other.state.engineFailed &&
+      state.endReason == other.state.endReason &&
+      state.outcome == other.state.outcome &&
+      state.lastMove == other.state.lastMove;
+
+  @override
+  int get hashCode => Object.hash(
+    identityHashCode(state.history),
+    state.activeClock,
+    state.engineThinking,
+    state.endReason,
+    state.lastMove,
+  );
+}
+
+final RegExp _playPvWhitespace = RegExp(r'\s');
+
+String _pvFirstMovesKey(List<BoardPv> pvs, int maxArrows) {
+  final count = math.min(maxArrows, pvs.length);
+  if (count <= 0) return '';
+  final buf = StringBuffer();
+  for (var i = 0; i < count; i++) {
+    if (i > 0) buf.write('\u0000');
+    final trimmed = pvs[i].moves.trim();
+    if (trimmed.isEmpty) continue;
+    final sep = trimmed.indexOf(_playPvWhitespace);
+    buf.write(sep < 0 ? trimmed : trimmed.substring(0, sep));
+  }
+  return buf.toString();
+}
+
+List<BoardPv> _pvsFromFirstMovesKey(String key) => <BoardPv>[
+  for (final move in key.split('\u0000'))
+    BoardPv(evaluation: 0, mate: null, moves: move),
+];
+
+// Key replays on the move list identity + immutable game metadata rather than
+// the PlaySessionState instance. Clock ticks create a new PlaySessionState
+// every 100 ms–1 s while preserving the exact `history` and
+// `clockAfterMoveMillis` list references, so keying on list identity keeps
+// replays warm across clock ticks (and window resizes) without ever re-running
+// dartchess move validation and SAN generation.
+const int _kPlayReplayCacheCapacity = 16;
+
+typedef _PlayNotationCacheKey =
+    ({
+      List<String> history,
+      List<int?> clockAfterMoveMillis,
+      String startingFen,
+      Side humanSide,
+      String engineName,
+      String botName,
+      String timeControl,
+    });
+
+typedef _PlayReviewCacheKey =
+    ({List<String> history, String startingFen, int? reviewPly});
+
+final LinkedHashMap<_PlayNotationCacheKey, ChessGame> _playNotationGameCache =
+    LinkedHashMap<_PlayNotationCacheKey, ChessGame>();
+final LinkedHashMap<_PlayReviewCacheKey, _PlayReviewSnapshot>
+_playReviewSnapshotCache =
+    LinkedHashMap<_PlayReviewCacheKey, _PlayReviewSnapshot>();
+
+ChessGame _playNotationGame(PlaySessionState state) {
+  final key = (
+    history: state.history,
+    clockAfterMoveMillis: state.clockAfterMoveMillis,
+    startingFen: state.startingFen,
+    humanSide: state.humanSide,
+    engineName: state.config.engine.displayName,
+    botName: state.botIdentity.displayName,
+    timeControl: state.config.timeControlShorthand,
+  );
+  final cached = _playNotationGameCache.remove(key);
+  if (cached != null) {
+    _playNotationGameCache[key] = cached;
+    return cached;
+  }
+  final built = _buildPlayNotationGame(state);
+  _playNotationGameCache[key] = built;
+  while (_playNotationGameCache.length > _kPlayReplayCacheCapacity) {
+    _playNotationGameCache.remove(_playNotationGameCache.keys.first);
+  }
+  return built;
+}
 
 ChessGame _buildPlayNotationGame(PlaySessionState state) {
   final startingPosition = _playStartingPosition(state.startingFen);
@@ -3058,10 +3211,21 @@ _PlayReviewSnapshot _playReviewSnapshot(
   PlaySessionState state,
   int? reviewPly,
 ) {
-  final cached = _playReviewSnapshotCache[state];
-  if (cached != null && cached.reviewPly == reviewPly) return cached.snapshot;
+  final key = (
+    history: state.history,
+    startingFen: state.startingFen,
+    reviewPly: reviewPly,
+  );
+  final cached = _playReviewSnapshotCache.remove(key);
+  if (cached != null) {
+    _playReviewSnapshotCache[key] = cached;
+    return cached;
+  }
   final snapshot = _buildPlayReviewSnapshot(state, reviewPly);
-  _playReviewSnapshotCache[state] = (reviewPly: reviewPly, snapshot: snapshot);
+  _playReviewSnapshotCache[key] = snapshot;
+  while (_playReviewSnapshotCache.length > _kPlayReplayCacheCapacity) {
+    _playReviewSnapshotCache.remove(_playReviewSnapshotCache.keys.first);
+  }
   return snapshot;
 }
 

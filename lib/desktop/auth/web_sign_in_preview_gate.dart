@@ -4,6 +4,7 @@ import 'dart:math' as math;
 import 'package:chessever/desktop/auth/phone_visitor_dock.dart';
 import 'package:chessever/desktop/auth/web_sign_in_public_data.dart';
 import 'package:chessever/desktop/auth/web_sign_in_events_data.dart';
+import 'package:chessever/desktop/news/article_event_links.dart';
 import 'package:chessever/desktop/news/news_content.dart';
 import 'package:chessever/desktop/news/news_links.dart';
 import 'package:chessever/desktop/news/news_providers.dart';
@@ -60,6 +61,21 @@ class WebSignInPreviewGate extends StatefulWidget {
   State<WebSignInPreviewGate> createState() => _WebSignInPreviewGateState();
 }
 
+/// Public articles have no workspace navigator. Keep an internal event on
+/// the same app mount and browser tab, so Back can return to the article.
+Uri? publicArticleEventDestination(Uri target, Uri page, String mount) {
+  if (target.scheme != 'https' ||
+      target.host != 'chessever.com' ||
+      target.userInfo.isNotEmpty ||
+      target.port != 443 ||
+      target.hasQuery ||
+      target.hasFragment ||
+      !isArticleEventPath(target.path)) {
+    return null;
+  }
+  return webOwnUrl(page, target.path, mount);
+}
+
 class _PublicNewsPage extends StatelessWidget {
   const _PublicNewsPage({super.key, required this.link});
 
@@ -69,9 +85,18 @@ class _PublicNewsPage extends StatelessWidget {
   Widget build(BuildContext context) => ProviderScope(
     overrides: [
       desktopNewsSelectedArticleIdProvider.overrideWith((_) => link.key),
-      desktopEditorialLinkOpenerProvider.overrideWithValue(
-        (context, uri) => openSitePageInBrowser(context, uri),
-      ),
+      desktopEditorialLinkOpenerProvider.overrideWithValue((context, uri) {
+        final event = publicArticleEventDestination(
+          uri,
+          Uri.base,
+          webMountPath,
+        );
+        return openSitePageInBrowser(
+          context,
+          event ?? uri,
+          sameTab: event != null,
+        );
+      }),
     ],
     child: SafeArea(
       child: Consumer(

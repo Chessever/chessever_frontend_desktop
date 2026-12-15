@@ -30,6 +30,7 @@ import 'package:chessever/desktop/widgets/desktop_country_picker.dart';
 import 'package:chessever/desktop/widgets/desktop_search_field.dart';
 import 'package:chessever/desktop/widgets/game_view_mode_toggle.dart';
 import 'package:chessever/desktop/widgets/list_keyboard_scroll.dart';
+import 'package:chessever/desktop/widgets/live_cards_scroll_pause.dart';
 import 'package:chessever/desktop/widgets/motion_card.dart';
 import 'package:chessever/desktop/widgets/spring_scroll_physics.dart';
 import 'package:chessever/desktop/widgets/spring_tokens.dart';
@@ -53,7 +54,6 @@ import 'package:chessever/screens/group_event/providers/live_group_broadcast_id_
 import 'package:chessever/screens/standings/player_standing_model.dart';
 import 'package:chessever/screens/tour_detail/games_tour/models/games_tour_model.dart';
 import 'package:chessever/screens/tour_detail/games_tour/providers/games_list_view_mode_provider.dart';
-import 'package:chessever/screens/tour_detail/games_tour/providers/games_tour_provider.dart';
 import 'package:chessever/services/fide_photo_service.dart';
 import 'package:chessever/theme/app_theme.dart';
 import 'package:chessever/widgets/player_initials_avatar.dart';
@@ -533,7 +533,8 @@ class _CountryEventTileState extends ConsumerState<_CountryEventTile> {
 
   Future<void> _toggleFavorite() async {
     if (needsWebAccount &&
-        (!await requestWebAccount(context, 'save favorite events') || !mounted)) {
+        (!await requestWebAccount(context, 'save favorite events') ||
+            !mounted)) {
       return;
     }
     final event = widget.event;
@@ -564,8 +565,19 @@ class _CountryEventTileState extends ConsumerState<_CountryEventTile> {
       onOpen: _open,
       child: ClickCursor(
         child: MouseRegion(
-          onEnter: (_) => setState(() => _hovered = true),
-          onExit: (_) => setState(() => _hovered = false),
+          onEnter: (_) {
+            if (!scrollHoverSuppressed && !_hovered) {
+              setState(() => _hovered = true);
+            }
+          },
+          onHover: (_) {
+            if (!scrollHoverSuppressed && !_hovered) {
+              setState(() => _hovered = true);
+            }
+          },
+          onExit: (_) {
+            if (_hovered) setState(() => _hovered = false);
+          },
           child: GestureDetector(
             behavior: HitTestBehavior.opaque,
             onTap: _open,
@@ -853,7 +865,7 @@ class _CountrymenPlayersListState
   }
 }
 
-enum _PlayerContextAction { profile, scoreCard, favorite }
+enum _PlayerContextAction { profile, favorite }
 
 class _CountryPlayerTile extends ConsumerStatefulWidget {
   const _CountryPlayerTile({
@@ -894,10 +906,6 @@ class _CountryPlayerTileState extends ConsumerState<_CountryPlayerTile> {
     );
   }
 
-  void _openScoreCard() {
-    openPlayerScoreCard(ref, widget.player, fromTournamentContext: false);
-  }
-
   Future<void> _showContextMenu(Offset position) async {
     final picked = await showDesktopContextMenu<_PlayerContextAction>(
       context: context,
@@ -908,11 +916,6 @@ class _CountryPlayerTileState extends ConsumerState<_CountryPlayerTile> {
           value: _PlayerContextAction.profile,
           icon: Icons.person_outline_rounded,
           label: 'Open profile',
-        ),
-        const DesktopContextMenuItem(
-          value: _PlayerContextAction.scoreCard,
-          icon: Icons.badge_outlined,
-          label: 'Open score card',
         ),
         const DesktopContextMenuDivider(),
         DesktopContextMenuItem(
@@ -930,8 +933,6 @@ class _CountryPlayerTileState extends ConsumerState<_CountryPlayerTile> {
     switch (picked) {
       case _PlayerContextAction.profile:
         _openProfile();
-      case _PlayerContextAction.scoreCard:
-        _openScoreCard();
       case _PlayerContextAction.favorite:
         await widget.onFavoriteTap();
     }
@@ -944,8 +945,19 @@ class _CountryPlayerTileState extends ConsumerState<_CountryPlayerTile> {
     final hasFed = fed.isNotEmpty && fed.toUpperCase() != 'FID';
     return ClickCursor(
       child: MouseRegion(
-        onEnter: (_) => setState(() => _hovered = true),
-        onExit: (_) => setState(() => _hovered = false),
+        onEnter: (_) {
+          if (!scrollHoverSuppressed && !_hovered) {
+            setState(() => _hovered = true);
+          }
+        },
+        onHover: (_) {
+          if (!scrollHoverSuppressed && !_hovered) {
+            setState(() => _hovered = true);
+          }
+        },
+        onExit: (_) {
+          if (_hovered) setState(() => _hovered = false);
+        },
         child: GestureDetector(
           behavior: HitTestBehavior.opaque,
           onTap: _open,
@@ -1775,36 +1787,25 @@ class _CountrymenGames extends ConsumerStatefulWidget {
   ConsumerState<_CountrymenGames> createState() => _CountrymenGamesState();
 }
 
-class _CountrymenGamesState extends ConsumerState<_CountrymenGames> {
-  static const Duration _scrollIdleDelay = Duration(milliseconds: 180);
-
+class _CountrymenGamesState extends ConsumerState<_CountrymenGames>
+    with LiveCardsScrollPause<_CountrymenGames> {
   final ScrollController _scrollController = DesktopScrollController();
   final Set<String> _collapsedGroups = <String>{};
-  Timer? _scrollIdleTimer;
-  bool _liveCardsPausedForScroll = false;
   // On-screen column count of the compact/list flow, stashed from its layout
   // pass so ArrowUp/ArrowDown travel whole rows instead of single cards.
   int _keyboardColumns = 1;
 
-  String get _liveCardsPauseReason => 'desktop_countrymen_scroll';
-
-  late final StateController<Set<String>> _liveCardsPauseReasonsController;
+  @override
+  String get liveCardsPauseReason => 'desktop_countrymen_scroll';
 
   @override
   void initState() {
     super.initState();
-    // Read once: dispose() releases the pause, and `ref` throws there
-    // (CHESSEVER-24Q).
-    _liveCardsPauseReasonsController = ref.read(
-      liveGameCardsPauseReasonsProvider.notifier,
-    );
     _scrollController.addListener(_maybeLoadMore);
   }
 
   @override
   void dispose() {
-    _scrollIdleTimer?.cancel();
-    _setLiveCardsPausedForScroll(false);
     _scrollController
       ..removeListener(_maybeLoadMore)
       ..dispose();
@@ -1815,7 +1816,7 @@ class _CountrymenGamesState extends ConsumerState<_CountrymenGames> {
     if (!_scrollController.hasClients) {
       return;
     }
-    _markLiveCardsScrolling();
+    markLiveCardsScrolling();
     if (!widget.hasMore || widget.isLoading) {
       return;
     }
@@ -1823,27 +1824,6 @@ class _CountrymenGamesState extends ConsumerState<_CountrymenGames> {
     if (position.pixels >= position.maxScrollExtent - 420) {
       widget.onLoadMore();
     }
-  }
-
-  void _markLiveCardsScrolling() {
-    _setLiveCardsPausedForScroll(true);
-    _scrollIdleTimer?.cancel();
-    _scrollIdleTimer = Timer(_scrollIdleDelay, _markLiveCardsIdle);
-  }
-
-  void _markLiveCardsIdle() {
-    if (!mounted) return;
-    _setLiveCardsPausedForScroll(false);
-  }
-
-  void _setLiveCardsPausedForScroll(bool paused) {
-    if (_liveCardsPausedForScroll == paused) return;
-    _liveCardsPausedForScroll = paused;
-    setLiveGameCardsPausedWithNotifier(
-      _liveCardsPauseReasonsController,
-      reason: _liveCardsPauseReason,
-      paused: paused,
-    );
   }
 
   @override
@@ -1984,7 +1964,10 @@ class _CountrymenGamesState extends ConsumerState<_CountrymenGames> {
                                 allowStockfishFallback: true,
                               ),
                             );
-                          }, childCount: groups[groupIndex].games.length),
+                          },
+                          childCount: groups[groupIndex].games.length,
+                          addAutomaticKeepAlives: false,
+                        ),
                         ),
                       ),
                   ],

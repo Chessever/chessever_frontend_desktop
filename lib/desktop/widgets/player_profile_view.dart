@@ -24,6 +24,7 @@ import 'package:chessever/desktop/state/botvinnik_dock.dart';
 import 'package:chessever/desktop/widgets/botvinnik/botvinnik_launch_button.dart';
 import 'package:chessever/desktop/models/player_workspace_models.dart';
 import 'package:chessever/desktop/rankings/rankings_reader.dart';
+import 'package:chessever/desktop/widgets/player_links_button.dart';
 import 'package:chessever/desktop/widgets/player_profile_editorial_views.dart';
 import 'package:chessever/repository/gamebase/memorial_player.dart';
 import 'package:chessever/desktop/services/desktop_board_window_service.dart';
@@ -55,6 +56,11 @@ import 'package:chessever/desktop/widgets/game_view_mode_toggle.dart';
 import 'package:chessever/desktop/widgets/library/library_save_to_folder_dialog.dart';
 import 'package:chessever/desktop/widgets/memorial_player_about_view.dart';
 import 'package:chessever/desktop/widgets/list_keyboard_scroll.dart';
+import 'package:chessever/desktop/widgets/live_cards_scroll_pause.dart'
+    show
+        ScrollIdleTimer,
+        holdGameCardEvalScrollGate,
+        releaseGameCardEvalScrollGate;
 import 'package:chessever/desktop/widgets/spring_scroll_physics.dart';
 import 'package:chessever/desktop/widgets/spring_tokens.dart';
 import 'package:chessever/desktop/widgets/tempo_icon.dart';
@@ -545,6 +551,13 @@ class _PlayerProfileViewState extends ConsumerState<PlayerProfileView> {
         _normalize(twicSummaryAsync.valueOrNull?.gamebasePlayerId);
     final memorialIdentity = widget.args.memorialSourceIdentity?.trim();
     final hasMemorialIdentity = memorialIdentity?.isNotEmpty == true;
+    final editorial =
+        !hasMemorialIdentity && hasFideId
+            ? ref.watch(playerEditorialProvider(effectiveFideId))
+            : null;
+    final published = editorial?.valueOrNull;
+    final birthday =
+        published?.birthYear?.toString() ?? activeProfile?.birthday;
 
     void selectTimeControl(GameTimeControlFilter timeControl) {
       final next =
@@ -570,7 +583,8 @@ class _PlayerProfileViewState extends ConsumerState<PlayerProfileView> {
             federation: effectiveFederation,
             fideId: effectiveFideId,
             memorialSourceIdentity: widget.args.memorialSourceIdentity,
-            birthday: activeProfile?.birthday,
+            birthday: birthday,
+            accounts: published?.accounts ?? const [],
             totalGames: twicSummaryAsync.valueOrNull?.totalGames,
             isSummaryLoading: twicSummaryAsync.isLoading,
             isFavorite: isFavorite,
@@ -630,7 +644,8 @@ class _PlayerProfileViewState extends ConsumerState<PlayerProfileView> {
               fideId: effectiveFideId,
               playerName: effectiveName,
               playerTitle: effectiveTitle,
-              birthday: activeProfile?.birthday,
+              birthday: birthday,
+              editorial: editorial,
               dataSource: _dataSource,
               gamebasePlayerId: _gamebasePlayerId,
               ratings: ratings,
@@ -697,6 +712,7 @@ class _Header extends StatelessWidget {
     required this.fideId,
     this.memorialSourceIdentity,
     required this.birthday,
+    required this.accounts,
     required this.totalGames,
     required this.isSummaryLoading,
     required this.isFavorite,
@@ -720,6 +736,7 @@ class _Header extends StatelessWidget {
   final int? fideId;
   final String? memorialSourceIdentity;
   final String? birthday;
+  final List<PlayerPublicAccount> accounts;
   final int? totalGames;
   final bool isSummaryLoading;
   final bool isFavorite;
@@ -741,7 +758,7 @@ class _Header extends StatelessWidget {
     final showFlag =
         (federation?.toUpperCase() == 'FID') || countryCode.isNotEmpty;
     return Container(
-      height: 98,
+      constraints: const BoxConstraints(minHeight: 98),
       padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
       decoration: const BoxDecoration(color: kBackgroundColor),
       child: Row(
@@ -839,6 +856,11 @@ class _Header extends StatelessWidget {
                           strokeWidth: 1.4,
                           valueColor: AlwaysStoppedAnimation(kPrimaryColor),
                         ),
+                      ),
+                    if (accounts.isNotEmpty)
+                      PlayerLinksButton(
+                        name: _formatDisplayName(name),
+                        accounts: accounts,
                       ),
                   ],
                 ),
@@ -2118,6 +2140,7 @@ class _RightPane extends ConsumerWidget {
     required this.playerName,
     required this.playerTitle,
     required this.birthday,
+    required this.editorial,
     required this.dataSource,
     required this.gamebasePlayerId,
     required this.ratings,
@@ -2138,6 +2161,7 @@ class _RightPane extends ConsumerWidget {
   final String playerName;
   final String? playerTitle;
   final String? birthday;
+  final AsyncValue<PlayerEditorial>? editorial;
   final PlayerProfileDataSource dataSource;
   final String? gamebasePlayerId;
   final _ProfileRatings ratings;
@@ -2150,21 +2174,18 @@ class _RightPane extends ConsumerWidget {
     final memorialIdentity = memorialSourceIdentity?.trim();
     final isMemorial = memorialIdentity?.isNotEmpty == true;
     final id = fideId;
-    final editorial =
-        !isMemorial && id != null && id > 0
-            ? ref.watch(playerEditorialProvider(id))
-            : null;
-    final biography = editorial?.valueOrNull?.about;
-    final newsCount = editorial?.valueOrNull?.newsCount ?? 0;
+    final publication = editorial?.valueOrNull;
+    final biography = publication?.about;
+    final newsCount = publication?.newsCount ?? 0;
     final sections = playerProfileSectionsFor(
       isMemorial: isMemorial,
       hasAbout:
           biography != null ||
           requestedTab == PlayerProfileSection.about &&
-              editorial != null &&
-              (editorial.isLoading || editorial.hasError),
+              (editorial?.isLoading == true || editorial?.hasError == true),
       showNews:
           newsCount > 0 ||
+          (publication != null && publication.news == null) ||
           (editorial != null && requestedTab == PlayerProfileSection.news),
     );
     final currentTab =
@@ -2241,14 +2262,10 @@ class _RightPane extends ConsumerWidget {
                     PlayerProfileSection.events => _EventsBody(
                       activeKey: activeKey,
                       fideId: fideId,
-                      dataSource: dataSource,
                       isActive: currentTab == PlayerProfileSection.events,
                     ),
                     PlayerProfileSection.news => PlayerRelatedNewsView(
-                      playerName:
-                          isCompactWebLayout(context)
-                              ? _Header._formatDisplayName(playerName)
-                              : playerName,
+                      playerName: _Header._formatDisplayName(playerName),
                       editorial: editorial!,
                       onRetry: retryEditorial,
                     ),
@@ -2367,12 +2384,24 @@ class _TabUnderlineItemState extends State<_TabUnderlineItem> {
     final selected = widget.selected;
     return ClickCursor(
       child: MouseRegion(
-        onEnter: (_) => setState(() => _hover = true),
-        onExit:
-            (_) => setState(() {
+        onEnter: (_) {
+          if (!scrollHoverSuppressed && !_hover) {
+            setState(() => _hover = true);
+          }
+        },
+        onHover: (_) {
+          if (!scrollHoverSuppressed && !_hover) {
+            setState(() => _hover = true);
+          }
+        },
+        onExit: (_) {
+          if (_hover || _pressed) {
+            setState(() {
               _hover = false;
               _pressed = false;
-            }),
+            });
+          }
+        },
         child: GestureDetector(
           behavior: HitTestBehavior.opaque,
           onTap: widget.onTap,
@@ -2549,7 +2578,6 @@ class _AboutBody extends ConsumerWidget {
             );
     final analytics = analyticsAsync.valueOrNull;
     final phone = isCompactWebLayout(context);
-    final eventsAsync = ref.watch(playerEventsKeyProvider(activeKey));
     final historyAsync =
         fideId != null && fideId! > 0
             ? ref.watch(fideRatingHistoryProvider(fideId!))
@@ -2565,8 +2593,11 @@ class _AboutBody extends ConsumerWidget {
         selectedResult: state.playerResultFilter,
         selectedColor: state.filter.color,
         selectedEco: state.filter.eco,
-        recentEvents: eventsAsync.valueOrNull ?? const [],
-        eventsLoading: eventsAsync.isLoading,
+        recentEventsPanel: _RecentEventsPanel(
+          activeKey: activeKey,
+          fideId: fideId,
+          onShowAll: onShowEvents,
+        ),
         onSelectResult: (filter) {
           final next =
               state.playerResultFilter == filter
@@ -2596,7 +2627,6 @@ class _AboutBody extends ConsumerWidget {
               .read(playerProfileGamesKeyProvider(activeKey).notifier)
               .mergeFilter(eco: next);
         },
-        onShowEvents: onShowEvents,
       );
     } else if (analyticsAsync.hasError ||
         (state.error != null && state.allGames.isEmpty)) {
@@ -2771,12 +2801,10 @@ class _OverviewDashboard extends StatelessWidget {
     required this.selectedResult,
     required this.selectedColor,
     required this.selectedEco,
-    required this.recentEvents,
-    required this.eventsLoading,
+    required this.recentEventsPanel,
     required this.onSelectResult,
     required this.onSelectColor,
     required this.onSelectEco,
-    required this.onShowEvents,
   });
 
   final PlayerAnalytics analytics;
@@ -2786,12 +2814,10 @@ class _OverviewDashboard extends StatelessWidget {
   final PlayerResultFilter selectedResult;
   final GameColorFilter selectedColor;
   final GameEcoFilter selectedEco;
-  final List<PlayerEventData> recentEvents;
-  final bool eventsLoading;
+  final Widget recentEventsPanel;
   final ValueChanged<PlayerResultFilter> onSelectResult;
   final ValueChanged<GameColorFilter> onSelectColor;
   final ValueChanged<String> onSelectEco;
-  final VoidCallback onShowEvents;
 
   @override
   Widget build(BuildContext context) {
@@ -2864,11 +2890,6 @@ class _OverviewDashboard extends StatelessWidget {
           selected: selectedEco,
           onSelect: onSelectEco,
         );
-        final recentEventsPanel = _RecentEventsPanel(
-          events: recentEvents,
-          loading: eventsLoading,
-          onShowAll: onShowEvents,
-        );
         final lower =
             wide
                 ? Row(
@@ -2897,26 +2918,43 @@ class _OverviewDashboard extends StatelessWidget {
   }
 }
 
-class _RecentEventsPanel extends StatelessWidget {
+// Archive events can have titles as IDs. Only open confirmed broadcasts,
+// using the same lookup for Overview, Games and Events.
+Map<String, GroupEventCardModel> _profileEventCards(
+  WidgetRef ref,
+  PlayerProfileKey key,
+  int? fideId,
+) {
+  if (key.source == PlayerProfileDataSource.twic) {
+    return ref.watch(playerTwicEventCardsProvider(key)).valueOrNull ?? const {};
+  }
+  if (fideId == null || fideId <= 0) return const {};
+  return ref.watch(playerEventCardsProvider(fideId)).valueOrNull ?? const {};
+}
+
+class _RecentEventsPanel extends ConsumerWidget {
   const _RecentEventsPanel({
-    required this.events,
-    required this.loading,
+    required this.activeKey,
+    required this.fideId,
     required this.onShowAll,
   });
 
-  final List<PlayerEventData> events;
-  final bool loading;
+  final PlayerProfileKey activeKey;
+  final int? fideId;
   final VoidCallback onShowAll;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
+    final result = ref.watch(playerEventsKeyProvider(activeKey));
+    final events = result.valueOrNull ?? const [];
     final visible = events.take(4).toList(growable: false);
+    final cards = _profileEventCards(ref, activeKey, fideId);
     return _OverviewPanel(
       title: 'Recent tournaments',
       actionLabel: events.isEmpty ? null : 'View all',
       onAction: events.isEmpty ? null : onShowAll,
       child:
-          loading && visible.isEmpty
+          result.isLoading && visible.isEmpty
               ? const _CompactLoadingRow(label: 'Loading tournaments…')
               : visible.isEmpty
               ? const _CompactEmptyRow(label: 'No tournaments on file yet.')
@@ -2924,7 +2962,13 @@ class _RecentEventsPanel extends StatelessWidget {
                 children: [
                   for (var i = 0; i < visible.length; i++) ...[
                     if (i > 0) const SizedBox(height: 5),
-                    _RecentEventRow(event: visible[i], onTap: onShowAll),
+                    _RecentEventRow(
+                      event: visible[i],
+                      onTap: switch (cards[visible[i].tourId]) {
+                        final card? => () => setActiveTournament(ref, card),
+                        null => null,
+                      },
+                    ),
                   ],
                 ],
               ),
@@ -2936,7 +2980,7 @@ class _RecentEventRow extends StatefulWidget {
   const _RecentEventRow({required this.event, required this.onTap});
 
   final PlayerEventData event;
-  final VoidCallback onTap;
+  final VoidCallback? onTap;
 
   @override
   State<_RecentEventRow> createState() => _RecentEventRowState();
@@ -2950,8 +2994,9 @@ class _RecentEventRowState extends State<_RecentEventRow> {
     final games = widget.event.gamesPlayed;
     final score = widget.event.score;
     return ClickCursor(
+      enabled: widget.onTap != null,
       child: MouseRegion(
-        onEnter: (_) => setState(() => _hover = true),
+        onEnter: (_) => setState(() => _hover = widget.onTap != null),
         onExit: (_) => setState(() => _hover = false),
         child: GestureDetector(
           behavior: HitTestBehavior.opaque,
@@ -3025,6 +3070,14 @@ class _RecentEventRowState extends State<_RecentEventRow> {
                     ),
                   ),
                 ),
+                if (widget.onTap != null) ...[
+                  const SizedBox(width: 6),
+                  const Icon(
+                    Icons.chevron_right_rounded,
+                    size: 16,
+                    color: kWhiteColor70,
+                  ),
+                ],
               ],
             ),
           ),
@@ -4106,6 +4159,8 @@ class _GamesBody extends ConsumerStatefulWidget {
   ConsumerState<_GamesBody> createState() => _GamesBodyState();
 }
 
+enum _ProfileGamesView { matchups, table, cards }
+
 class _GamesBodyState extends ConsumerState<_GamesBody> {
   final _scrollController = DesktopScrollController();
   final _searchController = TextEditingController();
@@ -4113,7 +4168,7 @@ class _GamesBodyState extends ConsumerState<_GamesBody> {
   Timer? _debounce;
   final Set<String> _selectedGameIds = <String>{};
   bool _isLoadingAllPagesForSelection = false;
-  bool _showDatabaseTable = true;
+  _ProfileGamesView _view = _ProfileGamesView.matchups;
   bool _showFilters = false;
 
   @override
@@ -4504,24 +4559,35 @@ class _GamesBodyState extends ConsumerState<_GamesBody> {
           .state = true;
     }
 
-    final modes = Row(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        _PlayerGamesTableToggle(
-          selected: _showDatabaseTable,
-          onTap: () {
-            if (!_showDatabaseTable) setState(() => _showDatabaseTable = true);
-          },
-        ),
-        const SizedBox(width: 8),
-        GameViewModeToggle(
-          showSelectedState: !_showDatabaseTable,
-          onSelected: (_) {
-            if (_showDatabaseTable) setState(() => _showDatabaseTable = false);
-          },
-        ),
-      ],
+    final matchups = phone && _view == _ProfileGamesView.matchups;
+    final table = _PlayerGamesTableToggle(
+      selected: !matchups && _view != _ProfileGamesView.cards,
+      onTap: () => setState(() => _view = _ProfileGamesView.table),
     );
+    final cards = GameViewModeToggle(
+      showSelectedState: _view == _ProfileGamesView.cards,
+      onSelected: (_) => setState(() => _view = _ProfileGamesView.cards),
+    );
+    final modes =
+        phone
+            ? Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: [
+                _PlayerGamesTableToggle(
+                  matchups: true,
+                  selected: matchups,
+                  onTap:
+                      () => setState(() => _view = _ProfileGamesView.matchups),
+                ),
+                table,
+                cards,
+              ],
+            )
+            : Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [table, const SizedBox(width: 8), cards],
+            );
 
     _PlayerGamesFilterRail filters() {
       final controller = ref.read(
@@ -4668,9 +4734,11 @@ class _GamesBodyState extends ConsumerState<_GamesBody> {
       return const _NoFilterResults();
     }
 
-    if (_showDatabaseTable) {
+    if (_view != _ProfileGamesView.cards) {
       return _PlayerGamesDatabaseTable(
         active: widget.isActive,
+        phoneMatchups:
+            _view == _ProfileGamesView.matchups && isCompactWebLayout(context),
         games: games,
         routeTitle: _currentRouteTitle(),
         routeGamesContinuation: BoardTabGamesContinuation.playerProfile(
@@ -4694,16 +4762,14 @@ class _GamesBodyState extends ConsumerState<_GamesBody> {
 
     final viewMode = ref.watch(gamesListViewModeProvider);
     final layout = viewMode.desktopLayout;
-    final eventCardsAsync =
-        widget.dataSource == PlayerProfileDataSource.twic
-            ? ref.watch(playerTwicEventCardsProvider(widget.activeKey))
-            : widget.activeKey.fideId != null
-            ? ref.watch(playerEventCardsProvider(widget.activeKey.fideId!))
-            : const AsyncValue<Map<String, GroupEventCardModel>>.data({});
     final eventsAsync = ref.watch(playerEventsKeyProvider(widget.activeKey));
     final sections = _buildEventSections(
       games: games,
-      eventCards: eventCardsAsync.valueOrNull ?? const {},
+      eventCards: _profileEventCards(
+        ref,
+        widget.activeKey,
+        widget.activeKey.fideId,
+      ),
       events: eventsAsync.valueOrNull ?? const [],
     );
 
@@ -5733,19 +5799,27 @@ String _humanizeLibrarySlug(String value) {
 }
 
 class _PlayerGamesTableToggle extends StatelessWidget {
-  const _PlayerGamesTableToggle({required this.selected, required this.onTap});
+  const _PlayerGamesTableToggle({
+    required this.selected,
+    required this.onTap,
+    this.matchups = false,
+  });
 
   final bool selected;
   final VoidCallback onTap;
+  final bool matchups;
 
   @override
   Widget build(BuildContext context) {
     final color = selected ? kPrimaryColor : kWhiteColor70;
+    final label = matchups ? 'Matchups' : 'Table';
     return DesktopTooltip(
       message:
-          selected
-              ? 'Database table view is active'
-              : 'Show sortable database table view',
+          matchups
+              ? (selected ? 'Matchups view is active' : 'Show matchups')
+              : (selected
+                  ? 'Database table view is active'
+                  : 'Show sortable database table view'),
       child: ClickCursor(
         child: GestureDetector(
           behavior: HitTestBehavior.opaque,
@@ -5769,10 +5843,16 @@ class _PlayerGamesTableToggle extends StatelessWidget {
             child: Row(
               mainAxisSize: MainAxisSize.min,
               children: [
-                Icon(Icons.table_rows_rounded, size: 16, color: color),
+                Icon(
+                  matchups
+                      ? Icons.view_agenda_outlined
+                      : Icons.table_rows_rounded,
+                  size: 16,
+                  color: color,
+                ),
                 const SizedBox(width: 7),
                 Text(
-                  'Table',
+                  label,
                   style: TextStyle(
                     color: color,
                     fontSize: 12,
@@ -5791,6 +5871,7 @@ class _PlayerGamesTableToggle extends StatelessWidget {
 class _PlayerGamesDatabaseTable extends ConsumerStatefulWidget {
   const _PlayerGamesDatabaseTable({
     required this.active,
+    required this.phoneMatchups,
     required this.games,
     required this.routeTitle,
     required this.routeGamesContinuation,
@@ -5804,6 +5885,7 @@ class _PlayerGamesDatabaseTable extends ConsumerStatefulWidget {
   });
 
   final bool active;
+  final bool phoneMatchups;
   final List<GamesTourModel> games;
   final String routeTitle;
   final BoardTabGamesContinuation? routeGamesContinuation;
@@ -5830,6 +5912,7 @@ class _PlayerGamesDatabaseTableState
   Widget build(BuildContext context) {
     return DefaultGamesTable(
       active: widget.active,
+      phoneMatchups: widget.phoneMatchups,
       games: widget.games,
       controller: widget.controller,
       routeTitle: widget.routeTitle,
@@ -5920,7 +6003,10 @@ class _GroupedGamesListState extends ConsumerState<_GroupedGamesList> {
   );
   final Map<int, GlobalKey> _sectionKeys = <int, GlobalKey>{};
   final Map<String, GlobalKey> _gameKeys = <String, GlobalKey>{};
-  Timer? _scrollIdleTimer;
+  late final ScrollIdleTimer _scrollIdleTimer = ScrollIdleTimer(
+    _scrollIdleDelay,
+    _markLiveCardsIdle,
+  );
   EventGameCardFocus? _focus;
   bool _liveCardsPausedForScroll = false;
 
@@ -5963,8 +6049,21 @@ class _GroupedGamesListState extends ConsumerState<_GroupedGamesList> {
   @override
   void dispose() {
     widget.controller.removeListener(_onScroll);
-    _scrollIdleTimer?.cancel();
-    _setLiveCardsPausedForScroll(false);
+    _scrollIdleTimer.cancel();
+    releaseGameCardEvalScrollGate(this);
+    final controller = _liveCardsPauseReasonsController;
+    if (_liveCardsPausedForScroll) {
+      _liveCardsPausedForScroll = false;
+      scheduleMicrotask(() {
+        if (controller.mounted) {
+          setLiveGameCardsPausedWithNotifier(
+            controller,
+            reason: _liveCardsPauseReason,
+            paused: false,
+          );
+        }
+      });
+    }
     _focusNode.dispose();
     super.dispose();
   }
@@ -5976,12 +6075,13 @@ class _GroupedGamesListState extends ConsumerState<_GroupedGamesList> {
 
   void _markLiveCardsScrolling() {
     _setLiveCardsPausedForScroll(true);
-    _scrollIdleTimer?.cancel();
-    _scrollIdleTimer = Timer(_scrollIdleDelay, _markLiveCardsIdle);
+    holdGameCardEvalScrollGate(this);
+    _scrollIdleTimer.ping();
   }
 
   void _markLiveCardsIdle() {
     if (!mounted) return;
+    releaseGameCardEvalScrollGate(this);
     _setLiveCardsPausedForScroll(false);
   }
 
@@ -6143,128 +6243,87 @@ class _GroupedGamesListState extends ConsumerState<_GroupedGamesList> {
         onTapDown: (_) {
           if (!_focusNode.hasFocus) _focusNode.requestFocus();
         },
-        child: ListView.builder(
+        child: CustomScrollView(
           controller: widget.controller,
           physics: const DesktopScrollPhysics(),
-          padding:
-              isCompactWebLayout(context)
-                  ? const EdgeInsets.fromLTRB(12, 4, 12, 76)
-                  : const EdgeInsets.fromLTRB(20, 4, 20, 16),
-          itemCount: widget.sections.length + (widget.footer == null ? 0 : 1),
-          itemBuilder: (context, index) {
-            if (index >= widget.sections.length) return widget.footer!;
-            final section = widget.sections[index];
-            final selected = _focus?.eventIndex == index ? _focus : null;
-            return KeyedSubtree(
-              key: _sectionKey(index),
-              child: Padding(
-                padding: EdgeInsets.only(
-                  bottom: index == widget.sections.length - 1 ? 0 : 18,
-                ),
-                child: _PlayerGamesEventBlock(
-                  section: section,
-                  routeTitle: widget.routeTitle,
-                  routeGames: widget.routeGames,
-                  routeGamesContinuation: widget.routeGamesContinuation,
-                  layout: widget.layout,
-                  keyboardFocus: selected,
-                  gameKeyFor: (gameIndex) => _gameKey(index, gameIndex),
-                  onContext: widget.onContext,
-                  selectionMode: widget.selectionMode,
-                  selectedIds: widget.selectedIds,
-                  onToggleSelection: widget.onToggleSelection,
-                  profilePlayerName: widget.profilePlayerName,
-                  profileFederationFallback: widget.profileFederationFallback,
-                  streamingEnabled: cardStreamingEnabled,
-                ),
+          slivers: [
+            SliverPadding(
+              padding:
+                  isCompactWebLayout(context)
+                      ? const EdgeInsets.fromLTRB(12, 4, 12, 76)
+                      : const EdgeInsets.fromLTRB(20, 4, 20, 16),
+              sliver: SliverMainAxisGroup(
+                slivers: [
+                  for (var index = 0; index < widget.sections.length; index++)
+                    ..._buildSectionSlivers(
+                      index: index,
+                      section: widget.sections[index],
+                      isLast: index == widget.sections.length - 1,
+                      cardStreamingEnabled: cardStreamingEnabled,
+                    ),
+                  if (widget.footer != null)
+                    SliverToBoxAdapter(child: widget.footer!),
+                ],
               ),
-            );
-          },
+            ),
+          ],
         ),
       ),
     );
   }
-}
 
-class _PlayerGamesEventBlock extends StatelessWidget {
-  const _PlayerGamesEventBlock({
-    required this.section,
-    required this.routeTitle,
-    required this.routeGames,
-    required this.routeGamesContinuation,
-    required this.layout,
-    required this.keyboardFocus,
-    required this.gameKeyFor,
-    required this.onContext,
-    required this.selectionMode,
-    required this.selectedIds,
-    required this.onToggleSelection,
-    required this.profilePlayerName,
-    required this.profileFederationFallback,
-    required this.streamingEnabled,
-  });
-
-  final _PlayerGameEventSection section;
-  final String routeTitle;
-  final List<GamesTourModel> routeGames;
-  final BoardTabGamesContinuation? routeGamesContinuation;
-  final DesktopCardLayout layout;
-  final EventGameCardFocus? keyboardFocus;
-  final GlobalKey Function(int gameIndex) gameKeyFor;
-  final Future<void> Function({
-    required Offset globalPos,
-    required GamesTourModel game,
-  })
-  onContext;
-  final bool selectionMode;
-  final Set<String> selectedIds;
-  final ValueChanged<String> onToggleSelection;
-  final String profilePlayerName;
-  final String? profileFederationFallback;
-  final bool streamingEnabled;
-
-  @override
-  Widget build(BuildContext context) {
-    final title = section.card?.title ?? section.title;
+  List<Widget> _buildSectionSlivers({
+    required int index,
+    required _PlayerGameEventSection section,
+    required bool isLast,
+    required bool cardStreamingEnabled,
+  }) {
+    final selected = _focus?.eventIndex == index ? _focus : null;
     final selectedGameIndex =
-        keyboardFocus?.isGame == true ? keyboardFocus!.gameIndex : null;
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        _PlayerGamesEventHeader(
-          section: section,
-          selected: keyboardFocus?.isEvent ?? false,
+        selected?.isGame == true ? selected!.gameIndex : null;
+    final title = section.card?.title ?? section.title;
+    return [
+      SliverToBoxAdapter(
+        child: KeyedSubtree(
+          key: _sectionKey(index),
+          child: Padding(
+            padding: const EdgeInsets.only(bottom: 10),
+            child: _PlayerGamesEventHeader(
+              section: section,
+              selected: selected?.isEvent ?? false,
+            ),
+          ),
         ),
-        const SizedBox(height: 10),
-        DesktopGameCardsFlow(
-          layout: layout,
-          embedded: true,
-          itemCount: section.games.length,
-          itemBuilder: (context, index) {
-            return KeyedSubtree(
-              key: gameKeyFor(index),
-              child: _ContextGameCard(
-                game: section.games[index],
-                tournamentTitle: title,
-                routeTitle: routeTitle,
-                routeGames: routeGames,
-                routeGamesContinuation: routeGamesContinuation,
-                layout: layout,
-                onContext: onContext,
-                selectionMode: selectionMode,
-                selected:
-                    selectedIds.contains(section.games[index].gameId) ||
-                    selectedGameIndex == index,
-                onToggleSelection: onToggleSelection,
-                profilePlayerName: profilePlayerName,
-                profileFederationFallback: profileFederationFallback,
-                streamingEnabled: streamingEnabled,
-              ),
-            );
-          },
-        ),
-      ],
-    );
+      ),
+      DesktopGameCardsSliverFlow(
+        layout: widget.layout,
+        padding: EdgeInsets.only(bottom: isLast ? 0 : 18),
+        itemCount: section.games.length,
+        itemBuilder: (context, gameIndex) {
+          final game = section.games[gameIndex];
+          return KeyedSubtree(
+            key: _gameKey(index, gameIndex),
+            child: _ContextGameCard(
+              game: game,
+              tournamentTitle: title,
+              routeTitle: widget.routeTitle,
+              routeGames: widget.routeGames,
+              routeGamesContinuation: widget.routeGamesContinuation,
+              layout: widget.layout,
+              onContext: widget.onContext,
+              selectionMode: widget.selectionMode,
+              selected:
+                  widget.selectedIds.contains(game.gameId) ||
+                  selectedGameIndex == gameIndex,
+              onToggleSelection: widget.onToggleSelection,
+              profilePlayerName: widget.profilePlayerName,
+              profileFederationFallback: widget.profileFederationFallback,
+              streamingEnabled: cardStreamingEnabled,
+            ),
+          );
+        },
+      ),
+    ];
   }
 }
 
@@ -6441,12 +6500,24 @@ class _PlayerGamesEventHeaderState
     return ClickCursor(
       enabled: canOpen,
       child: MouseRegion(
-        onEnter: (_) => setState(() => _hover = true),
-        onExit:
-            (_) => setState(() {
+        onEnter: (_) {
+          if (!scrollHoverSuppressed && !_hover) {
+            setState(() => _hover = true);
+          }
+        },
+        onHover: (_) {
+          if (!scrollHoverSuppressed && !_hover) {
+            setState(() => _hover = true);
+          }
+        },
+        onExit: (_) {
+          if (_hover || _pressed) {
+            setState(() {
               _hover = false;
               _pressed = false;
-            }),
+            });
+          }
+        },
         child: GestureDetector(
           behavior: HitTestBehavior.opaque,
           onTap: canOpen ? () => setActiveTournament(ref, card) : null,
@@ -6854,13 +6925,11 @@ class _EventsBody extends ConsumerStatefulWidget {
   const _EventsBody({
     required this.activeKey,
     required this.fideId,
-    required this.dataSource,
     required this.isActive,
   });
 
   final PlayerProfileKey activeKey;
   final int? fideId;
-  final PlayerProfileDataSource dataSource;
   final bool isActive;
 
   @override
@@ -6879,12 +6948,7 @@ class _EventsBodyState extends ConsumerState<_EventsBody> {
   @override
   Widget build(BuildContext context) {
     final eventsAsync = ref.watch(playerEventsKeyProvider(widget.activeKey));
-    final cardsAsync =
-        widget.dataSource == PlayerProfileDataSource.twic
-            ? ref.watch(playerTwicEventCardsProvider(widget.activeKey))
-            : (widget.fideId != null
-                ? ref.watch(playerEventCardsProvider(widget.fideId!))
-                : const AsyncValue<Map<String, GroupEventCardModel>>.data({}));
+    final cards = _profileEventCards(ref, widget.activeKey, widget.fideId);
 
     return eventsAsync.when(
       loading:
@@ -6901,7 +6965,6 @@ class _EventsBodyState extends ConsumerState<_EventsBody> {
       error: (e, _) => _ErrorState(message: e.toString()),
       data: (events) {
         if (events.isEmpty) return const _EmptyEvents();
-        final cards = cardsAsync.valueOrNull ?? const {};
         return ListKeyboardScrollFocus(
           controller: _scrollController,
           autofocus: widget.isActive,
@@ -6997,12 +7060,24 @@ class _EventRowState extends State<_EventRow> {
     return ClickCursor(
       enabled: widget.onTap != null,
       child: MouseRegion(
-        onEnter: (_) => setState(() => _hover = true),
-        onExit:
-            (_) => setState(() {
+        onEnter: (_) {
+          if (!scrollHoverSuppressed && !_hover) {
+            setState(() => _hover = true);
+          }
+        },
+        onHover: (_) {
+          if (!scrollHoverSuppressed && !_hover) {
+            setState(() => _hover = true);
+          }
+        },
+        onExit: (_) {
+          if (_hover || _pressed) {
+            setState(() {
               _hover = false;
               _pressed = false;
-            }),
+            });
+          }
+        },
         child: GestureDetector(
           behavior: HitTestBehavior.opaque,
           onTap: widget.onTap,

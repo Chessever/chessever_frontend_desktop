@@ -32,6 +32,7 @@ import 'package:chessever/desktop/widgets/desktop_tooltip.dart';
 import 'package:chessever/desktop/widgets/miniatures/desktop_miniature_players_view.dart';
 import 'package:chessever/desktop/widgets/miniatures/desktop_miniatures_about_view.dart';
 import 'package:chessever/desktop/widgets/game_view_mode_toggle.dart';
+import 'package:chessever/desktop/widgets/live_cards_scroll_pause.dart';
 import 'package:chessever/desktop/widgets/spring_scroll_physics.dart';
 import 'package:chessever/desktop/widgets/tournament_games_view.dart'
     show LiveDesktopGameCard, openTournamentGameTab;
@@ -449,14 +450,11 @@ class _SmartGamesList extends ConsumerStatefulWidget {
   ConsumerState<_SmartGamesList> createState() => _SmartGamesListState();
 }
 
-class _SmartGamesListState extends ConsumerState<_SmartGamesList> {
+class _SmartGamesListState extends ConsumerState<_SmartGamesList>
+    with LiveCardsScrollPause<_SmartGamesList> {
   static const _sectionGap = 8.0;
-  static const Duration _scrollIdleDelay = Duration(milliseconds: 180);
-
   final ScrollController _scrollController = DesktopScrollController();
   final Set<String> _collapsedGroups = <String>{};
-  Timer? _scrollIdleTimer;
-  bool _liveCardsPausedForScroll = false;
   bool _emptyMiniaturesPageLoadQueued = false;
   bool _viewportFillCheckQueued = false;
   // Guards the viewport auto-fill loop: pages that arrive fully filtered out
@@ -467,26 +465,18 @@ class _SmartGamesListState extends ConsumerState<_SmartGamesList> {
   // so ArrowUp/ArrowDown travel whole rows instead of single cards.
   int _keyboardColumns = 1;
 
-  String get _liveCardsPauseReason =>
+  @override
+  late final String liveCardsPauseReason =
       'desktop_smart_games_scroll_${widget.routeTitle}';
-
-  late final StateController<Set<String>> _liveCardsPauseReasonsController;
 
   @override
   void initState() {
     super.initState();
-    // Read once: dispose() releases the pause, and `ref` throws there
-    // (CHESSEVER-24Q).
-    _liveCardsPauseReasonsController = ref.read(
-      liveGameCardsPauseReasonsProvider.notifier,
-    );
     _scrollController.addListener(_maybeLoadMore);
   }
 
   @override
   void dispose() {
-    _scrollIdleTimer?.cancel();
-    _setLiveCardsPausedForScroll(false);
     _scrollController
       ..removeListener(_maybeLoadMore)
       ..dispose();
@@ -497,7 +487,7 @@ class _SmartGamesListState extends ConsumerState<_SmartGamesList> {
     if (!_scrollController.hasClients) {
       return;
     }
-    _markLiveCardsScrolling();
+    markLiveCardsScrolling();
     if (!widget.hasMore || widget.isLoading) {
       return;
     }
@@ -547,27 +537,6 @@ class _SmartGamesListState extends ConsumerState<_SmartGamesList> {
       _viewportFillLoads += 1;
       widget.onLoadMore();
     });
-  }
-
-  void _markLiveCardsScrolling() {
-    _setLiveCardsPausedForScroll(true);
-    _scrollIdleTimer?.cancel();
-    _scrollIdleTimer = Timer(_scrollIdleDelay, _markLiveCardsIdle);
-  }
-
-  void _markLiveCardsIdle() {
-    if (!mounted) return;
-    _setLiveCardsPausedForScroll(false);
-  }
-
-  void _setLiveCardsPausedForScroll(bool paused) {
-    if (_liveCardsPausedForScroll == paused) return;
-    _liveCardsPausedForScroll = paused;
-    setLiveGameCardsPausedWithNotifier(
-      _liveCardsPauseReasonsController,
-      reason: _liveCardsPauseReason,
-      paused: paused,
-    );
   }
 
   int _expandedGameCount(List<DesktopSmartGameSection> sections) {
@@ -1647,8 +1616,19 @@ class _SmartGamesTableRowState extends State<_SmartGamesTableRow> {
             ? kPrimaryColor
             : kWhiteColor70;
     return MouseRegion(
-      onEnter: (_) => setState(() => _hovered = true),
-      onExit: (_) => setState(() => _hovered = false),
+      onEnter: (_) {
+        if (!scrollHoverSuppressed && !_hovered) {
+          setState(() => _hovered = true);
+        }
+      },
+      onHover: (_) {
+        if (!scrollHoverSuppressed && !_hovered) {
+          setState(() => _hovered = true);
+        }
+      },
+      onExit: (_) {
+        if (_hovered) setState(() => _hovered = false);
+      },
       child: GestureDetector(
         behavior: HitTestBehavior.opaque,
         onTap: widget.onSelect,

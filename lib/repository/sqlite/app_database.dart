@@ -446,7 +446,9 @@ class AppDatabase {
   }
 
   /// Fetch cache entries whose keys start with any of the provided prefixes.
-  /// Prefixes are escaped for SQL LIKE matching.
+  /// Uses a B-tree index range scan (`key >= prefix AND key < upperBound`) on
+  /// `idx_cache_key` instead of case-insensitive SQLite `LIKE`, avoiding full
+  /// table scans on `cache_store`.
   Future<Map<String, CacheEntry>> getCacheByPrefixes({
     required List<String> prefixes,
     String? userId,
@@ -455,17 +457,27 @@ class AppDatabase {
 
     final db = await database;
     final uid = userId ?? '';
-    final escapedPrefixes = prefixes.map(_escapeLikePattern).toList();
-    final likeClauses = List.filled(
-      escapedPrefixes.length,
-      "key LIKE ? ESCAPE '\\'",
-    ).join(' OR ');
+    final clauses = <String>[];
+    final args = <Object?>[];
+    for (final prefix in prefixes) {
+      final upper = _prefixUpperBound(prefix);
+      if (upper != null) {
+        clauses.add('(key >= ? AND key < ?)');
+        args
+          ..add(prefix)
+          ..add(upper);
+      } else {
+        clauses.add("key LIKE ? ESCAPE '\\'");
+        args.add('${_escapeLikePattern(prefix)}%');
+      }
+    }
+    args.add(uid);
 
     final result = await db.query(
       _cacheTable,
       columns: ['key', 'value', 'cached_at'],
-      where: '($likeClauses) AND user_id = ?',
-      whereArgs: [...escapedPrefixes.map((prefix) => '$prefix%'), uid],
+      where: '(${clauses.join(' OR ')}) AND user_id = ?',
+      whereArgs: args,
     );
 
     final map = <String, CacheEntry>{};
@@ -476,6 +488,13 @@ class AppDatabase {
       );
     }
     return map;
+  }
+
+  static String? _prefixUpperBound(String prefix) {
+    if (prefix.isEmpty) return null;
+    final lastUnit = prefix.codeUnitAt(prefix.length - 1);
+    if (lastUnit >= 0xFFFF) return null;
+    return '${prefix.substring(0, prefix.length - 1)}${String.fromCharCode(lastUnit + 1)}';
   }
 
   /// Write multiple cache entries in a single transaction.

@@ -1,4 +1,3 @@
-import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
@@ -6,18 +5,12 @@ import 'package:flutter/material.dart';
 import 'package:forui/forui.dart';
 import 'package:motor/motor.dart';
 
-import 'package:chessever/desktop/services/desktop_web_link_launcher.dart';
 import 'package:chessever/desktop/widgets/deferred_pointer_state.dart';
 import 'package:chessever/desktop/widgets/desktop_tooltip.dart';
 import 'package:chessever/desktop/widgets/motion_translate.dart';
 import 'package:chessever/desktop/widgets/pressable_scale.dart';
 import 'package:chessever/desktop/widgets/spring_tokens.dart';
 import 'package:chessever/theme/app_theme.dart';
-
-/// The chessever.com/mobile page. Its hero already holds every desktop
-/// download (macOS Apple Silicon and Intel, Windows, Linux), so no
-/// fragment is needed to scroll anywhere.
-final Uri kDesktopDownloadPageUri = Uri.parse('https://chessever.com/mobile');
 
 /// Whether the sidebar offers the desktop download. Only the browser build
 /// at app.chessever.com shows it: the desktop builds already are the app.
@@ -34,11 +27,12 @@ class DesktopSidebarDownloadButton extends StatefulWidget {
   const DesktopSidebarDownloadButton({
     super.key,
     required this.expanded,
+    required this.onPress,
+    this.iconData = icon,
     this.collapsedSize = 44,
     this.expandedHeight = 36,
     this.topPadding = 8,
     this.bottomPadding = 8,
-    this.onPress,
   });
 
   final bool expanded;
@@ -52,8 +46,9 @@ class DesktopSidebarDownloadButton extends StatefulWidget {
   final double topPadding;
   final double bottomPadding;
 
-  /// Overrides opening [kDesktopDownloadPageUri] (tests).
+  /// The enclosing menu or sidebar chooses the appropriate download page.
   final VoidCallback? onPress;
+  final IconData iconData;
 
   static const String label = 'Download app';
   static const String collapsedTooltip = 'Download the desktop app';
@@ -77,15 +72,6 @@ class _DesktopSidebarDownloadButtonState
     setStateAfterPointerEvent(() => _hovered = hovered);
   }
 
-  void _open() {
-    final override = widget.onPress;
-    if (override != null) {
-      override();
-      return;
-    }
-    unawaited(launchDesktopWebUrl(kDesktopDownloadPageUri));
-  }
-
   @override
   Widget build(BuildContext context) {
     final expanded = widget.expanded;
@@ -103,7 +89,7 @@ class _DesktopSidebarDownloadButtonState
         // sub-pixel travel smooth.
         final glyph = MotionTranslate(
           offset: Offset(0, 1.5 * t),
-          child: const Icon(DesktopSidebarDownloadButton.icon),
+          child: Icon(widget.iconData),
         );
         if (expanded) {
           return FButton(
@@ -115,7 +101,7 @@ class _DesktopSidebarDownloadButtonState
                 vertical: math.max(0, (widget.expandedHeight - iconSize) / 2),
               ),
             ),
-            onPress: _open,
+            onPress: widget.onPress,
             onHoverChange: _setHovered,
             mainAxisSize: MainAxisSize.max,
             prefix: glyph,
@@ -128,7 +114,7 @@ class _DesktopSidebarDownloadButtonState
             iconSize: iconSize,
             padding: math.max(0, (widget.collapsedSize - iconSize) / 2),
           ),
-          onPress: _open,
+          onPress: widget.onPress,
           onHoverChange: _setHovered,
           child: glyph,
         );

@@ -1,0 +1,250 @@
+import 'package:country_flags/country_flags.dart' show FlagCode;
+import 'package:flutter/widgets.dart';
+import 'package:forui/forui.dart';
+import 'package:intl/intl.dart';
+
+import 'package:chessever/desktop/events/desktop_events.dart';
+import 'package:chessever/theme/app_theme.dart';
+import 'package:chessever/utils/location_service_provider.dart';
+import 'package:chessever/widgets/event_card/event_image_provider.dart'
+    show extractCountryFromLocation;
+import 'package:chessever/widgets/raster_country_flag.dart';
+
+/// The phone Events card uses a 5:4 cover beside the title and two compact
+/// detail lines. All cards share the directory clock and its one data fetch.
+class EventDirectoryCard extends StatelessWidget {
+  const EventDirectoryCard({
+    super.key,
+    required this.card,
+    required this.onOpen,
+    required this.compact,
+    required this.now,
+  });
+
+  final EventCardData card;
+  final VoidCallback onOpen;
+  final bool compact;
+  final DateTime now;
+
+  @override
+  Widget build(BuildContext context) {
+    final location = _locationLabel(card.location);
+    final meta = [
+      if (_dateRange(card) case final dates?) dates,
+      if (location.isNotEmpty) location,
+    ].join(' · ');
+    final status = _roundLine(card, now);
+    final enlarged = MediaQuery.textScalerOf(context).scale(14) > 18;
+    final titleSize = compact ? 14.0 : 16.0;
+    const radius = BorderRadius.all(Radius.circular(8));
+    return FButton.raw(
+      onPress: onOpen,
+      style: FButtonStyle.ghost(
+        (style) => style.copyWith(
+          decoration: FWidgetStateMap({
+            WidgetState.hovered | WidgetState.focused: BoxDecoration(
+              color: kBlack3Color,
+              borderRadius: radius,
+              border: Border.all(color: kPrimaryColor.withValues(alpha: .5)),
+            ),
+            WidgetState.any: const BoxDecoration(
+              color: kBlack2Color,
+              borderRadius: radius,
+            ),
+          }),
+        ),
+      ),
+      child: Padding(
+        padding: EdgeInsets.all(compact ? 6 : 10),
+        child: Row(
+          children: [
+            ExcludeSemantics(
+              child: _EventCover(
+                card: card,
+                location: location,
+                width:
+                    enlarged || MediaQuery.sizeOf(context).width < 360
+                        ? 90
+                        : 108,
+              ),
+            ),
+            SizedBox(width: compact ? 10 : 14),
+            Expanded(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    card.title,
+                    maxLines: enlarged ? 3 : 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      color: kWhiteColor,
+                      fontSize: titleSize,
+                      fontWeight: FontWeight.w600,
+                      height: 1.2,
+                    ),
+                  ),
+                  if (meta.isNotEmpty) ...[
+                    const SizedBox(height: 4),
+                    Text(
+                      meta,
+                      maxLines: enlarged ? 2 : 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        color: kWhiteColor70,
+                        fontSize: 12,
+                        height: 1.3,
+                      ),
+                    ),
+                  ],
+                  if (status != null) ...[
+                    const SizedBox(height: 3),
+                    Text(
+                      status,
+                      maxLines: enlarged ? 2 : 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        color:
+                            card.state == 'live'
+                                ? kPrimaryColor
+                                : kActiveCalendarColor,
+                        fontSize: compact ? 11 : 12,
+                        fontWeight:
+                            card.state == 'live'
+                                ? FontWeight.w700
+                                : FontWeight.w500,
+                        height: 1.4,
+                      ),
+                    ),
+                  ],
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+// Online broadcasts can carry a PGN Site URL in the venue field.
+String _locationLabel(String? raw) {
+  final value = raw?.trim() ?? '';
+  if (value.isEmpty || value == '?') return '';
+  final locations = LocationService();
+  if (!locations.isOnlinePlatform(value)) return value;
+  final label = locations.prettifyPlatformName(value);
+  return label.contains('.') && label != 'Chess.com' ? 'Online' : label;
+}
+
+// The directory supplies calendar days. Converting midnight UTC to local
+// time would show the previous date for much of the Americas.
+String? _dateRange(EventCardData card) {
+  DateTime? calendarDay(String? raw) =>
+      raw == null ? null : DateTime.tryParse(raw.split('T').first);
+  final first = calendarDay(card.start);
+  final last = calendarDay(card.end);
+  final day = first ?? last;
+  if (day == null) return null;
+  final full = DateFormat.yMMMd('en_US');
+  if (last == null || day == last) return full.format(day);
+  if (day.year != last.year) return '${full.format(day)}–${full.format(last)}';
+  final left = DateFormat.MMMd('en_US').format(day);
+  if (day.month == last.month) return '$left–${last.day}, ${last.year}';
+  return '$left–${full.format(last)}';
+}
+
+String? _roundLine(EventCardData card, DateTime now) {
+  if (card.state == 'past') return null;
+  final round = card.round?.trim() ?? '';
+  if (card.state == 'live') return round.isEmpty ? 'LIVE' : 'LIVE · $round';
+  final time =
+      card.nextRoundAt ?? (card.state == 'upcoming' ? card.startsAt : null);
+  if (time == null) return null;
+  final next = DateTime.tryParse(time);
+  if (next == null || !next.isAfter(now)) return null;
+  final remaining = next.difference(now);
+  final label = switch (remaining.inMinutes) {
+    >= 1440 => DateFormat.MMMd('en_US').add_jm().format(next.toLocal()),
+    >= 60 => 'in ${remaining.inHours}h ${remaining.inMinutes % 60}m',
+    > 0 => 'in ${remaining.inMinutes}m',
+    _ => 'in <1m',
+  };
+  if (round.isNotEmpty) return '$round · $label';
+  return card.state == 'current' ? 'Next round · $label' : 'Starts $label';
+}
+
+class _EventCover extends StatelessWidget {
+  const _EventCover({
+    required this.card,
+    required this.location,
+    required this.width,
+  });
+
+  final EventCardData card;
+  final String location;
+  final double width;
+
+  @override
+  Widget build(BuildContext context) {
+    final uri = Uri.tryParse(card.image ?? '');
+    final height = width * .8;
+    return ClipRRect(
+      borderRadius: BorderRadius.circular(6),
+      child: SizedBox(
+        width: width,
+        height: height,
+        child:
+            uri != null && uri.scheme == 'https' && uri.host.isNotEmpty
+                ? Image.network(
+                  uri.toString(),
+                  fit: BoxFit.cover,
+                  cacheWidth:
+                      (width * MediaQuery.devicePixelRatioOf(context)).ceil(),
+                  errorBuilder: (_, _, _) => _fallback(height),
+                )
+                : _fallback(height),
+      ),
+    );
+  }
+
+  Widget _fallback(double height) {
+    final country = extractCountryFromLocation(location);
+    if (country != null && FlagCode.fromCountryCode(country) != null) {
+      return RasterCountryFlag(country, width: width, height: height);
+    }
+    final initials =
+        RegExp(r'\p{L}+', unicode: true)
+            .allMatches(card.title.split('|').first)
+            .take(2)
+            .map((word) => word[0]!.characters.first.toUpperCase())
+            .join();
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        color: const Color(0xFF0C0C0E),
+        border: Border.all(color: kWhiteColor.withValues(alpha: .06)),
+        borderRadius: BorderRadius.circular(6),
+      ),
+      child: Center(
+        child:
+            initials.isEmpty
+                ? Image.asset(
+                  'assets/pngs/chessever-logo-mark.png',
+                  width: 24,
+                  cacheWidth: 96,
+                )
+                : Text(
+                  initials,
+                  textScaler: TextScaler.noScaling,
+                  style: const TextStyle(
+                    fontSize: 18,
+                    fontWeight: FontWeight.w600,
+                    color: kWhiteColor70,
+                    letterSpacing: .6,
+                  ),
+                ),
+      ),
+    );
+  }
+}

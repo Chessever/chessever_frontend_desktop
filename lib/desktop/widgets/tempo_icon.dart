@@ -44,21 +44,19 @@ class TempoIcon extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final asset = tempoIconAssetForCategory(category);
-    final image = Image.asset(
-      asset,
-      width: size,
-      height: size,
-      fit: BoxFit.contain,
-      filterQuality: FilterQuality.medium,
-      errorBuilder: (_, _, _) => Icon(Icons.timer_outlined, size: size),
-    );
-    if (color == null) return SizedBox(width: size, height: size, child: image);
     return SizedBox(
       width: size,
       height: size,
-      child: ColorFiltered(
-        colorFilter: ColorFilter.mode(color!, BlendMode.srcIn),
-        child: image,
+      child: Image.asset(
+        asset,
+        width: size,
+        height: size,
+        fit: BoxFit.contain,
+        filterQuality: FilterQuality.medium,
+        color: color,
+        colorBlendMode: color != null ? BlendMode.srcIn : null,
+        errorBuilder:
+            (_, _, _) => Icon(Icons.timer_outlined, size: size, color: color),
       ),
     );
   }

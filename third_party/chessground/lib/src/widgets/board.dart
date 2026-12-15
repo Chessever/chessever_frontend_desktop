@@ -265,20 +265,17 @@ class _BoardState extends State<Chessboard> with TickerProviderStateMixin {
       animation: _controller.translationAnimation,
     );
 
-    // Background and highlights get their own layer: the coordinate labels
-    // are laid out on every paint, and without this boundary each tick of a
-    // piece animation re-recorded them along with the highlights.
+    // Background and highlights get separate layers: the static board
+    // background and its 16 coordinate labels never need to repaint when
+    // selection, last move, or check highlights change.
     final List<Widget> highlightedBackground = [
       RepaintBoundary(
-        child: Stack(
-          alignment: Alignment.topLeft,
-          children: [
-            SizedBox.square(dimension: widget.size, child: background),
-            CustomPaint(
-              size: Size.square(widget.size),
-              painter: highlightsPainter,
-            ),
-          ],
+        child: SizedBox.square(dimension: widget.size, child: background),
+      ),
+      RepaintBoundary(
+        child: CustomPaint(
+          size: Size.square(widget.size),
+          painter: highlightsPainter,
         ),
       ),
     ];
@@ -345,17 +342,29 @@ class _BoardState extends State<Chessboard> with TickerProviderStateMixin {
                 willChange: true,
               ),
             ),
-            for (final shape in shapes)
-              BoardShapeWidget(
-                shape: shape,
-                size: widget.size,
-                orientation: widget.orientation,
-              ),
-            if (_shapeAvatar != null)
-              BoardShapeWidget(
-                shape: _shapeAvatar!,
-                size: widget.size,
-                orientation: widget.orientation,
+            if (shapes.isNotEmpty || _shapeAvatar != null)
+              RepaintBoundary(
+                child: SizedBox.square(
+                  dimension: widget.size,
+                  child: Stack(
+                    alignment: Alignment.topLeft,
+                    clipBehavior: Clip.none,
+                    children: [
+                      for (final shape in shapes)
+                        BoardShapeWidget(
+                          shape: shape,
+                          size: widget.size,
+                          orientation: widget.orientation,
+                        ),
+                      if (_shapeAvatar != null)
+                        BoardShapeWidget(
+                          shape: _shapeAvatar!,
+                          size: widget.size,
+                          orientation: widget.orientation,
+                        ),
+                    ],
+                  ),
+                ),
               ),
             for (final entry in annotations.entries)
               BoardAnnotation(
@@ -681,11 +690,14 @@ class _BoardState extends State<Chessboard> with TickerProviderStateMixin {
         premove != null && game.playerSide.name == game.sideToMove.opposite.name
         ? premove
         : null;
+    final needsOccupiedSquares =
+        moveDests.isNotEmpty || premoveDests.isNotEmpty;
     _controller.highlightNotifier.update(
       selected: selected,
       moveDests: moveDests,
       premoveDests: premoveDests,
-      occupiedSquares: _controller.pieces.keys.toSet(),
+      occupiedSquares:
+          needsOccupiedSquares ? _controller.pieces.keys.toSet() : const {},
       lastMove: _controller.lastMove,
       premove: premoveHighlight,
       checkSquare: game.kingSquareInCheck,
@@ -1013,9 +1025,12 @@ class _BoardState extends State<Chessboard> with TickerProviderStateMixin {
       if (distance > _kDragDistanceThreshold) {
         final square = widget.offsetSquare(details.localPosition);
         if (square == null) return;
-        setState(() {
-          _shapeAvatar = _shapeAvatar!.newDest(square);
-        });
+        final next = _shapeAvatar!.newDest(square);
+        if (next != _shapeAvatar) {
+          setState(() {
+            _shapeAvatar = next;
+          });
+        }
       }
     }
 
@@ -1450,34 +1465,69 @@ class _DragAvatar {
     required double squareSize,
   }) : _positionNotifier = ValueNotifier<Offset>(initialPosition),
        _squareTargetNotifier = ValueNotifier<Offset?>(initialTargetPosition) {
-    // Only the paint phase runs on each pointer move, and the boundaries keep
-    // that repaint to the dragged piece instead of the overlay above it.
+    // Paint the dragged piece and square target once into compact,
+    // piece-sized RepaintBoundary layers and move them via Transform.translate
+    // on pointer move, avoiding full-viewport texture re-rasterization at
+    // 60-120 Hz on Skwasm/WebGL.
+    final pieceLayer = RepaintBoundary(
+      child: SizedBox.square(
+        dimension: feedbackSize,
+        child: CustomPaint(
+          painter: DragPiecePainter(
+            image: image,
+            feedbackSize: feedbackSize,
+            feedbackOffset: feedbackOffset,
+            upsideDown: upsideDown,
+            positionNotifier: _positionNotifier,
+            useLocalOrigin: true,
+          ),
+        ),
+      ),
+    );
     _pieceEntry = OverlayEntry(
-      builder: (_) => Positioned.fill(
+      builder: (_) => Positioned(
+        left: 0,
+        top: 0,
         child: IgnorePointer(
-          child: RepaintBoundary(
-            child: CustomPaint(
-              painter: DragPiecePainter(
-                image: image,
-                feedbackSize: feedbackSize,
-                feedbackOffset: feedbackOffset,
-                upsideDown: upsideDown,
-                positionNotifier: _positionNotifier,
-              ),
+          child: ValueListenableBuilder<Offset>(
+            valueListenable: _positionNotifier,
+            child: pieceLayer,
+            builder: (_, pos, child) => Transform.translate(
+              offset: pos + feedbackOffset,
+              child: child,
             ),
           ),
         ),
       ),
     );
+    final targetDimension =
+        targetKind == DragTargetKind.circle ? squareSize * 2 : squareSize;
+    final squareTargetLayer = RepaintBoundary(
+      child: SizedBox.square(
+        dimension: targetDimension,
+        child: CustomPaint(
+          painter: DragSquareTargetPainter(
+            squareSize: squareSize,
+            targetKind: targetKind,
+            positionNotifier: _squareTargetNotifier,
+            useLocalOrigin: true,
+          ),
+        ),
+      ),
+    );
     _squareTargetEntry = OverlayEntry(
-      builder: (_) => Positioned.fill(
+      builder: (_) => Positioned(
+        left: 0,
+        top: 0,
         child: IgnorePointer(
-          child: RepaintBoundary(
-            child: CustomPaint(
-              painter: DragSquareTargetPainter(
-                squareSize: squareSize,
-                targetKind: targetKind,
-                positionNotifier: _squareTargetNotifier,
+          child: ValueListenableBuilder<Offset?>(
+            valueListenable: _squareTargetNotifier,
+            child: squareTargetLayer,
+            builder: (_, pos, child) => Offstage(
+              offstage: pos == null,
+              child: Transform.translate(
+                offset: pos ?? Offset.zero,
+                child: child,
               ),
             ),
           ),

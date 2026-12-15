@@ -267,8 +267,10 @@ class DesktopShell extends HookConsumerWidget {
     final tabsState = ref.watch(desktopTabsProvider);
     final paneHasPhoneHeader =
         (phonePaneHasFloatingSearch(tabsState.active?.kind) ||
+            tabsState.active?.kind == TabKind.events ||
             tabsState.active?.kind == TabKind.tournamentDetail ||
             tabsState.active?.kind == TabKind.eventDetail ||
+            tabsState.active?.kind == TabKind.playerScoreCard ||
             tabsState.active?.kind == TabKind.board) &&
         !ref.watch(botvinnikDockVisibleProvider);
     final tabsNotifier = ref.read(desktopTabsProvider.notifier);
@@ -1085,7 +1087,10 @@ class DesktopShell extends HookConsumerWidget {
                                   feedbackScreenshotKey: feedbackScreenshotKey,
                                 ),
                               ),
-                              content: Column(
+                              content: PhoneWorkspaceColumn(
+                                tabs: tabsState,
+                                compact: compactWeb,
+                                keyboardVisible: compactKeyboardVisible,
                                 children: [
                                   // These panes have their own Back button,
                                   // including while loading or awaiting access.
@@ -1118,6 +1123,7 @@ class DesktopShell extends HookConsumerWidget {
                                     key: const ValueKey('shell-workspaces'),
                                     child: PhoneWebActions(
                                       onBack: goBackFromCompactWorkspace,
+                                      keyboardVisible: compactKeyboardVisible,
                                       onPane: (pane) => openPane(pane),
                                       onProfile:
                                           ({onTodayOptions}) => unawaited(

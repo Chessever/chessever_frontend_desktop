@@ -195,6 +195,34 @@ void main() {
     },
   );
 
+  test(
+    'wide search resolves its first move in one entry, then records moves',
+    () async {
+      final search =
+          Uri(
+            path: '/games/search',
+            queryParameters: {
+              'fen':
+                  'rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq e3 0 1',
+            },
+          ).toString();
+      history.replaceState(null, '', search);
+      await WebUrlSync.start(container, viewport: () => const Size(1400, 900));
+      final tab = await showGame('UKMTO5qg');
+      await play(tab, 1);
+      await play(tab, 2);
+      await traverse(() => history.back());
+      expect(path(), '/games/UKMTO5qg?ply=1');
+      await traverse(() => history.back());
+      expect(path(), search);
+      await traverse(() => history.forward());
+      expect(path(), '/games/UKMTO5qg?ply=1');
+      expect(container.read(boardPaneSessionByTabIdProvider)[tab]?.pointer, [
+        0,
+      ]);
+    },
+  );
+
   test('resize to wide keeps move-by-move browser history', () async {
     history.replaceState(null, '', '/events');
     var viewport = const Size(740, 360);
@@ -209,41 +237,45 @@ void main() {
     await traverse(() => history.back());
     expect(path(), '/games/UKMTO5qg?ply=1');
     await traverse(() => history.back());
-    expect(path(), '/events');
+    // The app opens Major Events. Preserve that category explicitly when
+    // the same URL is shared with the website, which defaults to Event Hub.
+    expect(path(), '/events?filter=all');
+    expect(parseEventDirectory(Uri.parse(path())), defaultEventDirectory);
   });
 
-  test(
-    'event Back keeps the filtered directory, browser navigation keeps sections',
-    () async {
-      const directory =
-          '/events?filter=fide&status=past&q=London&date=2025-12-03';
-      const games = '/events/cup/games';
-      const standings = '/events/cup/games?round=R1&tab=standings';
-      const players = '/events/cup/players';
-      await start(directory);
-      final directoryTab = container.read(desktopTabsProvider).activeId;
-      await visit(games);
-      await visit(standings);
-      await visit(players);
-      await traverse(() => history.back());
-      expect(path(), standings);
-      await traverse(() => history.forward());
-      expect(path(), players);
-      await headerBack();
-      expect(path(), directory);
-      expect(container.read(desktopTabsProvider).activeId, directoryTab);
-      expect(
-        container.read(eventDirectoryByTabProvider)[directoryTab],
-        parseEventDirectory(Uri.parse(directory)),
-      );
-      await traverse(() => history.forward());
-      expect(path(), games);
-      await traverse(() => history.forward());
-      expect(path(), standings);
-      await headerBack();
-      expect(path(), directory);
-    },
-  );
+  for (final filter in ['date=2025-12-03', 'month=2025-12']) {
+    test(
+      'event Back keeps $filter and browser navigation keeps sections',
+      () async {
+        final directory = '/events?filter=fide&status=past&q=London&$filter';
+        const games = '/events/cup/games';
+        const standings = '/events/cup/games?round=R1&tab=standings';
+        const players = '/events/cup/players';
+        await start(directory);
+        final directoryTab = container.read(desktopTabsProvider).activeId;
+        await visit(games);
+        await visit(standings);
+        await visit(players);
+        await traverse(() => history.back());
+        expect(path(), standings);
+        await traverse(() => history.forward());
+        expect(path(), players);
+        await headerBack();
+        expect(path(), directory);
+        expect(container.read(desktopTabsProvider).activeId, directoryTab);
+        expect(
+          container.read(eventDirectoryByTabProvider)[directoryTab],
+          parseEventDirectory(Uri.parse(directory)),
+        );
+        await traverse(() => history.forward());
+        expect(path(), games);
+        await traverse(() => history.forward());
+        expect(path(), standings);
+        await headerBack();
+        expect(path(), directory);
+      },
+    );
+  }
 
   test(
     'OAuth return restores the shared tournament section and round before sync',

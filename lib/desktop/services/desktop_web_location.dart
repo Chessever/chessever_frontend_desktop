@@ -1,3 +1,4 @@
+import 'package:chessever/desktop/position_search/position_search_location.dart';
 import 'package:chessever/desktop/rankings/rankings_location.dart';
 import 'package:chessever/desktop/head_to_head/versus_models.dart';
 import 'package:chessever/desktop/head_to_head/versus_provider.dart';
@@ -74,6 +75,7 @@ String desktopWebBasePath(TabKind kind) => switch (kind) {
 /// `search` are reserved words, never broadcast or game ids.
 TabKind? desktopWebListKind(Uri uri) {
   if (parseRankingsLocation(uri) != null) return TabKind.rankings;
+  if (isPositionSearchLocation(uri)) return TabKind.sitePage;
   final path = '/${uri.pathSegments.where((s) => s.isNotEmpty).join('/')}';
   if (path == '/analysis') {
     if (uri.queryParameters['editor'] == '1') return TabKind.boardEditor;
@@ -135,7 +137,7 @@ String _pathOf(String url) {
 /// A single derived dependency graph replaces the old four hand-maintained
 /// listeners. Identity and subview changes now update the address as well.
 final desktopWebLocationProvider = Provider<String>((ref) {
-  final tab = ref.watch(desktopTabsProvider).active;
+  final tab = ref.watch(desktopTabsProvider.select((state) => state.active));
   if (tab == null) return '/home';
   switch (tab.kind) {
     case TabKind.board:
@@ -175,11 +177,11 @@ final desktopWebLocationProvider = Provider<String>((ref) {
               ? session
               : null;
       if (currentSession != null) {
-        final navigator = ChessGameNavigatorState(
-          game: currentSession.game,
-          movePointer: currentSession.pointer,
-        );
         if (url == null || currentSession.pointer.length > 1) {
+          final navigator = ChessGameNavigatorState(
+            game: currentSession.game,
+            movePointer: currentSession.pointer,
+          );
           query['fen'] = navigator.currentFen;
         } else {
           final ply =
@@ -274,8 +276,12 @@ final desktopWebLocationProvider = Provider<String>((ref) {
       final context = ref.watch(playerScoreCardContextByTabIdProvider)[tab.id];
       final event = context?.selectedBroadcast;
       if (player == null) return '/chess-players';
-      if (event != null && player.fideId != null) {
-        return '${_pathOf(buildDesktopEventShareUrl(id: event.id, title: event.name))}/player/${player.fideId}';
+      final id = context?.tourId ?? event?.id;
+      if (context?.hasEventContext == true &&
+          id != null &&
+          id.isNotEmpty &&
+          player.fideId != null) {
+        return '${_pathOf(buildDesktopEventShareUrl(id: id, title: event?.name ?? id))}/player/${player.fideId}';
       }
       return desktopWebPlayerPath(
         player.name,

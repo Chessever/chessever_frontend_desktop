@@ -5,6 +5,8 @@ import 'dart:js_interop';
 
 import 'package:web/web.dart' as web;
 
+import 'package:chessever/desktop/services/engine/direct_line_process.dart';
+
 /// Path the web build's engine installer reports for Stockfish. There is no
 /// file: [startWebEngineProcess] maps it to the Web Worker script.
 const String kWebStockfishEnginePath = 'web-worker:stockfish';
@@ -21,20 +23,26 @@ Future<Process> startWebEngineProcess(String enginePath) async {
   return _WorkerProcess(web.Worker(_stockfishWorkerUrl.toJS));
 }
 
-class _WorkerProcess implements Process {
+class _WorkerProcess implements DirectLineProcess {
   _WorkerProcess(this._worker) {
     _worker.onmessage =
         ((web.MessageEvent event) {
           final data = event.data;
           if (data == null || !data.isA<JSString>()) return;
-          if (!_stdout.isClosed) {
-            _stdout.add(utf8.encode('${(data as JSString).toDart}\n'));
+          final line = (data as JSString).toDart;
+          if (!_stdoutLines.isClosed) {
+            _stdoutLines.add(line);
+          }
+          // Only pay UTF-8 encoding when a caller explicitly reads raw bytes.
+          if (_stdout.hasListener && !_stdout.isClosed) {
+            _stdout.add(utf8.encode('$line\n'));
           }
         }).toJS;
     _worker.onerror = ((web.Event _) => _exit(1)).toJS;
   }
 
   final web.Worker _worker;
+  final StreamController<String> _stdoutLines = StreamController<String>();
   final StreamController<List<int>> _stdout = StreamController();
   final StreamController<List<int>> _stderr = StreamController();
   final Completer<int> _exitCode = Completer<int>();
@@ -50,9 +58,13 @@ class _WorkerProcess implements Process {
     if (_exitCode.isCompleted) return;
     _worker.terminate();
     _exitCode.complete(code);
+    unawaited(_stdoutLines.close());
     unawaited(_stdout.close());
     unawaited(_stderr.close());
   }
+
+  @override
+  Stream<String> get stdoutLines => _stdoutLines.stream;
 
   @override
   IOSink get stdin => _stdin;

@@ -18,7 +18,7 @@ SharedAuthCookieJar? sharedAuthCookieJar() {
   final location = web.window.location;
   if (location.protocol != 'https:') return null;
   if (!_sharedHosts.contains(location.hostname)) return null;
-  return const _DocumentCookieJar();
+  return _DocumentCookieJar();
 }
 
 /// Runs [callback] whenever the page becomes visible or focused again. The
@@ -48,32 +48,46 @@ void onPageShown(void Function() callback) {
 }
 
 class _DocumentCookieJar implements SharedAuthCookieJar {
-  const _DocumentCookieJar();
+  _DocumentCookieJar();
 
   // Chrome caps cookie lifetimes at 400 days.
   static const _maxAgeSeconds = 400 * 24 * 60 * 60;
   static const _attributes =
       '; Domain=$chesseverComHost; Path=/; Secure; SameSite=Lax';
 
-  @override
-  String? read(String name) {
-    for (final pair in web.document.cookie.split(';')) {
+  String? _cachedRawHeader;
+  Map<String, String> _cachedCookies = const <String, String>{};
+
+  Map<String, String> _snapshot() {
+    final raw = web.document.cookie;
+    if (raw == _cachedRawHeader) return _cachedCookies;
+    _cachedRawHeader = raw;
+    if (raw.isEmpty) {
+      return _cachedCookies = const <String, String>{};
+    }
+    final parsed = <String, String>{};
+    for (final pair in raw.split(';')) {
       final eq = pair.indexOf('=');
       if (eq < 0) continue;
-      if (pair.substring(0, eq).trim() == name) {
-        return pair.substring(eq + 1).trim();
-      }
+      final key = pair.substring(0, eq).trim();
+      if (key.isEmpty || parsed.containsKey(key)) continue;
+      parsed[key] = pair.substring(eq + 1).trim();
     }
-    return null;
+    return _cachedCookies = parsed;
   }
 
   @override
+  String? read(String name) => _snapshot()[name];
+
+  @override
   void write(String name, String value) {
+    _cachedRawHeader = null;
     web.document.cookie = '$name=$value; Max-Age=$_maxAgeSeconds$_attributes';
   }
 
   @override
   void delete(String name) {
+    _cachedRawHeader = null;
     web.document.cookie = '$name=; Max-Age=0$_attributes';
   }
 }

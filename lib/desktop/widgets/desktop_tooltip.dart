@@ -175,30 +175,34 @@ class _DesktopTooltipState extends State<DesktopTooltip>
         ),
       );
     }
-    return FTheme(
-      data: FThemes.zinc.dark,
-      child: FTooltip(
-        controller: _controller,
-        hoverEnterDuration: widget.hoverEnterDuration,
-        tipAnchor: widget.tipAnchor,
-        childAnchor: widget.childAnchor,
-        // Desktop chrome is mouse-driven, and FTooltip's long-press support
-        // wraps the child in an ancestor `GestureDetector(onLongPressStart:)`.
-        // That recognizer shares the gesture arena with the button's own tap
-        // recognizer and wins outright once the press passes
-        // `kLongPressTimeout` (500ms), so a slow click on any tooltipped
-        // control is swallowed and the button looks dead. Hover already covers
-        // the desktop affordance, so drop the long-press path entirely.
-        longPress: false,
-        // Hover and focus are wired above, without FTooltip's focusable node.
-        hover: false,
-        tipBuilder:
-            (_, _) => ConstrainedBox(
-              constraints: BoxConstraints(maxWidth: widget.maxWidth),
-              child: Text(widget.message),
-            ),
-        child: child,
-      ),
+    final tooltip = FTooltip(
+      controller: _controller,
+      hoverEnterDuration: widget.hoverEnterDuration,
+      tipAnchor: widget.tipAnchor,
+      childAnchor: widget.childAnchor,
+      // Desktop chrome is mouse-driven, and FTooltip's long-press support
+      // wraps the child in an ancestor `GestureDetector(onLongPressStart:)`.
+      // That recognizer shares the gesture arena with the button's own tap
+      // recognizer and wins outright once the press passes
+      // `kLongPressTimeout` (500ms), so a slow click on any tooltipped
+      // control is swallowed and the button looks dead. Hover already covers
+      // the desktop affordance, so drop the long-press path entirely.
+      longPress: false,
+      // Hover and focus are wired above, without FTooltip's focusable node.
+      hover: false,
+      tipBuilder:
+          (_, _) => ConstrainedBox(
+            constraints: BoxConstraints(maxWidth: widget.maxWidth),
+            child: Text(widget.message),
+          ),
+      child: child,
     );
+    // DesktopApp already provides FTheme at the shell root; avoid wrapping
+    // every single tooltip control in a redundant FTheme subtree while keeping
+    // standalone widget tests (bare MaterialApp) working.
+    if (context.findAncestorWidgetOfExactType<FTheme>() != null) {
+      return tooltip;
+    }
+    return FTheme(data: FThemes.zinc.dark, child: tooltip);
   }
 }

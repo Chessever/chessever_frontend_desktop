@@ -12,6 +12,16 @@ bool isChesseverWebUri(Uri uri) {
 @visibleForTesting
 Uri desktopBrowserSafeUri(Uri uri) {
   if (uri.scheme.toLowerCase() == 'https' && isChesseverWebUri(uri)) {
+    // Installer links are direct file downloads. Keep the request secure
+    // from the first hop so browsers don't block a mixed-content download.
+    if (const {
+      '/updates/desktop/downloads/Chessever.dmg',
+      '/updates/desktop/downloads/Chessever-intel.dmg',
+      '/updates/desktop/downloads/Chessever-Setup.exe',
+      '/updates/desktop/downloads/Chessever.deb',
+    }.contains(uri.path)) {
+      return uri;
+    }
     return uri.replace(scheme: 'http');
   }
   return uri;

@@ -11,6 +11,7 @@ test('binds the app and UAT relays to their corresponding website Workers', () =
     const source = readFileSync(new URL(`../../${config}`, import.meta.url), 'utf8');
     assert.match(source, /"run_worker_first": \[[^\]]*"\/_rankings\/\*"/);
     assert.ok(source.includes(`"binding": "RANKINGS_SITE", "service": "${service}"`));
+    assert.match(source, /"name": "RANKING_SEARCH_LIMITER"/);
   }
 });
 
@@ -32,6 +33,53 @@ test('serves Rankings JSON at both app mounts without forwarding cookies', async
   assert.deepEqual(seen, Array(2).fill(
     'https://chessever.com/api/chess-players/country/NOR?list=blitz&scope=all',
   ));
+});
+
+test('relays list search with filters and cursors only on ranking rows', async () => {
+  const paths = [];
+  const env = { RANKINGS_SITE: { async fetch(request) {
+    const { pathname, search } = new URL(request.url);
+    paths.push(pathname + search);
+    return Response.json({ players: [] });
+  } } };
+  for (const base of ['https://app.chessever.com', 'https://chessever.com/webapp']) {
+    paths.length = 0;
+    for (const path of [
+      'country/NOR?list=blitz&scope=all&cursor=abc&q=Magnus+Carlsen',
+      'category/rapid-rating-leaders?cursor=xyz&q=1503014',
+      'country/NOR/overview?q=ignored',
+      'country/NOR/news?q=ignored',
+    ]) {
+      const url = base + '/_rankings/api/chess-players/' + path;
+      assert.equal((await worker.fetch(new Request(url), env)).status, 200);
+    }
+    assert.deepEqual(paths, [
+      '/api/chess-players/country/NOR?list=blitz&scope=all&cursor=abc&q=Magnus+Carlsen',
+      '/api/chess-players/category/rapid-rating-leaders?cursor=xyz&q=1503014',
+      '/api/chess-players/country/NOR/overview',
+      '/api/chess-players/country/NOR/news',
+    ]);
+  }
+});
+
+test('budgets filtered rankings separately from browsing and global search', async () => {
+  const keys = [];
+  const env = {
+    RANKING_SEARCH_LIMITER: { async limit({key}) { keys.push(key); return {success:false}; } },
+    RANKINGS_SITE: { async fetch(request) {
+      assert.equal(request.headers.get('CF-Connecting-IP'), null);
+      return Response.json({});
+    } },
+  };
+  const request = path => worker.fetch(new Request(
+    'https://app.chessever.com/_rankings/api/chess-players/' + path,
+    {headers: {'CF-Connecting-IP': '192.0.2.1'}},
+  ), env);
+  assert.equal((await request('country/NOR?q=tari')).status, 429);
+  assert.equal((await request('category/rapid-rating-leaders?q=tari')).status, 429);
+  assert.equal((await request('country/NOR')).status, 200);
+  assert.equal((await request('search?q=tari')).status, 200);
+  assert.deepEqual(keys, Array(2).fill('ranking-search:192.0.2.1'));
 });
 
 test('rejects unsupported relay paths and write methods', async () => {
@@ -160,4 +208,56 @@ test('relays the public Watch artwork page as inert text', async () => {
   assert.equal(response.status, 200);
   assert.equal(response.headers.get('Content-Type'), 'text/plain; charset=utf-8');
   assert.equal((await worker.fetch(new Request(url + '?url=https://example.com'), env)).status, 404);
+});
+
+test('published article events use a numeric, read-only path with no visitor headers or parameters', async () => {
+  const seen = [];
+  const env = { RANKINGS_SITE: { async fetch(req) {
+    seen.push(req.url);
+    assert.equal(req.headers.get('Cookie'), null);
+    assert.equal(req.headers.get('Authorization'), null);
+    return Response.json({ events: [{ title: 'Open', href: '/events/open' }] });
+  } } };
+  for (const host of ['https://app.chessever.com', 'https://chessever.com/webapp']) {
+    const base = host + '/_rankings/api/news/';
+    const reply = await worker.fetch(new Request(base + '858/events?ignored=1',
+      { headers: { Cookie: 'other=value', Authorization: 'unused' } }), env);
+    assert.equal(reply.status, 200);
+    assert.equal((await reply.json()).events[0].href, '/events/open');
+    for (const bad of ['0/events', 'partner/events', '12/events/extra', '8', '1%2f2/events', '12345678901234567/events']) {
+      assert.equal((await worker.fetch(new Request(base + bad), env)).status, 404);
+    }
+    assert.equal((await worker.fetch(new Request(base + '858/events', { method: 'POST' }), env)).status, 405);
+  }
+  assert.deepEqual(seen, Array(2).fill('https://chessever.com/api/news/858/events'));
+});
+
+test('position search forwards only a bounded FEN and optional page', async () => {
+  const fen = '3r2k1/pb3ppp/1p2p1n1/1Pp1P1q1/8/P1Q1PPP1/1B1RB2P/6K1 w - - 0 1';
+  const seen = [];
+  const env = { RANKINGS_SITE: { async fetch(req) {
+    seen.push(req.url);
+    assert.equal(req.headers.get('Cookie'), null);
+    assert.equal(req.headers.get('Authorization'), null);
+    return Response.json({ games: [], hasMore: false });
+  } } };
+  for (const host of ['https://app.chessever.com', 'https://chessever.com/webapp']) {
+    const url = host + '/_rankings/api/games/search';
+    for (const page of ['', '&page=0', '&page=200']) {
+      const query = '?' + new URLSearchParams({ fen }) + page;
+      const reply = await worker.fetch(new Request(url + query + '&referral=unused&other=ignored', {
+        headers: { Cookie: 'unrelated=value', Authorization: 'unused' },
+      }), env);
+      assert.equal(reply.status, 200);
+      assert.deepEqual(await reply.json(), { games: [], hasMore: false });
+      assert.equal(seen.at(-1), 'https://chessever.com/api/games/search' + query);
+    }
+    for (const query of ['', 'fen=', 'fen=+', 'fen=' + '8'.repeat(257), 'fen=x&fen=y', 'fen=x&page=1&page=2',
+        'fen=x&page=-1', 'fen=x&page=1.5', 'fen=x&page=201', 'fen=x&page=00']) {
+      assert.equal((await worker.fetch(new Request(url + '?' + query), env)).status, 400);
+    }
+    assert.equal((await worker.fetch(new Request(url + '/extra'), env)).status, 404);
+    assert.equal((await worker.fetch(new Request(url, { method: 'POST' }), env)).status, 405);
+  }
+  assert.equal(seen.length, 6);
 });

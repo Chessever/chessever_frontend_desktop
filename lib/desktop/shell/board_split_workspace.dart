@@ -210,6 +210,7 @@ class DesktopWorkspaceSlots extends StatelessWidget {
           _slot(pages[index], visible: index == activeIndex),
         if (group != null)
           LayoutId(
+            key: const ValueKey<String>('workspace-slot-round-wall'),
             id: _wallSlot,
             child: _RoundWall(group: group, onPromote: onActivateCell),
           ),
@@ -218,6 +219,7 @@ class DesktopWorkspaceSlots extends StatelessWidget {
   }
 
   Widget _slot(DesktopWorkspacePage page, {required bool visible}) => LayoutId(
+    key: ValueKey<String>('workspace-slot-${page.slotId}'),
     id: page.slotId,
     child: TickerMode(
       enabled: visible,

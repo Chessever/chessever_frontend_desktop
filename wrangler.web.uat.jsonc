@@ -23,7 +23,7 @@
       "/broadcast/*", "/broadcasts", "/broadcasts/", "/calendar", "/calendar/*", "/event",
       "/webapp", "/webapp/*", "/main.dart.*", "/assets/*", "/pricing",
       "/pricing/", "/watch-live-chess", "/watch-live-chess/",
-      "/events", "/events/*",
+      "/events", "/events/*", "/games/search", "/games/search/",
       "/chess-memorial", "/chess-memorial/", "/chess-players/*", "/board", "/board/", "/profile",
       "/profile/", "/app/home/discovery", "/app/home/discovery/", "/app/calendar", "/app/calendar/", "/app/news",
       "/app/news/*", "/app/books/*", "/app/player/*", "/app/games/*", "/app/collections/*",
@@ -33,7 +33,10 @@
   },
   "services": [{ "binding": "RANKINGS_SITE", "service": "chessever-web-uat" }],
   "routes": [{ "pattern": "uat.app.chessever.com", "custom_domain": true }],
-  "ratelimits": [{"name": "SIGNIN_PREVIEW_RATE_LIMIT", "namespace_id": "1364546361", "simple": {"limit": 30, "period": 60}}],
+  "ratelimits": [
+    {"name": "SIGNIN_PREVIEW_RATE_LIMIT", "namespace_id": "1364546361", "simple": {"limit": 30, "period": 60}},
+    {"name": "RANKING_SEARCH_LIMITER", "namespace_id": "1364546363", "simple": {"limit": 60, "period": 60}}
+  ],
   "workers_dev": false,
   "preview_urls": false
 }

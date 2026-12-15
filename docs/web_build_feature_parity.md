@@ -68,7 +68,13 @@ profiles, Opening Training, Game Analysis, MCP setup, and Terminal also open
 inside the native workspace. Website-only destinations, downloads, and external
 links retain their public addresses.
 The marketing layouts follow the website page bodies, with the original
-product screenshots bundled in `assets/marketing/`.
+product screenshots bundled in `assets/marketing/`. Download app opens
+`/mobile` from the compact menu and `/desktop` from the wide browser sidebar.
+Both pages support tapping or swiping between examples and enlarging a
+screenshot. `/download` and `/download/app` use the same installer list.
+Phones see store links first unless a `platform=windows|linux|macos` hint
+promotes a desktop option. The Apple Silicon and Intel DMGs stay separate.
+The four public installer links keep HTTPS and bypass the desktop updater.
 
 More in the sidebar and compact menu opens Watch, Chess Creators, How to use,
 and Feedback. Premium has a separate sidebar entry. Learn, Chess.com Events,
@@ -169,7 +175,12 @@ and the browser's compositor-thread scrolling never applies:
 | Desktop feature | In the browser | How |
 |---|---|---|
 | Combined event groups | Same, free | Shared generated Combined picker hides organizer mirrors; source separators use web dropdown labels and fold independently; rounds follow the phone app's rules (`combined_round_sections.dart`): each category in its own Games-tab order (next round on top once the latest is fully played; the other future rounds soonest first, as on the phone and chessever.com), the same round name on the same day shares one card titled like "Group Stage · Round 5", categories that share no round stay separate blocks (in play first, finished after), with each real source labeled inside its round card. Cards retain source IDs and board navigation. Shared native/browser loading shows a 16-board anchor preview, reserves one of three request lanes for expanded rounds, batches background publications, keeps metadata headers visible, and refreshes only mounted unfinished rounds. Hidden apps/tabs pause loading; finished and empty round snapshots are cached. Per-event selection uses the existing app database/IndexedDB path; `combined=1` survives browser history. |
-| Live events, games, players, calendar, rankings | Same | Shared code; images from hosts without CORS go through the `/_img` relay. Narrow browsers use a breadcrumb bar on rankings and a full-name header with the three ratings on player profiles. Both keep global Search above the bottom dock. Rankings read the public website APIs through the app Worker’s website service binding on web and directly on native. Deploy the website federation endpoint before the shared app update. |
+| Position search | Same | Deploy the website’s `/api/games/search` endpoint first. It reuses the public exact-position lookup and returns game headers only. Production position searches use the public JSON endpoint directly, like Events. The app can fall back to the `/_rankings` website binding on a failed cross-origin read or temporary server failure. Preview hosts and article tournament links use the binding. Native clients read the website directly. Matching rows open the existing game route with the requested position and normal access checks. Search documents retain the website’s noindex policy. |
+| Event players and news | Same | The website provides announced rosters by section, verified profile paths and publisher-specific event stories. ChessEver articles link to published tournaments. Deploy the website’s event detail updates and `/api/news/<id>/events` before the shared app. Older responses still show flat player lists and the article reader works without tournament links. |
+| Player profiles | Same | The website supplies public accounts, birth year, reviewed biographies and grouped player news for a FIDE ID. Release the website endpoint `/api/chess-players/player/<fideId>/editorial` first. Web uses the existing `/_rankings` relay. Native reads it directly. Compact browsers open Games as tappable matchups with Table and card views still available through Filters. |
+| Live events, games, players, calendar, rankings | Same | Shared code uses the `/_img` relay for images from hosts without CORS. On phones, global Search hides while scrolling down and returns on scrolling up, at list boundaries or on a new page. The bottom dock stays visible. |
+| Ranking list search | Same | Search by name or exact FIDE ID in a country or category, keeping the selected rating, group, activity filter and original ranks. The phone control sits beside the rating choices. Release the website’s category and country endpoints with `q` and one-based `rank` support before the app. Web uses the app Worker’s `/_rankings` service binding. Native clients read the website directly. |
+| Mobile app invitation | Phone browser | Guests on Home, Events, tournament details, rankings and player profiles can get a dismissible banner above the dock after 45 seconds of foreground browsing and a pause in scrolling. Games, play, chat, keyboards and installed standalone apps are excluded. One message stays visible per visit, rotating on the next eligible impression. A view pauses reminders for a day. Dismissal or opening the store pauses them for a week. Get app opens the device's store without forcing a country. The app Worker serves US store scores at `/_rankings/app-ratings` on either mount, refreshing daily on demand and omitting unavailable scores after 72 hours. See [browser analytics](web_analytics.md) for measurement. |
 | Round Wall | Same, Premium | The shared shell keeps one full board with notation below it and up to nine watched previews. Pull an open board tab down to add it, or drag a watched board back to the tab strip. Open game state stays in its existing tab. |
 | Match-play knockouts (22.50.1) | Same | Shared code, no platform mechanism: `lib/desktop/knockout/match_play.dart` groups a match-play round by match in the board rail and the Games tab (side A fixed first, White/Black marks, A–B score, match order) and follows the next game of the watched match. Rule: AGENTS.md "Match-play knockouts" |
 | Feedback reports and optional screenshots | Same | Shared feedback dialog and screenshot capture; the feedback relay allows the exact app origin and returns CORS headers on success and failure |
@@ -210,6 +221,28 @@ and the browser's compositor-thread scrolling never applies:
 | Publishing collections (23.1.1, 23.1.2) | Same publisher surface | The browser shell runs the same `lib/desktop/` code: Library folder publishing (including the Author's channels field), and Collections' "My books" for accounts the console calls a publisher (`GET /api/superadmin/me`): create a draft book, edit details, cover and author photo, set the offer and PGN copy rules, edit the section tree, import a PGN file (browser file picker; `.gz` decoded in Dart, no `dart:io`), submit for review, unpublish, archive, restore, and read readers and sales (gamebase stats plus the `affiliate_collection_stats` RPC on the signed-in session). A reader account sees none of it. Live end-to-end verification still needs a publisher-granted E2E account: the configured E2E account holds no publisher role, so `/me` and create answer 403 and nothing is created |
 | Sidebar number shortcuts | Same as desktop | Cmd/Ctrl+1 through 9, then 0 follow the visible primary routes; labels and bindings share `desktop_main_routes.dart` |
 | Phone-sized browser | Touch layout on narrow screens and short landscape viewports | Home starts on Today. Browsing pages share a navigation bar. Individual games use the space for board controls. See the phone sections below for gesture and history behavior. |
+
+## Events directory (23.6.55)
+
+Desktop and both browser layouts open Major Events on Current. Past and
+Upcoming are separate lists. Event Hub and Full FIDE Calendar use the same
+periods. Chess.com opens its existing archive. Upcoming groups events by start month and Past by finish month, both in UTC.
+Each has an optional month and year selector. Current has no calendar
+and includes events between rounds. Shared links with an exact date still
+open that day and provide a way to clear the filter.
+Only a confirmed active broadcast receives a Live badge.
+
+Deploy the website's opt-in `/api/events/directory?view=timeline` endpoint
+before the app. It splits and orders results before pagination. The public
+website and older clients retain their existing combined response. While an
+old response is cached the app separates the returned cards using dates.
+Current ranks broadcasts locally using the phone's starred events, pins,
+cached favorite-player counts and rating rules. The endpoint sends the
+current broadcast roster together and pages calendar-only entries separately.
+Live first switches to Live now, Playing later today and Between rounds
+without removing any events. The phone directory uses the Home tab strip,
+edge-safe swipes and local event search. The website's SEO pages and
+existing access checks are unchanged.
 
 ## Phone navigation
 
@@ -305,6 +338,15 @@ Swipe across a row to change tabs or tap it to open a scorecard. Detailed
 table in the event menu restores the wider view with round results and
 tiebreaks. Horizontal drags there scroll the table.
 
+Player search, rankings, Favorites and Countrymen open full profiles.
+An event's Players, Standings and game names open performance cards scoped
+to that tournament section. Published rosters use the verified FIDE link
+and fall back to the profile for upcoming events or unavailable results.
+The compact card puts the summary and round results in one scroll view
+with Back and a link to the profile. In profile Overview, a recent
+tournament opens its matching broadcast. Only View all opens the Events
+section. Unmatched archive rows stay informational.
+
 Games opens the linked round first, otherwise the live round when one
 exists. Other rounds can be expanded without leaving the page. The view
 button cycles between a two-column board grid, larger boards and compact
@@ -391,8 +433,9 @@ disabled. `WebUrlSync` owns workspace browser history.
 | Event and event sections | `/events/<slug>[/about|games|players|results|schedule|news]` with `edition`, `tour`, and Games coverage `round`, `tab`, `combined` query parameters |
 | Legacy broadcast details | `/broadcast/<slug>/<id>[/round/<roundId>]` resolves to Events when the website catalog recognizes it |
 | Game and move cursor | `/games/<id>[?ply=<half-move>&flip=1]` |
+| Public position search | `/games/search?fen=<FEN>[&referral=<code>]` opens a board and paged exact matches. The bare URL and collection filters still route to Smart Games. |
 | Standalone position or variation | `/analysis?fen=<FEN>[&flip=1]` |
-| Player profile sections | `/player/<slug>/<identity>[/about|games|events]` |
+| Player profile sections | `/player/<slug>/<identity>[/overview|about|games|events|news]` |
 | Historical player About | `/player/<slug>/<historical-identity>` |
 | Event player and team scorecards | `/broadcast/<slug>/<id>/player/<fideId>`, `/team/<teamName>` |
 | Legacy event indexes | The web Worker redirects `/broadcast` to Major Events, `/broadcast/hubs` to Event Hub, and `/calendar` to Full FIDE Calendar before serving the Flutter app. All three use `/events` |

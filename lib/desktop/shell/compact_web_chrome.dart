@@ -318,6 +318,12 @@ class _CompactWebMenu extends HookConsumerWidget {
                             label: 'Premium',
                             onPress: () => openPage(SitePage.premium),
                           ),
+                        DesktopSidebarDownloadButton(
+                          expanded: true,
+                          iconData: Icons.install_mobile_rounded,
+                          expandedHeight: 44,
+                          onPress: () => openPage(SitePage.mobile),
+                        ),
                         if (tabs.tabs.isNotEmpty) ...[
                           const _MenuSection('Open tabs'),
                           for (final tab in tabs.tabs.reversed)
@@ -374,7 +380,6 @@ class _CompactWebMenu extends HookConsumerWidget {
                             onPress: () => select(onFeedback),
                           ),
                         ],
-                        const DesktopSidebarDownloadButton(expanded: true),
                       ],
                     ),
                   ),

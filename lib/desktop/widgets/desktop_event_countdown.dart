@@ -40,7 +40,9 @@ class DesktopEventCountdownLine extends ConsumerWidget {
     if (remaining <= Duration.zero) return const SizedBox.shrink();
 
     final ticking =
-        presentation == null && remaining < const Duration(hours: 24);
+        presentation == null &&
+        remaining < const Duration(hours: 24) &&
+        TickerMode.valuesOf(context).enabled;
     // Ticking lines read the app's one 1 Hz clock (the live game clocks use it
     // too, so they redraw in the same frame) and rebuild only when their text
     // changes: once a minute while more than an hour is left, every second in

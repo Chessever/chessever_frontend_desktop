@@ -4,6 +4,7 @@ import 'package:hooks_riverpod/hooks_riverpod.dart';
 
 import 'package:chessever/chat/botvinnik_provider.dart';
 import 'package:chessever/desktop/services/billing/desktop_billing_service.dart';
+import 'package:chessever/desktop/services/desktop_web_location.dart';
 import 'package:chessever/desktop/services/editorial/inbox_provider.dart';
 import 'package:chessever/desktop/shell/desktop_chrome_metrics.dart';
 import 'package:chessever/desktop/shell/desktop_pane.dart';
@@ -19,6 +20,34 @@ void main() {
   const version = '22.13.6';
   // Exercise a denser rail than the default, with the auxiliary rows present.
   const navRows = 15;
+
+  for (final expanded in [false, true]) {
+    testWidgets('Download app reuses the desktop page, expanded=$expanded', (
+      tester,
+    ) async {
+      await _pumpSidebar(
+        tester,
+        height: 760,
+        expanded: expanded,
+        pro: false,
+        web: true,
+        onSelect: (_) => fail('Download should open a public page'),
+      );
+      final button = find.byIcon(DesktopSidebarDownloadButton.icon);
+      final container = ProviderScope.containerOf(
+        tester.element(button),
+        listen: false,
+      );
+      await tester.tap(button);
+      await tester.pump(const Duration(milliseconds: 250));
+      final tab = container.read(desktopTabsProvider).active!;
+      expect(tab.kind, TabKind.sitePage);
+      expect(container.read(desktopWebLocationProvider), '/desktop');
+      await tester.tap(button);
+      await tester.pump(const Duration(milliseconds: 250));
+      expect(container.read(desktopTabsProvider).active?.id, tab.id);
+    });
+  }
 
   const windowHeights = <String, double>{
     '1920x1080 at 100 % maximized': 1040,

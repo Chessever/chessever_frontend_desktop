@@ -4,11 +4,14 @@ import 'package:forui/forui.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
 import 'package:chessever/chat/botvinnik_provider.dart';
+import 'package:chessever/desktop/rankings/rankings_location.dart';
+import 'package:chessever/desktop/services/desktop_web_location.dart';
 import 'package:chessever/desktop/services/editorial/inbox_provider.dart';
 import 'package:chessever/desktop/shell/compact_web_chrome.dart';
 import 'package:chessever/desktop/shell/compact_web_layout.dart';
 import 'package:chessever/desktop/shell/desktop_pane.dart';
 import 'package:chessever/desktop/shell/phone_web_home.dart';
+import 'package:chessever/desktop/state/active_player.dart';
 import 'package:chessever/desktop/state/desktop_tabs.dart';
 import 'package:chessever/revenue_cat_service/subscribe_state.dart';
 
@@ -120,10 +123,143 @@ void main() {
       await tester.pumpAndSettle();
       expect(searches, 1);
       await tester.pump(const Duration(milliseconds: 250));
-    await show(220);
+      await show(220);
       expect(search, findsNothing);
     },
   );
+
+  for (final (kind, size) in [
+    (TabKind.rankings, const Size(390, 720)),
+    (TabKind.playerProfile, const Size(740, 360)),
+  ]) {
+    testWidgets(
+      'phone $kind Search follows the list and leaves the dock in place',
+      (tester) async {
+        tester.view.physicalSize = size;
+        tester.view.devicePixelRatio = 1;
+        addTearDown(tester.view.reset);
+        final list = ScrollController();
+        addTearDown(list.dispose);
+        final tabs = DesktopTabsState(
+          activeId: 'page',
+          tabs: [DesktopTab(id: 'page', kind: kind, title: 'Page')],
+        );
+        final container = ProviderContainer(
+          overrides: [
+            phoneHasAccountProvider.overrideWithValue(false),
+            botvinnikEnabledProvider.overrideWith(_DisabledBotvinnik.new),
+          ],
+        );
+        addTearDown(container.dispose);
+        Future<void> mount({
+          bool keyboard = false,
+          double height = 2400,
+        }) async {
+          await tester.pumpWidget(
+            UncontrolledProviderScope(
+              container: container,
+              child: MaterialApp(
+                home: MediaQuery(
+                  data: MediaQueryData(size: size),
+                  child: PhoneWebActions(
+                    keyboardVisible: keyboard,
+                    onSearch: () {},
+                    onPane: (_) {},
+                    onProfile: ({onTodayOptions}) {},
+                    onBotvinnik: () {},
+                    child: PhoneWorkspaceColumn(
+                      tabs: tabs,
+                      compact: true,
+                      keyboardVisible: keyboard,
+                      children: [
+                        SizedBox(
+                          height: 44,
+                          child: ListView(
+                            scrollDirection: Axis.horizontal,
+                            children: const [SizedBox(width: 2000)],
+                          ),
+                        ),
+                        Expanded(
+                          child: Stack(
+                            fit: StackFit.expand,
+                            children: [
+                              ListView(
+                                controller: list,
+                                children: [SizedBox(height: height)],
+                              ),
+                              const PhoneWorkspaceSearch(),
+                            ],
+                          ),
+                        ),
+                        PhoneWorkspaceDock(
+                          tabs: tabs,
+                          keyboardVisible: keyboard,
+                          onSearch: () {},
+                          onEvents: () {},
+                          onProfile: () {},
+                          onBotvinnik: () {},
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          );
+          await tester.pumpAndSettle();
+        }
+
+        await mount();
+        final search = find.byType(PhoneGlassButton).hitTestable();
+        final dock = find.byKey(const ValueKey('phone-dock-Home'));
+        Future<void> drag(double dy) async {
+          await tester.dragFrom(const Offset(150, 200), Offset(0, dy));
+          await tester.pumpAndSettle();
+        }
+
+        expect(search, findsOneWidget);
+        final dockOrigin = tester.getCenter(dock);
+        await tester.dragFrom(const Offset(230, 20), const Offset(-150, 0));
+        await tester.pumpAndSettle();
+        expect(search, findsOneWidget);
+        await drag(-120);
+        expect(search, findsNothing);
+        expect(tester.getCenter(dock), dockOrigin);
+        await drag(55);
+        expect(list.offset, greaterThan(0));
+        expect(search, findsOneWidget);
+        await drag(-110);
+        expect(search, findsNothing);
+        if (kind == TabKind.rankings) {
+          container.read(rankingsLocationByTabProvider.notifier).state = {
+            'page': rankingsLocation(RankingsPage.players),
+          };
+        } else {
+          container.read(playerProfileSectionByTabIdProvider.notifier).state = {
+            'page': PlayerProfileSection.games,
+          };
+        }
+        await tester.pumpAndSettle();
+        expect(search, findsOneWidget);
+        await drag(-110);
+        expect(search, findsNothing);
+        list.jumpTo(list.position.maxScrollExtent);
+        await tester.pumpAndSettle();
+        expect(search, findsOneWidget);
+        list.jumpTo(0);
+        await drag(-100);
+        expect(search, findsNothing);
+        await mount(keyboard: true);
+        expect(find.byType(PhoneGlassButton), findsNothing);
+        await mount();
+        expect(search, findsOneWidget);
+        list.jumpTo(0);
+        await mount(height: list.position.viewportDimension + 65);
+        await drag(-45);
+        expect(search, findsOneWidget);
+      },
+    );
+  }
 
   testWidgets('phone header keeps Back, Search, and Menu in reach', (
     tester,
@@ -242,6 +378,19 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(find.text('My profile'));
       await tester.pumpAndSettle();
+      expect(actions.last, 'profile');
+      final container = ProviderScope.containerOf(
+        tester.element(find.text('Open profile')),
+        listen: false,
+      );
+      await tester.tap(find.text('Open profile'));
+      await tester.pumpAndSettle();
+      final download = find.text('Download app');
+      await tester.scrollUntilVisible(download, 160);
+      await tester.tap(download);
+      await tester.pumpAndSettle();
+      expect(download, findsNothing);
+      expect(container.read(desktopWebLocationProvider), '/mobile');
       expect(actions.last, 'profile');
     },
   );

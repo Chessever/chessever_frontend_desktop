@@ -19,6 +19,7 @@ import 'package:chessever/desktop/state/board_eval.dart';
 import 'package:chessever/desktop/panes/board_pane.dart';
 import 'package:chessever/desktop/shell/compact_web_layout.dart';
 import 'package:chessever/desktop/state/active_board_game.dart';
+import 'package:chessever/desktop/state/active_player.dart';
 import 'package:chessever/desktop/state/phone_recent_games.dart';
 import 'package:chessever/desktop/state/desktop_tabs.dart';
 import 'package:chessever/desktop/state/event_rail_games.dart';
@@ -607,6 +608,35 @@ void main() {
 
     await tester.pumpWidget(const SizedBox.shrink());
   });
+
+  for (final inEvent in [true, false]) {
+    testWidgets('board player tap follows event context ($inEvent)', (
+      tester,
+    ) async {
+      await _pumpBoard(tester, const Size(390, 664), withEvent: inEvent);
+      final header = find.byType(DesktopBoardPlayerHeader).first;
+      final container = ProviderScope.containerOf(
+        tester.element(header),
+        listen: false,
+      );
+      await tester.tap(header);
+      await tester.pump(const Duration(milliseconds: 500));
+      final active = container.read(desktopTabsProvider).active!;
+      expect(
+        active.kind,
+        inEvent ? TabKind.playerScoreCard : TabKind.playerProfile,
+      );
+      if (inEvent) {
+        expect(
+          container
+              .read(playerScoreCardContextByTabIdProvider)[active.id]
+              ?.tourId,
+          'phone-tour',
+        );
+      }
+      await tester.pumpWidget(const SizedBox.shrink());
+    });
+  }
 
   for (final size in const [Size(390, 664), Size(320, 568), Size(740, 360)]) {
     testWidgets('title opens centred round boards at $size', (tester) async {

@@ -157,7 +157,7 @@ void main() {
       expect(
         hrefs,
         containsAll(<String>[
-          'https://apps.apple.com/us/app/chessever/id6752567269',
+          'https://apps.apple.com/app/id6752567269',
           'https://play.google.com/store/apps/details?id=com.chessEver.app',
           'https://chessever.com/updates/desktop/downloads/Chessever.dmg',
           'https://chessever.com/updates/desktop/downloads/Chessever-intel.dmg',

@@ -16,6 +16,60 @@ function environment({ website, assets, cutover = true } = {}) {
   };
 }
 
+test('only the search paths need the Worker before static game assets', () => {
+  for (const file of ['wrangler.web.jsonc', 'wrangler.web.uat.jsonc']) {
+    const source = readFileSync(new URL(`../../${file}`, import.meta.url), 'utf8');
+    const config = JSON.parse(source.replace(/^\s*\/\/.*$/gm, ''));
+    assert.deepEqual(config.assets.run_worker_first.filter(path => path.startsWith('/games/')),
+      ['/games/search', '/games/search/']);
+  }
+});
+
+test('search documents keep their query and advertise the shared search canonical', async () => {
+  const query = '?fen=8%2F8%2F4k3%2F8%2F8%2F4K3%2F8%2F8+w+-+-+0+1&referral=rookreview';
+  for (const origin of [app, apex]) {
+    for (const method of ['GET', 'HEAD']) {
+      const res = await worker.fetch(request('/games/search' + query, { origin, method }), environment({
+        assets: input => {
+          assert.equal(input.url, origin === apex ? apex + '/index.html' : app + '/games/search' + query);
+          assert.equal(input.method, method);
+          return new Response(method === 'GET' ? 'Flutter' : null, {
+            headers: { 'Content-Type': 'text/html; charset=UTF-8' },
+          });
+        },
+      }));
+      assert.equal(res.status, 200);
+      assert.equal(res.headers.get('X-Robots-Tag'), 'noindex, follow');
+      assert.equal(res.headers.get('Link'), '<https://chessever.com/games/search>; rel="canonical"');
+      assert.equal(await res.text(), method === 'HEAD' ? '' : 'Flutter');
+    }
+  }
+  for (const path of ['/webapp/games/search', '/games/search/']) {
+    const res = await worker.fetch(request(path + query), environment());
+    assert.equal(res.status, 308);
+    assert.equal(res.headers.get('Location'), '/games/search' + query);
+  }
+});
+
+test('search headers survive revalidation and stay off other games and errors', async () => {
+  const refreshed = await worker.fetch(request('/games/search', { origin: app }), environment({
+    assets: () => new Response(null, { status: 304 }),
+  }));
+  assert.equal(refreshed.headers.get('X-Robots-Tag'), 'noindex, follow');
+  assert.equal(refreshed.headers.get('Link'), '<https://chessever.com/games/search>; rel="canonical"');
+  for (const [path, status, contentType] of [
+    ['/games/abc12345?fen=example', 200, 'text/html'],
+    ['/games/search', 404, 'text/html'],
+    ['/games/search', 200, 'application/json'],
+  ]) {
+    const res = await worker.fetch(request(path, { origin: app }), environment({
+      assets: () => new Response(null, { status, headers: { 'Content-Type': contentType } }),
+    }));
+    assert.equal(res.headers.get('X-Robots-Tag'), null);
+    assert.equal(res.headers.get('Link'), null);
+  }
+});
+
 test('every carried SitePage loads Flutter on its exact public path', async () => {
   const model = readFileSync(new URL(
     '../../lib/desktop/site_pages/site_page_model.dart', import.meta.url,

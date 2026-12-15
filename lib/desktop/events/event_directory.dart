@@ -1,0 +1,863 @@
+part of 'desktop_events_panes.dart';
+
+class DesktopEventsPane extends HookConsumerWidget {
+  const DesktopEventsPane({super.key, required this.tabId});
+  final String tabId;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final compact = isCompactWebLayout(context);
+    final selection =
+        ref.watch(
+          eventDirectoryByTabProvider.select((values) => values[tabId]),
+        ) ??
+        defaultEventDirectory;
+    final search = useTextEditingController(text: selection.query);
+    final focus = useFocusNode();
+    final searching = useState(selection.query.isNotEmpty);
+    final storage = PageStorage.maybeOf(context);
+    final liveKey = (tabId, 'currentByActivity');
+    final byActivity = useState(
+      storage?.readState(context, identifier: liveKey) == true,
+    );
+    void toggleLive() {
+      byActivity.value = !byActivity.value;
+      storage?.writeState(context, byActivity.value, identifier: liveKey);
+    }
+
+    final searchVisible = searching.value || selection.query.isNotEmpty;
+    final pendingSearch = useRef<Timer?>(null);
+    final now = useState(DateTime.now());
+    final today = now.value.toUtc().toIso8601String().substring(0, 10);
+    final foreground = TickerMode.valuesOf(context).enabled;
+    useEffect(() {
+      if (!foreground) return null;
+      final timer = Timer.periodic(const Duration(minutes: 1), (_) {
+        now.value = DateTime.now();
+      });
+      return timer.cancel;
+    }, [foreground]);
+    useEffect(() => () => pendingSearch.value?.cancel(), const []);
+    useEffect(() {
+      pendingSearch.value?.cancel();
+      if (search.text.trim() != selection.query) {
+        search.text = selection.query;
+        searching.value = selection.query.isNotEmpty;
+      }
+      return null;
+    }, [selection]);
+
+    void apply(EventDirectorySelection next) {
+      pendingSearch.value?.cancel();
+      if (selection == next) return;
+      ref
+          .read(eventDirectoryByTabProvider.notifier)
+          .update((values) => {...values, tabId: next});
+    }
+
+    // Restore each list's own month when swiping through Current.
+    final months = useRef(<EventPeriod, String?>{});
+    useEffect(() {
+      months.value[selection.period] = selection.month;
+      return null;
+    }, [selection.period, selection.month]);
+
+    EventDirectorySelection change({
+      EventDirectoryFilter? filter,
+      EventPeriod? period,
+      int page = 0,
+    }) => (
+      filter: filter ?? selection.filter,
+      period: period ?? selection.period,
+      query: String.fromCharCodes(search.text.trim().runes.take(100)),
+      date: period == null ? selection.date : null,
+      month: period == null ? selection.month : months.value[period],
+      page: page,
+    );
+
+    void selectMonth(String? month) {
+      months.value[selection.period] = month;
+      apply(change(period: selection.period));
+    }
+
+    void open(EventCardData card) {
+      focus.unfocus();
+      openEventLocation(ProviderScope.containerOf(context, listen: false), (
+        slug: card.slug,
+        section: null,
+        edition: card.edition,
+        tour: null,
+        round: null,
+        coverage: null,
+        combined: false,
+      ), card: card);
+    }
+
+    void closeSearch() {
+      focus.unfocus();
+      search.clear();
+      searching.value = false;
+      apply(change());
+    }
+
+    final searchField = Row(
+      children: [
+        Expanded(
+          child: FTextField(
+            controller: search,
+            focusNode: focus,
+            hint: 'Search events',
+            inputFormatters: [LengthLimitingTextInputFormatter(100)],
+            onChange: (_) {
+              pendingSearch.value?.cancel();
+              if (search.value.composing.isCollapsed) {
+                pendingSearch.value = Timer(
+                  const Duration(milliseconds: 300),
+                  () => apply(change()),
+                );
+              }
+            },
+            onSubmit: (_) => apply(change()),
+          ),
+        ),
+        if (compact || selection.query.isNotEmpty)
+          PhoneEventButton(
+            label: compact ? 'Close search' : 'Clear search',
+            icon: const Icon(FIcons.x, size: 18),
+            onPress: closeSearch,
+          ),
+      ],
+    );
+
+    EventDirectorySelection switchTo(EventPeriod period) =>
+        change(period: period);
+
+    Widget results(EventDirectorySelection value, {bool preview = false}) {
+      return _DirectoryResults(
+        key: ValueKey((tabId, value)),
+        tabId: tabId,
+        selection: value,
+        compact: compact,
+        preview: preview,
+        byActivity: value.period == EventPeriod.current && byActivity.value,
+        onLive: toggleLive,
+        onClearDay: () => selectMonth(null),
+        now: now.value,
+        onPrevious: () => apply(change(page: value.page - 1)),
+        onOpen: open,
+        onSearch:
+            compact && !searchVisible
+                ? () {
+                  searching.value = true;
+                  focus.requestFocus();
+                }
+                : null,
+      );
+    }
+
+    final categories = _DirectoryCategories(
+      selection: selection,
+      compact: compact,
+      today: today,
+      onFilter: (filter) => apply(change(filter: filter)),
+      onMonth: selectMonth,
+    );
+    final list = Expanded(
+      child:
+          compact
+              ? PhoneEventBody(child: results(selection))
+              : results(selection),
+    );
+    final phone =
+        compact
+            ? PhoneEventSwipe(
+              tabs: [
+                for (final period in EventPeriod.values)
+                  PhoneEventTab(
+                    label: period.label,
+                    selected: selection.period == period,
+                    open: () => apply(switchTo(period)),
+                    preview: (_) => results(switchTo(period), preview: true),
+                  ),
+              ],
+              child: Column(
+                children: [
+                  Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 8),
+                    child: Builder(
+                      builder: (context) {
+                        final motion = PhoneEventSwipe.maybeOf(context)!;
+                        return PhoneSectionTitles(
+                          controller: motion.page,
+                          labels: [
+                            for (final period in EventPeriod.values)
+                              period.label,
+                          ],
+                          selected: selection.period.index,
+                          position: () => motion.page.value,
+                          onTap: (index) {
+                            focus.unfocus();
+                            motion.select(index);
+                          },
+                        );
+                      },
+                    ),
+                  ),
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(12, 5, 12, 6),
+                    child: Column(
+                      children: [
+                        if (!searchVisible ||
+                            MediaQuery.viewInsetsOf(context).bottom == 0)
+                          categories,
+                        if (searchVisible)
+                          Padding(
+                            key: const ValueKey('directory-search'),
+                            padding: const EdgeInsets.only(top: 6),
+                            child: searchField,
+                          ),
+                      ],
+                    ),
+                  ),
+                  list,
+                ],
+              ),
+            )
+            : null;
+    return ColoredBox(
+      color: kBlackColor,
+      child: FTheme(
+        data: FThemes.zinc.dark,
+        child:
+            phone ??
+            Align(
+              alignment: Alignment.topCenter,
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 1220),
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(20, 18, 20, 0),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      categories,
+                      const SizedBox(height: 10),
+                      LayoutBuilder(
+                        builder: (context, box) {
+                          final periods = Wrap(
+                            spacing: 8,
+                            crossAxisAlignment: WrapCrossAlignment.center,
+                            children: [
+                              _EventTabGroup(
+                                options: {
+                                  for (final p in EventPeriod.values)
+                                    p: p.label,
+                                },
+                                value: selection.period,
+                                onChange: (period) => apply(switchTo(period)),
+                              ),
+                              if (selection.period == EventPeriod.current)
+                                _EventTextButton(
+                                  label: 'Live first',
+                                  selected: byActivity.value,
+                                  onPress: toggleLive,
+                                ),
+                            ],
+                          );
+                          if (box.maxWidth < 650) {
+                            return Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                periods,
+                                const SizedBox(height: 8),
+                                searchField,
+                              ],
+                            );
+                          }
+                          return Row(
+                            children: [
+                              Expanded(
+                                child: Align(
+                                  alignment: AlignmentDirectional.centerStart,
+                                  child: periods,
+                                ),
+                              ),
+                              const SizedBox(width: 12),
+                              SizedBox(width: 264, child: searchField),
+                            ],
+                          );
+                        },
+                      ),
+                      const SizedBox(height: 12),
+                      list,
+                    ],
+                  ),
+                ),
+              ),
+            ),
+      ),
+    );
+  }
+}
+
+class _DirectoryCategories extends StatelessWidget {
+  const _DirectoryCategories({
+    required this.selection,
+    required this.compact,
+    required this.today,
+    required this.onFilter,
+    required this.onMonth,
+  });
+  final EventDirectorySelection selection;
+  final bool compact;
+  final String today;
+  final ValueChanged<EventDirectoryFilter> onFilter;
+  final ValueChanged<String?> onMonth;
+
+  Future<void> _choose(BuildContext context) async {
+    final box = context.findRenderObject() as RenderBox;
+    final filter = await showDesktopContextMenu<EventDirectoryFilter>(
+      context: context,
+      width: 230,
+      position: box.localToGlobal(Offset(0, box.size.height)),
+      entries: [
+        for (final item in EventDirectoryFilter.values)
+          DesktopContextMenuItem(
+            value: item,
+            label:
+                item == EventDirectoryFilter.fide
+                    ? 'All FIDE Events'
+                    : item.label,
+            icon:
+                item == selection.filter
+                    ? FIcons.check
+                    : switch (item) {
+                      EventDirectoryFilter.all => FIcons.trophy,
+                      EventDirectoryFilter.hubs => FIcons.layers,
+                      EventDirectoryFilter.fide => FIcons.globe,
+                    },
+          ),
+      ],
+    );
+    if (context.mounted && filter != null) onFilter(filter);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final month =
+        selection.period == EventPeriod.current
+            ? null
+            : EventMonthFilter(
+              month: selection.month,
+              today: today,
+              past: selection.period == EventPeriod.past,
+              compact: compact,
+              onChanged: onMonth,
+            );
+    final narrow =
+        compact && MediaQuery.sizeOf(context).width < 365 && month != null;
+    final archive = FButton.raw(
+      style: _eventButtonStyle(border: kDividerColor, radius: 8),
+      onPress:
+          () => openDesktopWebLocation(
+            Uri.parse('/events/chesscom'),
+            ProviderScope.containerOf(context, listen: false),
+          ),
+      child: Padding(
+        padding: EdgeInsets.symmetric(
+          horizontal:
+              narrow
+                  ? 6
+                  : compact
+                  ? 10
+                  : 14,
+        ),
+        child: SizedBox(
+          height: compact ? 42 : 36,
+          child: Center(
+            widthFactor: 1,
+            child: Text(
+              'Chess.com',
+              semanticsLabel: 'Chess.com events',
+              style: TextStyle(
+                fontSize:
+                    narrow
+                        ? 12
+                        : compact
+                        ? 13
+                        : 14,
+                fontWeight: FontWeight.w600,
+                color: kWhiteColor,
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    if (!compact) {
+      return Wrap(
+        crossAxisAlignment: WrapCrossAlignment.center,
+        spacing: 10,
+        runSpacing: 8,
+        children: [
+          _EventTabGroup(
+            options: {
+              for (final item in EventDirectoryFilter.values) item: item.label,
+            },
+            value: selection.filter,
+            onChange: onFilter,
+          ),
+          archive,
+          if (month != null) month,
+        ],
+      );
+    }
+    final label =
+        selection.filter == EventDirectoryFilter.fide
+            ? 'All FIDE Events'
+            : selection.filter.label;
+    return Row(
+      children: [
+        Expanded(
+          child: Align(
+            alignment: AlignmentDirectional.centerStart,
+            child: Builder(
+              builder:
+                  (anchor) => DesktopTappable(
+                    onPress: () => _choose(anchor),
+                    child: Container(
+                      height: 42,
+                      padding: const EdgeInsets.symmetric(horizontal: 6),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Flexible(
+                            child: FittedBox(
+                              fit: BoxFit.scaleDown,
+                              child: Text(
+                                label,
+                                style: const TextStyle(
+                                  color: kWhiteColor,
+                                  fontWeight: FontWeight.w600,
+                                  fontSize: 15,
+                                ),
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 5),
+                          const Icon(
+                            FIcons.chevronDown,
+                            size: 16,
+                            color: kPrimaryColor,
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+            ),
+          ),
+        ),
+        const SizedBox(width: 4),
+        archive,
+        if (month != null) ...[const SizedBox(width: 6), month],
+      ],
+    );
+  }
+}
+
+// Use the same ranking as the phone's Current list. A directory card can
+// combine several sections, so match all their group IDs to local favorites.
+List<EventCardData> _rankCurrent(WidgetRef ref, Iterable<EventCardData> cards) {
+  final players = ref.watch(eventFavoritePlayersCacheProvider);
+  final stars = <String, DateTime>{};
+  if (cards.any((card) => card.groupIds.isNotEmpty)) {
+    final favorites = ref.watch(favoriteEventsProvider).valueOrNull;
+    if (favorites != null) {
+      for (final favorite in favorites) {
+        stars[favorite.eventId] = favorite.createdAt;
+      }
+    }
+  }
+  final broadcasts = Map<GroupEventCardModel, EventCardData>.identity();
+  final calendar = <EventCardData>[];
+  for (final card in cards) {
+    if (card.groupIds.isEmpty) {
+      calendar.add(card);
+      continue;
+    }
+    final id = card.groupIds.reduce((a, b) {
+      final starred = stars[b];
+      if (starred != null) {
+        return stars[a] == null || starred.isAfter(stars[a]!) ? b : a;
+      }
+      if (stars.containsKey(a)) return a;
+      return (players[b]?.count ?? 0) > (players[a]?.count ?? 0) ? b : a;
+    });
+    final event = GroupEventCardModel(
+      id: id,
+      title: card.title,
+      dates: '',
+      maxAvgElo: card.maxAvgElo,
+      pinnedAt: card.pinnedAt,
+      timeUntilStart: '',
+      tourEventCategory:
+          card.state == 'live'
+              ? TourEventCategory.live
+              : TourEventCategory.ongoing,
+      timeControl: '',
+      startDate: _eventUtcDate(card.start),
+      endDate: _eventUtcDate(card.end),
+    );
+    broadcasts[event] = card;
+  }
+  final ranked = ref
+      .watch(tournamentSortingServiceProvider)
+      .sortBasedOnFavorite(
+        tours: broadcasts.keys.toList(),
+        favorites: stars.keys.toList(),
+        favoriteTimestamps: stars,
+        eventFavoritePlayersMap: players,
+        prioritizePins: true,
+      );
+  return [for (final event in ranked) broadcasts[event]!, ...calendar];
+}
+
+// Match the directory's UTC date fields. An event spanning two months
+// belongs once, under the month it finishes in Past or starts in Upcoming.
+Map<String, List<EventCardData>> _monthSections(
+  EventPeriod period,
+  Iterable<EventCardData> cards,
+) {
+  final past = period == EventPeriod.past;
+  final dated = <DateTime, List<EventCardData>>{};
+  final undated = <EventCardData>[];
+  for (final card in cards) {
+    final start = card.start ?? card.startsAt;
+    final raw = past ? card.end ?? start : start ?? card.end;
+    final day = raw == null ? null : DateTime.tryParse(raw.split('T').first);
+    if (day == null) {
+      undated.add(card);
+    } else {
+      (dated[DateTime.utc(day.year, day.month)] ??= []).add(card);
+    }
+  }
+  final months = dated.keys.toList()..sort();
+  final label = DateFormat.yMMMM('en_US');
+  return {
+    for (final month in past ? months.reversed : months)
+      label.format(month): dated[month]!,
+    if (undated.isNotEmpty) 'Dates to be confirmed': undated,
+  };
+}
+
+class _DirectoryResults extends HookConsumerWidget {
+  const _DirectoryResults({
+    super.key,
+    required this.selection,
+    required this.tabId,
+    required this.compact,
+    required this.preview,
+    required this.byActivity,
+    required this.onLive,
+    required this.onClearDay,
+    required this.now,
+    required this.onPrevious,
+    required this.onOpen,
+    this.onSearch,
+  });
+
+  final String tabId;
+  final EventDirectorySelection selection;
+  final bool compact;
+  final bool preview;
+  final bool byActivity;
+  final VoidCallback onLive;
+  final VoidCallback onClearDay;
+  final DateTime now;
+  final VoidCallback onPrevious;
+  final ValueChanged<EventCardData> onOpen;
+  final VoidCallback? onSearch;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final provider = eventDirectoryPageProvider(selection);
+    final first = ref.watch(provider);
+    final scroll = useDesktopScrollController();
+    final storage = PageStorage.maybeOf(context);
+    final loading = useState(false);
+    final failed = useState(false);
+
+    // Keep the extra pages alongside the shell's scroll offset. Bound this to
+    // the last selection per period, and discard them on a fresh first page.
+    final storageKey = (tabId, selection.period, 'directoryPages');
+    final more = useState<List<EventDirectoryPage>>(
+      useMemoized(() {
+        final saved = storage?.readState(context, identifier: storageKey);
+        if (saved is (EventDirectoryPage, List<EventDirectoryPage>) &&
+            identical(saved.$1, first.valueOrNull)) {
+          return saved.$2;
+        }
+        return [];
+      }),
+    );
+    // The minute tick also keeps the first page up to date. Never move
+    // someone reading down the list, or refresh a background workspace.
+    final active = TickerMode.valuesOf(context).enabled;
+    final lastTick = useRef(now);
+    useEffect(() {
+      if (preview || !active || selection.period == EventPeriod.past) {
+        return null;
+      }
+      final changed = lastTick.value != now;
+      lastTick.value = now;
+      if (changed || DateTime.now().difference(now).inMinutes > 0) {
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (!context.mounted ||
+              loading.value ||
+              !scroll.hasClients ||
+              scroll.offset > 0 ||
+              ref.read(provider).isLoading) {
+            return;
+          }
+          if (more.value.isNotEmpty) more.value = [];
+          ref.invalidate(provider);
+        });
+      }
+      return null;
+    }, [now, active, preview]);
+    final pages = [if (first.valueOrNull case final page?) page, ...more.value];
+    final next = pages.lastOrNull?.nextPage;
+    Future<void> loadMore() async {
+      if (preview || loading.value || next == null || next <= selection.page) {
+        return;
+      }
+      loading.value = true;
+      failed.value = false;
+      try {
+        final page = await ref.read(desktopEventsReaderProvider).directory((
+          filter: selection.filter,
+          period: selection.period,
+          query: selection.query,
+          date: selection.date,
+          month: selection.month,
+          page: next,
+        ));
+        if (!context.mounted) return;
+        more.value = [...more.value, page];
+        storage?.writeState(context, (
+          pages.first,
+          more.value,
+        ), identifier: storageKey);
+      } catch (_) {
+        if (context.mounted) failed.value = true;
+      } finally {
+        if (context.mounted) loading.value = false;
+      }
+    }
+
+    final groups = <String, List<EventCardData>>{};
+    final seen = <(String, String?)>{};
+    for (final page in pages) {
+      for (final entry in page.groups.entries) {
+        for (final card in entry.value) {
+          if (seen.add((card.slug, card.edition))) {
+            (groups[entry.key] ??= []).add(card);
+          }
+        }
+      }
+    }
+    final current = selection.period == EventPeriod.current;
+    if (current && !byActivity && groups.isNotEmpty) {
+      final ranked = _rankCurrent(ref, groups.values.expand((list) => list));
+      groups
+        ..clear()
+        ..[EventPeriod.current.label] = ranked;
+    }
+    if (!current && groups.isNotEmpty && selection.month == null) {
+      final sections = _monthSections(
+        selection.period,
+        groups.values.expand((list) => list),
+      );
+      groups
+        ..clear()
+        ..addAll(sections);
+    }
+    final showMore = next != null;
+    final tools =
+        compact &&
+        onSearch != null &&
+        !preview &&
+        !PhoneWebActions.keyboardVisibleOf(context);
+    void retry() => ref.invalidate(provider);
+    final content = NotificationListener<ScrollUpdateNotification>(
+      onNotification: (event) {
+        if (event.depth == 0 &&
+            event.metrics.axis == Axis.vertical &&
+            event.metrics.extentAfter < 320 &&
+            !failed.value &&
+            showMore) {
+          unawaited(loadMore());
+        }
+        return false;
+      },
+      child: LayoutBuilder(
+        builder: (context, bounds) {
+          final columns = !compact && bounds.maxWidth >= 760 ? 2 : 1;
+          final gap = compact ? 9.0 : 12.0;
+          return CustomScrollView(
+            key: PageStorageKey((tabId, selection, byActivity)),
+            controller: scroll,
+            physics: const DesktopScrollPhysics(),
+            keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+            slivers: [
+              if (selection.date case final day?)
+                SliverToBoxAdapter(
+                  child: Align(
+                    alignment: AlignmentDirectional.centerStart,
+                    child: _EventTextButton(
+                      label: 'Clear ${_eventDate(day)} ×',
+                      onPress: onClearDay,
+                    ),
+                  ),
+                ),
+              if (selection.page > 0)
+                SliverToBoxAdapter(
+                  child: Align(
+                    alignment: AlignmentDirectional.centerStart,
+                    child: _EventTextButton(
+                      label: 'Previous',
+                      onPress: onPrevious,
+                    ),
+                  ),
+                ),
+              if (first.hasError && !first.hasValue)
+                SliverFillRemaining(
+                  hasScrollBody: false,
+                  child: _EventsMessage(
+                    'Events could not be loaded.',
+                    onRetry: retry,
+                  ),
+                )
+              else if (pages.isEmpty)
+                const SliverFillRemaining(
+                  hasScrollBody: false,
+                  child: _EventsLoading(),
+                )
+              else if (groups.isEmpty)
+                const SliverToBoxAdapter(
+                  child: _EventsMessage('No events match these filters.'),
+                ),
+              for (final MapEntry(:key, :value) in groups.entries) ...[
+                if (key != selection.period.label)
+                  SliverToBoxAdapter(
+                    child: Padding(
+                      padding: EdgeInsets.fromLTRB(2, compact ? 7 : 10, 2, 10),
+                      child: Text(
+                        key == 'Playing later today'
+                            ? 'Playing later today (UTC)'
+                            : key,
+                        style: TextStyle(
+                          fontSize: compact ? 15 : 19,
+                          fontWeight: FontWeight.w600,
+                          color: kWhiteColor,
+                        ),
+                      ),
+                    ),
+                  ),
+                SliverList.builder(
+                  addAutomaticKeepAlives: false,
+                  itemCount: (value.length / columns).ceil(),
+                  itemBuilder:
+                      (context, index) => Padding(
+                        padding: EdgeInsets.only(bottom: gap),
+                        child: Row(
+                          spacing: gap,
+                          children: [
+                            for (
+                              int i = index * columns;
+                              i < (index + 1) * columns;
+                              i++
+                            )
+                              Expanded(
+                                child:
+                                    i >= value.length
+                                        ? const SizedBox.shrink()
+                                        : EventDirectoryCard(
+                                          card: value[i],
+                                          compact: compact,
+                                          now: now,
+                                          onOpen: () => onOpen(value[i]),
+                                        ),
+                              ),
+                          ],
+                        ),
+                      ),
+                ),
+              ],
+              if (showMore)
+                SliverToBoxAdapter(
+                  child: Center(
+                    child: _EventTextButton(
+                      label:
+                          loading.value
+                              ? 'Loading…'
+                              : failed.value
+                              ? 'Retry loading events'
+                              : 'Load more',
+                      onPress: loading.value ? null : loadMore,
+                    ),
+                  ),
+                ),
+              SliverToBoxAdapter(
+                child: SizedBox(height: tools ? (current ? 136 : 74) : 18),
+              ),
+            ],
+          );
+        },
+      ),
+    );
+    if (!compact) return content;
+    return PhoneScrollScope(
+      enabled: tools,
+      page: (tabId, selection, byActivity),
+      child: Stack(
+        fit: StackFit.expand,
+        children: [
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 12),
+            child: content,
+          ),
+          if (tools)
+            PositionedDirectional(
+              end: 12,
+              bottom: 10,
+              child: PhoneFloatingActions(
+                child: Flex(
+                  direction:
+                      MediaQuery.sizeOf(context).height < 500
+                          ? Axis.horizontal
+                          : Axis.vertical,
+                  mainAxisSize: MainAxisSize.min,
+                  spacing: 10,
+                  children: [
+                    if (current && (groups.isNotEmpty || byActivity))
+                      PhoneGlassButton(
+                        label:
+                            byActivity ? 'Turn off Live first' : 'Live first',
+                        liveFirst: byActivity,
+                        disc: 50,
+                        onPress: onLive,
+                      ),
+                    PhoneGlassButton(
+                      label: 'Search events',
+                      onPress: onSearch!,
+                      disc: 50,
+                    ),
+                  ],
+                ),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+}

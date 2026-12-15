@@ -737,6 +737,8 @@ void main() {
       );
       final title = switch (page) {
         SitePage.apps => 'Your chess workspace.\nRight in your browser.',
+        SitePage.desktop => 'Follow live chess.\nPrepare with confidence.',
+        SitePage.mobile => 'Follow live chess\nwith ChessEver',
         SitePage.watch || SitePage.watchAbout => 'CHESSEVER WATCH',
         _ => document.title,
       };
@@ -799,7 +801,8 @@ void main() {
       await rootBundle.loadString('assets/site_pages/chesscom_events.json');
     });
     await tester.pumpAndSettle();
-    expect(find.textContaining('277 recorded editions'), findsOneWidget);
+    expect(find.textContaining('recorded editions'), findsOneWidget);
+    expect(find.textContaining('Latest saved result'), findsOneWidget);
     expect(find.text('Player earnings'), findsWidgets);
     expect(find.textContaining('Winner: Hikaru Nakamura'), findsWidgets);
     expect(find.text('Coverage & sources'), findsOneWidget);

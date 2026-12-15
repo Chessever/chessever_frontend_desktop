@@ -6,6 +6,7 @@ import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:cached_network_image/cached_network_image.dart';
+import 'package:cached_network_image_platform_interface/cached_network_image_platform_interface.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_hooks/flutter_hooks.dart';
@@ -27,13 +28,10 @@ import 'package:chessever/desktop/widgets/phone_standing_row.dart';
 import 'package:chessever/desktop/widgets/spring_scroll_physics.dart';
 import 'package:chessever/desktop/widgets/tournament_games_view.dart'
     show openTournamentGameTab;
-import 'package:chessever/screens/player_profile/player_profile_data_source.dart';
 import 'package:chessever/services/fide_photo_service.dart';
 import 'package:chessever/screens/standings/player_standing_model.dart';
-import 'package:chessever/screens/standings/score_card_screen.dart'
-    show
-        scoreCardGamesContextProvider,
-        scoreCardPlayerProfileDataSourceProvider;
+import 'package:chessever/screens/tour_detail/provider/tour_detail_mode_provider.dart'
+    show selectedBroadcastModelProvider;
 import 'package:chessever/screens/tour_detail/games_tour/models/games_tour_model.dart';
 import 'package:chessever/screens/tour_detail/games_tour/providers/knockout_tournament_state_provider.dart';
 import 'package:chessever/screens/tour_detail/player_tour/player_tour_screen_provider.dart';
@@ -916,10 +914,12 @@ class TournamentStandingsView extends HookConsumerWidget {
   }
 
   void _openScoreCard(WidgetRef ref, PlayerStandingModel player) {
-    ref.read(scoreCardGamesContextProvider.notifier).state = null;
-    ref.read(scoreCardPlayerProfileDataSourceProvider.notifier).state =
-        PlayerProfileDataSource.supabase;
-    openPlayerScoreCard(ref, player, fromTournamentContext: true);
+    openEventPlayerScoreCard(
+      ref,
+      player,
+      tourId: tournamentId,
+      broadcast: ref.read(selectedBroadcastModelProvider),
+    );
   }
 
   void _openGame(
@@ -1107,8 +1107,19 @@ class _CompactStandingRowState extends State<_CompactStandingRow> {
         },
         child: ClickCursor(
           child: MouseRegion(
-            onEnter: (_) => setState(() => _hovered = true),
-            onExit: (_) => setState(() => _hovered = false),
+            onEnter: (_) {
+              if (!scrollHoverSuppressed && !_hovered) {
+                setState(() => _hovered = true);
+              }
+            },
+            onHover: (_) {
+              if (!scrollHoverSuppressed && !_hovered) {
+                setState(() => _hovered = true);
+              }
+            },
+            onExit: (_) {
+              if (_hovered) setState(() => _hovered = false);
+            },
             child: GestureDetector(
               behavior: HitTestBehavior.opaque,
               onTap: widget.onOpen,
@@ -1578,7 +1589,7 @@ class _StandingsPlayerRow extends StatelessWidget {
   }
 }
 
-class _StandingsPlayerAvatar extends StatelessWidget {
+class _StandingsPlayerAvatar extends StatefulWidget {
   const _StandingsPlayerAvatar({
     super.key,
     required this.player,
@@ -1591,11 +1602,41 @@ class _StandingsPlayerAvatar extends StatelessWidget {
   final double size;
 
   @override
+  State<_StandingsPlayerAvatar> createState() => _StandingsPlayerAvatarState();
+}
+
+class _StandingsPlayerAvatarState extends State<_StandingsPlayerAvatar> {
+  Future<String?>? _photoFuture;
+  String? _resolvedFideId;
+
+  @override
+  void initState() {
+    super.initState();
+    _syncFuture();
+  }
+
+  @override
+  void didUpdateWidget(covariant _StandingsPlayerAvatar oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    final nextFideId = widget.player.fideId?.toString();
+    if (nextFideId != _resolvedFideId ||
+        oldWidget.photoResolver != widget.photoResolver) {
+      _syncFuture();
+    }
+  }
+
+  void _syncFuture() {
+    _resolvedFideId = widget.player.fideId?.toString();
+    _photoFuture = widget.photoResolver(_resolvedFideId);
+  }
+
+  @override
   Widget build(BuildContext context) {
-    final initials = getPlayerInitials(player.name);
-    final fideId = player.fideId?.toString();
+    final initials = getPlayerInitials(widget.player.name);
+    final dpr = MediaQuery.devicePixelRatioOf(context);
+    final cachePx = (widget.size * dpr).round().clamp(32, 256);
     return FutureBuilder<String?>(
-      future: photoResolver(fideId),
+      future: _photoFuture,
       builder: (context, snapshot) {
         final photoUrl = snapshot.data;
         return ClipRRect(
@@ -1604,24 +1645,30 @@ class _StandingsPlayerAvatar extends StatelessWidget {
               photoUrl != null && photoUrl.isNotEmpty
                   ? CachedNetworkImage(
                     key: Key(
-                      'standings-player-photo-${_standingWidgetKey(player)}',
+                      'standings-player-photo-${_standingWidgetKey(widget.player)}',
                     ),
                     imageUrl: photoUrl,
-                    width: size,
-                    height: size,
+                    width: widget.size,
+                    height: widget.size,
                     fit: BoxFit.cover,
+                    memCacheWidth: cachePx,
+                    memCacheHeight: cachePx,
+                    imageRenderMethodForWeb: ImageRenderMethodForWeb.HttpGet,
                     placeholder:
                         (_, __) => _StandingsAvatarFallback(
                           initials: initials,
-                          size: size,
+                          size: widget.size,
                         ),
                     errorWidget:
                         (_, __, ___) => _StandingsAvatarFallback(
                           initials: initials,
-                          size: size,
+                          size: widget.size,
                         ),
                   )
-                  : _StandingsAvatarFallback(initials: initials, size: size),
+                  : _StandingsAvatarFallback(
+                    initials: initials,
+                    size: widget.size,
+                  ),
         );
       },
     );
@@ -1821,8 +1868,19 @@ class _StandingsRoundResultState extends State<StandingsRoundResult>
               ),
             ),
         child: MouseRegion(
-          onEnter: (_) => runAfterPointerEvent(_show),
-          onExit: (_) => runAfterPointerEvent(_hideLater),
+          onEnter: (_) {
+            if (!scrollHoverSuppressed) runAfterPointerEvent(_show);
+          },
+          onHover: (_) {
+            if (!scrollHoverSuppressed && !_controller.status.isForwardOrCompleted) {
+              runAfterPointerEvent(_show);
+            }
+          },
+          onExit: (_) {
+            if (_controller.status.isForwardOrCompleted || _dismiss != null) {
+              runAfterPointerEvent(_hideLater);
+            }
+          },
           child: Semantics(
             button: true,
             label:
@@ -1945,12 +2003,24 @@ class _PlayerNameLinkState extends State<_PlayerNameLink> {
         },
         child: ClickCursor(
           child: MouseRegion(
-            onEnter: (_) => setState(() => _hovered = true),
-            onExit:
-                (_) => setState(() {
+            onEnter: (_) {
+              if (!scrollHoverSuppressed && !_hovered) {
+                setState(() => _hovered = true);
+              }
+            },
+            onHover: (_) {
+              if (!scrollHoverSuppressed && !_hovered) {
+                setState(() => _hovered = true);
+              }
+            },
+            onExit: (_) {
+              if (_hovered || _pressed) {
+                setState(() {
                   _hovered = false;
                   _pressed = false;
-                }),
+                });
+              }
+            },
             child: GestureDetector(
               behavior: HitTestBehavior.opaque,
               onTap: widget.onTap,

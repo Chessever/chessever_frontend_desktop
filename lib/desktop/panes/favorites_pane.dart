@@ -3,8 +3,8 @@ import 'package:chessever/desktop/widgets/desktop_compact_player_identity.dart';
 import 'package:chessever/desktop/widgets/desktop_scroll_controller.dart';
 import 'package:chessever/desktop/services/desktop_player_favorite_actions.dart';
 
-import 'package:country_flags/country_flags.dart';
 import 'package:flutter/material.dart';
+import 'package:chessever/widgets/federation_flag.dart';
 import 'package:flutter_animate/flutter_animate.dart';
 import 'package:flutter_hooks/flutter_hooks.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
@@ -28,6 +28,7 @@ import 'package:chessever/desktop/widgets/desktop_segmented_tabs.dart';
 import 'package:chessever/desktop/widgets/cursor_mode.dart';
 import 'package:chessever/desktop/widgets/desktop_search_field.dart';
 import 'package:chessever/desktop/widgets/game_view_mode_toggle.dart';
+import 'package:chessever/desktop/widgets/live_cards_scroll_pause.dart';
 import 'package:chessever/desktop/widgets/motion_card.dart';
 import 'package:chessever/desktop/widgets/spring_scroll_physics.dart';
 import 'package:chessever/desktop/widgets/spring_tokens.dart';
@@ -42,7 +43,6 @@ import 'package:chessever/screens/favorites/tabs/favorites_players_tab.dart';
 import 'package:chessever/screens/standings/player_standing_model.dart';
 import 'package:chessever/screens/tour_detail/games_tour/models/games_tour_model.dart';
 import 'package:chessever/screens/tour_detail/games_tour/providers/games_list_view_mode_provider.dart';
-import 'package:chessever/screens/tour_detail/games_tour/providers/games_tour_provider.dart';
 import 'package:chessever/services/fide_photo_service.dart';
 import 'package:chessever/theme/app_theme.dart';
 import 'package:chessever/widgets/player_initials_avatar.dart';
@@ -499,36 +499,25 @@ class _FavoritesGamesList extends ConsumerStatefulWidget {
       _FavoritesGamesListState();
 }
 
-class _FavoritesGamesListState extends ConsumerState<_FavoritesGamesList> {
-  static const Duration _scrollIdleDelay = Duration(milliseconds: 180);
-
+class _FavoritesGamesListState extends ConsumerState<_FavoritesGamesList>
+    with LiveCardsScrollPause<_FavoritesGamesList> {
   final ScrollController _scrollController = DesktopScrollController();
   final Set<String> _collapsedGroups = <String>{};
-  Timer? _scrollIdleTimer;
-  bool _liveCardsPausedForScroll = false;
   // On-screen column count of the compact/list flow, stashed from its layout
   // pass so ArrowUp/ArrowDown travel whole rows instead of single cards.
   int _keyboardColumns = 1;
 
-  String get _liveCardsPauseReason => 'desktop_favorites_scroll';
-
-  late final StateController<Set<String>> _liveCardsPauseReasonsController;
+  @override
+  String get liveCardsPauseReason => 'desktop_favorites_scroll';
 
   @override
   void initState() {
     super.initState();
-    // Read once: dispose() releases the pause, and `ref` throws there
-    // (CHESSEVER-24Q).
-    _liveCardsPauseReasonsController = ref.read(
-      liveGameCardsPauseReasonsProvider.notifier,
-    );
     _scrollController.addListener(_maybeLoadMore);
   }
 
   @override
   void dispose() {
-    _scrollIdleTimer?.cancel();
-    _setLiveCardsPausedForScroll(false);
     _scrollController
       ..removeListener(_maybeLoadMore)
       ..dispose();
@@ -539,7 +528,7 @@ class _FavoritesGamesListState extends ConsumerState<_FavoritesGamesList> {
     if (!_scrollController.hasClients) {
       return;
     }
-    _markLiveCardsScrolling();
+    markLiveCardsScrolling();
     if (!widget.hasMore || widget.isLoading) {
       return;
     }
@@ -547,27 +536,6 @@ class _FavoritesGamesListState extends ConsumerState<_FavoritesGamesList> {
     if (position.pixels >= position.maxScrollExtent - 420) {
       widget.onLoadMore();
     }
-  }
-
-  void _markLiveCardsScrolling() {
-    _setLiveCardsPausedForScroll(true);
-    _scrollIdleTimer?.cancel();
-    _scrollIdleTimer = Timer(_scrollIdleDelay, _markLiveCardsIdle);
-  }
-
-  void _markLiveCardsIdle() {
-    if (!mounted) return;
-    _setLiveCardsPausedForScroll(false);
-  }
-
-  void _setLiveCardsPausedForScroll(bool paused) {
-    if (_liveCardsPausedForScroll == paused) return;
-    _liveCardsPausedForScroll = paused;
-    setLiveGameCardsPausedWithNotifier(
-      _liveCardsPauseReasonsController,
-      reason: _liveCardsPauseReason,
-      paused: paused,
-    );
   }
 
   @override
@@ -685,7 +653,10 @@ class _FavoritesGamesListState extends ConsumerState<_FavoritesGamesList> {
                               streamEnabled: cardStreamingEnabled,
                             ),
                           );
-                        }, childCount: groups[groupIndex].games.length),
+                        },
+                        childCount: groups[groupIndex].games.length,
+                        addAutomaticKeepAlives: false,
+                      ),
                       ),
                   ],
                   if (widget.isLoading)
@@ -953,13 +924,11 @@ class _PlayerFilterChipState extends State<_PlayerFilterChip> {
                   Icon(widget.icon, color: kWhiteColor70, size: 13),
                   const SizedBox(width: 5),
                 ] else if ((widget.federation ?? '').isNotEmpty) ...[
-                  ClipRRect(
+                  FederationFlag(
+                    federation: widget.federation!,
+                    width: 16,
+                    height: 11,
                     borderRadius: BorderRadius.circular(2),
-                    child: SizedBox(
-                      width: 16,
-                      height: 11,
-                      child: CountryFlag.fromCountryCode(widget.federation!),
-                    ),
                   ),
                   const SizedBox(width: 6),
                 ],
@@ -1169,7 +1138,7 @@ class _WorldPlayersListState extends ConsumerState<_WorldPlayersList> {
 // Player tile — FIDE photo, country flag, title badge, name, rating
 // =====================================================================
 
-enum _PlayerContextAction { profile, scoreCard, favorite }
+enum _PlayerContextAction { profile, favorite }
 
 class _PlayerTile extends ConsumerStatefulWidget {
   const _PlayerTile({
@@ -1210,10 +1179,6 @@ class _PlayerTileState extends ConsumerState<_PlayerTile> {
     );
   }
 
-  void _openScoreCard() {
-    openPlayerScoreCard(ref, widget.player, fromTournamentContext: false);
-  }
-
   Future<void> _showContextMenu(Offset position) async {
     final picked = await showDesktopContextMenu<_PlayerContextAction>(
       context: context,
@@ -1224,11 +1189,6 @@ class _PlayerTileState extends ConsumerState<_PlayerTile> {
           value: _PlayerContextAction.profile,
           icon: Icons.person_outline_rounded,
           label: 'Open profile',
-        ),
-        const DesktopContextMenuItem(
-          value: _PlayerContextAction.scoreCard,
-          icon: Icons.badge_outlined,
-          label: 'Open score card',
         ),
         const DesktopContextMenuDivider(),
         DesktopContextMenuItem(
@@ -1246,8 +1206,6 @@ class _PlayerTileState extends ConsumerState<_PlayerTile> {
     switch (picked) {
       case _PlayerContextAction.profile:
         _openProfile();
-      case _PlayerContextAction.scoreCard:
-        _openScoreCard();
       case _PlayerContextAction.favorite:
         await _unfavorite();
     }
@@ -1279,8 +1237,19 @@ class _PlayerTileState extends ConsumerState<_PlayerTile> {
 
     return ClickCursor(
       child: MouseRegion(
-        onEnter: (_) => setState(() => _hovered = true),
-        onExit: (_) => setState(() => _hovered = false),
+        onEnter: (_) {
+          if (!scrollHoverSuppressed && !_hovered) {
+            setState(() => _hovered = true);
+          }
+        },
+        onHover: (_) {
+          if (!scrollHoverSuppressed && !_hovered) {
+            setState(() => _hovered = true);
+          }
+        },
+        onExit: (_) {
+          if (_hovered) setState(() => _hovered = false);
+        },
         child: GestureDetector(
           behavior: HitTestBehavior.opaque,
           onTap: _open,
@@ -1429,13 +1398,11 @@ class _PlayerAvatar extends StatelessWidget {
                   color: kBlack2Color,
                   borderRadius: BorderRadius.circular(4),
                 ),
-                child: ClipRRect(
+                child: FederationFlag(
+                  federation: fed,
+                  width: 18,
+                  height: 12,
                   borderRadius: BorderRadius.circular(2),
-                  child: SizedBox(
-                    width: 18,
-                    height: 12,
-                    child: CountryFlag.fromCountryCode(fed),
-                  ),
                 ),
               ),
             ),
@@ -1495,13 +1462,11 @@ class _MetaChip extends StatelessWidget {
         mainAxisSize: MainAxisSize.min,
         children: [
           if (leadingFlag != null) ...[
-            ClipRRect(
+            FederationFlag(
+              federation: leadingFlag!,
+              width: 14,
+              height: 10,
               borderRadius: BorderRadius.circular(2),
-              child: SizedBox(
-                width: 14,
-                height: 10,
-                child: CountryFlag.fromCountryCode(leadingFlag!),
-              ),
             ),
             const SizedBox(width: 5),
           ] else if (icon != null) ...[

@@ -798,6 +798,16 @@ Future<CloudEval?> _readGameCardCacheOrRemoteEval({
   final persist = ref.watch(persistCloudEvalProvider);
   final gamebase = ref.read(gamebaseRepositoryProvider);
 
+  if (gameCardEvalScrollGate) {
+    final memoryLocal = local.peekMemory(fen, multiPV: multiPV);
+    if (memoryLocal != null &&
+        _isValidEvaluation(memoryLocal, acceptCpOnly: true)) {
+      return memoryLocal;
+    }
+    onGated?.call();
+    return null;
+  }
+
   final cachedLocal = await _readLocalEvalFast(
     local: local,
     fen: fen,

@@ -84,6 +84,16 @@ test('redirects the mounted broadcast index before serving Flutter', async () =>
   assert.deepEqual(seen, []);
 });
 
+test('mounted position search keeps its base and uses the public search canonical', async () => {
+  const { seen, env } = assets(page);
+  const res = await worker.fetch(new Request(
+    'https://chessever.com/webapp/games/search?fen=8%2F8%2F4k3%2F8%2F8%2F4K3%2F8%2F8+w+-+-+0+1'), env, ctx);
+  assert.deepEqual(seen, ['/games/search']);
+  assert.equal(res.headers.get('X-Robots-Tag'), 'noindex, follow');
+  assert.equal(res.headers.get('Link'), '<https://chessever.com/games/search>; rel="canonical"');
+  assert.match(await res.text(), /<base href="\/webapp\/">/);
+});
+
 test('app.chessever.com keeps its root base', async () => {
   const { seen, env } = assets(page);
   const res = await worker.fetch(

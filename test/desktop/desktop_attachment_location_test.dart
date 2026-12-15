@@ -31,6 +31,7 @@ void main() {
       for (final entry
           in {
             'events/current': '/events?filter=all',
+            'events/upcoming': '/events?filter=all&status=upcoming',
             'events/past': '/events?filter=all&status=past',
             'profile': '/account',
             'my-space/prep': '/players',

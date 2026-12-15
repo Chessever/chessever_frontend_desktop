@@ -56,6 +56,8 @@ import 'package:chessever/desktop/services/engine/stockfish_version.dart';
 
 import 'package:supabase_flutter/supabase_flutter.dart' show Supabase;
 
+final RegExp _kEngineRawUciPattern = RegExp(r'^[a-h][1-8][a-h][1-8][qrbn]?$');
+
 @visibleForTesting
 const String desktopEngineReportSplitStorageKey =
     'board_pane.engine.live_report.v1';
@@ -2789,9 +2791,7 @@ class _PvLineState extends State<_PvLine> {
       if (!mounted || generation != _formatGeneration) return;
       // Invalid input/failed conversion must not expose a raw-coordinate line.
       if (labels.isEmpty ||
-          labels.any(
-            (label) => RegExp(r'^[a-h][1-8][a-h][1-8][qrbn]?$').hasMatch(label),
-          )) {
+          labels.any((label) => _kEngineRawUciPattern.hasMatch(label))) {
         return;
       }
       setState(() => _cacheFormattedLine(labels, moves, widget.pv));
@@ -3057,21 +3057,31 @@ class _PvLineState extends State<_PvLine> {
       child: ClickCursor(
         enabled: clickable,
         child: MouseRegion(
-          onEnter:
-              (_) => setState(() {
+          onEnter: (_) {
+            if (scrollHoverSuppressed) return;
+            setState(() {
+              _hovered = true;
+              _hoveredTokenIndex ??= _cachedTokens.isEmpty ? null : 0;
+            });
+          },
+          onHover: (_) {
+            if (scrollHoverSuppressed) return;
+            if (!_hovered ||
+                (_hoveredTokenIndex == null && _cachedTokens.isNotEmpty)) {
+              setState(() {
                 _hovered = true;
                 _hoveredTokenIndex ??= _cachedTokens.isEmpty ? null : 0;
-              }),
-          onHover: (_) {
-            if (_hoveredTokenIndex == null && _cachedTokens.isNotEmpty) {
-              setState(() => _hoveredTokenIndex = 0);
+              });
             }
           },
-          onExit:
-              (_) => setState(() {
+          onExit: (_) {
+            if (_hovered || _hoveredTokenIndex != null) {
+              setState(() {
                 _hovered = false;
                 _hoveredTokenIndex = null;
-              }),
+              });
+            }
+          },
           child: GestureDetector(
             behavior: HitTestBehavior.opaque,
             onTap: clickable ? () => widget.onPlayUci!(_firstUci!) : null,
@@ -3304,7 +3314,9 @@ class _PvTokensLine extends StatelessWidget {
     final children = [
       for (var i = 0; i < tokens.length; i++)
         MouseRegion(
-          onEnter: (_) => onPreviewToken(i),
+          onEnter: (_) {
+            if (!scrollHoverSuppressed) onPreviewToken(i);
+          },
           child: Text(tokens[i].san, style: _style),
         ),
     ];

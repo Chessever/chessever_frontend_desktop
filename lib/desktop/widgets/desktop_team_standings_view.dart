@@ -438,8 +438,19 @@ class _TeamRowState extends State<_TeamRow> {
     );
     return MouseRegion(
       cursor: SystemMouseCursors.click,
-      onEnter: (_) => setState(() => _hovered = true),
-      onExit: (_) => setState(() => _hovered = false),
+      onEnter: (_) {
+        if (!scrollHoverSuppressed && !_hovered) {
+          setState(() => _hovered = true);
+        }
+      },
+      onHover: (_) {
+        if (!scrollHoverSuppressed && !_hovered) {
+          setState(() => _hovered = true);
+        }
+      },
+      onExit: (_) {
+        if (_hovered) setState(() => _hovered = false);
+      },
       child: GestureDetector(
         behavior: HitTestBehavior.opaque,
         onTap: widget.onOpen,
@@ -685,8 +696,19 @@ class _CompactTeamStandingRowState extends State<_CompactTeamStandingRow> {
         },
         child: ClickCursor(
           child: MouseRegion(
-            onEnter: (_) => setState(() => _hovered = true),
-            onExit: (_) => setState(() => _hovered = false),
+            onEnter: (_) {
+              if (!scrollHoverSuppressed && !_hovered) {
+                setState(() => _hovered = true);
+              }
+            },
+            onHover: (_) {
+              if (!scrollHoverSuppressed && !_hovered) {
+                setState(() => _hovered = true);
+              }
+            },
+            onExit: (_) {
+              if (_hovered) setState(() => _hovered = false);
+            },
             child: GestureDetector(
               behavior: HitTestBehavior.opaque,
               onTap: widget.onOpen,

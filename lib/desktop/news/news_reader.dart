@@ -6,6 +6,7 @@ import 'package:flutter/services.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:intl/intl.dart';
 
+import 'package:chessever/desktop/news/article_event_links.dart';
 import 'package:chessever/desktop/news/news_content.dart';
 import 'package:chessever/desktop/news/news_cover.dart';
 import 'package:chessever/desktop/news/news_links.dart';
@@ -129,30 +130,30 @@ class _DesktopNewsReaderState extends ConsumerState<DesktopNewsReader> {
         _ReaderActions(news: news),
         Expanded(
           child: SelectionArea(
-            child: CustomScrollView(
-              key: ValueKey('news_reader_${news.key}'),
-              controller: widget.controller,
-              physics: const DesktopScrollPhysics(),
-              slivers: [
-                SliverLayoutBuilder(
-                  builder: (context, constraints) {
-                    final available = constraints.crossAxisExtent;
-                    final column = math.min(
-                      kNewsReadingWidth,
-                      math.max(0.0, available - 64),
-                    );
-                    final side = (available - column) / 2;
-                    final items = _items(news, document, column);
-                    return SliverPadding(
+            child: LayoutBuilder(
+              builder: (context, constraints) {
+                final available = constraints.maxWidth;
+                final column = math.min(
+                  kNewsReadingWidth,
+                  math.max(0.0, available - 64),
+                );
+                final side = (available - column) / 2;
+                final items = _items(news, document, column);
+                return CustomScrollView(
+                  key: ValueKey('news_reader_${news.key}'),
+                  controller: widget.controller,
+                  physics: const DesktopScrollPhysics(),
+                  slivers: [
+                    SliverPadding(
                       padding: EdgeInsets.fromLTRB(side, 8, side, 56),
                       sliver: SliverList.builder(
                         itemCount: items.length,
                         itemBuilder: (context, index) => items[index](),
                       ),
-                    );
-                  },
-                ),
-              ],
+                    ),
+                  ],
+                );
+              },
             ),
           ),
         ),
@@ -219,6 +220,12 @@ class _DesktopNewsReaderState extends ConsumerState<DesktopNewsReader> {
             ),
             style: const TextStyle(color: kWhiteColor70, fontSize: 13.5),
           ),
+        ),
+      if (news.publisher == NewsPublisher.chessever)
+        () => ArticleEventLinks(
+          key: ValueKey('article_events_${news.key}'),
+          articleKey: news.key,
+          onOpen: _openLink,
         ),
       if (document.showLead)
         () => gap(
