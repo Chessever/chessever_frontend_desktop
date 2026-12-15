@@ -44,8 +44,7 @@ import 'package:chessever/desktop/panes/library_pane.dart'
         LibraryRailLoading,
         LibraryRailRow,
         LibraryReadOnlyGamesPreview,
-        LibraryWorkspaceHeader,
-        LibraryWorkspaceToolbar;
+        LibraryWorkspaceHeader;
 import 'package:chessever/desktop/services/collection_publisher.dart';
 import 'package:chessever/desktop/services/collections_reader.dart';
 import 'package:chessever/desktop/widgets/collections/collection_admin_review_view.dart';
@@ -56,8 +55,11 @@ import 'package:chessever/desktop/shell/desktop_pane_navigation.dart';
 import 'package:chessever/desktop/state/collections_catalog.dart';
 import 'package:chessever/desktop/widgets/collections/collection_actions.dart';
 import 'package:chessever/desktop/widgets/collections/collection_catalog_row.dart';
+import 'package:chessever/desktop/widgets/collections/collection_preview_access_gate.dart';
 import 'package:chessever/desktop/widgets/collections/collection_reading_views.dart';
 import 'package:chessever/desktop/widgets/collections/collection_text.dart';
+import 'package:chessever/desktop/widgets/collapsed_header_bar.dart';
+import 'package:chessever/desktop/widgets/collapsing_header.dart';
 import 'package:chessever/desktop/widgets/desktop_context_menu.dart';
 import 'package:chessever/desktop/widgets/desktop_game_filter_dialog.dart';
 import 'package:chessever/desktop/widgets/desktop_header_action_button.dart';
@@ -1751,6 +1753,7 @@ class _CollectionWorkspace extends HookConsumerWidget {
     final detailAsync = ref.watch(collectionDetailProvider(slug));
     final detail = detailAsync.valueOrNull;
     final searchController = useTextEditingController();
+    final searchFocus = useFocusNode(debugLabel: 'collection-search');
     final typed = useState('');
     final phone = isCompactWebLayout(context);
     final debounced = _useDebounced(
@@ -1995,101 +1998,219 @@ class _CollectionWorkspace extends HookConsumerWidget {
     }
 
     final views = collectionViewCount(ref, detail);
+    final kindIcon =
+        detail.kind == CollectionKind.event
+            ? Icons.emoji_events_outlined
+            : Icons.auto_stories_outlined;
 
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
+    // The tabs, built afresh for the folded bar as well as the header.
+    Widget tabs() => Row(
+      mainAxisSize: MainAxisSize.min,
       children: [
-        LibraryWorkspaceHeader(
-          icon:
-              detail.kind == CollectionKind.event
-                  ? Icons.emoji_events_outlined
-                  : Icons.auto_stories_outlined,
-          title: detail.title,
-          subtitle: collectionFactsLine(detail),
-          badge:
-              locked
-                  ? collectionLockedBadge(detail)
-                  : collectionKindLabel(detail.kind),
-          trailing: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              CollectionShareButton(collection: detail),
-              const SizedBox(width: 12),
-              if (detail.kind == CollectionKind.book) ...[
-                const Icon(
-                  Icons.visibility_outlined,
-                  size: 14,
-                  color: kLightGreyColor,
-                ),
-                const SizedBox(width: 5),
-                LibraryCatalogMutedCell('$views'),
-                const SizedBox(width: 12),
-              ],
-              // The glyph is inset in the square that takes the pointer;
-              // moved out by that much, it ends on the margin the toolbar
-              // under it ends on.
-              Transform.translate(
-                offset: const Offset(6, 0),
-                child: CollectionStarButton(collection: detail),
-              ),
-            ],
-          ),
+        pill(
+          CollectionWorkspaceSection.about,
+          'About',
+          Icons.info_outline_rounded,
         ),
-        const FDivider(),
-        LibraryWorkspaceToolbar(
-          controller: searchController,
-          hintText: 'Search this collection: players, events, openings, ECO',
-          onSearchChanged: (value) => typed.value = value,
-          onSearchClear: () {
-            searchController.clear();
-            typed.value = '';
-          },
-          trailing: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              pill(
-                CollectionWorkspaceSection.about,
-                'About',
-                Icons.info_outline_rounded,
-              ),
-              const SizedBox(width: 4),
-              pill(
-                CollectionWorkspaceSection.games,
-                'Games',
-                Icons.table_rows_outlined,
-              ),
-              const SizedBox(width: 4),
-              pill(
-                CollectionWorkspaceSection.players,
-                'Players',
-                Icons.groups_outlined,
-              ),
-              const SizedBox(width: 12),
-              DesktopGameFilterButton(
-                filter: filter.value,
-                activeCountOverride: _collectionFilterCount(filter.value),
-                onPress: () => unawaited(editFilters()),
-              ),
-            ],
-          ),
+        const SizedBox(width: 4),
+        pill(
+          CollectionWorkspaceSection.games,
+          'Games',
+          Icons.table_rows_outlined,
         ),
-        if (shownTab == CollectionWorkspaceSection.games &&
-            !locked &&
-            (sections.isNotEmpty || player.value != null))
-          _GamesScopeBar(
-            sectionLabel:
-                sections.isEmpty
-                    ? null
-                    : (section == null ? 'All games' : _sectionLabel(section)),
-            onPickSection: pickSection,
-            playerName: player.value?.name,
-            onClearPlayer: () => player.value = null,
-          ),
-        const FDivider(),
-        Expanded(child: content(shownTab)),
+        const SizedBox(width: 4),
+        pill(
+          CollectionWorkspaceSection.players,
+          'Players',
+          Icons.groups_outlined,
+        ),
       ],
     );
+
+    Widget filterButton() => DesktopGameFilterButton(
+      filter: filter.value,
+      activeCountOverride: _collectionFilterCount(filter.value),
+      onPress: () => unawaited(editFilters()),
+    );
+
+    // The header folds into a one-line bar while the list below scrolls:
+    // the title, the About/Games/Players switch, the filters, and a search
+    // button that brings the field back focused.
+    return CollapsingHeaderLayout(
+      resetKey: shownTab,
+      collapsedBar: CollapsedHeaderBar(
+        title: detail.title,
+        revealLabel: 'Show collection details',
+        leading: _WorkspaceIconWell(icon: kindIcon, size: 28),
+        navigation: tabs(),
+        trailingMinWidth: 760,
+        trailing: [filterButton()],
+        searchFocus: searchFocus,
+        searchTooltip: 'Search this collection',
+      ),
+      header: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          LibraryWorkspaceHeader(
+            icon: kindIcon,
+            title: detail.title,
+            subtitle: collectionFactsLine(detail),
+            badge:
+                locked
+                    ? collectionLockedBadge(detail)
+                    : collectionKindLabel(detail.kind),
+            trailing: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                CollectionShareButton(collection: detail),
+                const SizedBox(width: 12),
+                if (detail.kind == CollectionKind.book) ...[
+                  const Icon(
+                    Icons.visibility_outlined,
+                    size: 14,
+                    color: kLightGreyColor,
+                  ),
+                  const SizedBox(width: 5),
+                  LibraryCatalogMutedCell('$views'),
+                  const SizedBox(width: 12),
+                ],
+                // The glyph is inset in the square that takes the pointer;
+                // moved out by that much, it ends on the margin the toolbar
+                // under it ends on.
+                Transform.translate(
+                  offset: const Offset(6, 0),
+                  child: CollectionStarButton(collection: detail),
+                ),
+              ],
+            ),
+          ),
+          const FDivider(),
+          _WorkspaceSearchRow(
+            controller: searchController,
+            focusNode: searchFocus,
+            hintText: 'Search this collection: players, events, openings, ECO',
+            onSearchChanged: (value) => typed.value = value,
+            onSearchClear: () {
+              searchController.clear();
+              typed.value = '';
+            },
+            trailing: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [tabs(), const SizedBox(width: 12), filterButton()],
+            ),
+          ),
+          if (shownTab == CollectionWorkspaceSection.games &&
+              !locked &&
+              (sections.isNotEmpty || player.value != null))
+            _GamesScopeBar(
+              sectionLabel:
+                  sections.isEmpty
+                      ? null
+                      : (section == null
+                          ? 'All games'
+                          : _sectionLabel(section)),
+              onPickSection: pickSection,
+              playerName: player.value?.name,
+              onClearPlayer: () => player.value = null,
+            ),
+          const FDivider(),
+        ],
+      ),
+      body: _GamesTableDrivesFold(child: content(shownTab)),
+    );
   }
+}
+
+/// The square that holds a workspace's glyph, as the Library header draws
+/// it, at the folded bar's size.
+class _WorkspaceIconWell extends StatelessWidget {
+  const _WorkspaceIconWell({required this.icon, required this.size});
+
+  final IconData icon;
+  final double size;
+
+  @override
+  Widget build(BuildContext context) => Container(
+    width: size,
+    height: size,
+    alignment: Alignment.center,
+    decoration: BoxDecoration(
+      color: kPrimaryColor.withValues(alpha: 0.12),
+      borderRadius: BorderRadius.circular(size * 0.22),
+      border: Border.all(color: kPrimaryColor.withValues(alpha: 0.35)),
+    ),
+    child: Icon(icon, color: kPrimaryColor, size: size * 0.5),
+  );
+}
+
+/// The Library workspace's search row (`LibraryWorkspaceToolbar`'s layout),
+/// with a focus node the folded bar's search button can reach.
+class _WorkspaceSearchRow extends StatelessWidget {
+  const _WorkspaceSearchRow({
+    required this.controller,
+    required this.focusNode,
+    required this.hintText,
+    required this.onSearchChanged,
+    required this.onSearchClear,
+    required this.trailing,
+  });
+
+  final TextEditingController controller;
+  final FocusNode focusNode;
+  final String hintText;
+  final ValueChanged<String> onSearchChanged;
+  final VoidCallback onSearchClear;
+  final Widget trailing;
+
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.fromLTRB(20, 12, 18, 10),
+    child: Row(
+      children: [
+        Expanded(
+          child: DesktopSearchField(
+            controller: controller,
+            focusNode: focusNode,
+            hintText: hintText,
+            onChanged: onSearchChanged,
+            onClear: onSearchClear,
+          ),
+        ),
+        const SizedBox(width: 12),
+        trailing,
+      ],
+    ),
+  );
+}
+
+/// Lets only the games table drive the header fold. The board preview
+/// beside it has its own notation list, which scrolls with every move and
+/// starts at its top for every game picked: left to reach the fold, it
+/// would open the header again on each new row.
+class _GamesTableDrivesFold extends StatelessWidget {
+  const _GamesTableDrivesFold({required this.child});
+
+  final Widget child;
+
+  static final _inPreview = Expando<bool>('collection-preview-scroll');
+
+  static bool _fromPreview(BuildContext? source) {
+    if (source is! Element) return false;
+    return _inPreview[source] ??=
+        source.findAncestorWidgetOfExactType<CollectionPreviewAccessGate>() !=
+        null;
+  }
+
+  @override
+  Widget build(BuildContext context) =>
+      NotificationListener<ScrollMetricsNotification>(
+        onNotification: (notification) => _fromPreview(notification.context),
+        child: NotificationListener<ScrollNotification>(
+          onNotification: (notification) => _fromPreview(notification.context),
+          child: child,
+        ),
+      );
 }
 
 String _sectionLabel(CollectionSection section) {
