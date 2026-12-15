@@ -59,6 +59,12 @@ void main() {
     expect(sidebarPaneForActiveTabKind(TabKind.rankings), DesktopPane.rankings);
   });
 
+  test('News links to its existing tab and highlights its sidebar item', () {
+    expect(debugDesktopSidebarPaneForLabel('News'), DesktopPane.news);
+    expect(tabKindForPane(DesktopPane.news), TabKind.news);
+    expect(sidebarPaneForActiveTabKind(TabKind.news), DesktopPane.news);
+  });
+
   test('player detail tabs leave Prepare available in the sidebar', () {
     expect(sidebarPaneForActiveTabKind(TabKind.playerProfile), isNull);
     expect(sidebarPaneForActiveTabKind(TabKind.playerScoreCard), isNull);
@@ -74,6 +80,7 @@ void main() {
       'Play',
       'Events',
       'Rankings',
+      'News',
     ];
     expect(
       debugDesktopSidebarLabelsInOrder().skip(1).take(labels.length),
@@ -118,6 +125,7 @@ void main() {
       DesktopPane.play,
       DesktopPane.events,
       DesktopPane.rankings,
+      DesktopPane.news,
     ]);
     expect(bindings.map((binding) => binding.key), [
       LogicalKeyboardKey.digit1,
@@ -127,6 +135,7 @@ void main() {
       LogicalKeyboardKey.digit5,
       LogicalKeyboardKey.digit6,
       LogicalKeyboardKey.digit7,
+      LogicalKeyboardKey.digit8,
     ]);
     for (var index = 0; index < bindings.length; index++) {
       final label = debugDesktopSidebarLabelsInOrder()[index + 1];

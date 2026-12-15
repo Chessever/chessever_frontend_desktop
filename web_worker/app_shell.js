@@ -9,6 +9,7 @@ const routes = [
   ['play', 'Play', 'M7 6h10q3 0 4 5l1 6q0 4-5-1H7q-5 5-5 1l1-6q1-5 4-5M6 11h4m-2-2v4m7-1h.3m2-2h.3'],
   ['events', 'Events', 'M3 5h18v16H3ZM7 3v4m10-4v4M3 10h18M7 14h2m3 0h2m-7 3h2'],
   ['rankings', 'Rankings', 'M15 7a3 3 0 1 1-6 0 3 3 0 1 1 6 0 M5 19q0-6 7-6t7 6ZM5 7a3 3 0 0 0 0 6M19 7a3 3 0 0 1 0 6'],
+  ['news', 'News', 'M4 4h16v16H4ZM8 8h8m-8 4h8m-8 4h5'],
   ['watch', 'Watch', 'M2 4h20v14H2ZM9 8l6 3-6 3ZM8 21h8'],
   ['inbox', 'Inbox', 'M3 3h18v18H3ZM3 13h5q4 7 8 0h5'],
   ['settings', 'Settings', 'M3 6h5m4 0h9M3 12h11m4 0h3M3 18h5m4 0h9M9 4v4m7 2v4m-7 2v4'],

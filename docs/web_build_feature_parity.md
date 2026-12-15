@@ -33,7 +33,8 @@ The browser shell reserves 36 px above the workspace for the website's
 holiday strip. Both signed-out and signed-in visitors see it. The discount
 links to chessever.com/premium and the gift button links to chessever.com/gift.
 The gift-only strip replaces the sale at 05:59 UTC on January 1, 2027 and
-disappears at 05:59 UTC on January 8. Keep `lib/web/holiday_strip.dart`,
+disappears at 05:59 UTC on January 8. Closing the strip saves the dismissal
+in the current browser across both messages. Keep `lib/web/holiday_strip.dart`,
 the templates in `web/index.html` and `web/holiday/` in sync with the
 website's seasonal skin, Premium offer and header.
 

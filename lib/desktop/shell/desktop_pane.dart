@@ -30,6 +30,7 @@ enum DesktopPane {
   /// existing pane order and number shortcuts do not reshuffle.
   repertoire,
   events,
+  news,
 }
 
 /// Maps a sidebar pane identifier to its corresponding tab kind.
@@ -37,6 +38,8 @@ TabKind tabKindForPane(DesktopPane pane) {
   switch (pane) {
     case DesktopPane.events:
       return TabKind.events;
+    case DesktopPane.news:
+      return TabKind.news;
     case DesktopPane.inbox:
       return TabKind.inbox;
     case DesktopPane.board:
@@ -78,6 +81,8 @@ DesktopPane? paneForTabKind(TabKind kind) {
     case TabKind.events:
     case TabKind.eventDetail:
       return DesktopPane.events;
+    case TabKind.news:
+      return DesktopPane.news;
     case TabKind.inbox:
       return DesktopPane.inbox;
     case TabKind.board:
@@ -86,7 +91,6 @@ DesktopPane? paneForTabKind(TabKind kind) {
     case TabKind.tournamentDetail:
     case TabKind.smartGames:
     case TabKind.likes:
-    case TabKind.news:
     case TabKind.reports:
     case TabKind.headToHead:
     case TabKind.sitePage:

@@ -2,6 +2,10 @@ import 'dart:async';
 
 import 'package:flutter/widgets.dart';
 
+import 'holiday_strip_stub.dart'
+    if (dart.library.js_interop) 'holiday_strip_web.dart'
+    as browser;
+
 /// Mirrors seasonal-skin.ts and premium-offer.ts on chessever.com.
 /// Both Central time cutoffs fall on the following day in UTC.
 enum HolidayPhase {
@@ -36,16 +40,23 @@ class HolidayStripLayout extends StatefulWidget {
     required this.child,
     this.now = DateTime.now,
     this.buildStrip = _webStrip,
+    this.isDismissed = browser.isDismissed,
+    this.saveDismissal = browser.saveDismissal,
   });
 
   final Widget child;
   final DateTime Function() now;
-  final Widget Function(HolidayPhase) buildStrip;
+  final Widget Function(HolidayPhase, VoidCallback) buildStrip;
+  final bool Function() isDismissed;
+  final VoidCallback saveDismissal;
 
-  static Widget _webStrip(HolidayPhase phase) => HtmlElementView.fromTagName(
-    key: ValueKey(phase),
-    tagName: 'holiday-${phase.name}',
-  );
+  static Widget _webStrip(HolidayPhase phase, VoidCallback dismiss) =>
+      HtmlElementView.fromTagName(
+        key: ValueKey(phase),
+        tagName: 'holiday-${phase.name}',
+        onElementCreated:
+            (element) => browser.bindDismissButton(element, dismiss),
+      );
 
   @override
   State<HolidayStripLayout> createState() => _HolidayStripLayoutState();
@@ -53,12 +64,14 @@ class HolidayStripLayout extends StatefulWidget {
 
 class _HolidayStripLayoutState extends State<HolidayStripLayout> {
   late HolidayPhase _phase;
+  late bool _dismissed;
   late final AppLifecycleListener _listener;
   Timer? _timer;
 
   @override
   void initState() {
     super.initState();
+    _dismissed = widget.isDismissed();
     _listener = AppLifecycleListener(onResume: _refresh);
     _schedule();
   }
@@ -69,12 +82,19 @@ class _HolidayStripLayoutState extends State<HolidayStripLayout> {
     _timer?.cancel();
     final now = widget.now();
     _phase = HolidayPhase.at(now);
+    if (_dismissed) return;
     final next = _phase.next;
     if (next == null) return;
     // Browser timeouts use signed 32-bit milliseconds.
     final delay = next.difference(now);
     const maxDelay = Duration(days: 24);
     _timer = Timer(delay > maxDelay ? maxDelay : delay, _refresh);
+  }
+
+  void _dismiss() {
+    _timer?.cancel();
+    setState(() => _dismissed = true);
+    widget.saveDismissal();
   }
 
   @override
@@ -88,8 +108,9 @@ class _HolidayStripLayoutState extends State<HolidayStripLayout> {
   Widget build(BuildContext context) => Column(
     crossAxisAlignment: CrossAxisAlignment.stretch,
     children: [
-      if (_phase == HolidayPhase.sale || _phase == HolidayPhase.gift)
-        SizedBox(height: 36, child: widget.buildStrip(_phase)),
+      if (!_dismissed &&
+          (_phase == HolidayPhase.sale || _phase == HolidayPhase.gift))
+        SizedBox(height: 36, child: widget.buildStrip(_phase, _dismiss)),
       Expanded(key: const ValueKey('workspace'), child: widget.child),
     ],
   );
