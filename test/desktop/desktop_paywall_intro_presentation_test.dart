@@ -72,6 +72,7 @@ void main() {
     DesktopEntitlementSnapshot entitlement = _member,
     WebIntroOffer? offer = _offer,
     String? pageInterval,
+    SubscriptionState? subscription,
     Future<WebIntroOffer?>? pendingOffer,
   }) async {
     // Run the actual native DesktopPaywallView branch, not a stand-alone
@@ -83,7 +84,8 @@ void main() {
       ProviderScope(
         overrides: [
           subscriptionProvider.overrideWith(
-            (_) => SubscriptionNotifier.stub(SubscriptionState()),
+            (_) =>
+                SubscriptionNotifier.stub(subscription ?? SubscriptionState()),
           ),
           desktopEntitlementProvider.overrideWithValue(entitlement),
           desktopPricingProvider.overrideWith(
@@ -153,6 +155,33 @@ void main() {
       expect(find.text(r'$0.99'), findsOneWidget);
     },
   );
+
+  testWidgets(
+    'unavailable membership still allows comparison but no checkout',
+    (tester) async {
+      await mount(
+        tester,
+        pageInterval: 'year',
+        subscription: SubscriptionState(error: 'unavailable'),
+      );
+      expect(find.text(r'$99.99'), findsOneWidget);
+      expect(find.text('Retry'), findsOneWidget);
+      expect(find.byType(WebPremiumCheckoutButton), findsNothing);
+    },
+  );
+
+  testWidgets('active members can compare plans without buying twice', (
+    tester,
+  ) async {
+    await mount(
+      tester,
+      pageInterval: 'year',
+      subscription: SubscriptionState(isSubscribed: true),
+    );
+    expect(find.text(r'$99.99'), findsOneWidget);
+    expect(find.text('Premium is active on this account.'), findsOneWidget);
+    expect(find.byType(WebPremiumCheckoutButton), findsNothing);
+  });
 
   Future<void> capture(WidgetTester tester, String name) async {
     final directory = Platform.environment['CHESSEVER_PAYWALL_QA_DIR'];

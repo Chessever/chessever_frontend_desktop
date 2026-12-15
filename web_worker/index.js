@@ -1,3 +1,4 @@
+import { billingRead } from './billing_read.js';
 import { homeHead } from '../web/home_seo.js';
 import { GIFT_CHECKOUT_PATH, relayGiftCheckout } from './gift_checkout.js';
 import { relayRankings } from './rankings_relay.js';
@@ -141,6 +142,7 @@ async function serveApex(request, url, env, ctx) {
 }
 
 async function route(request, url, env, ctx) {
+  if (url.pathname.startsWith('/api/billing/')) return billingRead(request, env);
   // The apex already forwards these APIs to the website. On the legacy
   // and UAT hosts use their own website binding instead of the SPA fallback.
   if (url.pathname === '/api/pricing' || url.pathname === '/api/stripe-checkout') {
@@ -160,10 +162,19 @@ async function route(request, url, env, ctx) {
       headers.set('Authorization', auth);
       headers.set('Content-Type', 'application/json');
     }
-    return env.RANKINGS_SITE.fetch(new Request('https://chessever.com' + url.pathname, {
+    const response = await env.RANKINGS_SITE.fetch(new Request('https://chessever.com' + url.pathname, {
       method: request.method, headers, body: request.body, redirect: 'manual',
       cf: request.cf, duplex: 'half',
     }));
+    if (checkout && url.hostname === 'uat.app.chessever.com' && response.status < 400) {
+      // Never hand a live payment URL to a tester if UAT shares a backend.
+      const body = await response.clone().json().catch(() => null);
+      if (!/^https:\/\/checkout\.stripe\.com\/c\/pay\/cs_test_[a-zA-Z0-9]+(?:[?#]|$)/.test(body?.url)) {
+        return Response.json({ message: 'Stripe sandbox checkout is unavailable on UAT.' },
+          { status: 502, headers: { 'Cache-Control': 'no-store' } });
+      }
+    }
+    return response;
   }
   if (url.pathname === GIFT_CHECKOUT_PATH) {
     return relayGiftCheckout(request, url, env.RANKINGS_SITE);

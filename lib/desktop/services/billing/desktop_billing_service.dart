@@ -75,6 +75,13 @@ class DesktopBillingService {
     if (override != null && override.isNotEmpty) {
       return override.replaceFirst(RegExp(r'/+$'), '');
     }
+    if (_web &&
+        const {
+          'uat.app.chessever.com',
+          'legacy-app.chessever.com',
+        }.contains(Uri.base.host)) {
+      return Uri.base.resolve('/api/billing').toString();
+    }
     final supabaseUrl = DesktopEnv.require('SUPABASE_URL');
     return '${supabaseUrl.replaceFirst(RegExp(r'/+$'), '')}/functions/v1';
   }

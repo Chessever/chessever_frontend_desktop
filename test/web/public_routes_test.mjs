@@ -267,14 +267,26 @@ test('ordinary Premium links stay in Flutter and checkout stays on the website A
       assert.equal(input.url, apex + '/api/stripe-checkout');
       assert.equal(input.headers.get('authorization'), 'Bearer fixture');
       assert.deepEqual(await input.json(), {interval: 'year', return_to: 'web'});
-      return Response.json({ok: true});
+      return Response.json({url: 'https://checkout.stripe.com/c/pay/cs_test_fixture#details'});
     }});
     const res = await worker.fetch(new Request(origin + '/api/stripe-checkout', {
       method: 'POST', headers: {origin, authorization: 'Bearer fixture', 'content-type': 'application/json'},
       body: JSON.stringify({interval: 'year', return_to: 'web'}),
     }), env);
-    assert.deepEqual(await res.json(), {ok: true});
+    assert.equal((await res.json()).url, 'https://checkout.stripe.com/c/pay/cs_test_fixture#details');
   }
+});
+
+test('UAT never returns a live Stripe payment URL', async () => {
+  const origin = 'https://uat.app.chessever.com';
+  const request = new Request(origin + '/api/stripe-checkout', {
+    method: 'POST', headers: { origin, authorization: 'Bearer fixture' }, body: '{}',
+  });
+  const response = await worker.fetch(request, environment({
+    website: () => Response.json({url: 'https://checkout.stripe.com/c/pay/cs_live_fixture'}),
+  }));
+  assert.equal(response.status, 502);
+  assert.match((await response.json()).message, /sandbox/);
 });
 
 test('website-only indexed pages, system files and transactions keep their original destinations', async () => {

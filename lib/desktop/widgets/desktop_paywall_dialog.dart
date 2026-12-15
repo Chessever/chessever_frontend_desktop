@@ -552,15 +552,7 @@ class _DesktopPaywallViewState extends ConsumerState<DesktopPaywallView> {
     final subscription = ref.watch(subscriptionProvider);
     final entitlement = ref.watch(desktopEntitlementProvider);
     final live = _live(subscription, entitlement);
-    if (live.isAllowed) {
-      if (widget.pageInterval != null) {
-        return const Text(
-          'Premium is active on this account.',
-          style: TextStyle(color: kWhiteColor),
-        );
-      }
-      _close();
-    }
+    if (live.isAllowed && widget.pageInterval == null) _close();
 
     final showSignIn =
         !live.isAllowed &&
@@ -592,7 +584,19 @@ class _DesktopPaywallViewState extends ConsumerState<DesktopPaywallView> {
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              if (shown.outcome == DesktopAccess.checking)
+              // Prices are public, even while the membership check retries.
+              // Only a settled free account can proceed to payment.
+              if (!isMacAppStore &&
+                  (shown.isAllowed ||
+                      shown.outcome == DesktopAccess.checking ||
+                      shown.outcome == DesktopAccess.temporarilyUnavailable))
+                ..._pricingBody(compareOnly: true),
+              if (shown.isAllowed)
+                const Text(
+                  'Premium is active on this account.',
+                  style: TextStyle(color: kWhiteColor),
+                )
+              else if (shown.outcome == DesktopAccess.checking)
                 _Progress(label: copy.body)
               else ...[
                 if (shown.outcome == DesktopAccess.temporarilyUnavailable ||
@@ -720,7 +724,7 @@ class _DesktopPaywallViewState extends ConsumerState<DesktopPaywallView> {
     }
   }
 
-  List<Widget> _pricingBody() {
+  List<Widget> _pricingBody({bool compareOnly = false}) {
     if (!kIsWeb && isMacAppStore) {
       return [MacAppStorePlans(onAccountBound: widget.onAccountBound)];
     }
@@ -748,7 +752,7 @@ class _DesktopPaywallViewState extends ConsumerState<DesktopPaywallView> {
     }
     final pendingTrial = _pendingTrialCheckout;
     final introState =
-        pricing == null
+        pricing == null || compareOnly
             ? null
             : ref.watch(webIntroOfferProvider(pricing.pricing.tier));
     final intro = introState?.valueOrNull;
@@ -766,7 +770,7 @@ class _DesktopPaywallViewState extends ConsumerState<DesktopPaywallView> {
         pricing != null &&
         !checkingOffer;
     final monthlyIntro = showsIntro && _interval == 'month';
-    return [
+    final plans = <Widget>[
       WebPremiumPlans(
         pricing: pricing,
         includeLifetime: kIsWeb && widget.pageInterval != null,
@@ -792,6 +796,10 @@ class _DesktopPaywallViewState extends ConsumerState<DesktopPaywallView> {
         ),
         const SizedBox(height: 10),
       ],
+    ];
+    if (compareOnly) return plans;
+    return [
+      ...plans,
       WebPremiumCheckoutButton(
         label:
             _phase == _PaywallPhase.openingCheckout
