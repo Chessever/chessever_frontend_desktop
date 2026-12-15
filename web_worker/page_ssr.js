@@ -46,6 +46,8 @@ const WORKSPACES = new Map([
   ['/countrymen', ['Countrymen', 'Find players and events by federation.']],
   ['/library', ['Library', 'Manage your chess books, databases, and games.']],
   ['/settings', ['Settings', 'Manage your ChessEver preferences.']],
+  // /app/settings/board is read here without its /app prefix.
+  ['/settings/board', ['Board settings', 'Set your board and live broadcast preferences.']],
   ['/broadcast/settings', ['Broadcast settings', 'Set your board and live broadcast preferences.']],
   ['/how-to-use', ['How to use ChessEver', 'Find help with the ChessEver workspace.']],
   ['/play', ['Play chess', 'Choose a game or tournament and play chess.']],

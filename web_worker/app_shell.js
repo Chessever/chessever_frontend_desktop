@@ -38,7 +38,7 @@ export function appShell(path, title, body) {
     ['games', 'analysis'], ['broadcast', 'events'], ['calendar', 'events'],
     ['books', 'library'], ['collections', 'library'], ['databases', 'library'], ['folders', 'library'],
   ]).get(root) ?? root;
-  const destinations = { home: './', inbox: 'app/inbox', library: 'databases', settings: 'broadcast/settings' };
+  const destinations = { home: './', inbox: 'app/inbox', library: 'databases', settings: 'app/settings' };
   const nav = routes.map(([href, label, icon]) =>
     `<a href="${destinations[href] ?? href}" title="${label}" aria-label="${label}"${active === href ? ' aria-current="page"' : ''}>` +
     `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${icon}"/></svg><span>${label}</span></a>`).join('');

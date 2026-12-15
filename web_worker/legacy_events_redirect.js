@@ -68,7 +68,8 @@ export async function legacyEventsRedirect(request, url, site, { apex = false } 
     if (destination.origin !== endpoint.origin || !EVENT.test(destination.pathname)) return null;
     if (id) {
       const tab = query.get('tab');
-      const section = tab === 'about' ? 'about' : tab === 'standings' && !round ? 'results' : 'games';
+      const section = tab === 'about' ? 'about' : tab === 'standings' && !round ? 'results'
+        : (tab === 'schedule' || tab === 'news') && !round ? tab : 'games';
       destination.pathname = `${destination.pathname.split('/').slice(0, 3).join('/')}/${section}`;
       if (section === 'games') {
         const selectedRound = round ?? query.get('round');

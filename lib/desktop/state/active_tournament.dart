@@ -245,12 +245,20 @@ bool preserveOpeningEventForBack(ProviderContainer container, String tourId) {
     coverage: null,
     combined: false,
   );
+  // The address bar shows the provisional broadcast link; this address
+  // takes that entry's place rather than adding a Back step.
+  final provisional = container.read(desktopWebLocationProvider);
   container
       .read(eventLocationByTabProvider.notifier)
       .update((values) => {...values, tab.id: target});
   container
       .read(eventPreviewByTabProvider.notifier)
       .update((values) => {...values}..remove(tab.id));
+  container.read(eventCanonicalizationProvider.notifier).state = (
+    tabId: tab.id,
+    from: provisional,
+    to: eventLocationUri(target).toString(),
+  );
   return true;
 }
 
@@ -356,6 +364,14 @@ Future<void> setActiveTournament(
     final locations = container.read(eventLocationByTabProvider.notifier);
     final previews = container.read(eventPreviewByTabProvider.notifier);
     void publish(EventLocation location, {required String primaryTour}) {
+      // The address bar already shows this event's provisional broadcast
+      // link (see provisionalEventPath). The canonical address replaces
+      // that entry; it is the same page, not another Back step.
+      final provisional =
+          container.read(eventPreviewByTabProvider)[tabId]?.opening != null &&
+                  container.read(desktopTabsProvider).activeId == tabId
+              ? container.read(desktopWebLocationProvider)
+              : null;
       container
           .read(homeEventSourceByTabProvider.notifier)
           .update(
@@ -380,6 +396,13 @@ Future<void> setActiveTournament(
           ),
         },
       );
+      if (provisional != null) {
+        container.read(eventCanonicalizationProvider.notifier).state = (
+          tabId: tabId,
+          from: provisional,
+          to: eventLocationUri(location).toString(),
+        );
+      }
     }
 
     if (cached != null && cached.expires.isAfter(DateTime.now())) {
@@ -494,6 +517,10 @@ Future<void> setActiveTournament(
     );
   }
   if (opensWithPreview) {
+    final provisional =
+        container.read(desktopTabsProvider).activeId == tabId
+            ? container.read(desktopWebLocationProvider)
+            : null;
     tabsNotifier.restoreBrowserRoute(
       tabId,
       DesktopTabRoute(kind: TabKind.tournamentDetail, title: tournament.title),
@@ -502,6 +529,16 @@ Future<void> setActiveTournament(
     container
         .read(eventPreviewByTabProvider.notifier)
         .update((values) => {...values}..remove(tabId));
+    // The catalog did not answer: the broadcast workspace takes the
+    // provisional entry's place instead of adding a Back step.
+    final fallback = container.read(desktopWebLocationProvider);
+    if (provisional != null && provisional != fallback) {
+      container.read(eventCanonicalizationProvider.notifier).state = (
+        tabId: tabId,
+        from: provisional,
+        to: fallback,
+      );
+    }
     return;
   }
 

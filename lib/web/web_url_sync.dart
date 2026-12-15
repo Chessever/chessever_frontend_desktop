@@ -32,14 +32,22 @@ class _HistoryPage {
     this.workspaceStart,
     this.workspace,
     this.board,
-    this.restore,
-  );
+    this.restore, {
+    this.provisionalGroup,
+  });
   final String? tabId;
   final String path;
   final int workspaceStart;
   final (TabKind, String)? workspace;
   final ({String? game, String? selection})? board;
   final void Function() restore;
+
+  /// The group of an event opened from Home before its canonical address
+  /// was known. Its captured state waits on a resolution that may no
+  /// longer run, so a revisit returns to the tab that still holds that
+  /// event, or reopens the address, instead of restoring that state.
+  final String? provisionalGroup;
+  bool get provisional => provisionalGroup != null;
 }
 
 /// Owns browser navigation for the shared desktop shell. Flutter's Navigator
@@ -75,14 +83,6 @@ class WebUrlSync {
     final container = _container;
     if (_onPopState == null || container == null) return false;
     if (_restoring || _workspaceBackPending != null) return true;
-    if (_waitingForEvent(container)) {
-      // The event preview is already visible but has no history entry yet.
-      // The current entry is the origin, even when it is the first page.
-      final origin = _pages[_index];
-      if (origin == null) return false;
-      origin.restore();
-      return true;
-    }
     final target = (_pages[_index]?.workspaceStart ?? _index) - 1;
     if (target < 0) return false;
     // Browser traversal is asynchronous. Ignore a second press until
@@ -194,9 +194,14 @@ class WebUrlSync {
   }) {
     final tabs = container.read(desktopTabsProvider);
     final kind = tabs.active?.kind;
+    final waiting = _waitingForEvent(container);
     final id = switch (kind) {
       TabKind.eventDetail =>
-        container.read(eventLocationByTabProvider)[tabs.activeId]?.slug,
+        container.read(eventLocationByTabProvider)[tabs.activeId]?.slug ??
+            container
+                .read(eventPreviewByTabProvider)[tabs.activeId]
+                ?.opening
+                ?.groupId,
       TabKind.tournamentDetail =>
         container.read(tournamentByTabIdProvider)[tabs.activeId]?.id,
       TabKind.collectionWorkspace =>
@@ -221,11 +226,19 @@ class WebUrlSync {
       workspace,
       _boardIdentity(container),
       captureDesktopWebPage(container),
+      provisionalGroup:
+          waiting
+              ? container
+                  .read(eventPreviewByTabProvider)[tabs.activeId]
+                  ?.opening
+                  ?.groupId
+              : null,
     );
   }
 
   static final _analytics = WebAnalyticsNavigation();
   static ProviderSubscription<String?>? _activeTab;
+  static ProviderSubscription<TabKind?>? _activeKind;
 
   static void _trackNavigation(
     ProviderContainer container, {
@@ -296,13 +309,20 @@ class WebUrlSync {
       scheduleMicrotask(() {
         _scheduled = false;
         if (generation != _generation || _restoring) return;
-        if (_waitingForEvent(container)) return;
         final path = _target(container);
+        final previous = _pages[_index];
         if (_browserPath() == path) {
+          // An event that fell back to its broadcast workspace keeps the
+          // provisional address; the entry now describes that workspace.
+          if (previous != null &&
+              previous.provisional &&
+              previous.tabId == container.read(desktopTabsProvider).activeId &&
+              !_waitingForEvent(container)) {
+            _pages[_index] = _capture(container, path, previous.workspaceStart);
+          }
           _trackNavigation(container);
           return;
         }
-        final previous = _pages[_index];
         if (previous != null &&
             previous.tabId == container.read(desktopTabsProvider).activeId) {
           // A move, flip or analysis branch updates the shared URL but
@@ -313,6 +333,14 @@ class WebUrlSync {
               previous.board == _boardIdentity(container) &&
               (isCompactWebViewport(viewport()) ||
                   _resolvesPositionSearch(container, previous))) {
+            _pages[_index] = _capture(container, path, previous.workspaceStart);
+            _stamp(path, replace: true);
+            _trackNavigation(container, silent: true);
+            return;
+          }
+          if (previous.provisional && _waitingForEvent(container)) {
+            // A section or round picked while the event is still resolving
+            // refines the same provisional entry.
             _pages[_index] = _capture(container, path, previous.workspaceStart);
             _stamp(path, replace: true);
             _trackNavigation(container, silent: true);
@@ -374,6 +402,12 @@ class WebUrlSync {
       desktopTabsProvider.select((tabs) => tabs.activeId),
       (_, _) => sync(),
     );
+    // A tab changing kind at the same address (an event that falls back to
+    // its broadcast workspace) still has to be recorded.
+    _activeKind = container.listen(
+      desktopTabsProvider.select((tabs) => tabs.active?.kind),
+      (_, _) => sync(),
+    );
     _location = container.listen(desktopWebLocationProvider, (_, _) => sync());
     _round = container.listen<({String id, bool userSelected})?>(
       userSelectedRoundProvider,
@@ -431,6 +465,7 @@ class WebUrlSync {
       if (index is num) _index = index.toInt();
       final exists =
           page != null &&
+          !page.provisional &&
           (page.tabId == desktopHomeTabId ||
               container
                   .read(desktopTabsProvider)
@@ -438,6 +473,10 @@ class WebUrlSync {
                   .any((tab) => tab.id == page.tabId));
       if (exists) {
         page.restore();
+      } else if (page != null &&
+          page.provisional &&
+          _activateProvisionalTab(container, page)) {
+        // The tab still holds this event, loading or loaded.
       } else {
         await openDesktopWebLocation(uri, container);
       }
@@ -461,12 +500,44 @@ class WebUrlSync {
     }
   }
 
+  static bool _activateProvisionalTab(
+    ProviderContainer container,
+    _HistoryPage page,
+  ) {
+    final id = page.tabId;
+    final group = page.provisionalGroup;
+    if (id == null || group == null) return false;
+    final tab =
+        container
+            .read(desktopTabsProvider)
+            .tabs
+            .where((tab) => tab.id == id)
+            .firstOrNull;
+    final holds = switch (tab?.kind) {
+      TabKind.eventDetail =>
+        container.read(eventPreviewByTabProvider)[id]?.opening?.groupId ==
+                group ||
+            (container.read(homeEventSourceByTabProvider)[id]?.groupId ==
+                    group &&
+                container.read(homeEventSourceByTabProvider)[id]?.slug ==
+                    container.read(eventLocationByTabProvider)[id]?.slug),
+      TabKind.tournamentDetail =>
+        container.read(tournamentByTabIdProvider)[id]?.id == group,
+      _ => false,
+    };
+    if (!holds) return false;
+    container.read(desktopTabsProvider.notifier).activate(id);
+    return true;
+  }
+
   static void stop() {
     _generation++;
     _container = null;
     _analytics.reset();
     _activeTab?.close();
     _activeTab = null;
+    _activeKind?.close();
+    _activeKind = null;
     _location?.close();
     _location = null;
     _round?.close();

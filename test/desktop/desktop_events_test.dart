@@ -1734,6 +1734,7 @@ void main() {
     final location =
         parseEventLocation(Uri.parse('/events/league/games?tour=league-open'))!;
     final origin = container.read(desktopWebLocationProvider);
+    const provisional = '/broadcast/league/league-group';
     await tester.pumpWidget(
       UncontrolledProviderScope(
         container: container,
@@ -2116,7 +2117,10 @@ void main() {
     expect(find.text('News'), findsNothing);
 
     expect(resolver.isCompleted, isFalse);
-    expect(container.read(desktopWebLocationProvider), origin);
+    // The address bar shows the event with the click, before either
+    // website response: the group's broadcast link, replaced later.
+    expect(origin, isNot(startsWith('/broadcast/')));
+    expect(container.read(desktopWebLocationProvider), provisional);
     expect(container.read(eventLocationByTabProvider)[tabId], isNull);
     if (openEarly != null) {
       Future<void> render() async {
@@ -2152,7 +2156,13 @@ void main() {
       }
 
       checkContent();
-      expect(container.read(desktopWebLocationProvider), origin);
+      expect(container.read(desktopWebLocationProvider), switch (openEarly) {
+        EventSection.about => '$provisional?tab=about',
+        EventSection.players ||
+        EventSection.results => '$provisional?tab=standings',
+        EventSection.schedule => '$provisional?tab=schedule',
+        _ => startsWith(provisional),
+      });
       resolver.complete(
         http.Response('{"path":"/events/league/games?tour=league-open"}', 200),
       );
@@ -2219,7 +2229,10 @@ void main() {
         userSelected: true,
       );
       await tester.pump();
-      expect(container.read(desktopWebLocationProvider), origin);
+      expect(
+        container.read(desktopWebLocationProvider),
+        '$provisional/round/first',
+      );
     }
     resolver.complete(
       http.Response('{"path":"/events/league/games?tour=league-open"}', 200),

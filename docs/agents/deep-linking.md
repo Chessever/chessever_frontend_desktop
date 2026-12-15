@@ -65,10 +65,12 @@ Recognised shapes beyond the obvious paths:
 
 Web-only broadcast pages hand off to the website, as the phone does:
 editor/signin hubs, a lone kebab-case hub slug, and an event's /teams
-list. Hubs and settings are NOT web-only here: /broadcast/hubs and
-/broadcast/settings are this app's own tab addresses
+list. Hubs and settings are NOT web-only here: /broadcast/hubs and the
+older /broadcast/settings are this app's own tab addresses
 (`desktopWebListKind` parses them before the deep-link parser) and must
-stay workspace.
+stay workspace. Settings is written as the phone's /app/settings and
+/app/settings/board; the Worker redirects /broadcast/settings and
+/settings there.
 
 ## Game links: senders and resolution
 
@@ -109,6 +111,30 @@ a detail tab names lives in `desktopWebRoundByTabIdProvider`
 (active_tournament.dart) and is written by both link openers (router and
 browser navigation) through the same sticky userSelectedRoundProvider.
 
+## The address follows the click (browser)
+
+`WebUrlSync` (lib/web/web_url_sync.dart) writes the address in the
+microtask after the state change that a click makes, so the bar changes
+in the frame of the click. Nothing may hold it back until data loads.
+An event opened from Home does not know its `/events/<slug>` address
+until the catalog answers, so it is first written as the group's
+broadcast link (`provisionalEventPath`: `/broadcast/<title-slug>/<groupId>`
+with `/round/<id>` and `?tab=`), the share form the phone opens (L4) and
+the website redirects to the event page. The canonical address then
+replaces that entry through `eventCanonicalizationProvider` (no extra
+Back step). Sections and rounds picked while it resolves refine the same
+entry. Opening a game before it resolves (`preserveOpeningEventForBack`) and the
+catalog-timeout fallback to the broadcast workspace also take that entry's
+place. Back or Forward to a provisional entry returns to the tab that still
+holds the event (loading or loaded), else reopens the address; it never
+restores a half-loaded preview. `?tab=schedule` and `?tab=news` on a
+broadcast link open those sections (app and Worker).
+
+Push vs replace: a new screen, tab, section, round, game or player view
+pushes. Replaced in place: canonicalization (event slug, news slug,
+provisional event address), Events directory search text, a phone's
+moves within one game, and the first move resolving a position search.
+
 ## Tests
 
 - test/desktop/desktop_deep_link_router_test.dart — game link parsing
@@ -117,7 +143,11 @@ browser navigation) through the same sticky userSelectedRoundProvider.
   shapes (Lichess-shaped, round, tab, player identity).
 - test/desktop/desktop_attachment_location_test.dart — workspace vs
   website classification and OS delivery queue.
-- test/desktop/desktop_web_location_test.dart — address round-trips.
+- test/desktop/desktop_web_location_test.dart — address round-trips,
+  Settings links, the provisional event address.
+- test/web_browser/event_workspace_back_test.dart (`flutter test
+  --platform chrome --wasm`) — real browser history: pushes, in-place
+  replacements, Back/Forward.
 - test/desktop/desktop_share_actions_test.dart and
   test/screens/chessboard/utils/game_share_utils_test.dart — sender
   shapes, including the TWIC player-profile case (Trello #1517).

@@ -746,6 +746,9 @@ Future<bool> _openWorkspaceLocation(
         final section = switch (query['tab']) {
           'about' => EventSection.about,
           'standings' when segments.length == 3 => EventSection.results,
+          // Written while an event opened from Home resolves its address.
+          'schedule' when segments.length == 3 => EventSection.schedule,
+          'news' when segments.length == 3 => EventSection.news,
           _ => EventSection.games,
         };
         openEventLocation(container, (

@@ -15,7 +15,8 @@ const WORKSPACE_PAGES = new Set([
   '/rankings', '/chess-players', '/memorial', '/library', '/settings', '/news',
   '/broadcast/settings', '/how-to-use', '/play', '/reports', '/repertoire',
   '/my-likes', '/inbox', '/app/inbox', '/app/likes', '/app/reports', '/app/collections',
-  '/app/repertoire', '/app/library', '/app/my-likes',
+  '/app/repertoire', '/app/library', '/app/my-likes', '/app/settings',
+  '/app/settings/board',
 ]);
 
 const CHESSCOM_ARCHIVE = '/events/chesscom';
@@ -52,6 +53,8 @@ const MIGRATED_DETAILS = [
   /^\/broadcast\/[\w~-]+\/[\w~-]+(?:\/(?:round|player|team)\/[^/]+)?$/,
   /^\/(?:favorites|countrymen|players)\/[^/]+$/,
   /^\/app\/(?:inbox|likes|reports)\/[^/]+$/,
+  // The phone's Settings sections; the app opens Settings on them.
+  /^\/app\/settings\/(?:engine|botvinnik|notifications|customization)$/,
 ];
 
 const APEX_HUB_ALIASES = new Set([
@@ -132,6 +135,12 @@ export function publicRedirect(request, url, { apex = false } = {}) {
     location = '/' + inner.replace(/^\/+/, '');
   } else if (apex && APEX_HUB_ALIASES.has(path)) {
     location = '/app' + path;
+  } else if (path === '/broadcast/settings' || path === '/settings') {
+    // Settings lives at the phone's /app/settings; ?section=board was the
+    // website-era form of /app/settings/board.
+    location = query.get('section') === 'board' ? '/app/settings/board' : '/app/settings';
+    query = new URLSearchParams(query);
+    query.delete('section');
   } else if (path === '/app/calendar' && !query.has('date')) {
     location = '/calendar';
   } else if (/^\/watch\/streamers\/language\/[a-z]+(?:-[a-z]+){0,4}$/.test(path)) {
