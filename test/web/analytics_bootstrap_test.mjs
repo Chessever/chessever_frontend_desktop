@@ -11,11 +11,11 @@ assert.equal(blocks.length, 1);
 const source = blocks[0][1];
 const id = 'G-06TRX0SNEF';
 const page = {
-  page_location: 'https://app.chessever.com/',
+  page_location: 'https://chessever.com/',
   page_referrer: '',
   page_title: 'ChessEver Web App',
 };
-function boot(url = 'https://app.chessever.com/', options = {}) {
+function boot(url = 'https://chessever.com/', options = {}) {
   const location = new URL(url);
   const scripts = [];
   const window = { ...options.window };
@@ -39,6 +39,7 @@ test('one async loader, one explicit page view, exact new stream only', () => {
   const c = b.commands();
   assert.deepEqual(c.map(x => x[0]), ['consent', 'set', 'js', 'config', 'event']);
   assert.equal(c[3][1], id);
+  assert.equal(c[1][1].send_page_view, false);
   assert.equal(c[3][2].send_page_view, false);
   assert.deepEqual(c[4], ['event', 'page_view', {
     send_to: id, page_name: 'home', device_layout: 'wide', page_referrer: '',
@@ -50,7 +51,7 @@ test('one async loader, one explicit page view, exact new stream only', () => {
 });
 
 test('fixed fields cannot leak arrival path, dynamic title, or referrer', () => {
-  const b = boot('https://app.chessever.com/player/private-person/123456789');
+  const b = boot('https://chessever.com/player/private-person/123456789');
   const c = b.commands();
   for (const command of [c[1], c[3]]) {
     for (const [key, value] of Object.entries(page)) assert.equal(command.at(-1)[key], value);
@@ -63,7 +64,7 @@ test('fixed fields cannot leak arrival path, dynamic title, or referrer', () => 
   assert.equal(b.location.pathname, '/player/private-person/123456789');
 });
 
-for (const root of ['https://app.chessever.com/', 'https://chessever.com/webapp/']) {
+for (const root of ['https://chessever.com/', 'https://chessever.com/webapp/']) {
   test('phone app invitation sends only fixed labels and sanitized page fields on ' + root, () => {
     const b = boot(root + 'player/private-person/123456789');
     const send = b.window.chesseverAppOffer;
@@ -95,7 +96,7 @@ for (const root of ['https://app.chessever.com/', 'https://chessever.com/webapp/
         send(...args);
       }
     }
-    for (const url of [root + '?q=private', root + '#access_token=PRIVATE', 'https://chessever.com/outside']) {
+    for (const url of [root + '?q=private', root + '#access_token=PRIVATE', 'https://app.chessever.com/outside']) {
       b.location.href = url;
       send(...valid);
       assert.equal(b.location.href, url);
@@ -124,7 +125,7 @@ for (const suffix of [
   '#/player/private-person',
 ]) {
   test('no third-party script or command on data-bearing arrival ' + suffix.split(/[=?#]/)[0], () => {
-    const url = 'https://app.chessever.com/' + suffix;
+    const url = 'https://chessever.com/' + suffix;
     const b = boot(url);
     assert.equal(b.scripts.length, 0);
     assert.equal(b.window.chesseverAppOffer, undefined);
@@ -171,7 +172,7 @@ test('ads denied first and no fabricated consent or general analytics bridge', (
   for (const key of ['id', 'source', 'medium', 'name', 'term', 'content']) {
     assert.equal(settings['campaign_' + key], '');
   }
-  assert.equal(c[3][2].cookie_domain, 'app.chessever.com');
+  assert.equal(c[3][2].cookie_domain, 'none');
   assert.equal(c[3][2].cookie_prefix, 'ce_web');
   assert.equal(c[3][2].cookie_flags, 'SameSite=Lax;Secure');
   assert.deepEqual(c.filter(x => x[0] === 'event').map(x => x[1]), ['page_view']);
@@ -204,7 +205,7 @@ test('the chessever.com/webapp mount reports as itself, scoped to its path', () 
 const hits = b => b.commands().filter(x => x[0] === 'event');
 const views = b => hits(b).filter(x => x[1] === 'page_view').map(x => x[2].page_name);
 
-for (const root of ['https://chessever.com/', 'https://chessever.com/webapp/', 'https://app.chessever.com/']) {
+for (const root of ['https://chessever.com/', 'https://chessever.com/webapp/']) {
   test('Flutter document, SPA transitions and Back on ' + root, () => {
     const b = boot(root + '?tab=current');
     const send = b.window.chesseverWebEvent;
@@ -300,6 +301,19 @@ test('all migrated site pages have fixed virtual names', () => {
     assert.deepEqual(views(boot('https://chessever.com' + path)), [path.slice(1).replace(/[-/]/g, '_')]);
   }
 });
+
+for (const host of ['app.chessever.com', 'uat.app.chessever.com']) {
+  test('Access-protected ' + host + ' never installs any GA hooks', () => {
+    for (const path of ['/', '/?tab=current', '/games/PRIVATE', '/webapp/']) {
+      const b = boot('https://' + host + path);
+      assert.deepEqual(b.scripts, []);
+      assert.deepEqual(b.commands(), []);
+      assert.equal(b.window.chesseverAppOffer, undefined);
+      assert.equal(b.window.chesseverWebEvent, undefined);
+      assert.equal(b.window.__chesseverWebAnalyticsStarted, undefined);
+    }
+  });
+}
 
 test('other origins remain disabled', () => {
   assert.deepEqual(boot('https://www.chessever.com/webapp/').commands(), []);
