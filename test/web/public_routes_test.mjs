@@ -16,12 +16,23 @@ function environment({ website, assets, cutover = true } = {}) {
   };
 }
 
-test('only the search paths need the Worker before static game assets', () => {
+test('document routes run the Worker first on app and staging within the route limit', () => {
+  const contract = readFileSync(new URL('../../web_worker/public_routes.js', import.meta.url), 'utf8');
+  const listedPages = [...contract.slice(0, contract.indexOf('const CHESSCOM_ARCHIVE')).matchAll(/'([^']+)'/g)]
+    .map((match) => match[1]);
   for (const file of ['wrangler.web.jsonc', 'wrangler.web.uat.jsonc']) {
     const source = readFileSync(new URL(`../../${file}`, import.meta.url), 'utf8');
     const config = JSON.parse(source.replace(/^\s*\/\/.*$/gm, ''));
-    assert.deepEqual(config.assets.run_worker_first.filter(path => path.startsWith('/games/')),
-      ['/games/search', '/games/search/']);
+    const routes = config.assets.run_worker_first;
+    assert.ok(routes.length <= 100);
+    const matches = (path) => routes.some((route) => new RegExp(
+      `^${route.replaceAll('.', '\\.').replaceAll('*', '.*')}$`).test(path));
+    for (const path of [...listedPages, '/player/magnus-carlsen/1503014/overview', '/games/game1234',
+      '/news/123/a-story', '/chess-players/country/india', '/watch/creators/language/english']) {
+      assert.ok(matches(path), `${file} skips ${path}`);
+    }
+    assert.equal(matches('/flutter_bootstrap.js'), false);
+    assert.equal(matches('/favicon.png'), false);
   }
 });
 
@@ -84,7 +95,7 @@ test('every carried SitePage loads Flutter on its exact public path', async () =
     '/events/chesscom/editions/titled-tuesday-2026-12-01',
     '/events/chesscom/players/hikaru-nakamura', '/watch/creators/language/french?gender=women&q=Botez',
     '/events/example/games?round=round-2', '/chess-players/country/india/news?page=2',
-    '/player/magnus-carlsen/1503014/games', '/news', '/news/123/old-slug',
+    '/player/magnus-carlsen/1503014/overview', '/player/magnus-carlsen/1503014/games', '/news', '/news/123/old-slug',
     '/news/partners/rookreview/456/story-title',
     '/watch/group/club-open/youtube-sample-id', '/watch/tour/event-123/twitch-channel',
     '/watch/round/round-123/stream-456']) {

@@ -132,13 +132,13 @@
     }
     #boot.message p { margin: 0; color: #a6a6a6; line-height: 1.5; }
     #boot.message a { color: #f2f2f2; }
-    body:has(#events-ssr main) #boot:not(.message),
-    .flutter-ready #events-ssr, #events-ssr:empty { display: none; }
-    body:has(#events-ssr main) #boot.message {
+    body:has(#public-page-preview main) #boot:not(.message),
+    .flutter-ready #public-page-preview, #public-page-preview:empty { display: none; }
+    body:has(#public-page-preview main) #boot.message {
       position: relative; z-index: 11; padding-block: 20px; background: #141416;
     }
-    body:has(#boot.message) #events-ssr { position: relative; }
-    #events-ssr {
+    body:has(#boot.message) #public-page-preview { position: relative; }
+    #public-page-preview {
       /* The engine can mount its full-screen view before Flutter paints. Keep
          public HTML above it until the first frame replaces the preview. */
       position: fixed;
@@ -151,16 +151,16 @@
       color: #f2f2f2;
       font: 400 15px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif;
     }
-    #events-ssr main { max-width: 72rem; margin-inline: auto; }
-    #events-ssr h1 { margin: 12px 0; font-size: clamp(26px, 5vw, 42px); line-height: 1.15; }
-    #events-ssr h2 { font-size: 19px; }
-    #events-ssr p { margin: 6px 0; color: #c1c1c6; overflow-wrap: anywhere; }
-    #events-ssr nav { display: flex; flex-wrap: wrap; gap: 8px; margin: 12px 0; }
-    #events-ssr a { color: #70d8fa; }
-    #events-ssr nav a { padding: 6px 10px; border: 1px solid #343438; border-radius: 8px; }
-    #events-ssr nav a[aria-current] { background: #16323c; }
-    #events-ssr ul { padding: 0; list-style: none; }
-    #events-ssr li { padding: 10px 0; border-bottom: 1px solid #343438; overflow-wrap: anywhere; }
+    #public-page-preview main { max-width: 72rem; margin-inline: auto; }
+    #public-page-preview h1 { margin: 12px 0; font-size: clamp(26px, 5vw, 42px); line-height: 1.15; }
+    #public-page-preview h2 { font-size: 19px; }
+    #public-page-preview p { margin: 6px 0; color: #c1c1c6; overflow-wrap: anywhere; }
+    #public-page-preview nav { display: flex; flex-wrap: wrap; gap: 8px; margin: 12px 0; }
+    #public-page-preview a { color: #70d8fa; }
+    #public-page-preview nav a { padding: 6px 10px; border: 1px solid #343438; border-radius: 8px; }
+    #public-page-preview nav a[aria-current] { background: #16323c; }
+    #public-page-preview ul { padding: 0; list-style: none; }
+    #public-page-preview li { padding: 10px 0; border-bottom: 1px solid #343438; overflow-wrap: anywhere; }
   </style>
   <script>
     window.addEventListener('flutter-first-frame', function () {
@@ -323,6 +323,6 @@
   <script>
     {{flutter_bootstrap_js}}
   </script>
-  <div id="events-ssr"></div>
+  <div id="public-page-preview"></div>
 </body>
 </html>

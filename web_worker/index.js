@@ -5,10 +5,12 @@ import { handleSignInPreview } from './signin_preview.js';
 import { legacyEventsRedirect } from './legacy_events_redirect.js';
 import { isApexAppPage, isDocumentRequest, publicRedirect, requiresWebsite } from './public_routes.js';
 import { eventDocument, loadEventDocument } from './events_ssr.js';
+import { playerDocument, loadPlayerDocument } from './player_ssr.js';
+import { pageDocument, loadPageDocument } from './page_ssr.js';
 
 // app.chessever.com: the Flutter web build is served straight from static
 // assets; this script only runs for /_img, /_broadcast/, /_rankings/, the sign-in preview
-// API, Events documents and redirects, /games/search, /webapp and the content-hashed build files (run_worker_first in
+// API, page previews, /webapp and the content-hashed build files (run_worker_first in
 // wrangler.web.jsonc).
 //
 // The same build is also served at chessever.com/webapp/. The chessever.com
@@ -146,23 +148,27 @@ async function route(request, url, env, ctx) {
 
 async function serveAppDocument(request, url, env) {
   const event = env.RANKINGS_SITE && eventDocument(request, url);
-  if (!event) return serveAsset(request, env, url.pathname.replace(/\/$/, ''));
+  const player = !event && env.RANKINGS_SITE && playerDocument(request, url);
+  const page = !event && !player && pageDocument(request, url);
+  if (!event && !player && !page) return serveAsset(request, env, url.pathname.replace(/\/$/, ''));
 
-  // The HTML includes current event data even when index.html itself is unchanged.
+  // The preview can change even when index.html itself is unchanged.
   const headers = new Headers(request.headers);
   headers.delete('If-None-Match');
   headers.delete('If-Modified-Since');
-  const asset = await serveAsset(new Request(request, { headers }), env);
+  const asset = await serveAsset(new Request(request, { headers }), env, url.pathname.replace(/\/$/, ''));
   if (!asset.ok || !asset.headers.get('Content-Type')?.startsWith('text/html')) return asset;
 
   // Only the app's small, fixed index.html asset is read here. Send the loader
   // as its own chunk so a slow catalog response cannot hold up Flutter startup.
   const shell = await asset.text();
-  const marker = '<div id="events-ssr">';
+  const marker = '<div id="public-page-preview">';
   const offset = shell.indexOf(marker);
   if (offset < 0) return new Response(shell, asset);
   const slot = offset + marker.length;
-  const markup = loadEventDocument(env.RANKINGS_SITE, event);
+  const markup = event ? loadEventDocument(env.RANKINGS_SITE, event)
+    : player ? loadPlayerDocument(env.RANKINGS_SITE, player)
+      : loadPageDocument(env.RANKINGS_SITE, page);
   const encoder = new TextEncoder();
   const response = new Response(new ReadableStream({
     start(controller) {
@@ -175,7 +181,9 @@ async function serveAppDocument(request, url, env) {
   }), { status: asset.status, headers: asset.headers, encodeBody: 'manual' });
   // Avoid edge recompression buffering the loader chunk until the next write.
   response.headers.set('Cache-Control', 'no-store, no-transform');
-  response.headers.append('Link', `<${event.canonical}>; rel="canonical"`);
+  const canonical = (event || player || page).canonical;
+  if (canonical && !response.headers.has('Link')) response.headers.append('Link', `<${canonical}>; rel="canonical"`);
+  if (page?.noindex && !response.headers.has('X-Robots-Tag')) response.headers.set('X-Robots-Tag', 'noindex, follow');
   for (const header of ['ETag', 'Last-Modified', 'Content-Length', 'Content-Encoding']) {
     response.headers.delete(header);
   }
