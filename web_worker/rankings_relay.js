@@ -4,7 +4,7 @@ const POSITION_SEARCH = /^\/_rankings(\/api\/games\/search)$/;
 const WATCH_PATH = '/_rankings/watch';
 const CREATORS_PATH = /^\/_rankings(\/watch\/creators(?:\/language\/[a-z]+(?:-[a-z]+){0,4})?)$/;
 
-export async function relayRankings(request, url, site) {
+export async function relayRankings(request, url, site, searchLimiter) {
   if (request.method !== 'GET' && request.method !== 'HEAD') {
     return new Response(null, { status: 405, headers: { Allow: 'GET, HEAD' } });
   }
@@ -63,12 +63,12 @@ export async function relayRankings(request, url, site) {
     memorial: [],
     player: [],
     search: ['q'],
-    category: ['scope', 'cursor', 'limit'],
+    category: ['scope', 'cursor', 'limit', 'q'],
     country: destination.pathname.endsWith('/news')
       ? ['page']
       : destination.pathname.endsWith('/overview')
         ? ['list', 'scope']
-        : ['list', 'scope', 'cursor'],
+        : ['list', 'scope', 'cursor', 'q'],
   }[route];
   for (const key of allowed) {
     const value = url.searchParams.get(key);
@@ -80,6 +80,17 @@ export async function relayRankings(request, url, site) {
     }
   }
 
+  // Only ranked matches require extra work to find their unfiltered positions.
+  // Limit at the app edge, before the service binding drops client headers.
+  if ((route === 'category' || route === 'country') && destination.searchParams.has('q')) {
+    const ip = request.headers.get('CF-Connecting-IP');
+    if (ip && searchLimiter) {
+      const { success } = await searchLimiter.limit({key: 'ranking-search:' + ip});
+      if (!success) return Response.json({error: 'Too many searches'}, {
+        status: 429, headers: {'Retry-After': '60', 'Cache-Control': 'no-store'},
+      });
+    }
+  }
   let upstream;
   try {
     upstream = await site.fetch(new Request(destination, {

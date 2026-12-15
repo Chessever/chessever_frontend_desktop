@@ -686,7 +686,7 @@ class _DirectoryResults extends HookConsumerWidget {
         compact &&
         onSearch != null &&
         !preview &&
-        MediaQuery.viewInsetsOf(context).bottom == 0;
+        !PhoneWebActions.keyboardVisibleOf(context);
     void retry() => ref.invalidate(provider);
     final content = NotificationListener<ScrollUpdateNotification>(
       onNotification: (event) {
@@ -816,41 +816,48 @@ class _DirectoryResults extends HookConsumerWidget {
       ),
     );
     if (!compact) return content;
-    return Stack(
-      fit: StackFit.expand,
-      children: [
-        Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 12),
-          child: content,
-        ),
-        if (tools)
-          PositionedDirectional(
-            end: 12,
-            bottom: 10,
-            child: Flex(
-              direction:
-                  MediaQuery.sizeOf(context).height < 500
-                      ? Axis.horizontal
-                      : Axis.vertical,
-              mainAxisSize: MainAxisSize.min,
-              spacing: 10,
-              children: [
-                if (current && (groups.isNotEmpty || byActivity))
-                  PhoneGlassButton(
-                    label: byActivity ? 'Turn off Live first' : 'Live first',
-                    liveFirst: byActivity,
-                    disc: 50,
-                    onPress: onLive,
-                  ),
-                PhoneGlassButton(
-                  label: 'Search events',
-                  onPress: onSearch!,
-                  disc: 50,
-                ),
-              ],
-            ),
+    return PhoneScrollScope(
+      enabled: tools,
+      page: (tabId, selection, byActivity),
+      child: Stack(
+        fit: StackFit.expand,
+        children: [
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 12),
+            child: content,
           ),
-      ],
+          if (tools)
+            PositionedDirectional(
+              end: 12,
+              bottom: 10,
+              child: PhoneFloatingActions(
+                child: Flex(
+                  direction:
+                      MediaQuery.sizeOf(context).height < 500
+                          ? Axis.horizontal
+                          : Axis.vertical,
+                  mainAxisSize: MainAxisSize.min,
+                  spacing: 10,
+                  children: [
+                    if (current && (groups.isNotEmpty || byActivity))
+                      PhoneGlassButton(
+                        label:
+                            byActivity ? 'Turn off Live first' : 'Live first',
+                        liveFirst: byActivity,
+                        disc: 50,
+                        onPress: onLive,
+                      ),
+                    PhoneGlassButton(
+                      label: 'Search events',
+                      onPress: onSearch!,
+                      disc: 50,
+                    ),
+                  ],
+                ),
+              ),
+            ),
+        ],
+      ),
     );
   }
 }

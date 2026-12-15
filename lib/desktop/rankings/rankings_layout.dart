@@ -528,8 +528,9 @@ class _MissingRanking extends StatelessWidget {
 }
 
 class _RankingFilters extends StatelessWidget {
-  const _RankingFilters(this.groups);
+  const _RankingFilters(this.groups, {required this.search});
   final List<Widget> groups;
+  final Widget search;
 
   @override
   Widget build(BuildContext context) {
@@ -542,9 +543,23 @@ class _RankingFilters extends StatelessWidget {
                 columns: 2,
                 breakpoint: 580,
                 gap: 6,
-                children: groups,
+                children: [
+                  Row(
+                    children: [
+                      Expanded(child: groups.first),
+                      const SizedBox(width: 5),
+                      search,
+                    ],
+                  ),
+                  ...groups.skip(1),
+                ],
               )
-              : Wrap(spacing: 24, runSpacing: 14, children: groups),
+              : Wrap(
+                spacing: 18,
+                runSpacing: 14,
+                crossAxisAlignment: WrapCrossAlignment.end,
+                children: [groups.first, search, ...groups.skip(1)],
+              ),
     );
   }
 }
@@ -576,6 +591,12 @@ class _FilterGroup<T> extends StatelessWidget {
             for (final (i, option) in options.indexed) ...[
               if (i > 0) const SizedBox(width: 5),
               Expanded(
+                flex: switch (option.value) {
+                  RankingList.classical => 12,
+                  RankingList.rapid => 10,
+                  RankingList.blitz => 9,
+                  _ => 1,
+                },
                 child: _Action(
                   option.label,
                   () {

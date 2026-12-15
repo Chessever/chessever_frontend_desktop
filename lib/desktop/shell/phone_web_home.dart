@@ -10,8 +10,11 @@ import 'package:motor/motor.dart';
 
 import 'package:chessever/chat/botvinnik_provider.dart';
 import 'package:chessever/chat/chat_api.dart';
+import 'package:chessever/desktop/rankings/rankings_location.dart';
 import 'package:chessever/desktop/shell/compact_web_chrome.dart';
 import 'package:chessever/desktop/shell/desktop_pane.dart';
+import 'package:chessever/desktop/shell/phone_scroll_actions.dart';
+import 'package:chessever/desktop/state/active_player.dart';
 import 'package:chessever/desktop/state/desktop_tabs.dart';
 import 'package:chessever/desktop/state/global_search_query.dart';
 import 'package:chessever/desktop/state/play_session.dart';
@@ -30,6 +33,7 @@ class PhoneWebActions extends InheritedWidget {
   const PhoneWebActions({
     super.key,
     this.onBack,
+    this.keyboardVisible = false,
     required this.onSearch,
     required this.onProfile,
     required this.onBotvinnik,
@@ -38,6 +42,7 @@ class PhoneWebActions extends InheritedWidget {
   });
 
   final VoidCallback? onBack;
+  final bool keyboardVisible;
   final VoidCallback onSearch;
   final void Function({VoidCallback? onTodayOptions}) onProfile;
   final VoidCallback onBotvinnik;
@@ -46,9 +51,15 @@ class PhoneWebActions extends InheritedWidget {
   static PhoneWebActions? maybeOf(BuildContext context) =>
       context.dependOnInheritedWidgetOfExactType<PhoneWebActions>();
 
+  // Scaffold can consume the inset before it reaches the workspace.
+  static bool keyboardVisibleOf(BuildContext context) =>
+      maybeOf(context)?.keyboardVisible == true ||
+      MediaQuery.viewInsetsOf(context).bottom > 0;
+
   @override
   bool updateShouldNotify(PhoneWebActions oldWidget) =>
       onBack != oldWidget.onBack ||
+      keyboardVisible != oldWidget.keyboardVisible ||
       onSearch != oldWidget.onSearch ||
       onProfile != oldWidget.onProfile ||
       onBotvinnik != oldWidget.onBotvinnik ||
@@ -67,6 +78,53 @@ double _phoneSearchSize(Size size) =>
 // player row on screen. The dock has room on either side in landscape.
 bool _searchBesideDock(Size size) => size.height < 500 && size.width >= 520;
 
+/// Portrait Search floats inside the workspace. In landscape it sits beside
+/// the dock, so listen for vertical scrolls above both siblings.
+class PhoneWorkspaceColumn extends ConsumerWidget {
+  const PhoneWorkspaceColumn({
+    super.key,
+    required this.tabs,
+    required this.compact,
+    required this.keyboardVisible,
+    required this.children,
+  });
+
+  final DesktopTabsState tabs;
+  final bool compact;
+  final bool keyboardVisible;
+  final List<Widget> children;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final kind = tabs.active?.kind;
+    final enabled =
+        compact &&
+        phonePaneHasFloatingSearch(kind) &&
+        !keyboardVisible &&
+        !ref.watch(botvinnikDockVisibleProvider);
+    final id = tabs.activeId;
+    final page = switch (enabled ? kind : null) {
+      TabKind.rankings => ref.watch(
+        rankingsLocationByTabProvider.select((pages) => pages[id]),
+      ),
+      TabKind.playerProfile => (
+        ref.watch(
+          playerProfileByTabIdProvider.select((players) => players[id]),
+        ),
+        ref.watch(
+          playerProfileSectionByTabIdProvider.select((tabs) => tabs[id]),
+        ),
+      ),
+      _ => null,
+    };
+    return PhoneScrollScope(
+      enabled: enabled,
+      page: (id, kind, page),
+      child: Column(children: children),
+    );
+  }
+}
+
 class PhoneWorkspaceSearch extends StatelessWidget {
   const PhoneWorkspaceSearch({super.key});
 
@@ -75,16 +133,18 @@ class PhoneWorkspaceSearch extends StatelessWidget {
     final search = PhoneWebActions.maybeOf(context)?.onSearch;
     if (search == null ||
         _searchBesideDock(MediaQuery.sizeOf(context)) ||
-        MediaQuery.viewInsetsOf(context).bottom > 0) {
+        PhoneWebActions.keyboardVisibleOf(context)) {
       return const SizedBox.shrink();
     }
     return PositionedDirectional(
       end: 12,
       bottom: 10,
-      child: PhoneGlassButton(
-        label: 'Search',
-        onPress: search,
-        disc: _phoneSearchSize(MediaQuery.sizeOf(context)),
+      child: PhoneFloatingActions(
+        child: PhoneGlassButton(
+          label: 'Search',
+          onPress: search,
+          disc: _phoneSearchSize(MediaQuery.sizeOf(context)),
+        ),
       ),
     );
   }
@@ -185,7 +245,13 @@ class PhoneWorkspaceDock extends ConsumerWidget {
         ),
         PositionedDirectional(
           end: 10,
-          child: PhoneGlassButton(label: 'Search', onPress: onSearch, disc: 44),
+          child: PhoneFloatingActions(
+            child: PhoneGlassButton(
+              label: 'Search',
+              onPress: onSearch,
+              disc: 44,
+            ),
+          ),
         ),
       ],
     );

@@ -1087,7 +1087,10 @@ class DesktopShell extends HookConsumerWidget {
                                   feedbackScreenshotKey: feedbackScreenshotKey,
                                 ),
                               ),
-                              content: Column(
+                              content: PhoneWorkspaceColumn(
+                                tabs: tabsState,
+                                compact: compactWeb,
+                                keyboardVisible: compactKeyboardVisible,
                                 children: [
                                   // These panes have their own Back button,
                                   // including while loading or awaiting access.
@@ -1120,6 +1123,7 @@ class DesktopShell extends HookConsumerWidget {
                                     key: const ValueKey('shell-workspaces'),
                                     child: PhoneWebActions(
                                       onBack: goBackFromCompactWorkspace,
+                                      keyboardVisible: compactKeyboardVisible,
                                       onPane: (pane) => openPane(pane),
                                       onProfile:
                                           ({onTodayOptions}) => unawaited(

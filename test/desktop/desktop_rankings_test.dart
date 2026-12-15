@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
@@ -144,6 +145,7 @@ void main() {
         final shots = Platform.environment['PHONE_SHOTS_DIR'];
         if (shots != null) await tester.runAsync(loadPhoneFonts);
         var playerLoads = 0;
+        final searchesInCountry = <Uri>[];
         var backs = 0;
         var searches = 0;
         Future<void> capture(String name) async {
@@ -158,6 +160,25 @@ void main() {
 
         final client = MockClient((request) async {
           final endpoint = request.url.pathSegments.last;
+          if (endpoint == 'NOR' &&
+              request.url.queryParameters.containsKey('q')) {
+            searchesInCountry.add(request.url);
+            return http.Response(
+              jsonEncode({
+                'players': [
+                  {
+                    'rank': 127,
+                    'fideid': 1503026,
+                    'name': 'Moen, Ingrid',
+                    'title': 'WIM',
+                    'rapid_rating': 2084,
+                    'country': 'NOR',
+                  },
+                ],
+              }),
+              200,
+            );
+          }
           if (endpoint == 'NOR') playerLoads++;
           return http.Response(
             jsonEncode(switch (endpoint) {
@@ -260,7 +281,10 @@ void main() {
                       child: Consumer(
                         builder: (context, ref, _) {
                           final tabs = ref.watch(desktopTabsProvider);
-                          return Column(
+                          return PhoneWorkspaceColumn(
+                            tabs: tabs,
+                            compact: true,
+                            keyboardVisible: false,
                             children: [
                               Expanded(
                                 child: PhoneWebActions(
@@ -336,6 +360,41 @@ void main() {
           isTrue,
         );
         expect(find.text('2830').hitTestable(), findsOneWidget);
+        if (size.width < 500) {
+          final toggle = find.byKey(
+            const ValueKey('ranking-list-search-toggle'),
+          );
+          await tester.tap(toggle);
+          await tester.pumpAndSettle();
+          final field = find.descendant(
+            of: find.byKey(const ValueKey('ranking-list-search')),
+            matching: find.byType(TextField),
+          );
+          expect(tester.widget<TextField>(field).focusNode!.hasFocus, isTrue);
+          await tester.enterText(field, 'M');
+          await tester.pump(const Duration(milliseconds: 400));
+          expect(searchesInCountry, isEmpty);
+          expect(find.text('Enter at least 2 characters.'), findsOneWidget);
+          await tester.enterText(field, 'Moen');
+          await tester.pump(const Duration(milliseconds: 350));
+          await tester.pumpAndSettle();
+          expect(searchesInCountry.single.queryParameters, {
+            'list': 'rapid',
+            'scope': 'all',
+            'q': 'Moen',
+          });
+          expect(find.text('127'), findsOneWidget);
+          expect(find.text('2084'), findsOneWidget);
+          expect(find.text('2830'), findsNothing);
+          expect(container.read(desktopWebLocationProvider), path);
+          await capture('country-matches');
+          await tester.tap(toggle);
+          await tester.pumpAndSettle();
+          expect(field, findsNothing);
+          expect(find.text('2830'), findsOneWidget);
+          expect(playerLoads, 1);
+          expect(searches, 1);
+        }
         final top = tester.getCenter(bar);
         final info = find.byIcon(FIcons.info);
         await tester.tap(info);
@@ -350,6 +409,16 @@ void main() {
           (w) => w is Scrollable && w.axisDirection == AxisDirection.down,
         );
         final player = find.text('2738');
+        if (size.width == 390) {
+          await tester.drag(list, const Offset(0, -240));
+          await tester.pumpAndSettle();
+          expect(find.byType(PhoneGlassButton).hitTestable(), findsNothing);
+          expect(dock.hitTestable(), findsOneWidget);
+          await capture('scrolling');
+          await tester.drag(list, const Offset(0, 140));
+          await tester.pumpAndSettle();
+          expect(find.byType(PhoneGlassButton).hitTestable(), findsOneWidget);
+        }
         await tester.scrollUntilVisible(player, 145, scrollable: list);
         await tester.pumpAndSettle();
         expect(
@@ -474,10 +543,9 @@ void main() {
       await tester.pumpWidget(
         UncontrolledProviderScope(
           container: container,
-          child: FTheme(
-            data: FThemes.zinc.dark,
-            child: Directionality(
-              textDirection: TextDirection.ltr,
+          child: MaterialApp(
+            home: FTheme(
+              data: FThemes.zinc.dark,
               child: RankingsPane(tabId: tabId),
             ),
           ),
@@ -507,7 +575,13 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('PEAK RATING'), findsNothing);
       final compactDetails = find.textContaining('Born 1995');
-      await tester.scrollUntilVisible(compactDetails, 160);
+      await tester.scrollUntilVisible(
+        compactDetails,
+        160,
+        scrollable: find.byWidgetPredicate(
+          (w) => w is Scrollable && w.axisDirection == AxisDirection.down,
+        ),
+      );
       expect(compactDetails, findsOneWidget);
       expect(tester.takeException(), isNull);
       await tester.binding.setSurfaceSize(const Size(1200, 900));
@@ -542,6 +616,148 @@ void main() {
       );
     },
   );
+  testWidgets(
+    'list search preserves rank, term and scope, and drops stale replies',
+    (tester) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(1280, 900);
+      addTearDown(tester.view.reset);
+      final shots = Platform.environment['PHONE_SHOTS_DIR'];
+      if (shots != null) await tester.runAsync(loadPhoneFonts);
+      final calls = <Uri>[];
+      final slow = Completer<http.Response>();
+      http.Response result(String name, int id, int rank, {String? next}) =>
+          http.Response(
+            jsonEncode({
+              'players': [
+                {
+                  'fideid': id,
+                  'name': name,
+                  'rank': rank,
+                  'title': 'GM',
+                  'rating': 2790,
+                  'rapid_rating': 2770,
+                  'country': 'USA',
+                },
+              ],
+              'nextCursor': next,
+            }),
+            200,
+          );
+      final client = MockClient((request) async {
+        final uri = request.url;
+        calls.add(uri);
+        final q = uri.queryParameters['q'];
+        if (q == 'Mo') return slow.future;
+        if (q == 'busy') return http.Response('', 429);
+        if (q == null) return result('List Leader', 1, 1);
+        if (q == 'none') return http.Response('{"players":[]}', 200);
+        if (q == 'old') {
+          return http.Response(
+            '{"players":[{"name":"Wrong","fideid":1}]}',
+            200,
+          );
+        }
+        if (uri.queryParameters['cursor'] != null) {
+          return result('Another Match', 2, 27864);
+        }
+        return result(
+          'So, Wesley',
+          5202213,
+          17,
+          next: q == 'So' ? 'page2' : null,
+        );
+      });
+      final container = ProviderContainer(
+        overrides: [
+          rankingsReaderProvider.overrideWithValue(
+            RankingsReader(client, rankingsApiBase(inBrowser: false)),
+          ),
+        ],
+      );
+      addTearDown(container.dispose);
+      const path = '/chess-players/classical-rating-leaders';
+      await openDesktopWebLocation(Uri.parse(path), container);
+      final tabId = container.read(desktopTabsProvider).active!.id;
+      await tester.pumpWidget(
+        UncontrolledProviderScope(
+          container: container,
+          child: MaterialApp(
+            home: FTheme(
+              data: FThemes.zinc.dark,
+              child: RepaintBoundary(
+                key: phoneShotKey,
+                child: RankingsPane(tabId: tabId),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      final field = find.descendant(
+        of: find.byKey(const ValueKey('ranking-list-search')),
+        matching: find.byType(TextField),
+      );
+      Future<void> search(String term) async {
+        await tester.enterText(field, term);
+        await tester.pump(const Duration(milliseconds: 350));
+        await tester.pumpAndSettle();
+      }
+
+      await tester.enterText(field, 'Mo');
+      await tester.pump(const Duration(milliseconds: 350));
+      await search('So');
+      slow.complete(result('Old Result', 3, 19));
+      await tester.pumpAndSettle();
+      expect(find.text('Old Result'), findsNothing);
+      expect(find.text('17'), findsOneWidget);
+      expect(container.read(desktopWebLocationProvider), path);
+      if (shots != null) {
+        await capturePhoneShot(tester, shots, 'desktop-search');
+      }
+      await tester.tap(find.text('Load more'));
+      await tester.pumpAndSettle();
+      expect(calls.last.queryParameters, {'q': 'So', 'cursor': 'page2'});
+      expect(find.text('27864'), findsOneWidget);
+      expect(find.text('17'), findsOneWidget);
+      await search('');
+      expect(calls.length, 4);
+      expect(find.text('2790'), findsWidgets);
+      await search('none');
+      expect(find.text('No matching players in this list.'), findsOneWidget);
+      await search('old');
+      expect(find.text('Could not search this list.'), findsOneWidget);
+      await search('busy');
+      expect(
+        find.text('Too many searches. Try again in a minute.'),
+        findsOneWidget,
+      );
+      await search('5202213');
+      await tester.tap(find.text('Rapid'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 350));
+      await tester.pumpAndSettle();
+      expect(calls.last.path, endsWith('/rapid-rating-leaders'));
+      expect(calls.last.queryParameters, {'q': '5202213'});
+      await tester.tap(find.text('All players'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 350));
+      await tester.pumpAndSettle();
+      expect(calls.last.queryParameters, {'q': '5202213', 'scope': 'all'});
+      expect(find.text('2770'), findsWidgets);
+      await tester.tap(find.text('17'));
+      await tester.pump(const Duration(milliseconds: 250));
+      expect(
+        container.read(desktopTabsProvider).active?.kind,
+        TabKind.playerProfile,
+      );
+      expect(
+        container.read(playerProfileByTabIdProvider).values.single.fideId,
+        5202213,
+      );
+    },
+  );
+
   testWidgets(
     'the hub searches both directories and federation news stays in the app',
     (tester) async {

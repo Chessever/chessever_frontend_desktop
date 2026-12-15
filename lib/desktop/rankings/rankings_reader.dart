@@ -33,6 +33,7 @@ RankingPeak _readPeak(Map<String, dynamic> json, String prefix) => (
 class RankedPlayer {
   RankedPlayer.fromJson(Map<String, dynamic> json)
     : id = (json['fideid'] ?? json['fideId']) as int,
+      listRank = json['rank'] as int?,
       name = json['name'] as String,
       title = json['title'] as String?,
       federation = json['country'] as String?,
@@ -48,6 +49,9 @@ class RankedPlayer {
       blitzPeak = _readPeak(json, 'blitz_');
 
   final int id;
+
+  /// The position in the complete list, supplied with filtered results.
+  final int? listRank;
   final String name;
   final String? title;
   final String? federation;
@@ -223,6 +227,10 @@ typedef MemorialEntry =
 typedef MemorialCatalog =
     ({List<MemorialEntry> players, int launchCount, String contributionUrl});
 
+class RankingSearchLimit implements Exception {
+  const RankingSearchLimit();
+}
+
 class RankingsReader {
   RankingsReader(this._client, this._base);
 
@@ -240,6 +248,9 @@ class RankingsReader {
     final response = await _client
         .get(uri, headers: {'Accept': 'application/json'})
         .timeout(const Duration(seconds: 12));
+    if (response.statusCode == 429 && query?.containsKey('q') == true) {
+      throw const RankingSearchLimit();
+    }
     if (response.statusCode != 200) {
       throw http.ClientException('HTTP ${response.statusCode}', uri);
     }
@@ -408,6 +419,7 @@ class RankingsReader {
     RankingQuery query, {
     String? cursor,
     int? limit,
+    String search = '',
   }) async {
     final result = await _get(
       query.country == null
@@ -419,12 +431,16 @@ class RankingsReader {
         if (query.all) 'scope': 'all',
         if (cursor != null) 'cursor': cursor,
         if (limit != null) 'limit': '$limit',
+        if (search.isNotEmpty) 'q': search,
       },
     );
-    return (
-      players: _players(result['players']),
-      nextCursor: result['nextCursor'] as String?,
-    );
+    final players = _players(result['players']);
+    // Older relays drop q and return an ordinary page. Never present that as
+    // matches, or renumber a filtered list from one.
+    if (search.isNotEmpty && players.any((p) => (p.listRank ?? 0) < 1)) {
+      throw const FormatException('Missing ranking search positions');
+    }
+    return (players: players, nextCursor: result['nextCursor'] as String?);
   }
 
   List<RankedPlayer> _players(Object? value) => (value as List)

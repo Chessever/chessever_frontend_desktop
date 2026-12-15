@@ -35,7 +35,10 @@
   },
   "services": [{ "binding": "RANKINGS_SITE", "service": "chessever-web" }],
   "routes": [{ "pattern": "app.chessever.com", "custom_domain": true }],
-  "ratelimits": [{"name": "SIGNIN_PREVIEW_RATE_LIMIT", "namespace_id": "1364546360", "simple": {"limit": 30, "period": 60}}],
+  "ratelimits": [
+    {"name": "SIGNIN_PREVIEW_RATE_LIMIT", "namespace_id": "1364546360", "simple": {"limit": 30, "period": 60}},
+    {"name": "RANKING_SEARCH_LIMITER", "namespace_id": "1364546362", "simple": {"limit": 60, "period": 60}}
+  ],
   "workers_dev": false,
   "preview_urls": false
 }

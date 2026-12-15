@@ -125,7 +125,7 @@ async function route(request, url, env, ctx) {
     return handleSignInPreview(request, env, ctx);
   }
   if (url.pathname.startsWith('/_rankings/')) {
-    return relayRankings(request, url, env.RANKINGS_SITE);
+    return relayRankings(request, url, env.RANKINGS_SITE, env.RANKING_SEARCH_LIMITER);
   }
   if (url.pathname === '/_img') return relayImage(request, url, ctx);
   if (url.pathname.startsWith(BROADCAST_RELAY_PREFIX)) {

@@ -433,6 +433,11 @@ void main() {
           top('Tata Steel Chess'),
           greaterThan(top('London Chess Classic')),
         );
+        expect(action('Search events').hitTestable(), findsNothing);
+        expect(action('Turn off Live first').hitTestable(), findsNothing);
+        await tester.dragFrom(const Offset(155, 305), const Offset(0, 60));
+        await tester.pumpAndSettle();
+        expect(action('Search events').hitTestable(), findsOneWidget);
         await tester.tap(action('Turn off Live first'));
         await tester.pumpAndSettle();
         expect(find.text('Live now'), findsNothing);
