@@ -301,7 +301,13 @@ final eventLocationByTabProvider = StateProvider<Map<String, EventLocation>>(
 /// Home owns the group before the website has supplied its address. A featured
 /// game's tour is only a hint for the round list, never the selected section.
 typedef HomeEventOpening =
-    ({String from, String groupId, String? tourHint, String? round});
+    ({
+      String from,
+      String groupId,
+      String? tourHint,
+      EventSection section,
+      String? round,
+    });
 typedef EventPagePreview =
     ({EventCardData card, HomeEventOpening? opening, String? primaryTour});
 
@@ -386,14 +392,14 @@ class EventCardData {
     this.start,
     this.end,
     this.location,
+    this.image,
   }) : startsAt = null,
        groupIds = const [],
        maxAvgElo = 0,
        pinnedAt = null,
        round = null,
        nextRoundAt = null,
-       edition = null,
-       image = null;
+       edition = null;
 
   final String slug;
   final String title;
@@ -559,16 +565,20 @@ class EventDetails {
       coverage =
           (json['coverage'] as List? ?? const []).whereType<String>().toList();
 
-  const EventDetails.gamesPreview({
+  const EventDetails.broadcastPreview({
     required this.card,
     required this.edition,
     required String this.tour,
-  }) : sections = const [EventSection.games],
+    required this.rounds,
+    required this.entries,
+  }) : sections = const [
+         EventSection.about,
+         EventSection.games,
+         EventSection.schedule,
+       ],
        initialSection = EventSection.games,
        editions = const [],
        tours = const [],
-       rounds = const [],
-       entries = const [],
        players = null,
        hasPlayerRoster = false,
        partnerNewsUnavailable = false,

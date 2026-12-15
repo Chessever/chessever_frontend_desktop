@@ -52,11 +52,16 @@ class PhoneEventMotion extends State<PhoneEventSwipe>
   void didUpdateWidget(PhoneEventSwipe oldWidget) {
     super.didUpdateWidget(oldWidget);
     final old = oldWidget.tabs;
-    if (old.length != widget.tabs.length ||
-        old.indexWhere((t) => t.selected) != _current ||
-        old.indexed.any(
-          (item) => item.$2.label != widget.tabs[item.$1].label,
-        )) {
+    // A late catalog can add News or other links while a tap is settling.
+    // Only cancel if the source or the destination actually changed.
+    bool changed(int index) =>
+        index >= 0 &&
+        (index >= old.length ||
+            index >= widget.tabs.length ||
+            old[index].label != widget.tabs[index].label);
+    if (old.indexWhere((t) => t.selected) != _current ||
+        changed(_current) ||
+        changed(_target ?? -1)) {
       _cancelled = true;
       _reset();
     }

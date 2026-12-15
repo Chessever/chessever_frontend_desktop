@@ -374,7 +374,13 @@ void main() {
           title: 'Cup',
           state: 'live',
         ),
-        opening: (from: source, groupId: 'cup', tourHint: null, round: null),
+        opening: (
+          from: source,
+          groupId: 'cup',
+          tourHint: null,
+          section: EventSection.games,
+          round: null,
+        ),
         primaryTour: null,
       ),
     };

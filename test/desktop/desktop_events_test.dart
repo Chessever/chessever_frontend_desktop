@@ -1235,6 +1235,8 @@ void main() {
     required bool phone,
     bool enterGame = false,
     bool startBroadcast = false,
+    EventSection? openEarly,
+    bool slowStandings = false,
   }) async {
     await tester.binding.setSurfaceSize(
       phone ? const Size(320, 568) : const Size(1440, 1000),
@@ -1244,6 +1246,7 @@ void main() {
     addTearDown(live.close);
     final resolver = Completer<http.Response>();
     final catalog = Completer<http.Response>();
+    final scores = Completer<http.Response>();
     final requests = <(String, String?)>[];
     Future<void> unmountBoards() async {
       await tester.pumpWidget(const SizedBox.shrink());
@@ -1256,6 +1259,7 @@ void main() {
     final group = GroupBroadcast(
       id: 'league-group',
       createdAt: DateTime.utc(2025),
+      dateStart: startBroadcast ? DateTime.utc(2100) : null,
       name: 'League',
       search: const [],
     );
@@ -1263,7 +1267,7 @@ void main() {
       id: 'league-open',
       name: 'League Open',
       slug: 'league-open',
-      info: const TourInfo(),
+      info: const TourInfo(format: 'Double round robin', tc: '10+5'),
       createdAt: DateTime.utc(2025),
       url: '',
       tier: 1,
@@ -1295,6 +1299,9 @@ void main() {
               (request) =>
                   request.url.path.endsWith('/resolve')
                       ? resolver.future
+                      : slowStandings &&
+                          request.url.queryParameters['section'] == 'players'
+                      ? scores.future
                       : catalog.future,
             ),
           ),
@@ -1349,7 +1356,7 @@ void main() {
                         () => setActiveTournament(
                           ref,
                           GroupEventCardModel.fromGroupBroadcast(group, [
-                            group.id,
+                            if (!startBroadcast) group.id,
                           ]),
                           preferEventRoute: true,
                         ),
@@ -1382,13 +1389,94 @@ void main() {
     final gamesPane = find.byType(TournamentDetailPane);
     final mountedGames = tester.element(gamesPane);
     expect(board.hitTestable(), findsOneWidget);
-    expect(shimmer, findsOneWidget);
-    expect(find.text('About'), findsNothing);
+    expect(shimmer, findsNothing);
+    expect(find.text('About').hitTestable(), findsOneWidget);
+    expect(
+      find.text(startBroadcast ? 'Players' : 'Standings').hitTestable(),
+      findsOneWidget,
+    );
     expect(find.text('News'), findsNothing);
 
     expect(resolver.isCompleted, isFalse);
     expect(container.read(desktopWebLocationProvider), origin);
     expect(container.read(eventLocationByTabProvider)[tabId], isNull);
+    if (openEarly != null) {
+      Future<void> render() async {
+        for (var frame = 0; frame < 15; frame++) {
+          await tester.pump(const Duration(milliseconds: 40));
+        }
+      }
+
+      final standings = openEarly == EventSection.players;
+      if (phone && standings) {
+        await tester.dragFrom(const Offset(260, 270), const Offset(-170, 0));
+      } else {
+        await tester.tap(find.text(standings ? 'Standings' : openEarly.label));
+      }
+      await render();
+      void checkContent() {
+        expect(shimmer, findsNothing);
+        if (standings) {
+          expect(find.byType(TournamentGamesView), findsNothing);
+          if (phone) expect(find.byType(PhoneStandingRow), findsNWidgets(2));
+          expect(
+            container.read(tournamentDetailSegmentByTabIdProvider(tabId)),
+            TournamentDetailSegment.standings,
+          );
+        } else {
+          expect(
+            find.text(
+              openEarly == EventSection.about ? 'Double round robin' : 'latest',
+            ),
+            findsWidgets,
+          );
+        }
+      }
+
+      checkContent();
+      expect(container.read(desktopWebLocationProvider), origin);
+      resolver.complete(
+        http.Response('{"path":"/events/league/games?tour=league-open"}', 200),
+      );
+      await render();
+      checkContent();
+      final path = '/events/league/${openEarly.name}?tour=league-open';
+      expect(container.read(desktopWebLocationProvider), path);
+      catalog.complete(
+        http.Response(
+          jsonEncode({
+            'card': {'slug': 'league', 'title': 'League', 'state': 'live'},
+            'sections': [
+              'about',
+              'games',
+              'players',
+              'results',
+              'schedule',
+              'news',
+            ],
+            'initialSection': 'games',
+            'tour': tour.id,
+            'rounds': [
+              {'id': 'first', 'slug': 'first', 'title': 'First'},
+            ],
+            'entries': [
+              {'title': 'From catalog'},
+            ],
+          }),
+          200,
+        ),
+      );
+      await render();
+      expect(container.read(desktopWebLocationProvider), path);
+      if (standings) {
+        checkContent();
+      } else {
+        expect(find.text('From catalog'), findsOneWidget);
+      }
+      expect(requests, [(tour.id, 'first')]);
+      await unmountBoards();
+      return;
+    }
     if (enterGame) {
       expect(preserveOpeningEventForBack(container, 'another-tour'), isFalse);
       expect(preserveOpeningEventForBack(container, tour.id), isTrue);
@@ -1464,6 +1552,22 @@ void main() {
     expect(find.text('News'), findsNothing);
     expect(tester.element(gamesPane), same(mountedGames));
     expect(board.hitTestable(), findsOneWidget);
+    if (slowStandings) {
+      await tester.tap(find.text('Standings'));
+      for (var i = 0; i < 12; i++) {
+        await tester.pump(const Duration(milliseconds: 50));
+      }
+      expect(scores.isCompleted, isFalse);
+      expect(find.byType(PhoneStandingRow), findsNWidgets(2));
+      final mounted = tester.element(gamesPane);
+      scores.complete(await catalog.future);
+      await tester.pump();
+      await tester.pump();
+      expect(tester.element(gamesPane), same(mounted));
+      expect(find.byType(PhoneStandingRow), findsNWidgets(2));
+      await unmountBoards();
+      return;
+    }
     if (startBroadcast) {
       expect(find.text('Standings'), findsNothing);
       expect(find.text('Players'), findsOneWidget);
@@ -1660,12 +1764,26 @@ void main() {
   }
 
   for (final phone in [false, true]) {
+    for (final section in [
+      EventSection.about,
+      EventSection.players,
+      if (!phone) EventSection.schedule,
+    ]) {
+      testWidgets(
+        'early ${section.name} before both website responses (phone: $phone)',
+        (tester) => verifyEarlyBoards(tester, phone: phone, openEarly: section),
+      );
+    }
     testWidgets(
       'Players becomes Standings in place on broadcast start (phone: $phone)',
       (tester) => verifyEarlyBoards(tester, phone: phone, startBroadcast: true),
     );
   }
 
+  testWidgets(
+    'phone opens loaded standings while the player catalog is pending',
+    (tester) => verifyEarlyBoards(tester, phone: true, slowStandings: true),
+  );
   testWidgets(
     'Home boards and a selected round survive the URL and catalog handoffs',
     (tester) => verifyEarlyBoards(tester, phone: false),

@@ -334,6 +334,13 @@ precedence on both. Older saved settings keep their stored palette.
 
 ## Phone events
 
+On desktop and phone, opening a broadcast from Home reuses the Home cover.
+Once the primary tour and group match, About can show broadcast details.
+The round list enables the schedule and the Players or Standings tab.
+These controls work while the website resolves the event address and loads
+editorial content. A selection made during that time follows the confirmed
+tour. Redirects to a different tour use the destination's own selections.
+
 Event pages and direct broadcast links use the Home breakpoint. The first
 three headings are About, Games and Players when available. Players becomes
 Standings once the broadcast starts, keeping the same `/events/<slug>/players`
