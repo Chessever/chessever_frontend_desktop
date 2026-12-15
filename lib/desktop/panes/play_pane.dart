@@ -105,12 +105,16 @@ class PlayPane extends ConsumerWidget {
       color: kBackgroundColor,
       child: PageScaffold(
         title: 'Play',
+        // Folds into the bar while a face scrolls (a short or narrow pane);
+        // the Profile face folds its own header instead.
+        collapsible: true,
+        foldEnabled: tab != PlayPaneTab.profile,
+        resetKey: tab,
         subtitle: switch (tab) {
-          PlayPaneTab.single =>
-            'Play a bot: choose a clock, a bot and its strength, and your color.',
+          PlayPaneTab.single => 'Choose a clock, a bot and its strength.',
           PlayPaneTab.tournaments =>
             'Run a local event against bots, with or without you.',
-          PlayPaneTab.events => 'The events you have run, with their results.',
+          PlayPaneTab.events => 'The events you have run and their results.',
           PlayPaneTab.profile => 'Your ratings, games and badges.',
         },
         tabs:

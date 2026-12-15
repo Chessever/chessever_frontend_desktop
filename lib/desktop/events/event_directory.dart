@@ -14,6 +14,10 @@ class DesktopEventsPane extends HookConsumerWidget {
         defaultEventDirectory;
     final search = useTextEditingController(text: selection.query);
     final focus = useFocusNode();
+    // Drives the header fold below, so the floating search can bring a
+    // folded header back with its field focused.
+    final fold = useMemoized(CollapsingHeaderController.new);
+    useEffect(() => fold.dispose, [fold]);
     final searching = useState(selection.query.isNotEmpty);
     final storage = PageStorage.maybeOf(context);
     final liveKey = (tabId, 'currentByActivity');
@@ -152,7 +156,12 @@ class DesktopEventsPane extends HookConsumerWidget {
             compact && !searchVisible
                 ? () {
                   searching.value = true;
-                  focus.requestFocus();
+                  if (fold.phase == CollapsingHeaderPhase.expanded) {
+                    focus.requestFocus();
+                  } else {
+                    // A folded header excludes focus: show it, then focus.
+                    fold.reveal(focus: focus);
+                  }
                 }
                 : null,
       );
@@ -207,11 +216,12 @@ class DesktopEventsPane extends HookConsumerWidget {
     // Categories, periods and search fold into one line while the list
     // scrolls, as Home's Discovery grid folds into its toolbar. A new list
     // (another period, filter, month or search) opens with them shown.
-    Widget fold({
+    Widget folding({
       required Widget header,
       required Widget bar,
       required Widget body,
     }) => CollapsingHeaderLayout(
+      controller: fold,
       resetKey: selection,
       backgroundColor: kBlackColor,
       header: header,
@@ -230,7 +240,7 @@ class DesktopEventsPane extends HookConsumerWidget {
                     preview: (_) => results(switchTo(period), preview: true),
                   ),
               ],
-              child: fold(
+              child: folding(
                 header: Column(
                   mainAxisSize: MainAxisSize.min,
                   children: [
@@ -279,7 +289,7 @@ class DesktopEventsPane extends HookConsumerWidget {
               alignment: Alignment.topCenter,
               child: ConstrainedBox(
                 constraints: const BoxConstraints(maxWidth: 1220),
-                child: fold(
+                child: folding(
                   header: Padding(
                     padding: const EdgeInsets.fromLTRB(20, 18, 20, 12),
                     child: Column(

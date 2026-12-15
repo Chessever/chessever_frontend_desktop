@@ -88,6 +88,7 @@ class PageScaffold extends StatelessWidget {
     this.actions = const [],
     this.padBody = true,
     this.collapsible = false,
+    this.foldEnabled = true,
     this.resetKey,
     this.maxContentWidth = PageGrid.maxContentWidth,
   });
@@ -108,6 +109,11 @@ class PageScaffold extends StatelessWidget {
   final Widget body;
   final bool padBody;
   final bool collapsible;
+
+  /// With [collapsible], whether the body's list folds the title row now.
+  /// Switching it keeps the same tree (a face with a fold of its own turns
+  /// this one off).
+  final bool foldEnabled;
   final Object? resetKey;
   final double maxContentWidth;
 
@@ -151,6 +157,7 @@ class PageScaffold extends StatelessWidget {
           );
         }
         return CollapsingHeaderLayout(
+          enabled: foldEnabled,
           resetKey: resetKey,
           header: header,
           collapsedBar: CollapsedHeaderBar(
@@ -213,9 +220,11 @@ class PageTitleRow extends StatelessWidget {
         ),
         if (subtitle case final subtitle?) ...[
           const SizedBox(height: 6),
+          // One line, so the title row keeps one height whatever the
+          // subtitle: tabs beside or under it never move between pages.
           Text(
             subtitle,
-            maxLines: 2,
+            maxLines: 1,
             overflow: TextOverflow.ellipsis,
             style: subtitleStyle,
           ),

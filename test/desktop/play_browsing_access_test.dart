@@ -339,6 +339,7 @@ void main() {
   for (final size in const [
     Size(1280, 800),
     Size(1920, 1000),
+    Size(900, 800),
     Size(768, 900),
     Size(375, 760),
   ]) {
@@ -402,6 +403,11 @@ void main() {
           await tester.pump(const Duration(milliseconds: 300));
           await tester.pumpAndSettle();
           expect(tester.getRect(find.text('Play')), title);
+          // One title-row height on every face: the tabs never move.
+          expect(
+            tester.getRect(find.byType(DesktopSegmentedTabs<PlayPaneTab>)),
+            tabs,
+          );
           if (shots != null) {
             await capturePhoneShot(
               tester,

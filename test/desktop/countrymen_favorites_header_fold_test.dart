@@ -141,8 +141,8 @@ Future<void> _expectFolds(
   final field = find.byType(DesktopSearchField);
   expect(field.hitTestable(), findsOneWidget);
   expect(Focus.of(tester.element(find.byType(EditableText))).hasFocus, isTrue);
-  // Focus leaving the header folds the peek again.
-  FocusManager.instance.primaryFocus?.unfocus();
+  // A click in the list folds the peek again.
+  await tester.tapAt(tester.getCenter(find.byType(CustomScrollView)));
   await tester.pump();
   await tester.pump(const Duration(seconds: 2));
   expect(find.byKey(reveal).hitTestable(), findsOneWidget);

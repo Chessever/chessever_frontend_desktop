@@ -143,6 +143,10 @@ void main() {
         CollapsingHeaderPhase.collapsed,
       );
       expect(
+        next(CollapsingHeaderPhase.peeking, 0),
+        CollapsingHeaderPhase.expanded,
+      );
+      expect(
         next(CollapsingHeaderPhase.peeking, 400, scrolled: false),
         CollapsingHeaderPhase.peeking,
       );
@@ -250,7 +254,10 @@ void main() {
       await tester.pump();
       expect(controller.phase, CollapsingHeaderPhase.expanded);
       expect(
-        tester.widget<EditableText>(find.byType(EditableText)).focusNode.hasFocus,
+        tester
+            .widget<EditableText>(find.byType(EditableText))
+            .focusNode
+            .hasFocus,
         isTrue,
       );
     });
@@ -339,6 +346,145 @@ void main() {
       );
       await tester.pumpAndSettle();
       expect(controller.phase, CollapsingHeaderPhase.expanded);
+    });
+
+    Widget layout({
+      required CollapsingHeaderController controller,
+      required Widget body,
+      Widget? bar,
+      bool keepHeaderMounted = true,
+    }) => MaterialApp(
+      home: MediaQuery(
+        data: const MediaQueryData(size: Size(800, 600)),
+        child: Scaffold(
+          body: CollapsingHeaderLayout(
+            controller: controller,
+            keepHeaderMounted: keepHeaderMounted,
+            header: const SizedBox(
+              key: Key('header'),
+              height: _headerHeight,
+              child: Text('Full header'),
+            ),
+            collapsedBar:
+                bar ?? const SizedBox(height: _barHeight, child: Text('Bar')),
+            body: body,
+          ),
+        ),
+      ),
+    );
+
+    Widget rows(ScrollController scroll, int count) => ListView.builder(
+      controller: scroll,
+      itemCount: count,
+      itemExtent: 50,
+      itemBuilder: (_, index) => Text('Row $index'),
+    );
+
+    testWidgets('a list inside the bar (a menu) never drives the fold', (
+      tester,
+    ) async {
+      final controller = CollapsingHeaderController();
+      final scroll = ScrollController();
+      final menu = ScrollController();
+      await tester.pumpWidget(
+        layout(
+          controller: controller,
+          body: rows(scroll, 80),
+          bar: SizedBox(
+            height: _barHeight,
+            child: ListView.builder(
+              controller: menu,
+              itemCount: 20,
+              itemExtent: 20,
+              itemBuilder: (_, i) => Text('Item $i'),
+            ),
+          ),
+        ),
+      );
+      scroll.jumpTo(400);
+      await tester.pumpAndSettle();
+      expect(controller.phase, CollapsingHeaderPhase.collapsed);
+      menu.jumpTo(40);
+      await tester.pump();
+      menu.jumpTo(0);
+      await tester.pumpAndSettle();
+      expect(controller.phase, CollapsingHeaderPhase.collapsed);
+    });
+
+    testWidgets('the wheel over the header ignores a list that is gone', (
+      tester,
+    ) async {
+      final controller = CollapsingHeaderController();
+      final scroll = ScrollController();
+      await tester.pumpWidget(
+        layout(controller: controller, body: rows(scroll, 80)),
+      );
+      scroll.jumpTo(10);
+      await tester.pump();
+      // A loading state replaces the list.
+      await tester.pumpWidget(
+        layout(controller: controller, body: const Text('Loading')),
+      );
+      final pointer = TestPointer(1, PointerDeviceKind.mouse);
+      await tester.sendEventToBinding(pointer.hover(const Offset(400, 100)));
+      await tester.sendEventToBinding(pointer.scroll(const Offset(0, 120)));
+      await tester.pump();
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('a header not kept mounted leaves the tree once folded', (
+      tester,
+    ) async {
+      final controller = CollapsingHeaderController();
+      final scroll = ScrollController();
+      await tester.pumpWidget(
+        layout(
+          controller: controller,
+          keepHeaderMounted: false,
+          body: rows(scroll, 80),
+        ),
+      );
+      scroll.jumpTo(400);
+      await tester.pump();
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('header')), findsNothing);
+    });
+
+    testWidgets('a peek over content that shrinks to fit settles open', (
+      tester,
+    ) async {
+      final controller = CollapsingHeaderController();
+      final scroll = ScrollController();
+      await tester.pumpWidget(
+        layout(controller: controller, body: rows(scroll, 80)),
+      );
+      scroll.jumpTo(400);
+      await tester.pumpAndSettle();
+      controller.reveal();
+      await tester.pumpAndSettle();
+      expect(controller.phase, CollapsingHeaderPhase.peeking);
+      // A filter in the header leaves three rows.
+      await tester.pumpWidget(
+        layout(controller: controller, body: rows(scroll, 3)),
+      );
+      await tester.pumpAndSettle();
+      expect(controller.phase, CollapsingHeaderPhase.expanded);
+      expect(tester.getTopLeft(find.text('Row 0')).dy, _headerHeight);
+    });
+
+    testWidgets('a click in the content closes a peek', (tester) async {
+      final controller = CollapsingHeaderController();
+      final scroll = ScrollController();
+      await tester.pumpWidget(
+        layout(controller: controller, body: rows(scroll, 80)),
+      );
+      scroll.jumpTo(400);
+      await tester.pumpAndSettle();
+      controller.reveal();
+      await tester.pumpAndSettle();
+      await tester.tapAt(const Offset(400, 500));
+      await tester.pumpAndSettle();
+      expect(controller.phase, CollapsingHeaderPhase.collapsed);
     });
 
     testWidgets('wrap keeps a plain header in a Column', (tester) async {

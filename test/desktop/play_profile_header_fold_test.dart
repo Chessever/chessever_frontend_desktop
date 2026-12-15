@@ -143,6 +143,8 @@ void main() {
         find.byKey(const ValueKey('collapsed-header-reveal')).hitTestable(),
         findsOneWidget,
       );
+      // Let the game cards' engine-settings read time out.
+      await tester.pump(const Duration(seconds: 5));
     });
   }
 

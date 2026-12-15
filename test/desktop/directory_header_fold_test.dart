@@ -171,6 +171,27 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  testWidgets('the floating search brings a folded phone header back', (
+    tester,
+  ) async {
+    await _mountDirectory(tester, const Size(390, 664));
+    await tester.drag(find.byType(CustomScrollView), const Offset(0, -300));
+    await tester.pumpAndSettle();
+    expect(_phase(tester), CollapsingHeaderPhase.collapsed);
+    // A short scroll back up shows the floating actions again.
+    await tester.drag(find.byType(CustomScrollView), const Offset(0, 40));
+    await tester.pumpAndSettle();
+    expect(_phase(tester), CollapsingHeaderPhase.collapsed);
+    final search = find.bySemanticsLabel('Search events');
+    await tester.tap(search.hitTestable().first);
+    await tester.pumpAndSettle();
+    expect(_phase(tester), isNot(CollapsingHeaderPhase.collapsed));
+    final field = tester.state<EditableTextState>(find.byType(EditableText));
+    expect(field.widget.focusNode.hasFocus, isTrue);
+    expect(find.byType(EditableText).hitTestable(), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('phone Current folds formats and actions, keeps the tabs', (
     tester,
   ) async {

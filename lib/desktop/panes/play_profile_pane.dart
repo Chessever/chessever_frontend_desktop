@@ -10,6 +10,7 @@ import 'package:chessever/desktop/state/current_user_profile.dart'
     show openMyGamesTab, playProfileShowPrepRequestProvider;
 import 'package:chessever/desktop/widgets/collapsed_header_bar.dart';
 import 'package:chessever/desktop/widgets/collapsing_header.dart';
+import 'package:chessever/desktop/widgets/page_scaffold.dart';
 import 'package:chessever/desktop/widgets/scroll_edge_arrows.dart';
 import 'package:chessever/desktop/models/player_workspace_models.dart';
 import 'package:chessever/desktop/panes/play_pane.dart'
@@ -79,7 +80,6 @@ const _kTimeControls = <RatedTimeControl>[
 
 /// Page gutter. Matches the Players workspace's own padding so the pinned
 /// Prep view lines up with the header above it.
-const double _kGutter = 24;
 
 /// A raised surface: one tonal step above the page, no outline.
 BoxDecoration _surface({bool raised = false}) => BoxDecoration(
@@ -245,88 +245,106 @@ class _PlayProfilePaneState extends ConsumerState<PlayProfilePane> {
             final onGames =
                 _section == _ProfileSection.play &&
                 _playView == _PlayView.games;
-            final header = Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                if (signIn != null) signIn,
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(_kGutter, 16, _kGutter, 0),
-                  child: _IdentityHeader(
-                    profile: profile,
-                    achievements: achievements,
-                    playTabId: widget.playTabId,
-                    selectedTc:
-                        _section == _ProfileSection.play &&
-                                _playView == _PlayView.overview
-                            ? chartTc
-                            : null,
-                    onRatingTap: _showRating,
+            // The page grid's inset, shared with Play's title row when the
+            // profile is a Play face, so both start on the same edge.
+            return LayoutBuilder(
+              builder: (context, constraints) {
+                final gutter = PageGrid.inset(constraints.maxWidth);
+                final header = Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    if (signIn != null) signIn,
+                    Padding(
+                      padding: EdgeInsets.fromLTRB(gutter, 16, gutter, 0),
+                      child: _IdentityHeader(
+                        profile: profile,
+                        achievements: achievements,
+                        playTabId: widget.playTabId,
+                        selectedTc:
+                            _section == _ProfileSection.play &&
+                                    _playView == _PlayView.overview
+                                ? chartTc
+                                : null,
+                        onRatingTap: _showRating,
+                      ),
+                    ),
+                    const SizedBox(height: 12),
+                    Padding(
+                      padding: EdgeInsets.symmetric(horizontal: gutter),
+                      child: _SectionBar(
+                        section: _section,
+                        onChanged: (s) => setState(() => _section = s),
+                        playView: _playView,
+                        onPlayViewChanged: _showPlay,
+                      ),
+                    ),
+                    const SizedBox(height: 12),
+                    if (onGames)
+                      Padding(
+                        padding: EdgeInsets.symmetric(horizontal: gutter),
+                        child: _GamesFilterControls(filter: _gamesFilter),
+                      ),
+                  ],
+                );
+                return CollapsingHeaderLayout(
+                  // Prep is the Players workspace, with its own rail and tabs
+                  // side by side: its lists do not fold this header.
+                  enabled: _section == _ProfileSection.play,
+                  resetKey: (_section, _playView),
+                  header: header,
+                  collapsedBar: CollapsedHeaderBar(
+                    horizontalPadding: gutter,
+                    title: _profileDisplayName(
+                      profile,
+                      isPermanent: isPermanent,
+                    ),
+                    leading: DesktopUserAvatar(
+                      size: 28,
+                      displayName: _profileDisplayName(
+                        profile,
+                        isPermanent: isPermanent,
+                      ),
+                      borderRadius: 8,
+                    ),
+                    navigation: _SectionLinks(
+                      section: _section,
+                      onChanged: (s) => setState(() => _section = s),
+                      playView: _playView,
+                      onPlayViewChanged: _showPlay,
+                    ),
+                    searchFocus: onGames ? _gamesFilter.searchFocus : null,
+                    searchTooltip: 'Search games',
                   ),
-                ),
-                const SizedBox(height: 12),
-                Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: _kGutter),
-                  child: _SectionBar(
-                    section: _section,
-                    onChanged: (s) => setState(() => _section = s),
-                    playView: _playView,
-                    onPlayViewChanged: _showPlay,
+                  body: PageInset(
+                    value: gutter,
+                    child: PersistentIndexedStack(
+                      index: _section.index,
+                      sizing: StackFit.expand,
+                      children: [
+                        _PlayStatsSection(
+                          profile: profile,
+                          achievements: achievements,
+                          games: games,
+                          gamesFilter: _gamesFilter,
+                          historyLoading: gamesAsync.isLoading,
+                          historyError:
+                              gamesAsync.hasError
+                                  ? '${gamesAsync.error}'
+                                  : null,
+                          view: _playView,
+                          chartTc: chartTc,
+                          onChartTc: (tc) => setState(() => _chartTc = tc),
+                          onViewChanged: _showPlay,
+                        ),
+                        _PrepSection(
+                          hostTabId: widget.hostTabId ?? widget.playTabId,
+                        ),
+                      ],
+                    ),
                   ),
-                ),
-                const SizedBox(height: 12),
-                if (onGames)
-                  Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: _kGutter),
-                    child: _GamesFilterControls(filter: _gamesFilter),
-                  ),
-              ],
-            );
-            return CollapsingHeaderLayout(
-              // Prep is the Players workspace, with its own rail and tabs
-              // side by side: its lists do not fold this header.
-              enabled: _section == _ProfileSection.play,
-              resetKey: (_section, _playView),
-              header: header,
-              collapsedBar: CollapsedHeaderBar(
-                title: _profileDisplayName(profile, isPermanent: isPermanent),
-                leading: DesktopUserAvatar(
-                  size: 28,
-                  displayName: _profileDisplayName(
-                    profile,
-                    isPermanent: isPermanent,
-                  ),
-                  borderRadius: 8,
-                ),
-                navigation: _SectionLinks(
-                  section: _section,
-                  onChanged: (s) => setState(() => _section = s),
-                  playView: _playView,
-                  onPlayViewChanged: _showPlay,
-                ),
-                searchFocus: onGames ? _gamesFilter.searchFocus : null,
-                searchTooltip: 'Search games',
-              ),
-              body: PersistentIndexedStack(
-                index: _section.index,
-                sizing: StackFit.expand,
-                children: [
-                  _PlayStatsSection(
-                    profile: profile,
-                    achievements: achievements,
-                    games: games,
-                    gamesFilter: _gamesFilter,
-                    historyLoading: gamesAsync.isLoading,
-                    historyError:
-                        gamesAsync.hasError ? '${gamesAsync.error}' : null,
-                    view: _playView,
-                    chartTc: chartTc,
-                    onChartTc: (tc) => setState(() => _chartTc = tc),
-                    onViewChanged: _showPlay,
-                  ),
-                  _PrepSection(hostTabId: widget.hostTabId ?? widget.playTabId),
-                ],
-              ),
+                );
+              },
             );
           },
         ),
@@ -932,7 +950,12 @@ class _PrepSetup extends ConsumerWidget {
       builder:
           (context, constraints) => ScrollEdgeArrows(
             child: SingleChildScrollView(
-              padding: const EdgeInsets.fromLTRB(_kGutter, 32, _kGutter, 32),
+              padding: EdgeInsets.fromLTRB(
+                PageInset.of(context),
+                32,
+                PageInset.of(context),
+                32,
+              ),
               child: ConstrainedBox(
                 constraints: BoxConstraints(
                   minHeight: (constraints.maxHeight - 64).clamp(
@@ -1282,7 +1305,7 @@ class _PlayStatsSection extends ConsumerWidget {
     }
 
     return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: _kGutter),
+      padding: EdgeInsets.symmetric(horizontal: PageInset.of(context)),
       child: PersistentIndexedStack(
         index: view.index,
         sizing: StackFit.expand,

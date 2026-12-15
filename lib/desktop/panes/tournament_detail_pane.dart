@@ -377,7 +377,27 @@ class _TournamentDetailContent extends HookConsumerWidget {
       return CollapsibleHeader(
         collapsed: _DetailCollapsedBar(
           title: tournament.title,
-          segmentBar: segmentBar(bordered: false),
+          tabs: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              for (final s in visibleSegments)
+                _SegmentTab(
+                  label: s.label,
+                  selected: s == effectiveSegment,
+                  compact: false,
+                  onTap:
+                      () =>
+                          ref
+                              .read(
+                                tournamentDetailSegmentByTabIdProvider(
+                                  tabId,
+                                ).notifier,
+                              )
+                              .state = s,
+                ),
+            ],
+          ),
+          controls: gamesControls,
         ),
         expanded: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -1201,13 +1221,18 @@ class _EmptyState extends StatelessWidget {
   }
 }
 
-/// The desktop tab header folded while a segment scrolls: the event name
-/// beside the segment tabs, games count and Games controls.
+/// The desktop tab header folded while a segment scrolls: the event name,
+/// the segment tabs and, where the bar has room, the Games controls.
 class _DetailCollapsedBar extends StatelessWidget {
-  const _DetailCollapsedBar({required this.title, required this.segmentBar});
+  const _DetailCollapsedBar({
+    required this.title,
+    required this.tabs,
+    this.controls,
+  });
 
   final String title;
-  final Widget segmentBar;
+  final Widget tabs;
+  final Widget? controls;
 
   @override
   Widget build(BuildContext context) => CollapsedHeaderBar(
@@ -1215,7 +1240,8 @@ class _DetailCollapsedBar extends StatelessWidget {
     revealLabel: 'Show event details',
     horizontalPadding: 20,
     titleMaxWidth: 280,
-    navigation: segmentBar,
-    scrollNavigation: false,
+    navigation: tabs,
+    trailing: [if (controls case final controls?) controls],
+    trailingMinWidth: 1180,
   );
 }

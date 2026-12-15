@@ -47,6 +47,10 @@ class CollapsingHeaderPolicy {
   /// Home's fold curve, used in both directions.
   static const Curve curve = Curves.easeOutCubic;
 
+  /// A folded bar's usual height ([CollapsedHeaderBar]'s), assumed before a
+  /// page's bar has been laid out once.
+  static const double barExtentHint = 56;
+
   /// Whether a docked header should be folded after the list below scrolls
   /// to [pixels]. Identical to Home's `nextDiscoveryFolded`.
   ///
@@ -80,8 +84,11 @@ class CollapsingHeaderPolicy {
   }) {
     switch (phase) {
       case CollapsingHeaderPhase.peeking:
-        if (headerHasFocus || !scrolled) return phase;
-        return CollapsingHeaderPhase.collapsed;
+        if (!scrolled) return phase;
+        // Scrolled back to the top under a peek: it settles open in place,
+        // hiding nothing, so even a focused header does.
+        if (pixels <= minScrollExtent) return CollapsingHeaderPhase.expanded;
+        return headerHasFocus ? phase : CollapsingHeaderPhase.collapsed;
       case CollapsingHeaderPhase.expanded:
         if (headerHasFocus) return phase;
         return nextCollapsed(
@@ -264,24 +271,41 @@ class CollapsingHeaderLayout extends StatefulWidget {
 }
 
 class _CollapsingHeaderLayoutState extends State<CollapsingHeaderLayout>
-    with SingleTickerProviderStateMixin {
+    with TickerProviderStateMixin {
+  /// How far the header is open: 1 open, 0 folded to the bar.
   late final AnimationController _open = AnimationController(
     vsync: this,
     duration: CollapsingHeaderPolicy.duration,
     value: 1,
   );
+
+  /// Whether the body follows the header (1, docked below it) or stays
+  /// under a peek (0). Animated only when a peek settles open at the top, so
+  /// the content slides down under the header instead of jumping.
+  late final AnimationController _dock = AnimationController(
+    vsync: this,
+    duration: CollapsingHeaderPolicy.duration,
+    value: 1,
+  );
+  late final Listenable _frames = Listenable.merge([_open, _dock]);
+
   CollapsingHeaderController? _ownController;
   final _headerFocus = FocusNode(
     debugLabel: 'collapsing-header',
     canRequestFocus: false,
     skipTraversal: true,
   );
+  final _barFocus = FocusNode(
+    debugLabel: 'collapsing-header-bar',
+    canRequestFocus: false,
+    skipTraversal: true,
+  );
   final _layoutKey = GlobalKey();
-  ScrollPosition? _primary;
+  final _bodyKey = GlobalKey();
 
-  /// Whether the body sits below the header ([CollapsingHeaderPhase.expanded]
-  /// or folding from it) or keeps still under a peek.
-  bool _docked = true;
+  /// The page's list, as last reported. Checked before every use: it can
+  /// be disposed (a loading state replaced it) or hidden (a retained tab).
+  ScrollableState? _primaryState;
 
   CollapsingHeaderController get _controller =>
       widget.controller ?? (_ownController ??= CollapsingHeaderController());
@@ -295,29 +319,47 @@ class _CollapsingHeaderLayoutState extends State<CollapsingHeaderLayout>
     _sync(animate: false);
   }
 
-  /// A fold that ends with the list at its top (a peek closed there, or
-  /// content that shrank meanwhile) unfolds again, docked and animated,
-  /// rather than leaving the page with no scroll to bring the header back.
+  /// Focus moving from a peeking header into the content (Tab past the
+  /// header, a field in the list) closes the peek, as a click there does.
+  /// Focus merely leaving it (dropped, or parked on an ancestor) does not.
+  void _headerFocusChanged() {
+    if (_headerFocus.hasFocus ||
+        _controller.phase != CollapsingHeaderPhase.peeking) {
+      return;
+    }
+    final focused = FocusManager.instance.primaryFocus?.context;
+    final body = _bodyKey.currentContext;
+    if (focused == null || body == null) return;
+    var inBody = false;
+    focused.visitAncestorElements((ancestor) {
+      if (identical(ancestor, body)) {
+        inBody = true;
+        return false;
+      }
+      return true;
+    });
+    if (inBody) _controller.dismissPeek();
+  }
+
+  /// When a fold ends: drop a header that is not kept mounted, settle the
+  /// body under the bar, and unfold again if the list is at its top (a peek
+  /// closed there, or content that shrank meanwhile) rather than leave the
+  /// page with no scroll to bring the header back.
   void _openStatusChanged(AnimationStatus status) {
     if (!mounted || status.isAnimating) return;
+    final phase = _controller.phase;
     if (_open.value >= 1) {
       // Fully open: drop the bar from the tree until the next fold.
-      if (_controller.phase != CollapsingHeaderPhase.collapsed) {
-        setState(() {});
-      }
+      if (phase != CollapsingHeaderPhase.collapsed) setState(() {});
       return;
     }
     // animateTo(0) ends "completed", so read the value, not the status.
-    if (_open.value > 0) return;
-    final phase = _controller.phase;
-    if (phase != CollapsingHeaderPhase.collapsed) {
-      // A fold that ran to switch modes: unfold in the requested one.
-      _sync(animate: !_reduceMotion);
-      return;
-    }
-    final position = _primary;
+    if (_open.value > 0 || phase != CollapsingHeaderPhase.collapsed) return;
+    // Folded: the body is under the bar whether it was docked or not.
+    _dock.value = 1;
+    if (!widget.keepHeaderMounted) setState(() {});
+    final position = _usablePrimary()?.position;
     if (position != null &&
-        position.hasPixels &&
         position.hasContentDimensions &&
         position.pixels <= position.minScrollExtent) {
       _controller.phase = CollapsingHeaderPhase.expanded;
@@ -333,6 +375,10 @@ class _CollapsingHeaderLayoutState extends State<CollapsingHeaderLayout>
       _sync(animate: false);
     }
     if (oldWidget.resetKey != widget.resetKey ||
+        oldWidget.enabled != widget.enabled) {
+      _primaryState = null;
+    }
+    if (oldWidget.resetKey != widget.resetKey ||
         (oldWidget.enabled && !widget.enabled)) {
       _controller.phase = CollapsingHeaderPhase.expanded;
     }
@@ -343,7 +389,9 @@ class _CollapsingHeaderLayoutState extends State<CollapsingHeaderLayout>
     (widget.controller ?? _ownController)?.removeListener(_phaseChanged);
     _ownController?.dispose();
     _headerFocus.dispose();
+    _barFocus.dispose();
     _open.dispose();
+    _dock.dispose();
     super.dispose();
   }
 
@@ -352,44 +400,54 @@ class _CollapsingHeaderLayoutState extends State<CollapsingHeaderLayout>
 
   void _phaseChanged() {
     if (!mounted) return;
+    // A keyboard user who revealed the header from the bar continues in
+    // the header, not wherever focus falls when the bar steps aside.
+    final fromBar =
+        _barFocus.hasFocus &&
+        _controller.phase == CollapsingHeaderPhase.peeking;
     _sync(animate: !_reduceMotion);
     final focus = _controller._takePendingFocus();
-    if (focus != null) {
+    if (focus != null || fromBar) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (mounted && focus.canRequestFocus) focus.requestFocus();
+        if (!mounted) return;
+        final target =
+            focus ??
+            _headerFocus.traversalDescendants
+                .where((node) => node.canRequestFocus && !node.skipTraversal)
+                .firstOrNull;
+        if (target != null && target.canRequestFocus) target.requestFocus();
       });
     }
   }
 
   void _sync({required bool animate}) {
     final phase = _controller.phase;
-    var target = phase == CollapsingHeaderPhase.collapsed ? 0.0 : 1.0;
-    // The body follows the header only while it unfolds from fully folded
-    // (or starts open); a peek opens over a still body. The mode changes
-    // only at 0, so the body never jumps.
-    if (_open.value <= 0 || !animate) {
-      _docked = phase != CollapsingHeaderPhase.peeking;
-    } else if (phase == CollapsingHeaderPhase.expanded && !_docked) {
-      // Back at the top while a peek is still open over the body: finish
-      // folding it, then unfold docked ([_openStatusChanged]).
-      target = 0;
-    } else if (phase == CollapsingHeaderPhase.peeking && _docked) {
-      // A peek requested mid-fold: fold, then drop it over the body.
-      target = 0;
-    }
+    final openTarget = phase == CollapsingHeaderPhase.collapsed ? 0.0 : 1.0;
     if (mounted) setState(() {});
     if (!animate) {
-      _open.value = target;
-    } else if (_open.value != target) {
-      _open.animateTo(target, curve: CollapsingHeaderPolicy.curve);
+      _open.value = openTarget;
+      _dock.value = phase == CollapsingHeaderPhase.peeking ? 0 : 1;
+      return;
     }
-  }
-
-  void _headerFocusChanged() {
-    if (!_headerFocus.hasFocus &&
-        _controller.phase == CollapsingHeaderPhase.peeking) {
-      // Leaving a peek (a click in the list, Tab past the header) folds it.
-      _controller.dismissPeek();
+    switch (phase) {
+      case CollapsingHeaderPhase.peeking:
+        // From folded the header drops over a still body. Mid-fold it simply
+        // opens again where it is (still docked).
+        if (_open.value <= 0) _dock.value = 0;
+      case CollapsingHeaderPhase.expanded:
+        // A peek that settles at the top: the body slides down under the
+        // open header.
+        if (_dock.value < 1) {
+          _dock.animateTo(1, curve: CollapsingHeaderPolicy.curve);
+        }
+      case CollapsingHeaderPhase.collapsed:
+        // The body keeps its mode until the fold ends ([_openStatusChanged]).
+        break;
+    }
+    // Retarget a running fold too: the phase can flip back on the frame a
+    // fold starts, while the value still reads its old end.
+    if (_open.value != openTarget || _open.isAnimating) {
+      _open.animateTo(openTarget, curve: CollapsingHeaderPolicy.curve);
     }
   }
 
@@ -436,9 +494,40 @@ class _CollapsingHeaderLayoutState extends State<CollapsingHeaderLayout>
   void _remember(BuildContext? source) {
     if (source == null) return;
     // No dependency on the list's scope: this is not our build.
-    final position =
-        source.findAncestorStateOfType<ScrollableState>()?.position;
-    if (position != null) _primary = position;
+    final state = source.findAncestorStateOfType<ScrollableState>();
+    if (state != null) _primaryState = state;
+  }
+
+  static bool _usable(ScrollableState? state) =>
+      state != null &&
+      state.mounted &&
+      state.position.hasPixels &&
+      TickerMode.getValuesNotifier(state.context).value.enabled;
+
+  /// The list to forward to: the remembered one if it is still mounted and
+  /// on screen, else the first visible vertical list in the body.
+  ScrollableState? _usablePrimary() {
+    if (_usable(_primaryState)) return _primaryState;
+    _primaryState = null;
+    ScrollableState? found;
+    void visit(Element element) {
+      if (found != null) return;
+      final widget = element.widget;
+      if (widget is TickerMode && !widget.enabled) return;
+      if (widget is Scrollable &&
+          axisDirectionToAxis(widget.axisDirection) == Axis.vertical &&
+          element is StatefulElement &&
+          element.state is ScrollableState) {
+        final state = element.state as ScrollableState;
+        if (_usable(state)) found = state;
+        return;
+      }
+      element.visitChildren(visit);
+    }
+
+    final body = _bodyKey.currentContext;
+    if (body is Element) body.visitChildren(visit);
+    return _primaryState = found;
   }
 
   void _update(ScrollMetrics metrics, {required bool scrolled}) {
@@ -479,38 +568,48 @@ class _CollapsingHeaderLayoutState extends State<CollapsingHeaderLayout>
       return false;
     }
     _remember(notification.context);
-    // Content that shrank to fit (a search, a collapsed round) has no
-    // scroll left to unfold with: open the header for it.
+    // Content that shrank to fit (a search, a filter chip, a collapsed
+    // round) has no scroll left to unfold with or to close a peek with:
+    // open the header in place for it.
     final metrics = notification.metrics;
-    if (_controller.phase == CollapsingHeaderPhase.collapsed &&
+    final phase = _controller.phase;
+    if (phase != CollapsingHeaderPhase.expanded &&
         metrics.hasPixels &&
-        metrics.pixels <= metrics.minScrollExtent) {
+        metrics.pixels <= metrics.minScrollExtent &&
+        (phase == CollapsingHeaderPhase.collapsed ||
+            metrics.maxScrollExtent <= metrics.minScrollExtent)) {
       _controller.phase = CollapsingHeaderPhase.expanded;
     }
     return false;
   }
 
+  void _forward(double delta) {
+    final position = _usablePrimary()?.position;
+    if (position == null || delta == 0) return;
+    final target = (position.pixels + delta).clamp(
+      position.minScrollExtent,
+      position.maxScrollExtent,
+    );
+    if (target != position.pixels) position.pointerScroll(delta);
+  }
+
   /// The wheel over the header scrolls the list, as it does over the list.
   void _onHeaderSignal(PointerSignalEvent event) {
-    final position = _primary;
-    if (event is! PointerScrollEvent ||
-        position == null ||
-        !position.hasPixels ||
-        !widget.enabled) {
-      return;
-    }
+    if (event is! PointerScrollEvent || !widget.enabled) return;
     final delta =
         HardwareKeyboard.instance.isShiftPressed ? 0.0 : event.scrollDelta.dy;
-    if (delta == 0) return;
-    GestureBinding.instance.pointerSignalResolver.register(event, (event) {
-      final position = _primary;
-      if (position == null || !position.hasPixels) return;
-      final target = (position.pixels + delta).clamp(
-        position.minScrollExtent,
-        position.maxScrollExtent,
-      );
-      if (target != position.pixels) position.pointerScroll(delta);
-    });
+    if (delta == 0 || _usablePrimary() == null) return;
+    GestureBinding.instance.pointerSignalResolver.register(
+      event,
+      (_) => _forward(delta),
+    );
+  }
+
+  /// Two-finger trackpad scrolling over the header (desktop precision
+  /// touchpads report pan/zoom, not wheel events).
+  void _onHeaderPanZoom(PointerPanZoomUpdateEvent event) {
+    if (!widget.enabled) return;
+    _forward(-event.panDelta.dy);
   }
 
   @override
@@ -529,6 +628,7 @@ class _CollapsingHeaderLayoutState extends State<CollapsingHeaderLayout>
       child: Listener(
         behavior: HitTestBehavior.translucent,
         onPointerSignal: _onHeaderSignal,
+        onPointerPanZoomUpdate: _onHeaderPanZoom,
         child: ExcludeFocus(
           // A focused header never folds, so this never pulls focus out of
           // a field being typed into.
@@ -541,41 +641,56 @@ class _CollapsingHeaderLayoutState extends State<CollapsingHeaderLayout>
       ),
     );
     if (!widget.keepHeaderMounted && folded) header = const SizedBox.shrink();
+    // Only the body's lists drive the fold: a menu opened from the bar or
+    // a list inside the header never does.
+    final body = NotificationListener<ScrollMetricsNotification>(
+      onNotification: _onMetrics,
+      child: NotificationListener<ScrollNotification>(
+        onNotification: _onScroll,
+        child: Listener(
+          // A click in the content closes a peek over it.
+          onPointerDown: (_) => _controller.dismissPeek(),
+          child: KeyedSubtree(key: _bodyKey, child: widget.body),
+        ),
+      ),
+    );
     final children = <Widget>[
       RepaintBoundary(child: header),
       RepaintBoundary(
-        child: ExcludeFocus(
-          excluding: phase != CollapsingHeaderPhase.collapsed,
-          child: ExcludeSemantics(
+        child: Focus(
+          focusNode: _barFocus,
+          includeSemantics: false,
+          child: ExcludeFocus(
             excluding: phase != CollapsingHeaderPhase.collapsed,
-            child: bar ?? const SizedBox.shrink(),
+            child: ExcludeSemantics(
+              excluding: phase != CollapsingHeaderPhase.collapsed,
+              child: bar ?? const SizedBox.shrink(),
+            ),
           ),
         ),
       ),
-      RepaintBoundary(child: widget.body),
+      RepaintBoundary(child: body),
     ];
     return _CollapsingHeaderScope(
       controller: _controller,
       phase: phase,
-      child: NotificationListener<ScrollMetricsNotification>(
-        onNotification: _onMetrics,
-        child: NotificationListener<ScrollNotification>(
-          onNotification: _onScroll,
-          // The three children are built once per phase change. Animation
-          // frames only hand the same instances back, so nothing below them
-          // rebuilds while the header folds.
-          child: AnimatedBuilder(
-            animation: _open,
-            builder:
-                (context, _) => _CollapsingHeaderRenderWidget(
-                  key: _layoutKey,
-                  open: _open.value,
-                  docked: _docked,
-                  backgroundColor: widget.backgroundColor,
-                  children: children,
-                ),
-          ),
-        ),
+      // The three children are built once per phase change. Animation
+      // frames only hand the same instances back, so nothing below them
+      // rebuilds while the header folds.
+      child: AnimatedBuilder(
+        animation: _frames,
+        builder:
+            (context, _) => _CollapsingHeaderRenderWidget(
+              key: _layoutKey,
+              open: _open.value,
+              dock: _dock.value,
+              barHint:
+                  widget.collapsedBar == null
+                      ? 0
+                      : CollapsingHeaderPolicy.barExtentHint,
+              backgroundColor: widget.backgroundColor,
+              children: children,
+            ),
       ),
     );
   }
@@ -600,20 +715,23 @@ class _CollapsingHeaderRenderWidget extends MultiChildRenderObjectWidget {
   const _CollapsingHeaderRenderWidget({
     super.key,
     required this.open,
-    required this.docked,
+    required this.dock,
+    required this.barHint,
     required this.backgroundColor,
     required super.children,
   }) : assert(children.length == 3);
 
   final double open;
-  final bool docked;
+  final double dock;
+  final double barHint;
   final Color backgroundColor;
 
   @override
   _RenderCollapsingHeader createRenderObject(BuildContext context) =>
       _RenderCollapsingHeader(
         open: open,
-        docked: docked,
+        dock: dock,
+        barHint: barHint,
         backgroundColor: backgroundColor,
       );
 
@@ -624,7 +742,8 @@ class _CollapsingHeaderRenderWidget extends MultiChildRenderObjectWidget {
   ) {
     renderObject
       ..open = open
-      ..docked = docked
+      ..dock = dock
+      ..barHint = barHint
       ..backgroundColor = backgroundColor;
   }
 }
@@ -642,10 +761,12 @@ class _RenderCollapsingHeader extends RenderBox
         > {
   _RenderCollapsingHeader({
     required double open,
-    required bool docked,
+    required double dock,
+    required double barHint,
     required Color backgroundColor,
   }) : _open = open,
-       _docked = docked,
+       _dock = dock,
+       _barHint = barHint,
        _backgroundColor = backgroundColor;
 
   double _open;
@@ -662,12 +783,22 @@ class _RenderCollapsingHeader extends RenderBox
     markNeedsLayout();
   }
 
-  bool _docked;
-  set docked(bool value) {
-    if (value == _docked) return;
-    _docked = value;
+  double _dock;
+  set dock(double value) {
+    if (value == _dock) return;
+    _dock = value;
     markNeedsLayout();
   }
+
+  /// The bar's height before it was ever laid out (it is mounted only while
+  /// folded), so the first fold already knows the room it will gain.
+  double _barHint;
+  set barHint(double value) {
+    if (value == _barHint) return;
+    _barHint = value;
+  }
+
+  double _lastBarHeight = 0;
 
   Color _backgroundColor;
   set backgroundColor(Color value) {
@@ -683,7 +814,17 @@ class _RenderCollapsingHeader extends RenderBox
   double _bodyHeight = 0;
 
   /// Room the body gains when the header folds.
-  double get foldRoom => math.max(0, _headerHeight - _barHeight);
+  double get foldRoom {
+    final bar =
+        _barHeight > 0
+            ? _barHeight
+            : _lastBarHeight > 0
+            ? _lastBarHeight
+            : _barHint;
+    return math.max(0, _headerHeight - bar);
+  }
+
+  bool get _docked => _dock >= 1;
 
   final _headerClip = LayerHandle<ClipRectLayer>();
   final _bodyClip = LayerHandle<ClipRectLayer>();
@@ -726,6 +867,7 @@ class _RenderCollapsingHeader extends RenderBox
     _bar.layout(BoxConstraints.tightFor(width: width), parentUsesSize: true);
     _headerHeight = _header.size.height;
     _barHeight = math.min(_bar.size.height, size.height);
+    if (_barHeight > 0) _lastBarHeight = _barHeight;
     final t = _t;
     _shown =
         _barHeight + (math.max(_headerHeight, _barHeight) - _barHeight) * t;
@@ -734,9 +876,10 @@ class _RenderCollapsingHeader extends RenderBox
       _bodyHeight = size.height - _bodyTop;
     } else {
       // Folding, folded or peeking: the body keeps the folded height and is
-      // moved (docked) or left still (peeking) by paint.
+      // moved (docked) or left still (under a peek) by paint.
       _bodyHeight = math.max(0.0, size.height - _barHeight);
-      _bodyTop = _docked ? _shown : _barHeight;
+      final dock = _dock.clamp(0.0, 1.0);
+      _bodyTop = _barHeight + (_shown - _barHeight) * dock;
     }
     _body.layout(BoxConstraints.tight(Size(width, _bodyHeight)));
     (_header.parentData! as _CollapsingHeaderParentData).offset = Offset(

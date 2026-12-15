@@ -359,7 +359,9 @@ void main() {
         expect(repository.cursors, [firstCursor, overlapCursor, nextCursor]);
         expect(find.text('Show more'), findsNothing);
 
-        await tester.tap(find.text('Players'));
+        // Let the header finish folding; the bar keeps the section tabs.
+        await tester.pump(const Duration(milliseconds: 300));
+        await tester.tap(find.text('Players').hitTestable());
         await tester.pump();
         // Each side played six distinct games with 9+8+7+6+5+4 likes.
         expect(find.text('39'), findsNWidgets(2));
