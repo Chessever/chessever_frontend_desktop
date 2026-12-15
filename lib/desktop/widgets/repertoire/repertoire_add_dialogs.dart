@@ -6,8 +6,11 @@ import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:chessever/desktop/repertoire/repertoire_entry.dart';
 import 'package:chessever/desktop/repertoire/repertoire_match.dart';
 import 'package:chessever/desktop/repertoire/repertoire_positions_provider.dart';
+import 'package:chessever/desktop/shell/compact_web_layout.dart';
 import 'package:chessever/desktop/widgets/desktop_dialog.dart';
 import 'package:chessever/desktop/widgets/desktop_dialog_button.dart';
+import 'package:chessever/desktop/widgets/desktop_tappable.dart';
+import 'package:chessever/desktop/widgets/repertoire/phone_repertoire_editor.dart';
 import 'package:chessever/desktop/widgets/repertoire/repertoire_ui.dart';
 import 'package:chessever/theme/app_theme.dart';
 
@@ -55,15 +58,168 @@ Future<RepertoirePosition?> showRepertoirePositionDialog(
   String? fen,
   List<String> moves = const [],
   String? suggestedTitle,
-}) => showDesktopDialog<RepertoirePosition>(
-  context,
-  builder:
-      (_) => _PositionDialog(
-        fen: fen,
-        moves: moves,
-        suggestedTitle: suggestedTitle,
+}) {
+  final compact = isCompactWebLayout(context);
+  return showDesktopDialog<RepertoirePosition>(
+    context,
+    builder:
+        (_) =>
+            compact
+                ? _PhonePositionDialog(
+                  fen: fen,
+                  moves: moves,
+                  suggestedTitle: suggestedTitle,
+                )
+                : _PositionDialog(
+                  fen: fen,
+                  moves: moves,
+                  suggestedTitle: suggestedTitle,
+                ),
+  );
+}
+
+class _PhonePositionDialog extends HookWidget {
+  const _PhonePositionDialog({
+    required this.fen,
+    required this.moves,
+    required this.suggestedTitle,
+  });
+
+  final String? fen;
+  final List<String> moves;
+  final String? suggestedTitle;
+
+  @override
+  Widget build(BuildContext context) {
+    final fixed = fen != null;
+    final line = useMemoized(
+      () => PhoneRepertoireLine()..load(moves, fen: fen),
+    );
+    final revision = useState(0);
+    final title = useTextEditingController(text: suggestedTitle ?? '');
+    final input = useTextEditingController();
+    final entering = useState(false);
+    final error = useState<String?>(null);
+    final label = line.label?.hierarchyLabel;
+    final ready = error.value == null && (fixed || !line.atStart);
+
+    void save() {
+      if (!ready || ModalRoute.of(context)?.isCurrent == false) return;
+      final name = title.text.trim();
+      final result = RepertoirePosition.fromJson({
+        'fen': fen ?? line.position.fen,
+        'moves': fixed ? moves : line.moves,
+        'title': name.isEmpty ? label ?? 'Saved position' : name,
+      });
+      if (result != null) Navigator.of(context).pop(result);
+    }
+
+    void changed() {
+      error.value = null;
+      input.clear();
+      entering.value = false;
+      revision.value++;
+    }
+
+    void typed(String value) {
+      final read = readRepertoirePositionInput(value);
+      error.value = read.error;
+      line.load(read.moves, fen: read.fen);
+      revision.value++;
+    }
+
+    return PhoneRepertoireEditor(
+      title: 'Add Position',
+      saveLabel: 'Add Position',
+      saveKey: 'repertoire-save-position',
+      line: line,
+      fixed: fixed,
+      position: true,
+      onSave: ready ? save : null,
+      onChanged: changed,
+      note: const Text(
+        'Games that reach it show up, live ones too.',
+        textAlign: TextAlign.center,
+        style: RepertoireType.note,
       ),
-);
+      children: [
+        SliverPadding(
+          padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+          sliver: SliverToBoxAdapter(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                if (ready) ...[
+                  if (label != null) ...[
+                    Text(label, style: RepertoireType.heading),
+                    const SizedBox(height: 8),
+                  ],
+                  RepertoireField(
+                    key: const ValueKey('repertoire-position-title'),
+                    controller: title,
+                    hint: 'Position name (optional)',
+                    onSubmitted: (_) => save(),
+                  ),
+                ],
+                if (!fixed) ...[
+                  DesktopTappable(
+                    key: const ValueKey('repertoire-position-input'),
+                    onPress: () {
+                      if (entering.value && error.value != null) {
+                        input.clear();
+                        error.value = null;
+                      }
+                      entering.value = !entering.value;
+                    },
+                    child: SizedBox(
+                      height: 44,
+                      child: Row(
+                        children: [
+                          const Icon(
+                            Icons.content_paste_rounded,
+                            color: kWhiteColor70,
+                            size: 18,
+                          ),
+                          const SizedBox(width: 10),
+                          const Expanded(
+                            child: Text(
+                              'Paste FEN or moves',
+                              style: RepertoireType.body,
+                            ),
+                          ),
+                          Icon(
+                            entering.value
+                                ? Icons.expand_less
+                                : Icons.expand_more,
+                            color: kWhiteColor70,
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                  if (entering.value)
+                    RepertoireField(
+                      key: const ValueKey('repertoire-position-fen'),
+                      autofocus: true,
+                      controller: input,
+                      maxLines: 4,
+                      hint: 'FEN, or moves: 1.e4 c5 2.Nf3 d6',
+                      onChanged: typed,
+                    ),
+                  if (error.value case final problem?)
+                    Text(
+                      problem,
+                      style: RepertoireType.note.copyWith(color: kRedColor),
+                    ),
+                ],
+              ],
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+}
 
 class _PositionDialog extends HookConsumerWidget {
   const _PositionDialog({

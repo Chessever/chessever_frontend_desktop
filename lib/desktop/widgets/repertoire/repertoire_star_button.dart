@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
 import 'package:chessever/desktop/auth/desktop_guest_upgrade_dialog.dart';
+import 'package:chessever/desktop/events/phone_event_header.dart';
 import 'package:chessever/desktop/repertoire/my_repertoire_provider.dart';
 import 'package:chessever/desktop/repertoire/repertoire_positions_provider.dart';
 import 'package:chessever/desktop/widgets/desktop_dialog.dart';
@@ -10,6 +11,7 @@ import 'package:chessever/desktop/widgets/desktop_toast.dart';
 import 'package:chessever/desktop/widgets/desktop_toolbar_pill_button.dart';
 import 'package:chessever/desktop/widgets/repertoire/repertoire_ui.dart';
 import 'package:chessever/providers/auth_state_provider.dart';
+import 'package:chessever/theme/app_theme.dart';
 
 /// What the star dialog chose.
 enum _StarAnswer { notify, quiet, off }
@@ -21,7 +23,9 @@ enum _StarAnswer { notify, quiet, off }
 /// is offered only where the server takes Repertoire alerts; a quiet star
 /// offers the upgrade on its next press.
 class RepertoireStarButton extends ConsumerStatefulWidget {
-  const RepertoireStarButton({super.key});
+  const RepertoireStarButton({super.key, this.compact = false});
+
+  final bool compact;
 
   @override
   ConsumerState<RepertoireStarButton> createState() =>
@@ -49,44 +53,48 @@ class _RepertoireStarButtonState extends ConsumerState<RepertoireStarButton> {
     builder:
         (dialogContext) => RepertoireDialogFrame(
           width: 420,
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Text(
-                upgrade
-                    ? 'Get notifications for this repertoire?'
-                    : 'Star your repertoire',
-                style: RepertoireType.heading,
-              ),
-              const SizedBox(height: 10),
-              const Text(
-                'Notify me sends a push to the ChessEver app on your phone '
-                'when a new game reaches an opening or position you saved.',
-                style: RepertoireType.note,
-              ),
-              const SizedBox(height: 20),
-              Row(
-                mainAxisAlignment: MainAxisAlignment.end,
-                children: [
-                  DesktopDialogButton(
-                    label: upgrade ? 'Turn off star' : 'Just star',
-                    onPress:
-                        () => Navigator.of(
-                          dialogContext,
-                        ).pop(upgrade ? _StarAnswer.off : _StarAnswer.quiet),
-                  ),
-                  const SizedBox(width: 8),
-                  DesktopDialogButton(
-                    label: 'Notify me',
-                    tone: DesktopDialogButtonTone.primary,
-                    onPress:
-                        () =>
-                            Navigator.of(dialogContext).pop(_StarAnswer.notify),
-                  ),
-                ],
-              ),
-            ],
+          child: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Text(
+                  upgrade
+                      ? 'Get notifications for this repertoire?'
+                      : 'Star your repertoire',
+                  style: RepertoireType.heading,
+                ),
+                const SizedBox(height: 10),
+                const Text(
+                  'Notify me sends a push to the ChessEver app on your phone '
+                  'when a new game reaches an opening or position you saved.',
+                  style: RepertoireType.note,
+                ),
+                const SizedBox(height: 20),
+                Wrap(
+                  alignment: WrapAlignment.end,
+                  spacing: 8,
+                  runSpacing: 8,
+                  children: [
+                    DesktopDialogButton(
+                      label: upgrade ? 'Turn off star' : 'Just star',
+                      onPress:
+                          () => Navigator.of(
+                            dialogContext,
+                          ).pop(upgrade ? _StarAnswer.off : _StarAnswer.quiet),
+                    ),
+                    DesktopDialogButton(
+                      label: 'Notify me',
+                      tone: DesktopDialogButtonTone.primary,
+                      onPress:
+                          () => Navigator.of(
+                            dialogContext,
+                          ).pop(_StarAnswer.notify),
+                    ),
+                  ],
+                ),
+              ],
+            ),
           ),
         ),
   );
@@ -185,6 +193,17 @@ class _RepertoireStarButtonState extends ConsumerState<RepertoireStarButton> {
         'A push reaches your phone for each new game. Press to unstar.',
       ),
     };
+    if (widget.compact) {
+      return PhoneEventButton(
+        label: tooltip,
+        icon: Icon(
+          icon,
+          size: 24,
+          color: star == RepertoireStarChoice.off ? kWhiteColor : kPrimaryColor,
+        ),
+        onPress: _toggle,
+      );
+    }
     return DesktopToolbarPillButton(
       label: label,
       icon: icon,

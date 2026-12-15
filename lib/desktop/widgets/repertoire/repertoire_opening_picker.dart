@@ -6,8 +6,12 @@ import 'package:forui/forui.dart';
 
 import 'package:chessever/desktop/repertoire/my_repertoire_provider.dart';
 import 'package:chessever/desktop/repertoire/repertoire_entry.dart';
+import 'package:chessever/desktop/events/phone_event_header.dart';
+import 'package:chessever/desktop/shell/compact_web_layout.dart';
+import 'package:chessever/desktop/widgets/repertoire/phone_repertoire_editor.dart';
 import 'package:chessever/desktop/widgets/desktop_dialog.dart';
 import 'package:chessever/desktop/widgets/desktop_dialog_button.dart';
+import 'package:chessever/desktop/widgets/desktop_search_field.dart';
 import 'package:chessever/desktop/widgets/desktop_tappable.dart';
 import 'package:chessever/desktop/widgets/repertoire/repertoire_ui.dart';
 import 'package:chessever/desktop/widgets/spring_scroll_physics.dart';
@@ -15,6 +19,8 @@ import 'package:chessever/theme/app_theme.dart';
 import 'package:chessever/utils/eco_openings.dart';
 import 'package:chessever/widgets/search/eco_browse_tree.dart';
 import 'package:chessever/widgets/search/opening_search_suggestion.dart';
+
+part 'phone_repertoire_openings.dart';
 
 /// Picks openings to save, as many as the reader ticks. With the field empty
 /// it browses the whole opening tree ([ecoFilterBrowseTree], the phone's
@@ -29,12 +35,18 @@ Future<List<OpeningSearchSelection>> showRepertoireOpeningPicker(
   BuildContext context, {
   Set<String> savedIds = const {},
   int? room,
-}) async =>
-    await showDesktopDialog<List<OpeningSearchSelection>>(
-      context,
-      builder: (_) => RepertoireOpeningPicker(savedIds: savedIds, room: room),
-    ) ??
-    const [];
+}) async {
+  final compact = isCompactWebLayout(context);
+  return await showDesktopDialog<List<OpeningSearchSelection>>(
+        context,
+        builder:
+            (_) => CompactWebLayout(
+              enabled: compact,
+              child: RepertoireOpeningPicker(savedIds: savedIds, room: room),
+            ),
+      ) ??
+      const [];
+}
 
 /// The body of [showRepertoireOpeningPicker].
 class RepertoireOpeningPicker extends StatefulWidget {
@@ -97,6 +109,10 @@ class _RepertoireOpeningPickerState extends State<RepertoireOpeningPicker> {
   final _fieldFocus = FocusNode(debugLabel: 'Opening search');
   final _treeFocus = FocusNode(debugLabel: 'Opening tree');
   final _scroll = ScrollController();
+  final _phoneSearch = GlobalKey();
+  final _phoneLine = PhoneRepertoireLine();
+  final _collapsedVolumes = <String>{};
+  OpeningSearchSuggestion? _chosen;
 
   /// Ticked openings by suggestion id, in the order they were ticked.
   final _selected = <String, OpeningSearchSuggestion>{};
@@ -174,6 +190,7 @@ class _RepertoireOpeningPickerState extends State<RepertoireOpeningPicker> {
         final roots = _tree[letter];
         if (roots == null || roots.isEmpty) continue;
         rows.add(_Row.volume(letter));
+        if (_collapsedVolumes.contains(letter)) continue;
         for (final root in roots) {
           _appendBrowse(rows, root, null, -1, selectedLines);
         }
@@ -381,7 +398,11 @@ class _RepertoireOpeningPickerState extends State<RepertoireOpeningPicker> {
               ? _rows.firstWhere((row) => row.matched, orElse: _firstRow).id
               : null;
     });
-    if (_scroll.hasClients) _scroll.jumpTo(0);
+    if (_phoneSearch.currentContext case final search?) {
+      Scrollable.ensureVisible(search);
+    } else if (_scroll.hasClients) {
+      _scroll.jumpTo(0);
+    }
   }
 
   _Row _firstRow() => _rows.firstWhere(
@@ -459,8 +480,17 @@ class _RepertoireOpeningPickerState extends State<RepertoireOpeningPicker> {
   void _revealRow(int index) {
     if (!_scroll.hasClients) return;
     final position = _scroll.position;
-    final top = index * _rowExtent;
-    final bottom = top + _rowExtent;
+    final phone = _phoneSearch.currentContext != null;
+    final extent = phone ? _phoneRowExtent : _rowExtent;
+    final start =
+        phone
+            ? position.maxScrollExtent +
+                position.viewportDimension -
+                _rows.length * extent -
+                12
+            : 0.0;
+    final top = start + index * extent;
+    final bottom = top + extent;
     if (top < position.pixels) {
       _scroll.jumpTo(top);
     } else if (bottom > position.pixels + position.viewportDimension) {
@@ -524,7 +554,9 @@ class _RepertoireOpeningPickerState extends State<RepertoireOpeningPicker> {
       return KeyEventResult.handled;
     }
     // The field keeps its caret keys, space and Enter (onSubmitted).
-    if (!_treeFocus.hasFocus) return KeyEventResult.ignored;
+    if (!_treeFocus.hasFocus || _fieldFocus.hasFocus) {
+      return KeyEventResult.ignored;
+    }
     if (key == LogicalKeyboardKey.arrowLeft) {
       _collapseOrParent();
       return KeyEventResult.handled;
@@ -567,6 +599,35 @@ class _RepertoireOpeningPickerState extends State<RepertoireOpeningPicker> {
 
   @override
   Widget build(BuildContext context) {
+    if (isCompactWebLayout(context)) {
+      return _phonePicker(
+        changeLine:
+            () => setState(() {
+              _chosen = null;
+              _roomFull = false;
+              if (_query.isNotEmpty) {
+                _field.clear();
+                _query = '';
+                _results = const [];
+                _rows = _buildRows();
+              }
+              _cursorId = null;
+            }),
+        choose:
+            (suggestion) => setState(() {
+              _chosen = suggestion;
+              if (!_phoneLine.retained) _phoneLine.load(suggestion.movePath);
+              _scroll.jumpTo(0);
+            }),
+        fold:
+            (letter) => setState(() {
+              if (!_collapsedVolumes.add(letter)) {
+                _collapsedVolumes.remove(letter);
+              }
+              _rows = _buildRows();
+            }),
+      );
+    }
     final count = _selected.length;
     return RepertoireDialogFrame(
       width: 780,

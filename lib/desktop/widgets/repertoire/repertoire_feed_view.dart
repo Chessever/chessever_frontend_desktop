@@ -3,7 +3,10 @@ import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
+import 'package:intl/intl.dart';
 
+import 'package:chessever/desktop/events/phone_event_header.dart';
+import 'package:chessever/desktop/events/phone_games.dart' show isPhoneLiveGame;
 import 'package:chessever/desktop/panes/desktop_smart_event_pane.dart'
     show formatSmartEventDayLabel;
 import 'package:chessever/desktop/repertoire/my_repertoire_provider.dart';
@@ -11,27 +14,37 @@ import 'package:chessever/desktop/repertoire/repertoire_actions.dart';
 import 'package:chessever/desktop/repertoire/repertoire_entry.dart';
 import 'package:chessever/desktop/repertoire/repertoire_feed.dart';
 import 'package:chessever/desktop/repertoire/repertoire_match.dart';
+import 'package:chessever/desktop/shell/compact_web_layout.dart';
+import 'package:chessever/desktop/shell/phone_scroll_actions.dart';
+import 'package:chessever/desktop/shell/phone_web_home.dart'
+    show PhoneGlassButton;
+import 'package:chessever/desktop/state/desktop_tabs.dart';
 import 'package:chessever/desktop/widgets/desktop_context_menu.dart';
 import 'package:chessever/desktop/widgets/desktop_date_group_card.dart';
 import 'package:chessever/desktop/widgets/desktop_dialog.dart';
 import 'package:chessever/desktop/widgets/desktop_dialog_button.dart';
 import 'package:chessever/desktop/widgets/desktop_game_card.dart'
-    show DesktopCardLayout;
+    show DesktopCardLayout, GamesListViewModeDesktopX;
 import 'package:chessever/desktop/widgets/desktop_game_filter_dialog.dart';
 import 'package:chessever/desktop/widgets/desktop_position_games_table.dart';
 import 'package:chessever/desktop/widgets/desktop_scroll_controller.dart';
 import 'package:chessever/desktop/widgets/desktop_spinner.dart';
+import 'package:chessever/desktop/widgets/desktop_tappable.dart';
 import 'package:chessever/desktop/widgets/desktop_toast.dart';
 import 'package:chessever/desktop/widgets/desktop_toolbar_pill_button.dart';
 import 'package:chessever/desktop/widgets/live_cards_scroll_pause.dart';
+import 'package:chessever/desktop/widgets/phone_discovery.dart';
 import 'package:chessever/desktop/widgets/repertoire/repertoire_ui.dart';
 import 'package:chessever/desktop/widgets/spring_scroll_physics.dart';
 import 'package:chessever/desktop/widgets/tournament_games_view.dart'
     show LiveDesktopGameCard, openTournamentGameTab;
 import 'package:chessever/repository/gamebase/search/gamebase_search_models.dart';
 import 'package:chessever/screens/tour_detail/games_tour/models/games_tour_model.dart';
+import 'package:chessever/screens/tour_detail/games_tour/providers/games_list_view_mode_provider.dart';
 import 'package:chessever/theme/app_theme.dart';
 import 'package:chessever/widgets/game_filter/game_filter_model.dart';
+
+part 'phone_repertoire_feed.dart';
 
 /// How often a feed on screen reads its newest day again (the phone's
 /// "about every 30 seconds").
@@ -47,6 +60,7 @@ class RepertoireFeedView extends ConsumerStatefulWidget {
     required this.filters,
     required this.open,
     required this.onOpenSaved,
+    this.active = true,
   }) : entry = null,
        onRemove = null,
        onBack = null;
@@ -59,6 +73,7 @@ class RepertoireFeedView extends ConsumerStatefulWidget {
     required this.open,
     required VoidCallback this.onRemove,
     this.onBack,
+    this.active = true,
   }) : entries = null,
        onOpenSaved = null;
 
@@ -76,6 +91,9 @@ class RepertoireFeedView extends ConsumerStatefulWidget {
   /// Whether the games may be shown ([repertoireUnionGamesOpen],
   /// [repertoireEntryGamesOpen]).
   final bool open;
+
+  /// Offscreen pages can keep their scroll offset without refreshing boards.
+  final bool active;
 
   final VoidCallback? onRemove;
 
@@ -132,7 +150,10 @@ class _RepertoireFeedViewState extends ConsumerState<RepertoireFeedView>
     super.initState();
     _refresh = Timer.periodic(kRepertoireRefreshInterval, (_) {
       // Only a feed the reader can see reads again.
-      if (!mounted || !widget.open || !TickerMode.valuesOf(context).enabled) {
+      if (!mounted ||
+          !widget.active ||
+          !widget.open ||
+          !TickerMode.valuesOf(context).enabled) {
         return;
       }
       unawaited(ref.read(repertoireFeedProvider(_key).notifier).refresh());
@@ -176,12 +197,12 @@ class _RepertoireFeedViewState extends ConsumerState<RepertoireFeedView>
 
   Future<void> _pickSort(Offset at) async {
     final current = widget.filters.sorts.firstOrNull;
-    final choice = await showDesktopContextMenu<_SortChoice>(
+    final choice = await showDesktopContextMenu<RepertoireSortChoice>(
       context: context,
       position: at,
       width: 220,
       entries: [
-        for (final choice in _SortChoice.values)
+        for (final choice in RepertoireSortChoice.values)
           DesktopContextMenuItem(
             value: choice,
             icon:
@@ -214,6 +235,12 @@ class _RepertoireFeedViewState extends ConsumerState<RepertoireFeedView>
   }
 
   void _openOlderGames(String fen, String title) {
+    if (isCompactWebLayout(context)) {
+      unawaited(
+        showDesktopDialog<void>(context, child: _PhoneHistory(fen: fen)),
+      );
+      return;
+    }
     unawaited(
       showDesktopDialog<void>(
         context,
@@ -271,6 +298,7 @@ class _RepertoireFeedViewState extends ConsumerState<RepertoireFeedView>
   Widget build(BuildContext context) {
     final view = RepertoireFeedFilter.of(widget.filters);
     final entry = widget.entry;
+    final phone = isCompactWebLayout(context);
     final header =
         entry == null
             ? _WholeHeader(
@@ -293,7 +321,10 @@ class _RepertoireFeedViewState extends ConsumerState<RepertoireFeedView>
         physics: const DesktopScrollPhysics(),
         padding: const EdgeInsets.fromLTRB(24, 0, 24, 32),
         children: [
-          header,
+          if (!phone)
+            header
+          else if (entry != null)
+            _PhoneEntryStrip(entry: entry, onRemove: widget.onRemove!),
           const SizedBox(height: 24),
           _LockedGames(
             whole: entry == null,
@@ -305,12 +336,14 @@ class _RepertoireFeedViewState extends ConsumerState<RepertoireFeedView>
     }
     final key = _key;
     final state = ref.watch(repertoireFeedProvider(key));
+    final active = widget.active && TickerMode.valuesOf(context).enabled;
     return NotificationListener<ScrollUpdateNotification>(
       onNotification: (notification) {
-        if (notification.depth != 0) return false;
+        if (!active || notification.depth != 0) return false;
         markLiveCardsScrolling();
         if (notification.metrics.extentAfter < 600 &&
             state.hasMore &&
+            (!phone || state.error == null) &&
             !state.loadingOlder &&
             !state.loading) {
           unawaited(ref.read(repertoireFeedProvider(key).notifier).loadOlder());
@@ -319,6 +352,18 @@ class _RepertoireFeedViewState extends ConsumerState<RepertoireFeedView>
       },
       child: LayoutBuilder(
         builder: (context, constraints) {
+          if (phone) {
+            return _PhoneRepertoireFeed(
+              key: ValueKey((widget.account, entry?.id, key)),
+              feed: widget,
+              feedKey: key,
+              data: state,
+              active: active,
+              scroll: _scroll,
+              onOpen: _openGame,
+              onHistory: _openOlderGames,
+            );
+          }
           const gutter = 24.0;
           const spacing = 8.0;
           const minTileWidth = 248.0;
@@ -348,7 +393,7 @@ class _RepertoireFeedViewState extends ConsumerState<RepertoireFeedView>
                     if (!liveIds.contains(game.gameId)) game,
                 ]
                 case final games when games.isNotEmpty)
-              (label: _SortChoice.of(view.sort).label, games: games),
+              (label: RepertoireSortChoice.of(view.sort).label, games: games),
           ];
           final history = entry?.historyFen;
           return CustomScrollView(
@@ -414,22 +459,23 @@ class _RepertoireFeedViewState extends ConsumerState<RepertoireFeedView>
                       crossAxisSpacing: spacing,
                       childAspectRatio: 0.95,
                     ),
-                    delegate: SliverChildBuilderDelegate((context, index) {
-                      final game = groups[i].games[index];
-                      return LiveDesktopGameCard(
-                        key: ValueKey<String>('repertoire:${game.gameId}'),
-                        game: game,
-                        tournamentTitle:
-                            game.tourName ?? game.eventName ?? 'Repertoire',
-                        routeTitle: widget.entry?.title ?? 'Repertoire',
-                        routeGames: route,
-                        layout: DesktopCardLayout.grid,
-                        onTap: () => _openGame(game, route),
-                      );
-                    },
-                    childCount: groups[i].games.length,
-                    addAutomaticKeepAlives: false,
-                  ),
+                    delegate: SliverChildBuilderDelegate(
+                      (context, index) {
+                        final game = groups[i].games[index];
+                        return LiveDesktopGameCard(
+                          key: ValueKey<String>('repertoire:${game.gameId}'),
+                          game: game,
+                          tournamentTitle:
+                              game.tourName ?? game.eventName ?? 'Repertoire',
+                          routeTitle: widget.entry?.title ?? 'Repertoire',
+                          routeGames: route,
+                          layout: DesktopCardLayout.grid,
+                          onTap: () => _openGame(game, route),
+                        );
+                      },
+                      childCount: groups[i].games.length,
+                      addAutomaticKeepAlives: false,
+                    ),
                   ),
                 ),
               ],
@@ -485,7 +531,7 @@ class _RepertoireFeedViewState extends ConsumerState<RepertoireFeedView>
 }
 
 /// The phone's single-key sorts, as the feed offers them.
-enum _SortChoice {
+enum RepertoireSortChoice {
   newest('Newest first', null),
   oldest(
     'Oldest first',
@@ -502,7 +548,7 @@ enum _SortChoice {
     ),
   );
 
-  const _SortChoice(this.label, this.criterion);
+  const RepertoireSortChoice(this.label, this.criterion);
 
   final String label;
   final GameSortCriterion? criterion;
@@ -511,7 +557,7 @@ enum _SortChoice {
       sort?.field == criterion?.field &&
       sort?.direction == criterion?.direction;
 
-  static _SortChoice of(GameSortCriterion? sort) =>
+  static RepertoireSortChoice of(GameSortCriterion? sort) =>
       values.where((choice) => choice.matches(sort)).firstOrNull ??
       (sort == null ? newest : strongest);
 }
@@ -542,7 +588,7 @@ class _ViewControls extends StatelessWidget {
         Builder(
           builder:
               (buttonContext) => DesktopToolbarPillButton(
-                label: _SortChoice.of(view.sort).label,
+                label: RepertoireSortChoice.of(view.sort).label,
                 icon: Icons.swap_vert_rounded,
                 tooltip: 'Order of the games',
                 onPress: () {

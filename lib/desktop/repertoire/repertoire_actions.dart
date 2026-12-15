@@ -80,8 +80,9 @@ bool repertoireIsFull(WidgetRef ref, String? scope) =>
 /// id, or null.
 Future<String?> addRepertoireOpening(
   BuildContext context,
-  WidgetRef ref,
-) async {
+  WidgetRef ref, {
+  ValueChanged<String>? onSeeGames,
+}) async {
   final scope = repertoireScope(ref);
   if (repertoireIsFull(ref, scope)) {
     await ref.read(repertoirePremiumPromptProvider)(
@@ -129,6 +130,8 @@ Future<String?> addRepertoireOpening(
     showDesktopToast(
       context,
       saved == 1 ? 'Opening added' : '$saved openings added',
+      actionLabel: onSeeGames == null ? null : 'See games',
+      onAction: onSeeGames == null ? null : () => onSeeGames(lastId!),
     );
   } else if (failed == 0 && !limited) {
     showDesktopToast(context, 'That opening is already in your repertoire.');
@@ -159,6 +162,7 @@ Future<String?> addRepertoirePosition(
   String? fen,
   List<String> moves = const [],
   String? suggestedTitle,
+  ValueChanged<String>? onSeeGames,
 }) async {
   final scope = repertoireScope(ref);
   if (repertoireIsFull(ref, scope)) {
@@ -192,7 +196,12 @@ Future<String?> addRepertoirePosition(
   switch (result) {
     case PositionSave.saved:
       WebEvent.repertoireSave.track(WebPlacement.library);
-      showDesktopToast(context, 'Position added to Repertoire');
+      showDesktopToast(
+        context,
+        'Position added to Repertoire',
+        actionLabel: onSeeGames == null ? null : 'See games',
+        onAction: onSeeGames == null ? null : () => onSeeGames(position.id),
+      );
       return position.id;
     case PositionSave.duplicate:
       showDesktopToast(context, 'That position is already in your repertoire.');

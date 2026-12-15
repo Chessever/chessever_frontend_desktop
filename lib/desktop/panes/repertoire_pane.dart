@@ -2,16 +2,27 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:forui/forui.dart' show FIcons;
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
+import 'package:chessever/desktop/events/phone_event_header.dart';
+import 'package:chessever/desktop/events/phone_event_swipe.dart';
 import 'package:chessever/desktop/repertoire/my_repertoire_provider.dart';
 import 'package:chessever/desktop/repertoire/repertoire_actions.dart';
 import 'package:chessever/desktop/repertoire/repertoire_entry.dart';
 import 'package:chessever/desktop/repertoire/repertoire_positions_provider.dart';
 import 'package:chessever/desktop/repertoire/repertoire_sync_status.dart';
+import 'package:chessever/desktop/shell/compact_web_layout.dart';
+import 'package:chessever/desktop/shell/phone_web_home.dart';
+import 'package:chessever/desktop/state/desktop_smart_games.dart'
+    show desktopSmartRatingLevels;
+import 'package:chessever/desktop/state/desktop_tabs.dart';
 import 'package:chessever/desktop/widgets/desktop_context_menu.dart';
 import 'package:chessever/desktop/widgets/desktop_segmented_tabs.dart';
+import 'package:chessever/desktop/widgets/desktop_tappable.dart';
+import 'package:chessever/desktop/widgets/desktop_toast.dart';
 import 'package:chessever/desktop/widgets/desktop_toolbar_pill_button.dart';
+import 'package:chessever/desktop/widgets/repertoire/phone_repertoire_saved.dart';
 import 'package:chessever/desktop/widgets/repertoire/repertoire_feed_view.dart';
 import 'package:chessever/desktop/widgets/repertoire/repertoire_saved_list.dart';
 import 'package:chessever/desktop/widgets/repertoire/repertoire_star_button.dart';
@@ -19,7 +30,10 @@ import 'package:chessever/desktop/widgets/repertoire/repertoire_ui.dart';
 import 'package:chessever/providers/auth_state_provider.dart';
 import 'package:chessever/revenue_cat_service/subscribe_state.dart';
 import 'package:chessever/theme/app_theme.dart';
+import 'package:chessever/widgets/game_filter/game_filter_model.dart';
 import 'package:chessever/widgets/search/eco_browse_tree.dart';
+
+part 'phone_repertoire.dart';
 
 /// Below this width Repertoire is one column with Games and Saved as
 /// segments, as on the phone; above it the saved list stands beside the
@@ -105,8 +119,9 @@ class _RepertoireViewState extends ConsumerState<_RepertoireView> {
   /// A link or push named an entry: show it. One no longer saved leaves the
   /// pane where it is.
   void _takeFocusRequest() {
+    if (!mounted) return;
     final request = ref.read(repertoireFocusRequestProvider);
-    if (request == null || !mounted) return;
+    if (request == null) return;
     ref.read(repertoireFocusRequestProvider.notifier).state = null;
     final key = request.positionKey?.trim();
     final eco = request.ecoCode?.trim().toUpperCase();
@@ -254,15 +269,31 @@ class _RepertoireViewState extends ConsumerState<_RepertoireView> {
     // the selection: back to the whole repertoire.
     var selected = entries.where((entry) => entry.id == _selected).firstOrNull;
     if (_selected != null && selected == null) {
-      selected = null;
+      final missing = _selected;
       WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (mounted && _selected != null) setState(() => _selected = null);
+        if (mounted && _selected == missing) setState(() => _selected = null);
       });
     }
     final unionOpen = repertoireUnionGamesOpen(
       hasOpenings: repertoire.openings.isNotEmpty,
       subscribed: subscribed,
     );
+    if (isCompactWebLayout(context)) {
+      return Focus(
+        onKeyEvent: _onKey,
+        child: _PhoneRepertoire(
+          account: widget.account,
+          entries: entries,
+          filters: repertoire.filters,
+          selected: selected,
+          subscribed: subscribed,
+          unionOpen: unionOpen,
+          onSelect: _select,
+          onRemove: _remove,
+          onRemoveMany: _removeMany,
+        ),
+      );
+    }
     // The landing, as on the phone: the whole repertoire when its games
     // are open; otherwise a saved position's free games when there is one.
     if (!_picked && selected == null && !unionOpen) {
