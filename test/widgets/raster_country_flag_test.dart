@@ -180,4 +180,22 @@ void main() {
     );
     image.dispose();
   });
+
+  testWidgets('reuses cached .si bytes across different display sizes', (
+    tester,
+  ) async {
+    final small = await providerFor(tester, code: 'US', width: 16, height: 11);
+    final medium = await providerFor(tester, code: 'US', width: 24, height: 17);
+    final bundle = _CountingBundle();
+    final config = ImageConfiguration(bundle: bundle, devicePixelRatio: 2);
+    final images = await tester.runAsync(
+      () => Future.wait([_resolve(small, config), _resolve(medium, config)]),
+    );
+    expect(bundle.loads, 1);
+    expect(images![0].image.width, 32);
+    expect(images[1].image.width, 48);
+    for (final image in images) {
+      image.dispose();
+    }
+  });
 }

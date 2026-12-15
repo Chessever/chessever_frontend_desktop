@@ -52,9 +52,54 @@ BroadcastVideoPlayerRetention resolveBroadcastVideoPlayerRetention({
   return BroadcastVideoPlayerRetention.show;
 }
 
-/// A new embed document is fetched only when the URL actually changes.
-/// Returning to a tab with the same stream must not call `loadRequest`.
+/// Identity of the live stream currently loaded in the player. Two rounds of
+/// the same tournament often point at the exact same broadcast stream (same
+/// provider + stream URL) under different round-scoped embed paths; keeping
+/// that identity lets the panel avoid reloading the iframe across round/game
+/// switches when the underlying live stream has not changed.
+class BroadcastVideoStreamIdentity {
+  const BroadcastVideoStreamIdentity({
+    required this.provider,
+    required this.url,
+    required this.isAnalysis,
+  });
+
+  final Object provider;
+  final String url;
+  final bool isAnalysis;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is BroadcastVideoStreamIdentity &&
+          provider == other.provider &&
+          url == other.url &&
+          isAnalysis == other.isAnalysis;
+
+  @override
+  int get hashCode => Object.hash(provider, url, isAnalysis);
+}
+
+/// A new embed document is fetched only when the URL actually changes — and
+/// when switching rounds/games within the same event, an already-playing live
+/// broadcast stream with the exact same provider + URL stays mounted instead
+/// of reloading the iframe.
 bool shouldReloadBroadcastVideoEmbed({
   required String? loadedEmbedUrl,
   required String nextEmbedUrl,
-}) => loadedEmbedUrl != nextEmbedUrl;
+  BroadcastVideoStreamIdentity? loadedStreamIdentity,
+  BroadcastVideoStreamIdentity? nextStreamIdentity,
+  bool frameFailed = false,
+}) {
+  if (loadedEmbedUrl == nextEmbedUrl) return false;
+  if (loadedEmbedUrl != null &&
+      !frameFailed &&
+      loadedStreamIdentity != null &&
+      nextStreamIdentity != null &&
+      !loadedStreamIdentity.isAnalysis &&
+      !nextStreamIdentity.isAnalysis &&
+      loadedStreamIdentity == nextStreamIdentity) {
+    return false;
+  }
+  return true;
+}

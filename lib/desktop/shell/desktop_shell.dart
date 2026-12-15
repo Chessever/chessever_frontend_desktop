@@ -20,7 +20,6 @@ import 'package:chessever/desktop/shell/desktop_activity_row.dart';
 import 'package:chessever/desktop/services/desktop_shutdown_coordinator.dart';
 import 'package:chessever/desktop/services/import_jobs/import_dock.dart';
 import 'package:chessever/desktop/state/import_jobs.dart';
-import 'package:chessever/desktop/state/desktop_web_board_position.dart';
 import 'package:chessever/desktop/panes/inbox_pane.dart';
 import 'dart:async';
 
@@ -1539,18 +1538,12 @@ Widget resolveDesktopTabContent(
         child: InboxPane(tabId: tab.id),
       );
     case TabKind.board:
-      return Consumer(
-        builder: (context, ref, _) {
-          final epoch = ref.watch(
-            desktopWebBoardRestorationEpochProvider.select(
-              (epochs) => epochs[tab.id] ?? 0,
-            ),
-          );
-          return BoardPane(
-            key: ValueKey('${tab.id}:browser-history:$epoch'),
-            tabId: tab.id,
-          );
-        },
+      // Keep one mounted BoardPane per tab across browser Back/Forward so the
+      // games rail, engine, and live video iframe survive history jumps;
+      // BoardPane observes desktopWebBoardRestorationEpochProvider in place.
+      return BoardPane(
+        key: ValueKey('desktop-board:${tab.id}'),
+        tabId: tab.id,
       );
     case TabKind.tournaments:
       return TournamentsPane(tabId: tab.id);

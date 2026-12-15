@@ -277,6 +277,8 @@ async function serveMounted(request, url, env, ctx) {
 }
 
 const MAX_REDIRECTS = 3;
+// Keep slow or hung image origins from wedging browser/Worker sockets.
+const IMAGE_RELAY_TIMEOUT_MS = 10_000;
 
 // Only https on the default port, an allowlisted host, and no credentials.
 function allowedTarget(target) {
@@ -313,32 +315,48 @@ async function relayImage(request, url, ctx) {
   // an open redirect on a relayed host cannot point the relay elsewhere.
   let upstream;
   for (let hop = 0; ; hop++) {
-    upstream = await fetch(target.toString(), {
-      redirect: 'manual',
-      // Some hosts' bot protection refuses a request with no User-Agent.
-      headers: {
-        Accept: 'image/*',
-        'User-Agent': 'Mozilla/5.0 (compatible; ChessEverImageRelay/1.0; +https://chessever.com)',
-      },
-      cf: { cacheEverything: true, cacheTtl: CACHE_SECONDS },
-    });
+    try {
+      upstream = await fetch(target.toString(), {
+        redirect: 'manual',
+        signal: AbortSignal.timeout(IMAGE_RELAY_TIMEOUT_MS),
+        // Some hosts' bot protection refuses a request with no User-Agent.
+        headers: {
+          Accept: 'image/*',
+          'User-Agent': 'Mozilla/5.0 (compatible; ChessEverImageRelay/1.0; +https://chessever.com)',
+        },
+        cf: { cacheEverything: true, cacheTtl: CACHE_SECONDS },
+      });
+    } catch (error) {
+      const timedOut = error?.name === 'TimeoutError' || error?.name === 'AbortError';
+      return new Response(timedOut ? 'Image upstream timed out' : null, {
+        status: timedOut ? 504 : 502,
+        headers: { 'Cache-Control': 'no-store' },
+      });
+    }
     if (upstream.status < 300 || upstream.status >= 400) break;
     const location = upstream.headers.get('Location');
+    await upstream.body?.cancel();
     if (!location || hop >= MAX_REDIRECTS) {
-      return new Response(null, { status: 502 });
+      return new Response(null, { status: 502, headers: { 'Cache-Control': 'no-store' } });
     }
     try {
       target = new URL(location, target);
     } catch {
-      return new Response(null, { status: 502 });
+      return new Response(null, { status: 502, headers: { 'Cache-Control': 'no-store' } });
     }
     if (!allowedTarget(target)) {
       return new Response('Image host not allowed', { status: 403 });
     }
   }
   const type = upstream.headers.get('Content-Type') ?? '';
-  if (!upstream.ok) return new Response(null, { status: upstream.status });
-  if (!type.startsWith('image/')) return new Response(null, { status: 415 });
+  if (!upstream.ok) {
+    await upstream.body?.cancel();
+    return new Response(null, { status: upstream.status, headers: { 'Cache-Control': 'no-store' } });
+  }
+  if (!type.startsWith('image/')) {
+    await upstream.body?.cancel();
+    return new Response(null, { status: 415, headers: { 'Cache-Control': 'no-store' } });
+  }
 
   const response = new Response(upstream.body, {
     headers: {

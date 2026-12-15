@@ -165,5 +165,66 @@ void main() {
         isTrue,
       );
     });
+
+    test(
+      'does not reload when round changes but live broadcast stream identity matches',
+      () {
+        const liveStream = BroadcastVideoStreamIdentity(
+          provider: 'kick',
+          url: 'https://kick.com/gmhikaru',
+          isAnalysis: false,
+        );
+        expect(
+          shouldReloadBroadcastVideoEmbed(
+            loadedEmbedUrl:
+                'https://chessever.com/embed/video/round/r1/s1?autoplay=1',
+            nextEmbedUrl:
+                'https://chessever.com/embed/video/round/r2/s1?autoplay=1',
+            loadedStreamIdentity: liveStream,
+            nextStreamIdentity: liveStream,
+          ),
+          isFalse,
+        );
+      },
+    );
+
+    test(
+      'reloads when switching to a different live stream URL or after frame failure',
+      () {
+        const streamA = BroadcastVideoStreamIdentity(
+          provider: 'kick',
+          url: 'https://kick.com/gmhikaru',
+          isAnalysis: false,
+        );
+        const streamB = BroadcastVideoStreamIdentity(
+          provider: 'twitch',
+          url: 'https://twitch.tv/chess',
+          isAnalysis: false,
+        );
+        expect(
+          shouldReloadBroadcastVideoEmbed(
+            loadedEmbedUrl:
+                'https://chessever.com/embed/video/round/r1/s1?autoplay=1',
+            nextEmbedUrl:
+                'https://chessever.com/embed/video/round/r2/s2?autoplay=1',
+            loadedStreamIdentity: streamA,
+            nextStreamIdentity: streamB,
+          ),
+          isTrue,
+        );
+        expect(
+          shouldReloadBroadcastVideoEmbed(
+            loadedEmbedUrl:
+                'https://chessever.com/embed/video/round/r1/s1?autoplay=1',
+            nextEmbedUrl:
+                'https://chessever.com/embed/video/round/r2/s1?autoplay=1',
+            loadedStreamIdentity: streamA,
+            nextStreamIdentity: streamA,
+            frameFailed: true,
+          ),
+          isTrue,
+        );
+      },
+    );
   });
 }

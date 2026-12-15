@@ -16,7 +16,7 @@ publish_to: 'none' # Remove this line if you wish to publish to pub.dev
 # https://developer.apple.com/library/archive/documentation/General/Reference/InfoPlistKeyReference/Articles/CoreFoundationKeys.html
 # In Windows, build-name is used as the major, minor, and patch parts
 # of the product and file versions while build-number is used as the build suffix.
-version: 23.7.9+886
+version: 23.7.10+887
 environment:
   sdk: ^3.7.2
 
@@ -68,6 +68,8 @@ dependencies:
   cached_network_image: ^3.4.1
   # ImageRenderMethodForWeb (not re-exported by cached_network_image).
   cached_network_image_platform_interface: ^4.1.1
+  # BaseCacheManager for the browser's bounded-timeout image cache manager.
+  flutter_cache_manager: ^3.4.1
 
 
   #supabase

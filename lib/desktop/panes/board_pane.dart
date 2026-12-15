@@ -948,6 +948,7 @@ class _BoardPaneSplitView extends StatelessWidget {
     required this.analysisToolbarWidth,
     required this.boardColumnFitWidth,
     required this.buildBroadcastVideo,
+    required this.broadcastVideoConfig,
     required this.canDockBroadcastVideo,
     required this.buildCompactBroadcastVideo,
     required this.compact,
@@ -964,6 +965,7 @@ class _BoardPaneSplitView extends StatelessWidget {
   final String? storageKey;
   final List<SplitChild> children;
   final Widget Function(double? maxPlayerHeight) buildBroadcastVideo;
+  final Object broadcastVideoConfig;
   final bool canDockBroadcastVideo;
   final CompactBoardVideoBuilder buildCompactBroadcastVideo;
   final bool compact;
@@ -1030,6 +1032,7 @@ class _BoardPaneSplitView extends StatelessWidget {
               children.first.label == 'Games',
           railHeight: constraints.maxHeight,
           buildPlayer: buildBroadcastVideo,
+          config: broadcastVideoConfig,
           child: content,
         );
         if (inRoundWall) {
@@ -1892,6 +1895,66 @@ class _BoardPaneContent extends HookConsumerWidget {
         hasUnseenMoves.value,
       ],
     );
+
+    // Browser Back/Forward restores the board tab's session in place without
+    // changing BoardPane's key, so the games rail, engine, and broadcast video
+    // iframe remain mounted and uninterrupted across history navigation.
+    final webRestorationEpoch = ref.watch(
+      desktopWebBoardRestorationEpochProvider.select(
+        (epochs) => activeTabId == null ? 0 : (epochs[activeTabId] ?? 0),
+      ),
+    );
+    final appliedWebRestorationEpoch = useRef<int>(webRestorationEpoch);
+    useEffect(() {
+      if (activeTabId == null ||
+          webRestorationEpoch == appliedWebRestorationEpoch.value) {
+        return null;
+      }
+      appliedWebRestorationEpoch.value = webRestorationEpoch;
+      // Invalidate any stale session write scheduled earlier this frame so it
+      // cannot overwrite the history entry we are about to restore.
+      boardSessionWriteToken.value++;
+      final session = ref.read(boardPaneSessionByTabIdProvider)[activeTabId];
+      if (session == null) {
+        lastAppliedPgn.value = null;
+        lastAppliedGameId.value = null;
+        lastAppliedInitialFenKey.value = null;
+        return null;
+      }
+      lastAppliedPgn.value = session.lastAppliedPgn;
+      lastAppliedGameId.value = session.lastAppliedGameId;
+      lastAppliedInitialFenKey.value = session.lastAppliedInitialFenKey;
+      Future.microtask(() {
+        if (!context.mounted) return;
+        boardCutEpoch.value++;
+        chessGame.value = session.game;
+        pointer.value = List<int>.of(session.pointer);
+        pgnHeaders.value = Map<String, String>.of(session.pgnHeaders);
+        flipped.value = session.flipped;
+        loadedFrom.value = session.loadedFrom;
+        dirtySinceLoad.value = session.dirtySinceLoad;
+        hasUnseenMoves.value = session.hasUnseenMoves;
+        undoStack.value = List<BoardUndoSnapshot>.of(session.undoStack);
+        lastSavedAnalysisPgn.value = session.lastSavedAnalysisPgn;
+        lastBroadcastPgn.value = session.lastBroadcastPgn;
+        savedSourceSeedPgn.value = session.savedSourceSeedPgn;
+        hasCommittedSave.value = session.hasCommittedSave;
+        cutBroadcastGameId.value = session.cutBroadcastGameId;
+        reportActivation.value = Object();
+        ownedClipboardActivation.value =
+            session.ownsClipboardPgn ? reportActivation.value : null;
+        reportRevealState.value = const GameReportRevealState();
+        suppressUserNagUndoSnapshot.value = true;
+        try {
+          ref
+              .read(userMoveNagsProvider.notifier)
+              .restoreTab(activeTabId, session.userNags);
+        } finally {
+          suppressUserNagUndoSnapshot.value = false;
+        }
+      });
+      return null;
+    }, [activeTabId, webRestorationEpoch]);
 
     // The board in the same form the close guard compares with the save.
     String boardPgnForSavedAnalysis() => exportGameToPgn(
@@ -6959,13 +7022,70 @@ class _BoardPaneContent extends HookConsumerWidget {
     // Broadcasts resolve from an event; author analyses can belong to any game.
     // An empty source list leaves no video UI on a detached board.
     final broadcastSourceGame = boardArgs?.sourceGame;
-    final broadcastTourId = (broadcastSourceGame?.tourId ?? '').trim();
-    final broadcastRoundId = (broadcastSourceGame?.roundId ?? '').trim();
+    final videoGameId =
+        boardArgs?.gameListSelectedId ?? boardArgs?.gameId ?? '';
+    final videoRailSummary =
+        videoGameId.isEmpty
+            ? null
+            : _findSummaryById(
+              boardArgs?.eventGames ?? const <TournamentGameSummary>[],
+              videoGameId,
+            );
+    final broadcastTourId =
+        (broadcastSourceGame?.tourId.trim().isNotEmpty == true
+                ? broadcastSourceGame!.tourId
+                : boardArgs?.eventGamesKey?.tourId.trim().isNotEmpty == true
+                ? boardArgs!.eventGamesKey!.tourId
+                : videoRailSummary?.tourId ?? '')
+            .trim();
+    final broadcastRoundId =
+        (broadcastSourceGame?.roundId.trim().isNotEmpty == true
+                ? broadcastSourceGame!.roundId
+                : boardArgs?.eventGamesKey?.selectedRoundId.trim().isNotEmpty ==
+                    true
+                ? boardArgs!.eventGamesKey!.selectedRoundId
+                : videoRailSummary?.roundId ?? '')
+            .trim();
     final broadcastEventId = (boardArgs?.eventBroadcastId ?? '').trim();
     final isBroadcastBoard =
         broadcastEventId.isNotEmpty || broadcastTourId.isNotEmpty;
-    final videoGameId =
-        boardArgs?.gameListSelectedId ?? boardArgs?.gameId ?? '';
+    // Key the video panel by event/tour (never by roundId) so switching games
+    // or auto-jumping into the next round keeps the live stream iframe mounted.
+    final broadcastPanelScopeKey =
+        broadcastEventId.isNotEmpty ? broadcastEventId : broadcastTourId;
+    final videoCompleted = const {
+      '1-0',
+      '0-1',
+      '1/2-1/2',
+    }.contains(pgnHeaders.value['Result']);
+    final videoGamePgn =
+        broadcastSourceGame != null && pgnHeaders.value['Result'] == '*'
+            ? null
+            : boardArgs?.pgn.trim().isNotEmpty == true
+            ? boardArgs!.pgn
+            : lastAppliedGameId.value == (boardArgs?.gameId ?? activeGameId)
+            ? lastAppliedPgn.value
+            : null;
+    final videoStorageId =
+        broadcastEventId.isEmpty
+            ? (broadcastTourId.isEmpty
+                ? 'analysis:${activeTabId ?? ''}'
+                : broadcastTourId)
+            : broadcastEventId;
+    final broadcastVideoConfig = (
+      activeTabId: activeTabId,
+      scopeKey: broadcastPanelScopeKey,
+      tourId: broadcastTourId,
+      roundId: broadcastRoundId,
+      gameId: videoGameId,
+      completed: videoCompleted,
+      gamePgn: videoGamePgn,
+      storageId: videoStorageId,
+      active: isForegroundSurface,
+      analysisLookup: analysisVideoLookup,
+      localVideoKey: localVideoKey,
+      localVideosSendForReview: videoSendsForReview,
+    );
     Widget buildBroadcastVideo(
       double? maxPlayerHeight, {
       bool surfaceSelected = true,
@@ -6973,30 +7093,14 @@ class _BoardPaneContent extends HookConsumerWidget {
       ValueChanged<bool>? onAvailabilityChanged,
     }) => BroadcastVideoPanel(
       key: ValueKey<String>(
-        'broadcast-video:${activeTabId ?? ''}:$broadcastTourId:$broadcastRoundId',
+        'broadcast-video:${activeTabId ?? ''}:$broadcastPanelScopeKey',
       ),
       tourId: broadcastTourId,
       gameId: videoGameId,
-      completed: const {
-        '1-0',
-        '0-1',
-        '1/2-1/2',
-      }.contains(pgnHeaders.value['Result']),
-      gamePgn:
-          broadcastSourceGame != null && pgnHeaders.value['Result'] == '*'
-              ? null
-              : boardArgs?.pgn.trim().isNotEmpty == true
-              ? boardArgs!.pgn
-              : lastAppliedGameId.value == (boardArgs?.gameId ?? activeGameId)
-              ? lastAppliedPgn.value
-              : null,
+      completed: videoCompleted,
+      gamePgn: videoGamePgn,
       roundId: broadcastRoundId.isEmpty ? null : broadcastRoundId,
-      tournamentStorageId:
-          broadcastEventId.isEmpty
-              ? (broadcastTourId.isEmpty
-                  ? 'analysis:${activeTabId ?? ''}'
-                  : broadcastTourId)
-              : broadcastEventId,
+      tournamentStorageId: videoStorageId,
       active: isForegroundSurface,
       maxPlayerHeight: maxPlayerHeight,
       surfaceSelected: surfaceSelected,
@@ -7259,6 +7363,7 @@ class _BoardPaneContent extends HookConsumerWidget {
             analysisToolbarWidth: analysisToolbarWidth,
             boardColumnFitWidth: boardColumnFitWidth,
             buildBroadcastVideo: buildBroadcastVideo,
+            broadcastVideoConfig: broadcastVideoConfig,
             buildCompactBroadcastVideo:
                 (selected, onClose, onAvailabilityChanged) =>
                     buildBroadcastVideo(
