@@ -96,33 +96,22 @@ class _GamesSearchArgs {
 
 // Top-level worker function for isolate
 List<GamesTourModel> _processGamesWorker(_GamesProcessingArgs args) {
-  // 1. Pre-parse numbers to avoid repeated regex operations during sort
-  final gameInfo = <String, (int, int)>{};
-
-  // Helper to extract numbers (copied here to be accessible in isolate)
-  int extractRound(String roundSlug) {
-    final match =
-        RegExp(r'round-?(\d+)', caseSensitive: false).firstMatch(roundSlug) ??
-        RegExp(r'(\d+)').firstMatch(roundSlug);
-    return int.tryParse(match?.group(1) ?? '0') ?? 0;
-  }
-
-  int extractGame(String roundSlug) {
-    final match = RegExp(
-      r'game-?(\d+)',
-      caseSensitive: false,
-    ).firstMatch(roundSlug);
-    return int.tryParse(match?.group(1) ?? '0') ?? 0;
-  }
-
+  // A whole round can share one slug. On web, compute runs on the UI thread.
+  final roundPattern = RegExp(r'round-?(\d+)', caseSensitive: false);
+  final numberPattern = RegExp(r'(\d+)');
+  final gamePattern = RegExp(r'game-?(\d+)', caseSensitive: false);
+  final orderBySlug = <String, (int, int)>{};
   for (final game in args.games) {
-    gameInfo[game.id] = (
-      extractRound(game.roundSlug),
-      extractGame(game.roundSlug),
+    final slug = game.roundSlug;
+    if (orderBySlug.containsKey(slug)) continue;
+    final round =
+        roundPattern.firstMatch(slug) ?? numberPattern.firstMatch(slug);
+    orderBySlug[slug] = (
+      int.tryParse(round?.group(1) ?? '0') ?? 0,
+      int.tryParse(gamePattern.firstMatch(slug)?.group(1) ?? '0') ?? 0,
     );
   }
 
-  // 2. Sort games
   final sortedGames = List<Games>.from(args.games);
   final pinnedOrder = <String, int>{
     for (var i = 0; i < args.pinnedIds.length; i++) args.pinnedIds[i]: i,
@@ -143,8 +132,8 @@ List<GamesTourModel> _processGamesWorker(_GamesProcessingArgs args) {
       }
     }
 
-    final (roundA, gameA) = gameInfo[a.id] ?? (0, 0);
-    final (roundB, gameB) = gameInfo[b.id] ?? (0, 0);
+    final (roundA, gameA) = orderBySlug[a.roundSlug]!;
+    final (roundB, gameB) = orderBySlug[b.roundSlug]!;
 
     // Second, sort by round number DESCENDING
     if (roundA != roundB) return roundB.compareTo(roundA);
@@ -160,7 +149,7 @@ List<GamesTourModel> _processGamesWorker(_GamesProcessingArgs args) {
     return 0;
   });
 
-  // 3. Map to models (heavy PGN parsing happens here inside fromGame)
+  // Map to models (heavy PGN parsing happens here inside fromGame)
   final models = <GamesTourModel>[];
   for (final g in sortedGames) {
     try {
@@ -330,19 +319,19 @@ class GamesTourScreenProvider
       previous,
       pins,
     ) {
+      // Pin reconciliation builds a new list on each read. Only changes to
+      // its contents or order affect the games shown.
+      final pinnedIds = pins.allPins;
+      if (listEquals(previous?.allPins, pinnedIds)) return;
       final current = state.valueOrNull;
 
       // If searching, keep the current search results and only update pins in state
       if (current?.isSearchMode ?? false) {
         if (mounted) {
-          state = AsyncValue.data(
-            current!.copyWith(pinnedGamedIs: pins.allPins),
-          );
+          state = AsyncValue.data(current!.copyWith(pinnedGamedIs: pinnedIds));
         }
       } else {
-        if (previous?.allPins != pins.allPins) {
-          _recompute();
-        }
+        _recompute(pinnedIdsOverride: pinnedIds);
       }
     });
   }
@@ -381,50 +370,16 @@ class GamesTourScreenProvider
       if (gamesAsync.isLoading) {
         return;
       }
-      final pins = ref.read(gamesPinprovider(aboutTourModel!.id));
-
       final allGames = gamesAsync.value ?? <Games>[];
-      final pinnedIds = pinnedIdsOverride ?? pins.allPins;
+      final pinnedIds =
+          pinnedIdsOverride ??
+          ref.read(gamesPinprovider(aboutTourModel!.id)).allPins;
 
       final current = state.valueOrNull;
       final isSearchMode =
           isSearchModeOverride ?? (current?.isSearchMode ?? false);
       final searchQuery = searchQueryOverride ?? current?.searchQuery;
 
-      // Pre-parse numbers to avoid repeated regex operations
-      final gameInfo = <String, (int, int)>{};
-      for (final game in allGames) {
-        final roundNum = _extractRoundNumber(game.roundSlug);
-        final gameNum = _extractGameNumber(game.roundSlug);
-        gameInfo[game.id] = (roundNum, gameNum);
-      }
-
-      final hasLiveGames = allGames.any((g) => g.status == "*");
-
-      // Find the upcoming round if no live games exist
-      int? upcomingRoundNumber;
-      if (!hasLiveGames && allGames.isNotEmpty) {
-        // Find the highest round number with all games finished
-        final roundNumbers =
-            gameInfo.values.map((info) => info.$1).toSet().toList()..sort();
-        if (roundNumbers.isNotEmpty) {
-          final maxRound = roundNumbers.last;
-          // The upcoming round is the next one
-          upcomingRoundNumber = maxRound + 1;
-
-          // Check if this round actually exists in our games
-          final upcomingRoundExists = allGames.any((g) {
-            final roundNum = gameInfo[g.id]?.$1 ?? 0;
-            return roundNum == upcomingRoundNumber;
-          });
-
-          if (!upcomingRoundExists) {
-            upcomingRoundNumber = null; // No upcoming round available
-          }
-        }
-      }
-
-      // Offload heavy sorting and mapping to background isolate
       final models = await compute(
         _processGamesWorker,
         _GamesProcessingArgs(

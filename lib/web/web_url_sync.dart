@@ -94,7 +94,7 @@ class WebUrlSync {
   static bool _waitingForEvent(ProviderContainer container) {
     final tab = container.read(desktopTabsProvider).active;
     return tab?.kind == TabKind.eventDetail &&
-        container.read(eventPreviewByTabProvider)[tab!.id]?.waitingFrom != null;
+        container.read(eventPreviewByTabProvider)[tab!.id]?.opening != null;
   }
 
   static bool _isBoardPath(String location) {

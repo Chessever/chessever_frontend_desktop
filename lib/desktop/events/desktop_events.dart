@@ -262,8 +262,12 @@ final eventLocationByTabProvider = StateProvider<Map<String, EventLocation>>(
   (_) => const {},
 );
 
+/// Home owns the group before the website has supplied its address. A featured
+/// game's tour is only a hint for the round list, never the selected section.
+typedef HomeEventOpening =
+    ({String from, String groupId, String? tourHint, String? round});
 typedef EventPagePreview =
-    ({EventCardData card, String? waitingFrom, String? primaryTour});
+    ({EventCardData card, HomeEventOpening? opening, String? primaryTour});
 
 final eventPreviewByTabProvider = StateProvider<Map<String, EventPagePreview>>(
   (_) => const {},
@@ -314,7 +318,7 @@ String openEventLocation(
                 ? ({...values}..remove(id))
                 : {
                   ...values,
-                  id: (card: card, waitingFrom: null, primaryTour: null),
+                  id: (card: card, opening: null, primaryTour: null),
                 },
       );
   if (focus && existing != null) tabs.activate(id);

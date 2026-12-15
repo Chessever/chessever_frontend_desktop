@@ -48,6 +48,7 @@ import 'package:chessever/screens/group_event/model/tour_event_card_model.dart';
 import 'package:chessever/screens/group_event/providers/sorting_all_event_provider.dart';
 import 'package:chessever/screens/tour_detail/games_tour/providers/games_app_bar_provider.dart';
 import 'package:chessever/screens/tour_detail/games_tour/providers/games_tour_provider.dart';
+import 'package:chessever/screens/tour_detail/games_tour/providers/live_rounds_id_provider.dart';
 import 'package:chessever/screens/tour_detail/games_tour/models/games_app_bar_view_model.dart';
 import 'package:chessever/screens/tour_detail/provider/tour_detail_mode_provider.dart';
 import 'package:chessever/screens/tour_detail/provider/tour_detail_screen_provider.dart';
@@ -218,20 +219,57 @@ class DesktopEventDetailPane extends HookConsumerWidget {
     final active = ref.watch(
       desktopTabsProvider.select((tabs) => tabs.activeId == tabId),
     );
-    final openingFromHome = preview?.waitingFrom != null;
-    final visibleTour =
-        openingFromHome
-            ? preview?.primaryTour
-            : location?.tour ??
-                (location?.edition == null &&
-                        location?.slug == preview?.card.slug
-                    ? preview?.primaryTour
-                    : null);
-    // Home previews start the first board while the route resolves. Once the
-    // catalog arrives, the coverage pane owns Home's verified group lookup.
-    if (active && openingFromHome && visibleTour != null) {
-      ref.watch(gamesTourProvider(visibleTour).notifier);
+    final opening = preview?.opening;
+    if (opening != null) {
+      // Load the known group's independent records alongside both the primary
+      // tour check and the website's lookup of the shareable address.
+      if (active) {
+        // Let the games loader prefer live boards even on a cold Home visit.
+        // Do not wait for the stream before loading the schedule.
+        ref.watch(liveRoundsIdProvider.future);
+        final group = ref.watch(_eventBroadcastProvider(opening.groupId));
+        final tours = ref.watch(initialGroupToursProvider(opening.groupId));
+        final primary = preview!.primaryTour;
+        if (primary == null) {
+          if (opening.tourHint case final hint?) {
+            ref.watch(initialTourRoundsProvider(hint).future);
+          }
+        } else {
+          ref.watch(gamesTourProvider(primary).notifier);
+          // Never select a featured tour on speculation. Check the current
+          // group and membership before exposing interactive boards.
+          if (group.valueOrNull?.id == opening.groupId &&
+              tours.valueOrNull?.any((tour) => tour.id == primary) == true) {
+            return _EventPage(
+              tabId: tabId,
+              location: (
+                slug: '',
+                section: EventSection.games,
+                edition: null,
+                tour: primary,
+                round: opening.round,
+                coverage: null,
+                combined: false,
+              ),
+              details: EventDetails.gamesPreview(
+                card: preview.card,
+                edition: null,
+                tour: primary,
+              ),
+              loadingTabs: true,
+              opening: opening,
+            );
+          }
+        }
+      }
+      return _EventPreviewPane(
+        card: preview!.card,
+        loadingTabs: true,
+        showGamesTab: true,
+        content: const _EventsLoading(),
+      );
     }
+    final visibleTour = location?.tour;
     if (active &&
         preview == null &&
         visibleTour != null &&
@@ -239,14 +277,6 @@ class DesktopEventDetailPane extends HookConsumerWidget {
         location?.coverage != 'board-prizes') {
       final group = ref.watch(_eventBroadcastProvider(visibleTour)).valueOrNull;
       if (group != null) ref.watch(initialGroupToursProvider(group.id));
-    }
-    if (openingFromHome) {
-      return _EventPreviewPane(
-        card: preview!.card,
-        loadingTabs: true,
-        showGamesTab: true,
-        content: const _EventsLoading(),
-      );
     }
     final phone = isCompactWebLayout(context);
     if (location == null) {
@@ -457,6 +487,7 @@ class _EventPage extends HookConsumerWidget {
     required this.location,
     required this.details,
     this.pendingContent,
+    this.opening,
     this.loadingTabs = false,
   });
 
@@ -464,6 +495,7 @@ class _EventPage extends HookConsumerWidget {
   final EventLocation location;
   final EventDetails details;
   final Widget? pendingContent;
+  final HomeEventOpening? opening;
   final bool loadingTabs;
 
   @override
@@ -516,6 +548,30 @@ class _EventPage extends HookConsumerWidget {
             );
 
     void navigate(EventLocation next) {
+      if (opening case final pending?) {
+        // Keep the origin in browser history until we have a real URL.
+        if (next.round == pending.round) return;
+        final preview = ref.read(eventPreviewByTabProvider)[tabId];
+        if (preview == null || preview.opening != pending) return;
+        ref
+            .read(eventPreviewByTabProvider.notifier)
+            .update(
+              (values) => {
+                ...values,
+                tabId: (
+                  card: preview.card,
+                  primaryTour: preview.primaryTour,
+                  opening: (
+                    from: pending.from,
+                    groupId: pending.groupId,
+                    tourHint: pending.tourHint,
+                    round: next.round,
+                  ),
+                ),
+              },
+            );
+        return;
+      }
       ref
           .read(eventLocationByTabProvider.notifier)
           .update((values) => {...values, tabId: next});
@@ -633,19 +689,22 @@ class _EventPage extends HookConsumerWidget {
                         .read(desktopTabsProvider.notifier)
                         .open(TabKind.events),
               ),
-              DesktopDialogIconButton(
-                icon: Icons.link,
-                tooltip: 'Copy event link',
-                onPress: () async {
-                  final link = Uri.https(
-                    'chessever.com',
-                  ).resolveUri(eventLocationUri(normalized));
-                  await Clipboard.setData(ClipboardData(text: link.toString()));
-                  if (context.mounted) {
-                    showDesktopToast(context, 'Event link copied.');
-                  }
-                },
-              ),
+              if (opening == null)
+                DesktopDialogIconButton(
+                  icon: Icons.link,
+                  tooltip: 'Copy event link',
+                  onPress: () async {
+                    final link = Uri.https(
+                      'chessever.com',
+                    ).resolveUri(eventLocationUri(normalized));
+                    await Clipboard.setData(
+                      ClipboardData(text: link.toString()),
+                    );
+                    if (context.mounted) {
+                      showDesktopToast(context, 'Event link copied.');
+                    }
+                  },
+                ),
             ],
           ),
         ),
@@ -794,6 +853,16 @@ class _EventPage extends HookConsumerWidget {
 
     Widget buildHeader(Widget? controls, Widget? search, Widget? roundActions) {
       if (!phone) return desktopHeader(controls, search, roundActions);
+      if (opening != null) {
+        return PhoneEventHeader(
+          title: card.title,
+          isLive: card.state == 'live',
+          loading: true,
+          tabs: tabs,
+          controls: controls,
+          actions: [if (roundActions != null) roundActions],
+        );
+      }
       return PhoneCatalogHeader(
         tabId: tabId,
         location: normalized,
@@ -825,7 +894,7 @@ class _EventPage extends HookConsumerWidget {
         tour != null) {
       body = _EventGames(
         tabId: tabId,
-        prefetchGames: loadingTabs || details.tours.singleOrNull?['id'] == tour,
+        openingGroupId: opening?.groupId,
         tour: tour,
         location: normalized,
         buildHeader: buildHeader,
@@ -1197,14 +1266,14 @@ final _eventBroadcastProvider = FutureProvider.autoDispose
 class _EventGames extends HookConsumerWidget {
   const _EventGames({
     required this.tabId,
-    required this.prefetchGames,
+    required this.openingGroupId,
     required this.tour,
     required this.location,
     required this.onRound,
     required this.buildHeader,
   });
   final String tabId;
-  final bool prefetchGames;
+  final String? openingGroupId;
   final String tour;
   final EventLocation location;
   final ValueChanged<String> onRound;
@@ -1222,9 +1291,13 @@ class _EventGames extends HookConsumerWidget {
     );
     // A different edition or a catalog redirect can select another tour.
     final groupId =
-        home?.slug == location.slug && home?.tourId == tour
-            ? home?.groupId
-            : null;
+        openingGroupId ??
+        (home != null &&
+                home.slug == location.slug &&
+                home.edition == location.edition &&
+                home.tourId == tour
+            ? home.groupId
+            : null);
     final lookup = _eventBroadcastProvider(groupId ?? tour);
     final direct = ref.watch(lookup);
     // Missing groups still go through the normal tour lookup.
@@ -1247,16 +1320,17 @@ class _EventGames extends HookConsumerWidget {
         selectedGroup == group?.id && detail?.aboutTourModel.id == tour;
     final segment = _coverageSegment(location);
     final ready = useState<EventLocation?>(null);
-    // A verified Home preview or single-tour catalog can start the same
-    // auto-disposed loader the Games pane will use during the group lookup.
-    // Watching the notifier keeps it alive without rebuilding on game updates.
+    // Keep the same requests alive through the handoff, including when a
+    // multi-section catalog confirms this tour before its group arrives.
     if (active &&
-        prefetchGames &&
         groupId != null &&
         !fallback &&
         segment == TournamentDetailSegment.games &&
         !location.combined &&
         ready.value != location) {
+      if (selectedGroup != groupId) {
+        ref.watch(initialGroupToursProvider(groupId).future);
+      }
       final games = ref.watch(gamesTourProvider(tour).notifier);
       if (location.round case final round?) games.prioritizeInitialRound(round);
     }
@@ -1363,10 +1437,22 @@ class _EventGames extends HookConsumerWidget {
         onRound(next.id);
       }
     });
+    final previous = ready.value;
+    // Publishing the real address of the same board must not tear down
+    // its scroll position, focus, or pointer gestures for a frame.
+    final publishingAddress =
+        previous != null &&
+        previous.slug.isEmpty &&
+        previous.tour == tour &&
+        (previous.round == location.round ||
+            ref.read(userSelectedRoundProvider)?.id == location.round) &&
+        location.coverage == null &&
+        !location.combined &&
+        groupId == group?.id &&
+        ownEvent?.id == groupId;
     // A switch between Games and Standings on the same loaded tour only
     // changes the visible panel. Waiting on the post-frame provider sync
     // would flash a loader in place of the page the swipe just revealed.
-    final previous = ready.value;
     final switchingPanel =
         isCompactWebLayout(context) &&
         active &&
@@ -1380,7 +1466,7 @@ class _EventGames extends HookConsumerWidget {
         ownEvent?.id == group?.id;
     if (group != null &&
         matchingTour &&
-        (ready.value == location || switchingPanel)) {
+        (ready.value == location || publishingAddress || switchingPanel)) {
       final roundBar = ref.watch(gamesAppBarProvider).valueOrNull;
       final defaultRound =
           roundBar?.gamesAppBarModels

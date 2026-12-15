@@ -105,6 +105,16 @@ void setLiveGameCardsPausedWithNotifier(
   }
 }
 
+/// A Home preview can start the small round list before its featured tour
+/// is confirmed. It must not start the games archive or live polling.
+final initialTourRoundsProvider = FutureProvider.autoDispose
+    .family<List<Round>, String>(
+      (ref, id) => ref
+          .read(roundRepositoryProvider)
+          .getRoundsByTourId(id)
+          .timeout(kTournamentGamesRequestTimeout),
+    );
+
 final gamesTourProvider = AutoDisposeStateNotifierProvider.family<
   GamesTourNotifier,
   AsyncValue<List<Games>>,
@@ -170,9 +180,9 @@ class GamesTourNotifier extends StateNotifier<AsyncValue<List<Games>>> {
   final Ref ref;
   final String tourId;
   late Future<void> _loadFinished;
-  Future<List<Round>>? _initialRounds;
-
-  Future<List<Round>> get initialRounds => _initialRounds ??= _fetchRounds();
+  late final Future<List<Round>> initialRounds = ref.read(
+    initialTourRoundsProvider(tourId).future,
+  );
 
   Future<List<Round>> _fetchRounds() => ref
       .read(roundRepositoryProvider)

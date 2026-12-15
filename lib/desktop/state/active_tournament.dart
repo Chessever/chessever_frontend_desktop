@@ -9,6 +9,7 @@ import 'package:chessever/repository/supabase/group_broadcast/group_broadcast.da
 import 'package:chessever/repository/supabase/group_broadcast/group_tour_repository.dart';
 import 'package:chessever/screens/group_event/model/tour_event_card_model.dart';
 import 'package:chessever/screens/tour_detail/provider/tour_detail_mode_provider.dart';
+import 'package:chessever/screens/tour_detail/provider/tour_detail_screen_provider.dart';
 
 /// Per-tab tournament focus. Each Tournament-Detail tab has its own entry so
 /// the user can keep multiple tournaments open side-by-side and not lose
@@ -216,6 +217,41 @@ typedef HomeEventSource =
 final homeEventSourceByTabProvider =
     StateProvider<Map<String, HomeEventSource>>((ref) => const {});
 
+/// A player can enter a board before the website answers. Give Back a valid
+/// Events destination in that case. The Events API accepts a tour qualified
+/// by ID and resolves its current series and edition when the page is read.
+bool preserveOpeningEventForBack(ProviderContainer container, String tourId) {
+  final tab = container.read(desktopTabsProvider).active;
+  if (tab == null || tab.kind != TabKind.eventDetail) return false;
+  final preview = container.read(eventPreviewByTabProvider)[tab.id];
+  final opening = preview?.opening;
+  if (opening == null ||
+      preview?.primaryTour != tourId ||
+      container.read(tournamentByTabIdProvider)[tab.id]?.id !=
+          opening.groupId) {
+    return false;
+  }
+  final tour =
+      container.read(tourDetailScreenProvider).valueOrNull?.aboutTourModel;
+  if (tour == null || tour.id != tourId || tour.slug.isEmpty) return false;
+  final EventLocation target = (
+    slug: '${tour.slug}~$tourId',
+    section: EventSection.games,
+    edition: null,
+    tour: tourId,
+    round: opening.round,
+    coverage: null,
+    combined: false,
+  );
+  container
+      .read(eventLocationByTabProvider.notifier)
+      .update((values) => {...values, tab.id: target});
+  container
+      .read(eventPreviewByTabProvider.notifier)
+      .update((values) => {...values}..remove(tab.id));
+  return true;
+}
+
 Future<({EventLocation location, String tourId})?> _resolveTournamentEvent(
   ProviderContainer container,
   GroupEventCardModel tournament, {
@@ -330,7 +366,7 @@ Future<void> setActiveTournament(
           ...values,
           tabId: (
             card: card(location.slug),
-            waitingFrom: null,
+            opening: null,
             primaryTour: primaryTour,
           ),
         },
@@ -341,45 +377,55 @@ Future<void> setActiveTournament(
       publish(cached.location, primaryTour: cached.primaryTour);
       return;
     }
-    EventPagePreview preview = (
-      card: card(''),
-      waitingFrom: originPath,
-      primaryTour: null,
-    );
-    previews.update((values) => {...values, tabId: preview});
-    bool stillOpening() =>
-        previews.mounted &&
-        container.read(eventPreviewByTabProvider)[tabId] == preview &&
-        container
-            .read(desktopTabsProvider)
-            .tabs
-            .any((tab) => tab.id == tabId && tab.kind == TabKind.eventDetail);
-
     final game =
         container
             .read(forYouTopGamesSnapshotCacheProvider)[tournament.id]
             ?.visibleGames
             .firstOrNull;
     final slug = game?.tourSlug;
+    final hint = game != null && game.tourId.isNotEmpty ? game.tourId : null;
+    final EventPagePreview preview = (
+      card: card(''),
+      opening: (
+        from: originPath!,
+        groupId: tournament.id,
+        tourHint: hint,
+        round: null,
+      ),
+      primaryTour: null,
+    );
+    previews.update((values) => {...values, tabId: preview});
+    bool stillOpening() =>
+        previews.mounted &&
+        identical(
+          container.read(eventPreviewByTabProvider)[tabId]?.card,
+          preview.card,
+        ) &&
+        container
+            .read(desktopTabsProvider)
+            .tabs
+            .any((tab) => tab.id == tabId && tab.kind == TabKind.eventDetail);
+
     final canonical = await _resolveTournamentEvent(
       container,
       tournament,
       catalogTimeout: const Duration(seconds: 5),
       preview:
-          game != null &&
-                  game.tourId.isNotEmpty &&
-                  slug != null &&
-                  slug.isNotEmpty
-              ? (id: game.tourId, slug: slug)
+          hint != null && slug != null && slug.isNotEmpty
+              ? (id: hint, slug: slug)
               : null,
       onPrimaryTour: (tour) {
         if (!stillOpening()) return;
-        preview = (
-          card: preview.card,
-          waitingFrom: originPath,
-          primaryTour: tour,
+        previews.update(
+          (values) => {
+            ...values,
+            tabId: (
+              card: preview.card,
+              opening: preview.opening,
+              primaryTour: tour,
+            ),
+          },
         );
-        previews.update((values) => {...values, tabId: preview});
       },
     );
     if (!stillOpening()) return;
@@ -391,7 +437,31 @@ Future<void> setActiveTournament(
         primaryTour: canonical.tourId,
       );
       if (cache.length > 128) cache.remove(cache.keys.first);
-      publish(canonical.location, primaryTour: canonical.tourId);
+      // A round picked on the already-visible board belongs to this visit
+      // only. Never cache it or carry it across a redirected section.
+      final target = canonical.location;
+      final round =
+          container.read(eventPreviewByTabProvider)[tabId]?.opening?.round;
+      final keepRound =
+          round != null &&
+          target.section == EventSection.games &&
+          target.coverage == null &&
+          !target.combined &&
+          (target.tour == null || target.tour == canonical.tourId);
+      publish(
+        keepRound
+            ? (
+              slug: target.slug,
+              section: target.section,
+              edition: target.edition,
+              tour: target.tour,
+              round: round,
+              coverage: null,
+              combined: false,
+            )
+            : target,
+        primaryTour: canonical.tourId,
+      );
       return;
     }
   }

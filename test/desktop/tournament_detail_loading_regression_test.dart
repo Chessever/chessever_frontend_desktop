@@ -1,6 +1,8 @@
 import 'dart:async';
 
+import 'package:chessever/providers/auth_state_provider.dart';
 import 'package:chessever/repository/local_storage/tournament/games/games_local_storage.dart';
+import 'package:chessever/repository/sqlite/app_database.dart';
 import 'package:chessever/repository/supabase/game/game_repository.dart';
 import 'package:chessever/repository/supabase/game/games.dart';
 import 'package:chessever/repository/supabase/group_broadcast/group_broadcast.dart';
@@ -11,8 +13,12 @@ import 'package:chessever/repository/supabase/settings/settings_repository.dart'
 import 'package:chessever/repository/supabase/tour/tour.dart';
 import 'package:chessever/repository/supabase/tour/tour_repository.dart';
 import 'package:chessever/screens/tour_detail/games_tour/providers/games_app_bar_provider.dart';
+import 'package:chessever/screens/tour_detail/games_tour/providers/games_pin_provider.dart';
 import 'package:chessever/screens/tour_detail/games_tour/providers/games_tour_grouped_provider.dart';
 import 'package:chessever/screens/tour_detail/games_tour/providers/games_tour_provider.dart';
+import 'package:chessever/screens/tour_detail/games_tour/providers/games_tour_screen_provider.dart';
+import 'package:chessever/screens/tour_detail/games_tour/providers/live_rounds_id_provider.dart';
+import 'package:chessever/screens/tour_detail/player_tour/player_tour_screen_provider.dart';
 
 import 'package:chessever/screens/tour_detail/provider/tour_detail_mode_provider.dart';
 import 'package:chessever/screens/tour_detail/provider/tour_detail_screen_provider.dart';
@@ -22,6 +28,75 @@ import 'package:hooks_riverpod/hooks_riverpod.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
+
+  test('event games sort once per distinct pin order', () async {
+    final now = DateTime.utc(2026, 7, 16, 12);
+    final tour = _tour(id: 'open', name: 'Open', startsAt: now);
+    final pins = _PinDatabase()..ids = ['a', 'b'];
+    Games game(String id, String slug, int board) => _game(
+      id: id,
+      tourId: tour.id,
+      roundId: slug,
+    ).copyWith(roundSlug: slug, boardNr: board);
+    final games = [
+      game('a', 'round-1', 1),
+      game('b', 'round-1', 2),
+      game('c', 'stage-9', 1),
+      game('d', 'Round10-Game1', 1),
+      game('e', 'round-10-game-2', 2),
+      game('f', 'round-10-game-2', 1),
+    ];
+    final container = ProviderContainer(
+      overrides: [
+        currentUserProvider.overrideWithValue(null),
+        tournamentFavoritePlayersProvider.overrideWith((_) async => []),
+        appDatabaseProvider.overrideWithValue(pins),
+        tourRepositoryProvider.overrideWithValue(
+          _TournamentDetailTourRepository([tour]),
+        ),
+        roundRepositoryProvider.overrideWithValue(
+          _BlockingSiblingRoundRepository(
+            primaryTourId: tour.id,
+            roundsByTourId: const {},
+          ),
+        ),
+        settingsRepositoryProvider.overrideWithValue(
+          _SilentSettingsRepository(),
+        ),
+        gamesLocalStorage.overrideWith(
+          (ref) => _FixtureGamesLocalStorage(ref, {tour.id: games}),
+        ),
+        shouldStreamProvider.overrideWith((_) => false),
+      ],
+    );
+    addTearDown(container.dispose);
+    container
+        .read(selectedBroadcastModelProvider.notifier)
+        .state = GroupBroadcast(
+      id: 'titled-tuesday',
+      createdAt: now,
+      name: 'Open',
+      search: const [],
+    );
+    final screen = container.listen(gamesTourScreenProvider, (_, _) {});
+    Iterable<String> order() =>
+        screen.read().requireValue.gamesTourModels.map((g) => g.gameId);
+    await _waitUntil(
+      () => screen.read().valueOrNull?.pinnedGamedIs.length == 2,
+    );
+    final first = screen.read().requireValue;
+    expect(order(), ['a', 'b', 'f', 'e', 'd', 'c']);
+
+    final controller = container.read(gamesPinprovider(tour.id).notifier);
+    await controller.computeAutoPins();
+    await _pumpEventQueue();
+    expect(screen.read().requireValue, same(first));
+
+    pins.ids = ['b', 'a'];
+    await controller.computeAutoPins();
+    await _waitUntil(() => order().first == 'b');
+    expect(order(), ['b', 'a', 'f', 'e', 'd', 'c']);
+  });
 
   test(
     '21-stage tournament detail uses bounded metadata loading and exits spinner',
@@ -152,6 +227,10 @@ void main() {
         contains('knockout-stage-${primary.id}'),
       );
       expect(appBarState.valueOrNull?.gamesAppBarModels, hasLength(21));
+      expect(
+        appBarState.requireValue.selectedId,
+        'knockout-stage-${primary.id}',
+      );
 
       final grouped = container.read(gamesTourGroupedProvider);
       expect(
@@ -238,6 +317,126 @@ void main() {
       expect(gameRepository.selectionLookupStarted, isFalse);
     },
   );
+
+  for (final gamesFirst in [false, true]) {
+    test('first boards are selectable without a second read '
+        'when ${gamesFirst ? "games" : "rounds"} arrive first', () async {
+      final now = DateTime.utc(2026, 7, 24);
+      final tour = _tour(
+        id: 'swiss',
+        name: 'Open',
+        startsAt: now,
+        format: 'Swiss',
+      );
+      final rounds = [
+        _round(id: 'one', tourId: tour.id, startsAt: now),
+        _round(
+          id: 'two',
+          tourId: tour.id,
+          startsAt: now.add(const Duration(hours: 1)),
+        ),
+      ];
+      final repository = _StalledRoundRefresh(rounds);
+      final first = _game(id: 'first', tourId: tour.id, roundId: 'one');
+      final second = _game(id: 'second', tourId: tour.id, roundId: 'two');
+      final preview = Completer<List<Games>>();
+      final catalog = Completer<List<Games>>();
+      final live = StreamController<List<String>>.broadcast();
+      addTearDown(live.close);
+      final container = ProviderContainer(
+        overrides: [
+          currentUserProvider.overrideWithValue(null),
+          tournamentFavoritePlayersProvider.overrideWith((_) async => []),
+          appDatabaseProvider.overrideWithValue(_PinDatabase()),
+          liveRoundsIdProvider.overrideWith((_) async* {
+            yield ['two'];
+            yield* live.stream;
+          }),
+          tourRepositoryProvider.overrideWithValue(
+            _TournamentDetailTourRepository([tour]),
+          ),
+          roundRepositoryProvider.overrideWithValue(repository),
+          settingsRepositoryProvider.overrideWithValue(
+            _SilentSettingsRepository(),
+          ),
+          gamesLocalStorage.overrideWith(
+            (ref) => _PreviewStorage(ref, preview.future, catalog.future),
+          ),
+          shouldStreamProvider.overrideWith((_) => false),
+        ],
+      );
+      addTearDown(container.dispose);
+      container
+          .read(selectedBroadcastModelProvider.notifier)
+          .state = GroupBroadcast(
+        id: tour.groupBroadcastId!,
+        createdAt: now,
+        name: tour.name,
+        search: const [],
+      );
+      await _waitUntil(() => container.read(tourDetailScreenProvider).hasValue);
+      final games = gamesTourProvider(tour.id);
+      if (gamesFirst) {
+        container.read(userSelectedRoundProvider.notifier).state = (
+          id: 'one',
+          userSelected: true,
+        );
+        container.listen(games, (_, _) {});
+        preview.complete([second]);
+        await _waitUntil(() => container.read(games).hasValue);
+      }
+      container.listen(gamesTourGroupedProvider, (_, _) {});
+      if (!gamesFirst) {
+        await _waitUntil(() => container.read(gamesAppBarProvider).hasValue);
+        expect(container.read(gamesAppBarProvider).requireValue.selectedId, '');
+        preview.complete([second]);
+      }
+      await _waitUntil(() {
+        final grouped = container.read(gamesTourGroupedProvider);
+        return !grouped.isLoading && grouped.allGames.isNotEmpty;
+      });
+      expect(
+        container.read(gamesAppBarProvider).requireValue.selectedId,
+        'two',
+      );
+      expect(
+        container.read(completeGamesTourProvider(tour.id)).isLoading,
+        isTrue,
+      );
+      // A live round without boards must not preempt the loaded round.
+      // A linked round, once available, must take precedence even over live.
+      if (!gamesFirst) {
+        live.add(['one']);
+        await _waitUntil(
+          () =>
+              container.read(liveRoundsIdProvider).valueOrNull?.single == 'one',
+        );
+      }
+      expect(
+        container.read(gamesAppBarProvider).requireValue.selectedId,
+        'two',
+      );
+      catalog.complete([first, second]);
+      await _waitUntil(
+        () =>
+            container.read(gamesAppBarProvider).valueOrNull?.selectedId ==
+            'one',
+      );
+      expect(
+        container.read(gamesAppBarProvider).requireValue.userSelectedId,
+        gamesFirst,
+      );
+      expect(repository.activityReads, 0);
+      expect(repository.roundReads, 1);
+      // A genuinely new live ID still asks for fresh round metadata.
+      live.add(['three']);
+      await _waitUntil(() => repository.roundReads == 2);
+      expect(
+        container.read(gamesAppBarProvider).requireValue.selectedId,
+        'one',
+      );
+    });
+  }
 
   group('tour selection', () {
     Future<void> loadGames({required bool multipleTours}) async {
@@ -351,12 +550,13 @@ Tour _tour({
   required String id,
   required String name,
   required DateTime startsAt,
+  String format = 'Knockout',
 }) {
   return Tour(
     id: id,
     name: name,
     slug: id,
-    info: const TourInfo(format: 'Knockout', tc: '3+1'),
+    info: TourInfo(format: format, tc: '3+1'),
     createdAt: startsAt.subtract(const Duration(hours: 1)),
     url: 'https://example.com/$id',
     tier: 1,
@@ -519,6 +719,51 @@ class _BlockingSiblingRoundRepository implements RoundRepository {
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
 
+class _StalledRoundRefresh implements RoundRepository {
+  _StalledRoundRefresh(this.rounds);
+
+  final List<Round> rounds;
+  int roundReads = 0;
+  int activityReads = 0;
+
+  @override
+  Future<List<Round>> getRoundsByTourId(String tourId) =>
+      ++roundReads == 1
+          ? Future(() => rounds)
+          : Completer<List<Round>>().future;
+
+  @override
+  Future<Round?> getLatestRoundByLastMove(String tourId) {
+    activityReads++;
+    return Completer<Round?>().future;
+  }
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+class _PreviewStorage extends GamesLocalStorage {
+  _PreviewStorage(super.ref, this.preview, this.catalog);
+
+  final Future<List<Games>> preview;
+  final Future<List<Games>> catalog;
+
+  @override
+  Future<List<Games>> getCachedGames(String tourId) async => [];
+
+  @override
+  Future<List<Games>> fetchAndSaveGames(
+    String tourId, {
+    bool forceRefresh = false,
+    String? priorityRoundId,
+    void Function(List<Games>)? onPriorityRound,
+    Future<void> Function()? afterPriorityRound,
+  }) async {
+    onPriorityRound!(await preview);
+    return catalog;
+  }
+}
+
 class _FixtureGamesLocalStorage extends GamesLocalStorage {
   _FixtureGamesLocalStorage(super.ref, this.gamesByTourId);
 
@@ -532,6 +777,14 @@ class _FixtureGamesLocalStorage extends GamesLocalStorage {
     void Function(List<Games>)? onPriorityRound,
     Future<void> Function()? afterPriorityRound,
   }) async => gamesByTourId[tourId] ?? const <Games>[];
+}
+
+class _PinDatabase extends Fake implements AppDatabase {
+  List<String> ids = [];
+
+  @override
+  Future<List<String>> getList({required String key, String? userId}) async =>
+      key.startsWith('pinned_games_') ? ids : const [];
 }
 
 class _SilentSettingsRepository implements SettingsRepository {
