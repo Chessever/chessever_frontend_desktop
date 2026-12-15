@@ -332,3 +332,45 @@ test('event panels, game rounds and collection sections are distinct from opens'
   assert.equal(hits(b).filter(x => x[1] === 'collection_open').length, 2);
   assert.doesNotMatch(JSON.stringify(b.commands()), /PRIVATE|123|XYZ|SECOND/);
 });
+
+test('account changes update GA before subsequent hits without replaying page views', () => {
+  const b = boot();
+  const set = b.window.chesseverWebAccount;
+  const send = b.window.chesseverWebEvent;
+  const a = 'a'.repeat(64), other = 'b'.repeat(64);
+  for (const bad of [null, undefined, 'guest', 'test@example.org',
+    '12345678-1234-4123-8123-123456789abc', 'x'.repeat(64), [a]]) set(bad);
+  assert.equal(b.commands().length, 5);
+  set(a);
+  set(a);
+  send('web_app_ready', 'shell');
+  set(other);
+  send('navigation_click', 'sidebar');
+  set(null);
+  set(null);
+  send('logout', 'account');
+  assert.deepEqual(b.commands().slice(5).map(c => c.slice(0,2)), [
+    ['set', {user_id:a}], ['event','web_app_ready'], ['set', {user_id:other}],
+    ['event','navigation_click'], ['set', {user_id:null}], ['event','logout'],
+  ]);
+  for (const c of b.commands().filter(c => c[0] === 'event')) {
+    assert.equal('user_id' in c[2], false);
+  }
+});
+
+test('suppressed navigation can clear identity but cannot assign a new ID', () => {
+  const b = boot();
+  const first = '1'.repeat(64), next = '2'.repeat(64);
+  b.window.chesseverWebAccount(first);
+  b.location.search = '?q=private';
+  b.window.chesseverWebAccount(null);
+  b.window.chesseverWebAccount(next);
+  assert.deepEqual(b.commands().slice(5), [['set',{user_id:first}],['set',{user_id:null}]]);
+  b.location.search = '';
+  b.window.chesseverWebEvent('navigation_click','sidebar');
+  assert.deepEqual(b.commands().at(-2), ['set',{user_id:next}]);
+  for (const b of [boot('https://chessever.com/auth'), boot('https://legacy-app.chessever.com/'),
+    boot(undefined,{navigator:{globalPrivacyControl:true}})]) {
+    assert.equal(b.window.chesseverWebAccount, undefined);
+  }
+});

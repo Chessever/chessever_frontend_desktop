@@ -5,8 +5,33 @@ eligible HTTPS visits to chessever.com, including the legacy /webapp/ mount.
 The retired app.chessever.com redirects to chessever.com before Flutter loads.
 The legacy-app.chessever.com and uat.app.chessever.com Workers are behind Cloudflare
 Access. Even after Access sign-in these hosts load no GA tag or event hooks. The separate Next.js website keeps its own tag.
-Browser analytics has no connection to native Firebase, the Windows relay or
-account attribution. Shared controls call a typed Dart API with a native no-op.
+Browser analytics is separate from native Firebase and the Windows relay.
+
+## Signed-in journeys
+
+Once the auth gate sees a signed-in session it sets the reserved GA4
+`user_id` to the lowercase hex SHA-256 of the UTF-8 string
+`chessever:web:ga4:v1:<lowercase auth UUID>`. A restored session, login or
+account change applies to subsequent events. Initial HTML views before
+restoration are sent without an ID and never replayed. Sign-out, disposal
+and guest sessions clear the setting with null. No lookup table or new
+browser storage is used. The namespace is public. Anyone who knows an
+account UUID can reproduce its pseudonym, so treat IDs as personal data.
+
+For authorized support only, run this parameterized query in a trusted
+admin context with the account email bound as $1. Keep results private.
+
+```sql
+select encode(sha256(convert_to('chessever:web:ga4:v1:' || id::text, 'UTF8')), 'hex')
+from auth.users
+where lower(email) = lower($1) and not is_anonymous and deleted_at is null;
+```
+
+Compare the result with User ID in Tag Assistant on an eligible signed-in
+event. In GA4 Explore → User explorer, use Effective user ID with a reporting
+identity that includes User-ID. Processing and privacy thresholds may limit
+visibility. Never register the ID as a custom dimension or send an email,
+email hash or raw account UUID. Prior sessions cannot be backfilled.
 
 ## Pages and privacy
 
@@ -36,7 +61,7 @@ these virtual paths as share links.
   campaign parameters before serving HTML. No analytics code rewrites URLs.
 - Recheck each event for the URL, Global Privacy Control, Do Not Track and
   `ga-disable-G-06TRX0SNEF`. No generic DOM click, form or history collection.
-  No raw URLs, search terms, IDs, names, PGN/FEN, payment fields, account
+  No raw URLs, search terms, raw IDs, names, PGN/FEN, payment fields, account
   attributes, timestamps from accounts or exception strings in payloads.
 - The app uses the `ce_web` cookie prefix, host scope and the current mount
   path. Advertising consent defaults to denied. Signals, personalization,
@@ -98,7 +123,7 @@ This change keeps the existing basic analytics behavior without adding
 a consent UI or asserting an analytics consent grant. Review any consent
 requirements separately before release.
 
-GA still uses its standard anonymous client/session identifiers and analytics
+GA still uses its standard pseudonymous client/session identifiers and analytics
 cookies and may generate standard session/engagement events. This is not
 cookieless or anonymous-to-Google telemetry. Google's infrastructure receives
 network metadata such as IP address and user agent. No claim that this hides
