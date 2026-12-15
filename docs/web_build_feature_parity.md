@@ -505,11 +505,13 @@ requests the app does not handle through its service binding. This preserves
 site redirects and real 404s for unported routes, including Auxiliary News,
 Discovery, gift receipts and claims, pricing and account checkout, sitemaps,
 robots.txt, feeds, app association files, downloads and website APIs. The
-Flutter shell still requires sign-in for protected workspaces. The Events
-directory, event details, and public player overviews render a preview through
-the website service binding on direct visits. The player preview reuses the
-website's profile and breadcrumb structured data. Flutter handles in-app
-navigation and interactive boards.
+Flutter shell still requires sign-in for protected workspaces. On direct
+visits, the Worker streams public page previews for Home, Events, player
+profiles, news, rankings, Watch, Chess.com archives, game links, and site
+content. It uses public website responses without the visitor's session.
+App workspaces render a route-specific, non-indexable shell. Game previews
+show public summary information. Flutter loads boards and account data and
+handles in-app navigation.
 
 For the release, move the existing `chessever.com/*` route from
 `chessever-web` to the apex app Worker and remove that route from the old
