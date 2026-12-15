@@ -104,3 +104,46 @@ test('skips assets, OAuth callbacks, and unknown routes', () => {
   assert.equal(document('/about', { headers: { Accept: 'application/json' } }), null);
   assert.equal(document('/about', { method: 'POST' }), null);
 });
+
+test('Home reads the public event timeline and renders event cards without credentials', async () => {
+  const reads = [];
+  const response = await worker.fetch(request('/home?tab=past', { headers: { Cookie: 'private' } }), {
+    ASSETS: { fetch: () => new Response(shell, { headers: { 'Content-Type': 'text/html' } }) },
+    RANKINGS_SITE: { fetch: req => {
+      reads.push(req);
+      return Response.json({ groups: [{ title: 'Past', cards: [{ title: 'Closed', slug: 'closed' }] }] });
+    } },
+  });
+  const html = await response.text();
+  assert.equal(reads[0].headers.get('Cookie'), null);
+  assert.match(reads[0].url, /status=past/);
+  assert.match(html, /href="events\/closed">Closed/);
+  assert.match(html, /href="home\?tab=past" aria-current="page"/);
+});
+
+test('analysis board starts with the default pieces only on a clean URL', async () => {
+  const env = { ASSETS: { fetch: () => new Response(shell, { headers: { 'Content-Type': 'text/html' } }) } };
+  const html = await (await worker.fetch(request('/analysis'), env)).text();
+  assert.equal(html.match(/<i(?: class="\w+")?><\/i>/g).length, 64);
+  const custom = await (await worker.fetch(request('/analysis?fen=private'), env)).text();
+  assert.doesNotMatch(custom, /class="chessboard"|fen=private/);
+});
+
+test('public ranking rows are linked, escaped and available when the article is unavailable', async () => {
+  const response = await worker.fetch(request('/rankings?email=private@example.org'), {
+    ASSETS: { fetch: () => new Response(shell, { headers: { 'Content-Type': 'text/html' } }) },
+    RANKINGS_SITE: { fetch: req => {
+      if (req.url !== SITE + '/api/chess-players/category/classical-rating-leaders?limit=50') {
+        return new Response(null, { status: 503 });
+      }
+      return Response.json({ players: [
+        { name: 'Magnus Carlsen', title: 'GM', rating: 2800, profilePath: '/player/magnus-carlsen/1503014' },
+        { name: '<script>bad()</script>', profilePath: 'javascript:bad()' },
+      ] });
+    } },
+  });
+  const html = await response.text();
+  assert.match(html, /href="player\/magnus-carlsen\/1503014">GM Magnus Carlsen/);
+  assert.match(html, /<td>2800<\/td>/);
+  assert.doesNotMatch(html, /private@example|javascript:bad|<script>bad/);
+});

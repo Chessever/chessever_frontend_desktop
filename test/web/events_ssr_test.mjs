@@ -119,9 +119,9 @@ for (const [name, origin, mount, apex] of [
     assert.doesNotMatch(tabs, />Players<|\/results/);
     assert.match(html, /\/players\?edition=2026&amp;tour=Open&amp;tab=roster">View roster/);
     assert.match(html, /\/results\?edition=2026&amp;tour=Open">View results/);
-    assert.match(await read('/players'), /A &amp; B<\/strong><p>Rank 1 · Points 7½/);
-    assert.match(await read('/results'), /A &amp; B<\/strong><p>Rank 1 · Points 7½/);
-    assert.match(await read('/schedule'), /\/games\?edition=2026&amp;tour=Open&amp;round=R2">Round 2<\/a><\/strong><p>2026-12-15 · 12:00 UTC/);
+    assert.match(await read('/players'), /<td>1<\/td><td>A &amp; B<\/td><td>7½/);
+    assert.match(await read('/results'), /<td>1<\/td><td>A &amp; B<\/td><td>7½/);
+    assert.match(await read('/schedule'), /2026-12-15<\/td><td>12:00 UTC<\/td>.*\/games\?edition=2026&amp;tour=Open&amp;round=R2">Round 2<\/a>/);
     assert.equal(calls.api.length, 5);
   });
 }
@@ -202,12 +202,12 @@ test('one participant URL follows the broadcast and only shows matching scores',
     const html = await response.text();
     const main = html.match(/<main>([\s\S]*?)<\/main>/)[1];
     assert.equal(breadcrumbs(html).itemListElement.at(-1).name, label);
-    assert.equal(main.match(/aria-current="page"/g)?.length, 1);
+    assert.equal(main.split('</aside>').at(-1).match(/aria-current="page"/g)?.length, 1);
     assert.equal(calls.api.length, label === 'Standings' ? 2 : 1);
-    if (label === 'Standings' && !mismatch) assert.match(main, /Rank 1 · Points 1½/);
+    if (label === 'Standings' && !mismatch) assert.match(main, /<td>1<\/td><td>A<\/td><td>1½/);
     else {
       assert.match(main, /2500/);
-      assert.doesNotMatch(main, /Rank 1/);
+      assert.doesNotMatch(main, /<td>1<\/td>/);
     }
   }
 });
@@ -260,4 +260,50 @@ test('Flutter can reuse the exact initial public response once', async () => {
   const response = await window.fetch(new Request(`${api.split('?')[0]}?section=games&slug=world-championship`));
   assert.deepEqual(await response.json(), detail);
   assert.equal(window.fetch(api), api);
+});
+
+test('renders the same timeline query as Flutter and keeps view out of navigation', async () => {
+  const { calls, env } = fixture(() => Response.json({
+    groups: [{ title: 'Upcoming', cards: [{ ...detail.card, image: 'javascript:bad()' }] }], view: 'timeline',
+  }));
+  const html = await (await worker.fetch(new Request('https://app.chessever.com/events?status=upcoming&month=2027-01'), env, ctx)).text();
+  assert.equal(calls.api[0].url, 'https://chessever.com/api/events/directory?filter=all&view=timeline&status=upcoming&month=2027-01&page=0');
+  assert.match(html, /aria-current="page">Upcoming/);
+  assert.match(html, /aria-current="page">Major Events/);
+  assert.doesNotMatch(html.split('</main>')[0], /href="events\?[^"]*view=timeline|javascript:bad/);
+});
+
+test('shows only current public positions for the selected live round', async () => {
+  const data = { ...detail, entries: [], tour: 'tourid', tours: [{ id: 'tourid', slug: 'public', title: 'Main' }],
+    canCombine: true, rounds: [{ id: 'one', title: 'Round 1' }, { id: 'two', title: 'Round 2' }] };
+  const live = { id: 'game1', status: '*', fen: '7k/8/8/8/8/8/8/K7 w - - 0 1', tour_id: 'tourid',
+    round_id: 'one', player_white: 'White <player>', player_black: 'Black', pgn: 'hidden moves' };
+  const { calls, env } = fixture(request => Response.json(request.url.includes('directory-boards') ? {
+    liveGameIds: ['game1', 'game2', 'game3'], roundId: 'one', games: [
+      live, { ...live, id: 'game2', status: '1-0' }, { ...live, id: 'game3', round_id: 'two' },
+      { ...live, id: 'game4' },
+    ],
+  } : data));
+  const url = 'https://app.chessever.com/events/world-championship/games?round=';
+  const html = await (await worker.fetch(new Request(url + 'one', { headers: { Cookie: 'private' } }), env, ctx)).text();
+  assert.equal(calls.api[1].headers.get('Cookie'), null);
+  assert.match(html, /games\/game1"/);
+  assert.match(html, /White &lt;player&gt;/);
+  assert.match(html, /class="bK"/);
+  assert.match(html, /class="wK"/);
+  assert.match(html, /aria-label="Section"><a [^>]*>Combined/);
+  assert.doesNotMatch(html, /game[234]|hidden moves|7k\/8/);
+  const other = await (await worker.fetch(new Request(url + 'two'), env, ctx)).text();
+  assert.doesNotMatch(other, /games\/game1"/);
+});
+
+test('standings use the public results of the same tour without changing the Games preload', async () => {
+  const data = { ...detail, sections: ['games', 'results'], tour: 'tourid', edition: '2026', entries: [] };
+  const { calls, env } = fixture(req => Response.json(req.url.includes('section=results')
+    ? { ...data, entries: [{ group: 'standings', title: 'Player', cells: ['1', 'Player', '5.5'] }] } : data));
+  const url = 'https://app.chessever.com/events/world-championship/games?tab=standings';
+  const html = await (await worker.fetch(new Request(url), env, ctx)).text();
+  assert.match(calls.api[1].url, /section=results&tour=tourid&edition=2026/);
+  assert.match(html, /<td>1<\/td><td>Player<\/td><td>5.5<\/td>/);
+  assert.deepEqual(JSON.parse(html.match(/id="events-bootstrap"[^>]*>([^<]+)<\/script>/)[1]), data);
 });

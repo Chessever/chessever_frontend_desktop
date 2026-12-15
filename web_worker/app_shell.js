@@ -1,0 +1,91 @@
+// Keep the order and breakpoints aligned with desktop_main_routes.dart,
+// desktop_shell.dart and PhoneDock. Links resolve against the mount's <base>.
+const routes = [
+  ['search', 'Search', 'M20 20l-5-5 M17 10a7 7 0 1 1-14 0 7 7 0 1 1 14 0'],
+  ['home', 'Home', 'M3 10l9-8 9 8v11h-7v-7h-4v7H3Z'],
+  ['library', 'Library', 'M12 6Q7 3 2 5v14q5-2 10 1 5-3 10-1V5Q17 3 12 6v14'],
+  ['players', 'Prepare', 'M13 7a4 4 0 1 1-8 0 4 4 0 1 1 8 0M2 20v-2q0-5 8-5 M20 15a4 4 0 1 1-8 0 4 4 0 1 1 8 0m-1 3 3 3'],
+  ['analysis', 'Board', 'M3 3h18v18H3ZM9 3v18M15 3v18M3 9h18M3 15h18'],
+  ['play', 'Play', 'M7 6h10q3 0 4 5l1 6q0 4-5-1H7q-5 5-5 1l1-6q1-5 4-5M6 11h4m-2-2v4m7-1h.3m2-2h.3'],
+  ['events', 'Events', 'M3 5h18v16H3ZM7 3v4m10-4v4M3 10h18M7 14h2m3 0h2m-7 3h2'],
+  ['rankings', 'Rankings', 'M15 7a3 3 0 1 1-6 0 3 3 0 1 1 6 0 M5 19q0-6 7-6t7 6ZM5 7a3 3 0 0 0 0 6M19 7a3 3 0 0 1 0 6'],
+  ['watch', 'Watch', 'M2 4h20v14H2ZM9 8l6 3-6 3ZM8 21h8'],
+  ['inbox', 'Inbox', 'M3 3h18v18H3ZM3 13h5q4 7 8 0h5'],
+  ['settings', 'Settings', 'M3 6h5m4 0h9M3 12h11m4 0h3M3 18h5m4 0h9M9 4v4m7 2v4m-7 2v4'],
+];
+
+export function escape(value) {
+  return String(value ?? '').replace(/[&<>"']/g, c => ({
+    '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;',
+  })[c]);
+}
+
+export function cover(src, initials = '') {
+  const url = typeof src === 'string' && src ? URL.parse(src, 'https://chessever.com') : null;
+  const safe = url?.protocol === 'https:' && !url.username && !url.password &&
+    ['chessever.com', 'image.lichess.org', 'image.lichess1.org', 'oelbsuggrzyqwzmvidju.supabase.co',
+      'images.chesscomfiles.com', 'i.ytimg.com', 'marketing.chess.com'].includes(url.hostname);
+  if (!safe && !initials) return '';
+  const image = safe ? `<span style="background-image:url(&quot;${escape(url.href)}&quot;)"></span>` : '';
+  return `<span class="cover">${escape(initials)}${image}</span>`;
+}
+
+export function appShell(path, title, body) {
+  const root = path.replace(/^\/app\//, '/').split('/')[1] || 'home';
+  const active = new Map([
+    ['player', 'rankings'], ['chess-players', 'rankings'], ['memorial', 'rankings'],
+    ['games', 'analysis'], ['broadcast', 'events'], ['calendar', 'events'],
+    ['books', 'library'], ['collections', 'library'], ['databases', 'library'], ['folders', 'library'],
+  ]).get(root) ?? root;
+  const nav = routes.map(([href, label, icon]) =>
+    `<a href="${href}" title="${label}" aria-label="${label}"${active === href ? ' aria-current="page"' : ''}>` +
+    `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${icon}"/></svg><span>${label}</span></a>`).join('');
+  return `<main><aside><a class="brand" href="home" aria-label="ChessEver"><img src="icons/Icon-192.png" alt=""><span>ChessEver</span></a>` +
+    `<nav aria-label="ChessEver">${nav}</nav></aside><div class="workspace">` +
+    `<div class="tabbar"><span>${escape(title)}</span><a href="home" aria-label="Home">+</a></div>` +
+    `<div class="pane">${body}</div></div></main>`;
+}
+
+export function profileHeader(person, canonical, active, links) {
+  const base = canonical.pathname.slice(1).replace(/\/(?:overview|about|games|events|news)\/?$/, '').replace(/\/$/, '');
+  const id = base.split('/')[2];
+  const fide = /^\d+$/.test(id);
+  const photo = fide ? `https://oelbsuggrzyqwzmvidju.supabase.co/storage/v1/render/image/public/player-photos/fide/${id}.jpg?width=300&height=300&resize=cover&quality=80` : null;
+  const initials = person.name.trim().split(/\s+/).slice(0, 2).map(word => word[0]).join('');
+  const meta = [typeof person.nationality === 'string' && person.nationality,
+    fide && `FIDE ${id}`, person.birthDate && `Born ${person.birthDate}`].filter(Boolean);
+  const name = [person.honorificPrefix, person.name].filter(Boolean).join(' ');
+  const props = Array.isArray(person.additionalProperty) ? person.additionalProperty : [];
+  const ratings = ['Classical', 'Rapid', 'Blitz'].map(label => {
+    const value = props.find(item => item?.name === label.toLowerCase() + 'Rating')?.value;
+    return /^\d{1,4}$/.test(value) ? `<a href="${base}/games">${label}<b>${escape(value)}</b></a>` : '';
+  }).join('');
+  const tabs = ['About', 'Overview', 'Games', 'Events', 'News'].map(label => {
+    const key = label.toLowerCase();
+    const path = base + '/' + key;
+    const available = links.has('/' + path) || key === active || key === 'overview' || (fide && ['games', 'events'].includes(key));
+    links.delete('/' + path);
+    return available ? `<a href="${path}"${key === active ? ' aria-current="page"' : ''}>${label}</a>` : '';
+  }).join('');
+  links.delete('/' + base);
+  return `<header class="profile">${cover(photo, initials)}<div class="identity"><h1>${escape(name)}</h1>` +
+    `<p>${meta.map(escape).join(' · ')}</p></div><div class="ratings">${ratings}</div></header>` +
+    `<nav class="tabs" aria-label="Player sections">${tabs}</nav>`;
+}
+
+export async function boundedJson(response, limit) {
+  const reader = response.body.getReader();
+  const decoder = new TextDecoder();
+  let text = '';
+  try {
+    while (true) {
+      const { value, done } = await reader.read();
+      if (done) return JSON.parse(text + decoder.decode());
+      limit -= value.length;
+      if (limit < 0) throw new Error('Public response exceeded size limit');
+      text += decoder.decode(value, { stream: true });
+    }
+  } finally {
+    await reader.cancel().catch(() => {});
+  }
+}
