@@ -18,6 +18,8 @@ import 'package:chessever/desktop/state/smart_collection_access.dart';
 import 'package:chessever/desktop/state/active_board_game.dart';
 import 'package:chessever/desktop/utils/desktop_smart_game_sections.dart';
 import 'package:chessever/desktop/utils/game_date_groups.dart';
+import 'package:chessever/desktop/widgets/collapsed_header_bar.dart';
+import 'package:chessever/desktop/widgets/collapsing_header.dart';
 import 'package:chessever/desktop/widgets/desktop_date_group_card.dart';
 import 'package:chessever/desktop/widgets/desktop_game_card.dart';
 import 'package:chessever/desktop/widgets/desktop_grouped_game_keyboard_focus.dart';
@@ -65,6 +67,7 @@ class _DesktopSmartGamesPaneState extends ConsumerState<DesktopSmartGamesPane> {
   );
 
   late final TextEditingController _searchController;
+  final FocusNode _searchFocus = FocusNode(debugLabel: 'smart-games-search');
   Timer? _miniatureSearchDebounce;
   String _query = '';
   bool _didSyncInitialMiniatureSearch = false;
@@ -79,6 +82,7 @@ class _DesktopSmartGamesPaneState extends ConsumerState<DesktopSmartGamesPane> {
   void dispose() {
     _miniatureSearchDebounce?.cancel();
     _searchController.dispose();
+    _searchFocus.dispose();
     super.dispose();
   }
 
@@ -168,261 +172,292 @@ class _DesktopSmartGamesPaneState extends ConsumerState<DesktopSmartGamesPane> {
         type != PremiumGamesType.miniatures ||
         miniaturesSection == DesktopMiniaturesSection.games;
 
+    // The title, the Miniatures section switch and the search row fold into
+    // a one-line bar (title, sections, view mode, search) while the games
+    // list scrolls, as Home's Discovery grid folds into its toolbar.
+    // Players puts two lists side by side (leaderboard, scorecard), neither
+    // of which owns the page, so that section keeps its header.
     return Container(
       color: kBackgroundColor,
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Padding(
-            padding: const EdgeInsets.fromLTRB(24, 24, 24, 14),
-            child: Row(
-              children: [
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        copy.title,
-                        style: const TextStyle(
-                          color: kWhiteColor,
-                          fontSize: 24,
-                          fontWeight: FontWeight.w800,
-                        ),
-                      ),
-                      const SizedBox(height: 4),
-                      Text(
-                        copy.subtitle,
-                        style: TextStyle(
-                          color: kWhiteColor.withValues(alpha: 0.68),
-                          fontSize: 13,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-                // Header controls act on what is on screen: the games list on
-                // Games, the leaderboard on Players, nothing on About.
-                if (showGamesList ||
-                    miniaturesSection == DesktopMiniaturesSection.players)
-                  DesktopTooltip(
-                    message: showGamesList ? 'Refresh' : 'Refresh players',
-                    child: FButton.icon(
-                      style: FButtonStyle.ghost(),
-                      onPress: () {
-                        if (showGamesList) {
-                          ref
-                              .read(premiumGamesProvider(type).notifier)
-                              .refresh();
-                          return;
-                        }
-                        unawaited(
-                          ref
-                              .read(desktopMiniaturePlayersProvider.notifier)
-                              .refresh(),
-                        );
-                        ref.invalidate(desktopMiniaturePlayerRecordProvider);
-                        ref.invalidate(desktopMiniaturePlayerGamesProvider);
-                      },
-                      child: const Icon(Icons.refresh_rounded),
-                    ),
-                  ),
-                if (showGamesList) ...[
-                  const SizedBox(width: 8),
-                  const GameViewModeToggle(),
-                ],
-              ],
-            ),
-          ),
-          if (type == PremiumGamesType.miniatures)
+      child: CollapsingHeaderLayout(
+        resetKey: (type, miniaturesSection),
+        enabled:
+            miniaturesSection != DesktopMiniaturesSection.players ||
+            type != PremiumGamesType.miniatures,
+        collapsedBar: CollapsedHeaderBar(
+          title: copy.title,
+          revealLabel: 'Show collection header',
+          navigation:
+              type == PremiumGamesType.miniatures
+                  ? _miniaturesSectionTabs(miniaturesSection)
+                  : null,
+          trailing: [if (showGamesList) const GameViewModeToggle()],
+          trailingMinWidth: 640,
+          searchFocus: showGamesList ? _searchFocus : null,
+        ),
+        header: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
             Padding(
-              padding: const EdgeInsets.fromLTRB(24, 0, 24, 14),
+              padding: const EdgeInsets.fromLTRB(24, 24, 24, 14),
               child: Row(
                 children: [
-                  for (final section in DesktopMiniaturesSection.values) ...[
-                    if (section != DesktopMiniaturesSection.values.first)
-                      const SizedBox(width: 6),
-                    _MiniaturesSectionTab(
-                      label: section.label,
-                      selected: miniaturesSection == section,
-                      onPressed:
-                          () =>
-                              ref
-                                  .read(
-                                    desktopMiniaturesSectionByTabIdProvider(
-                                      widget.tabId,
-                                    ).notifier,
-                                  )
-                                  .state = section,
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          copy.title,
+                          style: const TextStyle(
+                            color: kWhiteColor,
+                            fontSize: 24,
+                            fontWeight: FontWeight.w800,
+                          ),
+                        ),
+                        const SizedBox(height: 4),
+                        Text(
+                          copy.subtitle,
+                          style: TextStyle(
+                            color: kWhiteColor.withValues(alpha: 0.68),
+                            fontSize: 13,
+                          ),
+                        ),
+                      ],
                     ),
+                  ),
+                  // Header controls act on what is on screen: the games list on
+                  // Games, the leaderboard on Players, nothing on About.
+                  if (showGamesList ||
+                      miniaturesSection == DesktopMiniaturesSection.players)
+                    DesktopTooltip(
+                      message: showGamesList ? 'Refresh' : 'Refresh players',
+                      child: FButton.icon(
+                        style: FButtonStyle.ghost(),
+                        onPress: () {
+                          if (showGamesList) {
+                            ref
+                                .read(premiumGamesProvider(type).notifier)
+                                .refresh();
+                            return;
+                          }
+                          unawaited(
+                            ref
+                                .read(desktopMiniaturePlayersProvider.notifier)
+                                .refresh(),
+                          );
+                          ref.invalidate(desktopMiniaturePlayerRecordProvider);
+                          ref.invalidate(desktopMiniaturePlayerGamesProvider);
+                        },
+                        child: const Icon(Icons.refresh_rounded),
+                      ),
+                    ),
+                  if (showGamesList) ...[
+                    const SizedBox(width: 8),
+                    const GameViewModeToggle(),
                   ],
                 ],
               ),
             ),
-          if (showGamesList) ...[
-            Padding(
-              padding: const EdgeInsets.fromLTRB(24, 0, 24, 14),
-              child:
-                  type == PremiumGamesType.miniatures
-                      ? Row(
-                        children: [
-                          Expanded(
-                            child: DesktopSearchField(
-                              controller: _searchController,
-                              hintText:
-                                  'Search miniatures: player, event, opening or ECO',
-                              onChanged:
-                                  (value) => _onSearchChanged(type, value),
-                            ),
-                          ),
-                          const SizedBox(width: 12),
-                          const DesktopMiniaturesFilterButton(),
-                        ],
-                      )
-                      : Row(
-                        children: [
-                          Expanded(
-                            child: DesktopSearchField(
-                              controller: _searchController,
-                              hintText:
-                                  'Search games — player, event, opening, ECO…',
-                              onChanged:
-                                  (value) => _onSearchChanged(type, value),
-                              onClear: () {
-                                _searchController.clear();
-                                _onSearchChanged(type, '');
-                              },
-                            ),
-                          ),
-                          const SizedBox(width: 12),
-                          DesktopPremiumGamesFilterButton(type: type),
-                        ],
-                      ),
-            ),
-            Expanded(
-              child: gamesAsync.when(
-                loading: () => const _SmartGamesLoadingSkeleton(),
-                error:
-                    (error, stack) => _PaneMessage(
-                      icon: Icons.error_outline_rounded,
-                      title: 'Could not load games',
-                      message: '$error',
-                      error: true,
-                    ),
-                data: (state) {
-                  final visibleGames = visibleDesktopSmartGames(
-                    type: type,
-                    games: state.games,
-                    query: _query,
-                  );
-                  if (state.games.isEmpty) {
-                    final hasMiniatureSearch =
-                        type == PremiumGamesType.miniatures &&
-                        _query.trim().isNotEmpty;
-                    final activeMiniatureFilter =
-                        type == PremiumGamesType.miniatures
-                            ? miniatureFilter
-                            : MiniatureGamesFilter.defaultFilter;
-                    final premiumFilter =
-                        type == PremiumGamesType.miniatures
-                            ? PremiumGamesFilter.defaultFilter
-                            : ref.watch(premiumGamesFilterProvider(type));
-                    final hasPremiumFilter =
-                        type != PremiumGamesType.miniatures &&
-                        premiumFilter.hasActiveFilters;
-                    return _PaneMessage(
-                      icon: Icons.grid_off_rounded,
-                      title:
-                          hasMiniatureSearch
-                              ? 'No matching miniatures'
-                              : activeMiniatureFilter.hasActiveFilters
-                              ? 'No matching miniatures'
-                              : hasPremiumFilter
-                              ? 'No matching games'
-                              : 'No games found',
-                      message:
-                          hasMiniatureSearch
-                              ? 'No miniatures match "${_query.trim()}".'
-                              : activeMiniatureFilter.hasActiveFilters
-                              ? 'No miniatures match your filters.'
-                              : hasPremiumFilter
-                              ? 'No games match your filters.'
-                              : copy.emptyMessage,
-                      actionLabel:
-                          hasMiniatureSearch
-                              ? 'Clear search'
-                              : activeMiniatureFilter.hasActiveFilters ||
-                                  hasPremiumFilter
-                              ? 'Reset filters'
-                              : null,
-                      onAction:
-                          hasMiniatureSearch
-                              ? _clearMiniatureSearch
-                              : activeMiniatureFilter.hasActiveFilters
-                              ? () {
-                                unawaited(
-                                  ref
-                                      .read(
-                                        premiumGamesProvider(
-                                          PremiumGamesType.miniatures,
-                                        ).notifier,
-                                      )
-                                      .applyMiniatureFilter(
-                                        MiniatureGamesFilter.defaultFilter
-                                            .copyWith(
-                                              sort: activeMiniatureFilter.sort,
-                                              order:
-                                                  activeMiniatureFilter.order,
-                                            ),
-                                      ),
-                                );
-                              }
-                              : hasPremiumFilter
-                              ? () {
-                                ref
-                                    .read(premiumGamesProvider(type).notifier)
-                                    .resetFilter();
-                              }
-                              : null,
-                    );
-                  }
-                  if (visibleGames.isEmpty) {
-                    return _PaneMessage(
-                      icon: Icons.search_off_rounded,
-                      title: 'No matching games',
-                      message: 'No games match "${_query.trim()}".',
-                    );
-                  }
-                  return _SmartGamesList(
-                    tabId: widget.tabId,
-                    type: type,
-                    games: visibleGames,
-                    routeTitle: copy.title,
-                    hasMore: state.hasMore,
-                    isLoading: state.isLoadingMore,
-                    // A day-paginated collection only ever holds whole days, so
-                    // its counts are final the moment a day lands.
-                    showCounts:
-                        type == PremiumGamesType.miniatures ||
-                        isDayPaginatedSmartGamesType(type) ||
-                        !state.hasMore,
-                    onLoadMore: () {
-                      ref.read(premiumGamesProvider(type).notifier).loadMore();
-                    },
-                  );
-                },
+            if (type == PremiumGamesType.miniatures)
+              Padding(
+                padding: const EdgeInsets.fromLTRB(24, 0, 24, 14),
+                child: Row(
+                  children: [_miniaturesSectionTabs(miniaturesSection)],
+                ),
               ),
-            ),
-          ] else
-            Expanded(
-              child:
-                  miniaturesSection == DesktopMiniaturesSection.players
-                      ? const DesktopMiniaturePlayersView()
-                      : const DesktopMiniaturesAboutView(),
-            ),
-        ],
+            if (showGamesList)
+              Padding(
+                padding: const EdgeInsets.fromLTRB(24, 0, 24, 14),
+                child:
+                    type == PremiumGamesType.miniatures
+                        ? Row(
+                          children: [
+                            Expanded(
+                              child: DesktopSearchField(
+                                controller: _searchController,
+                                focusNode: _searchFocus,
+                                hintText:
+                                    'Search miniatures: player, event, opening or ECO',
+                                onChanged:
+                                    (value) => _onSearchChanged(type, value),
+                              ),
+                            ),
+                            const SizedBox(width: 12),
+                            const DesktopMiniaturesFilterButton(),
+                          ],
+                        )
+                        : Row(
+                          children: [
+                            Expanded(
+                              child: DesktopSearchField(
+                                controller: _searchController,
+                                focusNode: _searchFocus,
+                                hintText:
+                                    'Search games — player, event, opening, ECO…',
+                                onChanged:
+                                    (value) => _onSearchChanged(type, value),
+                                onClear: () {
+                                  _searchController.clear();
+                                  _onSearchChanged(type, '');
+                                },
+                              ),
+                            ),
+                            const SizedBox(width: 12),
+                            DesktopPremiumGamesFilterButton(type: type),
+                          ],
+                        ),
+              ),
+          ],
+        ),
+        body:
+            !showGamesList
+                ? miniaturesSection == DesktopMiniaturesSection.players
+                    ? const DesktopMiniaturePlayersView()
+                    : const DesktopMiniaturesAboutView()
+                : gamesAsync.when(
+                  loading: () => const _SmartGamesLoadingSkeleton(),
+                  error:
+                      (error, stack) => _PaneMessage(
+                        icon: Icons.error_outline_rounded,
+                        title: 'Could not load games',
+                        message: '$error',
+                        error: true,
+                      ),
+                  data: (state) {
+                    final visibleGames = visibleDesktopSmartGames(
+                      type: type,
+                      games: state.games,
+                      query: _query,
+                    );
+                    if (state.games.isEmpty) {
+                      final hasMiniatureSearch =
+                          type == PremiumGamesType.miniatures &&
+                          _query.trim().isNotEmpty;
+                      final activeMiniatureFilter =
+                          type == PremiumGamesType.miniatures
+                              ? miniatureFilter
+                              : MiniatureGamesFilter.defaultFilter;
+                      final premiumFilter =
+                          type == PremiumGamesType.miniatures
+                              ? PremiumGamesFilter.defaultFilter
+                              : ref.watch(premiumGamesFilterProvider(type));
+                      final hasPremiumFilter =
+                          type != PremiumGamesType.miniatures &&
+                          premiumFilter.hasActiveFilters;
+                      return _PaneMessage(
+                        icon: Icons.grid_off_rounded,
+                        title:
+                            hasMiniatureSearch
+                                ? 'No matching miniatures'
+                                : activeMiniatureFilter.hasActiveFilters
+                                ? 'No matching miniatures'
+                                : hasPremiumFilter
+                                ? 'No matching games'
+                                : 'No games found',
+                        message:
+                            hasMiniatureSearch
+                                ? 'No miniatures match "${_query.trim()}".'
+                                : activeMiniatureFilter.hasActiveFilters
+                                ? 'No miniatures match your filters.'
+                                : hasPremiumFilter
+                                ? 'No games match your filters.'
+                                : copy.emptyMessage,
+                        actionLabel:
+                            hasMiniatureSearch
+                                ? 'Clear search'
+                                : activeMiniatureFilter.hasActiveFilters ||
+                                    hasPremiumFilter
+                                ? 'Reset filters'
+                                : null,
+                        onAction:
+                            hasMiniatureSearch
+                                ? _clearMiniatureSearch
+                                : activeMiniatureFilter.hasActiveFilters
+                                ? () {
+                                  unawaited(
+                                    ref
+                                        .read(
+                                          premiumGamesProvider(
+                                            PremiumGamesType.miniatures,
+                                          ).notifier,
+                                        )
+                                        .applyMiniatureFilter(
+                                          MiniatureGamesFilter.defaultFilter
+                                              .copyWith(
+                                                sort:
+                                                    activeMiniatureFilter.sort,
+                                                order:
+                                                    activeMiniatureFilter.order,
+                                              ),
+                                        ),
+                                  );
+                                }
+                                : hasPremiumFilter
+                                ? () {
+                                  ref
+                                      .read(premiumGamesProvider(type).notifier)
+                                      .resetFilter();
+                                }
+                                : null,
+                      );
+                    }
+                    if (visibleGames.isEmpty) {
+                      return _PaneMessage(
+                        icon: Icons.search_off_rounded,
+                        title: 'No matching games',
+                        message: 'No games match "${_query.trim()}".',
+                      );
+                    }
+                    return _SmartGamesList(
+                      tabId: widget.tabId,
+                      type: type,
+                      games: visibleGames,
+                      routeTitle: copy.title,
+                      hasMore: state.hasMore,
+                      isLoading: state.isLoadingMore,
+                      // A day-paginated collection only ever holds whole days, so
+                      // its counts are final the moment a day lands.
+                      showCounts:
+                          type == PremiumGamesType.miniatures ||
+                          isDayPaginatedSmartGamesType(type) ||
+                          !state.hasMore,
+                      onLoadMore: () {
+                        ref
+                            .read(premiumGamesProvider(type).notifier)
+                            .loadMore();
+                      },
+                    );
+                  },
+                ),
       ),
     );
   }
+
+  /// The Games / Players / About switch of Miniatures. Built once for the
+  /// full header and again, as a fresh instance, for the folded bar.
+  Widget _miniaturesSectionTabs(DesktopMiniaturesSection selected) => Row(
+    mainAxisSize: MainAxisSize.min,
+    children: [
+      for (final section in DesktopMiniaturesSection.values) ...[
+        if (section != DesktopMiniaturesSection.values.first)
+          const SizedBox(width: 6),
+        _MiniaturesSectionTab(
+          label: section.label,
+          selected: selected == section,
+          onPressed:
+              () =>
+                  ref
+                      .read(
+                        desktopMiniaturesSectionByTabIdProvider(
+                          widget.tabId,
+                        ).notifier,
+                      )
+                      .state = section,
+        ),
+      ],
+    ],
+  );
 }
 
 class _SmartGamesList extends ConsumerStatefulWidget {

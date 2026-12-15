@@ -15,6 +15,8 @@ import 'package:chessever/desktop/state/active_tournament.dart';
 import 'package:chessever/desktop/state/desktop_smart_games.dart';
 import 'package:chessever/desktop/state/desktop_tabs.dart';
 import 'package:chessever/desktop/state/smart_collection_access.dart';
+import 'package:chessever/desktop/widgets/collapsed_header_bar.dart';
+import 'package:chessever/desktop/widgets/collapsing_header.dart';
 import 'package:chessever/desktop/widgets/cursor_mode.dart';
 import 'package:chessever/desktop/widgets/desktop_date_group_card.dart';
 import 'package:chessever/desktop/widgets/desktop_linear_progress.dart';
@@ -103,6 +105,7 @@ class _DesktopSmartEventPaneState extends ConsumerState<DesktopSmartEventPane>
       'desktop_smart_event_scroll_${widget.tabId}';
 
   final TextEditingController _searchController = TextEditingController();
+  final FocusNode _searchFocus = FocusNode(debugLabel: 'smart-event-search');
   final ScrollController _gamesScroll = DesktopScrollController();
   final ScrollController _eventsScroll = DesktopScrollController();
   final ScrollController _aboutScroll = DesktopScrollController();
@@ -118,6 +121,7 @@ class _DesktopSmartEventPaneState extends ConsumerState<DesktopSmartEventPane>
   void dispose() {
     _searchDebounce?.cancel();
     _searchController.dispose();
+    _searchFocus.dispose();
     _gamesScroll.dispose();
     _eventsScroll.dispose();
     _aboutScroll.dispose();
@@ -275,179 +279,193 @@ class _DesktopSmartEventPaneState extends ConsumerState<DesktopSmartEventPane>
     final isSaved = savedFavorite != null;
     final hasUnsavedCriteria = isSaved && tabState.hasUnsavedCriteria;
 
+    // The title, criteria and view tabs fold into a one-line bar (title,
+    // About/Games/Events, search) while a view scrolls, as Home's Discovery
+    // grid folds into its toolbar. The criteria editor and Save are one
+    // click away in the full header.
     return ColoredBox(
       color: kBackgroundColor,
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Padding(
-            padding: const EdgeInsets.fromLTRB(24, 22, 24, 0),
-            child: Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        request.displayName,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(
-                          color: kWhiteColor,
-                          fontSize: 24,
-                          fontWeight: FontWeight.w800,
-                          height: 1.25,
-                        ),
-                      ),
-                      const SizedBox(height: 4),
-                      Text(
-                        request.caption,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
-                          color: kWhiteColor.withValues(alpha: 0.62),
-                          fontSize: 13,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-                const SizedBox(width: 16),
-                DesktopToolbarPillButton(
-                  label:
-                      !isSaved
-                          ? 'Save'
-                          : hasUnsavedCriteria
-                          ? 'Save changes'
-                          : 'Saved',
-                  icon:
-                      !isSaved
-                          ? Icons.bookmark_add_outlined
-                          : hasUnsavedCriteria
-                          ? Icons.check_rounded
-                          : Icons.bookmark_rounded,
-                  tone:
-                      isSaved
-                          ? DesktopToolbarPillTone.primary
-                          : DesktopToolbarPillTone.neutral,
-                  busy: _saving,
-                  tooltip:
-                      !isSaved
-                          ? 'Keep these criteria on For You'
-                          : hasUnsavedCriteria
-                          ? 'Save the edited criteria onto this smart event'
-                          : 'Remove from For You',
-                  onPress:
-                      _saving
-                          ? null
-                          : () => _onSaveAction(
-                            request: request,
-                            savedFavorite: savedFavorite,
-                            hasUnsavedCriteria: hasUnsavedCriteria,
-                          ),
-                ),
-              ],
-            ),
-          ),
-          Padding(
-            padding: const EdgeInsets.fromLTRB(24, 16, 24, 0),
-            child: SmartEventCriteriaBar(
-              request: request,
-              onChanged: _applyRequest,
-              onResetToSaved:
-                  hasUnsavedCriteria
-                      ? () => _resetToSaved(savedFavorite)
-                      : null,
-            ),
-          ),
-          Padding(
-            padding: const EdgeInsets.fromLTRB(24, 16, 24, 10),
-            child: Row(
-              children: [
-                DesktopSegmentedTabs<DesktopSmartEventView>(
-                  tabs: const [
-                    DesktopSegmentedTab(
-                      value: DesktopSmartEventView.about,
-                      label: 'About',
-                    ),
-                    DesktopSegmentedTab(
-                      value: DesktopSmartEventView.games,
-                      label: 'Games',
-                    ),
-                    DesktopSegmentedTab(
-                      value: DesktopSmartEventView.events,
-                      label: 'Events',
-                    ),
-                  ],
-                  selected: view,
-                  onChanged:
-                      (next) =>
-                          ref
-                              .read(
-                                desktopSmartEventViewProvider(
-                                  widget.tabId,
-                                ).notifier,
-                              )
-                              .state = next,
-                ),
-                const Spacer(),
-                Flexible(
-                  child: DesktopSearchField(
-                    controller: _searchController,
-                    maxWidth: 300,
-                    hintText: 'Search players, events, openings',
-                    onChanged: _onSearchChanged,
-                    onClear: _clearSearch,
-                  ),
-                ),
-              ],
-            ),
-          ),
-          SizedBox(
-            height: 2,
-            child:
-                isRefreshing
-                    ? const DesktopLinearProgress(
-                      minHeight: 2,
-                      color: kPrimaryColor,
-                      backgroundColor: Colors.transparent,
-                    )
-                    : null,
-          ),
-          Expanded(
-            child:
-                shown == null
-                    ? _buildFirstLoad(async, query)
-                    // Hidden views keep their state but not their tickers:
-                    // a plain IndexedStack left every hidden card animating
-                    // and asking for engine evals.
-                    : PersistentIndexedStack(
-                      index: view.index,
+      child: CollapsingHeaderLayout(
+        resetKey: view,
+        collapsedBar: CollapsedHeaderBar(
+          title: request.displayName,
+          revealLabel: 'Show smart event details',
+          navigation: _viewTabs(view),
+          searchFocus: _searchFocus,
+          searchTooltip: 'Search players, events, openings',
+        ),
+        header: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(24, 22, 24, 0),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        _SmartEventAboutView(
-                          request: request,
-                          event: shown,
-                          controller: _aboutScroll,
+                        Text(
+                          request.displayName,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                            color: kWhiteColor,
+                            fontSize: 24,
+                            fontWeight: FontWeight.w800,
+                            height: 1.25,
+                          ),
                         ),
-                        _buildGames(shown, request, query),
-                        _SmartEventEventsView(
-                          event: shown,
-                          controller: _eventsScroll,
-                          onOpen:
-                              (event) => setActiveTournament(
-                                ref,
-                                event,
-                                openInNewTab: true,
-                              ),
+                        const SizedBox(height: 4),
+                        Text(
+                          request.caption,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            color: kWhiteColor.withValues(alpha: 0.62),
+                            fontSize: 13,
+                          ),
                         ),
                       ],
                     ),
-          ),
-        ],
+                  ),
+                  const SizedBox(width: 16),
+                  DesktopToolbarPillButton(
+                    label:
+                        !isSaved
+                            ? 'Save'
+                            : hasUnsavedCriteria
+                            ? 'Save changes'
+                            : 'Saved',
+                    icon:
+                        !isSaved
+                            ? Icons.bookmark_add_outlined
+                            : hasUnsavedCriteria
+                            ? Icons.check_rounded
+                            : Icons.bookmark_rounded,
+                    tone:
+                        isSaved
+                            ? DesktopToolbarPillTone.primary
+                            : DesktopToolbarPillTone.neutral,
+                    busy: _saving,
+                    tooltip:
+                        !isSaved
+                            ? 'Keep these criteria on For You'
+                            : hasUnsavedCriteria
+                            ? 'Save the edited criteria onto this smart event'
+                            : 'Remove from For You',
+                    onPress:
+                        _saving
+                            ? null
+                            : () => _onSaveAction(
+                              request: request,
+                              savedFavorite: savedFavorite,
+                              hasUnsavedCriteria: hasUnsavedCriteria,
+                            ),
+                  ),
+                ],
+              ),
+            ),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(24, 16, 24, 0),
+              child: SmartEventCriteriaBar(
+                request: request,
+                onChanged: _applyRequest,
+                onResetToSaved:
+                    hasUnsavedCriteria
+                        ? () => _resetToSaved(savedFavorite)
+                        : null,
+              ),
+            ),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(24, 16, 24, 10),
+              child: Row(
+                children: [
+                  _viewTabs(view),
+                  const Spacer(),
+                  Flexible(
+                    child: DesktopSearchField(
+                      controller: _searchController,
+                      focusNode: _searchFocus,
+                      maxWidth: 300,
+                      hintText: 'Search players, events, openings',
+                      onChanged: _onSearchChanged,
+                      onClear: _clearSearch,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+        body: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            SizedBox(
+              height: 2,
+              child:
+                  isRefreshing
+                      ? const DesktopLinearProgress(
+                        minHeight: 2,
+                        color: kPrimaryColor,
+                        backgroundColor: Colors.transparent,
+                      )
+                      : null,
+            ),
+            Expanded(
+              child:
+                  shown == null
+                      ? _buildFirstLoad(async, query)
+                      // Hidden views keep their state but not their tickers:
+                      // a plain IndexedStack left every hidden card animating
+                      // and asking for engine evals.
+                      : PersistentIndexedStack(
+                        index: view.index,
+                        children: [
+                          _SmartEventAboutView(
+                            request: request,
+                            event: shown,
+                            controller: _aboutScroll,
+                          ),
+                          _buildGames(shown, request, query),
+                          _SmartEventEventsView(
+                            event: shown,
+                            controller: _eventsScroll,
+                            onOpen:
+                                (event) => setActiveTournament(
+                                  ref,
+                                  event,
+                                  openInNewTab: true,
+                                ),
+                          ),
+                        ],
+                      ),
+            ),
+          ],
+        ),
       ),
     );
   }
+
+  /// The About / Games / Events switch. Built once for the full header and
+  /// again, as a fresh instance, for the folded bar.
+  Widget _viewTabs(
+    DesktopSmartEventView view,
+  ) => DesktopSegmentedTabs<DesktopSmartEventView>(
+    tabs: const [
+      DesktopSegmentedTab(value: DesktopSmartEventView.about, label: 'About'),
+      DesktopSegmentedTab(value: DesktopSmartEventView.games, label: 'Games'),
+      DesktopSegmentedTab(value: DesktopSmartEventView.events, label: 'Events'),
+    ],
+    selected: view,
+    onChanged:
+        (next) =>
+            ref
+                .read(desktopSmartEventViewProvider(widget.tabId).notifier)
+                .state = next,
+  );
 
   Widget _buildFirstLoad(
     AsyncValue<SmartAggregateEvent> async,
@@ -561,28 +579,29 @@ class _DesktopSmartEventPaneState extends ConsumerState<DesktopSmartEventPane>
                         crossAxisSpacing: spacing,
                         childAspectRatio: 0.95,
                       ),
-                      delegate: SliverChildBuilderDelegate((context, index) {
-                        final game = days[i].games[index];
-                        return LiveDesktopGameCard(
-                          key: ValueKey<String>('smart-event:${game.gameId}'),
-                          game: game,
-                          tournamentTitle:
-                              event.gameEventNames[game.gameId] ??
-                              request.displayName,
-                          routeTitle: request.displayName,
-                          routeGames: event.games,
-                          layout: DesktopCardLayout.grid,
-                          viewSource: ChessboardView.tour,
-                          accessContext: smartCollectionAccessContext(
-                            SmartCollectionContentAction.openGame,
-                          ),
-                          enableContextMenu: contextMenuAllowed,
-                          onTap: () => _openGame(game, event, request),
-                        );
-                      },
-                      childCount: days[i].games.length,
-                      addAutomaticKeepAlives: false,
-                    ),
+                      delegate: SliverChildBuilderDelegate(
+                        (context, index) {
+                          final game = days[i].games[index];
+                          return LiveDesktopGameCard(
+                            key: ValueKey<String>('smart-event:${game.gameId}'),
+                            game: game,
+                            tournamentTitle:
+                                event.gameEventNames[game.gameId] ??
+                                request.displayName,
+                            routeTitle: request.displayName,
+                            routeGames: event.games,
+                            layout: DesktopCardLayout.grid,
+                            viewSource: ChessboardView.tour,
+                            accessContext: smartCollectionAccessContext(
+                              SmartCollectionContentAction.openGame,
+                            ),
+                            enableContextMenu: contextMenuAllowed,
+                            onTap: () => _openGame(game, event, request),
+                          );
+                        },
+                        childCount: days[i].games.length,
+                        addAutomaticKeepAlives: false,
+                      ),
                     ),
                   ),
               ],

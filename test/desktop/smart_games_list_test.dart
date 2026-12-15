@@ -134,6 +134,8 @@ Future<void> _key(WidgetTester tester, LogicalKeyboardKey key) async {
   for (var i = 0; i < 5; i++) {
     await tester.pump(const Duration(milliseconds: 40));
   }
+  // Lets the page header finish folding or unfolding.
+  await tester.pump(const Duration(milliseconds: 300));
 }
 
 void main() {
@@ -147,13 +149,22 @@ void main() {
       expect(ids.length, lessThan(40));
       expect(ids, isNot(contains('g118')));
       expect(find.text('White 119').hitTestable(), findsNothing);
-      final first = tester.getTopLeft(find.text('White 0'));
-      expect(tester.getTopLeft(find.text('White 1')).dy - first.dy, 38);
+      Offset inList(Finder finder) =>
+          tester.getTopLeft(finder) -
+          tester.getTopLeft(
+            find
+                .ancestor(of: finder, matching: find.byType(CustomScrollView))
+                .first,
+          );
+      final first = inList(find.text('White 0'));
+      expect(inList(find.text('White 1')).dy - first.dy, 38);
       await _key(tester, LogicalKeyboardKey.home);
       await _key(tester, LogicalKeyboardKey.end);
       expect(_mounted(tester).last, 'g119');
       expect(find.text('White 119').hitTestable(), findsOneWidget);
       // End aligns the last row, leaving the feed's trailing spacer below it.
+      // The page header then folds, the list gains its room and settles at
+      // its end, so the spacer shows under the last row.
       final viewport =
           find
               .ancestor(
@@ -165,14 +176,17 @@ void main() {
         of: find.text('White 119'),
         matching: find.byType(DesktopGameKeyboardItem),
       );
-      expect(tester.getBottomLeft(last).dy, tester.getBottomLeft(viewport).dy);
+      final listBottom = tester.getBottomLeft(viewport).dy;
+      expect(tester.getBottomLeft(last).dy, lessThanOrEqualTo(listBottom));
+      expect(
+        tester.getBottomLeft(last).dy,
+        greaterThanOrEqualTo(listBottom - 24),
+      );
       expect(_mounted(tester), isNot(contains('g0')));
       await _key(tester, LogicalKeyboardKey.home);
-      // Home reveals the header, scrolling past its four-pixel top padding.
-      expect(
-        tester.getTopLeft(find.text('White 0')),
-        first - const Offset(0, 4),
-      );
+      // Home reveals the section header, scrolling past its four-pixel top
+      // padding (the page header stays folded: the list is not at its top).
+      expect(inList(find.text('White 0')), first - const Offset(0, 4));
       expect(_mounted(tester), isNot(contains('g118')));
     },
   );
@@ -206,14 +220,13 @@ void main() {
       await _mount(tester, List.generate(120, _game));
       final top = find.text('White 0');
       final position = Scrollable.of(tester.element(top)).position;
-      final viewport =
-          find.ancestor(of: top, matching: find.byType(CustomScrollView)).first;
-      final listRect = tester.getRect(viewport);
       await _key(tester, LogicalKeyboardKey.home);
       await _key(tester, LogicalKeyboardKey.arrowDown);
       position.jumpTo(2700);
       await tester.pump();
       await _key(tester, LogicalKeyboardKey.arrowDown);
+      // Scrolled, the page header has folded and the list fills the pane.
+      final listRect = tester.getRect(find.byType(CustomScrollView).first);
       // The keyboard selection is above the viewport. Down should keep the
       // current end visible. Paging down would move farther from that row.
       expect(position.pixels, 2700);
@@ -285,6 +298,9 @@ void main() {
     expect(find.text('White 119').hitTestable(), findsOneWidget);
     expect(find.text('White 38').hitTestable(), findsNothing);
 
+    // The page header has folded; its search button brings the field back.
+    await tester.tap(find.byKey(const ValueKey('collapsed-header-search')));
+    await tester.pump(const Duration(milliseconds: 300));
     final search = find.byType(EditableText);
     await tester.enterText(search, 'white 38');
     await tester.pump();
