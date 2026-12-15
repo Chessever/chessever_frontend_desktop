@@ -312,8 +312,17 @@ class DesktopEventDetailPane extends HookConsumerWidget {
         final primary = preview!.primaryTour;
         if (primary == null) {
           ref.watch(_eventBroadcastProvider(opening.groupId));
-          ref.watch(initialGroupToursProvider(opening.groupId));
-          if (opening.tourHint case final hint?) {
+          final onlyTour =
+              ref
+                  .watch(initialGroupToursProvider(opening.groupId))
+                  .valueOrNull
+                  ?.singleOrNull;
+          final hint =
+              opening.tourHint ??
+              (onlyTour?.groupBroadcastId == opening.groupId
+                  ? onlyTour?.id
+                  : null);
+          if (hint != null && hint.isNotEmpty) {
             ref.watch(initialTourRoundsProvider(hint).future);
           }
         } else {
@@ -370,6 +379,34 @@ class DesktopEventDetailPane extends HookConsumerWidget {
     final catalog = detail.valueOrNull;
     final section = catalog?.sectionFor(location) ?? location.section;
     final tour = catalog == null ? location.tour : catalog.tour;
+    // A live directory card can name a broadcast group, but only the catalog
+    // decides which section to open. Prepare its membership list in parallel.
+    final directory = preview != null && preview.primaryTour == null;
+    final singleGroup =
+        directory &&
+                preview.card.slug == location.slug &&
+                preview.card.edition == location.edition &&
+                preview.card.state == 'live' &&
+                (section == null || section == EventSection.games) &&
+                location.coverage == null &&
+                !location.combined
+            ? preview.card.groupIds.singleOrNull
+            : null;
+    final members =
+        active && singleGroup != null && singleGroup.isNotEmpty
+            ? ref.watch(initialGroupToursProvider(singleGroup)).valueOrNull
+            : null;
+    String? verifiedGroup(String? selected) =>
+        selected != null &&
+                members != null &&
+                members.any(
+                  (item) =>
+                      item.id == selected &&
+                      item.groupBroadcastId == singleGroup,
+                )
+            ? singleGroup
+            : null;
+
     // Start from the link while the catalog and group resolve. The Games pane
     // renders only the selected tour from the catalog and reuses this loader.
     if (active &&
@@ -378,6 +415,7 @@ class DesktopEventDetailPane extends HookConsumerWidget {
         location.coverage == null &&
         !location.combined &&
         tour != null) {
+      ref.watch(liveRoundsIdProvider.future);
       ref
           .watch(gamesTourProvider(tour).notifier)
           .prioritizeInitialRound(location.round);
@@ -409,6 +447,7 @@ class DesktopEventDetailPane extends HookConsumerWidget {
           tabId: tabId,
           location: location,
           details: last,
+          directoryGroupId: verifiedGroup(last.tour),
           broadcast: local,
           provisional: true,
           pendingContent: content,
@@ -481,6 +520,7 @@ class DesktopEventDetailPane extends HookConsumerWidget {
           tabId: tabId,
           location: location,
           details: details,
+          directoryGroupId: verifiedGroup(details.tour),
           broadcast: source?.tour.id == details.tour ? source : null,
           retryRefresh: detail.hasError && !detail.isLoading ? retry : null,
         );
@@ -600,6 +640,7 @@ class _EventPage extends HookConsumerWidget {
     this.opening,
     this.provisional = false,
     this.broadcast,
+    this.directoryGroupId,
     this.retryRefresh,
   });
 
@@ -610,6 +651,7 @@ class _EventPage extends HookConsumerWidget {
   final HomeEventOpening? opening;
   final bool provisional;
   final _BroadcastPreview? broadcast;
+  final String? directoryGroupId;
   final VoidCallback? retryRefresh;
 
   @override
@@ -1088,6 +1130,7 @@ class _EventPage extends HookConsumerWidget {
       body = _EventGames(
         tabId: tabId,
         openingGroupId: opening?.groupId,
+        directoryGroupId: directoryGroupId,
         tour: tour,
         location: showStandings ? standingsPanel(normalized) : normalized,
         buildHeader: buildHeader,
@@ -1539,6 +1582,7 @@ class _EventGames extends HookConsumerWidget {
   const _EventGames({
     required this.tabId,
     required this.openingGroupId,
+    required this.directoryGroupId,
     required this.tour,
     required this.location,
     required this.onRound,
@@ -1546,6 +1590,7 @@ class _EventGames extends HookConsumerWidget {
   });
   final String tabId;
   final String? openingGroupId;
+  final String? directoryGroupId;
   final String tour;
   final EventLocation location;
   final ValueChanged<String> onRound;
@@ -1561,9 +1606,27 @@ class _EventGames extends HookConsumerWidget {
     final home = ref.watch(
       homeEventSourceByTabProvider.select((sources) => sources[tabId]),
     );
+    final directory = ref.watch(
+      eventPreviewByTabProvider.select((values) {
+        final preview = values[tabId];
+        return preview != null &&
+            preview.opening == null &&
+            preview.primaryTour == null;
+      }),
+    );
+    // Keep a group lookup stable through the first URL update and tab
+    // switches. A late directory hint must never restart a tour lookup.
+    final confirmedGroup = useMemoized(() => directoryGroupId, [
+      tabId,
+      location.slug,
+      location.edition,
+      tour,
+      directory,
+    ]);
     // A different edition or a catalog redirect can select another tour.
     final groupId =
         openingGroupId ??
+        confirmedGroup ??
         (home != null &&
                 home.slug == location.slug &&
                 home.edition == location.edition &&
@@ -1595,14 +1658,14 @@ class _EventGames extends HookConsumerWidget {
     // Keep the same requests alive through the handoff, including when a
     // multi-section catalog confirms this tour before its group arrives.
     if (active &&
-        groupId != null &&
-        !fallback &&
+        (directory || groupId != null && !fallback) &&
         segment == TournamentDetailSegment.games &&
         !location.combined &&
         ready.value != location) {
-      if (selectedGroup != groupId) {
+      if (groupId != null && !fallback && selectedGroup != groupId) {
         ref.watch(initialGroupToursProvider(groupId).future);
       }
+      if (directory) ref.watch(liveRoundsIdProvider.future);
       final games = ref.watch(gamesTourProvider(tour).notifier);
       if (location.round case final round?) games.prioritizeInitialRound(round);
     }
@@ -1636,6 +1699,7 @@ class _EventGames extends HookConsumerWidget {
             return;
           }
           if (groupId != null &&
+              !directory &&
               !fallback &&
               !matchingTour &&
               detail != null &&
