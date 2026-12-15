@@ -302,7 +302,7 @@ test('all migrated site pages have fixed virtual names', () => {
   }
 });
 
-for (const host of ['app.chessever.com', 'uat.app.chessever.com']) {
+for (const host of ['app.chessever.com', 'legacy-app.chessever.com', 'uat.app.chessever.com']) {
   test('Access-protected ' + host + ' never installs any GA hooks', () => {
     for (const path of ['/', '/?tab=current', '/games/PRIVATE', '/webapp/']) {
       const b = boot('https://' + host + path);
