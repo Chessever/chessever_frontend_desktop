@@ -1,56 +1,53 @@
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:forui/forui.dart';
 
+import 'package:chessever/desktop/widgets/page_scaffold.dart';
 import 'package:chessever/desktop/widgets/scroll_edge_arrows.dart';
 import 'package:chessever/theme/app_theme.dart';
 
-/// Side gutter of every Play face. It matches the Play header above, so
-/// switching between Single game, Tournaments, Events and Profile never
-/// moves the content's edges.
-const double kPlayPaneGutter = 24;
+/// Side gutter of every Play face: the page grid's ([PageGrid]), so the
+/// Play title row and every face share both edges.
+const double kPlayPaneGutter = PageGrid.gutter;
 
-/// Gap between the Play header and the first line of a face.
-const double kPlayPaneTopInset = 24;
+/// Gap between the Play title row and the first line of a face. The page
+/// scaffold's title row already ends with [PageGrid.headerBottom].
+const double kPlayPaneTopInset = 0;
 
 /// Widest a Play face's content grows; wider panes centre it.
-const double kPlayPaneMaxContentWidth = 1320;
+const double kPlayPaneMaxContentWidth = PageGrid.maxContentWidth;
 
-/// Horizontal inset that keeps a Play face inside [kPlayPaneMaxContentWidth]
-/// and centres it on wide panes. Scroll views take this as padding so they
-/// span the whole pane and wheel anywhere in it.
-double playPaneHorizontalInset(double paneWidth) {
-  final spare = paneWidth - 2 * kPlayPaneGutter - kPlayPaneMaxContentWidth;
-  return kPlayPaneGutter + math.max(0, spare / 2);
-}
+/// Horizontal inset that keeps a Play face on the page grid. Scroll views
+/// take this as padding so they span the whole pane and wheel anywhere in
+/// it.
+double playPaneHorizontalInset(double paneWidth) => PageGrid.inset(paneWidth);
 
-/// The setup page every Play mode starts from: a fixed title, two columns of
-/// [PlaySetupCard]s and a [PlaySetupStartBar] docked at the foot of the right
-/// column, directly under its last card. Each column scrolls on its own
-/// without a scrollbar, an arrow marking any edge with more, so the start
-/// action never leaves the screen.
-/// Narrow panes stack the cards in one scroll and dock the bar at the
-/// bottom. Single games and tournaments share it, so both are set up the
-/// same way and switching between them moves nothing.
+/// The setup page every Play mode starts from, under the Play title row:
+/// two columns of [PlaySetupCard]s on the page grid and a
+/// [PlaySetupStartBar] across both columns right under them, pinned to the
+/// foot once the cards outgrow the pane, so the start action never leaves
+/// the screen and lines up with the cards' outer edges.
+/// The columns end on one line: the last card of the shorter column grows
+/// to meet the other. They scroll together, an arrow marking any edge with
+/// more. Narrow panes stack the cards in one scroll with the bar below.
+/// Single games and tournaments share it, so both are set up the same way
+/// and switching between them moves nothing.
 class PlaySetupPage extends StatelessWidget {
   const PlaySetupPage({
     super.key,
-    required this.title,
-    required this.subtitle,
     required this.left,
     required this.right,
     required this.startBar,
   });
 
-  final String title;
-  final String subtitle;
   final List<Widget> left;
   final List<Widget> right;
   final Widget startBar;
 
   static const double _cardGap = 18;
-  static const double _columnGap = 28;
+  static const double _columnGap = 24;
   static const double _bottomInset = 24;
 
   /// Below this content width the two columns stack.
@@ -73,88 +70,199 @@ class PlaySetupPage extends StatelessWidget {
       builder: (context, constraints) {
         final inset = playPaneHorizontalInset(constraints.maxWidth);
         final contentWidth = constraints.maxWidth - 2 * inset;
-        final header = PlaySetupHeader(title: title, subtitle: subtitle);
-        if (contentWidth < stackedBreakpoint) {
-          final startInScroll = constraints.maxHeight < 260;
-          return Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Expanded(
-                child: ScrollEdgeArrows(
-                  child: SingleChildScrollView(
-                    padding: EdgeInsets.fromLTRB(
-                      inset,
-                      kPlayPaneTopInset,
-                      inset,
-                      _cardGap,
-                    ),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        header,
-                        const SizedBox(height: 20),
-                        _cards(left),
-                        const SizedBox(height: _cardGap),
-                        _cards(right),
-                        if (startInScroll) ...[
-                          const SizedBox(height: _cardGap),
-                          startBar,
-                        ],
-                      ],
-                    ),
-                  ),
-                ),
-              ),
-              if (!startInScroll)
-                Padding(
-                  padding: EdgeInsets.fromLTRB(inset, 0, inset, _bottomInset),
-                  child: startBar,
-                ),
-            ],
-          );
-        }
-        return Padding(
-          padding: EdgeInsets.fromLTRB(
-            inset,
-            kPlayPaneTopInset,
-            inset,
-            _bottomInset,
-          ),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              header,
-              const SizedBox(height: 20),
-              Expanded(
-                child: Row(
-                  crossAxisAlignment: CrossAxisAlignment.start,
+        final stacked = contentWidth < stackedBreakpoint;
+        final startInScroll = stacked && constraints.maxHeight < 260;
+        final cards =
+            stacked
+                ? Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    Expanded(child: PlaySetupColumnScroll(child: _cards(left))),
-                    const SizedBox(width: _columnGap),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          // Loose: a short column keeps the bar right under
-                          // its last card; a tall one scrolls above the bar.
-                          Flexible(
-                            child: PlaySetupColumnScroll(child: _cards(right)),
-                          ),
-                          const SizedBox(height: _cardGap),
-                          startBar,
-                        ],
-                      ),
-                    ),
+                    _cards(left),
+                    const SizedBox(height: _cardGap),
+                    _cards(right),
+                    if (startInScroll) ...[
+                      const SizedBox(height: _cardGap),
+                      startBar,
+                    ],
                   ],
+                )
+                : PlaySetupColumns(
+                  left: left,
+                  right: right,
+                  columnGap: _columnGap,
+                  cardGap: _cardGap,
+                );
+        // The bar follows the cards; once they outgrow the pane the cards
+        // scroll above it and it stays on screen.
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Flexible(
+              child: ScrollEdgeArrows(
+                shrinkWrap: true,
+                child: SingleChildScrollView(
+                  padding: EdgeInsets.fromLTRB(
+                    inset,
+                    kPlayPaneTopInset,
+                    inset,
+                    _cardGap,
+                  ),
+                  child: cards,
                 ),
               ),
-            ],
-          ),
+            ),
+            if (!startInScroll)
+              Padding(
+                padding: EdgeInsets.fromLTRB(inset, 0, inset, _bottomInset),
+                child: startBar,
+              ),
+          ],
         );
       },
     );
   }
+}
+
+/// Two equal-width columns of cards whose bottoms meet: the last card of
+/// the shorter column is laid out taller to end on the other column's line.
+@visibleForTesting
+class PlaySetupColumns extends MultiChildRenderObjectWidget {
+  PlaySetupColumns({
+    super.key,
+    required List<Widget> left,
+    required List<Widget> right,
+    this.columnGap = 24,
+    this.cardGap = 18,
+  }) : leftCount = left.length,
+       super(children: [...left, ...right]);
+
+  final int leftCount;
+  final double columnGap;
+  final double cardGap;
+
+  @override
+  RenderObject createRenderObject(BuildContext context) => _RenderPlayColumns(
+    leftCount: leftCount,
+    columnGap: columnGap,
+    cardGap: cardGap,
+  );
+
+  @override
+  void updateRenderObject(BuildContext context, RenderObject renderObject) {
+    (renderObject as _RenderPlayColumns)
+      ..leftCount = leftCount
+      ..columnGap = columnGap
+      ..cardGap = cardGap;
+  }
+}
+
+class _PlayColumnsParentData extends ContainerBoxParentData<RenderBox> {}
+
+class _RenderPlayColumns extends RenderBox
+    with
+        ContainerRenderObjectMixin<RenderBox, _PlayColumnsParentData>,
+        RenderBoxContainerDefaultsMixin<RenderBox, _PlayColumnsParentData> {
+  _RenderPlayColumns({
+    required int leftCount,
+    required double columnGap,
+    required double cardGap,
+  }) : _leftCount = leftCount,
+       _columnGap = columnGap,
+       _cardGap = cardGap;
+
+  int _leftCount;
+  set leftCount(int value) {
+    if (value == _leftCount) return;
+    _leftCount = value;
+    markNeedsLayout();
+  }
+
+  double _columnGap;
+  set columnGap(double value) {
+    if (value == _columnGap) return;
+    _columnGap = value;
+    markNeedsLayout();
+  }
+
+  double _cardGap;
+  set cardGap(double value) {
+    if (value == _cardGap) return;
+    _cardGap = value;
+    markNeedsLayout();
+  }
+
+  @override
+  void setupParentData(RenderBox child) {
+    if (child.parentData is! _PlayColumnsParentData) {
+      child.parentData = _PlayColumnsParentData();
+    }
+  }
+
+  List<RenderBox> get _children {
+    final list = <RenderBox>[];
+    var child = firstChild;
+    while (child != null) {
+      list.add(child);
+      child = childAfter(child);
+    }
+    return list;
+  }
+
+  double _stack(List<RenderBox> cards, double width) {
+    var height = 0.0;
+    for (var i = 0; i < cards.length; i++) {
+      cards[i].layout(
+        BoxConstraints.tightFor(width: width),
+        parentUsesSize: true,
+      );
+      height += cards[i].size.height + (i > 0 ? _cardGap : 0);
+    }
+    return height;
+  }
+
+  void _place(List<RenderBox> cards, double dx) {
+    var dy = 0.0;
+    for (final card in cards) {
+      (card.parentData! as _PlayColumnsParentData).offset = Offset(dx, dy);
+      dy += card.size.height + _cardGap;
+    }
+  }
+
+  @override
+  void performLayout() {
+    final all = _children;
+    final split = _leftCount.clamp(0, all.length);
+    final left = all.sublist(0, split);
+    final right = all.sublist(split);
+    final width = constraints.maxWidth;
+    final columnWidth = math.max(0.0, (width - _columnGap) / 2);
+    final leftHeight = _stack(left, columnWidth);
+    final rightHeight = _stack(right, columnWidth);
+    final height = math.max(leftHeight, rightHeight);
+    for (final (cards, natural) in [(left, leftHeight), (right, rightHeight)]) {
+      if (cards.isEmpty || natural >= height) continue;
+      final last = cards.last;
+      last.layout(
+        BoxConstraints.tightFor(
+          width: columnWidth,
+          height: last.size.height + height - natural,
+        ),
+        parentUsesSize: true,
+      );
+    }
+    _place(left, 0);
+    _place(right, columnWidth + _columnGap);
+    size = constraints.constrain(Size(width, height));
+  }
+
+  @override
+  void paint(PaintingContext context, Offset offset) =>
+      defaultPaint(context, offset);
+
+  @override
+  bool hitTestChildren(BoxHitTestResult result, {required Offset position}) =>
+      defaultHitTestChildren(result, position: position);
 }
 
 /// One setup column that scrolls without a scrollbar of its own. When it
@@ -175,51 +283,6 @@ class PlaySetupColumnScroll extends StatelessWidget {
     return ScrollEdgeArrows(
       shrinkWrap: true,
       child: SingleChildScrollView(child: child),
-    );
-  }
-}
-
-class PlaySetupHeader extends StatelessWidget {
-  const PlaySetupHeader({
-    super.key,
-    required this.title,
-    required this.subtitle,
-  });
-
-  final String title;
-  final String subtitle;
-
-  @override
-  Widget build(BuildContext context) {
-    // Fixed to one line each, so every Play setup header is the same
-    // height and the columns below start at the same place.
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Text(
-          title,
-          maxLines: 1,
-          overflow: TextOverflow.ellipsis,
-          style: const TextStyle(
-            color: kWhiteColor,
-            fontSize: 26,
-            fontWeight: FontWeight.w700,
-            letterSpacing: -0.3,
-            height: 1.15,
-          ),
-        ),
-        const SizedBox(height: 6),
-        Text(
-          subtitle,
-          maxLines: 1,
-          overflow: TextOverflow.ellipsis,
-          style: const TextStyle(
-            color: kWhiteColor70,
-            fontSize: 14,
-            height: 1.4,
-          ),
-        ),
-      ],
     );
   }
 }
@@ -332,7 +395,7 @@ class PlaySetupStartBar extends StatelessWidget {
     return FTheme(
       data: FThemes.zinc.dark,
       child: Container(
-        padding: const EdgeInsets.fromLTRB(20, 16, 16, 16),
+        padding: const EdgeInsets.fromLTRB(20, 16, 20, 16),
         decoration: BoxDecoration(
           color: kBlack2Color,
           borderRadius: BorderRadius.circular(10),

@@ -26,6 +26,7 @@ import 'package:chessever/desktop/state/play_session.dart';
 import 'package:chessever/desktop/state/play_setup.dart';
 import 'package:chessever/desktop/widgets/desktop_segmented_tabs.dart';
 import 'package:chessever/desktop/widgets/motion_translate.dart';
+import 'package:chessever/desktop/widgets/page_scaffold.dart';
 import 'package:chessever/desktop/widgets/play_achievement_badge.dart';
 import 'package:chessever/desktop/widgets/play_forui_styles.dart';
 import 'package:chessever/desktop/widgets/play_setup_layout.dart';
@@ -92,35 +93,38 @@ class PlayPane extends ConsumerWidget {
               ),
             };
     if (sessionActive) {
-      content = PlaySessionLifecycleListener(tabId: tabId, child: content);
+      return ColoredBox(
+        color: kBackgroundColor,
+        child: PlaySessionLifecycleListener(tabId: tabId, child: content),
+      );
     }
-    return Container(
+    // One title row on the page grid for every face: the face's purpose is
+    // its subtitle and the faces are its segmented control, so switching
+    // faces moves nothing and the title, tabs and content share both edges.
+    return ColoredBox(
       color: kBackgroundColor,
-      // Stretch, so every face gets the pane's full width: a face that
-      // shrink-wrapped would sit centred, carry its scrollbar mid-pane and
-      // change width when the tab changes.
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          if (!sessionActive)
-            Padding(
-              padding: const EdgeInsets.fromLTRB(
-                kPlayPaneGutter,
-                20,
-                kPlayPaneGutter,
-                0,
-              ),
-              child: _PlayTopTabs(
-                selected: tab,
-                onChanged:
-                    (value) =>
-                        ref
-                            .read(playPaneTabByTabIdProvider(tabId).notifier)
-                            .state = value,
-              ),
+      child: PageScaffold(
+        title: 'Play',
+        subtitle: switch (tab) {
+          PlayPaneTab.single =>
+            'Play a bot: choose a clock, a bot and its strength, and your color.',
+          PlayPaneTab.tournaments =>
+            'Run a local event against bots, with or without you.',
+          PlayPaneTab.events => 'The events you have run, with their results.',
+          PlayPaneTab.profile => 'Your ratings, games and badges.',
+        },
+        tabs:
+            (context) => _PlayTopTabs(
+              selected: tab,
+              onChanged:
+                  (value) =>
+                      ref
+                          .read(playPaneTabByTabIdProvider(tabId).notifier)
+                          .state = value,
             ),
-          Expanded(child: content),
-        ],
+        // Each face pads its own scroll views with the page inset.
+        padBody: false,
+        body: content,
       ),
     );
   }
@@ -160,34 +164,12 @@ class _PlayTopTabs extends StatelessWidget {
     return LayoutBuilder(
       builder: (context, constraints) {
         final compact = constraints.maxWidth < 590;
-        final tabBar = DesktopSegmentedTabs<PlayPaneTab>(
+        return DesktopSegmentedTabs<PlayPaneTab>(
           selected: selected,
           onChanged: onChanged,
           tabs: tabs,
           wrap: compact,
           height: compact ? 44 : 38,
-        );
-        if (compact) return tabBar;
-        return Row(
-          children: [
-            const Icon(
-              Icons.sports_esports_rounded,
-              size: 18,
-              color: kPrimaryColor,
-            ),
-            const SizedBox(width: 10),
-            const Text(
-              'Play',
-              style: TextStyle(
-                color: kWhiteColor,
-                fontSize: 18,
-                fontWeight: FontWeight.w800,
-                height: 1,
-              ),
-            ),
-            const Spacer(),
-            tabBar,
-          ],
         );
       },
     );
@@ -615,8 +597,6 @@ class _PlaySetupScreen extends ConsumerWidget {
     final config = ref.watch(playSetupProvider);
     final notifier = ref.read(playSetupProvider.notifier);
     return PlaySetupPage(
-      title: 'Play vs bot',
-      subtitle: 'Choose a clock, a bot and its strength, and your color.',
       left: [
         PlaySetupCard(
           title: 'Time control',
