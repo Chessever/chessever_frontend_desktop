@@ -211,6 +211,53 @@ class PhoneEventMotion extends State<PhoneEventSwipe>
   );
 }
 
+/// Visited lists retain their place across tab changes. The phone swipe
+/// supplies only the translation, so a drag never creates a second live feed.
+class PhoneRetainedPage extends StatelessWidget {
+  const PhoneRetainedPage({
+    super.key,
+    required this.index,
+    required this.selected,
+    required this.opened,
+    required this.child,
+  });
+  final int index;
+  final bool selected;
+  final bool opened;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    final motion = PhoneEventSwipe.maybeOf(context);
+    if (motion == null) return child;
+    final sign = Directionality.of(context) == TextDirection.ltr ? 1 : -1;
+    return ClipRect(
+      child: AnimatedBuilder(
+        animation: motion.page,
+        child: TickerMode(
+          enabled: selected,
+          child: RepaintBoundary(child: child),
+        ),
+        builder: (context, content) {
+          final distance = index - motion.page.value;
+          final hidden = distance.abs() >= 1;
+          if (hidden && !opened) return const SizedBox.shrink();
+          return Offstage(
+            offstage: hidden,
+            child: IgnorePointer(
+              ignoring: !selected,
+              child: FractionalTranslation(
+                translation: Offset(distance * sign, 0),
+                child: content,
+              ),
+            ),
+          );
+        },
+      ),
+    );
+  }
+}
+
 /// Only the area below the header moves. The mounted list is the static
 /// child of the animation, so a drag never rebuilds its boards or clocks.
 class PhoneEventBody extends StatelessWidget {

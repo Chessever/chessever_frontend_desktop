@@ -14,6 +14,7 @@ import 'package:chessever/desktop/state/active_tournament.dart';
 import 'package:chessever/desktop/state/desktop_tabs.dart';
 import 'package:chessever/desktop/state/player_workspace.dart';
 import 'package:chessever/desktop/widgets/botvinnik/botvinnik_launch_button.dart';
+import 'package:chessever/desktop/widgets/phone_profile_performance.dart';
 import 'package:chessever/desktop/widgets/player_profile_view.dart';
 import 'package:chessever/providers/favorite_players_provider.dart';
 import 'package:chessever/providers/player_backfill_provider.dart';
@@ -21,7 +22,6 @@ import 'package:chessever/repository/favorites/models/favorite_player.dart';
 import 'package:chessever/screens/group_event/model/tour_event_card_model.dart';
 import 'package:chessever/screens/player_profile/provider/player_profile_provider.dart';
 import 'package:chessever/screens/player_profile/player_profile_data_source.dart';
-import 'package:chessever/screens/tour_detail/games_tour/models/games_tour_model.dart';
 import 'package:chessever/screens/tour_detail/games_tour/providers/games_list_view_mode_provider.dart';
 import 'package:chessever/theme/app_theme.dart';
 import 'package:chessever/utils/png_asset.dart';
@@ -32,6 +32,7 @@ import 'package:forui/forui.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
 import 'support/phone_screenshots.dart';
+import 'support/sample_profile_games.dart';
 
 class _Workspace extends StateNotifier<PlayerWorkspaceState>
     implements PlayerWorkspaceNotifier {
@@ -50,118 +51,13 @@ class _Botvinnik extends BotvinnikEnabledNotifier {
   Future<bool> build() async => true;
 }
 
-class _Games extends StateNotifier<PlayerProfileGamesState>
-    implements PlayerProfileGamesNotifier {
-  _Games(PlayerProfileKey key, {required bool empty})
-    : super(
-        PlayerProfileGamesState(
-          playerKey: key,
-          allGames: [
-            for (final (index, (opponent, country, code))
-                in [
-                  if (!empty) ...[
-                    ('Caruana, Fabiano', 'USA', 'US'),
-                    ('Caruana, Fabiano', 'USA', 'US'),
-                    ('So, Wesley', 'USA', 'US'),
-                    ('Giri, Anish', 'NED', 'NL'),
-                    ('Nakamura, Hikaru', 'USA', 'US'),
-                  ],
-                ].indexed)
-              GamesTourModel(
-                gameId: 'game-$index',
-                gameDay: DateTime(2026, 1, 26 - index),
-                eco: index == 0 ? 'B90' : 'C88',
-                source: GameSource.twic,
-                whitePlayer: PlayerCard(
-                  name: key.playerName,
-                  title: 'GM',
-                  federation: 'NOR',
-                  countryCode: 'NO',
-                  rating: 2800,
-                  team: null,
-                ),
-                blackPlayer: PlayerCard(
-                  name: opponent,
-                  title: 'GM',
-                  federation: country,
-                  countryCode: code,
-                  rating: 2770,
-                  team: null,
-                ),
-                whiteTimeDisplay: '--:--',
-                blackTimeDisplay: '--:--',
-                whiteClockCentiseconds: 0,
-                blackClockCentiseconds: 0,
-                gameStatus:
-                    [
-                      GameStatus.whiteWins,
-                      GameStatus.draw,
-                      GameStatus.blackWins,
-                    ][index % 3],
-                roundId: 'round',
-                tourId: 'event',
-                eventName: 'Invitational',
-              ),
-          ],
-        ),
-      );
-
-  @override
-  void mergeFilter({
-    GameTimeControlFilter? timeControl,
-    GameColorFilter? color,
-    GameEcoFilter? eco,
-    GameOnlineFilter? online,
-    GameResultFilter? result,
-    PlayerResultFilter? playerResultFilter,
-    String? searchQuery,
-  }) {
-    state = state.copyWith(
-      filter: state.filter.copyWith(timeControl: timeControl),
-    );
-  }
-
-  @override
-  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
-}
-
-const _analytics = PlayerAnalytics(
-  openingStats: [
-    OpeningStatistic(
-      eco: 'C88',
-      openingName: 'Ruy Lopez',
-      count: 128,
-      wins: 65,
-      draws: 45,
-      losses: 18,
-    ),
-  ],
-  colorStats: ColorStatistics(
-    whiteGames: 1500,
-    whiteWins: 750,
-    whiteDraws: 610,
-    whiteLosses: 140,
-    blackGames: 1500,
-    blackWins: 460,
-    blackDraws: 820,
-    blackLosses: 220,
-  ),
-  resultStats: ResultStatistics(
-    totalGames: 3000,
-    wins: 1210,
-    draws: 1430,
-    losses: 360,
-  ),
-  recentForm: [1, 0.5, 0, 1, 1, 1, 0.5, 1, 0.5, 0.5],
-  avgOpponentRating: 2679,
-);
-
 Future<void> _profile(
   WidgetTester tester,
   Size size,
   List<String> actions, {
   String name = 'Carlsen, Magnus',
   bool empty = false,
+  Widget? downloadedDatabaseDetails,
   Map<String, GroupEventCardModel> eventCards = const {},
   List<PlayerEventData> moreEvents = const [],
   Future<PlayerEditorial> Function()? loadEditorial,
@@ -191,6 +87,7 @@ Future<void> _profile(
   final profile = PlayerProfileView(
     tabId: 'profile',
     args: PlayerProfileArgs(playerName: name, fideId: 1503014),
+    downloadedDatabaseDetails: downloadedDatabaseDetails,
   );
   await tester.pumpWidget(
     ProviderScope(
@@ -201,13 +98,13 @@ Future<void> _profile(
         chessPlayerByFideIdProvider.overrideWith((_, _) async => null),
         playerWorkspaceProvider.overrideWith((_) => _Workspace()),
         playerProfileGamesKeyProvider.overrideWith(
-          (_, key) => _Games(key, empty: empty),
+          (_, key) => SampleProfileGames(key, empty: empty),
         ),
         gamesListViewModeProvider.overrideWith(
           (_) => GamesListViewMode.gamesCard,
         ),
         twicPlayerStatsProvider.overrideWith(
-          (_, _) async => empty ? null : _analytics,
+          (_, _) async => empty ? null : sampleProfileAnalytics,
         ),
         playerTwicEventCardsProvider.overrideWith((_, _) async => eventCards),
         playerEventsKeyProvider.overrideWith(
@@ -448,6 +345,74 @@ void main() {
     expect(find.text('Invitational'), findsOneWidget);
   });
 
+  testWidgets('phone performance filters stay relative to the player', (
+    tester,
+  ) async {
+    await _profile(tester, const Size(390, 850), []);
+    final container = ProviderScope.containerOf(
+      tester.element(find.byType(PlayerProfileView)),
+      listen: false,
+    );
+    const key = PlayerProfileKey(
+      source: PlayerProfileDataSource.twic,
+      playerName: 'Carlsen, Magnus',
+      fideId: 1503014,
+    );
+    PlayerProfileGamesState games() =>
+        container.read(playerProfileGamesKeyProvider(key));
+    PhoneProfilePerformance card() =>
+        tester.widget(find.byType(PhoneProfilePerformance));
+
+    expect(card().averageOpponent, 2679);
+    await tester.tap(find.text('2830'));
+    await tester.pumpAndSettle();
+    for (final (label, expected) in [
+      ('Win Rate', PlayerResultFilter.win),
+      ('Draw Rate', PlayerResultFilter.draw),
+      ('Loss Rate', PlayerResultFilter.loss),
+    ]) {
+      await tester.tap(find.text(label));
+      await tester.pumpAndSettle();
+      expect(games().playerResultFilter, expected);
+      expect(card().selectedOutcome, expected.name);
+      expect(games().filter.timeControl, GameTimeControlFilter.rapid);
+    }
+    await tester.tap(find.text('Loss Rate'));
+    await tester.pumpAndSettle();
+    expect(games().playerResultFilter, PlayerResultFilter.all);
+    expect(card().selectedOutcome, isNull);
+    for (final (label, color, selectedWhite) in [
+      ('As White', GameColorFilter.white, true),
+      ('As Black', GameColorFilter.black, false),
+      ('As Black', GameColorFilter.all, null),
+    ]) {
+      await tester.ensureVisible(find.text(label));
+      await tester.tap(find.text(label));
+      await tester.pumpAndSettle();
+      expect(games().filter.color, color);
+      expect(card().selectedWhite, selectedWhite);
+      expect(games().filter.timeControl, GameTimeControlFilter.rapid);
+    }
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('download details remain reachable without public stats', (
+    tester,
+  ) async {
+    await _profile(
+      tester,
+      const Size(390, 664),
+      [],
+      empty: true,
+      downloadedDatabaseDetails: const Text('View downloaded games'),
+    );
+    expect(find.byType(PhoneProfilePerformance), findsNothing);
+    final link = find.text('View downloaded games');
+    await tester.ensureVisible(link);
+    await tester.pumpAndSettle();
+    expect(link.hitTestable(), findsOneWidget);
+  });
+
   testWidgets('an empty phone profile still has Back', (tester) async {
     await tester.binding.setSurfaceSize(const Size(390, 664));
     addTearDown(() => tester.binding.setSurfaceSize(null));
@@ -520,6 +485,9 @@ void main() {
       expect(born.top, closeTo(fide.top, 1));
       expect(born.left - fide.right, greaterThanOrEqualTo(12));
       expect(find.text('NOR'), findsNothing);
+      expect(find.byType(PhoneProfilePerformance), findsOneWidget);
+      expect(find.byType(DesktopPlayerProfileResultSummary), findsNothing);
+      expect(find.text('Overall Performance').hitTestable(), findsOneWidget);
       expect(find.text('Rating history'), findsOneWidget);
       expect(find.text('2800'), findsOneWidget);
       for (final asset in [
@@ -552,13 +520,14 @@ void main() {
       final overviewScroll =
           Scrollable.of(tester.element(find.text('Rating history'))).position;
       final topOfRatings = tester.getTopLeft(find.text('2800'));
-      final firstPanel =
-          tester.getTopLeft(find.text('Overall performance')).dy -
-          tester.getTopLeft(find.text('Rating history')).dy;
-      overviewScroll.jumpTo(firstPanel);
+      final historyOffset =
+          tester.getTopLeft(find.text('Rating history')).dy -
+          tester.getTopLeft(find.text('Overall Performance')).dy;
+      expect(historyOffset, greaterThan(0));
+      overviewScroll.jumpTo(historyOffset);
       await tester.pump();
       expect(tester.getTopLeft(find.text('2800')), topOfRatings);
-      expect(find.text('Overall performance').hitTestable(), findsOneWidget);
+      expect(find.text('Rating history').hitTestable(), findsOneWidget);
       await capture('scrolled');
       overviewScroll.jumpTo(overviewScroll.maxScrollExtent);
       await tester.pump();
@@ -701,6 +670,8 @@ void main() {
     tester,
   ) async {
     await _profile(tester, const Size(1440, 900), []);
+    expect(find.byType(PhoneProfilePerformance), findsNothing);
+    expect(find.byType(DesktopPlayerProfileResultSummary), findsOneWidget);
     expect(find.byType(BotvinnikLaunchButton), findsOneWidget);
     expect(find.text('Links'), findsOneWidget);
     if (shots != null) await capturePhoneShot(tester, shots, 'profile-wide');

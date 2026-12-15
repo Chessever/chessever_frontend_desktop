@@ -12,7 +12,14 @@ import 'package:chessever/desktop/services/local_chess_game_filter.dart';
 import 'package:chessever/desktop/services/player_stats_repository.dart';
 import 'package:chessever/desktop/state/player_stats_provider.dart';
 import 'package:chessever/repository/sqlite/local_chess_schema.dart';
+import 'package:chessever/utils/host_platform.dart';
 import 'package:chessever/widgets/game_filter/game_filter_model.dart';
+
+// The local catalog and player statistics use case-insensitive Windows IDs.
+String _databaseId(String path) {
+  final normalized = p.normalize(path);
+  return hostIsWindows ? normalized.toLowerCase() : normalized;
+}
 
 void main() {
   group('overview mapping', () {
@@ -89,7 +96,7 @@ void main() {
       await createLocalChessCacheDatabaseSchema(db);
       await db.execute('PRAGMA foreign_keys=OFF');
       databasePath = p.join(temp.path, 'player.pgn');
-      databaseId = p.normalize(databasePath);
+      databaseId = _databaseId(databasePath);
       final now = DateTime.now().millisecondsSinceEpoch;
       await db.execute(
         '''
@@ -836,7 +843,7 @@ void main() {
       await createLocalChessCacheDatabaseSchema(db);
       await db.execute('PRAGMA foreign_keys=OFF');
       databasePath = p.join(temp.path, 'player.pgn');
-      databaseId = p.normalize(databasePath);
+      databaseId = _databaseId(databasePath);
       final now = DateTime.now().millisecondsSinceEpoch;
       await db.execute(
         '''

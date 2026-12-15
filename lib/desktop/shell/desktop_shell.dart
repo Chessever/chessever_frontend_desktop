@@ -288,6 +288,7 @@ class DesktopShell extends HookConsumerWidget {
             libraryHeader ||
             (tabsState.active?.kind == TabKind.repertoire &&
                 !ref.watch(webVisitorProvider)) ||
+            tabsState.active?.kind == TabKind.players ||
             tabsState.active?.kind == TabKind.likes ||
             tabsState.active?.kind == TabKind.reports ||
             tabsState.active?.kind == TabKind.collections ||

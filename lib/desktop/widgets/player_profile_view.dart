@@ -24,6 +24,7 @@ import 'package:chessever/desktop/state/botvinnik_dock.dart';
 import 'package:chessever/desktop/widgets/botvinnik/botvinnik_launch_button.dart';
 import 'package:chessever/desktop/models/player_workspace_models.dart';
 import 'package:chessever/desktop/rankings/rankings_reader.dart';
+import 'package:chessever/desktop/widgets/phone_profile_performance.dart';
 import 'package:chessever/desktop/widgets/player_links_button.dart';
 import 'package:chessever/desktop/widgets/player_profile_editorial_views.dart';
 import 'package:chessever/repository/gamebase/memorial_player.dart';
@@ -132,10 +133,21 @@ List<PlayerProfileSection> playerProfileSectionsFor({
 /// monthly FIDE history is loaded independently so it does not block the
 /// profile's first frame.
 class PlayerProfileView extends ConsumerStatefulWidget {
-  const PlayerProfileView({super.key, required this.tabId, required this.args});
+  const PlayerProfileView({
+    super.key,
+    required this.tabId,
+    required this.args,
+    this.prep,
+    this.downloadedDatabaseDetails,
+  });
 
   final String tabId;
   final PlayerProfileArgs args;
+  final PhonePrepProfileContent? prep;
+
+  /// Prepare can link to an offline copy without substituting its smaller
+  /// sample for the public player's results.
+  final Widget? downloadedDatabaseDetails;
 
   @override
   ConsumerState<PlayerProfileView> createState() => _PlayerProfileViewState();
@@ -444,6 +456,18 @@ class _PlayerProfileViewState extends ConsumerState<PlayerProfileView> {
 
   @override
   Widget build(BuildContext context) {
+    final prep = widget.prep;
+    // A PGN alias or online handle can match a completely different FIDE
+    // player. Keep that name out of public lookups, including favorites.
+    if (prep != null && prep.accountOnly) {
+      return prep.builder(
+        _PhonePlayerHeader.account(widget.args, prep),
+        const SizedBox.shrink(),
+        const SizedBox.shrink(),
+        const SizedBox.shrink(),
+        null,
+      );
+    }
     final activeKey = _keyFor(_dataSource);
     final twicLookupKey = _keyFor(PlayerProfileDataSource.twic);
     final activeProfileAsync = ref.watch(
@@ -502,11 +526,13 @@ class _PlayerProfileViewState extends ConsumerState<PlayerProfileView> {
     );
 
     final gamesState = ref.watch(playerProfileGamesKeyProvider(activeKey));
-    final selectedTab = ref.watch(
-      playerProfileSectionByTabIdProvider.select(
-        (sections) => sections[widget.tabId] ?? _defaultSection,
-      ),
-    );
+    final selectedTab =
+        prep?.section ??
+        ref.watch<PlayerProfileSection>(
+          playerProfileSectionByTabIdProvider.select(
+            (sections) => sections[widget.tabId] ?? _defaultSection,
+          ),
+        );
     final hasActiveFilter = gamesState.hasActiveFilters;
     final isTwicLoading =
         _dataSource == PlayerProfileDataSource.twic && gamesState.isLoading;
@@ -569,71 +595,104 @@ class _PlayerProfileViewState extends ConsumerState<PlayerProfileView> {
           .mergeFilter(timeControl: next);
     }
 
+    final header = _Header(
+      name: effectiveName,
+      ratings: ratings,
+      currentTimeControl: gamesState.filter.timeControl,
+      onSelectTimeControl: selectTimeControl,
+      title: effectiveTitle,
+      federation: effectiveFederation,
+      fideId: effectiveFideId,
+      memorialSourceIdentity: widget.args.memorialSourceIdentity,
+      birthday: birthday,
+      accounts: published?.accounts ?? const [],
+      totalGames: twicSummaryAsync.valueOrNull?.totalGames,
+      isSummaryLoading: twicSummaryAsync.isLoading,
+      isFavorite: isFavorite,
+      hasFideId: hasFideId,
+      hasPlayerWorkspace: workspacePlayer != null,
+      isBuildingProfile: _isBuildingProfile,
+      isBuildingTree: _isBuildingTree,
+      hasBuildTree: treePlayerId != null || hasFideId || hasMemorialIdentity,
+      onToggleFavorite: _toggleFavorite,
+      botvinnikContext: botvinnikPlayerScreenContext(
+        playerName: effectiveName,
+        fideId: effectiveFideId,
+        gamebasePlayerId: widget.args.gamebasePlayerId,
+        memorialRouteId: widget.args.memorialRouteId,
+      ),
+      onOpenPlayerWorkspace:
+          hasFideId ? () => _openOrBuildPlayerWorkspace(effectiveFideId) : null,
+      onBuildTree:
+          hasMemorialIdentity
+              ? () => _openMemorialOpeningTree(
+                sourceIdentity: memorialIdentity!,
+                name: effectiveName,
+                federation: effectiveFederation ?? '',
+                title: effectiveTitle,
+                fideId: effectiveFideId,
+                rating: ratings.classical,
+              )
+              : () => _buildChessEverPlayerTree(
+                lookupKey: twicLookupKey,
+                knownPlayerId: treePlayerId,
+                name: effectiveName,
+                federation: effectiveFederation ?? '',
+                title: effectiveTitle,
+                fideId: effectiveFideId,
+                rating: ratings.classical,
+                sex: activeProfile?.sex,
+                filters:
+                    gamesState.filter.hasExplorerMappableFilters
+                        ? gamesState.filter.toGamebaseFilters()
+                        : const GamebaseFilters(),
+              ),
+    );
+    final overview = _AboutBody(
+      activeKey: activeKey,
+      fideId: effectiveFideId,
+      playerName: effectiveName,
+      ratings: ratings,
+      downloadedDatabaseDetails: widget.downloadedDatabaseDetails,
+      currentTimeControl: gamesState.filter.timeControl,
+      onSelectTimeControl: selectTimeControl,
+      onShowEvents:
+          prep?.onEvents ?? () => _setTab(PlayerProfileSection.events),
+    );
+    final games = _GamesBody(
+      tabId: widget.tabId,
+      activeKey: activeKey,
+      playerName: effectiveName,
+      dataSource: _dataSource,
+      isActive: selectedTab == PlayerProfileSection.games,
+    );
+    final events = _EventsBody(
+      activeKey: activeKey,
+      fideId: effectiveFideId,
+      isActive: selectedTab == PlayerProfileSection.events,
+    );
+    if (prep != null) {
+      return prep.builder(
+        _PhonePlayerHeader(header, prep: prep),
+        overview,
+        games,
+        events,
+        authoritativeGameCount,
+      );
+    }
+
     return Container(
       color: kBackgroundColor,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          _Header(
-            name: effectiveName,
-            ratings: ratings,
-            currentTimeControl: gamesState.filter.timeControl,
-            onSelectTimeControl: selectTimeControl,
-            title: effectiveTitle,
-            federation: effectiveFederation,
-            fideId: effectiveFideId,
-            memorialSourceIdentity: widget.args.memorialSourceIdentity,
-            birthday: birthday,
-            accounts: published?.accounts ?? const [],
-            totalGames: twicSummaryAsync.valueOrNull?.totalGames,
-            isSummaryLoading: twicSummaryAsync.isLoading,
-            isFavorite: isFavorite,
-            hasFideId: hasFideId,
-            hasPlayerWorkspace: workspacePlayer != null,
-            isBuildingProfile: _isBuildingProfile,
-            isBuildingTree: _isBuildingTree,
-            hasBuildTree:
-                treePlayerId != null || hasFideId || hasMemorialIdentity,
-            onToggleFavorite: _toggleFavorite,
-            botvinnikContext: botvinnikPlayerScreenContext(
-              playerName: effectiveName,
-              fideId: effectiveFideId,
-              gamebasePlayerId: widget.args.gamebasePlayerId,
-              memorialRouteId: widget.args.memorialRouteId,
-            ),
-            onOpenPlayerWorkspace:
-                hasFideId
-                    ? () => _openOrBuildPlayerWorkspace(effectiveFideId)
-                    : null,
-            onBuildTree:
-                hasMemorialIdentity
-                    ? () => _openMemorialOpeningTree(
-                      sourceIdentity: memorialIdentity!,
-                      name: effectiveName,
-                      federation: effectiveFederation ?? '',
-                      title: effectiveTitle,
-                      fideId: effectiveFideId,
-                      rating: ratings.classical,
-                    )
-                    : () => _buildChessEverPlayerTree(
-                      lookupKey: twicLookupKey,
-                      knownPlayerId: treePlayerId,
-                      name: effectiveName,
-                      federation: effectiveFederation ?? '',
-                      title: effectiveTitle,
-                      fideId: effectiveFideId,
-                      rating: ratings.classical,
-                      sex: activeProfile?.sex,
-                      filters:
-                          gamesState.filter.hasExplorerMappableFilters
-                              ? gamesState.filter.toGamebaseFilters()
-                              : const GamebaseFilters(),
-                    ),
-          ),
+          header,
           const Divider(height: 1, thickness: 1, color: kDividerColor),
           Expanded(
             child: _RightPane(
-              tabId: widget.tabId,
+              overview: overview,
+              games: games,
+              events: events,
               requestedTab: selectedTab,
               onSelectTab: _setTab,
               hasActiveFilter: hasActiveFilter,
@@ -646,12 +705,7 @@ class _PlayerProfileViewState extends ConsumerState<PlayerProfileView> {
               playerTitle: effectiveTitle,
               birthday: birthday,
               editorial: editorial,
-              dataSource: _dataSource,
-              gamebasePlayerId: _gamebasePlayerId,
-              ratings: ratings,
               memorialSourceIdentity: widget.args.memorialSourceIdentity,
-              currentTimeControl: gamesState.filter.timeControl,
-              onSelectTimeControl: selectTimeControl,
             ),
           ),
         ],
@@ -2128,7 +2182,9 @@ String _ratingMonthLabel(DateTime month, bool yearOnly) {
 
 class _RightPane extends ConsumerWidget {
   const _RightPane({
-    required this.tabId,
+    required this.overview,
+    required this.games,
+    required this.events,
     required this.requestedTab,
     required this.onSelectTab,
     required this.hasActiveFilter,
@@ -2141,15 +2197,12 @@ class _RightPane extends ConsumerWidget {
     required this.playerTitle,
     required this.birthday,
     required this.editorial,
-    required this.dataSource,
-    required this.gamebasePlayerId,
-    required this.ratings,
     required this.memorialSourceIdentity,
-    required this.currentTimeControl,
-    required this.onSelectTimeControl,
   });
 
-  final String tabId;
+  final Widget overview;
+  final Widget games;
+  final Widget events;
   final PlayerProfileSection requestedTab;
   final ValueChanged<PlayerProfileSection> onSelectTab;
   final bool hasActiveFilter;
@@ -2162,12 +2215,7 @@ class _RightPane extends ConsumerWidget {
   final String? playerTitle;
   final String? birthday;
   final AsyncValue<PlayerEditorial>? editorial;
-  final PlayerProfileDataSource dataSource;
-  final String? gamebasePlayerId;
-  final _ProfileRatings ratings;
   final String? memorialSourceIdentity;
-  final GameTimeControlFilter currentTimeControl;
-  final ValueChanged<GameTimeControlFilter> onSelectTimeControl;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -2242,28 +2290,9 @@ class _RightPane extends ConsumerWidget {
                             message: 'Could not load the player biography.',
                             onRetry: retryEditorial,
                           ),
-                    PlayerProfileSection.overview => _AboutBody(
-                      activeKey: activeKey,
-                      fideId: fideId,
-                      playerName: playerName,
-                      ratings: ratings,
-                      currentTimeControl: currentTimeControl,
-                      onSelectTimeControl: onSelectTimeControl,
-                      onShowEvents:
-                          () => onSelectTab(PlayerProfileSection.events),
-                    ),
-                    PlayerProfileSection.games => _GamesBody(
-                      tabId: tabId,
-                      activeKey: activeKey,
-                      playerName: playerName,
-                      dataSource: dataSource,
-                      isActive: currentTab == PlayerProfileSection.games,
-                    ),
-                    PlayerProfileSection.events => _EventsBody(
-                      activeKey: activeKey,
-                      fideId: fideId,
-                      isActive: currentTab == PlayerProfileSection.events,
-                    ),
+                    PlayerProfileSection.overview => overview,
+                    PlayerProfileSection.games => games,
+                    PlayerProfileSection.events => events,
                     PlayerProfileSection.news => PlayerRelatedNewsView(
                       playerName: _Header._formatDisplayName(playerName),
                       editorial: editorial!,
@@ -2536,6 +2565,7 @@ class _AboutBody extends ConsumerWidget {
     required this.fideId,
     required this.playerName,
     required this.ratings,
+    required this.downloadedDatabaseDetails,
     required this.currentTimeControl,
     required this.onSelectTimeControl,
     required this.onShowEvents,
@@ -2545,6 +2575,7 @@ class _AboutBody extends ConsumerWidget {
   final int? fideId;
   final String playerName;
   final _ProfileRatings ratings;
+  final Widget? downloadedDatabaseDetails;
   final GameTimeControlFilter currentTimeControl;
   final ValueChanged<GameTimeControlFilter> onSelectTimeControl;
   final VoidCallback onShowEvents;
@@ -2653,7 +2684,7 @@ class _AboutBody extends ConsumerWidget {
         physics: const DesktopScrollPhysics(),
         padding:
             phone
-                ? const EdgeInsets.fromLTRB(12, 10, 12, 76)
+                ? const EdgeInsets.fromLTRB(20, 12, 20, 76)
                 : const EdgeInsets.fromLTRB(20, 16, 20, 24),
         child: PlayerProfileStrayClickGuard(
           child: Column(
@@ -2678,6 +2709,10 @@ class _AboutBody extends ConsumerWidget {
                 const SizedBox(height: 12),
               ],
               details,
+              if (phone && downloadedDatabaseDetails != null) ...[
+                const SizedBox(height: 16),
+                downloadedDatabaseDetails!,
+              ],
             ],
           ),
         ),
@@ -2819,6 +2854,42 @@ class _OverviewDashboard extends StatelessWidget {
   final ValueChanged<GameColorFilter> onSelectColor;
   final ValueChanged<String> onSelectEco;
 
+  Widget _phonePerformance() {
+    final results = analytics.resultStats;
+    final sides = analytics.colorStats;
+    return PhoneProfilePerformance(
+      total: PhonePerformanceRecord(
+        results.wins,
+        results.draws,
+        results.losses,
+      ),
+      white: PhonePerformanceRecord(
+        sides.whiteWins,
+        sides.whiteDraws,
+        sides.whiteLosses,
+      ),
+      black: PhonePerformanceRecord(
+        sides.blackWins,
+        sides.blackDraws,
+        sides.blackLosses,
+      ),
+      averageOpponent: analytics.avgOpponentRating,
+      selectedOutcome:
+          selectedResult == PlayerResultFilter.all ? null : selectedResult.name,
+      selectedWhite: switch (selectedColor) {
+        GameColorFilter.all => null,
+        GameColorFilter.white => true,
+        GameColorFilter.black => false,
+      },
+      onOutcome:
+          (value) => onSelectResult(PlayerResultFilter.values.byName(value)),
+      onSide:
+          (white) => onSelectColor(
+            white ? GameColorFilter.white : GameColorFilter.black,
+          ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     // Rebuilds only when the wide/narrow breakpoint flips, not on every
@@ -2826,6 +2897,34 @@ class _OverviewDashboard extends StatelessWidget {
     return BucketedLayoutBuilder<bool>(
       bucket: (constraints) => constraints.maxWidth >= 1040,
       builder: (context, wide) {
+        final chart = _RatingHistoryPanel(
+          history: ratingHistory,
+          loading: ratingHistoryLoading,
+          initialTimeControl: currentTimeControl,
+        );
+        final openings = _OpeningTable(
+          stats: analytics.openingStats,
+          selected: selectedEco,
+          onSelect: onSelectEco,
+        );
+        if (isCompactWebLayout(context)) {
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              _phonePerformance(),
+              if (analytics.recentForm.isNotEmpty) ...[
+                const SizedBox(height: 12),
+                _RecentFormStrip(form: analytics.recentForm.take(10).toList()),
+              ],
+              const SizedBox(height: 20),
+              chart,
+              const SizedBox(height: 12),
+              openings,
+              const SizedBox(height: 12),
+              recentEventsPanel,
+            ],
+          );
+        }
         final performance = DesktopPlayerProfileResultSummary(
           stats: analytics.resultStats,
           title: 'Overall performance',
@@ -2839,11 +2938,6 @@ class _OverviewDashboard extends StatelessWidget {
           stats: analytics.colorStats,
           selected: selectedColor,
           onSelect: onSelectColor,
-        );
-        final chart = _RatingHistoryPanel(
-          history: ratingHistory,
-          loading: ratingHistoryLoading,
-          initialTimeControl: currentTimeControl,
         );
         final performanceColumn = Container(
           padding: const EdgeInsets.all(14),
@@ -2885,11 +2979,6 @@ class _OverviewDashboard extends StatelessWidget {
                   ],
                 );
 
-        final openings = _OpeningTable(
-          stats: analytics.openingStats,
-          selected: selectedEco,
-          onSelect: onSelectEco,
-        );
         final lower =
             wide
                 ? Row(

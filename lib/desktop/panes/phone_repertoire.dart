@@ -294,7 +294,7 @@ class _PhoneRepertoireState extends ConsumerState<_PhoneRepertoire> {
             fit: StackFit.expand,
             children: [
               if (widget.unionOpen)
-                _RepertoirePage(
+                PhoneRetainedPage(
                   index: 0,
                   selected: _games,
                   opened: _opened,
@@ -308,7 +308,7 @@ class _PhoneRepertoireState extends ConsumerState<_PhoneRepertoire> {
                     onOpenSaved: () => _switch(false),
                   ),
                 ),
-              _RepertoirePage(
+              PhoneRetainedPage(
                 index: 1,
                 selected: !_games,
                 opened: true,
@@ -365,52 +365,6 @@ class _PhoneRepertoireState extends ConsumerState<_PhoneRepertoire> {
       color: kBackgroundColor,
       child: Column(
         children: [_header(controls: controls), Expanded(child: _body())],
-      ),
-    );
-  }
-}
-
-/// Both lists retain their place when the other is showing. The phone swipe
-/// supplies only the translation, so a drag never creates a second live feed.
-class _RepertoirePage extends StatelessWidget {
-  const _RepertoirePage({
-    required this.index,
-    required this.selected,
-    required this.opened,
-    required this.child,
-  });
-  final int index;
-  final bool selected;
-  final bool opened;
-  final Widget child;
-
-  @override
-  Widget build(BuildContext context) {
-    final motion = PhoneEventSwipe.maybeOf(context);
-    if (motion == null) return child;
-    final sign = Directionality.of(context) == TextDirection.ltr ? 1 : -1;
-    return ClipRect(
-      child: AnimatedBuilder(
-        animation: motion.page,
-        child: TickerMode(
-          enabled: selected,
-          child: RepaintBoundary(child: child),
-        ),
-        builder: (context, content) {
-          final distance = index - motion.page.value;
-          final hidden = distance.abs() >= 1;
-          if (hidden && !opened) return const SizedBox.shrink();
-          return Offstage(
-            offstage: hidden,
-            child: IgnorePointer(
-              ignoring: !selected,
-              child: FractionalTranslation(
-                translation: Offset(distance * sign, 0),
-                child: content,
-              ),
-            ),
-          );
-        },
       ),
     );
   }

@@ -84,7 +84,8 @@ void main() {
       ),
       findsOneWidget,
     );
-    await tester.pump(const Duration(seconds: 5));
+    // Opening a local game starts a 15s debug frame timing window.
+    await tester.pump(const Duration(seconds: 16));
     await tester.pumpWidget(const SizedBox.shrink());
   });
 
@@ -1281,6 +1282,8 @@ void main() {
     expect(args.localOpeningTreeIndex!.treeId, index.treeId);
     expect(args.localOpeningTreeIndex!.nodesById, isEmpty);
     expect(args.localOpeningTreeIndex!.gameRowsById, isEmpty);
+    // Finish the debug frame timing window before teardown.
+    await tester.pump(const Duration(seconds: 16));
   });
 
   testWidgets(
