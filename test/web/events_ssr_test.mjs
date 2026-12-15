@@ -1,0 +1,146 @@
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import test from 'node:test';
+import { runInNewContext } from 'node:vm';
+import worker from '../../web_worker/index.js';
+import { eventDocument } from '../../web_worker/events_ssr.js';
+
+const shell = readFileSync(new URL('../../web/index.html', import.meta.url), 'utf8');
+const ctx = { waitUntil() {} };
+
+// Model the existing mounted base rewrite for Node.
+globalThis.HTMLRewriter = class {
+  on(selector, handler) {
+    assert.equal(selector, 'base');
+    this.handler = handler;
+    return this;
+  }
+
+  transform(response) {
+    const { handler } = this;
+    return new Response(new ReadableStream({
+      async start(controller) {
+        let html = await response.text();
+        handler.element({ setAttribute: (_, href) => {
+          html = html.replace(/<base href="[^"]*">/, `<base href="${href}">`);
+        } });
+        controller.enqueue(new TextEncoder().encode(html));
+        controller.close();
+      },
+    }), response);
+  }
+};
+
+function fixture(upstream, apex = false) {
+  const calls = { assets: [], api: [] };
+  return { calls, env: {
+    WEB_APEX_CUTOVER: apex ? '1' : '0',
+    ASSETS: { fetch: (request) => {
+      calls.assets.push(request);
+      return new Response(shell, { headers: { 'Content-Type': 'text/html', ETag: '"shell"' } });
+    } },
+    RANKINGS_SITE: { fetch: (request) => {
+      calls.api.push(request);
+      return upstream(request);
+    } },
+  } };
+}
+
+const detail = {
+  card: { slug: 'world-championship', title: 'World <Championship>', state: 'live', location: 'City & Hall' },
+  sections: ['about', 'games', 'players', 'schedule'], initialSection: 'games', coverage: ['standings'],
+  entries: [{ title: '</script><script>alert(1)</script>', description: 'Event summary' }],
+};
+
+for (const [name, origin, mount, apex] of [
+  ['app', 'https://app.chessever.com', '', false],
+  ['legacy mount', 'https://chessever.com', '/webapp', false],
+  ['apex', 'https://chessever.com', '', true],
+]) {
+  test(`renders a direct event document on the ${name}`, async () => {
+    const { calls, env } = fixture(() => Response.json(detail), apex);
+    const response = await worker.fetch(new Request(
+      `${origin}${mount}/events/world-championship/games?edition=2026&tour=qfkdt8mn&round=Rd2&tab=standings`, {
+        headers: { Accept: 'text/html', Cookie: 'session=private', 'If-None-Match': '"shell"' },
+      }), env, ctx);
+    const html = await response.text();
+    assert.equal(response.headers.get('Cache-Control'), 'no-store, no-transform');
+    assert.equal(response.headers.get('ETag'), null);
+    assert.equal(response.headers.get('Document-Isolation-Policy'), 'isolate-and-credentialless');
+    assert.equal(calls.assets[0].headers.get('If-None-Match'), null);
+    assert.equal(calls.api.length, 1);
+    assert.equal(calls.api[0].headers.get('Cookie'), null);
+    assert.equal(calls.api[0].url, 'https://chessever.com/api/events/detail?slug=world-championship&section=games&edition=2026&tour=qfkdt8mn&round=Rd2&tab=standings');
+    if (mount) assert.match(html, /<base href="\/webapp\/">/);
+    assert.match(html, /<h1>World &lt;Championship&gt;<\/h1>/);
+    assert.match(html, /Live · City &amp; Hall/);
+    assert.match(html, /href="events\/world-championship\/games\?edition=2026&amp;tour=qfkdt8mn" aria-current="page"/);
+    assert.doesNotMatch(html, /href="events\/world-championship\/players|<script>alert\(1\)/);
+    assert.ok(html.indexOf('{{flutter_bootstrap_js}}') < html.indexOf('<h1>World'));
+    assert.deepEqual(JSON.parse(html.match(/id="events-bootstrap"[^>]*>([^<]+)<\/script>/)[1]), detail);
+  });
+}
+
+test('renders filtered directory links and pagination', async () => {
+  const { calls, env } = fixture(() => Response.json({
+    groups: [{ title: 'Past', cards: [detail.card] }], nextPage: 3,
+  }));
+  const response = await worker.fetch(new Request(
+    'https://app.chessever.com/events?filter=major&status=past&q=Open+Championship&date=2026-12-15&page=02'), env, ctx);
+  assert.equal(calls.api[0].url, 'https://chessever.com/api/events/directory?filter=all&status=past&q=Open+Championship&date=2026-12-15&page=2');
+  const html = await response.text();
+  assert.match(html, /<h1>Events<\/h1>/);
+  assert.match(html, /href="events\/world-championship"/);
+  assert.match(html, /page=3">Next page/);
+  assert.match(html, /page=1">Previous page/);
+});
+
+test('keeps the Flutter shell when the event API fails', async () => {
+  const { env } = fixture(() => new Response('Unavailable', { status: 503 }));
+  const response = await worker.fetch(new Request('https://app.chessever.com/events'), env, ctx);
+  assert.equal(await response.text(), shell);
+});
+
+test('streams the Flutter loader while the catalog is still responding', { timeout: 2000 }, async () => {
+  const { promise, resolve } = Promise.withResolvers();
+  const { env } = fixture(() => promise);
+  const response = await worker.fetch(new Request('https://app.chessever.com/events/world-championship'), env, ctx);
+  const reader = response.body.getReader();
+  const decode = new TextDecoder();
+  const first = await reader.read();
+  assert.match(decode.decode(first.value), /\{\{flutter_bootstrap_js\}\}/);
+  resolve(Response.json(detail));
+  const second = await reader.read();
+  assert.match(decode.decode(second.value), /<h1>World &lt;Championship&gt;<\/h1>/);
+  assert.equal((await reader.read()).done, true);
+});
+
+test('ignores background API requests, website-only archives and unsupported routes', () => {
+  for (const [path, init] of [
+    ['/events', { headers: { Accept: 'application/json' } }],
+    ['/events', { method: 'HEAD' }], ['/events/chesscom'], ['/events/a/games/b'], ['/events/a.png'],
+  ]) {
+    const request = new Request(`https://app.chessever.com${path}`, init);
+    assert.equal(eventDocument(request, new URL(request.url)), null);
+  }
+});
+
+test('Flutter can reuse the exact initial public response once', async () => {
+  const bootstrap = [...shell.matchAll(/<script>([\s\S]*?)<\/script>/g)]
+    .find(([, script]) => script.includes('var relayHosts'))[1];
+  const api = 'https://chessever.com/api/events/detail?slug=world-championship&section=games';
+  let preload = {
+    dataset: { api, renderedAt: Date.now() }, textContent: JSON.stringify(detail),
+    remove: () => { preload = null; },
+  };
+  const window = { fetch: (target) => target };
+  class XMLHttpRequest { open() {} }
+  runInNewContext(bootstrap, { window, location: new URL('https://app.chessever.com/events/world-championship/games'),
+    XMLHttpRequest, URL, Response, document: { getElementById: () => preload },
+  });
+  assert.equal(window.fetch(`${api}&tour=another`), `${api}&tour=another`);
+  assert.equal(window.fetch(api, { method: 'POST' }), api);
+  const response = await window.fetch(new Request(`${api.split('?')[0]}?section=games&slug=world-championship`));
+  assert.deepEqual(await response.json(), detail);
+  assert.equal(window.fetch(api), api);
+});
