@@ -65,11 +65,15 @@ class SitePremiumCheckout {
 
   /// Use the website's checkout endpoint so region, pricing and Lifetime
   /// availability are decided there. Keep its web receipt/confirmation flow.
+  ///
+  /// [saleCode] asks checkout to apply a running campaign's code to a monthly
+  /// or annual plan. A partner's code from [attribution] takes its place.
   Future<Uri> create({
     required String account,
     required String interval,
     required PremiumAttribution attribution,
     required bool Function() stillHere,
+    String? saleCode,
   }) async {
     void checkAccount() {
       if (!stillHere() || accountId != account) {
@@ -105,6 +109,10 @@ class SitePremiumCheckout {
             'return_to': 'web',
             'currency': 'usd',
             'cancel_url': 'https://chessever.com/premium',
+            if (saleCode != null &&
+                interval != 'lifetime' &&
+                !attribution.hasPromo)
+              'promo_code': saleCode.toLowerCase(),
             ...attribution.checkoutFields,
           });
     final response = await send(request).timeout(const Duration(seconds: 20));

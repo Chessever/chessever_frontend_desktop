@@ -13,6 +13,7 @@ import 'package:url_launcher/url_launcher.dart';
 
 import 'package:chessever/web/web_analytics.dart';
 import 'package:chessever/desktop/events/desktop_events.dart';
+import 'package:chessever/desktop/events/event_detail_request.dart';
 import 'package:chessever/desktop/events/event_month_filter.dart';
 import 'package:chessever/desktop/events/event_artwork.dart';
 import 'package:chessever/repository/supabase/tour/tour.dart';
@@ -356,12 +357,14 @@ class DesktopEventDetailPane extends HookConsumerWidget {
       if (group != null) ref.watch(initialGroupToursProvider(group.id));
     }
     final phone = isCompactWebLayout(context);
-    if (location == null) {
+    Widget notFound() {
       const message = _EventsMessage('Event not found.');
       return phone
           ? const _EventPreviewPane(card: null, content: message)
           : message;
     }
+
+    if (location == null) return notFound();
     final request = detailsForEvent(location);
     final detail = ref.watch(eventDetailsProvider(request));
     final catalog = detail.valueOrNull;
@@ -389,6 +392,10 @@ class DesktopEventDetailPane extends HookConsumerWidget {
         sameHome && broadcast.value?.tour.id == home.tourId
             ? broadcast.value
             : null;
+    void retry() => ref.invalidate(eventDetailsProvider(request));
+
+    // The broadcast is independent of the website catalog. A failed catalog
+    // lookup must not tear down a game that is already on the screen.
     Widget pending(Widget content, {bool loading = false}) {
       final card = preview?.card;
       final previous = retained.value;
@@ -403,12 +410,12 @@ class DesktopEventDetailPane extends HookConsumerWidget {
           location: location,
           details: last,
           broadcast: local,
-          provisional: loading,
+          provisional: true,
           pendingContent: content,
+          retryRefresh: loading ? null : retry,
         );
       }
-      if (loading &&
-          sameHome &&
+      if (sameHome &&
           active &&
           location.coverage == null &&
           !location.combined &&
@@ -434,6 +441,7 @@ class DesktopEventDetailPane extends HookConsumerWidget {
                 ),
             broadcast: current,
             provisional: true,
+            retryRefresh: loading ? null : retry,
           );
         }
       }
@@ -449,17 +457,24 @@ class DesktopEventDetailPane extends HookConsumerWidget {
 
     return detail.when(
       skipError: true,
-      loading: () => pending(const _EventsLoading(), loading: true),
+      loading:
+          () => pending(
+            _EventDetailLoading(key: ValueKey(request), onRetry: retry),
+            loading: true,
+          ),
       error:
-          (_, _) => pending(
+          (error, _) => pending(
             _EventsMessage(
-              'This event could not be loaded.',
-              onRetry: () => ref.invalidate(eventDetailsProvider(request)),
+              error is TimeoutException
+                  ? 'The event took too long to load.'
+                  : 'Couldn’t load event details.',
+              onRetry: retry,
             ),
           ),
       data: (details) {
         if (details == null) {
-          return pending(const _EventsMessage('Event not found.'));
+          retained.value = null;
+          return notFound();
         }
         retained.value = (request: request, details: details);
         return _EventPage(
@@ -467,6 +482,7 @@ class DesktopEventDetailPane extends HookConsumerWidget {
           location: location,
           details: details,
           broadcast: source?.tour.id == details.tour ? source : null,
+          retryRefresh: detail.hasError && !detail.isLoading ? retry : null,
         );
       },
     );
@@ -584,6 +600,7 @@ class _EventPage extends HookConsumerWidget {
     this.opening,
     this.provisional = false,
     this.broadcast,
+    this.retryRefresh,
   });
 
   final String tabId;
@@ -593,6 +610,7 @@ class _EventPage extends HookConsumerWidget {
   final HomeEventOpening? opening;
   final bool provisional;
   final _BroadcastPreview? broadcast;
+  final VoidCallback? retryRefresh;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -1010,7 +1028,7 @@ class _EventPage extends HookConsumerWidget {
       ],
     );
 
-    Widget buildHeader(Widget? controls, Widget? search, Widget? roundActions) {
+    Widget eventHeader(Widget? controls, Widget? search, Widget? roundActions) {
       if (!phone) return desktopHeader(controls, search, roundActions);
       if (opening != null) {
         return PhoneEventHeader(
@@ -1038,6 +1056,21 @@ class _EventPage extends HookConsumerWidget {
         roundActions: roundActions,
       );
     }
+
+    Widget buildHeader(
+      Widget? controls,
+      Widget? search,
+      Widget? roundActions, {
+      bool showNotice = true,
+    }) => Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        eventHeader(controls, search, roundActions),
+        if (retryRefresh case final retry? when showNotice)
+          _EventRefreshNotice(onRetry: retry),
+      ],
+    );
 
     final Widget body;
     // While a section request is pending, use only data known to belong
@@ -1090,7 +1123,7 @@ class _EventPage extends HookConsumerWidget {
       body = Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          buildHeader(null, null, null),
+          buildHeader(null, null, null, showNotice: child != pendingContent),
           Expanded(child: phone ? PhoneEventBody(child: child) : child),
         ],
       );
@@ -2213,6 +2246,121 @@ class _EventEntries extends StatelessWidget {
   }
 }
 
+class _EventDetailLoading extends HookWidget {
+  const _EventDetailLoading({super.key, required this.onRetry});
+  final VoidCallback onRetry;
+
+  @override
+  Widget build(BuildContext context) {
+    final message = useState<String?>(null);
+    final canRestart = useState(false);
+    final attempt = useState(0);
+    useEffect(() {
+      final slow = Timer(const Duration(seconds: 3), () {
+        message.value = 'Still loading event details…';
+      });
+      final retry = Timer(eventDetailRetryDelay, () {
+        message.value = 'Trying again automatically…';
+      });
+      final restart = Timer(const Duration(seconds: 20), () {
+        message.value = 'Still waiting for event details…';
+        canRestart.value = true;
+      });
+      return () {
+        slow.cancel();
+        retry.cancel();
+        restart.cancel();
+      };
+    }, [attempt.value]);
+    return Center(
+      child: SingleChildScrollView(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const SizedBox.square(
+              dimension: 28,
+              child: CircularProgressIndicator(
+                semanticsLabel: 'Loading event details',
+                color: kPrimaryColor,
+                strokeWidth: 2.5,
+              ),
+            ),
+            if (message.value case final text?) ...[
+              const SizedBox(height: 16),
+              Semantics(
+                liveRegion: true,
+                child: Text(
+                  text,
+                  textAlign: TextAlign.center,
+                  style: const TextStyle(color: kWhiteColor70, fontSize: 14),
+                ),
+              ),
+            ],
+            if (canRestart.value) ...[
+              const SizedBox(height: 12),
+              _EventRetryButton(
+                onRetry: () {
+                  canRestart.value = false;
+                  message.value = null;
+                  attempt.value++;
+                  onRetry();
+                },
+              ),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _EventRetryButton extends StatelessWidget {
+  const _EventRetryButton({required this.onRetry});
+  final VoidCallback onRetry;
+
+  @override
+  Widget build(BuildContext context) => DesktopDialogButton(
+    icon: FIcons.refreshCw,
+    label: 'Try again',
+    tone: DesktopDialogButtonTone.primary,
+    onPress: onRetry,
+  );
+}
+
+class _EventRefreshNotice extends StatelessWidget {
+  const _EventRefreshNotice({required this.onRetry});
+  final VoidCallback onRetry;
+
+  @override
+  Widget build(BuildContext context) => Semantics(
+    liveRegion: true,
+    child: ColoredBox(
+      color: kBlack2Color,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
+        child: Row(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            const Flexible(
+              child: Text(
+                'Event details may be out of date.',
+                style: TextStyle(color: kWhiteColor70, fontSize: 13),
+              ),
+            ),
+            const SizedBox(width: 8),
+            _EventTextButton(
+              label: 'Try again',
+              onPress: onRetry,
+              selected: true,
+            ),
+          ],
+        ),
+      ),
+    ),
+  );
+}
+
 class _EventsLoading extends StatelessWidget {
   const _EventsLoading();
   @override
@@ -2231,10 +2379,10 @@ class _EventsMessage extends StatelessWidget {
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
-          Text(text),
+          Text(text, textAlign: TextAlign.center),
           if (onRetry != null) ...[
-            const SizedBox(height: 8),
-            DesktopDialogButton(label: 'Try again', onPress: onRetry),
+            const SizedBox(height: 14),
+            _EventRetryButton(onRetry: onRetry!),
           ],
         ],
       ),

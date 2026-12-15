@@ -4,6 +4,7 @@ import 'dart:convert';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:http/http.dart' as http;
 
+import 'package:chessever/desktop/events/event_detail_request.dart';
 import 'package:chessever/desktop/events/event_players.dart';
 import 'package:chessever/desktop/state/desktop_tabs.dart';
 import 'package:chessever/repository/supabase/round/round_repository.dart';
@@ -674,20 +675,24 @@ class DesktopEventsReader {
   DesktopEventsReader(this._client);
   final http.Client _client;
 
+  Uri _endpoint(List<String> path, Map<String, String> query) => Uri(
+    scheme: 'https',
+    host: 'chessever.com',
+    pathSegments: ['api', 'events', ...path],
+    queryParameters: query,
+  );
+
   Future<Map<String, dynamic>?> _get(
     List<String> path,
     Map<String, String> query,
   ) async {
     final response = await _client
-        .get(
-          Uri(
-            scheme: 'https',
-            host: 'chessever.com',
-            pathSegments: ['api', 'events', ...path],
-            queryParameters: query,
-          ),
-        )
+        .get(_endpoint(path, query))
         .timeout(const Duration(seconds: 18));
+    return _decode(response);
+  }
+
+  Map<String, dynamic>? _decode(http.Response response) {
     if (response.statusCode == 404) return null;
     if (response.statusCode != 200) throw StateError('Events request failed');
     return jsonDecode(utf8.decode(response.bodyBytes)) as Map<String, dynamic>;
@@ -711,8 +716,11 @@ class DesktopEventsReader {
     return EventDirectoryPage.forPeriod(data, selection.period);
   }
 
-  Future<EventDetails?> details(EventDetailsRequest request) async {
-    final data = await _get(
+  Future<EventDetails?> details(
+    EventDetailsRequest request, {
+    Future<void>? cancelled,
+  }) async {
+    final uri = _endpoint(
       ['detail'],
       {
         'slug': request.slug,
@@ -722,6 +730,9 @@ class DesktopEventsReader {
         if (request.round case final round?) 'round': round,
         if (request.coverage case final coverage?) 'tab': coverage,
       },
+    );
+    final data = _decode(
+      await fetchEventDetail(_client, uri, cancelled: cancelled),
     );
     return data == null ? null : EventDetails(data);
   }
@@ -767,9 +778,50 @@ final eventDirectoryPageProvider = FutureProvider.autoDispose
     });
 
 final eventDetailsProvider = FutureProvider.autoDispose
-    .family<EventDetails?, EventDetailsRequest>(
-      (ref, request) => ref.watch(desktopEventsReaderProvider).details(request),
-    );
+    .family<EventDetails?, EventDetailsRequest>((ref, request) async {
+      // Keep an in-progress swipe's read through the handoff to the
+      // destination. Close abandoned requests instead of retrying offscreen.
+      final cancelled = Completer<void>();
+      final link = ref.keepAlive();
+      Timer? expiry;
+      var loading = true;
+      ref.onCancel(() {
+        if (loading) {
+          expiry = Timer(const Duration(milliseconds: 750), link.close);
+        }
+      });
+      ref.onResume(() {
+        if (loading) expiry?.cancel();
+      });
+      ref.onDispose(() {
+        expiry?.cancel();
+        cancelled.complete();
+      });
+      try {
+        final data = await ref
+            .watch(desktopEventsReaderProvider)
+            .details(request, cancelled: cancelled.future);
+        // Reuse only the exact public information page. A manual refresh
+        // still invalidates it. Never hold a live board, roster or standings.
+        if (!cancelled.isCompleted &&
+            data != null &&
+            request.round == null &&
+            request.coverage == null &&
+            (request.section == EventSection.about ||
+                request.section == EventSection.schedule) &&
+            data.sections.contains(request.section)) {
+          loading = false;
+          expiry?.cancel();
+          expiry = Timer(
+            Duration(seconds: data.card.state == 'live' ? 10 : 30),
+            link.close,
+          );
+        }
+        return data;
+      } finally {
+        if (loading && !cancelled.isCompleted) link.close();
+      }
+    });
 
 EventDetailsRequest detailsForEvent(EventLocation location) => (
   slug: location.slug,

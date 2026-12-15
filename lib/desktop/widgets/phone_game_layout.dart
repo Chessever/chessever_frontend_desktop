@@ -13,6 +13,7 @@ import 'package:chessever/desktop/state/botvinnik_dock.dart'
 import 'package:chessever/desktop/state/desktop_tabs.dart';
 import 'package:chessever/desktop/widgets/botvinnik/botvinnik_dock.dart'
     show botvinnikDockVisibleProvider;
+import 'package:chessever/desktop/widgets/broadcast_video_frame_cover.dart';
 import 'package:chessever/desktop/widgets/compact_board_workspace.dart';
 import 'package:chessever/theme/app_theme.dart';
 import 'package:chessever/web/web_url_sync_lifecycle.dart'
@@ -594,10 +595,17 @@ class _PhoneGameLayoutState extends State<PhoneGameLayout>
         enabled: _watching,
         child: ExcludeFocus(
           excluding: !_watching,
-          child: buildVideo(
-            _watching,
-            () => _setWatching(false),
-            _setVideoAvailable,
+          // In the browser the player is an <iframe> that takes every
+          // pointer over it, even under Flutter paint. The games panel
+          // drops down over it, so it lets the panel's swipes and taps
+          // through while open.
+          child: BroadcastVideoFrameCover(
+            covered: _gamesOpen,
+            child: buildVideo(
+              _watching,
+              () => _setWatching(false),
+              _setVideoAvailable,
+            ),
           ),
         ),
       ),

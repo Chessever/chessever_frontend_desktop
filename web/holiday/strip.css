@@ -43,6 +43,15 @@ a { text-decoration: none; }
  transition: background-color .15s ease;
 }
 .site-season__cta:hover, .site-season--gift:hover .site-season__cta { background: #ffd08a; }
+/* Two actions in the sale: Premium for yourself is the lit tile, the gift
+   is the same tile unlit beside it. */
+.site-season__actions { display: inline-flex; align-items: center; gap: 8px; }
+.site-season__cta--gift {
+ background: transparent;
+ color: #ffd08a;
+ box-shadow: inset 0 0 0 1px #f2b65c;
+}
+.site-season__cta--gift:hover { background: rgb(242 182 92 / .16); }
 a.site-season:focus-visible { outline: 2px solid #a5f1ff; outline-offset: -2px; }
 .site-season--sale a:focus-visible { outline: 2px solid #a5f1ff; outline-offset: 2px; }
 .site-season__close {
@@ -65,8 +74,16 @@ a.site-season:focus-visible { outline: 2px solid #a5f1ff; outline-offset: -2px; 
  .site-season__news,
  .site-season__deal-what { display: none; }
 }
+@media (max-width: 599px) {
+ .site-season__cta-what { display: none; }
+}
 @media (max-width: 479px) {
  .site-season--sale .site-season__greeting { display: none; }
+}
+/* A phone keeps both actions and drops the sentence; the Premium page
+   carries the code. */
+@media (max-width: 439px) {
+ .site-season__deal { display: none; }
 }
 @media (max-width: 419px) {
  .site-season__from { display: none; }

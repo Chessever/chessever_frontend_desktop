@@ -1,8 +1,31 @@
+import 'dart:io';
+
 import 'package:chessever/web/holiday_strip.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
+  test('the sale strip offers Premium for yourself beside the gift', () {
+    final html = File('web/index.html').readAsStringSync();
+    final start = html.indexOf('<template id="holiday-sale">');
+    final sale = html.substring(start, html.indexOf('</template>', start));
+    final actions =
+        RegExp(
+          r'<a class="(site-season__cta[^"]*)" href="([^"]+)">(.*?)</a>',
+        ).allMatches(sale).map((m) => (m[1], m[2], m[3])).toList();
+    expect(actions, [
+      ('site-season__cta', 'https://chessever.com/premium', 'Get Premium'),
+      (
+        'site-season__cta site-season__cta--gift',
+        'https://chessever.com/gift',
+        'Give<span class="site-season__cta-what"> Premium</span>',
+      ),
+    ]);
+    // A plain /premium link: a query would send the reader to the old site.
+    expect(sale, isNot(contains('/premium?')));
+    expect(sale, contains('<b>${HolidayPhase.saleCode}</b>'));
+  });
+
   test('holiday and discount boundaries match the website', () {
     expect(
       HolidayPhase.at(DateTime.utc(2026, 11, 30, 23, 59)),

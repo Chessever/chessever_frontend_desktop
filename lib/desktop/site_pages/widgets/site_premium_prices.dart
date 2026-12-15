@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:chessever/desktop/services/billing/desktop_pricing.dart';
@@ -8,11 +9,18 @@ import 'package:http/http.dart' as http;
 /// The public page and checkout use the same signed regional pricing cookie.
 /// A desktop country preference, IP guess or fallback tier could disagree
 /// with the price the visitor will be asked to confirm.
+///
+/// The quote only labels the offer. Checkout reprices on the server and
+/// shows the final amount on Stripe, so a missing quote must never block it.
 final sitePremiumPricesProvider = FutureProvider.autoDispose<SitePremiumPrices>(
   (ref) {
     final client = http.Client();
-    ref.onDispose(client.close);
-    return fetchSitePremiumPrices(client);
+    var alive = true;
+    ref.onDispose(() {
+      alive = false;
+      client.close();
+    });
+    return fetchSitePremiumPricesWithRetry(client, alive: () => alive);
   },
 );
 
@@ -39,8 +47,45 @@ class SitePremiumPrices {
   }
 }
 
+/// The website answers `/api/pricing` from its Node runtime behind the apex
+/// Worker. Measured on 2026-12-15 it took 2–3 s alone and up to 10.5 s with a
+/// few requests in flight, so a 5 s limit failed real visitors.
+const sitePremiumPriceTimeout = Duration(seconds: 12);
+
+/// Waits between attempts inside one load. The page retries a failed load
+/// again later, and whenever the tab regains focus or visibility.
+const sitePremiumPriceRetryDelays = [
+  Duration(seconds: 1),
+  Duration(seconds: 3),
+];
+
+/// Retries slow answers, server errors and challenge pages (HTML, which
+/// fails to decode). An attempt stops once [alive] turns false.
 @visibleForTesting
-Future<SitePremiumPrices> fetchSitePremiumPrices(http.Client client) async {
+Future<SitePremiumPrices> fetchSitePremiumPricesWithRetry(
+  http.Client client, {
+  bool Function()? alive,
+  List<Duration> delays = sitePremiumPriceRetryDelays,
+  Duration timeout = sitePremiumPriceTimeout,
+}) async {
+  for (var attempt = 0; ; attempt++) {
+    try {
+      return await fetchSitePremiumPrices(client, timeout: timeout);
+    } catch (_) {
+      if (attempt >= delays.length || !(alive?.call() ?? true)) rethrow;
+    }
+    await Future<void>.delayed(delays[attempt]);
+    if (!(alive?.call() ?? true)) {
+      throw StateError('Regional price lookup cancelled.');
+    }
+  }
+}
+
+@visibleForTesting
+Future<SitePremiumPrices> fetchSitePremiumPrices(
+  http.Client client, {
+  Duration timeout = sitePremiumPriceTimeout,
+}) async {
   final response = await client
       .get(
         kIsWeb
@@ -48,7 +93,7 @@ Future<SitePremiumPrices> fetchSitePremiumPrices(http.Client client) async {
             : Uri.https('chessever.com', '/api/pricing'),
         headers: const {'accept': 'application/json'},
       )
-      .timeout(const Duration(seconds: 5));
+      .timeout(timeout);
   if (response.statusCode != 200) {
     throw StateError('Regional prices unavailable (${response.statusCode}).');
   }

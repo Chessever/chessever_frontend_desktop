@@ -101,6 +101,16 @@ async function serveApex(request, url, env, ctx) {
       path.startsWith(BROADCAST_RELAY_PREFIX) || BUILD_PATH.test(path)) {
     return route(request, url, env, ctx);
   }
+  // The website owns the event API and its cache. Skip the static asset
+  // lookup so a slow or failed asset read cannot block event data.
+  if (path.startsWith('/api/events/')) {
+    const start = Date.now();
+    const upstream = await env.RANKINGS_SITE.fetch(request);
+    const response = new Response(upstream.body, upstream);
+    // Keep the site's cache hit/miss and measure time to upstream headers.
+    response.headers.append('Server-Timing', `event-api;dur=${Date.now() - start}`);
+    return response;
+  }
   if (isDocumentRequest(request)) {
     const event = await legacyEventsRedirect(request, url, env.RANKINGS_SITE, { apex: true });
     if (event) return event;

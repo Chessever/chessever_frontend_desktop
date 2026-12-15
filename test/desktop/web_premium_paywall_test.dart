@@ -30,31 +30,6 @@ void main() {
     }
   });
 
-  testWidgets('Lifetime is one payment on narrow Premium pages', (
-    tester,
-  ) async {
-    await tester.pumpWidget(
-      MaterialApp(
-        home: Scaffold(
-          body: SizedBox(
-            width: 272,
-            child: WebPremiumPlans(
-              pricing: DesktopPricing.resolveForCountry('US'),
-              interval: 'lifetime',
-              includeLifetime: true,
-              showsTrial: false,
-              onChanged: (_) {},
-            ),
-          ),
-        ),
-      ),
-    );
-    expect(find.text(r'$499.99'), findsOneWidget);
-    expect(find.text('one time'), findsOneWidget);
-    expect(find.text('per year'), findsNothing);
-    expect(tester.takeException(), isNull);
-  });
-
   Future<void> capture(WidgetTester tester, String name) async {
     final directory = Platform.environment['CHESSEVER_PAYWALL_QA_DIR'];
     if (directory == null) return;

@@ -13,7 +13,7 @@ const req = (path, body) => new Request(origin + '/api/' + path, {
   method: body ? 'POST' : 'GET', body: body && JSON.stringify(body),
   headers: { origin, authorization: 'Bearer fixture', 'CF-Connecting-IP': '192.0.2.1' },
 });
-const checkout = () => req('stripe-checkout', { interval: 'month', cancel_url: 'https://chessever.com' });
+const checkout = () => req('stripe-checkout', { interval: 'month', promo_code: 'holidays27', cancel_url: 'https://chessever.com' });
 const returning = () => req('billing/return?session_id=cs_test_fixture');
 const session = { id: 'cs_test_fixture', livemode: false,
   url: 'https://checkout.stripe.com/g/pay/cs_test_fixture#details' };

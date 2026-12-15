@@ -290,6 +290,34 @@ test('UAT never returns a live Stripe payment URL', async () => {
   assert.match((await response.json()).message, /sandbox/);
 });
 
+test('apex event API requests reach the website without a static asset lookup', async () => {
+  for (const [path, method, status] of [
+    ['/api/events/detail?slug=world-cup&section=about', 'GET', 200],
+    ['/api/events/directory?status=current&page=0', 'GET', 503],
+    ['/api/events/resolve?slug=cup&id=abcdefgh', 'HEAD', 404],
+  ]) {
+    const input = new Request(apex + path, { method, headers: { Origin: app, Accept: 'application/json' } });
+    const output = new Response(method === 'HEAD' ? null : '{}', {
+      status, headers: {
+        'Access-Control-Allow-Origin': app, 'Cache-Control': 'no-store',
+        'Server-Timing': 'edge-cache;desc="miss"',
+      },
+    });
+    const response = await worker.fetch(input, environment({
+      assets: () => assert.fail('Event APIs must not depend on static assets'),
+      website: request => {
+        assert.equal(request, input);
+        return output;
+      },
+    }));
+    assert.equal(response.status, status);
+    assert.equal(response.headers.get('Access-Control-Allow-Origin'), app);
+    assert.equal(response.headers.get('Cache-Control'), 'no-store');
+    assert.match(response.headers.get('Server-Timing'), /^edge-cache;desc="miss", event-api;dur=\d+$/);
+    assert.equal(await response.text(), method === 'HEAD' ? '' : '{}');
+  }
+});
+
 test('website-only indexed pages, system files and transactions keep their original destinations', async () => {
   for (const path of [
     '/sitemap.xml', '/video-sitemap.xml', '/robots.txt', '/rss.xml',

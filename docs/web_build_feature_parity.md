@@ -40,8 +40,11 @@ sign-in separately.
 ## Website holiday strip (23.6.44)
 
 The browser shell reserves 36 px above the workspace for the website's
-holiday strip. Both signed-out and signed-in visitors see it. The discount
-links to chessever.com/premium and the gift button links to chessever.com/gift.
+holiday strip. Both signed-out and signed-in visitors see it. During the sale
+it offers HOLIDAYS27 for both buyers: the discount and Get Premium link to
+chessever.com/premium (always without a query, which would reach the old
+website), and Give Premium links to chessever.com/gift. Phones keep both
+buttons and drop the sentence below 440 px.
 The gift-only strip replaces the sale at 05:59 UTC on January 1, 2027 and
 disappears at 05:59 UTC on January 8. Closing the strip saves the dismissal
 in the current browser across both messages. Keep `lib/web/holiday_strip.dart`,
@@ -96,6 +99,17 @@ In the browser, Upgrade asks guests to sign in within the app, checks for an
 existing membership and sends the chosen plan to the website's authenticated
 checkout endpoint. Only a validated Stripe URL opens. A full-page sign-in
 can restore the selection and requires another tap to start checkout.
+During the holiday sale (`HolidayPhase.sale`), monthly and annual checkout
+asks for `promo_code: holidays27` unless a partner code is attached; Lifetime
+never does. The checkout service applies it only when the code exists in its
+discount-code table; otherwise the buyer enters it on Stripe, as the page says.
+A feature's Premium prompt in the browser sends the reader to this page with
+the chosen plan selected (it no longer opens the old website's
+`/premium?interval=…`, where the reader was signed out). The browser does not
+offer the first-month $0.99 price: this checkout has no such offer, and on
+2026-12-15 the checkout service refused it to every account while its quote
+still called them eligible. Desktop website downloads hide the offer for an
+account once checkout refuses it.
 Campaign links, receipts and store-specific billing retain their existing
 flows. Watch uses the website's
 section tabs, language filter, and expandable thumbnail cards. The public
@@ -120,13 +134,19 @@ mirrors the website's global USD SKU. Update both when that SKU changes.
 Stripe opens in the current tab. The website confirms the session on
 `/thank-you` and Flutter reads membership from the entitlement service.
 
-For payment QA, use an isolated test account and a staging website and
-billing backend configured with Stripe sandbox prices, keys and webhooks.
-Verify the Checkout session is in test mode before entering a Stripe test
-card. Check that a completed payment confirms on the receipt and unlocks
-Premium after reloading Flutter with the same account. Cancellation or a
-decline must leave a free account free. Never infer payment from a return
-URL or from creation of a Checkout session.
+On UAT, the Premium page uses the same sign-in but an independent billing
+path. The UAT Worker checks the user's session with the auth service and
+uses a hashed UAT identifier in the separate RevenueCat project. The
+monthly and annual test prices match tier 3. Gift and Lifetime purchases
+are unavailable in this sandbox.
+
+For payment QA, open `/premium?interval=month` on UAT. Confirm that Stripe
+shows Sandbox before using a test card. Let Stripe return to UAT. Cloudflare
+Access protects this host, so the return handler retrieves the paid session
+from Stripe and submits its subscription to RevenueCat. Closing the tab
+before returning skips this step. Verify the active sandbox entitlement
+and the duplicate purchase guard after a refresh. This exercises receipt
+submission separately from the production webhook.
 
 Give Premium opens the public `/gift` composer from Premium and Important
 links. Recipient details, the card preview, and delivery scheduling work in
@@ -521,6 +541,16 @@ silently inherit `/`. Reserved list/tool words are dispatched before legacy
 id-based deep links, so `settings` and `search` cannot become event/game ids.
 
 The Events directory, event details, and legacy resolver read public data from the website’s `/api/events/` endpoints. Publish those endpoints before releasing a Flutter client that uses them. Game access is evaluated by the existing broadcast workspace.
+
+On chessever.com these requests go straight to the website binding. The
+`event-api` entry in `Server-Timing` measures time to upstream headers and
+preserves the website’s cache status. Both clients retry a transient detail
+failure once after 400 ms. If the first request is still pending after 12 seconds,
+they start the second then and let the original finish. Both share a 48-second
+deadline. Leaving cancels pending work after a short swipe handoff. Exact About
+and Schedule responses stay available for quick returns for 30 seconds
+(10 seconds during live play). A refresh failure keeps visible details and
+boards in place with a retry action. A missing event still shows as missing.
 
 One user action gets one browser entry, even when opening its tab and attaching
 its arguments update different providers. Entries retain exact per-tab identities

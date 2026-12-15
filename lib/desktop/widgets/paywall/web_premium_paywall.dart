@@ -171,10 +171,7 @@ class WebPremiumPlans extends StatelessWidget {
     required this.showsTrial,
     required this.onChanged,
     this.introOffer,
-    this.includeLifetime = false,
   });
-
-  final bool includeLifetime;
 
   final DesktopResolvedPricing? pricing;
   final String interval;
@@ -187,7 +184,6 @@ class WebPremiumPlans extends StatelessWidget {
     final resolved = pricing;
     final tier = resolved?.pricing;
     final monthly = interval == 'month';
-    final lifetime = includeLifetime && interval == 'lifetime';
     final showsIntro =
         monthly &&
         resolved != null &&
@@ -201,23 +197,13 @@ class WebPremiumPlans extends StatelessWidget {
     final price =
         tier == null
             ? '—'
-            : lifetime
-            // The website's global web_lifetime SKU is independent of tier.
-            ? r'$499.99'
             : showsIntro
             ? r'$0.99'
             : amount(monthly ? tier.monthlyAmount : tier.annualAmount);
-    final unit =
-        lifetime
-            ? 'one time'
-            : monthly
-            ? 'per month'
-            : 'per year';
+    final unit = monthly ? 'per month' : 'per year';
     final detail =
         tier == null
             ? 'Loading current prices'
-            : lifetime
-            ? 'Permanent access on every device. No renewal.'
             : showsIntro
             ? 'From month 2: ${amount(tier.monthlyAmount)}/month.'
             : !monthly
@@ -240,21 +226,10 @@ class WebPremiumPlans extends StatelessWidget {
             Expanded(
               child: _PlanChoice(
                 label: 'Annual',
-                selected: interval == 'year',
+                selected: !monthly,
                 onPress: onChanged == null ? null : () => onChanged!('year'),
               ),
             ),
-            if (includeLifetime) ...[
-              const SizedBox(width: 8),
-              Expanded(
-                child: _PlanChoice(
-                  label: 'Lifetime',
-                  selected: lifetime,
-                  onPress:
-                      onChanged == null ? null : () => onChanged!('lifetime'),
-                ),
-              ),
-            ],
           ],
         ),
         const SizedBox(height: 22),
@@ -343,8 +318,7 @@ class WebPremiumPlans extends StatelessWidget {
                   ),
                 ),
               ],
-              if (!lifetime &&
-                  showsTrial &&
+              if (showsTrial &&
                   DesktopPricing.trialDays > 0 &&
                   !showsIntro) ...[
                 const SizedBox(height: 6),
@@ -404,7 +378,7 @@ class _PlanChoice extends StatelessWidget {
             contentStyle:
                 (content) => content.copyWith(
                   padding: const EdgeInsets.symmetric(
-                    horizontal: 6,
+                    horizontal: 12,
                     vertical: 12,
                   ),
                 ),

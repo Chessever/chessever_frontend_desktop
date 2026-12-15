@@ -29,6 +29,7 @@ void main() {
     int tier = 1,
     bool fail = false,
     double textSize = 1,
+    Future<SitePremiumPrices> Function()? load,
   }) async {
     final opened = <Uri>[];
     tester.view.devicePixelRatio = 1;
@@ -44,6 +45,7 @@ void main() {
             time ?? () => DateTime.utc(2026, 12, 15),
           ),
           sitePremiumPricesProvider.overrideWith((_) async {
+            if (load != null) return load();
             if (fail) throw const FormatException();
             return SitePremiumPrices(DesktopPricing.prices[tier]!);
           }),
@@ -144,16 +146,37 @@ void main() {
         );
         expect(request.followRedirects, isFalse);
         expect(request.headers['authorization'], 'Bearer example');
+        // Dec 15 is inside the holiday sale: monthly and annual ask
+        // checkout for HOLIDAYS27, Lifetime never does.
         expect(jsonDecode(request.body), {
           'interval': plan.key,
           'return_to': 'web',
           'currency': 'usd',
           'cancel_url': 'https://chessever.com/premium',
+          if (plan.key != 'lifetime') 'promo_code': 'holidays27',
         });
         expect(checkout.opened.single.toString(), _Checkout.destination);
       },
     );
   }
+
+  testWidgets('After the sale, checkout carries no campaign code', (t) async {
+    final checkout = _Checkout();
+    await show(
+      t,
+      const Size(1240, 880),
+      checkout: checkout,
+      time: () => DateTime.utc(2027, 1, 2),
+    );
+    await tap(t, 'Upgrade to Premium');
+    expect(
+      (jsonDecode(checkout.requests.single.body) as Map).containsKey(
+        'promo_code',
+      ),
+      isFalse,
+    );
+    expect(checkout.opened, hasLength(1));
+  });
 
   testWidgets('Guest Upgrade from a wide page does not open the old site', (
     t,
@@ -318,7 +341,12 @@ void main() {
         textSize: 1.4,
       );
       expect(find.text('HOLIDAYS27'), findsNothing);
-      expect(find.textContaining('Price unavailable'), findsOneWidget);
+      expect(
+        find.textContaining('Couldn’t load your local price'),
+        findsOneWidget,
+      );
+      expect(find.text('Retry'), findsOneWidget);
+      expect(find.textContaining('exact price before you pay'), findsOneWidget);
       expect(find.text(r'$8.33'), findsNothing);
       expect(
         find.image(
@@ -328,6 +356,108 @@ void main() {
       );
     },
   );
+
+  group('Regional price lookup failures', () {
+    Future<SitePremiumPrices> Function() flaky(
+      List<bool> outcomes,
+      List<int> calls,
+    ) => () async {
+      final ok = outcomes[calls.length.clamp(0, outcomes.length - 1)];
+      calls.add(calls.length);
+      if (!ok) throw StateError('Regional prices unavailable (403).');
+      return SitePremiumPrices(DesktopPricing.prices[3]!);
+    };
+
+    testWidgets('Upgrade continues to checkout without a quote', (t) async {
+      final calls = <int>[];
+      final checkout = _Checkout();
+      final links = await show(
+        t,
+        const Size(1240, 880),
+        checkout: checkout,
+        load: flaky([false], calls),
+      );
+      expect(
+        find.textContaining('Couldn’t load your local price'),
+        findsOneWidget,
+      );
+      expect(find.textContaining(r'$'), findsNothing);
+      await tap(t, 'Upgrade to Premium');
+      expect(
+        find.textContaining('Checking local prices. Try again'),
+        findsNothing,
+      );
+      expect(jsonDecode(checkout.requests.single.body)['interval'], 'year');
+      expect(checkout.opened.single.toString(), _Checkout.destination);
+      expect(links, isEmpty);
+      // Upgrade also asked for the price again.
+      expect(calls.length, greaterThanOrEqualTo(2));
+    });
+
+    testWidgets('Retry loads the price and the holiday offer', (t) async {
+      final calls = <int>[];
+      await show(t, const Size(1240, 880), load: flaky([false, true], calls));
+      expect(find.text(r'$1.95'), findsNothing);
+      await tap(t, 'Retry');
+      expect(calls, hasLength(2));
+      expect(find.text(r'$1.95'), findsOneWidget);
+      expect(find.textContaining('with HOLIDAYS27, then'), findsOneWidget);
+      expect(find.text('Retry'), findsNothing);
+    });
+
+    testWidgets('A failed lookup retries by itself with backoff', (t) async {
+      final calls = <int>[];
+      await show(
+        t,
+        const Size(1240, 880),
+        load: flaky([false, false, true], calls),
+      );
+      expect(calls, hasLength(1));
+      await t.pump(sitePremiumPriceBackoff(0));
+      await t.pump();
+      expect(calls, hasLength(2));
+      await t.pump(sitePremiumPriceBackoff(0));
+      await t.pump();
+      expect(calls, hasLength(2), reason: 'the second wait is longer');
+      await t.pump(sitePremiumPriceBackoff(1) - sitePremiumPriceBackoff(0));
+      await t.pump();
+      expect(calls, hasLength(3));
+      expect(find.text(r'$1.95'), findsOneWidget);
+      expect(sitePremiumPriceBackoff(9), const Duration(minutes: 2));
+    });
+
+    testWidgets('Returning to the tab retries at once', (t) async {
+      final calls = <int>[];
+      await show(t, const Size(1240, 880), load: flaky([false, true], calls));
+      t.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+      t.binding.handleAppLifecycleStateChanged(AppLifecycleState.hidden);
+      await t.pump();
+      t.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+      t.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      await t.pump();
+      await t.pump();
+      expect(calls, hasLength(2));
+      expect(find.text(r'$1.95'), findsOneWidget);
+    });
+
+    testWidgets('A slow lookup reads as loading, not as a failure', (t) async {
+      final pending = Completer<SitePremiumPrices>();
+      final checkout = _Checkout();
+      await show(
+        t,
+        const Size(1240, 880),
+        checkout: checkout,
+        load: () => pending.future,
+      );
+      expect(find.text('Checking local prices…'), findsOneWidget);
+      expect(find.text('Retry'), findsNothing);
+      await tap(t, 'Upgrade to Premium');
+      expect(checkout.opened, hasLength(1));
+      pending.complete(SitePremiumPrices(DesktopPricing.prices[3]!));
+      await t.pumpAndSettle();
+      expect(find.text(r'$1.95'), findsOneWidget);
+    });
+  });
 }
 
 class _Checkout extends SitePremiumCheckout {

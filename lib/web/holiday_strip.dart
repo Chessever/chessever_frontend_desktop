@@ -15,6 +15,10 @@ enum HolidayPhase {
   gift,
   ended;
 
+  /// The sale's code: 27% off the first monthly or annual payment and off
+  /// gifts, never Lifetime. Checkout is asked to apply it while [sale] runs.
+  static const saleCode = 'HOLIDAYS27';
+
   static final start = DateTime.utc(2026, 12);
   static final saleEnd = DateTime.utc(2027, 1, 1, 5, 59);
   static final end = DateTime.utc(2027, 1, 8, 5, 59);

@@ -16,6 +16,10 @@ import 'package:chessever/desktop/auth/desktop_access_providers.dart';
 import 'package:chessever/desktop/auth/desktop_entitlement_snapshot.dart';
 import 'package:chessever/desktop/auth/desktop_paywall_copy.dart';
 import 'package:chessever/desktop/services/billing/desktop_billing_service.dart';
+import 'package:chessever/desktop/services/billing/site_premium_checkout.dart';
+import 'package:chessever/desktop/services/desktop_web_navigation.dart';
+import 'package:chessever/desktop/site_pages/site_page_model.dart';
+import 'package:chessever/web/premium_plan_memory.dart';
 import 'package:chessever/desktop/services/billing/web_intro_offer.dart';
 import 'package:chessever/desktop/services/billing/desktop_pricing.dart';
 import 'package:chessever/desktop/services/billing/desktop_pricing_provider.dart';
@@ -226,20 +230,8 @@ class DesktopPaywallView extends ConsumerStatefulWidget {
     this.accessContext,
     this.surface = 'paywall',
     this.onAccountBound,
-  }) : pageInterval = null;
+  });
 
-  const DesktopPaywallView.premiumPage({super.key, String? interval})
-    : pageInterval = interval ?? 'month',
-      decision = const DesktopAccessDecision(
-        DesktopAccess.premiumRequired,
-        DesktopAccessReason.premiumPaidSource,
-      ),
-      accessContext = null,
-      surface = 'premium_page',
-      onAccountBound = null;
-
-  // Inline pages have their own scroll view and must never pop a route.
-  final String? pageInterval;
   final DesktopAccessDecision decision;
   final DesktopAccessContext? accessContext;
   final String surface;
@@ -266,11 +258,6 @@ class _DesktopPaywallViewState extends ConsumerState<DesktopPaywallView> {
   @override
   void initState() {
     super.initState();
-    _interval = switch (widget.pageInterval) {
-      'year' => 'year',
-      'lifetime' when kIsWeb => 'lifetime',
-      _ => 'month',
-    };
     WebEvent.paywallView.track(WebPlacement.premium);
     _needsSignIn = widget.decision.outcome == DesktopAccess.accountRequired;
   }
@@ -375,12 +362,41 @@ class _DesktopPaywallViewState extends ConsumerState<DesktopPaywallView> {
     }
   }
 
+  /// The browser buys on the Premium page: it shows the visitor's regional
+  /// price and any running sale, and its checkout service charges exactly
+  /// that. The selected plan stays selected there; the buyer stays signed in.
+  void _openPlansInApp() {
+    WebEvent.premiumClick.track(WebPlacement.premium);
+    DesktopAccessAnalytics.upgradeStarted(
+      widget.decision,
+      context: widget.accessContext,
+      surface: widget.surface,
+      interval: _interval,
+    );
+    rememberPendingPremiumPlan(_interval);
+    final container = ProviderScope.containerOf(context, listen: false);
+    _close();
+    unawaited(openDesktopWebLocation(SitePage.premium.webAppUri, container));
+  }
+
+  /// Refresh the quote after checkout turned the offer down, and stop quoting
+  /// it to this account when checkout said it will never grant it.
+  void _introOfferRefused(DesktopIntroOfferException error) {
+    if (!mounted) return;
+    if (error.refused) {
+      ref.read(webIntroOfferRefusedProvider.notifier).state =
+          ref.read(desktopEntitlementProvider).accountId;
+    }
+    if (error.refreshOffer) {
+      final tier = ref.read(desktopPricingProvider).valueOrNull?.pricing.tier;
+      if (tier != null) ref.invalidate(webIntroOfferProvider(tier));
+    }
+  }
+
   Future<void> _purchase(
     DesktopResolvedPricing? pricing, {
     WebIntroOffer? introOffer,
   }) async {
-    if (_phase != _PaywallPhase.idle) return;
-    WebEvent.premiumClick.track(WebPlacement.premium);
     // Purchasing is itself a request: it needs a permanent account.
     final purchase = readDesktopAccess(
       ref.read,
@@ -391,10 +407,6 @@ class _DesktopPaywallViewState extends ConsumerState<DesktopPaywallView> {
       ),
     );
     if (purchase.outcome == DesktopAccess.accountRequired) {
-      if (kIsWeb) {
-        await _signIn();
-        return;
-      }
       setState(() => _needsSignIn = true);
       return;
     }
@@ -402,8 +414,7 @@ class _DesktopPaywallViewState extends ConsumerState<DesktopPaywallView> {
       setState(() => _error = 'Prices are still loading. Try again.');
       return;
     }
-    final account = ref.read(desktopEntitlementProvider).accountId;
-    widget.onAccountBound?.call(account);
+    widget.onAccountBound?.call(ref.read(desktopEntitlementProvider).accountId);
     setState(() {
       _phase = _PaywallPhase.openingCheckout;
       _error = null;
@@ -415,12 +426,10 @@ class _DesktopPaywallViewState extends ConsumerState<DesktopPaywallView> {
       interval: _interval,
     );
     // Whether THIS purchase was sold as a trial, read before the round trip.
-    final soldAsTrial =
-        _interval != 'lifetime' &&
-        DesktopPricing.offersTrial(
-          ref.read(desktopTrialEligibilityOverrideProvider) ??
-              ref.read(desktopTrialEligibilityProvider).valueOrNull,
-        );
+    final soldAsTrial = DesktopPricing.offersTrial(
+      ref.read(desktopTrialEligibilityOverrideProvider) ??
+          ref.read(desktopTrialEligibilityProvider).valueOrNull,
+    );
     final DesktopCheckoutSession created;
     try {
       created = await DesktopBillingService.instance.createCheckoutSession(
@@ -430,25 +439,15 @@ class _DesktopPaywallViewState extends ConsumerState<DesktopPaywallView> {
       );
     } on DesktopIntroOfferException catch (error) {
       if (!mounted) return;
-      if (error.refreshOffer) {
-        ref.invalidate(webIntroOfferProvider(pricing.pricing.tier));
-        ref.invalidate(desktopPricingProvider);
-      }
+      _introOfferRefused(error);
+      if (error.refreshOffer) ref.invalidate(desktopPricingProvider);
       setState(() {
         _phase = _PaywallPhase.idle;
         _error =
             'Your offer changed. Review the updated price before continuing.';
       });
       return;
-    } on DesktopCheckoutException catch (error) {
-      if (!mounted) return;
-      setState(() {
-        _phase = _PaywallPhase.idle;
-        _error = error.message;
-      });
-      return;
     } catch (_) {
-      WebEvent.featureError.track(WebPlacement.premium);
       DesktopAccessAnalytics.operationalError(
         widget.decision,
         context: widget.accessContext,
@@ -464,13 +463,6 @@ class _DesktopPaywallViewState extends ConsumerState<DesktopPaywallView> {
       return;
     }
     if (!mounted) return;
-    if (account != ref.read(desktopEntitlementProvider).accountId) {
-      setState(() {
-        _phase = _PaywallPhase.idle;
-        _error = 'Your account changed. Review your plan before continuing.';
-      });
-      return;
-    }
     // We promised a trial and Stripe is not giving one: either this person
     // has already had theirs, or an eligibility read failed and fell
     // closed. Opening the browser anyway would charge someone who clicked a
@@ -508,14 +500,6 @@ class _DesktopPaywallViewState extends ConsumerState<DesktopPaywallView> {
       return;
     }
     if (!mounted) return;
-    if (kIsWeb) {
-      // The browser leaves this document. Back must allow another attempt.
-      setState(() {
-        _phase = _PaywallPhase.idle;
-        _pendingTrialCheckout = null;
-      });
-      return;
-    }
     setState(() {
       _phase = _PaywallPhase.awaitingCheckout;
       _pendingTrialCheckout = null;
@@ -552,7 +536,7 @@ class _DesktopPaywallViewState extends ConsumerState<DesktopPaywallView> {
     final subscription = ref.watch(subscriptionProvider);
     final entitlement = ref.watch(desktopEntitlementProvider);
     final live = _live(subscription, entitlement);
-    if (live.isAllowed && widget.pageInterval == null) _close();
+    if (live.isAllowed) _close();
 
     final showSignIn =
         !live.isAllowed &&
@@ -571,46 +555,6 @@ class _DesktopPaywallViewState extends ConsumerState<DesktopPaywallView> {
       context: widget.accessContext,
     );
 
-    if (widget.pageInterval != null) {
-      return DecoratedBox(
-        decoration: BoxDecoration(
-          color: kBlack2Color,
-          borderRadius: BorderRadius.circular(12),
-          border: Border.all(color: kDividerColor),
-        ),
-        child: Padding(
-          padding: const EdgeInsets.all(16),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              // Prices are public, even while the membership check retries.
-              // Only a settled free account can proceed to payment.
-              if (!isMacAppStore &&
-                  (shown.isAllowed ||
-                      shown.outcome == DesktopAccess.checking ||
-                      shown.outcome == DesktopAccess.temporarilyUnavailable))
-                ..._pricingBody(compareOnly: true),
-              if (shown.isAllowed)
-                const Text(
-                  'Premium is active on this account.',
-                  style: TextStyle(color: kWhiteColor),
-                )
-              else if (shown.outcome == DesktopAccess.checking)
-                _Progress(label: copy.body)
-              else ...[
-                if (shown.outcome == DesktopAccess.temporarilyUnavailable ||
-                    showSignIn)
-                  Text(copy.body, style: const TextStyle(color: kWhiteColor70)),
-                ..._bodyFor(shown),
-              ],
-              if (_error != null)
-                Text(_error!, style: const TextStyle(color: kRedColor)),
-            ],
-          ),
-        ),
-      );
-    }
     if ((kIsWeb || !isMacAppStore) &&
         (shown.outcome == DesktopAccess.premiumRequired ||
             shown.outcome == DesktopAccess.quotaExceeded)) {
@@ -724,7 +668,7 @@ class _DesktopPaywallViewState extends ConsumerState<DesktopPaywallView> {
     }
   }
 
-  List<Widget> _pricingBody({bool compareOnly = false}) {
+  List<Widget> _pricingBody() {
     if (!kIsWeb && isMacAppStore) {
       return [MacAppStorePlans(onAccountBound: widget.onAccountBound)];
     }
@@ -751,8 +695,16 @@ class _DesktopPaywallViewState extends ConsumerState<DesktopPaywallView> {
       ];
     }
     final pendingTrial = _pendingTrialCheckout;
+    // The browser buys on the Premium page, whose checkout has no first-month
+    // offer, so the browser never quotes one (docs/web_build_feature_parity.md).
+    final browserCheckout = ref.watch(sitePremiumCheckoutProvider) != null;
+    // Checkout already refused the offer to this account; never quote it again.
+    final refused = ref.watch(webIntroOfferRefusedProvider);
     final introState =
-        pricing == null || compareOnly
+        pricing == null ||
+                browserCheckout ||
+                (refused != null &&
+                    refused == ref.watch(desktopEntitlementProvider).accountId)
             ? null
             : ref.watch(webIntroOfferProvider(pricing.pricing.tier));
     final intro = introState?.valueOrNull;
@@ -763,17 +715,16 @@ class _DesktopPaywallViewState extends ConsumerState<DesktopPaywallView> {
               monthlyAmount: pricing.pricing.monthlyAmount,
             ) ==
             true;
-    final checkingOffer = _interval == 'month' && introState?.isLoading == true;
+    final checkingOffer = introState?.isLoading == true;
     final canCheckout =
         _phase == _PaywallPhase.idle &&
         pendingTrial == null &&
         pricing != null &&
         !checkingOffer;
     final monthlyIntro = showsIntro && _interval == 'month';
-    final plans = <Widget>[
+    return [
       WebPremiumPlans(
         pricing: pricing,
-        includeLifetime: kIsWeb && widget.pageInterval != null,
         introOffer: intro,
         interval: _interval,
         showsTrial: showsTrial,
@@ -781,10 +732,7 @@ class _DesktopPaywallViewState extends ConsumerState<DesktopPaywallView> {
             _phase == _PaywallPhase.idle && pendingTrial == null
                 ? (interval) {
                   WebEvent.planSelect.track(WebPlacement.premium);
-                  setState(() {
-                    _interval = interval;
-                    _error = null;
-                  });
+                  setState(() => _interval = interval);
                 }
                 : null,
       ),
@@ -796,10 +744,6 @@ class _DesktopPaywallViewState extends ConsumerState<DesktopPaywallView> {
         ),
         const SizedBox(height: 10),
       ],
-    ];
-    if (compareOnly) return plans;
-    return [
-      ...plans,
       WebPremiumCheckoutButton(
         label:
             _phase == _PaywallPhase.openingCheckout
@@ -812,18 +756,20 @@ class _DesktopPaywallViewState extends ConsumerState<DesktopPaywallView> {
                 ? intro!.requiresSignIn
                     ? 'Check my first-month offer'
                     : r'Start first month for $0.99'
+                : browserCheckout
+                ? 'Continue'
                 : 'Continue to checkout',
         onPress:
             !canCheckout
                 ? null
+                : browserCheckout
+                ? _openPlansInApp
                 : () =>
                     _purchase(pricing, introOffer: monthlyIntro ? intro : null),
       ),
       const SizedBox(height: 10),
       Text(
-        _interval == 'lifetime'
-            ? 'Availability is checked before Stripe opens.'
-            : _interval == 'month'
+        _interval == 'month'
             ? 'Cancel anytime in your account.'
             : DesktopPricing.premiumAssuranceLabel(showsTrial: showsTrial),
         textAlign: TextAlign.center,

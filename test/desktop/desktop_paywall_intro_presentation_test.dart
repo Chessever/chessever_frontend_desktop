@@ -11,6 +11,7 @@ import 'package:chessever/desktop/auth/desktop_entitlement_snapshot.dart';
 import 'package:chessever/desktop/services/billing/desktop_pricing.dart';
 import 'package:chessever/desktop/services/billing/desktop_pricing_provider.dart';
 import 'package:chessever/desktop/services/billing/desktop_trial_eligibility_provider.dart';
+import 'package:chessever/desktop/services/billing/site_premium_checkout.dart';
 import 'package:chessever/desktop/services/billing/web_intro_offer.dart';
 import 'package:chessever/desktop/widgets/desktop_paywall_dialog.dart';
 import 'package:chessever/desktop/widgets/paywall/web_premium_paywall.dart';
@@ -71,9 +72,9 @@ void main() {
     WidgetTester tester, {
     DesktopEntitlementSnapshot entitlement = _member,
     WebIntroOffer? offer = _offer,
-    String? pageInterval,
-    SubscriptionState? subscription,
     Future<WebIntroOffer?>? pendingOffer,
+    String? refusedFor,
+    bool browser = false,
   }) async {
     // Run the actual native DesktopPaywallView branch, not a stand-alone
     // presentation widget that could pass while desktop still uses old plans.
@@ -84,8 +85,7 @@ void main() {
       ProviderScope(
         overrides: [
           subscriptionProvider.overrideWith(
-            (_) =>
-                SubscriptionNotifier.stub(subscription ?? SubscriptionState()),
+            (_) => SubscriptionNotifier.stub(SubscriptionState()),
           ),
           desktopEntitlementProvider.overrideWithValue(entitlement),
           desktopPricingProvider.overrideWith(
@@ -95,6 +95,11 @@ void main() {
           webIntroOfferProvider(
             1,
           ).overrideWith((_) => pendingOffer ?? Future.value(offer)),
+          webIntroOfferRefusedProvider.overrideWith((_) => refusedFor),
+          if (browser)
+            sitePremiumCheckoutProvider.overrideWithValue(
+              const SitePremiumCheckout(),
+            ),
         ],
         child: MaterialApp(
           debugShowCheckedModeBanner: false,
@@ -118,18 +123,13 @@ void main() {
                       borderRadius: BorderRadius.circular(18),
                     ),
                     clipBehavior: Clip.antiAlias,
-                    child:
-                        pageInterval != null
-                            ? DesktopPaywallView.premiumPage(
-                              interval: pageInterval,
-                            )
-                            : const DesktopPaywallView(
-                              decision: DesktopAccessDecision(
-                                DesktopAccess.premiumRequired,
-                                DesktopAccessReason.premiumPaidSource,
-                              ),
-                              accessContext: _countrymen,
-                            ),
+                    child: const DesktopPaywallView(
+                      decision: DesktopAccessDecision(
+                        DesktopAccess.premiumRequired,
+                        DesktopAccessReason.premiumPaidSource,
+                      ),
+                      accessContext: _countrymen,
+                    ),
                   ),
                 ),
               ),
@@ -141,47 +141,6 @@ void main() {
     await tester.pumpAndSettle();
     expect(tester.takeException(), isNull);
   }
-
-  testWidgets(
-    'Premium page shows the requested plan inline without dialog chrome',
-    (tester) async {
-      await mount(tester, pageInterval: 'year');
-      expect(find.byType(WebPremiumPaywall), findsNothing);
-      expect(find.text(r'$99.99'), findsOneWidget);
-      expect(find.text('Continue to checkout'), findsOneWidget);
-      await tester.tap(find.text('Monthly'));
-      await tester.pump(const Duration(milliseconds: 300));
-      await tester.pumpAndSettle();
-      expect(find.text(r'$0.99'), findsOneWidget);
-    },
-  );
-
-  testWidgets(
-    'unavailable membership still allows comparison but no checkout',
-    (tester) async {
-      await mount(
-        tester,
-        pageInterval: 'year',
-        subscription: SubscriptionState(error: 'unavailable'),
-      );
-      expect(find.text(r'$99.99'), findsOneWidget);
-      expect(find.text('Retry'), findsOneWidget);
-      expect(find.byType(WebPremiumCheckoutButton), findsNothing);
-    },
-  );
-
-  testWidgets('active members can compare plans without buying twice', (
-    tester,
-  ) async {
-    await mount(
-      tester,
-      pageInterval: 'year',
-      subscription: SubscriptionState(isSubscribed: true),
-    );
-    expect(find.text(r'$99.99'), findsOneWidget);
-    expect(find.text('Premium is active on this account.'), findsOneWidget);
-    expect(find.byType(WebPremiumCheckoutButton), findsNothing);
-  });
 
   Future<void> capture(WidgetTester tester, String name) async {
     final directory = Platform.environment['CHESSEVER_PAYWALL_QA_DIR'];
@@ -351,4 +310,45 @@ void main() {
       expect(tester.takeException(), isNull);
     });
   }
+
+  testWidgets(
+    'an offer checkout refused for this account is not quoted again',
+    (tester) async {
+      await mount(tester, refusedFor: _member.accountId);
+
+      expect(find.text(r'$0.99'), findsNothing);
+      expect(find.text(r'Start first month for $0.99'), findsNothing);
+      expect(find.text(r'$10.99'), findsOneWidget);
+      expect(find.text('Continue to checkout'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets('a refusal for another account keeps this account\'s offer', (
+    tester,
+  ) async {
+    await mount(tester, refusedFor: 'someone-else');
+
+    expect(find.text(r'Start first month for $0.99'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('the browser paywall hands off to the Premium page, no offer', (
+    tester,
+  ) async {
+    await mount(tester, browser: true);
+
+    expect(find.text(r'$0.99'), findsNothing);
+    expect(find.text(r'$10.99'), findsOneWidget);
+    expect(find.text('Continue'), findsOneWidget);
+    expect(
+      tester
+          .widget<WebPremiumCheckoutButton>(
+            find.byType(WebPremiumCheckoutButton),
+          )
+          .onPress,
+      isNotNull,
+    );
+    expect(tester.takeException(), isNull);
+  });
 }

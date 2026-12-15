@@ -12,6 +12,7 @@ import 'package:chessever/web/holiday_strip.dart';
 import 'package:chessever/web/premium_attribution.dart';
 import 'package:chessever/web/premium_plan_memory.dart';
 import 'package:chessever/web/web_analytics.dart';
+import 'package:flutter/scheduler.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:forui/forui.dart' show FIcons;
@@ -20,6 +21,12 @@ import 'package:hooks_riverpod/hooks_riverpod.dart';
 const _cyan = Color(0xff32d1e8);
 const _gold = Color(0xfff0b660);
 const _muted = Color(0xffb2b7bc);
+
+/// Wait before the page retries a failed price lookup: 10 s, doubling, at
+/// most 2 minutes.
+@visibleForTesting
+Duration sitePremiumPriceBackoff(int failures) =>
+    Duration(seconds: (10 << failures.clamp(0, 4)).clamp(10, 120));
 
 enum _Plan {
   monthly('Monthly', 'month'),
@@ -58,6 +65,8 @@ class _PlansState extends ConsumerState<SitePremiumPlans> {
   String? _problem;
   PremiumAttribution _attribution = readPremiumAttribution();
   Timer? _cutoff;
+  Timer? _priceRetry;
+  int _priceFailures = 0;
   late final AppLifecycleListener _lifecycle;
 
   @override
@@ -67,11 +76,50 @@ class _PlansState extends ConsumerState<SitePremiumPlans> {
     for (final plan in _Plan.values) {
       if (plan.interval == (widget.initialInterval ?? pending)) _plan = plan;
     }
-    _lifecycle = AppLifecycleListener(onResume: _refresh);
+    _lifecycle = AppLifecycleListener(
+      onResume: () {
+        _refresh();
+        _retryPrices();
+      },
+      onShow: _retryPrices,
+    );
+    ref.listenManual(sitePremiumPricesProvider, _pricesChanged);
   }
 
   void _refresh() {
     if (mounted) setState(() => _attribution = readPremiumAttribution());
+  }
+
+  /// A failed lookup never stays failed: it is tried again with backoff while
+  /// the page is shown, and at once when the tab regains focus or visibility.
+  void _pricesChanged(
+    AsyncValue<SitePremiumPrices>? _,
+    AsyncValue<SitePremiumPrices> next,
+  ) {
+    if (next.isLoading) return;
+    _priceRetry?.cancel();
+    if (!next.hasError) {
+      _priceFailures = 0;
+      return;
+    }
+    final wait = sitePremiumPriceBackoff(_priceFailures++);
+    _priceRetry = Timer(wait, () {
+      final state = SchedulerBinding.instance.lifecycleState;
+      // A hidden tab retries when it is shown again.
+      if (state != AppLifecycleState.hidden &&
+          state != AppLifecycleState.paused) {
+        _retryPrices();
+      }
+    });
+  }
+
+  void _retryPrices() {
+    if (!mounted) return;
+    final prices = ref.read(sitePremiumPricesProvider);
+    if (prices.hasError && !prices.isLoading) {
+      _priceRetry?.cancel();
+      ref.invalidate(sitePremiumPricesProvider);
+    }
   }
 
   bool _stillHere() =>
@@ -117,31 +165,36 @@ class _PlansState extends ConsumerState<SitePremiumPlans> {
       }
       final account = checkout.accountId;
       if (account == null) throw PremiumCheckoutProblem.signedOut;
+      // Checkout never waits for the quote. The checkout service prices the
+      // plan for this visitor and Stripe shows that amount before payment.
       final prices = ref.read(sitePremiumPricesProvider).valueOrNull;
-      if (prices == null) {
-        ref.invalidate(sitePremiumPricesProvider);
-        throw const PremiumCheckoutProblem(
-          'Checking local prices. Try again when the price appears.',
-        );
-      }
+      if (prices == null) _retryPrices();
       final attribution = readPremiumAttribution();
+      final onSale =
+          HolidayPhase.at(ref.read(sitePremiumClockProvider)()) ==
+          HolidayPhase.sale;
       final url = await checkout.create(
         account: account,
         interval: interval,
         attribution: attribution,
         stillHere: _stillHere,
+        saleCode: onSale ? HolidayPhase.saleCode : null,
       );
       if (!_stillHere()) return;
       if (account != checkout.accountId) throw PremiumCheckoutProblem.signedOut;
-      attribution.rememberCheckout(
-        tier: prices.pricing.tier,
-        interval: interval,
-        amount: switch (_plan) {
-          _Plan.monthly => prices.monthly,
-          _Plan.annual => prices.annual,
-          _Plan.lifetime => prices.lifetime,
-        },
-      );
+      // This hint is never revenue (the website reports the server receipt),
+      // so it is skipped rather than guessed when the quote is missing.
+      if (prices != null) {
+        attribution.rememberCheckout(
+          tier: prices.pricing.tier,
+          interval: interval,
+          amount: switch (_plan) {
+            _Plan.monthly => prices.monthly,
+            _Plan.annual => prices.annual,
+            _Plan.lifetime => prices.lifetime,
+          },
+        );
+      }
       // Cancel and browser Back can restore the selected plan, never an action.
       rememberPendingPremiumPlan(interval);
       WebEvent.beginCheckout.track(WebPlacement.premium);
@@ -168,6 +221,7 @@ class _PlansState extends ConsumerState<SitePremiumPlans> {
   @override
   void dispose() {
     _cutoff?.cancel();
+    _priceRetry?.cancel();
     _lifecycle.dispose();
     super.dispose();
   }
@@ -566,16 +620,47 @@ class _PlansState extends ConsumerState<SitePremiumPlans> {
             ? prices.valueOrNull?.annual
             : prices.valueOrNull?.monthly;
     if (regular == null) {
-      return prices.isLoading
-          ? const Text('Checking local prices…', style: _note)
-          : DesktopKeyboardAction(
-            label: 'Retry regional pricing',
-            onPress: () => ref.invalidate(sitePremiumPricesProvider),
-            child: const Text(
-              'Price unavailable. Tap to retry.',
-              style: TextStyle(color: _cyan),
-            ),
-          );
+      if (prices.isLoading || !prices.hasError) {
+        return const Text('Checking local prices…', style: _note);
+      }
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Wrap(
+            spacing: 10,
+            runSpacing: 4,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [
+              const Text(
+                'Couldn’t load your local price.',
+                style: TextStyle(fontWeight: FontWeight.w600),
+              ),
+              DesktopKeyboardAction(
+                label: 'Retry loading prices',
+                focusRingRadius: 4,
+                onPress: _retryPrices,
+                child: const Padding(
+                  padding: EdgeInsets.symmetric(vertical: 2),
+                  child: Text(
+                    'Retry',
+                    style: TextStyle(
+                      color: _cyan,
+                      fontWeight: FontWeight.w700,
+                      decoration: TextDecoration.underline,
+                      decorationColor: _cyan,
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 6),
+          const Text(
+            'You can still upgrade. Checkout shows your exact price before you pay.',
+            style: _note,
+          ),
+        ],
+      );
     }
     final discount = sale && !lifetime;
     final cost = discount ? SitePremiumPrices.holidayPrice(regular) : regular;

@@ -25,6 +25,7 @@ import 'package:chessever/desktop/widgets/library/game_video_submission.dart'
     show sendGameVideoForReview;
 import 'package:chessever/desktop/state/broadcast_video_streams_provider.dart';
 import 'package:chessever/desktop/state/broadcast_video_visibility_provider.dart';
+import 'package:chessever/desktop/widgets/broadcast_video_frame_cover.dart';
 import 'package:chessever/desktop/widgets/broadcast_video_player_retention.dart';
 import 'package:chessever/desktop/widgets/broadcast_video_toolbar.dart';
 import 'package:chessever/desktop/widgets/desktop_toolbar_pill_button.dart';
@@ -150,6 +151,13 @@ class _BroadcastVideoPanelState extends ConsumerState<BroadcastVideoPanel> {
   /// real iframe DOM element under that Flutter canvas, so it must ignore
   /// pointer events while the menu is open or the click lands on the video.
   bool _toolbarMenuOpen = false;
+
+  /// Flutter content outside this panel is painted over the player (the
+  /// phone title's games panel), read from [BroadcastVideoFrameCover]. Same
+  /// rule as [_toolbarMenuOpen]: the frame must let those pointers through.
+  bool _coveredByOverlay = false;
+
+  bool get _frameInteractive => !_toolbarMenuOpen && !_coveredByOverlay;
 
   /// The embed document failed to arrive or did not carry a player (site
   /// unreachable, route missing): show a fallback for the broken frame.
@@ -285,6 +293,18 @@ class _BroadcastVideoPanelState extends ConsumerState<BroadcastVideoPanel> {
   String get _storageKey => 'ce-video.v1:${widget.tournamentStorageId}';
 
   @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final covered = BroadcastVideoFrameCover.coveredOf(context);
+    if (covered == _coveredByOverlay) return;
+    _coveredByOverlay = covered;
+    setBrowserBroadcastVideoFrameInteractive(
+      _controller,
+      interactive: _frameInteractive,
+    );
+  }
+
+  @override
   void initState() {
     super.initState();
     if (hostIsWindows) {
@@ -373,12 +393,12 @@ class _BroadcastVideoPanelState extends ConsumerState<BroadcastVideoPanel> {
       ),
     );
     _controller = controller;
-    // A menu can already be open while the player slot is still being
-    // created (a slow or collapsed first build); keep the same hit-testing
-    // rule from the player's first frame.
+    // A menu or the games panel can already be open while the player slot
+    // is still being created (a slow or collapsed first build); keep the
+    // same hit-testing rule from the player's first frame.
     setBrowserBroadcastVideoFrameInteractive(
       controller,
-      interactive: !_toolbarMenuOpen,
+      interactive: _frameInteractive,
     );
     return controller;
   }
@@ -386,7 +406,10 @@ class _BroadcastVideoPanelState extends ConsumerState<BroadcastVideoPanel> {
   void _onToolbarMenuVisibilityChanged(bool open) {
     if (_toolbarMenuOpen == open) return;
     _toolbarMenuOpen = open;
-    setBrowserBroadcastVideoFrameInteractive(_controller, interactive: !open);
+    setBrowserBroadcastVideoFrameInteractive(
+      _controller,
+      interactive: _frameInteractive,
+    );
   }
 
   static void _ignoreWebViewFailure(Future<void> call) {
