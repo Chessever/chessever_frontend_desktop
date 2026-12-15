@@ -222,7 +222,7 @@ final desktopWebLocationProvider = Provider<String>((ref) {
     case TabKind.eventDetail:
       final waitingFrom = ref.watch(
         eventPreviewByTabProvider.select(
-          (values) => values[tab.id]?.waitingFrom,
+          (values) => values[tab.id]?.opening?.from,
         ),
       );
       if (waitingFrom != null) return waitingFrom;

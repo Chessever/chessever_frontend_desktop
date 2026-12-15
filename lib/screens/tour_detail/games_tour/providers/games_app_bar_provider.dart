@@ -110,7 +110,7 @@ class _GamesAppBarNotifier
         if (signature == _lastRoundCountSignature) return;
 
         _lastRoundCountSignature = signature;
-        _refreshSelectionAfterGamesChange(games);
+        _refreshSelectionAfterGamesChange();
       });
 
       ref.listen<KnockoutTournamentState>(
@@ -118,15 +118,13 @@ class _GamesAppBarNotifier
         (previous, next) {
           if (!mounted) return;
           if (previous == null) return;
-          // Reload when knockout state changes OR when games transition from
-          // empty to non-empty. This fixes a race condition where stage
-          // extraction runs before games are loaded, causing all games to be
-          // aggregated into a single round instead of proper stages.
+          // Knockout stages may need rebuilding when their games first
+          // arrive. Regular rounds can use the metadata we already have.
           final gamesWereEmpty = previous.allGames.isEmpty;
           final gamesNowAvailable = next.allGames.isNotEmpty;
           if (previous.isKnockout != next.isKnockout ||
               previous.stageName != next.stageName ||
-              (gamesWereEmpty && gamesNowAvailable)) {
+              (next.isKnockout && gamesWereEmpty && gamesNowAvailable)) {
             _load(showLoading: false);
           }
         },
@@ -1134,17 +1132,22 @@ class _GamesAppBarNotifier
     return [logicalRound];
   }
 
-  Map<String, int> _buildRoundGameCounts() {
-    final isKnockout = tourId != null
-        ? ref.read(knockoutTournamentStateProvider(tourId!)).isKnockout
-        : false;
+  Map<String, int> _buildRoundGameCounts([List<GamesAppBarModel>? incoming]) {
+    final isKnockout =
+        tourId != null
+            ? ref.read(knockoutTournamentStateProvider(tourId!)).isKnockout
+            : false;
 
     if (isKnockout) {
+      // On first load there is no published stage list or sorted screen
+      // model yet. Count the new stages against their actual source games.
       final models =
-          state.valueOrNull?.gamesAppBarModels ?? const <GamesAppBarModel>[];
+          incoming ??
+          state.valueOrNull?.gamesAppBarModels ??
+          const <GamesAppBarModel>[];
       final games =
           ref.read(gamesTourScreenProvider).valueOrNull?.gamesTourModels ??
-          const <GamesTourModel>[];
+          ref.read(knockoutTournamentStateProvider(tourId!)).allGames;
       final knownTourIds =
           ref
               .read(tourDetailScreenProvider)
@@ -1225,7 +1228,7 @@ class _GamesAppBarNotifier
     if (isKnockout && tourId != null) {
       final games =
           ref.read(gamesTourScreenProvider).valueOrNull?.gamesTourModels ??
-          const <GamesTourModel>[];
+          ref.read(knockoutTournamentStateProvider(tourId!)).allGames;
       final knownTourIds =
           ref
               .read(tourDetailScreenProvider)
@@ -1374,7 +1377,7 @@ class _GamesAppBarNotifier
   }
 
   void _sortRounds(List<GamesAppBarModel> models) {
-    final counts = _buildRoundGameCounts();
+    final counts = _buildRoundGameCounts(models);
     final progress = _buildRoundProgress(models);
     final sorted = sortRoundsForDisplay(
       models,
@@ -1388,7 +1391,7 @@ class _GamesAppBarNotifier
       ..addAll(sorted);
   }
 
-  void _refreshSelectionAfterGamesChange(List<Games> games) {
+  void _refreshSelectionAfterGamesChange() {
     if (_selectionRefreshScheduled) return;
     _selectionRefreshScheduled = true;
 
@@ -1397,18 +1400,61 @@ class _GamesAppBarNotifier
       if (!mounted || tourId == null) return;
 
       final current = state.valueOrNull;
-      if (current == null || current.gamesAppBarModels.isEmpty) return;
+      final games = ref.read(gamesTourProvider(tourId!)).valueOrNull;
+      if (current == null || games == null || games.isEmpty) return;
 
-      final knownRoundIds = current.gamesAppBarModels
-          .map((model) => model.id)
-          .toSet();
+      final knownRoundIds =
+          current.gamesAppBarModels.map((model) => model.id).toSet();
       final hasNewGameBackedRound = games.any(
         (game) => !knownRoundIds.contains(game.roundId),
       );
-      if (hasNewGameBackedRound) {
+      // The first boards can arrive before a linked or live round. Apply
+      // the usual selection rules again when its boards join the list.
+      final sticky = ref.read(userSelectedRoundProvider);
+      final awaitingRound =
+          sticky?.userSelected == true
+              ? sticky?.id != current.selectedId
+              : current.gamesAppBarModels.any(
+                (m) =>
+                    m.roundStatus == RoundStatus.live &&
+                    m.id != current.selectedId,
+              );
+      if (current.selectedId.isEmpty || awaitingRound) {
+        final models = current.gamesAppBarModels.toList();
+        _sortRounds(models);
+        await _applySelectionFrom(models, tourId!, scrollSelection: false);
+      }
+      if (mounted && hasNewGameBackedRound) {
         await _load(showLoading: false, scrollSelection: false);
       }
     });
+  }
+
+  Future<void> _refreshMissingLiveRounds() async {
+    // The first live snapshot often arrives while the initial round list is
+    // in flight. Compare against that list before asking for a second one.
+    if (state.valueOrNull == null && _activeLoad != null) {
+      await _activeLoad;
+      if (!mounted) return;
+    }
+    final current = state.valueOrNull;
+    final knownRoundIds = <String>{
+      if (current != null)
+        for (final model in current.gamesAppBarModels)
+          ..._representedRoundIds(model),
+    };
+    // Live IDs are global. Throttle to one reload per distinct unknown set.
+    final unknownLiveIds = <String>{
+      for (final id in _liveRounds)
+        if (id.trim().isNotEmpty && !knownRoundIds.contains(id.trim()))
+          id.trim(),
+    }.toList()..sort();
+    final unknownSignature = unknownLiveIds.join(',');
+    if (_lastUnknownLiveRoundSignature == unknownSignature) return;
+    _lastUnknownLiveRoundSignature = unknownSignature;
+    if (unknownLiveIds.isNotEmpty) {
+      await _load(showLoading: false, scrollSelection: false);
+    }
   }
 
   /// Recompute statuses on live-rounds change, update selection only if the user
@@ -1431,31 +1477,8 @@ class _GamesAppBarNotifier
     }
     _liveRounds = List.unmodifiable(newLive);
 
+    unawaited(_refreshMissingLiveRounds());
     final current = state.valueOrNull;
-
-    // A live round the catalog has not seen yet is a round that has just
-    // started. Re-read the catalog immediately instead of waiting for the
-    // periodic tick, so back-to-back rounds appear as they begin. Live ids are
-    // global, so throttle to one reload per distinct unknown-id set.
-    final knownRoundIds = <String>{
-      if (current != null)
-        for (final model in current.gamesAppBarModels)
-          ..._representedRoundIds(model),
-    };
-    final unknownLiveIds = <String>{
-      for (final id in newLive)
-        if (id.trim().isNotEmpty && !knownRoundIds.contains(id.trim()))
-          id.trim(),
-    }.toList()..sort();
-    final unknownSignature = unknownLiveIds.join(',');
-    if (unknownLiveIds.isNotEmpty &&
-        unknownSignature != _lastUnknownLiveRoundSignature) {
-      _lastUnknownLiveRoundSignature = unknownSignature;
-      unawaited(_load(showLoading: false, scrollSelection: false));
-    } else if (unknownLiveIds.isEmpty) {
-      _lastUnknownLiveRoundSignature = '';
-    }
-
     if (current == null) return;
 
     final updated = current.gamesAppBarModels
@@ -1516,7 +1539,15 @@ class _GamesAppBarNotifier
     // 1) Respect sticky user selection if still present
     final sticky = ref.read(userSelectedRoundProvider);
     final stickyId = sticky?.id;
-    final counts = _buildRoundGameCounts();
+    final counts = _buildRoundGameCounts(models);
+    // An activity lookup can only select a round with boards in this
+    // snapshot. Publish the metadata now so incoming games can use it.
+    if (!models.any((model) => _hasGames(model.id, counts))) {
+      state = AsyncValue.data(
+        GamesAppBarViewModel(gamesAppBarModels: models, selectedId: ''),
+      );
+      return;
+    }
     if (sticky?.userSelected == true &&
         stickyId != null &&
         models.any((m) => m.id == stickyId) &&
@@ -1595,6 +1626,7 @@ class _GamesAppBarNotifier
     // 3) Try to get the latest round by last move activity
     // This ensures consistency with For You tab which also uses latest round
     GamesAppBarModel? latestByActivityModel;
+    final beforeLookup = state;
     try {
       final repo = ref.read(roundRepositoryProvider);
       final latest = await repo
@@ -1608,7 +1640,8 @@ class _GamesAppBarNotifier
       }
     } catch (e) {}
 
-    if (!mounted) return;
+    // A newer selection or live update supersedes this lookup.
+    if (!mounted || !identical(state, beforeLookup)) return;
 
     // 4) If we have a recent round by activity, prefer it.
     // But don't jump to upcoming rounds while there are started rounds with games.

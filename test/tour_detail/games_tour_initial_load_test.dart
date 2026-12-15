@@ -72,7 +72,7 @@ void main() {
         container.dispose();
       });
 
-      await tester.pump();
+      await tester.pump(Duration.zero);
       expect(container.read(gamesTourProvider('tour')).valueOrNull, [current]);
       expect(
         container.read(completeGamesTourProvider('tour')).isLoading,
@@ -89,6 +89,7 @@ void main() {
         container.read(completeGamesTourProvider('tour')).hasValue,
         isTrue,
       );
+      await tester.pump(Duration.zero); // Drain Riverpod's auto-disposal.
     });
 
     test(
@@ -142,7 +143,8 @@ void main() {
         });
 
         await cachedPublished.future.timeout(const Duration(seconds: 2));
-
+        // Cached boards can be visible before the initial round list returns.
+        await storage.fetchStarted.future.timeout(const Duration(seconds: 2));
         expect(storage.freshFetches, 1);
         freshGames.complete(refreshedGames);
         await freshPublished.future.timeout(const Duration(seconds: 2));
@@ -326,7 +328,7 @@ class _PreviewGamesLocalStorage extends GamesLocalStorage {
     void Function(List<Games>)? onPriorityRound,
     Future<void> Function()? afterPriorityRound,
   }) async {
-    expect(priorityRoundId, 'current');
+    expectSync(priorityRoundId, 'current');
     onPriorityRound?.call(preview);
     await afterPriorityRound?.call();
     return complete;
@@ -342,6 +344,7 @@ class _StaleCacheGamesLocalStorage extends GamesLocalStorage {
 
   final List<Games> cachedGames;
   final Completer<List<Games>> freshGames;
+  final fetchStarted = Completer<void>();
   int freshFetches = 0;
 
   @override
@@ -356,6 +359,7 @@ class _StaleCacheGamesLocalStorage extends GamesLocalStorage {
     Future<void> Function()? afterPriorityRound,
   }) {
     freshFetches += 1;
+    if (!fetchStarted.isCompleted) fetchStarted.complete();
     return freshGames.future;
   }
 }

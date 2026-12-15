@@ -687,7 +687,9 @@ class _TournamentGamesViewState extends ConsumerState<TournamentGamesView> {
           active: nextActive,
         );
       }
-      final becameActive = nextActive && _registeredPollingActive != true;
+      // First mount already consumes the shared initial round list. Refresh
+      // on return from a hidden tab, not again on the opening frame.
+      final becameActive = nextActive && _registeredPollingActive == false;
       _registeredPollingTourIds = nextIds;
       _registeredPollingActive = nextActive;
       if (becameActive) {
@@ -3483,6 +3485,11 @@ Future<void> openTournamentGameTab(
   args = await completeCombinedBoardNavigation(container, args);
   if (canCommitOpen != null && !canCommitOpen(container)) return;
   if (!readDesktopAccess(container.read, admission).isAllowed) return;
+  if (focus && preserveOpeningEventForBack(container, game.tourId)) {
+    // WebUrlSync coalesces changes in one turn. Let it record the event
+    // before the board gets its own entry, without waiting on the network.
+    await Future<void>.value();
+  }
   container.read(chessboardViewFromProviderNew.notifier).state = viewSource;
   final tabId = openBoardGameTabFromContainer(
     container,

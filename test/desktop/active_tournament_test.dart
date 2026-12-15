@@ -30,6 +30,7 @@ import 'package:chessever/screens/tour_detail/games_tour/models/games_tour_model
 import 'package:chessever/screens/tour_detail/games_tour/providers/games_tour_provider.dart';
 import 'package:chessever/screens/tour_detail/games_tour/providers/live_tour_id_provider.dart';
 import 'package:chessever/screens/tour_detail/provider/tour_detail_mode_provider.dart';
+import 'package:chessever/screens/tour_detail/provider/tour_detail_screen_provider.dart';
 import 'package:chessever/widgets/persistent_tab_state.dart';
 
 void main() {
@@ -43,6 +44,7 @@ void main() {
       final container = ProviderContainer(
         overrides: [
           groupBroadcastRepositoryProvider.overrideWithValue(_PrimaryTour()),
+          initialGroupToursProvider.overrideWith((_, _) async => const []),
           roundRepositoryProvider.overrideWithValue(rounds),
           gamesLocalStorage.overrideWith(_HomeGames.new),
           shouldStreamProvider.overrideWith((_) => false),
@@ -248,7 +250,8 @@ void main() {
     ) async {
       await tester.binding.setSurfaceSize(const Size(1280, 800));
       addTearDown(() => tester.binding.setSurfaceSize(null));
-      final repo = _UnavailableCoverage(stale);
+      final waitForGroup = multiple ? Completer<void>() : null;
+      final repo = _UnavailableCoverage(stale, waitForGroup?.future);
       final startedGames = <String>[];
       final disposedGames = <String>[];
       final client = MockClient((request) async {
@@ -274,6 +277,7 @@ void main() {
           overrides: [
             groupBroadcastRepositoryProvider.overrideWithValue(repo),
             tourRepositoryProvider.overrideWithValue(repo),
+            liveRoundsIdProvider.overrideWith((_) => Stream.value(const [])),
             gamesTourProvider.overrideWith((ref, id) {
               startedGames.add(id);
               ref.onDispose(() => disposedGames.add(id));
@@ -308,11 +312,24 @@ void main() {
         ),
       );
       await tester.tap(find.text('Open'));
+      if (waitForGroup != null) {
+        // A multi-section catalog can arrive before the group. The verified
+        // tour's request must stay subscribed across that transition.
+        for (var i = 0; i < 6; i++) {
+          await tester.pump(const Duration(milliseconds: 16));
+        }
+        expect(find.text('Cup'), findsWidgets); // Title and section selector.
+        expect(startedGames, ['tour-1']);
+        expect(disposedGames, isEmpty);
+        waitForGroup.complete();
+      }
       await tester.pumpAndSettle();
       // Start with Home's verified group while the catalog is pending.
       // A redirect or an unavailable group still resolves the final tour once.
       expect(repo.lookups, ['event-1', tour]);
-      expect(repo.loadedGroups, stale ? ['event-1'] : isEmpty);
+      // Both reads begin on Home. A failed or stale group never causes
+      // a second load of its sections or a second games request.
+      expect(repo.loadedGroups, ['event-1']);
       expect(startedGames, ['tour-1']);
       expect(disposedGames, startedGames);
       expect(find.text('Game coverage could not be loaded.'), findsOneWidget);
@@ -612,15 +629,17 @@ class _PendingGames extends StateNotifier<AsyncValue<List<Games>>>
 }
 
 class _UnavailableCoverage extends _PrimaryTour implements TourRepository {
-  _UnavailableCoverage(this.stale);
+  _UnavailableCoverage(this.stale, this.waitForGroup);
 
   final bool stale;
+  final Future<void>? waitForGroup;
   final lookups = <String>[];
   final loadedGroups = <String>[];
 
   @override
   Future<GroupBroadcast> getGroupBroadcastById(String id) async {
     lookups.add(id);
+    if (waitForGroup != null) await waitForGroup;
     if (stale && id == 'event-1') {
       return GroupBroadcast(
         id: id,

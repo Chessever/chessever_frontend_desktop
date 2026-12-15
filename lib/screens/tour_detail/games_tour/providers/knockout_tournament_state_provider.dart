@@ -57,6 +57,7 @@ final knockoutTournamentStateProvider = Provider.autoDispose.family<
     tourId: tourId,
   );
   final tourName = metadataRequest.tourName;
+  final gamesAsync = ref.watch(gamesTourProvider(tourId));
   final roundEvidenceAsync = ref.watch(
     knockoutRoundMetadataEvidenceProvider(metadataRequest),
   );
@@ -69,7 +70,6 @@ final knockoutTournamentStateProvider = Provider.autoDispose.family<
       !hasExplicitNonKnockoutFormat &&
       (hasTourNameStageEvidence || (roundEvidenceAsync.valueOrNull ?? false));
 
-  final gamesAsync = ref.watch(gamesTourProvider(tourId));
   final rawGames = gamesAsync.valueOrNull ?? const <Games>[];
 
   final models = <GamesTourModel>[];
@@ -232,9 +232,17 @@ KnockoutRoundMetadataRequest resolveKnockoutRoundMetadataRequest({
 
 final knockoutRoundMetadataEvidenceProvider = FutureProvider.autoDispose
     .family<bool, KnockoutRoundMetadataRequest>((ref, request) async {
-      final rounds = await ref
-          .watch(roundRepositoryProvider)
-          .getRoundsByTourId(request.tourId);
+      // Reuse the opening list only alongside an existing games loader.
+      // Standalone checks and invalidations must still see newly added stages.
+      final games = gamesTourProvider(request.tourId);
+      final rounds =
+          await (!ref.state.isRefreshing &&
+                  !ref.state.isReloading &&
+                  ref.exists(games)
+              ? ref.read(games.notifier).initialRounds
+              : ref
+                  .watch(roundRepositoryProvider)
+                  .getRoundsByTourId(request.tourId));
       return hasTrustworthyKnockoutStageMetadata(
         rounds: rounds,
         tourName: request.tourName,

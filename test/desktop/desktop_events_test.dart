@@ -41,6 +41,8 @@ import 'package:chessever/repository/supabase/group_broadcast/group_tour_reposit
 import 'package:chessever/repository/supabase/round/round.dart';
 import 'package:chessever/repository/supabase/round/round_repository.dart';
 import 'package:chessever/repository/supabase/tour/tour.dart';
+import 'package:chessever/screens/group_event/model/tour_event_card_model.dart';
+import 'package:chessever/screens/tour_detail/games_tour/providers/games_app_bar_provider.dart';
 import 'package:chessever/screens/tour_detail/provider/tour_detail_screen_provider.dart';
 import 'package:chessever/screens/tour_detail/games_tour/providers/games_tour_provider.dart';
 import 'package:chessever/screens/tour_detail/games_tour/providers/live_rounds_id_provider.dart';
@@ -1087,12 +1089,23 @@ void main() {
   Future<void> verifyEarlyBoards(
     WidgetTester tester, {
     required bool phone,
+    bool enterGame = false,
   }) async {
     await tester.binding.setSurfaceSize(
       phone ? const Size(320, 568) : const Size(1440, 1000),
     );
     addTearDown(() => tester.binding.setSurfaceSize(null));
+    final resolver = Completer<http.Response>();
     final catalog = Completer<http.Response>();
+    final requests = <(String, String?)>[];
+    Future<void> unmountBoards() async {
+      await tester.pumpWidget(const SizedBox.shrink());
+      // Let the round picker finish its existing scroll-attachment retries.
+      for (var retry = 0; retry < 10; retry++) {
+        await tester.pump(const Duration(seconds: 1));
+      }
+    }
+
     final group = GroupBroadcast(
       id: 'league-group',
       createdAt: DateTime.utc(2025),
@@ -1130,7 +1143,14 @@ void main() {
     final container = ProviderContainer(
       overrides: [
         desktopEventsReaderProvider.overrideWithValue(
-          DesktopEventsReader(MockClient((_) => catalog.future)),
+          DesktopEventsReader(
+            MockClient(
+              (request) =>
+                  request.url.path.endsWith('/resolve')
+                      ? resolver.future
+                      : catalog.future,
+            ),
+          ),
         ),
         groupBroadcastRepositoryProvider.overrideWithValue(
           _WaitingEventGroup(Future.value(group)),
@@ -1151,7 +1171,7 @@ void main() {
         initialGroupToursProvider.overrideWith((_, _) async => [tour]),
         roundRepositoryProvider.overrideWithValue(_EventRounds()),
         gamesLocalStorage.overrideWith(
-          (ref) => _RecordedEventBoards(ref, [], boards: boards),
+          (ref) => _RecordedEventBoards(ref, requests, boards: boards),
         ),
         liveRoundsIdProvider.overrideWith((_) => Stream.value(const ['first'])),
         liveTourIdProvider.overrideWith((_) => Stream.value([tour.id])),
@@ -1161,23 +1181,7 @@ void main() {
     addTearDown(container.dispose);
     final location =
         parseEventLocation(Uri.parse('/events/league/games?tour=league-open'))!;
-    final tabId = openEventLocation(
-      container,
-      location,
-      card: const EventCardData.preview(
-        slug: 'league',
-        title: 'League',
-        state: 'live',
-      ),
-    );
-    container.read(homeEventSourceByTabProvider.notifier).state = {
-      tabId: (
-        slug: 'league',
-        edition: null,
-        tourId: tour.id,
-        groupId: group.id,
-      ),
-    };
+    final origin = container.read(desktopWebLocationProvider);
     await tester.pumpWidget(
       UncontrolledProviderScope(
         container: container,
@@ -1185,12 +1189,32 @@ void main() {
           home: Scaffold(
             body: CompactWebLayout(
               enabled: phone,
-              child: DesktopEventDetailPane(tabId: tabId),
+              child: Consumer(
+                builder: (_, ref, _) {
+                  final tab = ref.watch(desktopTabsProvider).active;
+                  if (tab?.kind == TabKind.eventDetail) {
+                    return DesktopEventDetailPane(tabId: tab!.id);
+                  }
+                  return TextButton(
+                    onPressed:
+                        () => setActiveTournament(
+                          ref,
+                          GroupEventCardModel.fromGroupBroadcast(group, [
+                            group.id,
+                          ]),
+                          preferEventRoute: true,
+                        ),
+                    child: const Text('Open from Home'),
+                  );
+                },
+              ),
             ),
           ),
         ),
       ),
     );
+    await tester.tap(find.text('Open from Home'));
+    final tabId = container.read(desktopTabsProvider).activeId!;
     final shimmer =
         phone
             ? find.byWidgetPredicate((w) => w is PhoneEventHeader && w.loading)
@@ -1212,6 +1236,49 @@ void main() {
     expect(shimmer, findsOneWidget);
     expect(find.text('About'), findsNothing);
     expect(find.text('News'), findsNothing);
+
+    expect(resolver.isCompleted, isFalse);
+    expect(container.read(desktopWebLocationProvider), origin);
+    expect(container.read(eventLocationByTabProvider)[tabId], isNull);
+    if (enterGame) {
+      expect(preserveOpeningEventForBack(container, 'another-tour'), isFalse);
+      expect(preserveOpeningEventForBack(container, tour.id), isTrue);
+      await Future<void>.value();
+      final tabs = container.read(desktopTabsProvider.notifier);
+      tabs.navigateActive(TabKind.board);
+      resolver.complete(http.Response('{"path":"/events/league/games"}', 200));
+      await tester.pump();
+      expect(container.read(desktopTabsProvider).active?.kind, TabKind.board);
+      tabs.goBack();
+      expect(container.read(eventPreviewByTabProvider)[tabId], isNull);
+      expect(
+        container.read(desktopWebLocationProvider),
+        '/events/league-open~league-open/games?tour=league-open',
+      );
+      await unmountBoards();
+      return;
+    }
+    if (!phone) {
+      container.read(userSelectedRoundProvider.notifier).state = (
+        id: 'first',
+        userSelected: true,
+      );
+      await tester.pump();
+      expect(container.read(desktopWebLocationProvider), origin);
+    }
+    resolver.complete(
+      http.Response('{"path":"/events/league/games?tour=league-open"}', 200),
+    );
+    for (var i = 0; i < 4; i++) {
+      await tester.pump(const Duration(milliseconds: 16));
+      expect(tester.element(gamesPane), same(mountedGames));
+      expect(board.hitTestable(), findsOneWidget);
+    }
+    expect(
+      container.read(eventLocationByTabProvider)[tabId]?.round,
+      phone ? isNull : 'first',
+    );
+    expect(requests, [(tour.id, 'first')]);
 
     catalog.complete(
       http.Response(
@@ -1347,16 +1414,16 @@ void main() {
       expect(tester.getCenter(find.text('Games')).dx, closeTo(160, 1));
       expect(find.text('About').hitTestable(), findsOneWidget);
     }
-    await tester.pumpWidget(const SizedBox.shrink());
-    // Let the round picker finish its existing scroll-attachment retries.
-    for (var retry = 0; retry < 10; retry++) {
-      await tester.pump(const Duration(seconds: 1));
-    }
+    await unmountBoards();
   }
 
   testWidgets(
-    'verified Home Games is visible during the catalog request',
+    'Home boards and a selected round survive the URL and catalog handoffs',
     (tester) => verifyEarlyBoards(tester, phone: false),
+  );
+  testWidgets(
+    'entering a game before the URL resolves keeps Back on the event',
+    (tester) => verifyEarlyBoards(tester, phone: false, enterGame: true),
   );
   testWidgets(
     'phone keeps early boards mounted and swipes into event coverage',
@@ -1673,6 +1740,11 @@ void main() {
 class _WaitingEventGroup implements GroupBroadcastRepository {
   const _WaitingEventGroup(this.result);
   final Future<GroupBroadcast> result;
+
+  @override
+  Future<({String id, String slug})?> getPrimaryTourSlugAndId(
+    String id,
+  ) async => (id: 'league-open', slug: 'league-open');
 
   @override
   Future<GroupBroadcast> getGroupBroadcastById(String id) => result;
