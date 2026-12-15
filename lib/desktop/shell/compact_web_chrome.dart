@@ -5,6 +5,7 @@ import 'package:flutter_hooks/flutter_hooks.dart';
 import 'package:forui/forui.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
+import 'package:chessever/web/web_analytics.dart';
 import 'package:chessever/chat/botvinnik_provider.dart';
 import 'package:chessever/chat/chat_api.dart';
 import 'package:chessever/desktop/services/desktop_web_navigation.dart';
@@ -184,7 +185,11 @@ class _CompactWebMenu extends HookConsumerWidget {
     final navigator = Navigator.of(context);
     final container = ProviderScope.containerOf(context, listen: false);
     final more = useState(false);
-    void select(VoidCallback action) => navigator.pop(action);
+    void select(VoidCallback action) {
+      WebEvent.navigationClick.track(WebPlacement.dock);
+      navigator.pop(action);
+    }
+
     void openPage(SitePage page) => select(
       () => unawaited(openDesktopWebLocation(page.webAppUri, container)),
     );
@@ -316,7 +321,10 @@ class _CompactWebMenu extends HookConsumerWidget {
                           _MenuButton(
                             icon: Icons.workspace_premium_outlined,
                             label: 'Premium',
-                            onPress: () => openPage(SitePage.premium),
+                            onPress: () {
+                              WebEvent.premiumClick.track(WebPlacement.dock);
+                              openPage(SitePage.premium);
+                            },
                           ),
                         DesktopSidebarDownloadButton(
                           expanded: true,

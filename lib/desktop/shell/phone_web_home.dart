@@ -8,6 +8,7 @@ import 'package:forui/forui.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:motor/motor.dart';
 
+import 'package:chessever/web/web_analytics.dart';
 import 'package:chessever/chat/botvinnik_provider.dart';
 import 'package:chessever/chat/chat_api.dart';
 import 'package:chessever/desktop/auth/web_visitor.dart';
@@ -349,7 +350,10 @@ class PhoneDock extends StatelessWidget {
         child: DesktopTappable(
           key: ValueKey('phone-dock-$label'),
           semanticsLabel: label,
-          onPress: press,
+          onPress: () {
+            WebEvent.navigationClick.track(WebPlacement.dock);
+            press();
+          },
           borderRadius: BorderRadius.circular(26),
           hoverColor: kBlack3Color,
           child: Center(child: ExcludeSemantics(child: mark)),
@@ -514,6 +518,7 @@ class _PhoneWebHomeState extends State<PhoneWebHome> {
   }
 
   void _select(_Page page) {
+    WebEvent.navigationClick.track(WebPlacement.dock);
     if (_page != page) {
       _pages.jumpToPage(page.index);
     } else if (page == _Page.today) {
@@ -601,6 +606,7 @@ class _PhoneWebHomeState extends State<PhoneWebHome> {
                     child: PageView(
                       controller: _pages,
                       onPageChanged: (index) {
+                        WebEvent.sectionSelect.track(WebPlacement.dock);
                         FocusScope.of(context).unfocus();
                         setState(() {
                           _page = _Page.values[index];

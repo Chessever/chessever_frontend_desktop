@@ -4,6 +4,7 @@ import 'package:forui/forui.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
 import 'package:chessever/chat/botvinnik_provider.dart';
+import 'package:chessever/web/web_analytics.dart';
 import 'package:chessever/desktop/rankings/rankings_location.dart';
 import 'package:chessever/desktop/services/desktop_web_location.dart';
 import 'package:chessever/desktop/services/editorial/inbox_provider.dart';
@@ -387,6 +388,7 @@ void main() {
       await tester.pumpAndSettle();
       final download = find.text('Download app');
       await tester.scrollUntilVisible(download, 160);
+      await tester.pumpAndSettle();
       await tester.tap(download);
       await tester.pumpAndSettle();
       expect(download, findsNothing);
@@ -398,6 +400,9 @@ void main() {
   testWidgets(
     'menu opens a destination and can return to an existing game tab',
     (tester) async {
+      final events = <WebEvent>[];
+      WebEvent.debugSink = (event, _) => events.add(event);
+      addTearDown(() => WebEvent.debugSink = null);
       await tester.binding.setSurfaceSize(const Size(320, 360));
       addTearDown(() => tester.binding.setSurfaceSize(null));
       const tabs = DesktopTabsState(
@@ -459,9 +464,11 @@ void main() {
       await tester.tap(find.byIcon(Icons.menu_rounded));
       await tester.pumpAndSettle();
       await tester.scrollUntilVisible(find.text('Game 8'), 160);
+      await tester.pumpAndSettle();
       await tester.tap(find.text('Game 8'));
       await tester.pumpAndSettle();
       expect(actions, [DesktopPane.library, 'game']);
+      expect(events, [WebEvent.navigationClick, WebEvent.navigationClick]);
       expect(tester.takeException(), isNull);
       await tester.pump(const Duration(milliseconds: 250));
     },

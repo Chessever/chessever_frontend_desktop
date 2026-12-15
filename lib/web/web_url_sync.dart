@@ -5,6 +5,8 @@ import 'dart:ui' show Size;
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:web/web.dart' as web;
 
+import 'package:chessever/web/web_analytics.dart';
+import 'package:chessever/web/web_analytics_navigation.dart';
 import 'package:chessever/desktop/events/desktop_events.dart';
 import 'package:chessever/desktop/news/news_links.dart';
 import 'package:chessever/desktop/position_search/position_search_location.dart';
@@ -215,6 +217,20 @@ class WebUrlSync {
     );
   }
 
+  static final _analytics = WebAnalyticsNavigation();
+  static ProviderSubscription<String?>? _activeTab;
+
+  static void _trackNavigation(
+    ProviderContainer container, {
+    bool silent = false,
+  }) {
+    _analytics.record(
+      tab: container.read(desktopTabsProvider).activeId,
+      board: _boardIdentity(container),
+      silent: silent,
+    );
+  }
+
   static void _stamp(String path, {required bool replace}) {
     final state =
         {
@@ -261,6 +277,8 @@ class WebUrlSync {
     // Stamp even when the path already matches. Otherwise the first Back has
     // no state and is mistaken for a closed tab or a navigation out of the app.
     _stamp(path, replace: true);
+    _trackNavigation(container);
+    WebEvent.webAppReady.track(WebPlacement.shell);
 
     void sync() {
       if (_restoring || _scheduled) return;
@@ -272,7 +290,10 @@ class WebUrlSync {
         if (generation != _generation || _restoring) return;
         if (_waitingForEvent(container)) return;
         final path = _target(container);
-        if (_browserPath() == path) return;
+        if (_browserPath() == path) {
+          _trackNavigation(container);
+          return;
+        }
         final previous = _pages[_index];
         if (previous != null &&
             previous.tabId == container.read(desktopTabsProvider).activeId) {
@@ -286,6 +307,7 @@ class WebUrlSync {
                   _resolvesPositionSearch(container, previous))) {
             _pages[_index] = _capture(container, path, previous.workspaceStart);
             _stamp(path, replace: true);
+            _trackNavigation(container, silent: true);
             return;
           }
           final redirect = container.read(eventCanonicalizationProvider);
@@ -296,6 +318,7 @@ class WebUrlSync {
             container.read(eventCanonicalizationProvider.notifier).state = null;
             _pages[_index] = _capture(container, path, previous.workspaceStart);
             _stamp(path, replace: true);
+            _trackNavigation(container, silent: true);
             return;
           }
           final previousNews = NewsLink.fromAppLocation(
@@ -306,6 +329,7 @@ class WebUrlSync {
             // Changing only the slug is canonicalization, not another story.
             _pages[_index] = _capture(container, path, previous.workspaceStart);
             _stamp(path, replace: true);
+            _trackNavigation(container, silent: true);
             return;
           }
           if (Uri.parse(previous.path).path == '/events' &&
@@ -323,6 +347,7 @@ class WebUrlSync {
                 previous.workspaceStart,
               );
               _stamp(path, replace: true);
+              _trackNavigation(container, silent: true);
               return;
             }
           }
@@ -333,9 +358,14 @@ class WebUrlSync {
         // Browser history remains usable after eviction: reopen its URL.
         _pages.removeWhere((index, _) => index < _index - 100);
         _stamp(path, replace: false);
+        _trackNavigation(container);
       });
     }
 
+    _activeTab = container.listen(
+      desktopTabsProvider.select((tabs) => tabs.activeId),
+      (_, _) => sync(),
+    );
     _location = container.listen(desktopWebLocationProvider, (_, _) => sync());
     _round = container.listen<({String id, bool userSelected})?>(
       userSelectedRoundProvider,
@@ -347,6 +377,7 @@ class WebUrlSync {
             tab?.kind != TabKind.tournamentDetail) {
           return;
         }
+        WebEvent.roundSelect.track(WebPlacement.event);
         final event = container.read(tournamentByTabIdProvider)[tab!.id];
         if (event == null) return;
         container
@@ -416,6 +447,7 @@ class WebUrlSync {
         page?.workspaceStart ?? workspaceStart,
       );
       _stamp(restoredPath, replace: true);
+      _trackNavigation(container);
     } finally {
       _restoring = false;
     }
@@ -424,6 +456,9 @@ class WebUrlSync {
   static void stop() {
     _generation++;
     _container = null;
+    _analytics.reset();
+    _activeTab?.close();
+    _activeTab = null;
     _location?.close();
     _location = null;
     _round?.close();

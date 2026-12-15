@@ -7,6 +7,7 @@ import 'package:flutter/rendering.dart'
 import 'package:flutter/services.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
+import 'package:chessever/web/web_analytics.dart';
 import 'package:chessever/desktop/news/news_cover.dart';
 import 'package:chessever/desktop/news/news_models.dart';
 import 'package:chessever/desktop/news/news_providers.dart';
@@ -212,6 +213,7 @@ class _DesktopNewsPaneState extends ConsumerState<DesktopNewsPane> {
   }
 
   void _select(String key) {
+    WebEvent.newsSelect.track(WebPlacement.news);
     _openSelection(key);
     setState(() => _cursor = key);
     if (!_focus.hasFocus) _focus.requestFocus();

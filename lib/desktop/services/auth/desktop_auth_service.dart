@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'package:chessever/web/web_analytics.dart';
 import 'package:chessever/web/account_window.dart';
 import 'dart:convert';
 import 'dart:math';
@@ -155,6 +156,7 @@ class DesktopAuthService {
     String? redirectTo,
     Future<bool> Function(Duration timeout) awaitRestore = awaitPageRestore,
   }) async {
+    WebEvent.signInClick.track(WebPlacement.account);
     final bool launched;
     if (kIsWeb) {
       final pending = openAccountWindow(
@@ -319,6 +321,7 @@ class DesktopAuthService {
   Future<void> signOut() async {
     try {
       await Supabase.instance.client.auth.signOut();
+      WebEvent.logout.track(WebPlacement.account);
     } catch (e, st) {
       ErrorReporter.report(e, stackTrace: st, tag: 'auth.signout');
     }

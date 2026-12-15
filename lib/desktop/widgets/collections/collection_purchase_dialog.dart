@@ -12,6 +12,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
+import 'package:chessever/web/web_analytics.dart';
 import 'package:chessever/desktop/auth/desktop_access_providers.dart';
 import 'package:chessever/desktop/desktop_app.dart'
     show desktopRootNavigatorKey;
@@ -467,6 +468,7 @@ class _CollectionPurchaseViewState
       _eventProps,
     );
     final leavesPage = ref.read(collectionCheckoutLeavesPageProvider);
+    WebEvent.beginCheckout.track(WebPlacement.collection);
     try {
       final checkout = await ref
           .read(collectionPurchaseClientProvider)
@@ -486,6 +488,7 @@ class _CollectionPurchaseViewState
       if (!mounted) return;
       if (!opened) {
         _failed('launch_failed');
+        WebEvent.checkoutError.track(WebPlacement.collection);
         setState(() {
           _phase = _Phase.idle;
           _error = "Couldn't open checkout. Please try again.";
@@ -502,6 +505,9 @@ class _CollectionPurchaseViewState
     } on CollectionPurchaseException catch (e) {
       if (!mounted) return;
       _failed(e.code);
+      if (!e.premiumIncluded && !e.alreadyOwned) {
+        WebEvent.checkoutError.track(WebPlacement.collection);
+      }
       if (e.premiumIncluded) {
         _close(const _PremiumIncluded());
         return;
@@ -515,6 +521,7 @@ class _CollectionPurchaseViewState
         }
       });
     } catch (e) {
+      WebEvent.checkoutError.track(WebPlacement.collection);
       if (!mounted) return;
       _failed('unexpected');
       setState(() {

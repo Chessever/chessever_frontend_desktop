@@ -1,3 +1,4 @@
+import 'package:chessever/web/web_analytics.dart';
 import 'package:chessever/desktop/auth/web_account.dart';
 import 'package:chessever/desktop/auth/web_pgn_access.dart';
 import 'dart:async';
@@ -108,6 +109,7 @@ class _BoardShareDialogState extends ConsumerState<BoardShareDialog> {
   @override
   void initState() {
     super.initState();
+    WebEvent.shareClick.track(WebPlacement.board);
     _staticImage = BoardShareRaster(
       liveBoardPngBytes: widget.liveBoardPngBytes,
       fallbackCapture: _captureFallbackImageBytes,
@@ -569,6 +571,7 @@ class _BoardShareDialogState extends ConsumerState<BoardShareDialog> {
       await BoardShareService.copyToClipboard(
         toExternalCompatiblePgn(collectionCopyPgn(_pgn, widget.copyLevel)),
       );
+      WebEvent.copyPgn.track(WebPlacement.board);
       _showToast('PGN copied to clipboard', isError: false);
     } catch (e) {
       _showToast('Failed to copy PGN', isError: true);
@@ -583,6 +586,7 @@ class _BoardShareDialogState extends ConsumerState<BoardShareDialog> {
     }
     try {
       await BoardShareService.copyToClipboard(url);
+      WebEvent.copyLink.track(WebPlacement.board);
       _showToast('Link copied to clipboard', isError: false);
     } catch (e) {
       _showToast('Failed to copy link', isError: true);

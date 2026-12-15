@@ -12,6 +12,7 @@ import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:sqflite/sqflite.dart' show databaseFactory;
 import 'package:sqflite_common_ffi_web/sqflite_ffi_web.dart';
 
+import 'package:chessever/web/web_analytics.dart';
 import 'package:chessever/desktop/state/import_jobs.dart';
 import 'package:chessever/desktop/auth/desktop_player_profile_access.dart';
 import 'package:chessever/desktop/desktop_app.dart';
@@ -55,6 +56,7 @@ import 'package:web/web.dart' as web;
 /// are desktop-only and never start here.
 Future<void> runChessEverWeb() async {
   await runZonedGuarded(_boot, (error, stack) {
+    WebEvent.featureError.track(WebPlacement.shell);
     print('[web] uncaught error: $error');
     ErrorReporter.report(error, stackTrace: stack, tag: 'web.fatal');
   });

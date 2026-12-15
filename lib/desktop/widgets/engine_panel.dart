@@ -1,3 +1,4 @@
+import 'package:chessever/web/web_analytics.dart';
 import 'package:chessever/desktop/auth/web_account.dart';
 import 'dart:async';
 import 'dart:math' as math;
@@ -510,6 +511,9 @@ class _EnginePanelState extends ConsumerState<EnginePanel> {
     final running = reportState.isRunning;
     final runningChanged = running != _lastReportedRunning;
     if (runningChanged) {
+      if (!running && reportState.status == GameReportStatus.completed) {
+        WebEvent.gameReportGenerate.track(WebPlacement.board);
+      }
       _lastReportedRunning = running;
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (!mounted || _lastReportedRunning != running) return;
@@ -3240,6 +3244,10 @@ class _EngineQuickToggle extends ConsumerWidget {
       selected: enabled,
       unboxed: true,
       onPress: () {
+        (enabled ? WebEvent.engineDisable : WebEvent.engineEnable).track(
+          WebPlacement.board,
+        );
+        if (!enabled) WebEvent.analysisStart.track(WebPlacement.board);
         if (master) {
           ref
               .read(boardAnalysisPreferencesProvider.notifier)

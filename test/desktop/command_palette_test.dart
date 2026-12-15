@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
+import 'package:chessever/web/web_analytics.dart';
 import 'package:chessever/desktop/shell/command_palette.dart';
 import 'package:chessever/desktop/shell/desktop_pane.dart';
 import 'package:chessever/desktop/state/global_search_query.dart';
@@ -12,6 +13,13 @@ import 'package:chessever/widgets/search/enhanced_group_broadcast_local_storage.
 import 'package:chessever/widgets/search/search_result_model.dart';
 
 void main() {
+  final events = <WebEvent>[];
+  setUp(() {
+    events.clear();
+    WebEvent.debugSink = (event, _) => events.add(event);
+  });
+  tearDown(() => WebEvent.debugSink = null);
+
   testWidgets('Rankings activates from the command palette', (tester) async {
     DesktopPane? opened;
     await tester.pumpWidget(
@@ -44,6 +52,7 @@ void main() {
     await tester.tap(rankings);
     await tester.pump();
     expect(opened, DesktopPane.rankings);
+    expect(events, [WebEvent.searchResultSelect]);
     expect(tester.takeException(), isNull);
     await tester.pumpWidget(const SizedBox.shrink());
     await tester.pump(const Duration(seconds: 1));
@@ -200,6 +209,7 @@ void main() {
     );
     expect(container.read(desktopGlobalSearchQueryProvider), 'World Cup');
     expect(selected, [DesktopPane.tournaments]);
+    expect(events, [WebEvent.searchSubmit]);
     expect(dismissals, 1);
     await tester.pumpWidget(const SizedBox.shrink());
   });

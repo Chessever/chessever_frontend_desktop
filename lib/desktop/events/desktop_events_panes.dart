@@ -11,6 +11,7 @@ import 'package:intl/intl.dart';
 import 'package:skeletonizer/skeletonizer.dart';
 import 'package:url_launcher/url_launcher.dart';
 
+import 'package:chessever/web/web_analytics.dart';
 import 'package:chessever/desktop/events/desktop_events.dart';
 import 'package:chessever/desktop/events/event_month_filter.dart';
 import 'package:chessever/desktop/events/event_news.dart';
@@ -560,6 +561,13 @@ class _EventPage extends HookConsumerWidget {
             );
 
     void navigate(EventLocation next) {
+      if (next.section != location.section ||
+          next.coverage != location.coverage) {
+        WebEvent.sectionSelect.track(WebPlacement.event);
+      }
+      if (next.round != null && next.round != location.round) {
+        WebEvent.roundSelect.track(WebPlacement.event);
+      }
       if (opening case final pending?) {
         // Keep the origin in browser history until we have a real URL.
         if (next.round == pending.round) return;

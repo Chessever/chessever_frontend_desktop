@@ -1,3 +1,4 @@
+import 'package:chessever/web/web_analytics.dart';
 import 'package:chessever/desktop/auth/web_account.dart';
 import 'package:chessever/desktop/widgets/desktop_dialog_button.dart';
 import 'dart:async';
@@ -510,8 +511,12 @@ class _DesktopTabBarState extends ConsumerState<DesktopTabBar>
                                               widget.readOnlyPresentation,
                                           tab: tab,
                                           active: tab.id == state.activeId,
-                                          onActivate:
-                                              () => notifier.activate(tab.id),
+                                          onActivate: () {
+                                            WebEvent.tabSelect.track(
+                                              WebPlacement.tabs,
+                                            );
+                                            notifier.activate(tab.id);
+                                          },
                                           onClose:
                                               tab.closable
                                                   ? () => unawaited(

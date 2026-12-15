@@ -1,5 +1,6 @@
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
+import 'package:chessever/web/web_analytics.dart';
 import 'package:chessever/desktop/events/desktop_events.dart';
 import 'package:chessever/desktop/services/desktop_web_location.dart';
 
@@ -315,6 +316,7 @@ Future<void> setActiveTournament(
   bool fromPastList = false,
   bool preferEventRoute = false,
 }) async {
+  WebEvent.eventSelect.track(WebPlacement.event);
   final context = ref.context;
   final container = ProviderScope.containerOf(context, listen: false);
   final tabsNotifier = ref.read(desktopTabsProvider.notifier);

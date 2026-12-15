@@ -6,6 +6,7 @@ import 'package:flutter_hooks/flutter_hooks.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:motor/motor.dart';
 
+import 'package:chessever/web/web_analytics.dart';
 import 'package:chessever/desktop/widgets/desktop_scroll_controller.dart';
 import 'package:chessever/desktop/shell/compact_web_layout.dart';
 import 'package:chessever/desktop/shell/desktop_main_routes.dart';
@@ -144,6 +145,7 @@ class CommandPalette extends HookConsumerWidget {
       }
       debounceTimer.value = Timer(const Duration(milliseconds: 250), () {
         debounced.value = value.trim();
+        WebEvent.searchSubmit.track(WebPlacement.search);
       });
     }
 
@@ -197,18 +199,30 @@ class CommandPalette extends HookConsumerWidget {
       flat.add(_PaletteRowData.entry(entry));
     }
 
+    final emptyResult =
+        hasRemoteQuery &&
+        !isRemotePending &&
+        !isRemoteLoading &&
+        !remoteSearch.hasError &&
+        flat.isEmpty;
+    useEffect(() {
+      if (emptyResult) WebEvent.searchNoResults.track(WebPlacement.search);
+      return null;
+    }, [emptyResult, debounced.value]);
     final rowKeys = useMemoized(
       () => List<GlobalKey>.generate(flat.length, (_) => GlobalKey()),
       [flat.length, debounced.value, filteredPanes.length],
     );
 
     void invokeRow(_PaletteRowData row) {
+      WebEvent.searchResultSelect.track(WebPlacement.search);
       ref.read(desktopGlobalSearchQueryProvider.notifier).state = null;
       onDismiss();
       switch (row.kind) {
         case _RowKind.player:
           final player = row.player!.player;
           if (player == null) return;
+          WebEvent.playerSelect.track(WebPlacement.search);
           openPlayerProfile(
             ref,
             PlayerProfileArgs(
@@ -244,6 +258,10 @@ class CommandPalette extends HookConsumerWidget {
     void openSearchResultsForQuery() {
       final value = query.value.trim();
       if (value.length < 2) return;
+      debounceTimer.value?.cancel();
+      if (value != debounced.value) {
+        WebEvent.searchSubmit.track(WebPlacement.search);
+      }
       ref.read(desktopGlobalSearchQueryProvider.notifier).state = value;
       onDismiss();
       onSelectPane(DesktopPane.tournaments);

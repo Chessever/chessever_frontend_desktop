@@ -1,3 +1,4 @@
+import 'package:chessever/web/web_analytics.dart';
 import 'package:chessever/desktop/events/web_event_filters.dart';
 import 'package:chessever/screens/group_event/widget/filter_popup/filter_popup_provider.dart';
 import 'package:chessever/desktop/state/desktop_smart_games.dart';
@@ -637,6 +638,7 @@ class DesktopShell extends HookConsumerWidget {
             },
             onOpenTab: (id) {
               closeCompactChat();
+              WebEvent.tabSelect.track(WebPlacement.tabs);
               tabsNotifier.activate(id);
             },
             onCloseTab: (id) => unawaited(closeTabWithUnsavedAnalysisGuard(id)),
@@ -667,6 +669,7 @@ class DesktopShell extends HookConsumerWidget {
             if (compactWeb) closeCompactChat();
             if (searchDialogOpen.value) return Future<void>.value();
             searchDialogOpen.value = true;
+            WebEvent.searchOpen.track(WebPlacement.search);
             return CommandPalette.show(
               context,
               initialQuery: initialQuery,
@@ -740,6 +743,7 @@ class DesktopShell extends HookConsumerWidget {
               return;
             }
             openDetachedPgnTab(ref, label: 'Clipboard PGN', pgn: text);
+WebEvent.pgnImport.track(WebPlacement.shell);
           }
 
           final shellShortcuts = <ShortcutActivator, Intent>{
@@ -1005,12 +1009,14 @@ class DesktopShell extends HookConsumerWidget {
                 ),
                 _NextTabIntent: CallbackAction<_NextTabIntent>(
                   onInvoke: (_) {
+                    WebEvent.tabSelect.track(WebPlacement.tabs);
                     tabsNotifier.activateNext();
                     return null;
                   },
                 ),
                 _PreviousTabIntent: CallbackAction<_PreviousTabIntent>(
                   onInvoke: (_) {
+                    WebEvent.tabSelect.track(WebPlacement.tabs);
                     tabsNotifier.activatePrevious();
                     return null;
                   },

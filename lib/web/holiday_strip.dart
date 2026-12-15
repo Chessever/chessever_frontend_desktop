@@ -1,3 +1,4 @@
+import 'package:chessever/web/web_analytics.dart';
 import 'dart:async';
 
 import 'package:flutter/widgets.dart';
@@ -92,6 +93,7 @@ class _HolidayStripLayoutState extends State<HolidayStripLayout> {
   }
 
   void _dismiss() {
+    WebEvent.promotionDismiss.track(WebPlacement.promotion);
     _timer?.cancel();
     setState(() => _dismissed = true);
     widget.saveDismissal();

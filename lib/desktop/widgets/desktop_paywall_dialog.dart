@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
+import 'package:chessever/web/web_analytics.dart';
 import 'package:chessever/desktop/widgets/desktop_scroll_controller.dart';
 import 'package:chessever/desktop/widgets/paywall/web_premium_paywall.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
@@ -254,6 +255,7 @@ class _DesktopPaywallViewState extends ConsumerState<DesktopPaywallView> {
   @override
   void initState() {
     super.initState();
+    WebEvent.paywallView.track(WebPlacement.premium);
     _needsSignIn = widget.decision.outcome == DesktopAccess.accountRequired;
   }
 
@@ -365,8 +367,10 @@ class _DesktopPaywallViewState extends ConsumerState<DesktopPaywallView> {
     try {
       // Navigate before any auth/network round trip. The Premium website owns
       // sign-in and payment; this action only opens the selected plan page.
+      WebEvent.premiumClick.track(WebPlacement.premium);
       await openWebPremiumPage(interval: _interval);
     } catch (_) {
+      WebEvent.featureError.track(WebPlacement.premium);
       DesktopAccessAnalytics.operationalError(
         widget.decision,
         context: widget.accessContext,
@@ -714,7 +718,10 @@ class _DesktopPaywallViewState extends ConsumerState<DesktopPaywallView> {
         showsTrial: showsTrial,
         onChanged:
             _phase == _PaywallPhase.idle && pendingTrial == null
-                ? (interval) => setState(() => _interval = interval)
+                ? (interval) {
+                  WebEvent.planSelect.track(WebPlacement.premium);
+                  setState(() => _interval = interval);
+                }
                 : null,
       ),
       const SizedBox(height: 20),

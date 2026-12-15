@@ -1,3 +1,4 @@
+import 'package:chessever/web/web_analytics.dart';
 import 'dart:js_interop';
 
 import 'package:web/web.dart' as web;
@@ -23,8 +24,18 @@ void saveDismissal() {
 }
 
 void bindDismissButton(Object element, void Function() dismiss) {
-  final button = (element as web.HTMLElement).shadowRoot?.querySelector(
-    '.site-season__close',
+  final root = (element as web.HTMLElement).shadowRoot;
+  WebEvent.promotionView.track(WebPlacement.promotion);
+  root?.addEventListener(
+    'click',
+    ((web.Event event) {
+      final target = event.target;
+      if (target.isA<web.Element>() &&
+          (target as web.Element).closest('a') != null) {
+        WebEvent.promotionClick.track(WebPlacement.promotion);
+      }
+    }).toJS,
   );
+  final button = root?.querySelector('.site-season__close');
   button?.addEventListener('click', ((web.Event _) => dismiss()).toJS);
 }

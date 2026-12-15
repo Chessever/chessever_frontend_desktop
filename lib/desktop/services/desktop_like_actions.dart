@@ -1,6 +1,7 @@
 import 'package:flutter/widgets.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
+import 'package:chessever/web/web_analytics.dart';
 import 'package:chessever/desktop/auth/desktop_guest_upgrade_dialog.dart';
 import 'package:chessever/desktop/widgets/desktop_toast.dart';
 import 'package:chessever/desktop/widgets/desktop_like_tag_offer.dart';
@@ -90,6 +91,7 @@ Future<bool?> toggleDesktopGameLike({
     return null;
   }
   if (nowLiked) {
+    WebEvent.gameLike.track(WebPlacement.board);
     showDesktopLikeTagOffer(context, game);
   } else {
     showDesktopToast(context, 'Removed from My Likes');

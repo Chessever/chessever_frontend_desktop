@@ -1,3 +1,4 @@
+import 'package:chessever/web/web_analytics.dart';
 import 'package:flutter/widgets.dart';
 import 'package:forui/forui.dart';
 
@@ -59,7 +60,10 @@ class PhoneVisitorDock extends StatelessWidget {
         PhoneEventAction(
           label: item.$2,
           icon: item.$1,
-          onPress: () => open(item.$3),
+          onPress: () {
+            WebEvent.navigationClick.track(WebPlacement.dock);
+            open(item.$3);
+          },
         ),
     ]);
   }

@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:chessever/web/web_analytics.dart';
 import 'package:forui/forui.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
@@ -190,6 +191,7 @@ void _runAction(
     case ImportTaskAction.downloadTheRest:
       unawaited(notifier.tryNow(job.id, task.accountKey));
     case ImportTaskAction.seePremium:
+      WebEvent.premiumClick.track(WebPlacement.sidebar);
       unawaited(openDesktopWebLocation(SitePage.premium.webAppUri, container));
     case ImportTaskAction.downloadOptions:
       // The options live on the source card of the player's profile.

@@ -33,21 +33,39 @@
   <link rel="preconnect" href="https://www.gstatic.com" crossorigin>
 
   <script id="chessever-web-analytics">
-    // Browser-only page loads and phone app invitations. Never bridge the native
+    // Browser-only GA4 for the Flutter document. Never bridge the native
     // AnalyticsService: its account/chess metadata must not enter this stream.
     (function () {
       var id = 'G-06TRX0SNEF';
-      // app.chessever.com, or the same build under chessever.com/webapp/.
-      function onWebsiteMount() {
-        return location.origin === 'https://chessever.com' &&
-          (location.pathname === '/webapp' || location.pathname.indexOf('/webapp/') === 0);
+      var origin = location.origin;
+      var mounted = origin === 'https://chessever.com' &&
+        /^\/webapp(?:\/|$)/.test(location.pathname);
+      if (origin !== 'https://app.chessever.com' && origin !== 'https://chessever.com') return;
+      var root = origin + (mounted ? '/webapp/' : '/');
+      function path() {
+        return (mounted ? location.pathname.slice(7) : location.pathname).replace(/\/+$/, '') || '/';
       }
-      var mounted = onWebsiteMount();
-      // Recheck before each invitation event. Navigation or an opt-out
-      // can happen between page load and the visitor's response.
+      // Match complete query strings. No loose parsing, extra keys or duplicates.
+      function safeQuery(p, q) {
+        if (!q) return true;
+        if (p === '/' || p === '/home') return /^\?tab=(current|past|upcoming)$/.test(q);
+        if (p === '/analysis') return /^\?(editor|explorer|flip)=1$/.test(q);
+        if (p === '/events') return /^\?filter=(all|fide)(&status=(current|past|upcoming))?$/.test(q);
+        if (p === '/broadcast/settings') return q === '?section=board';
+        if (/^\/games\/[^/]+$/.test(p)) return /^\?(src=gamebase|flip=1|combined=1)$/.test(q);
+        if (/^\/collections\/[^/]+$/.test(p)) return /^\?tab=(about|games|players)$/.test(q);
+        if (/^\/events\/[^/]+\/players$/.test(p)) return q === '?tab=roster';
+        if (/^\/events\/[^/]+\/games$/.test(p) || p.startsWith('/broadcast/')) {
+          return /^\?(combined=1|tab=(about|games|players|bracket|standings|board-prizes)(&combined=1)?)$/.test(q);
+        }
+        return /^\/(rankings|chess-players)(\/|$)/.test(p) &&
+          /^\?(scope=all|list=(classical|rapid|blitz)(&scope=all)?)$/.test(q);
+      }
       function allowed() {
-        return (mounted ? onWebsiteMount() : location.origin === 'https://app.chessever.com') &&
-          !location.search && !location.hash &&
+        return location.origin === origin &&
+          (!mounted || /^\/webapp(?:\/|$)/.test(location.pathname)) &&
+          !/^\/(auth|oauth|callback|recovery|reset-password|checkout)(\/|$)/i.test(path()) &&
+          !location.hash && safeQuery(path(), location.search) &&
           navigator.globalPrivacyControl !== true &&
           navigator.doNotTrack !== '1' && window.doNotTrack !== '1' &&
           window['ga-disable-' + id] !== true;
@@ -63,8 +81,7 @@
         ad_personalization: 'denied'
       });
       var page = {
-        page_location: mounted ? 'https://chessever.com/webapp/'
-          : 'https://app.chessever.com/',
+        page_location: root,
         page_referrer: '',
         page_title: 'ChessEver Web App'
       };
@@ -82,14 +99,107 @@
         send_page_view: false,
         allow_google_signals: false,
         allow_ad_personalization_signals: false,
-        // Host-only cookie: do not mix website and browser-app visitors. On
-        // chessever.com it is host-only and scoped to the /webapp/ mount.
-        cookie_domain: mounted ? 'none' : 'app.chessever.com',
+        // A separate prefix isolates Flutter from the website. Preserve
+        // the narrower cookie path for legacy mounted documents.
+        cookie_domain: origin === 'https://chessever.com' ? 'none' : 'app.chessever.com',
         cookie_path: mounted ? '/webapp/' : '/',
         cookie_prefix: 'ce_web',
         cookie_flags: 'SameSite=Lax;Secure'
       }));
-      gtag('event', 'page_view', Object.assign({ send_to: id }, page));
+      // All output is selected from constants. Identity is local to this closure.
+      var staticPages = new Set(('about faq privacy-policy terms-of-use apps desktop mobile download download/app ' +
+        'fide-chess-player-profiles use-cases/chess-opening-training use-cases/game-analysis mcp/setup tui ' +
+        'followchess-alternative chessbase-alternative watch watch/about watch/creators learn events/chesscom ' +
+        'premium gift events analysis games/search collections books folders databases players favorites countrymen ' +
+        'rankings chess-players memorial library settings news broadcast/settings how-to-use play reports repertoire ' +
+        'my-likes inbox app/inbox app/likes app/reports app/collections app/repertoire app/library app/my-likes ' +
+        'app/head-to-head app/head-to-head/countries account calendar broadcast').split(' '));
+      function pageName(p, q) {
+        var parts = p.split('/');
+        var tab = /^\?tab=(about|games|players|bracket|standings|roster|board-prizes)(&combined=1)?$/.exec(q);
+        var section = tab && tab[1].replace('-', '_');
+        if (p === '/' || p === '/home') return /^\?tab=(current|past|upcoming)$/.test(q) ? 'home_' + q.slice(5) : 'home';
+        if (p === '/analysis' && q === '?explorer=1') return 'opening_explorer';
+        if (p === '/analysis' && q === '?editor=1') return 'board_editor';
+        if (p === '/events' && q.startsWith('?filter=fide')) return 'calendar';
+        if (p === '/broadcast/settings' && q === '?section=board') return 'board_settings';
+        if (staticPages.has(p.slice(1))) return p.slice(1).replace(/[-/]/g, '_');
+        switch (parts[1]) {
+          case 'games': return 'game';
+          case 'player': return 'player_' + (['overview','about','games','events','news'].includes(parts[4]) ? parts[4] : 'overview');
+          case 'events':
+            if (parts[2] === 'chesscom') return 'chesscom_archive';
+            if (section) return 'event_' + section;
+            if (['about','games','players','results','schedule','news','standings'].includes(parts[3])) return 'event_' + parts[3];
+            return 'event';
+          case 'broadcast':
+            if (parts[4] === 'player') return 'player_scorecard';
+            if (parts[4] === 'team') return 'team_scorecard';
+            return section ? 'event_' + section : 'event_games';
+          case 'news': return 'article';
+          case 'collections': return section ? 'collection_' + section : 'collection';
+          case 'books': case 'folders': case 'databases': return 'database';
+          case 'watch': return parts[2] === 'creators' ? 'creators' : 'stream';
+          case 'rankings': case 'chess-players':
+            if (parts[2] === 'country') return parts[4] === 'news' ? 'country_news' : 'country';
+            return parts[2] === 'countries' ? 'federations' : 'ranking_category';
+          case 'players': case 'favorites': case 'countrymen': case 'calendar': return parts[1] + '_detail';
+          case 'app': if (['reports','likes','inbox'].includes(parts[2])) return parts[2] + '_detail';
+        }
+        return 'other';
+      }
+      var events = new Set(('navigation_click tab_select section_select search_open search_submit search_result_select ' +
+        'search_no_results event_select round_select game_select live_game_view engine_enable ' +
+        'engine_disable explorer_open analysis_start game_report_generate player_select player_follow ' +
+        'player_unfollow ranking_filter game_save game_like collection_open pgn_import pgn_export ' +
+        'repertoire_save share_click share_complete copy_link copy_pgn copy_fen game_start ' +
+        'game_complete rematch news_select article_open stream_open sign_in_click login sign_up ' +
+        'logout premium_click paywall_view plan_select begin_checkout checkout_error download_click ' +
+        'promotion_view promotion_click promotion_dismiss web_app_ready feature_error').split(' '));
+      var placements = new Set(('sidebar dock tabs search board event player library play news account premium gift ' +
+        'collection promotion site shell').split(' '));
+      var current, identity, activeCollection, ready = false;
+      function emit(event, fields) {
+        var compact = window.innerWidth < 700 || (window.innerWidth < 1000 && window.innerHeight < 500);
+        gtag('event', event, Object.assign({
+          send_to: id, page_name: current, device_layout: compact ? 'compact' : 'wide',
+          page_title: 'ChessEver | ' + current, page_referrer: '',
+          page_location: root + current
+        }, fields));
+      }
+      function view(mode) {
+        var p = path(), next = pageName(p, location.search);
+        var key = next + ':' + p;
+        if (next.startsWith('player_') && p.startsWith('/player/')) key = next + ':' + p.split('/')[3];
+        if (next === 'article') key = next + ':' + p.split('/').slice(0,-1).join('/');
+        if (p.startsWith('/broadcast/')) key = next + ':' + p.split('/')[3] +
+          (next.endsWith('scorecard') ? ':' + p.split('/')[5] : '');
+        var previous = current;
+        var collection = p.startsWith('/collections/') ? p : null;
+        var openedCollection = collection && (collection !== activeCollection || mode === 'new');
+        activeCollection = collection;
+        var changed = mode === 'new' || key !== identity;
+        identity = key;
+        current = next;
+        if (mode === 'sync' || !changed || !allowed()) return;
+        emit('page_view', previous ? {source_page: previous} : {});
+        if (next === 'article') emit('article_open');
+        if (next === 'opening_explorer') emit('explorer_open');
+        if (openedCollection) emit('collection_open');
+      }
+      view('initial');
+      window.chesseverWebEvent = function (event, placement) {
+        if (event === 'page_view' && ['sync','new','navigate'].includes(placement)) {
+          view(placement);
+          return;
+        }
+        if (!allowed() || !events.has(event) || !placements.has(placement)) return;
+        if (event === 'web_app_ready') {
+          if (ready) return;
+          ready = true;
+        }
+        emit(event, {placement: placement});
+      };
       // Accept only fixed labels. Never forward arbitrary properties, the
       // current route, player details, the store URL or message text.
       window.chesseverAppOffer = function (event, variant, platform) {

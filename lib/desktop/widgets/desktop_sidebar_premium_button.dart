@@ -4,6 +4,7 @@ import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:forui/forui.dart';
 
+import 'package:chessever/web/web_analytics.dart';
 import 'package:chessever/desktop/widgets/desktop_tooltip.dart';
 import 'package:chessever/theme/app_theme.dart';
 import 'package:chessever/web/browser_tab.dart';
@@ -42,7 +43,17 @@ class DesktopSidebarPremiumButton extends StatelessWidget {
 
   Widget _buildButton(bool showOffer) {
     final label = showOffer ? 'Black Friday · 40% off' : 'Get Premium';
-    final press = showOffer && onPress != null ? _openOffer : onPress;
+    final press =
+        onPress == null
+            ? null
+            : () {
+              WebEvent.premiumClick.track(WebPlacement.sidebar);
+              if (showOffer) {
+                _openOffer();
+              } else {
+                onPress?.call();
+              }
+            };
     // Padding is derived from the box so the glyph stays centred at every
     // sidebar density.
     final button =

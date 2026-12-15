@@ -3,6 +3,7 @@ import 'dart:collection';
 import 'dart:math' as math;
 
 import 'package:chessground/chessground.dart' as cg;
+import 'package:chessever/web/web_analytics.dart';
 import 'package:chessever/widgets/raster_country_flag.dart';
 import 'package:dartchess/dartchess.dart';
 import 'package:fast_immutable_collections/fast_immutable_collections.dart';
@@ -3479,6 +3480,8 @@ Widget _postGameBrief(
 void _rematch(WidgetRef ref, PlaySessionState state, String tabId) {
   final args = ref.read(playSessionArgsByTabIdProvider)[tabId];
   if (args == null || !admitDesktopPlay(ref)) return;
+  WebEvent.rematch.track(WebPlacement.play);
+  WebEvent.gameStart.track(WebPlacement.play);
   final next = PlaySessionArgs(
     config: args.config.copyWith(
       color:
