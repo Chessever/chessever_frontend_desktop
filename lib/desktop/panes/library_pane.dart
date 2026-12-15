@@ -39,6 +39,9 @@ import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_hooks/flutter_hooks.dart';
+import 'package:flutter_svg/flutter_svg.dart';
+import 'package:chessever/utils/svg_asset.dart';
+import 'package:url_launcher/url_launcher.dart';
 import 'package:forui/forui.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:motor/motor.dart';
@@ -86,8 +89,18 @@ import 'package:chessever/desktop/widgets/desktop_context_menu.dart';
 import 'package:chessever/desktop/widgets/library/my_likes/my_likes_view.dart';
 import 'package:chessever/desktop/widgets/desktop_dialog.dart';
 import 'package:chessever/desktop/widgets/desktop_dialog_button.dart';
-import 'package:chessever/desktop/widgets/desktop_segmented_tabs.dart';
+import 'package:chessever/desktop/widgets/library/phone_library_heart.dart';
 import 'package:chessever/desktop/shell/compact_web_layout.dart';
+import 'package:chessever/desktop/shell/phone_web_home.dart';
+import 'package:chessever/desktop/events/phone_event_header.dart';
+import 'package:chessever/desktop/widgets/phone_discovery.dart';
+import 'package:chessever/desktop/widgets/desktop_tappable.dart';
+import 'package:chessever/desktop/widgets/library/phone_library_game_card.dart';
+import 'package:chessever/desktop/widgets/desktop_game_filter_dialog.dart';
+import 'package:chessever/widgets/game_filter/game_filter_model.dart';
+import 'package:chessever/screens/library/utils/saved_analysis_converters.dart'
+    show savedAnalysisToCardGame;
+import 'package:chessever/screens/chessboard/models/like_tag.dart';
 import 'package:chessever/desktop/widgets/desktop_game_card.dart';
 
 import 'package:chessever/desktop/widgets/desktop_header_action_button.dart';
@@ -157,6 +170,10 @@ import 'package:chessever/utils/host_platform.dart';
 import 'package:chessever/desktop/widgets/desktop_spinner.dart';
 import 'package:chessever/desktop/widgets/desktop_linear_progress.dart';
 import '../widgets/motion_translate.dart';
+
+part 'phone_library.dart';
+part 'phone_library_games.dart';
+part 'phone_library_master.dart';
 
 /// Desktop library: complete cloud navigation in the rail plus a mixed local
 /// and selected-cloud working catalog on Library Home.
@@ -418,6 +435,9 @@ class LibraryPane extends HookConsumerWidget {
       }
     }
 
+    // A link or the community heart enters My Likes from outside Library.
+    // In that case the shell owns Back, just as it does for other deep links.
+    final externalLikes = useState(false);
     final requestedDestination = ref.watch(libraryDestinationRequestProvider);
     useEffect(() {
       if (requestedDestination == null) return null;
@@ -428,6 +448,7 @@ class LibraryPane extends HookConsumerWidget {
           return;
         }
         navigateToLibraryFolder(null);
+        externalLikes.value = requestedDestination.$2 == kMyLikesDestinationId;
         if (requestedDestination.$2 == null) {
           libraryHomeRevision.value++;
         } else {
@@ -541,6 +562,84 @@ class LibraryPane extends HookConsumerWidget {
         700;
     final compact = isCompactWebLayout(context);
 
+    final content =
+        import != null
+            ? LibraryPgnPreviewPanel(buffer: import)
+            : localFullViewPath.value != null
+            ? LocalChessFilesView(
+              selectedPath: localFullViewPath.value!,
+              onSelectPath: openLocalFullView,
+            )
+            : selectedFolderId.value == kMyLikesDestinationId
+            ? visitor
+                ? const WebAccountButton('see your liked games')
+                : MyLikesView(
+                  databaseTargets: likesDatabaseTargets,
+                  onPhoneBack:
+                      externalLikes.value
+                          ? null
+                          : () => navigateToLibraryFolder(null),
+                  onOpen:
+                      (analysis, openable, {newWindow = false}) =>
+                          openLibraryLikedAnalysis(
+                            ref,
+                            analysis,
+                            openable: openable,
+                            newWindow: newWindow,
+                          ),
+                )
+            : _MyDatabasesHomeView(
+              onMyLikes: () {
+                externalLikes.value = false;
+                libraryHomeSelected.value = false;
+                selectedFolderId.value = kMyLikesDestinationId;
+                selectedLocalPath.value = null;
+              },
+              key: ValueKey(libraryHomeRevision.value),
+              folders: allFolders,
+              cloudCatalogReady:
+                  !foldersAsync.isLoading &&
+                  foldersAsync.asData != null &&
+                  !subscribedAsync.isLoading &&
+                  subscribedAsync.asData != null,
+              onPastePgn: () {
+                unawaited(openClipboardPgnDatabase());
+              },
+              currentFolderId: currentLibraryFolderId.value,
+              selectedFolderId: selectedFolderId.value,
+              selectedLocalPath: selectedLocalPath.value,
+              onSelectFolder: selectCloudFolder,
+              onOpenFolder: enterCloudFolder,
+              onOpenDatabase: openCloudDatabase,
+              onNavigateToFolder: navigateToLibraryFolder,
+              onSelectLocalPath: activateLocalPath,
+              onOpenLocalPath: openLocalFullView,
+              onImportPgnFiles: importLocalPgnFiles,
+              onDropDatabase: addDatabaseDragShortcut,
+              onNewFolder:
+                  () => _onCreateFolder(
+                    context: context,
+                    ref: ref,
+                    folders: allFolders,
+                    lockedParent: libraryCurrentChildCreateParent(
+                      currentLibraryFolderId.value,
+                      allFolders,
+                    ),
+                    kind: LibraryFolderCreateKind.folder,
+                  ),
+              onNewDatabase:
+                  () => _onCreateFolder(
+                    context: context,
+                    ref: ref,
+                    folders: allFolders,
+                    lockedParent: libraryCurrentChildCreateParent(
+                      currentLibraryFolderId.value,
+                      allFolders,
+                    ),
+                    kind: LibraryFolderCreateKind.database,
+                  ),
+            );
+
     return FTheme(
       data: FThemes.zinc.dark,
       child: Container(
@@ -549,136 +648,75 @@ class LibraryPane extends HookConsumerWidget {
           arbiter: arbiter,
           child: LocalChessDropZone(
             onChessPathsDropped: handleOuterDrop,
-            child: ResizableSplitView(
-              key: ValueKey(compact),
-              axis: Axis.horizontal,
-              storageKey:
-                  compact
-                      ? 'library_pane.main.compact_web'
-                      : 'library_pane.main',
-              controller: mainSplitController,
-              children: [
-                SplitChild(
-                  minSize: 200,
-                  maxSize: 420,
-                  initialWeight: 0.20,
-                  label: 'Cloud Library',
-                  collapsedIcon: Icons.view_sidebar_outlined,
-                  initialCollapsed: compact || narrowWindow,
-                  child: _FolderRail(
-                    ownedFolders: ownedSorted,
-                    subscribedFolders: subscribedSorted,
-                    isLoading: foldersAsync.isLoading && !foldersAsync.hasValue,
-                    error: foldersAsync.asError?.error,
-                    selectedId: selectedFolderId.value,
-                    selectedLocalPath: selectedLocalPath.value,
-                    homeSelected: libraryHomeSelected.value,
-                    onHome: () {
-                      navigateToLibraryFolder(null);
-                      // Reset local folder/search/source scope as well as the
-                      // parent cloud destination. Keep saved split sizes.
-                      libraryHomeRevision.value++;
-                    },
-                    onSelect: (id) {
-                      libraryHomeSelected.value = false;
-                      selectedFolderId.value = id;
-                      selectedLocalPath.value = null;
-                      localFullViewPath.value = null;
-                      // Discard any import preview when the user navigates to
-                      // a database — the right side now keeps the Library
-                      // database home and updates its bottom preview instead
-                      // of immediately opening a full workspace tab.
-                      if (ref.read(libraryImportBufferProvider) != null) {
-                        ref.read(libraryImportBufferProvider.notifier).clear();
-                      }
-                    },
-                    onOpen: enterCloudFolder,
-                    onAction:
-                        (folder, action) => _onFolderAction(
-                          context: context,
-                          ref: ref,
-                          folder: folder,
-                          action: action,
-                          allFolders: allFolders,
-                        ),
-                    onCollapse: () => mainSplitController.collapse(0),
-                  ),
-                ),
-                SplitChild(
-                  minSize: 480,
-                  initialWeight: 0.80,
-                  label: 'Content',
-                  dismissible: false,
-                  child:
-                      import != null
-                          ? LibraryPgnPreviewPanel(buffer: import)
-                          : localFullViewPath.value != null
-                          ? LocalChessFilesView(
-                            selectedPath: localFullViewPath.value!,
-                            onSelectPath: openLocalFullView,
-                          )
-                          : selectedFolderId.value == kMyLikesDestinationId
-                          ? visitor
-                              ? const WebAccountButton('see your liked games')
-                              : MyLikesView(
-                                databaseTargets: likesDatabaseTargets,
-                                onOpen:
-                                    (analysis, openable, {newWindow = false}) =>
-                                        openLibraryLikedAnalysis(
-                                          ref,
-                                          analysis,
-                                          openable: openable,
-                                          newWindow: newWindow,
-                                        ),
-                              )
-                          : _MyDatabasesHomeView(
-                            key: ValueKey(libraryHomeRevision.value),
-                            folders: allFolders,
-                            cloudCatalogReady:
-                                !foldersAsync.isLoading &&
-                                foldersAsync.asData != null &&
-                                !subscribedAsync.isLoading &&
-                                subscribedAsync.asData != null,
-                            onPastePgn: () {
-                              unawaited(openClipboardPgnDatabase());
-                            },
-                            currentFolderId: currentLibraryFolderId.value,
-                            selectedFolderId: selectedFolderId.value,
+            child:
+                compact
+                    ? content
+                    : ResizableSplitView(
+                      axis: Axis.horizontal,
+                      storageKey: 'library_pane.main',
+                      controller: mainSplitController,
+                      children: [
+                        SplitChild(
+                          minSize: 200,
+                          maxSize: 420,
+                          initialWeight: 0.20,
+                          label: 'Cloud Library',
+                          collapsedIcon: Icons.view_sidebar_outlined,
+                          initialCollapsed: narrowWindow,
+                          child: _FolderRail(
+                            ownedFolders: ownedSorted,
+                            subscribedFolders: subscribedSorted,
+                            isLoading:
+                                foldersAsync.isLoading &&
+                                !foldersAsync.hasValue,
+                            error: foldersAsync.asError?.error,
+                            selectedId: selectedFolderId.value,
                             selectedLocalPath: selectedLocalPath.value,
-                            onSelectFolder: selectCloudFolder,
-                            onOpenFolder: enterCloudFolder,
-                            onOpenDatabase: openCloudDatabase,
-                            onNavigateToFolder: navigateToLibraryFolder,
-                            onSelectLocalPath: activateLocalPath,
-                            onOpenLocalPath: openLocalFullView,
-                            onImportPgnFiles: importLocalPgnFiles,
-                            onDropDatabase: addDatabaseDragShortcut,
-                            onNewFolder:
-                                () => _onCreateFolder(
+                            homeSelected: libraryHomeSelected.value,
+                            onHome: () {
+                              navigateToLibraryFolder(null);
+                              // Reset local folder/search/source scope as well as the
+                              // parent cloud destination. Keep saved split sizes.
+                              libraryHomeRevision.value++;
+                            },
+                            onSelect: (id) {
+                              externalLikes.value = false;
+                              libraryHomeSelected.value = false;
+                              selectedFolderId.value = id;
+                              selectedLocalPath.value = null;
+                              localFullViewPath.value = null;
+                              // Discard any import preview when the user navigates to
+                              // a database — the right side now keeps the Library
+                              // database home and updates its bottom preview instead
+                              // of immediately opening a full workspace tab.
+                              if (ref.read(libraryImportBufferProvider) !=
+                                  null) {
+                                ref
+                                    .read(libraryImportBufferProvider.notifier)
+                                    .clear();
+                              }
+                            },
+                            onOpen: enterCloudFolder,
+                            onAction:
+                                (folder, action) => _onFolderAction(
                                   context: context,
                                   ref: ref,
-                                  folders: allFolders,
-                                  lockedParent: libraryCurrentChildCreateParent(
-                                    currentLibraryFolderId.value,
-                                    allFolders,
-                                  ),
-                                  kind: LibraryFolderCreateKind.folder,
+                                  folder: folder,
+                                  action: action,
+                                  allFolders: allFolders,
                                 ),
-                            onNewDatabase:
-                                () => _onCreateFolder(
-                                  context: context,
-                                  ref: ref,
-                                  folders: allFolders,
-                                  lockedParent: libraryCurrentChildCreateParent(
-                                    currentLibraryFolderId.value,
-                                    allFolders,
-                                  ),
-                                  kind: LibraryFolderCreateKind.database,
-                                ),
+                            onCollapse: () => mainSplitController.collapse(0),
                           ),
-                ),
-              ],
-            ),
+                        ),
+                        SplitChild(
+                          minSize: 480,
+                          initialWeight: 0.80,
+                          label: 'Content',
+                          dismissible: false,
+                          child: content,
+                        ),
+                      ],
+                    ),
           ),
         ),
       ),
@@ -1971,6 +2009,7 @@ class _MyDatabasesHomeView extends HookConsumerWidget {
   const _MyDatabasesHomeView({
     super.key,
     required this.folders,
+    required this.onMyLikes,
     required this.cloudCatalogReady,
     required this.onPastePgn,
     required this.currentFolderId,
@@ -1989,6 +2028,7 @@ class _MyDatabasesHomeView extends HookConsumerWidget {
   });
 
   final List<LibraryFolder> folders;
+  final VoidCallback onMyLikes;
   final bool cloudCatalogReady;
   final VoidCallback onPastePgn;
   final String? currentFolderId;
@@ -2068,7 +2108,14 @@ class _MyDatabasesHomeView extends HookConsumerWidget {
       return null;
     }, [currentLocalGroupId.value, localGroupIdsKey]);
 
+    void clearCatalogSearch() {
+      catalogSearchFocus.unfocus();
+      catalogSearchController.clear();
+      catalogQuery.value = '';
+    }
+
     final catalog = _MyDatabasesBoard(
+      onMyLikes: onMyLikes,
       folders: folders,
       currentFolderId: currentFolderId,
       currentLocalGroupId: currentLocalGroupId.value,
@@ -2079,9 +2126,13 @@ class _MyDatabasesHomeView extends HookConsumerWidget {
       isDeletingLocalDatabase: deleteProgress.value != null,
       onDeleteProgress: setDeleteProgress,
       onSelectFolder: onSelectFolder,
-      onOpenFolder: onOpenFolder,
+      onOpenFolder: (folder) {
+        if (compact) clearCatalogSearch();
+        onOpenFolder(folder);
+      },
       onOpenDatabase: onOpenDatabase,
       onCurrentLocalGroupChanged: (value) {
+        if (compact) clearCatalogSearch();
         currentLocalGroupId.value = value;
         if (value != null) selectedLocalGroupId.value = value;
       },
@@ -2115,59 +2166,50 @@ class _MyDatabasesHomeView extends HookConsumerWidget {
         Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            _MyDatabasesHeader(
-              folders: folders,
-              onPastePgn: onPastePgn,
-              currentFolderId:
-                  currentLocalGroup == null ? currentFolderId : null,
-              localGroupLabel: currentLocalGroup?.label,
-              onNavigate: (folderId) {
-                currentLocalGroupId.value = null;
-                onNavigateToFolder(folderId);
-              },
-              onNavigateLocalRoot:
-                  currentLocalGroup == null
-                      ? null
-                      : () => currentLocalGroupId.value = null,
-              onNewFolder: onNewFolder,
-              onImportPgnFiles: onImportPgnFiles,
-              searchController: catalogSearchController,
-              searchFocusNode: catalogSearchFocus,
-              onSearchSubmit: () => catalogSubmit.value++,
-              sourceFilter: catalogSourceFilter.value,
-              onQueryChanged: (value) => catalogQuery.value = value,
-              onSourceFilterChanged:
-                  (value) => catalogSourceFilter.value = value,
-              onNewDatabase: onNewDatabase,
-              // A local database is selected by path; only a cloud item can
-              // be published.
-              publishTarget:
-                  selectedKind == _LibraryDatabaseKind.cloud
-                      ? selectedFolder
-                      : null,
-              onPublish:
-                  (folder) =>
-                      unawaited(showLibraryBookDialog(context, folder: folder)),
-            ),
-            if (compact)
-              Padding(
-                padding: const EdgeInsets.fromLTRB(10, 0, 10, 8),
-                child: DesktopSegmentedTabs<_LibraryHomeSection>(
-                  tabs: const [
-                    DesktopSegmentedTab(
-                      value: _LibraryHomeSection.databases,
-                      label: 'Databases',
+            if (compact && section.value == _LibraryHomeSection.preview)
+              _PhoneLibraryPreviewBar(
+                title:
+                    selectedLocalNode?.name ??
+                    selectedFolder?.displayName ??
+                    'Preview',
+                onBack: () => changeSection(_LibraryHomeSection.databases),
+              )
+            else
+              _MyDatabasesHeader(
+                folders: folders,
+                onPastePgn: onPastePgn,
+                currentFolderId:
+                    currentLocalGroup == null ? currentFolderId : null,
+                localGroupLabel: currentLocalGroup?.label,
+                onNavigate: (folderId) {
+                  if (compact) clearCatalogSearch();
+                  currentLocalGroupId.value = null;
+                  onNavigateToFolder(folderId);
+                },
+                onNavigateLocalRoot:
+                    currentLocalGroup == null
+                        ? null
+                        : () => currentLocalGroupId.value = null,
+                onNewFolder: onNewFolder,
+                onImportPgnFiles: onImportPgnFiles,
+                searchController: catalogSearchController,
+                searchFocusNode: catalogSearchFocus,
+                onSearchSubmit: () => catalogSubmit.value++,
+                sourceFilter: catalogSourceFilter.value,
+                onQueryChanged: (value) => catalogQuery.value = value,
+                onSourceFilterChanged:
+                    (value) => catalogSourceFilter.value = value,
+                onNewDatabase: onNewDatabase,
+                // A local database is selected by path; only a cloud item can
+                // be published.
+                publishTarget:
+                    selectedKind == _LibraryDatabaseKind.cloud
+                        ? selectedFolder
+                        : null,
+                onPublish:
+                    (folder) => unawaited(
+                      showLibraryBookDialog(context, folder: folder),
                     ),
-                    DesktopSegmentedTab(
-                      value: _LibraryHomeSection.preview,
-                      label: 'Preview',
-                    ),
-                  ],
-                  selected: section.value,
-                  height: 44,
-                  expand: true,
-                  onChanged: changeSection,
-                ),
               ),
             Expanded(
               child:
@@ -2327,52 +2369,24 @@ class _MyDatabasesHeader extends StatelessWidget {
         );
 
     if (compact) {
-      return Padding(
-        padding: const EdgeInsets.fromLTRB(10, 8, 10, 8),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Row(
-              children: [
-                if (insideFolder)
-                  SizedBox.square(
-                    dimension: 44,
-                    child: DesktopDialogIconButton(
-                      icon: Icons.arrow_back_rounded,
-                      tooltip: 'Back to Library',
-                      onPress: navigateHome,
-                    ),
-                  ),
-                Expanded(child: searchField()),
-                const SizedBox(width: 4),
-                SizedBox.square(
-                  dimension: 44,
-                  child: DesktopDialogIconButton(
-                    icon: Icons.more_horiz_rounded,
-                    tooltip: 'Library actions',
-                    onPress: () => _showCompactLibraryActions(context),
-                  ),
-                ),
-              ],
-            ),
-            if (insideFolder)
-              Padding(
-                padding: const EdgeInsets.fromLTRB(2, 4, 2, 2),
-                child: Text(
-                  locationLabel,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(
-                    color: kWhiteColor,
-                    fontSize: 15,
-                    fontWeight: FontWeight.w700,
-                  ),
-                ),
-              ),
-            const SizedBox(height: 6),
-            Wrap(spacing: 4, runSpacing: 4, children: filterButtons),
-          ],
-        ),
+      final folder = folders.firstWhereOrNull((f) => f.id == currentFolderId);
+      return _PhoneLibraryBar(
+        title: insideFolder ? locationLabel : null,
+        onBack:
+            localGroupLabel != null || currentFolderId != null
+                ? () => onNavigate(folder?.parentId)
+                : null,
+        search: searchController,
+        focus: searchFocusNode,
+        onSearch: onQueryChanged,
+        onSubmit: onSearchSubmit,
+        onNewFolder: onNewFolder,
+        onNewDatabase: onNewDatabase,
+        onPaste: onPastePgn,
+        onImport: onImportPgnFiles,
+        source: sourceFilter,
+        onSource: onSourceFilterChanged,
+        folders: folders,
       );
     }
 
@@ -2457,85 +2471,11 @@ class _MyDatabasesHeader extends StatelessWidget {
       ),
     );
   }
-
-  Future<void> _showCompactLibraryActions(BuildContext context) async {
-    final target = publishTarget;
-    final actions = <(String, IconData, VoidCallback)>[
-      ('Import chess files', Icons.file_upload_rounded, onImportPgnFiles),
-      ('Paste PGN', Icons.content_paste_rounded, onPastePgn),
-      ('New database', Icons.add_rounded, onNewDatabase),
-      if (onNewFolder != null)
-        ('New folder', Icons.create_new_folder_rounded, onNewFolder!),
-      if (target != null && libraryFolderCanPublish(target))
-        ('Publish database', Icons.publish_rounded, () => onPublish(target)),
-    ];
-    final action = await showDesktopDialog<VoidCallback>(
-      context,
-      builder: (dialogContext) {
-        final navigator = Navigator.of(dialogContext);
-        return SafeArea(
-          minimum: const EdgeInsets.all(16),
-          child: Center(
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 360),
-              child: Material(
-                color: kBlack2Color,
-                borderRadius: BorderRadius.circular(12),
-                child: DesktopScrollHost(
-                  child: SingleChildScrollView(
-                    padding: const EdgeInsets.all(12),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        Row(
-                          children: [
-                            const Expanded(
-                              child: Text(
-                                'Library actions',
-                                style: TextStyle(
-                                  color: kWhiteColor,
-                                  fontSize: 15,
-                                  fontWeight: FontWeight.w700,
-                                ),
-                              ),
-                            ),
-                            SizedBox.square(
-                              dimension: 44,
-                              child: DesktopDialogIconButton(
-                                icon: Icons.close_rounded,
-                                tooltip: 'Close library actions',
-                                onPress: () => navigator.pop(),
-                              ),
-                            ),
-                          ],
-                        ),
-                        for (final (label, icon, run) in actions) ...[
-                          const SizedBox(height: 6),
-                          SizedBox(
-                            height: 44,
-                            child: DesktopDialogButton(
-                              label: label,
-                              icon: icon,
-                              onPress: () => navigator.pop(run),
-                            ),
-                          ),
-                        ],
-                      ],
-                    ),
-                  ),
-                ),
-              ),
-            ),
-          ),
-        );
-      },
-    );
-    if (context.mounted) action?.call();
-  }
 }
 
 class _MyDatabasesBoard extends HookConsumerWidget {
   const _MyDatabasesBoard({
+    required this.onMyLikes,
     required this.folders,
     required this.currentFolderId,
     required this.currentLocalGroupId,
@@ -2563,6 +2503,7 @@ class _MyDatabasesBoard extends HookConsumerWidget {
     required this.view,
   });
 
+  final VoidCallback onMyLikes;
   final List<LibraryFolder> folders;
   final String? currentFolderId;
   final String? currentLocalGroupId;
@@ -2592,6 +2533,7 @@ class _MyDatabasesBoard extends HookConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    final phone = isCompactWebLayout(context);
     final cloudRevision = ref.watch(libraryCloudRevisionProvider);
     // Column widths while a header drag is in flight, keyed by column. Kept
     // out of the focus state so a drag does not write it on every pointer
@@ -2602,9 +2544,14 @@ class _MyDatabasesBoard extends HookConsumerWidget {
         () async {
           final repo = ref.read(libraryRepositoryProvider);
           final entries = <String, int>{};
-          entries[kTwicBookId] = await ref.read(
-            twicDatabaseTotalGamesProvider.future,
-          );
+          // A missing aggregate must not suppress the counts of personal games.
+          try {
+            entries[kTwicBookId] = await ref.read(
+              twicDatabaseTotalGamesProvider.future,
+            );
+          } catch (_) {
+            // The master collection can still be opened.
+          }
           for (final folder in folders.where((f) => f.id != kTwicBookId)) {
             try {
               entries[folder.id] = await repo.getAnalysisCountInFolder(
@@ -2829,10 +2776,13 @@ class _MyDatabasesBoard extends HookConsumerWidget {
       return children;
     }
 
+    String displayTitle(_DatabaseBoardItem item) =>
+        phone && item.isTwic ? 'ChessEver Database' : item.title;
+
     bool matchesItem(_DatabaseBoardItem item) {
       final kind = item.iconKind(folders);
       return libraryDatabaseCatalogMatches(
-        title: item.title,
+        title: displayTitle(item),
         details: '${item.catalogDetails(kind)} ${item.sourceLabel}',
         source: item.catalogSource,
         filter: sourceFilter,
@@ -2843,14 +2793,18 @@ class _MyDatabasesBoard extends HookConsumerWidget {
     final catalogFiltered =
         query.trim().isNotEmpty ||
         sourceFilter != LibraryDatabaseCatalogSourceFilter.all;
+    // Source selection keeps the current folder level on phones. Only text
+    // search should reveal databases inside unopened folders.
+    final filterLevel = phone && catalogFiltered && query.trim().isEmpty;
     final visibleTreeRows = projectLibraryFolderTree<_DatabaseBoardItem>(
-      roots: items,
+      roots: filterLevel ? items.where(matchesItem).toList() : items,
       keyOf: (item) => item.stableKey,
       childrenOf: childrenOfItem,
       isExpanded:
           (item) =>
-              focusState.folderExpansion['home:${item.stableKey}'] ?? false,
-      matches: catalogFiltered ? matchesItem : null,
+              !phone &&
+              (focusState.folderExpansion['home:${item.stableKey}'] ?? false),
+      matches: catalogFiltered && !filterLevel ? matchesItem : null,
     );
     final visibleItems = visibleTreeRows
         .map((row) => row.item)
@@ -2861,6 +2815,17 @@ class _MyDatabasesBoard extends HookConsumerWidget {
     final includesLocal =
         currentFolderId == null &&
         sourceFilter != LibraryDatabaseCatalogSourceFilter.cloud;
+    final showLikes =
+        phone &&
+        currentFolderId == null &&
+        currentLocalGroupId == null &&
+        libraryDatabaseCatalogMatches(
+          title: 'My Likes',
+          details: 'Liked games Cloud',
+          source: LibraryDatabaseCatalogSource.cloud,
+          filter: sourceFilter,
+          query: query,
+        );
     useLibraryGlobalSearchFallback(
       controller: searchController,
       focusNode: searchFocusNode,
@@ -2871,7 +2836,7 @@ class _MyDatabasesBoard extends HookConsumerWidget {
           (!includesCloud ||
               (cloudCatalogReady &&
                   cloudCountsAsync.connectionState == ConnectionState.done)),
-      hasMatches: visibleItems.isNotEmpty,
+      hasMatches: visibleItems.isNotEmpty || showLikes,
       submit: searchSubmit,
       scope: (currentFolderId, currentLocalGroupId, sourceFilter),
     );
@@ -2936,7 +2901,10 @@ class _MyDatabasesBoard extends HookConsumerWidget {
       }
     }
 
-    Future<void> previewLocalEntry(LocalLibraryEntry entry) async {
+    Future<void> previewLocalEntry(
+      LocalLibraryEntry entry, {
+      bool showPreview = false,
+    }) async {
       if (!await requireWebPrepSourceAccess(
             ProviderScope.containerOf(context, listen: false),
             entry.path,
@@ -2949,7 +2917,10 @@ class _MyDatabasesBoard extends HookConsumerWidget {
           .openPaths(<String>[entry.path], sourceLabel: entry.displayName);
       if (!opened) return;
       final selected = ref.read(localChessLibraryProvider).selectedPath;
-      if (selected != null) onSelectLocalPath(selected);
+      if (selected != null && context.mounted) {
+        onSelectLocalPath(selected);
+        if (showPreview) onPreviewSelected?.call();
+      }
     }
 
     Future<void> openLocalEntry(LocalLibraryEntry entry) async {
@@ -3453,7 +3424,7 @@ class _MyDatabasesBoard extends HookConsumerWidget {
         case _LocalDatabaseBoardAction.rename:
           await renameLocalEntry(entry);
         case _LocalDatabaseBoardAction.preview:
-          await previewLocalEntry(entry);
+          await previewLocalEntry(entry, showPreview: phone);
         case _LocalDatabaseBoardAction.open:
           await openLocalEntry(entry);
         case _LocalDatabaseBoardAction.showInFolder:
@@ -3705,6 +3676,7 @@ class _MyDatabasesBoard extends HookConsumerWidget {
       switch (picked) {
         case _CloudDatabaseBoardAction.preview:
           onSelectFolder(folder);
+          if (phone) onPreviewSelected?.call();
         case _CloudDatabaseBoardAction.open:
           onOpenDatabase(folder);
         case _CloudDatabaseBoardAction.publishBook:
@@ -3867,7 +3839,7 @@ class _MyDatabasesBoard extends HookConsumerWidget {
 
     Widget buildBoardRow(
       _DatabaseBoardItem item,
-      LibraryDatabaseCatalogColumns columns, {
+      LibraryDatabaseCatalogColumns? columns, {
       int depth = 0,
       bool? expanded,
     }) {
@@ -3887,85 +3859,115 @@ class _MyDatabasesBoard extends HookConsumerWidget {
         }
       }
 
-      final row = _DatabaseBoardRow(
-        key: ValueKey('library-home:${item.stableKey}'),
-        depth: depth,
-        expanded: isFolder ? expanded : null,
-        onToggleExpanded:
-            isFolder
-                ? () => unawaited(
-                  _changeLibraryFolderExpansion(
-                    context,
-                    ref,
-                    'home:${item.stableKey}',
-                  ),
-                )
-                : null,
-        onSetExpanded:
-            isFolder
-                ? (value) => unawaited(
-                  _changeLibraryFolderExpansion(
-                    context,
-                    ref,
-                    'home:${item.stableKey}',
-                    expanded: value,
-                  ),
-                )
-                : null,
-        title: item.title,
-        details: item.catalogDetails(iconKind),
-        source: item.sourceLabel,
-        lastOpened: lastOpened == null ? 'Never' : _relativeTime(lastOpened),
-        iconKind: iconKind,
-        columns: columns,
-        pinned: item.isPinned,
-        selected:
-            folder != null
-                ? folder.id == selectedFolderId && selectedLocalPath == null
-                : localGroup != null
-                ? selectedLocalGroupId == localGroup.id
-                : selectedLocalPath == entry!.path ||
-                    (localSource?.paths.contains(entry.path) == true &&
-                        selectedLocalPath == localSource?.root.path),
-        onSelect: selectItem,
-        onPreview:
-            onPreviewSelected == null || localGroup != null
-                ? null
-                : () {
-                  selectItem();
-                  onPreviewSelected!();
-                },
-        onOpen:
-            folder != null
-                ? () {
-                  if (isFolder) {
-                    onOpenFolder(folder);
-                  } else {
-                    onOpenDatabase(folder);
-                  }
+      final VoidCallback openItem =
+          folder != null
+              ? () {
+                if (isFolder) {
+                  onOpenFolder(folder);
+                } else {
+                  onOpenDatabase(folder);
                 }
-                : localGroup != null
-                ? () => onCurrentLocalGroupChanged(localGroup.id)
-                : () => unawaited(openLocalEntry(entry!)),
-        onContextMenu:
-            folder != null
-                ? (folder.id == kTwicBookId
-                    ? null
-                    : isFolder
-                    ? (position) => showCloudFolderContextMenu(folder, position)
-                    : (position) =>
-                        unawaited(showCloudContextMenu(folder, position)))
-                : localGroup != null
-                ? (position) =>
-                    unawaited(showLocalGroupContextMenu(localGroup, position))
-                : (position) =>
-                    unawaited(showLocalContextMenu(entry!, position)),
-        reorderKey: canReorderItem(item) ? item.stableKey : null,
-        onMoveBefore:
-            canReorderItem(item)
-                ? (draggedKey) => unawaited(moveItemBefore(draggedKey, item))
-                : null,
-      );
+              }
+              : localGroup != null
+              ? () => onCurrentLocalGroupChanged(localGroup.id)
+              : () => unawaited(openLocalEntry(entry!));
+      final ValueChanged<Offset>? actions =
+          folder != null
+              ? (folder.id == kTwicBookId
+                  ? null
+                  : isFolder
+                  ? (position) => showCloudFolderContextMenu(folder, position)
+                  : (position) =>
+                      unawaited(showCloudContextMenu(folder, position)))
+              : localGroup != null
+              ? (position) =>
+                  unawaited(showLocalGroupContextMenu(localGroup, position))
+              : (position) => unawaited(showLocalContextMenu(entry!, position));
+      final row =
+          phone
+              ? _PhoneLibraryCard(
+                key: ValueKey('library-home:${item.stableKey}'),
+                title: displayTitle(item),
+                subtitle:
+                    item.folder != null && isFolder
+                        ? _phoneChildCount(childrenOfItem(item).length)
+                        : item.subtitleForKind(iconKind) ??
+                            (item.isTwic ? 'Master games' : 'Database'),
+                secondary:
+                    folder?.isSubscribed == true
+                        ? folder?.ownerDisplayName
+                        : null,
+                kind: iconKind,
+                pinned: item.userPinned,
+                onTap: openItem,
+                onMore: actions,
+                onPreview:
+                    item.isTwic
+                        ? () {
+                          onSelectFolder(kTwicFolder);
+                          onPreviewSelected?.call();
+                        }
+                        : null,
+              )
+              : _DatabaseBoardRow(
+                key: ValueKey('library-home:${item.stableKey}'),
+                depth: depth,
+                expanded: isFolder ? expanded : null,
+                onToggleExpanded:
+                    isFolder
+                        ? () => unawaited(
+                          _changeLibraryFolderExpansion(
+                            context,
+                            ref,
+                            'home:${item.stableKey}',
+                          ),
+                        )
+                        : null,
+                onSetExpanded:
+                    isFolder
+                        ? (value) => unawaited(
+                          _changeLibraryFolderExpansion(
+                            context,
+                            ref,
+                            'home:${item.stableKey}',
+                            expanded: value,
+                          ),
+                        )
+                        : null,
+                title: item.title,
+                details: item.catalogDetails(iconKind),
+                source: item.sourceLabel,
+                lastOpened:
+                    lastOpened == null ? 'Never' : _relativeTime(lastOpened),
+                iconKind: iconKind,
+                columns: columns!,
+                pinned: item.isPinned,
+                selected:
+                    folder != null
+                        ? folder.id == selectedFolderId &&
+                            selectedLocalPath == null
+                        : localGroup != null
+                        ? selectedLocalGroupId == localGroup.id
+                        : selectedLocalPath == entry!.path ||
+                            (localSource?.paths.contains(entry.path) == true &&
+                                selectedLocalPath == localSource?.root.path),
+                onSelect: selectItem,
+                onPreview:
+                    onPreviewSelected == null || localGroup != null
+                        ? null
+                        : () {
+                          selectItem();
+                          onPreviewSelected!();
+                        },
+                onOpen: openItem,
+                onContextMenu: actions,
+                reorderKey: canReorderItem(item) ? item.stableKey : null,
+                onMoveBefore:
+                    canReorderItem(item)
+                        ? (draggedKey) =>
+                            unawaited(moveItemBefore(draggedKey, item))
+                        : null,
+              );
       if (folder == null) return row;
       return FolderDropTarget(
         enabled: isWritableLibraryFolder(folder),
@@ -4030,7 +4032,7 @@ class _MyDatabasesBoard extends HookConsumerWidget {
         return AnimatedContainer(
           duration: _kLibraryHoverColorDuration,
           curve: _kLibraryHoverColorCurve,
-          color: kBlackColor,
+          color: phone ? kBackgroundColor : kBlackColor,
           foregroundDecoration:
               isHovering
                   ? BoxDecoration(
@@ -4041,176 +4043,217 @@ class _MyDatabasesBoard extends HookConsumerWidget {
                   )
                   : null,
           child:
-              gridBody ??
-              ValueListenableBuilder<Map<String, double>>(
-                valueListenable: liveColumnWidths,
-                builder:
-                    (context, liveWidths, _) => LayoutBuilder(
-                      builder: (context, constraints) {
-                        final columns = libraryDatabaseCatalogColumns(
-                          math.max(0, constraints.maxWidth - 28),
-                          savedWidths:
-                              liveWidths.isEmpty
-                                  ? focusState.catalogColumnWidths
-                                  : {
-                                    ...focusState.catalogColumnWidths,
-                                    ...liveWidths,
-                                  },
-                        );
-                        return Column(
-                          crossAxisAlignment: CrossAxisAlignment.stretch,
-                          children: [
-                            Expanded(
-                              child: Container(
-                                margin: const EdgeInsets.fromLTRB(
-                                  14,
-                                  0,
-                                  14,
-                                  14,
-                                ),
-                                clipBehavior: Clip.antiAlias,
-                                decoration: BoxDecoration(
-                                  color: kBlack2Color,
-                                  borderRadius: BorderRadius.circular(9),
-                                  border: Border.all(color: kDividerColor),
-                                ),
-                                child: Column(
+              phone
+                  ? _PhoneLibraryList(
+                    key: ValueKey((currentFolderId, currentLocalGroupId)),
+                    count: visibleItems.length,
+                    showLikes: showLikes,
+                    onMyLikes: onMyLikes,
+                    loading: includesCloud && !cloudCatalogReady,
+                    filtered: catalogFiltered,
+                    itemBuilder:
+                        (context, index) =>
+                            buildBoardRow(visibleItems[index], null),
+                  )
+                  : gridBody ??
+                      ValueListenableBuilder<Map<String, double>>(
+                        valueListenable: liveColumnWidths,
+                        builder:
+                            (context, liveWidths, _) => LayoutBuilder(
+                              builder: (context, constraints) {
+                                final columns = libraryDatabaseCatalogColumns(
+                                  math.max(0, constraints.maxWidth - 28),
+                                  savedWidths:
+                                      liveWidths.isEmpty
+                                          ? focusState.catalogColumnWidths
+                                          : {
+                                            ...focusState.catalogColumnWidths,
+                                            ...liveWidths,
+                                          },
+                                );
+                                return Column(
+                                  crossAxisAlignment:
+                                      CrossAxisAlignment.stretch,
                                   children: [
-                                    _DatabaseBoardListHeader(
-                                      columns: columns,
-                                      // A drag only moves the live width; the
-                                      // saved width (a full focus-state write)
-                                      // lands once, when the drag ends.
-                                      onColumnWidthChanged: (key, width) {
-                                        liveColumnWidths.value = {
-                                          ...liveColumnWidths.value,
-                                          key: width,
-                                        };
-                                      },
-                                      onColumnWidthCommitted: (key, width) {
-                                        unawaited(
-                                          ref
-                                              .read(
-                                                myDatabasesFocusProvider
-                                                    .notifier,
-                                              )
-                                              .setCatalogColumnWidth(key, width)
-                                              .catchError((Object error) {
-                                                if (kDebugMode) {
-                                                  debugPrint(
-                                                    'Library Home column width '
-                                                    'persist failed: $error',
-                                                  );
-                                                }
-                                              })
-                                              .whenComplete(() {
-                                                // Cleared after the saved width
-                                                // lands so the column does not
-                                                // flash back for a frame.
-                                                final live = {
-                                                  ...liveColumnWidths.value,
-                                                }..remove(key);
-                                                liveColumnWidths.value = live;
-                                              }),
-                                        );
-                                      },
-                                      onResetWidths: () {
-                                        unawaited(
-                                          ref
-                                              .read(
-                                                myDatabasesFocusProvider
-                                                    .notifier,
-                                              )
-                                              .resetCatalogColumnWidths()
-                                              .catchError((Object error) {
-                                                if (kDebugMode) {
-                                                  debugPrint(
-                                                    'Library Home column reset '
-                                                    'failed: $error',
-                                                  );
-                                                }
-                                              }),
-                                        );
-                                      },
-                                    ),
                                     Expanded(
-                                      child:
-                                          catalogRows.isEmpty
-                                              ? Center(child: empty)
-                                              : DesktopScrollHost(
-                                                child: ListView.builder(
-                                                  physics:
-                                                      const DesktopScrollPhysics(),
-                                                  itemCount: catalogRows.length,
-                                                  itemBuilder: (
-                                                    context,
-                                                    index,
-                                                  ) {
-                                                    final entry =
-                                                        catalogRows[index];
-                                                    final section =
-                                                        entry.section;
-                                                    if (section != null) {
-                                                      return KeyedSubtree(
-                                                        key: ValueKey(
-                                                          'library-home-section:$section',
+                                      child: Container(
+                                        margin: const EdgeInsets.fromLTRB(
+                                          14,
+                                          0,
+                                          14,
+                                          14,
+                                        ),
+                                        clipBehavior: Clip.antiAlias,
+                                        decoration: BoxDecoration(
+                                          color: kBlack2Color,
+                                          borderRadius: BorderRadius.circular(
+                                            9,
+                                          ),
+                                          border: Border.all(
+                                            color: kDividerColor,
+                                          ),
+                                        ),
+                                        child: Column(
+                                          children: [
+                                            _DatabaseBoardListHeader(
+                                              columns: columns,
+                                              // A drag only moves the live width; the
+                                              // saved width (a full focus-state write)
+                                              // lands once, when the drag ends.
+                                              onColumnWidthChanged: (
+                                                key,
+                                                width,
+                                              ) {
+                                                liveColumnWidths.value = {
+                                                  ...liveColumnWidths.value,
+                                                  key: width,
+                                                };
+                                              },
+                                              onColumnWidthCommitted: (
+                                                key,
+                                                width,
+                                              ) {
+                                                unawaited(
+                                                  ref
+                                                      .read(
+                                                        myDatabasesFocusProvider
+                                                            .notifier,
+                                                      )
+                                                      .setCatalogColumnWidth(
+                                                        key,
+                                                        width,
+                                                      )
+                                                      .catchError((
+                                                        Object error,
+                                                      ) {
+                                                        if (kDebugMode) {
+                                                          debugPrint(
+                                                            'Library Home column width '
+                                                            'persist failed: $error',
+                                                          );
+                                                        }
+                                                      })
+                                                      .whenComplete(() {
+                                                        // Cleared after the saved width
+                                                        // lands so the column does not
+                                                        // flash back for a frame.
+                                                        final live = {
+                                                          ...liveColumnWidths
+                                                              .value,
+                                                        }..remove(key);
+                                                        liveColumnWidths.value =
+                                                            live;
+                                                      }),
+                                                );
+                                              },
+                                              onResetWidths: () {
+                                                unawaited(
+                                                  ref
+                                                      .read(
+                                                        myDatabasesFocusProvider
+                                                            .notifier,
+                                                      )
+                                                      .resetCatalogColumnWidths()
+                                                      .catchError((
+                                                        Object error,
+                                                      ) {
+                                                        if (kDebugMode) {
+                                                          debugPrint(
+                                                            'Library Home column reset '
+                                                            'failed: $error',
+                                                          );
+                                                        }
+                                                      }),
+                                                );
+                                              },
+                                            ),
+                                            Expanded(
+                                              child:
+                                                  catalogRows.isEmpty
+                                                      ? Center(child: empty)
+                                                      : DesktopScrollHost(
+                                                        child: ListView.builder(
+                                                          physics:
+                                                              const DesktopScrollPhysics(),
+                                                          itemCount:
+                                                              catalogRows
+                                                                  .length,
+                                                          itemBuilder: (
+                                                            context,
+                                                            index,
+                                                          ) {
+                                                            final entry =
+                                                                catalogRows[index];
+                                                            final section =
+                                                                entry.section;
+                                                            if (section !=
+                                                                null) {
+                                                              return KeyedSubtree(
+                                                                key: ValueKey(
+                                                                  'library-home-section:$section',
+                                                                ),
+                                                                child: _DatabaseBoardSectionLabel(
+                                                                  label:
+                                                                      section ==
+                                                                              0
+                                                                          ? 'Pinned'
+                                                                          : section ==
+                                                                              1
+                                                                          ? 'Folders'
+                                                                          : 'Databases',
+                                                                  expanded:
+                                                                      section == 1 &&
+                                                                              !catalogFiltered
+                                                                          ? foldersSectionExpanded
+                                                                          : null,
+                                                                  onToggle:
+                                                                      section == 1 &&
+                                                                              !catalogFiltered
+                                                                          ? () => unawaited(
+                                                                            _changeLibraryFolderExpansion(
+                                                                              context,
+                                                                              ref,
+                                                                              'section:home:folders',
+                                                                              defaultExpanded:
+                                                                                  true,
+                                                                            ),
+                                                                          )
+                                                                          : null,
+                                                                ),
+                                                              );
+                                                            }
+                                                            final treeRow =
+                                                                entry.treeRow!;
+                                                            final item =
+                                                                treeRow.item;
+                                                            return KeyedSubtree(
+                                                              key: ValueKey(
+                                                                'library-tree:${item.stableKey}',
+                                                              ),
+                                                              child: buildBoardRow(
+                                                                item,
+                                                                columns,
+                                                                depth:
+                                                                    treeRow
+                                                                        .depth,
+                                                                expanded:
+                                                                    treeRow
+                                                                        .expanded,
+                                                              ),
+                                                            );
+                                                          },
                                                         ),
-                                                        child: _DatabaseBoardSectionLabel(
-                                                          label:
-                                                              section == 0
-                                                                  ? 'Pinned'
-                                                                  : section == 1
-                                                                  ? 'Folders'
-                                                                  : 'Databases',
-                                                          expanded:
-                                                              section == 1 &&
-                                                                      !catalogFiltered
-                                                                  ? foldersSectionExpanded
-                                                                  : null,
-                                                          onToggle:
-                                                              section == 1 &&
-                                                                      !catalogFiltered
-                                                                  ? () => unawaited(
-                                                                    _changeLibraryFolderExpansion(
-                                                                      context,
-                                                                      ref,
-                                                                      'section:home:folders',
-                                                                      defaultExpanded:
-                                                                          true,
-                                                                    ),
-                                                                  )
-                                                                  : null,
-                                                        ),
-                                                      );
-                                                    }
-                                                    final treeRow =
-                                                        entry.treeRow!;
-                                                    final item = treeRow.item;
-                                                    return KeyedSubtree(
-                                                      key: ValueKey(
-                                                        'library-tree:${item.stableKey}',
                                                       ),
-                                                      child: buildBoardRow(
-                                                        item,
-                                                        columns,
-                                                        depth: treeRow.depth,
-                                                        expanded:
-                                                            treeRow.expanded,
-                                                      ),
-                                                    );
-                                                  },
-                                                ),
-                                              ),
+                                            ),
+                                          ],
+                                        ),
+                                      ),
                                     ),
                                   ],
-                                ),
-                              ),
+                                );
+                              },
                             ),
-                          ],
-                        );
-                      },
-                    ),
-              ),
+                      ),
         );
       },
     );
@@ -11063,6 +11106,20 @@ Future<void> _showTwicGameContextMenu({
   );
   if (picked == null || !context.mounted) return;
 
+  await _performTwicGameAction(
+    context: context,
+    ref: ref,
+    game: game,
+    picked: picked,
+  );
+}
+
+Future<void> _performTwicGameAction({
+  required BuildContext context,
+  required WidgetRef ref,
+  required GamesTourModel game,
+  required _TwicGameContextAction picked,
+}) async {
   // Opens admit through the board. Save, share and the share link are content
   // actions on TWIC provenance; the saved-game quota is the save flow's.
   final contentAction = switch (picked) {
@@ -12911,6 +12968,9 @@ class _FolderDatabaseWorkspace extends HookConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    final phone = isCompactWebLayout(context);
+    final tags = useState(<String>{});
+    final gameFilter = useState(GameFilter());
     final publicationFolder = ref
         .watch(libraryFoldersStreamProvider)
         .asData
@@ -12974,9 +13034,12 @@ class _FolderDatabaseWorkspace extends HookConsumerWidget {
                 }
                 return false;
               }).toList();
+      if (phone) {
+        _applyPhoneLibraryFilters(base, tags.value, gameFilter.value);
+      }
       _sortAnalyses(base, sort.value);
       return base;
-    }, [all, query.value, sort.value]);
+    }, [all, query.value, sort.value, phone, tags.value, gameFilter.value]);
 
     useEffect(() {
       if (filtered.isEmpty) {
@@ -12989,9 +13052,9 @@ class _FolderDatabaseWorkspace extends HookConsumerWidget {
     }, [filtered]);
 
     useEffect(() {
-      _requestDatabaseWorkspaceFocusAfterFrame(shortcutsFocusNode);
+      if (!phone) _requestDatabaseWorkspaceFocusAfterFrame(shortcutsFocusNode);
       return null;
-    }, [args.folderId]);
+    }, [args.folderId, phone]);
 
     final selected = filtered.firstWhereOrNull((a) => a.id == selectedId.value);
 
@@ -13084,9 +13147,9 @@ class _FolderDatabaseWorkspace extends HookConsumerWidget {
         ref,
         analysis,
         databaseTitle: args.title,
-        databaseAnalyses: all,
+        databaseAnalyses: phone ? filtered : all,
         initialFen:
-            analysis.id == selected?.id
+            !phone && analysis.id == selected?.id
                 ? _initialFenForPreviewPly(analysis.chessGame, plyIndex.value)
                 : null,
       );
@@ -13182,6 +13245,35 @@ class _FolderDatabaseWorkspace extends HookConsumerWidget {
       tabId: tabId,
       onPaste: (ownership) => pasteIntoWorkspaceFolder(ownership),
     );
+
+    if (phone) {
+      return _databaseWorkspaceClipboardShortcuts(
+        onPaste: args.isSubscribed ? null : pasteIntoWorkspaceFolder,
+        child: _PhoneSavedGames(
+          args: args,
+          folder: publicationFolder,
+          snapshot: analyses,
+          rows: filtered,
+          controller: searchController,
+          onSearch: (value) => query.value = value,
+          tags: tags,
+          filter: gameFilter,
+          sort: sort,
+          onOpen: openSelected,
+          onRefresh: () => refreshNonce.value++,
+          onPaste: pasteIntoWorkspaceFolder,
+          onAction: (analysis, action) {
+            if (action == LibraryGameAction.copyPgn) {
+              unawaited(
+                copySavedAnalysesAsPgn(context: context, analyses: [analysis]),
+              );
+            } else {
+              handleSavedRowAction(analysis, action);
+            }
+          },
+        ),
+      );
+    }
 
     return _databaseWorkspaceClipboardShortcuts(
       onCopy: copySelectedSaved,
@@ -13303,8 +13395,20 @@ class _FolderDatabaseWorkspace extends HookConsumerWidget {
   }
 }
 
-class _TwicDatabaseWorkspace extends HookConsumerWidget {
+class _TwicDatabaseWorkspace extends StatelessWidget {
   const _TwicDatabaseWorkspace({required this.tabId});
+
+  final String tabId;
+
+  @override
+  Widget build(BuildContext context) =>
+      isCompactWebLayout(context)
+          ? _PhoneLibraryMaster(tabId: tabId)
+          : _WideTwicDatabaseWorkspace(tabId: tabId);
+}
+
+class _WideTwicDatabaseWorkspace extends HookConsumerWidget {
+  const _WideTwicDatabaseWorkspace({required this.tabId});
 
   final String tabId;
 
