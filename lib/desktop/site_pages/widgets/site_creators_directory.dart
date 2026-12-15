@@ -1,8 +1,8 @@
 import 'dart:async';
-import 'dart:math' as math;
 
 import 'package:flutter/widgets.dart';
 import 'package:flutter_hooks/flutter_hooks.dart';
+import 'package:flutter_svg/flutter_svg.dart';
 import 'package:forui/forui.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
@@ -586,10 +586,6 @@ class _CreatorTable extends StatelessWidget {
   Widget build(BuildContext context) => LayoutBuilder(
     builder: (context, bounds) {
       final compact = bounds.maxWidth < 980;
-      final maximum = rows.fold<num>(
-        0,
-        (total, row) => math.max(total, row.metrics[sort.metric]?.value ?? 0),
-      );
       return Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -605,19 +601,33 @@ class _CreatorTable extends StatelessWidget {
                       label: 'Sort by ${key.label}',
                       onPress: () => onSort(key),
                       focusRingRadius: 0,
-                      child: Align(
-                        alignment: Alignment.centerRight,
-                        child: Text(
-                          '${key.label}${key == sort.metric ? (sort.ascending ? ' ↑' : ' ↓') : ''}',
-                          style: _label.copyWith(
-                            fontSize: 12,
-                            letterSpacing: 0,
-                            color:
-                                key == sort.metric
-                                    ? kPrimaryColor
-                                    : kWhiteColor70,
+                      child: Row(
+                        mainAxisAlignment: MainAxisAlignment.end,
+                        spacing: 4,
+                        children: [
+                          if (key == sort.metric)
+                            Icon(
+                              sort.ascending
+                                  ? FIcons.arrowUp
+                                  : FIcons.arrowDown,
+                              size: 13,
+                              color: kPrimaryColor,
+                            ),
+                          Flexible(
+                            child: Text(
+                              key.label,
+                              textAlign: TextAlign.end,
+                              style: _label.copyWith(
+                                fontSize: 12,
+                                letterSpacing: 0,
+                                color:
+                                    key == sort.metric
+                                        ? kPrimaryColor
+                                        : kWhiteColor70,
+                              ),
+                            ),
                           ),
-                        ),
+                        ],
                       ),
                     ),
                 end: const SizedBox.shrink(),
@@ -642,38 +652,22 @@ class _CreatorTable extends StatelessWidget {
               metric: (key) {
                 final cell = row.metrics[key];
                 final active = key == sort.metric;
-                final value = Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.end,
-                  children: [
-                    Text(
-                      cell?.label ?? '–',
-                      textAlign: TextAlign.end,
-                      style: _tableNumber.copyWith(
-                        color: active ? kPrimaryColor : kWhiteColor70,
-                        fontSize: compact ? 13 : 14,
-                      ),
-                    ),
-                    if (active &&
-                        key != CreatorMetric.rating &&
-                        maximum > 0 &&
-                        cell?.value != null)
-                      Padding(
-                        padding: const EdgeInsets.only(top: 5),
-                        child: FractionallySizedBox(
-                          alignment: Alignment.centerRight,
-                          widthFactor: (cell!.value! / maximum).clamp(0.0, 1.0),
-                          child: Container(
-                            height: 2,
-                            color: kPrimaryColor.withValues(alpha: .65),
-                          ),
-                        ),
-                      ),
-                  ],
+                final value = Text(
+                  cell?.label ?? '–',
+                  textAlign: TextAlign.end,
+                  style: _tableNumber.copyWith(
+                    color: active ? kPrimaryColor : kWhiteColor70,
+                    fontSize: compact ? 13 : 14,
+                  ),
                 );
-                return cell?.description == null
-                    ? value
-                    : DesktopTooltip(message: cell!.description!, child: value);
+                // Align the whole tooltip. Its child can shrink to the text width.
+                return Align(
+                  alignment: Alignment.centerRight,
+                  child: DesktopTooltip(
+                    message: cell?.description ?? '',
+                    child: value,
+                  ),
+                );
               },
               end: DesktopDialogIconButton(
                 icon:
@@ -722,7 +716,7 @@ class _CreatorTable extends StatelessWidget {
     child: Row(
       spacing: compact ? 5 : 14,
       children: [
-        SizedBox(width: compact ? 22 : 32, child: rank),
+        SizedBox(width: compact ? 22 : 32, child: Center(child: rank)),
         Expanded(child: identity),
         if (compact)
           SizedBox(width: 70, child: metric(sort.metric))
@@ -933,7 +927,10 @@ class _AccountsPanel extends ConsumerWidget {
     final accounts = row.accounts ?? result?.valueOrNull;
     return Container(
       width: double.infinity,
-      padding: const EdgeInsets.fromLTRB(20, 14, 20, 16),
+      padding:
+          compact
+              ? const EdgeInsets.fromLTRB(12, 12, 12, 16)
+              : const EdgeInsets.fromLTRB(58, 8, 24, 16),
       decoration: BoxDecoration(
         color: kBlack2Color.withValues(alpha: .55),
         border: const Border(bottom: BorderSide(color: kDividerColor)),
@@ -943,9 +940,8 @@ class _AccountsPanel extends ConsumerWidget {
         spacing: 8,
         children: [
           if (compact)
-            Wrap(
-              spacing: 20,
-              runSpacing: 10,
+            _DetailGrid(
+              metrics: true,
               children: [
                 for (final key in CreatorMetric.values)
                   Column(
@@ -958,7 +954,6 @@ class _AccountsPanel extends ConsumerWidget {
                   ),
               ],
             ),
-          const Text('ACCOUNTS', style: _label),
           if (row.sharedNote case final note?) Text(note, style: _caption),
           if (result?.isLoading == true)
             const Text('Loading accounts…', style: _caption)
@@ -968,13 +963,10 @@ class _AccountsPanel extends ConsumerWidget {
               onPress: () => ref.invalidate(provider),
             )
           else if (accounts != null && accounts.links.isNotEmpty)
-            Wrap(
-              spacing: 8,
-              runSpacing: 8,
-              children: [
-                for (final item in accounts.links)
-                  _CreatorAccountTile(account: item, onLink: onLink),
-              ],
+            _AccountLinks(
+              key: ValueKey(row.path),
+              links: accounts.links,
+              onLink: onLink,
             )
           else
             DesktopDialogButton(
@@ -994,52 +986,228 @@ class _AccountsPanel extends ConsumerWidget {
   }
 }
 
-class _CreatorAccountTile extends StatelessWidget {
-  const _CreatorAccountTile({required this.account, required this.onLink});
+class _AccountLinks extends HookWidget {
+  const _AccountLinks({super.key, required this.links, required this.onLink});
 
-  final CreatorAccount account;
+  final List<CreatorAccount> links;
   final SiteHrefHandler onLink;
 
   @override
-  Widget build(BuildContext context) => DesktopTooltip(
-    message: account.audience ?? '',
-    maxWidth: 320,
-    child: DesktopKeyboardAction(
-      label: account.link.label,
-      onPress: () => onLink(account.link.href),
-      focusRingRadius: 0,
-      child: Container(
-        constraints: const BoxConstraints(maxWidth: 340),
-        padding: const EdgeInsets.all(8),
-        decoration: BoxDecoration(border: Border.all(color: kDividerColor)),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          spacing: 3,
+  Widget build(BuildContext context) {
+    final showDates = useState(false);
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      spacing: 8,
+      children: [
+        Row(
           children: [
-            Row(
-              mainAxisSize: MainAxisSize.min,
-              spacing: 5,
-              children: [
-                Flexible(
+            const Expanded(
+              child: Text(
+                'Linked accounts',
+                style: TextStyle(
+                  color: kWhiteColor70,
+                  fontSize: 13,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+            ),
+            if (links.any((link) => link.observed != null))
+              DesktopKeyboardAction(
+                onPress: () => showDates.value = !showDates.value,
+                label:
+                    showDates.value
+                        ? 'Hide observation dates'
+                        : 'Show observation dates',
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 6),
                   child: Text(
-                    account.link.label,
-                    style: const TextStyle(
-                      fontSize: 13,
-                      fontWeight: FontWeight.w700,
-                    ),
+                    showDates.value ? 'Hide dates' : 'Show dates',
+                    style: _caption.copyWith(color: kPrimaryColor),
                   ),
                 ),
-                const Icon(FIcons.arrowUpRight, size: 13),
-              ],
-            ),
-            if (account.observed case final observed?)
-              Text(observed, style: _caption),
-            if (account.shared case final shared?)
-              Text(shared, style: _caption),
+              ),
           ],
         ),
-      ),
-    ),
+
+        _DetailGrid(
+          children: [
+            for (final account in links)
+              _CreatorAccountLink(
+                account: account,
+                showDate: showDates.value,
+                onLink: onLink,
+              ),
+          ],
+        ),
+      ],
+    );
+  }
+}
+
+// Balance the rows so six accounts wrap to 3 + 3 instead of 5 + 1.
+class _DetailGrid extends StatelessWidget {
+  const _DetailGrid({required this.children, this.metrics = false});
+
+  final List<Widget> children;
+  final bool metrics;
+
+  @override
+  Widget build(BuildContext context) => LayoutBuilder(
+    builder: (context, bounds) {
+      final width = bounds.maxWidth;
+      const gap = 16.0;
+      final minWidth =
+          metrics
+              ? 94.0
+              : width < 420
+              ? 124.0
+              : 185.0;
+      final capacity = ((width + gap) / (minWidth + gap)).floor().clamp(
+        1,
+        children.length,
+      );
+      final rows = (children.length / capacity).ceil();
+      final columns = (children.length / rows).ceil();
+      final tileWidth = ((width - gap * (columns - 1)) / columns).clamp(
+        0.0,
+        280.0,
+      );
+      return Wrap(
+        spacing: gap,
+        runSpacing: 8,
+        children: [
+          for (final child in children)
+            SizedBox(width: tileWidth, child: child),
+        ],
+      );
+    },
   );
+}
+
+class _CreatorAccountLink extends StatelessWidget {
+  const _CreatorAccountLink({
+    required this.account,
+    required this.showDate,
+    required this.onLink,
+  });
+
+  final CreatorAccount account;
+  final bool showDate;
+  final SiteHrefHandler onLink;
+
+  @override
+  Widget build(BuildContext context) {
+    // The directory labels each link "Platform handle". Keep spaces in display names.
+    final label = account.link.label;
+    final separator = label.indexOf(' ');
+    final platform = separator > 0 ? label.substring(0, separator) : label;
+    final handle = separator > 0 ? label.substring(separator + 1).trim() : '';
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        DesktopTooltip(
+          message: [
+            label,
+            if (account.audience case final audience?) audience,
+          ].join('\n'),
+          maxWidth: 320,
+          child: DesktopKeyboardAction(
+            label: label,
+            onPress: () => onLink(account.link.href),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(vertical: 5),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                spacing: 9,
+                children: [
+                  Padding(
+                    padding: const EdgeInsets.only(top: 2),
+                    child: _PlatformMark(platform),
+                  ),
+                  Expanded(
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      spacing: 2,
+                      children: [
+                        Row(
+                          spacing: 4,
+                          children: [
+                            Flexible(
+                              child: Text(
+                                platform == 'X' ? 'X (Twitter)' : platform,
+                                style: const TextStyle(
+                                  fontSize: 14,
+                                  height: 1.4,
+                                  fontWeight: FontWeight.w600,
+                                ),
+                              ),
+                            ),
+                            const Icon(
+                              FIcons.arrowUpRight,
+                              size: 13,
+                              color: kWhiteColor70,
+                            ),
+                          ],
+                        ),
+                        if (handle.isNotEmpty)
+                          Text(
+                            handle,
+                            style: _caption,
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+        if (showDate && account.observed != null)
+          Padding(
+            padding: const EdgeInsets.only(left: 27),
+            child: Text(account.observed!, style: _caption),
+          ),
+        if (account.shared case final shared?) Text(shared, style: _caption),
+      ],
+    );
+  }
+}
+
+class _PlatformMark extends StatelessWidget {
+  const _PlatformMark(this.platform);
+  final String platform;
+
+  // Compact platform icons adapted from the directory’s StreamerPlatformIcon.
+  static const _marks = {
+    'YouTube':
+        '<path fill="#ff3333" d="M23.5 6.2a3 3 0 0 0-2.1-2.1C19.5 3.6 12 3.6 12 3.6s-7.5 0-9.4.5A3 3 0 0 0 .5 6.2C0 8.1 0 12 0 12s0 3.9.5 5.8a3 3 0 0 0 2.1 2.1c1.9.5 9.4.5 9.4.5s7.5 0 9.4-.5a3 3 0 0 0 2.1-2.1C24 15.9 24 12 24 12s0-3.9-.5-5.8Z"/><path fill="#fff" d="M9.6 15.6V8.4l6.3 3.6z"/>',
+    'Twitch':
+        '<path fill="#b18bff" fill-rule="evenodd" d="M4 2H23v14l-6 6h-5l-3 2v-2H2V7l2-5Zm2 2v14h5v3l3-3h4l3-3V4H6Zm5 3h2v7h-2V7Zm6 0h2v7h-2V7Z"/>',
+    'Instagram':
+        '<g fill="none" stroke="#f178a4" stroke-width="2"><rect x="3" y="3" width="18" height="18" rx="5"/><circle cx="12" cy="12" r="4"/><circle cx="17.5" cy="6.5" r=".5"/></g>',
+    'Kick':
+        '<path fill="#53fc18" d="M3 2h6v7h3V6h3V2h6v7h-3v3h-3v3h3v3h3v4h-6v-4h-3v-3H9v7H3Z"/>',
+    'X':
+        '<path fill="#eee" fill-rule="evenodd" d="M18.9 2H22l-6.8 7.8L23.2 22h-6.3L12 14.6 5.5 22H2.3l7.4-8.5L1.8 2h6.5l4.5 6.7L18.9 2ZM17.8 20h1.7L7.3 4H5.5l12.3 16Z"/>',
+    'TikTok':
+        '<path fill="#eee" d="M14 2h4c0 3 2 5 5 5v4c-2 0-4-.7-5-2v8a7 7 0 1 1-7-7v4a3 3 0 1 0 3 3V2Z"/>',
+    'Facebook':
+        '<path fill="#599bff" d="M14 22v-9h3l.5-4H14V7c0-1 .5-2 2-2h2V1h-3c-4 0-6 2-6 6v2H6v4h3v9Z"/>',
+  };
+
+  @override
+  Widget build(BuildContext context) {
+    final mark = _marks[platform];
+    if (mark == null) return const Icon(FIcons.link, size: 18);
+    return SvgPicture.string(
+      '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24">$mark</svg>',
+      width: 18,
+      height: 18,
+      excludeFromSemantics: true,
+    );
+  }
 }
