@@ -1,3 +1,4 @@
+import { homePageInfo } from '../web/home_seo.js';
 import { rankingNav, rankingTable } from './rankings_ssr.js';
 import { board } from './board_ssr.js';
 import { appShell, boundedJson, cover, escape, profileHeader } from './app_shell.js';
@@ -85,20 +86,16 @@ export function pageDocument(request, url) {
   // also includes app-host aliases and names for an upstream failure.
   const appOnlyPreview = /^\/(?:auxnews|calendar|discovery|games|player)(?:\/|$)/.test(logical);
   if (!title || (!appOnlyPreview && !isApexAppPage(url))) return null;
-  const home = logical === '/' || logical === '/home';
-  const source = new URL(home ? '/broadcast' : logical, SITE);
+  if (logical === '/' || logical === '/home') {
+    return { path: logical, ...homePageInfo(url.searchParams.get('tab')) };
+  }
+  const source = new URL(logical, SITE);
   for (const [key, value] of url.searchParams) {
     if (PUBLIC_FILTERS.has(key) && /^[\w-]{1,40}$/.test(value)) source.searchParams.set(key, value);
   }
   return {
     path: logical, source, title,
-    forYou: home && !['current', 'past', 'upcoming'].includes(url.searchParams.get('tab')),
-    period: home ? (['past', 'upcoming'].includes(url.searchParams.get('tab')) ? url.searchParams.get('tab') : 'current') : null,
-    canonical: home
-      ? SITE + (['past', 'current', 'upcoming'].includes(url.searchParams.get('tab'))
-        ? '/?tab=' + url.searchParams.get('tab') : '/')
-      : `${SITE}${source.pathname}`,
-    description: home ? 'Follow live chess tournaments, browse upcoming events, and explore recent games.' : undefined,
+    canonical: `${SITE}${source.pathname}`,
     summaryOnly: /^\/(?:games|broadcast)\//.test(logical),
   };
 }
@@ -313,7 +310,7 @@ function preview(page, upstream, listing = '') {
     listing + (reading ? cover(upstream?.hero) : '') + content + `</${tag}>`) + schema;
 }
 
-async function homePage(site, page) {
+async function homeCards(site, page) {
   const params = new URLSearchParams({ filter: 'all', status: page.period, view: 'timeline', page: '0' });
   const response = await site.fetch(new Request(`${SITE}/api/events/directory?${params}`, {
     headers: { Accept: 'application/json' }, redirect: 'manual', signal: AbortSignal.timeout(3000),
@@ -324,20 +321,21 @@ async function homePage(site, page) {
   }
   const data = await boundedJson(response, 4_000_000);
   if (!Array.isArray(data?.groups)) return '';
+  return eventCards(data, page.period) || '<p>No events found.</p>';
+}
+
+function homePage(page, cards) {
   const links = ['past', 'current', 'upcoming'].map(period =>
     `<a href="./?tab=${period}"${!page.forYou && page.period === period ? ' aria-current="page"' : ''}>${period[0].toUpperCase() + period.slice(1)}</a>`
   ).join('');
-  return appShell('/', 'Home', '<h1>Home</h1>' +
+  return appShell('/', 'Home', `<h1>${escape(page.heading)}</h1><p>${escape(page.description)}</p>` +
     `<nav class="tabs"><a href="./"${page.forYou ? ' aria-current="page"' : ''}>For You</a>${links}<a href="discovery">Discovery</a></nav>` +
-    (eventCards(data, page.period) || '<p>No events found.</p>'));
+    (cards || '<p><a href="events">Browse chess events</a></p>'));
 }
 
 export async function loadPageDocument(site, page) {
+  if (page.period) return homePage(page, site ? await homeCards(site, page).catch(() => '') : '');
   if (!site || !page.source) return preview(page);
-  if (page.period) {
-    const home = await homePage(site, page).catch(() => '');
-    if (home) return home;
-  }
   const listing = rankingTable(site, page).catch(() => '');
   try {
     const signal = AbortSignal.timeout(8000);

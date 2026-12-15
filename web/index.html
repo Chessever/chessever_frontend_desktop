@@ -23,6 +23,10 @@
 
   <title>ChessEver</title>
   <link rel="manifest" href="manifest.json">
+  <script type="module">
+    import { installHomeMetadata } from './home_seo.js';
+    installHomeMetadata();
+  </script>
 
   <!--
     flutter.js imports the Skwasm renderer (skwasm.js and its .wasm) from
