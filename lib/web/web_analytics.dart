@@ -3,6 +3,9 @@ import 'package:chessever/web/web_analytics_stub.dart'
     if (dart.library.js_interop) 'package:chessever/web/web_analytics_web.dart'
     as transport;
 
+void syncWebAnalyticsAccount(String? id, {required bool anonymous}) =>
+    transport.syncWebAccount(id, anonymous: anonymous);
+
 /// Only fixed labels cross the browser boundary. Never accept metadata maps.
 enum WebEvent {
   navigationClick('navigation_click'),

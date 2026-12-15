@@ -11,6 +11,7 @@ import 'package:chessever/desktop/auth/desktop_guest_interaction_gate.dart';
 import 'package:chessever/desktop/auth/desktop_welcome_screen.dart';
 import 'package:chessever/web/auth_return_location.dart';
 import 'package:chessever/web/holiday_strip.dart';
+import 'package:chessever/web/web_analytics.dart';
 import 'package:chessever/web/web_url_sync_lifecycle.dart';
 import 'package:chessever/desktop/services/desktop_supabase_init.dart';
 import 'package:chessever/desktop/services/error_reporter.dart';
@@ -83,6 +84,7 @@ class DesktopAuthGate extends HookConsumerWidget {
       var disposed = false;
       void syncAnalyticsIdentity(Session? current) {
         final user = current?.user;
+        syncWebAnalyticsAccount(user?.id, anonymous: user?.isAnonymous ?? true);
         AnalyticsService.instance.setWindowsUserId(
           user != null && !user.isAnonymous ? user.id : null,
         );
@@ -142,6 +144,7 @@ class DesktopAuthGate extends HookConsumerWidget {
 
       return () {
         disposed = true;
+        syncWebAnalyticsAccount(null, anonymous: true);
         unawaited(sub.cancel());
       };
     }, const []);

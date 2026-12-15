@@ -112,7 +112,20 @@
         cookie_prefix: 'ce_web',
         cookie_flags: 'SameSite=Lax;Secure'
       }));
-      // All output is selected from constants. Identity is local to this closure.
+      // Route identities stay local. Only a validated account pseudonym may
+      // reach GA4 as its reserved User-ID setting, never as an event field.
+      var account = null, appliedAccount = null;
+      function applyAccount() {
+        var next = allowed() ? account : null;
+        if (appliedAccount === next) return;
+        gtag('set', {user_id: next});
+        appliedAccount = next;
+      }
+      window.chesseverWebAccount = function (value) {
+        account = typeof value === 'string' && /^[a-f0-9]{64}$/.test(value) ? value : null;
+        // Clear stale identity even if logout occurs on a suppressed route.
+        applyAccount();
+      };
       var staticPages = new Set(('about faq privacy-policy terms-of-use apps desktop mobile download download/app ' +
         'fide-chess-player-profiles use-cases/chess-opening-training use-cases/game-analysis mcp/setup tui ' +
         'followchess-alternative chessbase-alternative watch watch/about watch/creators learn events/chesscom ' +
@@ -166,6 +179,7 @@
         'collection promotion site shell').split(' '));
       var current, identity, activeCollection, ready = false;
       function emit(event, fields) {
+        applyAccount();
         var compact = window.innerWidth < 700 || (window.innerWidth < 1000 && window.innerHeight < 500);
         gtag('event', event, Object.assign({
           send_to: id, page_name: current, device_layout: compact ? 'compact' : 'wide',
@@ -213,6 +227,7 @@
             !['impression', 'click', 'dismiss'].includes(event) ||
             !['better_in_app', 'favorite_alerts', 'smoother_live_chess', 'never_miss_move'].includes(variant) ||
             !['ios', 'android'].includes(platform)) return;
+        applyAccount();
         gtag('event', 'app_cta_' + event, Object.assign({
           send_to: id, placement: 'phone_dock', variant_id: variant, platform: platform
         }, page));
