@@ -490,13 +490,17 @@ void main() {
         expect(find.text('Chess Creator'), findsOneWidget);
         expect(find.text('12K'), findsOneWidget);
         expect(find.text('Classical'), findsOneWidget);
-        expect(find.text('ACCOUNTS'), findsNothing);
+        expect(find.text('Linked accounts'), findsNothing);
         await tester.tap(
           find.bySemanticsLabel('Expand accounts for Chess Creator').first,
         );
         await tester.pumpAndSettle();
-        expect(find.text('ACCOUNTS'), findsOneWidget);
-        expect(find.text('YouTube Chess Creator'), findsOneWidget);
+        expect(find.text('Linked accounts'), findsOneWidget);
+        expect(find.bySemanticsLabel('YouTube Chess Channel'), findsWidgets);
+        expect(find.text('Chess Channel'), findsOneWidget);
+        expect(find.text('Observed Nov 28, 2026'), findsNothing);
+        await tester.tap(find.text('Show dates'));
+        await tester.pumpAndSettle();
         expect(find.text('Observed Nov 28, 2026'), findsOneWidget);
         expect(
           find.text('Shared channel · also linked to Another Creator'),
@@ -516,6 +520,9 @@ void main() {
         expect(opened, [
           Uri.https('chessever.com', '/player/chess-creator/123'),
         ]);
+        await tester.tap(find.text('Chess Channel'));
+        await tester.pumpAndSettle();
+        expect(opened.last, Uri.parse('https://www.youtube.com/@chesscreator'));
         await tester.tap(find.text('Live on YouTube'));
         await tester.pumpAndSettle();
         expect(
@@ -537,7 +544,7 @@ void main() {
           '<span data-metric="youtube">12K</span><span data-metric="rating">2,150</span>'
           '</div><div class="sr-details"><ul class="sr-accounts"><li>'
           '<span class="sr-account-link"><a href="https://www.youtube.com/@chesscreator" '
-          'aria-label="YouTube Chess Creator" title="YouTube · Approximate 12K subscribers">Chess Creator</a>'
+          'aria-label="YouTube Chess Channel" title="YouTube · Approximate 12K subscribers">Chess Channel</a>'
           '<span class="sr-account-observed">Observed Nov 28, 2026</span></span>'
           '<span class="sr-account-shared">Shared channel · also linked to Another Creator</span>'
           '</li></ul><dl class="sr-facts">'
@@ -548,6 +555,64 @@ void main() {
           headers: {'content-type': 'text/html; charset=utf-8'},
         );
       }),
+    );
+  });
+
+  testWidgets('creator ranks and metrics stay aligned when the sort column changes', (
+    tester,
+  ) async {
+    await http.runWithClient(
+      () async {
+        await _pump(
+          tester,
+          SitePageView(document: sitePageDocument(SitePage.creators)),
+          [],
+        );
+        await tester.pumpAndSettle();
+        void checkColumns() {
+          final center = tester.getCenter(find.text('#')).dx;
+          for (final rank in ['1', '10']) {
+            expect(tester.getCenter(find.text(rank)).dx, closeTo(center, .1));
+          }
+          for (final (header, value) in [
+            ('Avg. audience', '8K'),
+            ('Total audience', '16K'),
+            ('YouTube', '12K'),
+            ('Twitch', '4K'),
+            ('Classical', '2,150'),
+          ]) {
+            expect(
+              tester.getTopRight(find.text(value)).dx,
+              closeTo(tester.getTopRight(find.text(header)).dx, .1),
+              reason: header,
+            );
+            expect(
+              tester.getCenter(find.text(value)).dy,
+              closeTo(tester.getCenter(find.text('1')).dy, .1),
+              reason: header,
+            );
+          }
+        }
+
+        checkColumns();
+        await tester.tap(find.text('YouTube'));
+        await tester.pumpAndSettle();
+        checkColumns();
+      },
+      () => MockClient(
+        (_) async => http.Response(
+          '<section class="sr-directory">'
+          '<div class="sr-row"><a class="sr-player" title="First" href="/player/first/123">First</a>'
+          '<span data-metric="average" title="Average" data-sort-value="8000">8K</span>'
+          '<span data-metric="total" title="Total" data-sort-value="16000">16K</span>'
+          '<span data-metric="youtube" title="Subscribers" data-sort-value="12000">12K</span>'
+          '<span data-metric="twitch" data-sort-value="4000">4K</span>'
+          '<span data-metric="rating" title="FIDE">2,150</span></div>'
+          '${List.generate(9, (i) => '<div class="sr-row"><a class="sr-player" title="Other $i" href="/player/other/$i">Other</a></div>').join()}'
+          '</section>',
+          200,
+        ),
+      ),
     );
   });
 
