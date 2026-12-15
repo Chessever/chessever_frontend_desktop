@@ -1,3 +1,6 @@
+import { appShell, boundedJson, profileHeader, escape } from './app_shell.js';
+import { publicContent, readPublicPage } from './page_ssr.js';
+
 const SITE = 'https://chessever.com';
 const PROFILE = /^\/player\/([a-z\d][a-z\d-]{0,199})\/([1-9]\d{0,15}(?:-reused)?|memorial-[a-f0-9]{16})(?:\/overview)?\/?$/;
 
@@ -30,34 +33,55 @@ function profileGraph(raw, identity) {
   return { person, page, publisher, breadcrumb: nodes.find((node) => hasType(node, 'BreadcrumbList')), canonical };
 }
 
-async function readProfileGraph(response, identity) {
-  let text = '';
-  let result;
-  const document = new HTMLRewriter().on('script[type="application/ld+json"]', {
-    element(element) {
-      text = '';
-      element.onEndTag(() => { result ??= profileGraph(text, identity); });
-    },
-    text(chunk) {
-      if (text.length <= 128_000) text += chunk.text;
-    },
-  }).transform(response);
-  const reader = document.body.getReader();
+// Same public series as FideRatingHistoryService. A slow or unavailable
+// chart must not prevent the rest of the profile being rendered.
+async function historyChart(id) {
   try {
-    while (!result) {
-      const { done } = await reader.read();
-      if (done) break;
+    const response = await fetch(`https://fideratings.com/api/player/${id}/history?type=standard`, {
+      redirect: 'manual', signal: AbortSignal.timeout(850), headers: { Accept: 'application/json' },
+    });
+    if (!response.ok) {
+      await response.body?.cancel();
+      return '';
     }
-    return result;
-  } finally {
-    await reader.cancel();
+    const { history } = await boundedJson(response, 256_000);
+    const months = new Map();
+    for (const point of history) {
+      const rating = Number(point?.rating);
+      if (/^\d{4}-(0[1-9]|1[0-2])$/.test(point?.date) && Number.isInteger(rating) && rating > 0 && rating < 4000) {
+        months.set(point.date, rating);
+      }
+    }
+    const dates = [...months.keys()].sort().slice(-60);
+    if (dates.length < 2) return '';
+    const values = dates.map(date => months.get(date));
+    const low = Math.min(...values) - 10;
+    const high = Math.max(...values) + 10;
+    const points = values.map((value, i) =>
+      `${48 + Math.round(536 * i / (dates.length - 1))},${12 + Math.round(180 * (high - value) / (high - low))}`).join(' ');
+    const ticks = [0, 1, 2, 3, 4].map(i =>
+      `<text x="0" y="${16 + i * 45}">${Math.round(high - (high - low) * i / 4)}</text>` +
+      `<path d="M48 ${12 + i * 45}h536" stroke="#343438"/>`).join('');
+    return '<section class="panel"><h2>Rating history</h2><p>Classical</p>' +
+      '<svg class="chart" role="img" aria-label="Classical FIDE rating history" viewBox="0 0 600 225">' +
+      `${ticks}<polyline points="${points}" stroke="currentColor" stroke-width="2.5" fill="none"/>` +
+      `<text x="48" y="218">${dates[0]}</text><text x="584" text-anchor="end" y="218">${dates.at(-1)}</text></svg></section>`;
+  } catch {
+    return '';
   }
 }
 
-function escape(value) {
-  return value.replace(/[&<>"']/g, (char) => ({
-    '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;',
-  })[char]);
+function performance(content, description) {
+  const rates = ['win', 'draw', 'loss'].map(key => {
+    const rate = content.rates.get(key);
+    return rate ? `<span>${key[0].toUpperCase() + key.slice(1)}<b>${rate}</b></span>` : '';
+  }).join('');
+  const colors = Array.from(content.colors.values(), label => `<p>${escape(label)}</p>`).join('');
+  const total = content.blocks.find(([, text]) => /^Across [\d,]+ .*games/i.test(text))?.[1];
+  return '<section class="panel">' + (rates ? `<h2>Overall performance</h2><div class="stats">${rates}</div>` : '') +
+    (total ? `<p>${escape(total)}</p>` : '') +
+    (colors ? `<h3>Performance by color</h3>${colors}` : '') +
+    (description && !total ? `<p>${escape(description)}</p>` : '') + '</section>';
 }
 
 export async function loadPlayerDocument(site, profile) {
@@ -78,15 +102,33 @@ export async function loadPlayerDocument(site, profile) {
       await response.body?.cancel();
       return '';
     }
-    const data = await readProfileGraph(response, profile.identity);
+    let data;
+    let chart;
+    const content = await readPublicPage(response, new URL(profile.canonical), false, raw => {
+      if (data) return;
+      data = profileGraph(raw, profile.identity);
+      if (/^\d+$/.test(profile.identity) && data?.person.additionalProperty?.some?.(p => p?.name === 'classicalRating')) {
+        chart = historyChart(profile.identity);
+      }
+    });
     if (!data) return '';
     const { person, page, publisher, breadcrumb, canonical } = data;
     const name = [person.honorificPrefix, person.name].filter((value) => typeof value === 'string' && value).join(' ');
     const description = typeof page.description === 'string' ? page.description : '';
     const schema = { '@context': 'https://schema.org', '@graph': [publisher, person, page, breadcrumb].filter(Boolean) };
-    return `<main><nav aria-label="Chess players"><a href="chess-players">All players</a></nav>` +
-      `<h1>${escape(name)}</h1>${description ? `<p>${escape(description)}</p>` : ''}` +
-      `<p><a href="${escape(canonical.href)}">View the public player profile</a></p></main>` +
+    const header = profileHeader(person, canonical, 'overview', content.links);
+    const history = await chart;
+    const stats = performance(content, description);
+    const dashboard = history ? `<div class="dashboard">${history}${stats}</div>` : stats;
+    const cards = (title, prefix) => {
+      const links = new Map([...content.links].filter(([path]) => prefix.test(path)));
+      return links.size ? `<section><h2>${title}</h2>${publicContent({ links, images: content.images })}</section>` : '';
+    };
+    const openings = Array.from(content.openings.values(), label => `<li>${escape(label)}</li>`).join('');
+    const rest = cards('Recent events', /^\/(?:broadcast|events)\//) +
+      (openings ? `<section class="panel"><h2>Opening repertoire</h2><ul>${openings}</ul></section>` : '') +
+      cards('Recent games', /^\/games\//) + cards('News', /^\/news\//);
+    return appShell(canonical.pathname, name, header + dashboard + rest) +
       `<script type="application/ld+json">${JSON.stringify(schema).replaceAll('<', '\\u003c')}</script>`;
   } catch {
     // An unavailable website profile leaves Flutter's normal startup intact.

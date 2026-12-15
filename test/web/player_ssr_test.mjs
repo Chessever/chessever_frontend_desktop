@@ -22,8 +22,7 @@ const other = { '@type': 'ItemList', name: 'Recent games' };
 // Model HTMLRewriter's script text and end-tag callbacks for Node.
 globalThis.HTMLRewriter = class {
   on(selector, handler) {
-    assert.equal(selector, 'script[type="application/ld+json"]');
-    this.handler = handler;
+    if (selector === 'script[type="application/ld+json"]') this.handler = handler;
     return this;
   }
 
@@ -100,4 +99,25 @@ test('only uses public profile read routes for the preview', () => {
     const request = new Request(url, init);
     assert.equal(playerDocument(request, new URL(request.url)), null);
   }
+});
+
+test('shows the player dashboard and rating history from public data before Flutter', async t => {
+  const player = { ...person, birthDate: '1990', nationality: 'NOR',
+    additionalProperty: ['classical', 'rapid', 'blitz'].map((key, i) =>
+      ({ name: key + 'Rating', value: 2800 + i })) };
+  const history = t.mock.method(globalThis, 'fetch', async () => Response.json({
+    history: [{ date: '2026-03', rating: 2800 }, { date: 'bad', rating: 0 }, { date: '2026-01', rating: 2810 }],
+  }));
+  const { env } = fixture(() => profileResponse(player, page));
+  const response = await worker.fetch(new Request(appProfile), env);
+  const html = await response.text();
+  assert.equal(history.mock.calls[0].arguments[0], 'https://fideratings.com/api/player/1503014/history?type=standard');
+  assert.match(html, /player-photos\/fide\/1503014.jpg/);
+  assert.match(html, /NOR · FIDE 1503014 · Born 1990/);
+  assert.match(html, /Classical<b>2800/);
+  assert.match(html, /Rapid<b>2801/);
+  assert.match(html, /Blitz<b>2802/);
+  assert.match(html, /1503014\/overview" aria-current="page"/);
+  assert.match(html, /<polyline points="48,72 584,132"/);
+  assert.match(html, /2026-01<\/text>.*2026-03<\/text>/);
 });

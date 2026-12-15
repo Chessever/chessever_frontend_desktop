@@ -208,6 +208,14 @@ if html.count(marker) != 1:
     raise SystemExit(f'{index} must contain {marker} exactly once')
 index.write_text(html.replace(marker, '\n  '.join(links)))
 
+# Resolve the same hashed chessground assets for the HTML boards. Relative
+# CSS URLs work at the app root and under the /webapp/ mount.
+pieces = web / 'assets/packages/chessground/assets/piece_sets/cburnett/2.0x'
+with (web / 'ssr.css').open('a') as css:
+    for piece in sorted(pieces.glob('*.webp')):
+        name = piece.name.split('.')[0]
+        css.write(f'#public-page-preview .chessboard .{name} {{ background-image: url("{piece.relative_to(web).as_posix()}"); }}\n')
+
 # 7. The 3D renderer, seasonal models and tracking assets load on demand.
 board_source = Path('assets/board_3d')
 board_hash = hashlib.sha256()

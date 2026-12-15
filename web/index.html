@@ -147,21 +147,11 @@
       overflow-y: auto;
       box-sizing: border-box;
       background: #141416;
-      padding: clamp(20px, 5vw, 56px);
       color: #f2f2f2;
       font: 400 15px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif;
     }
-    #public-page-preview main { max-width: 72rem; margin-inline: auto; }
-    #public-page-preview h1 { margin: 12px 0; font-size: clamp(26px, 5vw, 42px); line-height: 1.15; }
-    #public-page-preview h2 { font-size: 19px; }
-    #public-page-preview p { margin: 6px 0; color: #c1c1c6; overflow-wrap: anywhere; }
-    #public-page-preview nav { display: flex; flex-wrap: wrap; gap: 8px; margin: 12px 0; }
-    #public-page-preview a { color: #70d8fa; }
-    #public-page-preview nav a { padding: 6px 10px; border: 1px solid #343438; border-radius: 8px; }
-    #public-page-preview nav a[aria-current] { background: #16323c; }
-    #public-page-preview ul { padding: 0; list-style: none; }
-    #public-page-preview li { padding: 10px 0; border-bottom: 1px solid #343438; overflow-wrap: anywhere; }
   </style>
+  <link rel="stylesheet" href="ssr.css">
   <script>
     window.addEventListener('flutter-first-frame', function () {
       document.documentElement.classList.add('flutter-ready');

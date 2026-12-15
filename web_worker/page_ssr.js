@@ -1,3 +1,7 @@
+import { rankingNav, rankingTable } from './rankings_ssr.js';
+import { board } from './board_ssr.js';
+import { appShell, boundedJson, cover, escape, profileHeader } from './app_shell.js';
+import { eventCards, eventDocument } from './events_ssr.js';
 import { isApexAppPage } from './public_routes.js';
 
 const SITE = 'https://chessever.com';
@@ -73,7 +77,7 @@ export function pageDocument(request, url) {
   const workspace = exactWorkspace ?? WORKSPACES.get(`/${logical.split('/')[1]}`);
   if (workspace && (exactWorkspace || !title || path.startsWith('/app/collections/'))) {
     const isPositionSearch = path === '/games/search';
-    return { title: workspace[0], description: workspace[1], noindex: true,
+    return { path: logical, defaultBoard: logical === '/analysis' && !url.search, title: workspace[0], description: workspace[1], noindex: true,
       canonical: isPositionSearch ? `${SITE}/games/search` : null };
   }
 
@@ -87,14 +91,14 @@ export function pageDocument(request, url) {
     if (PUBLIC_FILTERS.has(key) && /^[\w-]{1,40}$/.test(value)) source.searchParams.set(key, value);
   }
   return {
-    source, title, canonical: `${SITE}${source.pathname}`,
+    path: logical, source, title,
+    period: home ? (['past', 'upcoming'].includes(url.searchParams.get('tab')) ? url.searchParams.get('tab') : 'current') : null,
+    canonical: `${SITE}${source.pathname}`,
     description: home ? 'Follow live chess tournaments, browse upcoming events, and explore recent games.' : undefined,
     summaryOnly: /^\/(?:games|broadcast)\//.test(logical),
   };
 }
 
-const ESCAPED = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' };
-const escape = (text) => text.replace(/[&<>"']/g, (char) => ESCAPED[char]);
 const ENTITIES = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: ' ',
   ndash: '–', mdash: '—', lsquo: '‘', rsquo: '’', ldquo: '“', rdquo: '”', hellip: '…' };
 const normalized = (text) => text.replace(/&(?:#(x[\da-f]+|\d+)|([a-z]+));/gi, (entity, numeric, name) => {
@@ -117,42 +121,115 @@ function addSchema(raw, schema, summaryOnly) {
   }
 }
 
-async function readPublicPage(response, source, summaryOnly) {
-  const content = { heading: '', description: '', blocks: [], schema: [], links: new Map() };
+export async function readPublicPage(response, source, summaryOnly, onSchema) {
+  const content = { heading: '', description: '', blocks: [], schema: [], links: new Map(), images: new Map(), tables: [], rates: new Map(), openings: new Map(), colors: new Map() };
   const rewriter = new HTMLRewriter().on('meta[name="description"]', {
     element(element) { content.description ||= element.getAttribute('content')?.trim().slice(0, 500) ?? ''; },
   });
+  // Navigation, footer and dialogs on the website are not page content.
+  let excluded = 0;
+  rewriter.on('main header, main footer, main [role="dialog"], main dialog, main [hidden], main div[aria-hidden="true"]', {
+    element(element) {
+      if (['area', 'base', 'br', 'col', 'embed', 'hr', 'img', 'input', 'link', 'meta', 'param', 'source', 'track', 'wbr', 'svg', 'path', 'use'].includes(element.tagName)) return;
+      excluded++;
+      element.onEndTag(() => { excluded--; });
+    },
+  });
+  let anchor;
+  let table;
+  let row;
   const collect = (selector, maxSize, save) => {
-    let text;
-    let href;
+    // A list item can contain a heading, paragraph or another list.
+    const stack = [];
+    const script = selector.startsWith('script[');
     rewriter.on(selector, {
       element(element) {
-        text = '';
-        href = element.getAttribute('href');
+        const current = { text: '' };
+        stack.push(current);
+        const href = element.tagName === 'a' ? element.getAttribute('href') : null;
         const tag = element.tagName;
-        element.onEndTag(() => save(text, tag, href));
+        if (tag === 'a') anchor = href;
+        element.onEndTag(() => {
+          stack.pop();
+          if (!excluded || script || tag === 'h1') save(current.text, tag, href);
+          if (tag === 'a') anchor = null;
+        });
       },
       text(chunk) {
-        if (text.length < maxSize) text += chunk.text.slice(0, maxSize - text.length);
+        const current = stack.at(-1);
+        if (!current || current.text.length >= maxSize) return;
+        current.text += chunk.text.slice(0, maxSize - current.text.length);
+        if (!script && chunk.lastInTextNode) current.text += ' ';
       },
     });
   };
   collect('h1', 300, (text) => { content.heading ||= normalized(text); });
   if (!summaryOnly) {
-    collect('main h2, main h3, main p, article h2, article h3, article p', 1200, (text, tag) => {
+    collect('main h2, main h3, main p, article h2, article h3, article p, main h4, main li, main blockquote, main summary', 8000, (text, tag) => {
       const copy = normalized(text);
-      if (copy && content.blocks.length < 24) content.blocks.push([tag, copy]);
+      if (copy && !row && !anchor && content.blocks.length < 512) {
+        content.blocks.push([tag === 'summary' ? 'h3' : tag === 'li' ? 'p' : tag, copy]);
+      }
     });
-    collect('main a, article a', 160, (text, _, href) => {
-      if (!href || href.startsWith('#') || content.links.size >= 16) return;
+    rewriter.on('main img, article img', {
+      element(element) {
+        const src = element.getAttribute('src');
+        if (excluded || !src || content.images.size >= 120) return;
+        const target = anchor && URL.parse(anchor, source);
+        if (target?.origin === SITE) content.images.set(target.pathname, src);
+        else if (!anchor && !content.hero && Number(element.getAttribute('width')) >= 300) content.hero = src;
+      },
+    });
+    rewriter.on('main table, article table', {
+      element(element) {
+        table = [];
+        element.onEndTag(() => {
+          if (table?.length && content.tables.length < 20) content.tables.push(table);
+          table = null;
+        });
+      },
+    }).on('main tr, article tr', {
+      element(element) {
+        row = [];
+        element.onEndTag(() => {
+          if (row?.length && table?.length < 250) table.push(row);
+          row = null;
+        });
+      },
+    });
+    collect('main td, main th, article td, article th', 400, (text, tag) => {
+      if (row?.length < 32) row.push([tag, normalized(text)]);
+    });
+    collect('main a, article a', 300, (text, _, href) => {
+      if (!href || href.startsWith('#') || row) return;
       const target = URL.parse(href, source);
       const label = normalized(text);
-      if (!label || target?.origin !== SITE || target.pathname === source.pathname ||
-          !pageDocument(new Request(target), target)?.source) return;
-      content.links.set(target.pathname, label);
+      if (!label || target?.origin !== SITE || target.pathname === source.pathname) return;
+      const eco = target.searchParams.get('eco');
+      if (/^[A-E]\d{2}$/.test(eco)) {
+        content.openings.set(eco, label);
+        return;
+      }
+      const color = target.searchParams.get('color');
+      if (['white', 'black'].includes(color)) {
+        content.colors.set(color, label);
+        return;
+      }
+      const result = target.searchParams.get('result');
+      if (['win', 'draw', 'loss'].includes(result)) {
+        const rate = label.match(/(?:100|\d{1,2})(?:\.\d+)?%/);
+        if (rate && !content.rates.has(result)) content.rates.set(result, rate[0]);
+        return;
+      }
+      const path = target.pathname;
+      if (content.links.size >= 120 || content.links.has(path)) return;
+      const request = new Request(SITE + path);
+      const url = new URL(request.url);
+      if (pageDocument(request, url)?.source || eventDocument(request, url)) content.links.set(path, label);
     });
   }
-  collect('script[type="application/ld+json"]', 128_000, (text) => addSchema(text, content.schema, summaryOnly));
+  collect('script[type="application/ld+json"]', 128_000, onSchema ??
+    ((text) => addSchema(text, content.schema, summaryOnly)));
   const reader = rewriter.transform(response).body.getReader();
   try {
     let size = 0;
@@ -169,27 +246,95 @@ async function readPublicPage(response, source, summaryOnly) {
   return content;
 }
 
-function preview(page, upstream) {
-  const heading = upstream?.heading || page.title;
-  const description = upstream?.description || page.description;
+export function publicContent(upstream, omit = []) {
   const blocks = [];
-  const seen = new Set([heading, description]);
+  const seen = new Set(omit);
   for (const [tag, copy] of upstream?.blocks ?? []) {
     if (seen.has(copy)) continue;
     seen.add(copy);
     blocks.push(`<${tag}>${escape(copy)}</${tag}>`);
   }
+  const tables = (upstream?.tables ?? []).map(rows =>
+    '<div class="scroll"><table>' + rows.map(cells =>
+      '<tr>' + cells.map(([tag, text]) => `<${tag}>${escape(text)}</${tag}>`).join('') + '</tr>'
+    ).join('') + '</table></div>').join('');
+  const cards = Array.from(upstream?.links ?? [], ([path, label]) =>
+    `<a href="${escape(path === '/' ? '.' : path.slice(1))}">${cover(upstream.images.get(path))}${escape(label)}</a>`).join('');
+  return blocks.join('') + tables + (cards ? `<nav class="cards" aria-label="Related pages">${cards}</nav>` : '');
+}
+
+function workspace(page) {
+  const group = [
+    ['library', 'books', 'databases', 'folders', 'collections'],
+    ['players', 'favorites', 'countrymen'],
+    ['settings', 'account', 'how-to-use'],
+    ['analysis', 'explorer', 'games/search'],
+    ['inbox', 'likes', 'my-likes', 'reports'],
+  ].find(paths => paths.some(path => page.path === '/' + path || page.path.startsWith('/' + path + '/')));
+  const tabs = group?.map(path => {
+    const name = WORKSPACES.get('/' + path)[0];
+    return `<a href="${path}"${name === page.title ? ' aria-current="page"' : ''}>${name}</a>`;
+  }).join('');
+  const panel = `<section class="panel"><h1>${escape(page.title)}</h1><p>${escape(page.description)}</p></section>`;
+  return (tabs ? `<nav class="tabs">${tabs}</nav>` : '') +
+    (page.defaultBoard ? `<div class="analysis">${board()}${panel}</div>` : panel);
+}
+
+function preview(page, upstream, listing = '') {
+  const heading = upstream?.heading || page.title;
+  const description = upstream?.description || page.description;
+  if (page.noindex) return appShell(page.path, heading, workspace(page));
+  const player = /^\/player\/[^/]+\/([^/]+)\/(about|games|events|news)$/.exec(page.path);
+  let header;
+  if (player && upstream) {
+    const person = upstream.schema.find(node => node['@type'] === 'Person' && typeof node.name === 'string' &&
+      URL.parse(node.url)?.origin === SITE && /^\/player\/[a-z0-9-]+\/[^/]+$/.test(URL.parse(node.url).pathname) &&
+      URL.parse(node.url).pathname.split('/')[3] === player[1]);
+    if (person) header = profileHeader(person, new URL(person.url), player[2], upstream.links);
+  }
+  if (listing && upstream) {
+    upstream.tables = [];
+    for (const path of upstream.links.keys()) {
+      if (path.startsWith('/player/') || path.startsWith('/chess-players/country/')) upstream.links.delete(path);
+    }
+  }
+  const content = publicContent(upstream, [heading, description]);
   const schema = upstream?.schema.length
     ? `<script type="application/ld+json">${JSON.stringify({ '@context': 'https://schema.org', '@graph': upstream.schema }).replaceAll('<', '\\u003c')}</script>`
     : '';
-  const links = upstream?.links.size ? `<nav aria-label="Related pages">${Array.from(upstream.links,
-    ([path, label]) => `<a href="${escape(path === '/' ? '.' : path.slice(1))}">${escape(label)}</a>`).join('')}</nav>` : '';
-  return `<main><nav aria-label="ChessEver"><a href="home">ChessEver</a></nav><h1>${escape(heading)}</h1>` +
-    `${description ? `<p>${escape(description)}</p>` : ''}${blocks.join('')}${links}</main>${schema}`;
+  const reading = /^\/(?:news\/|auxnews\/|about|faq|privacy-policy|terms-of-use|learn|use-cases)/.test(page.path);
+  const tag = reading ? 'article' : 'section';
+  return appShell(page.path, heading, rankingNav(page.path) + `<${tag}>` + (header || `<h1>${escape(heading)}</h1>`) +
+    (description ? `<p>${escape(description)}</p>` : '') +
+    listing + (reading ? cover(upstream?.hero) : '') + content + `</${tag}>`) + schema;
+}
+
+async function homePage(site, page) {
+  const params = new URLSearchParams({ filter: 'all', status: page.period, view: 'timeline', page: '0' });
+  const response = await site.fetch(new Request(`${SITE}/api/events/directory?${params}`, {
+    headers: { Accept: 'application/json' }, redirect: 'manual', signal: AbortSignal.timeout(3000),
+  }));
+  if (!response.ok || !response.headers.get('Content-Type')?.startsWith('application/json')) {
+    await response.body?.cancel();
+    return '';
+  }
+  const data = await boundedJson(response, 4_000_000);
+  if (!Array.isArray(data?.groups)) return '';
+  const links = ['past', 'current', 'upcoming'].map(period =>
+    `<a href="home?tab=${period}"${page.period === period ? ' aria-current="page"' : ''}>${period[0].toUpperCase() + period.slice(1)}</a>`
+  ).join('');
+  return appShell('/home', 'Home', '<h1>Home</h1>' +
+    `<nav class="tabs">${links}<a href="discovery">Discovery</a></nav>` +
+    (eventCards(data, page.period) || '<p>No events found.</p>'));
 }
 
 export async function loadPageDocument(site, page) {
   if (!site || !page.source) return preview(page);
+  if (page.period) {
+    const home = await homePage(site, page).catch(() => '');
+    if (home) return home;
+  }
+  const listing = rankingTable(site, page).catch(() => '');
   try {
     const signal = AbortSignal.timeout(8000);
     const read = (url) => site.fetch(new Request(url, { headers: { Accept: 'text/html' }, redirect: 'manual', signal }));
@@ -199,15 +344,15 @@ export async function loadPageDocument(site, page) {
       const next = location && URL.parse(location, page.source);
       await response.body?.cancel();
       if (next?.origin !== SITE || (!['/broadcast', '/events'].includes(next.pathname) &&
-          !pageDocument(new Request(next), next)?.source)) return preview(page);
+          !pageDocument(new Request(next), next)?.source)) return preview(page, null, await listing);
       response = await read(next);
     }
     if (!response.ok || !response.headers.get('Content-Type')?.startsWith('text/html')) {
       await response.body?.cancel();
-      return preview(page);
+      return preview(page, null, await listing);
     }
-    return preview(page, await readPublicPage(response, page.source, page.summaryOnly));
+    return preview(page, await readPublicPage(response, page.source, page.summaryOnly), await listing);
   } catch {
-    return preview(page);
+    return preview(page, null, await listing);
   }
 }
