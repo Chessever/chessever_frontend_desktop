@@ -506,6 +506,16 @@ id-based deep links, so `settings` and `search` cannot become event/game ids.
 
 The Events directory, event details, and legacy resolver read public data from the website’s `/api/events/` endpoints. Publish those endpoints before releasing a Flutter client that uses them. Game access is evaluated by the existing broadcast workspace.
 
+On chessever.com these requests go straight to the website binding. The
+`event-api` entry in `Server-Timing` measures time to upstream headers and
+preserves the website’s cache status. Both clients retry a transient detail
+failure once after 400 ms. If the first request is still pending after 12 seconds,
+they start the second then and let the original finish. Both share a 48-second
+deadline. Leaving cancels pending work after a short swipe handoff. Exact About
+and Schedule responses stay available for quick returns for 30 seconds
+(10 seconds during live play). A refresh failure keeps visible details and
+boards in place with a retry action. A missing event still shows as missing.
+
 One user action gets one browser entry, even when opening its tab and attaching
 its arguments update different providers. Entries retain exact per-tab identities
 and view state, not just tab ids. Back/Forward restores the board session as well

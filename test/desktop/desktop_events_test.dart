@@ -89,6 +89,273 @@ class _Stars extends FavoriteEventsNotifier {
 }
 
 void main() {
+  group('Event recovery', () {
+    setUpAll(loadPhoneFonts);
+    const path = '/events/fide-world-rapid-blitz-2026/about';
+    final location = parseEventLocation(Uri.parse(path))!;
+    final details = eventDetailsProvider(detailsForEvent(location));
+    final shots = Platform.environment['EVENT_SHOTS_DIR'];
+
+    http.Response page({
+      String title = 'FIDE World Rapid & Blitz 2026',
+      String state = 'upcoming',
+    }) => http.Response(
+      jsonEncode({
+        'card': {
+          'slug': location.slug,
+          'title': title,
+          'state': state,
+          'start': '2026-12-26',
+          'end': '2026-12-30',
+        },
+        'sections': ['about', 'players', 'schedule', 'news'],
+        'initialSection': 'about',
+        'entries': [
+          {
+            'title': 'Event overview',
+            'description':
+                'The world championships bring the top rapid and blitz players together for five days of chess.',
+          },
+          {
+            'group': 'facts',
+            'title': 'Format',
+            'description': 'Rapid and blitz',
+          },
+          {
+            'group': 'facts',
+            'title': 'Dates',
+            'description': 'December 26–30, 2026',
+          },
+        ],
+      }),
+      200,
+      headers: {'content-type': 'application/json; charset=utf-8'},
+    );
+
+    late List<Completer<http.Response>> requests;
+    late ProviderContainer container;
+    void createContainer() {
+      requests = [];
+      final client = MockClient((_) {
+        final response = Completer<http.Response>();
+        requests.add(response);
+        return response.future;
+      });
+      container = ProviderContainer(
+        overrides: [
+          desktopEventsReaderProvider.overrideWithValue(
+            DesktopEventsReader(client),
+          ),
+        ],
+      );
+    }
+
+    Future<void> mount(WidgetTester tester, Size size) async {
+      createContainer();
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = size;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      final id = openEventLocation(container, location);
+      await tester.pumpWidget(
+        UncontrolledProviderScope(
+          container: container,
+          child: MaterialApp(
+            theme: ThemeData.dark().copyWith(
+              textTheme: ThemeData.dark().textTheme.apply(fontFamily: 'Geist'),
+            ),
+            home: Scaffold(
+              body: RepaintBoundary(
+                key: phoneShotKey,
+                child: ColoredBox(
+                  color: const Color(0xff141416),
+                  child: CompactWebLayout(
+                    enabled: isCompactWebViewport(size),
+                    child: DesktopEventDetailPane(tabId: id),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pump();
+    }
+
+    for (final size in const [
+      Size(320, 568),
+      Size(390, 760),
+      Size(1280, 800),
+    ]) {
+      final width = size.width.toInt();
+      testWidgets('late details and failed refresh at ${width}px', (
+        tester,
+      ) async {
+        Future<void> capture(String state) async {
+          if (shots != null) {
+            await capturePhoneShot(tester, shots, '$width-$state');
+          }
+        }
+
+        await mount(tester, size);
+        expect(requests, hasLength(1));
+        expect(find.textContaining('Still loading'), findsNothing);
+        await tester.pump(const Duration(seconds: 4));
+        expect(find.textContaining('Still loading'), findsOneWidget);
+        await capture('slow');
+        await tester.pump(const Duration(seconds: 9));
+        expect(requests, hasLength(2));
+        expect(find.textContaining('Trying again'), findsOneWidget);
+        await capture('retry');
+        requests.last.complete(http.Response('', 503));
+        await tester.pump(const Duration(seconds: 9));
+        expect(find.text('Try again'), findsOneWidget);
+        await capture('waiting');
+        await tester.pump(const Duration(seconds: 22));
+        requests.first.complete(page());
+        await tester.pumpAndSettle();
+        expect(find.text('Event overview'), findsOneWidget);
+        expect(find.text('Try again'), findsNothing);
+        await capture('loaded');
+
+        container.invalidate(details);
+        container.read(details);
+        await tester.pump();
+        expect(requests, hasLength(3));
+        requests.last.complete(http.Response('', 502));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 450));
+        expect(requests, hasLength(4));
+        requests.last.complete(http.Response('', 503));
+        await tester.pumpAndSettle();
+        expect(find.text('Event overview'), findsOneWidget);
+        expect(find.textContaining('out of date'), findsOneWidget);
+        await capture('stale');
+        await tester.tap(find.text('Try again'));
+        await tester.pump();
+        expect(requests, hasLength(5));
+        expect(find.text('Event overview'), findsOneWidget);
+        requests.last.complete(page(title: 'Updated event'));
+        await tester.pumpAndSettle();
+        expect(find.text('Updated event'), findsOneWidget);
+        expect(find.textContaining('out of date'), findsNothing);
+        expect(container.read(desktopWebLocationProvider), path);
+        container.invalidate(details);
+        container.read(details);
+        await tester.pump();
+        requests.last.complete(http.Response('', 404));
+        await tester.pumpAndSettle();
+        expect(find.text('Event not found.'), findsOneWidget);
+        expect(find.text('Updated event'), findsNothing);
+        expect(find.text('Event overview'), findsNothing);
+        expect(find.text('Try again'), findsNothing);
+        await tester.pumpWidget(const SizedBox());
+        container.dispose();
+      });
+
+      testWidgets('restart and timeout recovery at ${width}px', (tester) async {
+        await mount(tester, size);
+        await tester.pump(const Duration(seconds: 21));
+        await tester.tap(find.text('Try again'));
+        await tester.pump();
+        expect(find.text('Try again'), findsNothing);
+        expect(requests, hasLength(3));
+        requests.first.complete(page(title: 'Obsolete'));
+        await tester.pump(const Duration(seconds: 49));
+        await tester.pumpAndSettle();
+        expect(find.text('Obsolete'), findsNothing);
+        expect(find.text('The event took too long to load.'), findsOneWidget);
+        if (shots != null) {
+          await capturePhoneShot(tester, shots, '$width-timeout');
+        }
+        await tester.tap(find.text('Try again'));
+        await tester.pump();
+        expect(requests, hasLength(5));
+        requests.last.complete(page());
+        await tester.pumpAndSettle();
+        expect(find.text('Event overview'), findsOneWidget);
+        expect(container.read(desktopWebLocationProvider), path);
+        await tester.pumpWidget(const SizedBox());
+        container.dispose();
+      });
+    }
+
+    testWidgets('abandoned detail requests stop before retrying', (
+      tester,
+    ) async {
+      createContainer();
+      final subscription = container.listen(details, (_, _) {});
+      await tester.pump();
+      subscription.close();
+      await tester.pump(const Duration(seconds: 15));
+      expect(container.exists(details), isFalse);
+      expect(requests, hasLength(1));
+      final next = container.listen(details, (_, _) {});
+      await tester.pump();
+      expect(requests, hasLength(2));
+      requests.first.complete(page(title: 'Old event'));
+      await tester.pump();
+      expect(next.read().isLoading, isTrue);
+      requests.last.complete(http.Response('', 404));
+      await tester.pump();
+      expect(next.read().requireValue, isNull);
+      next.close();
+      await tester.pump(Duration.zero);
+      expect(container.exists(details), isFalse);
+      container.dispose();
+    });
+
+    testWidgets('only the same information page survives a short return', (
+      tester,
+    ) async {
+      createContainer();
+      final schedule = eventDetailsProvider(
+        detailsForEvent(
+          parseEventLocation(Uri.parse('/events/${location.slug}/schedule'))!,
+        ),
+      );
+      final players = eventDetailsProvider(
+        detailsForEvent(
+          parseEventLocation(Uri.parse('/events/${location.slug}/players'))!,
+        ),
+      );
+      final other = eventDetailsProvider(
+        detailsForEvent(parseEventLocation(Uri.parse('$path?edition=2025'))!),
+      );
+      final original = container.listen(details, (_, _) {});
+      await tester.pump();
+      original.close();
+      await tester.pump(const Duration(milliseconds: 300));
+      final next = container.listen(details, (_, _) {});
+      expect(requests, hasLength(1));
+      requests.single.complete(page());
+      await tester.pump();
+      next.close();
+      await tester.pump(const Duration(seconds: 2));
+      expect(container.read(details).hasValue, isTrue);
+      for (final family in [other, schedule, players]) {
+        final subscription = container.listen(family, (_, _) {});
+        await tester.pump();
+        expect(subscription.read().isLoading, isTrue);
+        requests.last.complete(page(state: 'live'));
+        await tester.pump();
+        subscription.close();
+        await tester.pump(Duration.zero);
+      }
+      expect(requests, hasLength(4));
+      expect(container.exists(schedule), isTrue);
+      expect(container.exists(players), isFalse);
+      await tester.pump(const Duration(seconds: 11));
+      await tester.pump();
+      expect(container.exists(schedule), isFalse);
+      expect(container.exists(details), isTrue);
+      await tester.pump(const Duration(seconds: 18));
+      await tester.pump();
+      expect(container.exists(details), isFalse);
+      container.dispose();
+    });
+  });
+
   TestWidgetsFlutterBinding.ensureInitialized();
 
   test('a first visit between rounds uses recorded moves', () async {
@@ -1237,6 +1504,7 @@ void main() {
     bool startBroadcast = false,
     EventSection? openEarly,
     bool slowStandings = false,
+    bool failCatalog = false,
   }) async {
     await tester.binding.setSurfaceSize(
       phone ? const Size(320, 568) : const Size(1440, 1000),
@@ -1245,7 +1513,7 @@ void main() {
     final live = StreamController<List<String>>.broadcast();
     addTearDown(live.close);
     final resolver = Completer<http.Response>();
-    final catalog = Completer<http.Response>();
+    var catalog = Completer<http.Response>();
     final scores = Completer<http.Response>();
     final requests = <(String, String?)>[];
     Future<void> unmountBoards() async {
@@ -1517,6 +1785,19 @@ void main() {
     );
     expect(requests, [(tour.id, 'first')]);
 
+    if (failCatalog) {
+      catalog.complete(http.Response('', 503));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 500));
+      await tester.pump();
+      expect(tester.element(gamesPane), same(mountedGames));
+      expect(board.hitTestable(), findsOneWidget);
+      expect(find.textContaining('out of date'), findsOneWidget);
+      catalog = Completer<http.Response>();
+      await tester.tap(find.text('Try again'));
+      await tester.pump();
+      expect(tester.element(gamesPane), same(mountedGames));
+    }
     catalog.complete(
       http.Response(
         jsonEncode({
@@ -1764,6 +2045,10 @@ void main() {
   }
 
   for (final phone in [false, true]) {
+    testWidgets(
+      'Home boards survive a failed event lookup and retry (phone: $phone)',
+      (tester) => verifyEarlyBoards(tester, phone: phone, failCatalog: true),
+    );
     for (final section in [
       EventSection.about,
       EventSection.players,
