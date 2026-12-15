@@ -17,10 +17,12 @@ class EventPlayersView extends StatelessWidget {
     super.key,
     required this.players,
     required this.onOpen,
+    this.pending,
   });
 
   final EventPlayers players;
-  final ValueChanged<String> onOpen;
+  final void Function(EventPlayerSection, EventPlayer) onOpen;
+  final EventPlayer? pending;
 
   @override
   Widget build(BuildContext context) {
@@ -55,7 +57,11 @@ class EventPlayersView extends StatelessWidget {
                       child: Text(players.named!, style: _nameStyle),
                     ),
                   for (final section in players.sections)
-                    _PlayerSection(section: section, onOpen: onOpen),
+                    _PlayerSection(
+                      section: section,
+                      pending: pending,
+                      onOpen: (player) => onOpen(section, player),
+                    ),
                   if (players.note case final note?)
                     SliverToBoxAdapter(child: Text(note, style: _detailStyle)),
                 ],
@@ -101,9 +107,14 @@ class _Heading extends StatelessWidget {
 }
 
 class _PlayerSection extends StatelessWidget {
-  const _PlayerSection({required this.section, required this.onOpen});
+  const _PlayerSection({
+    required this.section,
+    required this.onOpen,
+    required this.pending,
+  });
   final EventPlayerSection section;
-  final ValueChanged<String> onOpen;
+  final ValueChanged<EventPlayer> onOpen;
+  final EventPlayer? pending;
 
   @override
   Widget build(BuildContext context) {
@@ -131,8 +142,11 @@ class _PlayerSection extends StatelessWidget {
               sliver: SliverList.separated(
                 itemCount: players.length,
                 itemBuilder:
-                    (_, index) =>
-                        _PlayerRow(player: players[index], onOpen: onOpen),
+                    (_, index) => _PlayerRow(
+                      player: players[index],
+                      onOpen: onOpen,
+                      loading: identical(pending, players[index]),
+                    ),
                 separatorBuilder:
                     (_, _) => const Padding(
                       padding: EdgeInsets.symmetric(horizontal: 12),
@@ -172,9 +186,14 @@ const _detailStyle = TextStyle(
 );
 
 class _PlayerRow extends StatelessWidget {
-  const _PlayerRow({required this.player, required this.onOpen});
+  const _PlayerRow({
+    required this.player,
+    required this.onOpen,
+    required this.loading,
+  });
   final EventPlayer player;
-  final ValueChanged<String> onOpen;
+  final ValueChanged<EventPlayer> onOpen;
+  final bool loading;
 
   @override
   Widget build(BuildContext context) {
@@ -219,6 +238,12 @@ class _PlayerRow extends StatelessWidget {
             child:
                 href == null
                     ? null
+                    : loading
+                    ? const Icon(
+                      FIcons.ellipsis,
+                      size: 14,
+                      color: kPrimaryColor,
+                    )
                     : const Icon(
                       FIcons.chevronRight,
                       size: 14,
@@ -238,8 +263,8 @@ class _PlayerRow extends StatelessWidget {
       return Semantics(label: label, excludeSemantics: true, child: row);
     }
     return DesktopTappable(
-      semanticsLabel: 'Open profile, $label',
-      onPress: () => onOpen(href),
+      semanticsLabel: 'Open player, $label',
+      onPress: () => onOpen(player),
       borderRadius: BorderRadius.circular(8),
       hoverColor: kBlack3Color,
       child: ExcludeSemantics(

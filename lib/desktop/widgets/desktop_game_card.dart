@@ -17,6 +17,7 @@ import 'package:chessever/desktop/widgets/desktop_scroll_controller.dart'
 import 'package:chessever/desktop/widgets/desktop_endgame_board_overlay.dart';
 import 'package:chessever/desktop/widgets/desktop_like_count_heart.dart';
 import 'package:chessever/desktop/widgets/desktop_locked_content.dart';
+import 'package:chessever/desktop/widgets/desktop_tappable.dart';
 import 'package:chessever/desktop/widgets/game_card_data.dart';
 import 'package:chessever/desktop/widgets/phone_card_player_row.dart';
 import 'package:chessever/desktop/widgets/phone_board_settings.dart';
@@ -46,6 +47,50 @@ import 'package:chessever/widgets/backfilled_federation_flag.dart';
 export 'package:chessever/desktop/widgets/phone_board_settings.dart';
 
 part 'phone_game_card.dart';
+
+/// Only the tournament grid supplies these actions. The same card in Today,
+/// search or a library keeps its single tap target.
+class GameCardPlayerActions extends InheritedWidget {
+  const GameCardPlayerActions({
+    super.key,
+    required this.open,
+    required super.child,
+  });
+
+  final ValueChanged<bool> open;
+
+  static Widget link(
+    BuildContext context, {
+    required bool isWhite,
+    required String name,
+    required Widget child,
+  }) {
+    if (name.isEmpty ||
+        context.getInheritedWidgetOfExactType<GameCardPlayerActions>() ==
+            null) {
+      return child;
+    }
+    return DesktopTappable(
+      semanticsLabel: 'Open $name',
+      hoverColor: kPrimaryColor.withValues(alpha: 0.12),
+      borderRadius: BorderRadius.circular(4),
+      onPress: () {
+        final card =
+            context
+                .findAncestorStateOfType<_DesktopGameCardGestureRegionState>();
+        if (card?._openInNewTabIfRequested() == true) return;
+        // Read at tap time so a memoized card sees fresh event data.
+        context.getInheritedWidgetOfExactType<GameCardPlayerActions>()?.open(
+          isWhite,
+        );
+      },
+      child: child,
+    );
+  }
+
+  @override
+  bool updateShouldNotify(GameCardPlayerActions oldWidget) => false;
+}
 
 const String _kStartFen =
     'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1';
@@ -302,11 +347,14 @@ class _DesktopGameCardGestureRegionState
     _tapDownInNewTab = false;
   }
 
+  bool _openInNewTabIfRequested() {
+    if (!_consumeNewTabIntent()) return false;
+    widget.onOpenInBackground();
+    return true;
+  }
+
   void _handleTap() {
-    if (_consumeNewTabIntent()) {
-      widget.onOpenInBackground();
-      return;
-    }
+    if (_openInNewTabIfRequested()) return;
     widget.onTap?.call();
   }
 
@@ -1034,12 +1082,17 @@ class _ListPlayerUnit extends StatelessWidget {
           const SizedBox(width: 5),
         ],
         Flexible(
-          child: DesktopCompactPlayerNameText(
+          child: GameCardPlayerActions.link(
+            context,
+            isWhite: isWhite,
             name: name,
-            textAlign: mirrored ? TextAlign.right : TextAlign.left,
-            style: _kListText.copyWith(
-              color: lost ? kWhiteColor.withValues(alpha: 0.55) : kWhiteColor,
-              fontWeight: won ? FontWeight.w700 : FontWeight.w600,
+            child: DesktopCompactPlayerNameText(
+              name: name,
+              textAlign: mirrored ? TextAlign.right : TextAlign.left,
+              style: _kListText.copyWith(
+                color: lost ? kWhiteColor.withValues(alpha: 0.55) : kWhiteColor,
+                fontWeight: won ? FontWeight.w700 : FontWeight.w600,
+              ),
             ),
           ),
         ),
@@ -1333,12 +1386,17 @@ class _CardPlayerLine extends StatelessWidget {
             child: Row(
               children: [
                 Flexible(
-                  child: DesktopCompactPlayerNameText(
+                  child: GameCardPlayerActions.link(
+                    context,
+                    isWhite: isWhite,
                     name: name,
-                    style: TextStyle(
-                      color: nameColor,
-                      fontSize: 13,
-                      fontWeight: won ? FontWeight.w700 : FontWeight.w600,
+                    child: DesktopCompactPlayerNameText(
+                      name: name,
+                      style: TextStyle(
+                        color: nameColor,
+                        fontSize: 13,
+                        fontWeight: won ? FontWeight.w700 : FontWeight.w600,
+                      ),
                     ),
                   ),
                 ),
@@ -1867,16 +1925,21 @@ class _PlayerRow extends StatelessWidget {
               // Only the name yields when a narrow card needs space for the
               // adjacent recorded rating and the trailing clock/result.
               Flexible(
-                child: Text(
-                  displayName.isEmpty ? 'Unknown' : displayName,
-                  maxLines: 1,
-                  softWrap: false,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    color: kWhiteColor,
-                    fontSize: compact ? 11.5 : 14,
-                    fontWeight: FontWeight.w600,
-                    letterSpacing: 0.05,
+                child: GameCardPlayerActions.link(
+                  context,
+                  isWhite: isWhite,
+                  name: displayName,
+                  child: Text(
+                    displayName.isEmpty ? 'Unknown' : displayName,
+                    maxLines: 1,
+                    softWrap: false,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      color: kWhiteColor,
+                      fontSize: compact ? 11.5 : 14,
+                      fontWeight: FontWeight.w600,
+                      letterSpacing: 0.05,
+                    ),
                   ),
                 ),
               ),

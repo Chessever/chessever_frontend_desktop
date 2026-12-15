@@ -330,6 +330,46 @@ void main() {
     ]);
   });
 
+  testWidgets(
+    'the same player keeps independent performance cards by section and a separate search profile',
+    (tester) async {
+      const player = PlayerStandingModel(
+        name: 'Test player',
+        fideId: 101,
+        title: 'GM',
+        countryCode: 'NOR',
+        score: 2500,
+        scoreChange: 0,
+        matchScore: null,
+      );
+      late WidgetRef ref;
+      await tester.pumpWidget(
+        ProviderScope(
+          child: Consumer(
+            builder: (_, r, _) {
+              ref = r;
+              return const SizedBox.shrink();
+            },
+          ),
+        ),
+      );
+      String open(String id) =>
+          openEventPlayerScoreCard(ref, player, tourId: id, broadcast: null);
+      final first = open('rapid');
+      final second = open('blitz');
+      final profile = openPlayerProfile(
+        ref,
+        const PlayerProfileArgs(playerName: 'Test player', fideId: 101),
+      );
+      expect(ref.read(desktopTabsProvider).active?.kind, TabKind.playerProfile);
+      expect({first, second, profile}, hasLength(3));
+      expect(open('rapid'), first);
+      final cards = ref.read(playerScoreCardContextByTabIdProvider);
+      expect(cards[first]?.tourId, 'rapid');
+      expect(cards[second]?.tourId, 'blitz');
+    },
+  );
+
   test('board player taps require event context for score card routing', () {
     expect(boardPlayerTapEventContextGame(null), isNull);
     expect(boardPlayerTapEventContextGame(_game(tourId: '')), isNull);

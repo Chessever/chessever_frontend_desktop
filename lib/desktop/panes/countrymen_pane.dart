@@ -533,7 +533,8 @@ class _CountryEventTileState extends ConsumerState<_CountryEventTile> {
 
   Future<void> _toggleFavorite() async {
     if (needsWebAccount &&
-        (!await requestWebAccount(context, 'save favorite events') || !mounted)) {
+        (!await requestWebAccount(context, 'save favorite events') ||
+            !mounted)) {
       return;
     }
     final event = widget.event;
@@ -864,7 +865,7 @@ class _CountrymenPlayersListState
   }
 }
 
-enum _PlayerContextAction { profile, scoreCard, favorite }
+enum _PlayerContextAction { profile, favorite }
 
 class _CountryPlayerTile extends ConsumerStatefulWidget {
   const _CountryPlayerTile({
@@ -905,10 +906,6 @@ class _CountryPlayerTileState extends ConsumerState<_CountryPlayerTile> {
     );
   }
 
-  void _openScoreCard() {
-    openPlayerScoreCard(ref, widget.player, fromTournamentContext: false);
-  }
-
   Future<void> _showContextMenu(Offset position) async {
     final picked = await showDesktopContextMenu<_PlayerContextAction>(
       context: context,
@@ -919,11 +916,6 @@ class _CountryPlayerTileState extends ConsumerState<_CountryPlayerTile> {
           value: _PlayerContextAction.profile,
           icon: Icons.person_outline_rounded,
           label: 'Open profile',
-        ),
-        const DesktopContextMenuItem(
-          value: _PlayerContextAction.scoreCard,
-          icon: Icons.badge_outlined,
-          label: 'Open score card',
         ),
         const DesktopContextMenuDivider(),
         DesktopContextMenuItem(
@@ -941,8 +933,6 @@ class _CountryPlayerTileState extends ConsumerState<_CountryPlayerTile> {
     switch (picked) {
       case _PlayerContextAction.profile:
         _openProfile();
-      case _PlayerContextAction.scoreCard:
-        _openScoreCard();
       case _PlayerContextAction.favorite:
         await widget.onFavoriteTap();
     }

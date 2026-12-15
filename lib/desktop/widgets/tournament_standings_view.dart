@@ -28,13 +28,10 @@ import 'package:chessever/desktop/widgets/phone_standing_row.dart';
 import 'package:chessever/desktop/widgets/spring_scroll_physics.dart';
 import 'package:chessever/desktop/widgets/tournament_games_view.dart'
     show openTournamentGameTab;
-import 'package:chessever/screens/player_profile/player_profile_data_source.dart';
 import 'package:chessever/services/fide_photo_service.dart';
 import 'package:chessever/screens/standings/player_standing_model.dart';
-import 'package:chessever/screens/standings/score_card_screen.dart'
-    show
-        scoreCardGamesContextProvider,
-        scoreCardPlayerProfileDataSourceProvider;
+import 'package:chessever/screens/tour_detail/provider/tour_detail_mode_provider.dart'
+    show selectedBroadcastModelProvider;
 import 'package:chessever/screens/tour_detail/games_tour/models/games_tour_model.dart';
 import 'package:chessever/screens/tour_detail/games_tour/providers/knockout_tournament_state_provider.dart';
 import 'package:chessever/screens/tour_detail/player_tour/player_tour_screen_provider.dart';
@@ -917,10 +914,12 @@ class TournamentStandingsView extends HookConsumerWidget {
   }
 
   void _openScoreCard(WidgetRef ref, PlayerStandingModel player) {
-    ref.read(scoreCardGamesContextProvider.notifier).state = null;
-    ref.read(scoreCardPlayerProfileDataSourceProvider.notifier).state =
-        PlayerProfileDataSource.supabase;
-    openPlayerScoreCard(ref, player, fromTournamentContext: true);
+    openEventPlayerScoreCard(
+      ref,
+      player,
+      tourId: tournamentId,
+      broadcast: ref.read(selectedBroadcastModelProvider),
+    );
   }
 
   void _openGame(

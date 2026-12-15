@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/services.dart';
@@ -13,12 +14,19 @@ import 'package:chessever/desktop/shell/compact_web_layout.dart';
 import 'package:chessever/desktop/shell/phone_web_home.dart';
 import 'package:chessever/desktop/state/active_player.dart';
 import 'package:chessever/desktop/state/desktop_tabs.dart';
+import 'package:chessever/desktop/services/desktop_web_location.dart';
+import 'package:chessever/desktop/widgets/player_score_card_view.dart';
+import 'package:chessever/repository/supabase/group_broadcast/group_broadcast.dart';
+import 'package:chessever/repository/supabase/group_broadcast/group_tour_repository.dart';
+import 'package:chessever/screens/tour_detail/games_tour/models/games_tour_model.dart';
+import 'package:chessever/screens/tour_detail/official_round_results_provider.dart';
 import 'package:chessever/repository/gamebase/memorial_player_local_search.dart';
 import 'package:chessever/repository/supabase/chess_player/chess_player_repository.dart';
 import 'package:chessever/theme/app_theme.dart';
 import 'package:chessever/widgets/federation_flag.dart';
 
 import 'support/phone_screenshots.dart';
+import 'event_player_board_scope_test.dart' as fixtures;
 
 // Set PHONE_SHOTS_DIR to an output folder, then run
 // flutter test --no-pub test/desktop/event_players_test.dart
@@ -85,25 +93,70 @@ class _Profiles implements ChessPlayerRepository {
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
 
+class _Groups implements GroupBroadcastRepository {
+  @override
+  Future<GroupBroadcast> getGroupBroadcastById(String id) async =>
+      GroupBroadcast(
+        id: 'winter',
+        name: 'Winter Invitational',
+        createdAt: DateTime(2026),
+        search: [],
+      );
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+class _EventGames extends EventPlayerGamesNotifier {
+  _EventGames(this.load);
+  final Future<List<GamesTourModel>> Function(EventPlayerGamesKey) load;
+
+  @override
+  Future<List<GamesTourModel>> build(EventPlayerGamesKey arg) => load(arg);
+}
+
+GamesTourModel _game(EventPlayerGamesKey key) {
+  final game = fixtures.model(1);
+  return game.copyWith(
+    tourId: key.tourId,
+    whitePlayer: game.whitePlayer.copyWith(
+      name: key.playerName,
+      fideId: key.fideId,
+    ),
+  );
+}
+
 Future<ProviderContainer> _event(
   WidgetTester tester,
   Size size, {
   bool fromGames = false,
   bool legacy = false,
+  Future<List<GamesTourModel>> Function(EventPlayerGamesKey)? load,
 }) async {
   await tester.binding.setSurfaceSize(size);
   addTearDown(() => tester.binding.setSurfaceSize(null));
   final container = ProviderContainer(
     overrides: [
       chessPlayerRepositoryProvider.overrideWithValue(_Profiles()),
+      if (load != null) ...[
+        groupBroadcastRepositoryProvider.overrideWithValue(_Groups()),
+        eventPlayerGamesProvider.overrideWith(() => _EventGames(load)),
+        officialRoundResultsProvider.overrideWith((_, _) async => []),
+      ],
       eventDetailsProvider.overrideWith(
         (_, request) async => EventDetails({
           'card': {
             'slug': 'invitational',
             'title': 'Winter Invitational',
             'location': 'London, England',
-            'state': 'upcoming',
+            'state': load == null ? 'upcoming' : 'current',
           },
+          if (load != null) 'tour': 'Other001',
+          if (load != null)
+            'tours': [
+              {'id': 'Other001', 'title': 'Challengers'},
+              {'id': 'Main0001', 'title': 'Winter Invitational | Masters'},
+            ],
           'sections': [
             'about',
             'games',
@@ -177,6 +230,86 @@ void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   final shots = Platform.environment['PHONE_SHOTS_DIR'];
   if (shots != null) setUpAll(loadPhoneFonts);
+
+  for (final size in [const Size(390, 664), const Size(1280, 920)]) {
+    testWidgets(
+      'cold roster opens the verified section for a player at $size',
+      (tester) async {
+        final calls = <EventPlayerGamesKey>[];
+        final container = await _event(
+          tester,
+          size,
+          load: (key) async {
+            calls.add(key);
+            return [_game(key)];
+          },
+        );
+        final before = container.read(desktopTabsProvider).activeId!;
+        expect(calls, isEmpty);
+        await tester.tap(find.text('Magnus Carlsen'));
+        await tester.pumpAndSettle();
+        expect(calls.single.tourId, 'Main0001');
+        expect(calls.single.fideId, 1503014);
+        final tab = container.read(desktopTabsProvider).active!;
+        expect(tab.kind, TabKind.playerScoreCard);
+        final source =
+            container.read(playerScoreCardContextByTabIdProvider)[tab.id]!;
+        expect(source.tourId, 'Main0001');
+        expect(source.selectedBroadcast?.id, 'winter');
+        expect(source.gamesContext?.single.tourId, 'Main0001');
+        expect(
+          container.read(desktopWebLocationProvider),
+          endsWith('/Main0001/player/1503014'),
+        );
+        container.read(desktopTabsProvider.notifier).activate(before);
+        await tester.pumpAndSettle();
+        expect(
+          container.read(desktopWebLocationProvider),
+          '/events/invitational/players?edition=2026',
+        );
+      },
+    );
+  }
+
+  testWidgets('a published player without results still opens a profile', (
+    tester,
+  ) async {
+    final container = await _event(
+      tester,
+      const Size(390, 664),
+      load: (_) async => [],
+    );
+    await tester.tap(find.text('Magnus Carlsen'));
+    await tester.pump(const Duration(milliseconds: 220));
+    await tester.pumpAndSettle();
+    expect(
+      container.read(desktopTabsProvider).active!.kind,
+      TabKind.playerProfile,
+    );
+  });
+
+  testWidgets('leaving and returning cancels a pending roster tap', (
+    tester,
+  ) async {
+    final pending = Completer<List<GamesTourModel>>();
+    final container = await _event(
+      tester,
+      const Size(390, 664),
+      load: (_) => pending.future,
+    );
+    final before = container.read(desktopTabsProvider).activeId!;
+    await tester.tap(find.text('Magnus Carlsen'));
+    await tester.pump();
+    final tabs = container.read(desktopTabsProvider.notifier);
+    tabs.open(TabKind.players);
+    await tester.pump();
+    tabs.activate(before);
+    pending.complete([]);
+    await tester.pump(const Duration(milliseconds: 220));
+    await tester.pumpAndSettle();
+    expect(container.read(desktopTabsProvider).activeId, before);
+    expect(container.read(playerScoreCardByTabIdProvider), isEmpty);
+  });
 
   for (final (size, name) in [
     (const Size(320, 568), '320'),
@@ -309,7 +442,7 @@ void main() {
           builder:
               (_, _) => EventPlayersView(
                 players: players,
-                onOpen: (_) => fail('No links'),
+                onOpen: (_, _) => fail('No links'),
               ),
         ),
       );
@@ -340,7 +473,7 @@ void main() {
           builder:
               (_, _) => EventPlayersView(
                 players: players,
-                onOpen: (_) => fail('No links'),
+                onOpen: (_, _) => fail('No links'),
               ),
         ),
       );
@@ -390,7 +523,10 @@ void main() {
         builder:
             (_, _) => FocusScope(
               autofocus: true,
-              child: EventPlayersView(players: records, onOpen: opened.add),
+              child: EventPlayersView(
+                players: records,
+                onOpen: (_, player) => opened.add(player.href!),
+              ),
             ),
       ),
     );

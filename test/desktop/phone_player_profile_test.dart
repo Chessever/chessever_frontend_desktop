@@ -10,6 +10,7 @@ import 'package:chessever/desktop/shell/compact_web_layout.dart';
 import 'package:chessever/desktop/shell/compact_web_chrome.dart';
 import 'package:chessever/desktop/shell/phone_web_home.dart';
 import 'package:chessever/desktop/state/active_player.dart';
+import 'package:chessever/desktop/state/active_tournament.dart';
 import 'package:chessever/desktop/state/desktop_tabs.dart';
 import 'package:chessever/desktop/state/player_workspace.dart';
 import 'package:chessever/desktop/widgets/botvinnik/botvinnik_launch_button.dart';
@@ -17,6 +18,7 @@ import 'package:chessever/desktop/widgets/player_profile_view.dart';
 import 'package:chessever/providers/favorite_players_provider.dart';
 import 'package:chessever/providers/player_backfill_provider.dart';
 import 'package:chessever/repository/favorites/models/favorite_player.dart';
+import 'package:chessever/screens/group_event/model/tour_event_card_model.dart';
 import 'package:chessever/screens/player_profile/provider/player_profile_provider.dart';
 import 'package:chessever/screens/player_profile/player_profile_data_source.dart';
 import 'package:chessever/screens/tour_detail/games_tour/models/games_tour_model.dart';
@@ -160,6 +162,8 @@ Future<void> _profile(
   List<String> actions, {
   String name = 'Carlsen, Magnus',
   bool empty = false,
+  Map<String, GroupEventCardModel> eventCards = const {},
+  List<PlayerEventData> moreEvents = const [],
   Future<PlayerEditorial> Function()? loadEditorial,
 }) async {
   tester.view.devicePixelRatio = 1;
@@ -205,7 +209,7 @@ Future<void> _profile(
         twicPlayerStatsProvider.overrideWith(
           (_, _) async => empty ? null : _analytics,
         ),
-        playerTwicEventCardsProvider.overrideWith((_, _) async => {}),
+        playerTwicEventCardsProvider.overrideWith((_, _) async => eventCards),
         playerEventsKeyProvider.overrideWith(
           (_, _) async => [
             if (!empty)
@@ -218,6 +222,7 @@ Future<void> _profile(
                 endDate: DateTime(2026, 1, 26),
                 dominantTimeControl: 'Classical',
               ),
+            ...moreEvents,
           ],
         ),
         playerEditorialProvider.overrideWith(
@@ -382,6 +387,67 @@ Future<void> _profile(
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   setUpAll(loadPhoneFonts);
+  for (final size in [const Size(390, 664), const Size(1280, 900)]) {
+    testWidgets('recent tournament opens its own broadcast at $size', (
+      tester,
+    ) async {
+      const covered = GroupEventCardModel(
+        id: 'group-id',
+        title: 'Autumn Open',
+        dates: '',
+        maxAvgElo: 2700,
+        timeUntilStart: '',
+        tourEventCategory: TourEventCategory.completed,
+        timeControl: 'Classical',
+        startDate: null,
+        endDate: null,
+      );
+      await _profile(
+        tester,
+        size,
+        [],
+        moreEvents: const [
+          PlayerEventData(
+            tourId: 'Autumn Open',
+            tourName: 'Autumn Open',
+            gamesPlayed: 7,
+          ),
+        ],
+        eventCards: const {'Autumn Open': covered},
+      );
+      final container = ProviderScope.containerOf(
+        tester.element(find.byType(PlayerProfileView)),
+        listen: false,
+      );
+      final scroll =
+          Scrollable.of(tester.element(find.text('Rating history'))).position;
+      scroll.jumpTo(scroll.maxScrollExtent);
+      await tester.pump();
+      await tester.tap(find.text('Invitational'));
+      await tester.pump();
+      expect(container.read(activeTournamentProvider), isNull);
+      expect(find.text('Recent tournaments'), findsOneWidget);
+      await tester.tap(find.text('Autumn Open'));
+      await tester.pump();
+      expect(container.read(activeTournamentProvider), covered);
+      expect(container.read(activeTabKindProvider), TabKind.tournamentDetail);
+      expect(find.text('Recent tournaments'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+  }
+
+  testWidgets('View all still opens the profile Events section', (
+    tester,
+  ) async {
+    await _profile(tester, const Size(390, 664), []);
+    await tester.ensureVisible(find.text('View all'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('View all'));
+    await tester.pumpAndSettle();
+    expect(find.text('Recent tournaments'), findsNothing);
+    expect(find.text('Invitational'), findsOneWidget);
+  });
+
   testWidgets('an empty phone profile still has Back', (tester) async {
     await tester.binding.setSurfaceSize(const Size(390, 664));
     addTearDown(() => tester.binding.setSurfaceSize(null));

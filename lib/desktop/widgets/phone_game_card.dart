@@ -91,14 +91,25 @@ class _PhoneBoard extends StatelessWidget {
     final showRail =
         showEvaluationBar && (data.hasStarted || data.status.isFinished);
     final rail = showRail ? PhoneCardMetrics.gaugeWidth(grid) : 0.0;
-    Widget player(bool top) => PhoneCardPlayerRow(
-      data: data,
-      grid: grid,
-      isWhite: top ? topIsWhite : !topIsWhite,
-      showEvaluationBar: showRail,
-      locked: lockedReason != null,
-      pinned: top && pinned,
-    );
+    Widget player(bool top) {
+      final white = top ? topIsWhite : !topIsWhite;
+      return PhoneCardPlayerRow(
+        data: data,
+        grid: grid,
+        isWhite: white,
+        showEvaluationBar: showRail,
+        locked: lockedReason != null,
+        pinned: top && pinned,
+        labelBuilder:
+            (label) => GameCardPlayerActions.link(
+              context,
+              isWhite: white,
+              name: white ? data.whiteName : data.blackName,
+              child: label,
+            ),
+      );
+    }
+
     return LayoutBuilder(
       builder: (context, constraints) {
         final side = math.min(
@@ -220,7 +231,7 @@ class _PhonePairing extends StatelessWidget {
   final bool allowStockfishFallback;
   final String? lockedReason;
 
-  Widget _player(bool white) {
+  Widget _player(BuildContext context, bool white) {
     final name = desktopTablePlayerValue(
       white ? data.whiteName : data.blackName,
     );
@@ -235,15 +246,20 @@ class _PhonePairing extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.start,
         mainAxisAlignment: MainAxisAlignment.center,
         children: [
-          Text(
-            name.isEmpty ? 'Unknown' : name,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: const TextStyle(
-              color: kBlackColor,
-              fontSize: 11,
-              height: 1.16,
-              fontWeight: FontWeight.w500,
+          GameCardPlayerActions.link(
+            context,
+            isWhite: white,
+            name: name,
+            child: Text(
+              name.isEmpty ? 'Unknown' : name,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(
+                color: kBlackColor,
+                fontSize: 11,
+                height: 1.16,
+                fontWeight: FontWeight.w500,
+              ),
             ),
           ),
           const SizedBox(height: 4),
@@ -375,7 +391,7 @@ class _PhonePairing extends StatelessWidget {
                   ),
                   child: Row(
                     children: [
-                      _player(left),
+                      _player(context, left),
                       SizedBox(
                         width: 110,
                         child: Center(
@@ -385,7 +401,7 @@ class _PhonePairing extends StatelessWidget {
                           ),
                         ),
                       ),
-                      _player(!left),
+                      _player(context, !left),
                     ],
                   ),
                 ),

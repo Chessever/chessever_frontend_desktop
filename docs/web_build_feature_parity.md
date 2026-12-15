@@ -336,6 +336,15 @@ Swipe across a row to change tabs or tap it to open a scorecard. Detailed
 table in the event menu restores the wider view with round results and
 tiebreaks. Horizontal drags there scroll the table.
 
+Player search, rankings, Favorites and Countrymen open full profiles.
+An event's Players, Standings and game names open performance cards scoped
+to that tournament section. Published rosters use the verified FIDE link
+and fall back to the profile for upcoming events or unavailable results.
+The compact card puts the summary and round results in one scroll view
+with Back and a link to the profile. In profile Overview, a recent
+tournament opens its matching broadcast. Only View all opens the Events
+section. Unmatched archive rows stay informational.
+
 Games opens the linked round first, otherwise the live round when one
 exists. Other rounds can be expanded without leaving the page. The view
 button cycles between a two-column board grid, larger boards and compact

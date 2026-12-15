@@ -2262,7 +2262,6 @@ class _RightPane extends ConsumerWidget {
                     PlayerProfileSection.events => _EventsBody(
                       activeKey: activeKey,
                       fideId: fideId,
-                      dataSource: dataSource,
                       isActive: currentTab == PlayerProfileSection.events,
                     ),
                     PlayerProfileSection.news => PlayerRelatedNewsView(
@@ -2579,7 +2578,6 @@ class _AboutBody extends ConsumerWidget {
             );
     final analytics = analyticsAsync.valueOrNull;
     final phone = isCompactWebLayout(context);
-    final eventsAsync = ref.watch(playerEventsKeyProvider(activeKey));
     final historyAsync =
         fideId != null && fideId! > 0
             ? ref.watch(fideRatingHistoryProvider(fideId!))
@@ -2595,8 +2593,11 @@ class _AboutBody extends ConsumerWidget {
         selectedResult: state.playerResultFilter,
         selectedColor: state.filter.color,
         selectedEco: state.filter.eco,
-        recentEvents: eventsAsync.valueOrNull ?? const [],
-        eventsLoading: eventsAsync.isLoading,
+        recentEventsPanel: _RecentEventsPanel(
+          activeKey: activeKey,
+          fideId: fideId,
+          onShowAll: onShowEvents,
+        ),
         onSelectResult: (filter) {
           final next =
               state.playerResultFilter == filter
@@ -2626,7 +2627,6 @@ class _AboutBody extends ConsumerWidget {
               .read(playerProfileGamesKeyProvider(activeKey).notifier)
               .mergeFilter(eco: next);
         },
-        onShowEvents: onShowEvents,
       );
     } else if (analyticsAsync.hasError ||
         (state.error != null && state.allGames.isEmpty)) {
@@ -2801,12 +2801,10 @@ class _OverviewDashboard extends StatelessWidget {
     required this.selectedResult,
     required this.selectedColor,
     required this.selectedEco,
-    required this.recentEvents,
-    required this.eventsLoading,
+    required this.recentEventsPanel,
     required this.onSelectResult,
     required this.onSelectColor,
     required this.onSelectEco,
-    required this.onShowEvents,
   });
 
   final PlayerAnalytics analytics;
@@ -2816,12 +2814,10 @@ class _OverviewDashboard extends StatelessWidget {
   final PlayerResultFilter selectedResult;
   final GameColorFilter selectedColor;
   final GameEcoFilter selectedEco;
-  final List<PlayerEventData> recentEvents;
-  final bool eventsLoading;
+  final Widget recentEventsPanel;
   final ValueChanged<PlayerResultFilter> onSelectResult;
   final ValueChanged<GameColorFilter> onSelectColor;
   final ValueChanged<String> onSelectEco;
-  final VoidCallback onShowEvents;
 
   @override
   Widget build(BuildContext context) {
@@ -2894,11 +2890,6 @@ class _OverviewDashboard extends StatelessWidget {
           selected: selectedEco,
           onSelect: onSelectEco,
         );
-        final recentEventsPanel = _RecentEventsPanel(
-          events: recentEvents,
-          loading: eventsLoading,
-          onShowAll: onShowEvents,
-        );
         final lower =
             wide
                 ? Row(
@@ -2927,26 +2918,43 @@ class _OverviewDashboard extends StatelessWidget {
   }
 }
 
-class _RecentEventsPanel extends StatelessWidget {
+// Archive events can have titles as IDs. Only open confirmed broadcasts,
+// using the same lookup for Overview, Games and Events.
+Map<String, GroupEventCardModel> _profileEventCards(
+  WidgetRef ref,
+  PlayerProfileKey key,
+  int? fideId,
+) {
+  if (key.source == PlayerProfileDataSource.twic) {
+    return ref.watch(playerTwicEventCardsProvider(key)).valueOrNull ?? const {};
+  }
+  if (fideId == null || fideId <= 0) return const {};
+  return ref.watch(playerEventCardsProvider(fideId)).valueOrNull ?? const {};
+}
+
+class _RecentEventsPanel extends ConsumerWidget {
   const _RecentEventsPanel({
-    required this.events,
-    required this.loading,
+    required this.activeKey,
+    required this.fideId,
     required this.onShowAll,
   });
 
-  final List<PlayerEventData> events;
-  final bool loading;
+  final PlayerProfileKey activeKey;
+  final int? fideId;
   final VoidCallback onShowAll;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
+    final result = ref.watch(playerEventsKeyProvider(activeKey));
+    final events = result.valueOrNull ?? const [];
     final visible = events.take(4).toList(growable: false);
+    final cards = _profileEventCards(ref, activeKey, fideId);
     return _OverviewPanel(
       title: 'Recent tournaments',
       actionLabel: events.isEmpty ? null : 'View all',
       onAction: events.isEmpty ? null : onShowAll,
       child:
-          loading && visible.isEmpty
+          result.isLoading && visible.isEmpty
               ? const _CompactLoadingRow(label: 'Loading tournaments…')
               : visible.isEmpty
               ? const _CompactEmptyRow(label: 'No tournaments on file yet.')
@@ -2954,7 +2962,13 @@ class _RecentEventsPanel extends StatelessWidget {
                 children: [
                   for (var i = 0; i < visible.length; i++) ...[
                     if (i > 0) const SizedBox(height: 5),
-                    _RecentEventRow(event: visible[i], onTap: onShowAll),
+                    _RecentEventRow(
+                      event: visible[i],
+                      onTap: switch (cards[visible[i].tourId]) {
+                        final card? => () => setActiveTournament(ref, card),
+                        null => null,
+                      },
+                    ),
                   ],
                 ],
               ),
@@ -2966,7 +2980,7 @@ class _RecentEventRow extends StatefulWidget {
   const _RecentEventRow({required this.event, required this.onTap});
 
   final PlayerEventData event;
-  final VoidCallback onTap;
+  final VoidCallback? onTap;
 
   @override
   State<_RecentEventRow> createState() => _RecentEventRowState();
@@ -2980,8 +2994,9 @@ class _RecentEventRowState extends State<_RecentEventRow> {
     final games = widget.event.gamesPlayed;
     final score = widget.event.score;
     return ClickCursor(
+      enabled: widget.onTap != null,
       child: MouseRegion(
-        onEnter: (_) => setState(() => _hover = true),
+        onEnter: (_) => setState(() => _hover = widget.onTap != null),
         onExit: (_) => setState(() => _hover = false),
         child: GestureDetector(
           behavior: HitTestBehavior.opaque,
@@ -3055,6 +3070,14 @@ class _RecentEventRowState extends State<_RecentEventRow> {
                     ),
                   ),
                 ),
+                if (widget.onTap != null) ...[
+                  const SizedBox(width: 6),
+                  const Icon(
+                    Icons.chevron_right_rounded,
+                    size: 16,
+                    color: kWhiteColor70,
+                  ),
+                ],
               ],
             ),
           ),
@@ -4739,16 +4762,14 @@ class _GamesBodyState extends ConsumerState<_GamesBody> {
 
     final viewMode = ref.watch(gamesListViewModeProvider);
     final layout = viewMode.desktopLayout;
-    final eventCardsAsync =
-        widget.dataSource == PlayerProfileDataSource.twic
-            ? ref.watch(playerTwicEventCardsProvider(widget.activeKey))
-            : widget.activeKey.fideId != null
-            ? ref.watch(playerEventCardsProvider(widget.activeKey.fideId!))
-            : const AsyncValue<Map<String, GroupEventCardModel>>.data({});
     final eventsAsync = ref.watch(playerEventsKeyProvider(widget.activeKey));
     final sections = _buildEventSections(
       games: games,
-      eventCards: eventCardsAsync.valueOrNull ?? const {},
+      eventCards: _profileEventCards(
+        ref,
+        widget.activeKey,
+        widget.activeKey.fideId,
+      ),
       events: eventsAsync.valueOrNull ?? const [],
     );
 
@@ -6904,13 +6925,11 @@ class _EventsBody extends ConsumerStatefulWidget {
   const _EventsBody({
     required this.activeKey,
     required this.fideId,
-    required this.dataSource,
     required this.isActive,
   });
 
   final PlayerProfileKey activeKey;
   final int? fideId;
-  final PlayerProfileDataSource dataSource;
   final bool isActive;
 
   @override
@@ -6929,12 +6948,7 @@ class _EventsBodyState extends ConsumerState<_EventsBody> {
   @override
   Widget build(BuildContext context) {
     final eventsAsync = ref.watch(playerEventsKeyProvider(widget.activeKey));
-    final cardsAsync =
-        widget.dataSource == PlayerProfileDataSource.twic
-            ? ref.watch(playerTwicEventCardsProvider(widget.activeKey))
-            : (widget.fideId != null
-                ? ref.watch(playerEventCardsProvider(widget.fideId!))
-                : const AsyncValue<Map<String, GroupEventCardModel>>.data({}));
+    final cards = _profileEventCards(ref, widget.activeKey, widget.fideId);
 
     return eventsAsync.when(
       loading:
@@ -6951,7 +6965,6 @@ class _EventsBodyState extends ConsumerState<_EventsBody> {
       error: (e, _) => _ErrorState(message: e.toString()),
       data: (events) {
         if (events.isEmpty) return const _EmptyEvents();
-        final cards = cardsAsync.valueOrNull ?? const {};
         return ListKeyboardScrollFocus(
           controller: _scrollController,
           autofocus: widget.isActive,

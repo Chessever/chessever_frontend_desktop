@@ -276,8 +276,12 @@ final desktopWebLocationProvider = Provider<String>((ref) {
       final context = ref.watch(playerScoreCardContextByTabIdProvider)[tab.id];
       final event = context?.selectedBroadcast;
       if (player == null) return '/chess-players';
-      if (event != null && player.fideId != null) {
-        return '${_pathOf(buildDesktopEventShareUrl(id: event.id, title: event.name))}/player/${player.fideId}';
+      final id = context?.tourId ?? event?.id;
+      if (context?.hasEventContext == true &&
+          id != null &&
+          id.isNotEmpty &&
+          player.fideId != null) {
+        return '${_pathOf(buildDesktopEventShareUrl(id: id, title: event?.name ?? id))}/player/${player.fideId}';
       }
       return desktopWebPlayerPath(
         player.name,

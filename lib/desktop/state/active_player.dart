@@ -51,6 +51,7 @@ class PlayerScoreCardTabContext {
     required this.profileDataSource,
     this.gamesContext,
     this.selectedBroadcast,
+    this.tourId,
     this.accessContext,
   });
 
@@ -58,6 +59,9 @@ class PlayerScoreCardTabContext {
   final bool hasEventContext;
   final PlayerProfileDataSource profileDataSource;
   final GroupBroadcast? selectedBroadcast;
+
+  /// The actual section, even if the user switches sections in another tab.
+  final String? tourId;
   final DesktopAccessContext? accessContext;
 }
 
@@ -87,6 +91,30 @@ final playerProfileSectionByTabIdProvider =
       (_) => const <String, PlayerProfileSection>{},
     );
 
+/// Event listings know their exact tour. Never borrow a previously opened
+/// board's games or a different section from the global tournament selection.
+String openEventPlayerScoreCard(
+  WidgetRef ref,
+  PlayerStandingModel player, {
+  required String tourId,
+  required GroupBroadcast? broadcast,
+  List<GamesTourModel>? games,
+  DesktopAccessContext? accessContext,
+}) => _openPlayerScoreCard(
+  ref.read,
+  player,
+  fromTournamentContext: true,
+  focus: true,
+  eventContext: PlayerScoreCardTabContext(
+    hasEventContext: true,
+    profileDataSource: PlayerProfileDataSource.supabase,
+    selectedBroadcast: broadcast,
+    tourId: tourId.trim(),
+    gamesContext: games,
+    accessContext: accessContext,
+  ),
+);
+
 /// Open (or reactivate) a Score Card tab focused on [player]. Mirrors
 /// what mobile does when the user taps a player chip on the chessboard:
 ///  1. Stash a per-tab copy of the player so swapping tabs doesn't lose
@@ -95,8 +123,7 @@ final playerProfileSectionByTabIdProvider =
 ///     (which the shared mobile `ScoreCardScreen` reads).
 ///  3. Activate the relevant tab.
 ///
-/// If a tab already hosts this exact player (matched by name + fideId),
-/// it's reactivated instead of duplicated.
+/// Reuse a card only for the same player and tournament section.
 String openPlayerScoreCard(
   WidgetRef ref,
   PlayerStandingModel player, {
@@ -133,16 +160,33 @@ String _openPlayerScoreCard(
   required bool fromTournamentContext,
   required bool focus,
   DesktopAccessContext? accessContext,
+  PlayerScoreCardTabContext? eventContext,
 }) {
   final tabsNotifier = read(desktopTabsProvider.notifier);
   final tabsState = read(desktopTabsProvider);
   final byTab = read(playerScoreCardByTabIdProvider);
+  final contexts = read(playerScoreCardContextByTabIdProvider);
+  final context =
+      eventContext ??
+      PlayerScoreCardTabContext(
+        gamesContext: read(scoreCardGamesContextProvider),
+        hasEventContext: fromTournamentContext,
+        profileDataSource: read(scoreCardPlayerProfileDataSourceProvider),
+        selectedBroadcast:
+            fromTournamentContext ? read(selectedBroadcastModelProvider) : null,
+        accessContext: accessContext,
+      );
 
   String? existingTabId;
   for (final entry in byTab.entries) {
     final p = entry.value;
+    final previous = contexts[entry.key];
     if (p.name == player.name &&
         p.fideId == player.fideId &&
+        previous?.hasEventContext == context.hasEventContext &&
+        previous?.selectedBroadcast?.id == context.selectedBroadcast?.id &&
+        (previous?.tourId ?? previous?.gamesContext?.firstOrNull?.tourId) ==
+            (context.tourId ?? context.gamesContext?.firstOrNull?.tourId) &&
         _tabStillHostsKind(tabsState, entry.key, TabKind.playerScoreCard)) {
       existingTabId = entry.key;
       break;
@@ -165,18 +209,9 @@ String _openPlayerScoreCard(
   read(
     playerScoreCardByTabIdProvider.notifier,
   ).update((m) => <String, PlayerStandingModel>{...m, tabId: player});
-  read(playerScoreCardContextByTabIdProvider.notifier).update(
-    (m) => <String, PlayerScoreCardTabContext>{
-      ...m,
-      tabId: PlayerScoreCardTabContext(
-        gamesContext: read(scoreCardGamesContextProvider),
-        hasEventContext: fromTournamentContext,
-        profileDataSource: read(scoreCardPlayerProfileDataSourceProvider),
-        selectedBroadcast: read(selectedBroadcastModelProvider),
-        accessContext: accessContext,
-      ),
-    },
-  );
+  read(
+    playerScoreCardContextByTabIdProvider.notifier,
+  ).update((m) => <String, PlayerScoreCardTabContext>{...m, tabId: context});
 
   // Mirror onto the legacy global the shared `ScoreCardScreen` reads.
   read(selectedPlayerProvider.notifier).state = player;

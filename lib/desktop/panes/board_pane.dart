@@ -13233,7 +13233,17 @@ class DesktopBoardPlayerHeader extends HookConsumerWidget {
     return ClickCursor(
       child: GestureDetector(
         behavior: HitTestBehavior.opaque,
-        onTap: () => _openPlayer(ref),
+        onTap:
+            () => _openPlayer(
+              ref,
+              showEventScoreCard:
+                  viewSource == ChessboardView.tour &&
+                  _canOpenEventPlayerGames &&
+                  (boardArgs?.eventBroadcastId != null ||
+                      boardArgs?.eventGamesKey != null ||
+                      boardArgs?.eventPlayerScope != null ||
+                      boardArgs?.eventGames.isNotEmpty == true),
+            ),
         child: body,
       ),
     );
@@ -13613,6 +13623,23 @@ class DesktopBoardPlayerHeader extends HookConsumerWidget {
     }
 
     ref.read(chessboardViewFromProviderNew.notifier).state = viewSource;
+    if (eventGame.source == GameSource.supabase &&
+        eventGame.tourId.trim().isNotEmpty &&
+        viewSource == ChessboardView.tour) {
+      final selected = ref.read(selectedBroadcastModelProvider);
+      openEventPlayerScoreCard(
+        ref,
+        player,
+        tourId: eventGame.tourId,
+        broadcast:
+            selected?.id == boardArgs?.eventBroadcastId ? selected : null,
+        games: _scoreCardGamesContextForBoardTap(eventGame, boardArgs)
+            .where((row) => row.tourId == eventGame.tourId)
+            .toList(growable: false),
+        accessContext: boardArgs?.sourceAccessContext,
+      );
+      return;
+    }
     ref.read(scoreCardHasEventContextProvider.notifier).state = true;
     ref.read(scoreCardPlayerProfileDataSourceProvider.notifier).state =
         profileSource;

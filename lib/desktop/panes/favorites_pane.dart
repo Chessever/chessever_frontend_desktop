@@ -1138,7 +1138,7 @@ class _WorldPlayersListState extends ConsumerState<_WorldPlayersList> {
 // Player tile — FIDE photo, country flag, title badge, name, rating
 // =====================================================================
 
-enum _PlayerContextAction { profile, scoreCard, favorite }
+enum _PlayerContextAction { profile, favorite }
 
 class _PlayerTile extends ConsumerStatefulWidget {
   const _PlayerTile({
@@ -1179,10 +1179,6 @@ class _PlayerTileState extends ConsumerState<_PlayerTile> {
     );
   }
 
-  void _openScoreCard() {
-    openPlayerScoreCard(ref, widget.player, fromTournamentContext: false);
-  }
-
   Future<void> _showContextMenu(Offset position) async {
     final picked = await showDesktopContextMenu<_PlayerContextAction>(
       context: context,
@@ -1193,11 +1189,6 @@ class _PlayerTileState extends ConsumerState<_PlayerTile> {
           value: _PlayerContextAction.profile,
           icon: Icons.person_outline_rounded,
           label: 'Open profile',
-        ),
-        const DesktopContextMenuItem(
-          value: _PlayerContextAction.scoreCard,
-          icon: Icons.badge_outlined,
-          label: 'Open score card',
         ),
         const DesktopContextMenuDivider(),
         DesktopContextMenuItem(
@@ -1215,8 +1206,6 @@ class _PlayerTileState extends ConsumerState<_PlayerTile> {
     switch (picked) {
       case _PlayerContextAction.profile:
         _openProfile();
-      case _PlayerContextAction.scoreCard:
-        _openScoreCard();
       case _PlayerContextAction.favorite:
         await _unfavorite();
     }

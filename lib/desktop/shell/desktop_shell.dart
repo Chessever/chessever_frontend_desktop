@@ -270,6 +270,7 @@ class DesktopShell extends HookConsumerWidget {
             tabsState.active?.kind == TabKind.events ||
             tabsState.active?.kind == TabKind.tournamentDetail ||
             tabsState.active?.kind == TabKind.eventDetail ||
+            tabsState.active?.kind == TabKind.playerScoreCard ||
             tabsState.active?.kind == TabKind.board) &&
         !ref.watch(botvinnikDockVisibleProvider);
     final tabsNotifier = ref.read(desktopTabsProvider.notifier);
