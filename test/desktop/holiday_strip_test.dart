@@ -18,9 +18,21 @@ void main() {
       (
         'site-season__cta site-season__cta--gift',
         'https://chessever.com/gift',
-        'Give<span class="site-season__cta-what"> Premium</span>',
+        '<span>Give<span class="site-season__cta-what"> Premium</span></span>',
       ),
     ]);
+    // Each tile is a flex box: its label is one flex item, or a hidden part's
+    // leading space is dropped ("GivePremium").
+    for (final (_, _, String? text) in actions) {
+      final label = text!;
+      expect(
+        label.startsWith('<span')
+            ? label.endsWith('</span>')
+            : !label.contains('<'),
+        isTrue,
+        reason: label,
+      );
+    }
     // A plain /premium link: a query would send the reader to the old site.
     expect(sale, isNot(contains('/premium?')));
     expect(sale, contains('<b>${HolidayPhase.saleCode}</b>'));
