@@ -32,6 +32,7 @@ import 'package:chessever/desktop/widgets/desktop_scroll_controller.dart';
 import 'package:chessever/desktop/auth/desktop_event_discovery_access.dart';
 import 'package:chessever/desktop/shell/compact_web_layout.dart';
 import 'package:chessever/desktop/shell/compact_web_chrome.dart';
+import 'package:chessever/desktop/widgets/collapsed_header_bar.dart';
 import 'package:chessever/desktop/widgets/collapsing_header.dart';
 import 'package:chessever/desktop/shell/desktop_pane.dart';
 import 'package:chessever/desktop/shell/phone_web_home.dart';
@@ -754,6 +755,32 @@ class TournamentsPane extends HookConsumerWidget {
                     ),
       );
     } else if (compact) {
+      // The category tabs again, sized for the folded bar.
+      final barCategories = Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          FTheme(
+            data: FThemes.zinc.dark,
+            child: SizedBox(
+              height: 40,
+              child: FButton(
+                style: desktopSegmentButtonStyle(selected: forYou),
+                selected: forYou,
+                mainAxisSize: MainAxisSize.min,
+                onPress: () => selectCategory(ge.GroupEventCategory.forYou),
+                child: const Text('For You'),
+              ),
+            ),
+          ),
+          const SizedBox(width: 6),
+          DesktopSegmentedTabs<ge.GroupEventCategory>(
+            tabs: _compactCategoryTabs,
+            selected: selectedCategory,
+            height: 40,
+            onChanged: selectCategory,
+          ),
+        ],
+      );
       content = Column(
         children: [
           if (phone != null)
@@ -763,46 +790,71 @@ class TournamentsPane extends HookConsumerWidget {
               onSearch: phone.onSearch,
               onMenu: phone.onProfile,
             ),
-          Padding(
-            padding: const EdgeInsets.fromLTRB(12, 8, 12, 4),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                categories,
-                if (showFormats) ...[const SizedBox(height: 6), formats],
-                const SizedBox(height: 6),
-                Wrap(
-                  spacing: 6,
-                  runSpacing: 4,
-                  crossAxisAlignment: WrapCrossAlignment.center,
+          // The tabs, formats and actions fold into one line of tabs while
+          // the list scrolls, as on the wide Home. A new list (category,
+          // search) opens with them shown.
+          Expanded(
+            child: CollapsingHeaderLayout(
+              resetKey: (selectedCategory, globalSearchQuery),
+              header: Padding(
+                padding: const EdgeInsets.fromLTRB(12, 8, 12, 4),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    if (access.isAllowed) filters,
-                    if (showLiveFirst)
-                      const TournamentLiveFirstToggle(height: 44),
-                    SizedBox(
-                      height: 44,
-                      child: FTheme(
-                        data: FThemes.zinc.dark,
-                        child: FButton(
-                          style: desktopSegmentButtonStyle(selected: false),
-                          onPress: readOnlyPresentation ? null : openExplore,
-                          prefix: const Icon(Icons.explore_outlined),
-                          child: const Text('Explore'),
+                    categories,
+                    if (showFormats) ...[const SizedBox(height: 6), formats],
+                    const SizedBox(height: 6),
+                    Wrap(
+                      spacing: 6,
+                      runSpacing: 4,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      children: [
+                        if (access.isAllowed) filters,
+                        if (showLiveFirst)
+                          const TournamentLiveFirstToggle(height: 44),
+                        SizedBox(
+                          height: 44,
+                          child: FTheme(
+                            data: FThemes.zinc.dark,
+                            child: FButton(
+                              style: desktopSegmentButtonStyle(selected: false),
+                              onPress:
+                                  readOnlyPresentation ? null : openExplore,
+                              prefix: const Icon(Icons.explore_outlined),
+                              child: const Text('Explore'),
+                            ),
+                          ),
                         ),
-                      ),
-                    ),
-                    const BotvinnikLaunchButton(
-                      screenContext: botvinnikHomeScreenContext,
-                      variant: BotvinnikLaunchVariant.icon,
-                      toolbarHeight: 44,
-                      tooltip: 'Ask Botvinnik about live chess',
+                        const BotvinnikLaunchButton(
+                          screenContext: botvinnikHomeScreenContext,
+                          variant: BotvinnikLaunchVariant.icon,
+                          toolbarHeight: 44,
+                          tooltip: 'Ask Botvinnik about live chess',
+                        ),
+                      ],
                     ),
                   ],
                 ),
-              ],
+              ),
+              collapsedBar: CollapsedHeaderBar(
+                title: hasQuery ? 'Search' : 'Tournaments',
+                horizontalPadding: 12,
+                revealLabel: 'Show event filters',
+                navigation: barCategories,
+                trailingMinWidth: 560,
+                trailing: [
+                  if (access.isAllowed)
+                    _DesktopEventFilterButton(
+                      activeCount: activeFilterCount,
+                      onPressed: openFilters,
+                      height: 40,
+                    ),
+                ],
+              ),
+              body: body,
             ),
           ),
-          Expanded(child: body),
           if (phone != null)
             PhoneRootDock(
               section: PhoneDockSection.home,
