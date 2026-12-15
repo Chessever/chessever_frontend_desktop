@@ -1947,7 +1947,9 @@ class _EventEntries extends StatelessWidget {
                           entry['title'] as String? ?? '',
                           entry['description'] as String? ?? '',
                         ];
-                    final label = index < cells.length ? cells[index] : '';
+                    final display =
+                        group == 'schedule' ? localScheduleCells(cells) : cells;
+                    final label = index < display.length ? display[index] : '';
                     return Padding(
                       padding: const EdgeInsets.symmetric(
                         horizontal: 12,

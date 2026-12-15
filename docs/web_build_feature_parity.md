@@ -222,11 +222,10 @@ and the browser's compositor-thread scrolling never applies:
 | Sidebar number shortcuts | Same as desktop | Cmd/Ctrl+1 through 9, then 0 follow the visible primary routes; labels and bindings share `desktop_main_routes.dart` |
 | Phone-sized browser | Touch layout on narrow screens and short landscape viewports | Home starts on Today. Browsing pages share a navigation bar. Individual games use the space for board controls. See the phone sections below for gesture and history behavior. |
 
-## Events directory (23.6.55)
+## Events directory (23.6.70)
 
 Desktop and both browser layouts open Major Events on Current. Past and
-Upcoming are separate lists. Event Hub and Full FIDE Calendar use the same
-periods. Chess.com opens its existing archive. Upcoming groups events by start month and Past by finish month, both in UTC.
+Upcoming are separate lists. All Events uses the same periods. Chess.com opens its existing archive. Upcoming groups events by start month and Past by finish month, both in UTC.
 Each has an optional month and year selector. Current has no calendar
 and includes events between rounds. Shared links with an exact date still
 open that day and provide a way to clear the filter.
@@ -236,11 +235,15 @@ Deploy the website's opt-in `/api/events/directory?view=timeline` endpoint
 before the app. It splits and orders results before pagination. The public
 website and older clients retain their existing combined response. While an
 old response is cached the app separates the returned cards using dates.
-Current ranks broadcasts locally using the phone's starred events, pins,
-cached favorite-player counts and rating rules. The endpoint sends the
-current broadcast roster together and pages calendar-only entries separately.
-Live first switches to Live now, Playing later today and Between rounds
-without removing any events. The phone directory uses the Home tab strip,
+Major Events includes the published festival pages. Old hub directory links
+open Major Events. All Events uses the existing FIDE address and requests
+`include=broadcasts` on the timeline to add the full calendar to that same
+broadcast list. Deploy this endpoint before the new client. The endpoint sends
+current broadcasts together and pages calendar-only entries separately.
+Current starts with Live first on both layouts. Devices regroup round times
+by local midnight into Live now, Playing later today, Playing tomorrow and
+Between rounds. Turning Live first off restores starred events, pins,
+cached favorite-player counts and rating rules. The phone directory uses the Home tab strip,
 edge-safe swipes and local event search. The website's SEO pages and
 existing access checks are unchanged.
 

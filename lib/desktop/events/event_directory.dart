@@ -18,7 +18,7 @@ class DesktopEventsPane extends HookConsumerWidget {
     final storage = PageStorage.maybeOf(context);
     final liveKey = (tabId, 'currentByActivity');
     final byActivity = useState(
-      storage?.readState(context, identifier: liveKey) == true,
+      storage?.readState(context, identifier: liveKey) != false,
     );
     void toggleLive() {
       byActivity.value = !byActivity.value;
@@ -323,16 +323,12 @@ class _DirectoryCategories extends StatelessWidget {
         for (final item in EventDirectoryFilter.values)
           DesktopContextMenuItem(
             value: item,
-            label:
-                item == EventDirectoryFilter.fide
-                    ? 'All FIDE Events'
-                    : item.label,
+            label: item.label,
             icon:
                 item == selection.filter
                     ? FIcons.check
                     : switch (item) {
                       EventDirectoryFilter.all => FIcons.trophy,
-                      EventDirectoryFilter.hubs => FIcons.layers,
                       EventDirectoryFilter.fide => FIcons.globe,
                     },
           ),
@@ -411,10 +407,7 @@ class _DirectoryCategories extends StatelessWidget {
         ],
       );
     }
-    final label =
-        selection.filter == EventDirectoryFilter.fide
-            ? 'All FIDE Events'
-            : selection.filter.label;
+    final label = selection.filter.label;
     return Row(
       children: [
         Expanded(
@@ -666,11 +659,15 @@ class _DirectoryResults extends HookConsumerWidget {
       }
     }
     final current = selection.period == EventPeriod.current;
-    if (current && !byActivity && groups.isNotEmpty) {
-      final ranked = _rankCurrent(ref, groups.values.expand((list) => list));
+    if (current && groups.isNotEmpty) {
+      final cards = groups.values.expand((list) => list);
+      final ordered =
+          byActivity
+              ? currentEventGroups(cards, now)
+              : {EventPeriod.current.label: _rankCurrent(ref, cards)};
       groups
         ..clear()
-        ..[EventPeriod.current.label] = ranked;
+        ..addAll(ordered);
     }
     if (!current && groups.isNotEmpty && selection.month == null) {
       final sections = _monthSections(
@@ -752,9 +749,7 @@ class _DirectoryResults extends HookConsumerWidget {
                     child: Padding(
                       padding: EdgeInsets.fromLTRB(2, compact ? 7 : 10, 2, 10),
                       child: Text(
-                        key == 'Playing later today'
-                            ? 'Playing later today (UTC)'
-                            : key,
+                        key,
                         style: TextStyle(
                           fontSize: compact ? 15 : 19,
                           fontWeight: FontWeight.w600,

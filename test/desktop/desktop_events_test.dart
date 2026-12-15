@@ -89,6 +89,61 @@ class _Stars extends FavoriteEventsNotifier {
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
+  test('round buckets use local midnight and include the entire next day', () {
+    final now = DateTime(2026, 12, 31, 22);
+    EventCardData event(String title, DateTime? next, {bool live = false}) =>
+        EventCardData({
+          'title': title,
+          'slug': title,
+          'state': live ? 'live' : 'current',
+          'nextRoundAt': next?.toUtc().toIso8601String(),
+        });
+    final groups = currentEventGroups([
+      event('rest', null),
+      event('expired', now),
+      event('later', DateTime(2026, 12, 31, 23, 59)),
+      event('new year', DateTime(2027, 1, 1)),
+      event('late', DateTime(2027, 1, 1, 23, 59)),
+      event('future', DateTime(2027, 1, 2)),
+      event('live', null, live: true),
+    ], now.toUtc());
+    expect(groups.keys, [
+      'Live now',
+      'Playing later today',
+      'Playing tomorrow',
+      'Between rounds',
+    ]);
+    expect(groups['Playing later today']!.single.title, 'later');
+    expect(groups['Playing tomorrow']!.map((c) => c.title), [
+      'new year',
+      'late',
+    ]);
+    expect(groups['Between rounds']!.length, 3);
+  });
+
+  test(
+    'schedule converts UTC dates and times together, preserving editorial text',
+    () {
+      final local = DateTime(2026, 12, 14, 23, 45);
+      final utc = local.toUtc().toIso8601String();
+      expect(
+        localScheduleCells([
+          utc.substring(0, 10),
+          '${utc.substring(11, 16)} UTC',
+          'Round 4',
+        ]),
+        ['2026-12-14', '23:45', 'Round 4'],
+      );
+      for (final entry in [
+        ['2026-12-15', '15:00 CET', 'Opening'],
+        ['2026-12-15', '', 'TBD'],
+        ['', '', 'Round 3'],
+      ]) {
+        expect(localScheduleCells(entry), same(entry));
+      }
+    },
+  );
+
   test('all categories and periods retain filters, search, day and page', () {
     expect(parseEventDirectory(Uri.parse('/events')), defaultEventDirectory);
     expect(defaultEventDirectory.filter, EventDirectoryFilter.all);
@@ -410,21 +465,24 @@ void main() {
         Finder action(String label) => find.byWidgetPredicate(
           (w) => w is PhoneGlassButton && w.label == label,
         );
-        expect(find.text('Live now'), findsNothing);
-        expect(find.text('Between rounds'), findsNothing);
+        expect(find.text('Live now'), findsOneWidget);
+        expect(action('Turn off Live first'), findsOneWidget);
         double top(String name) => tester.getTopLeft(find.text(name)).dy;
-        expect(top('Tata Steel Chess'), lessThan(top('London Chess Classic')));
-        await tester.tap(action('Live first'));
-        await tester.pumpAndSettle();
-        expect(find.text('Playing later today (UTC)'), findsOneWidget);
+        final next = DateTime.now().add(const Duration(hours: 2, minutes: 26));
+        final localHeading =
+            next.day == DateTime.now().day
+                ? 'Playing later today'
+                : 'Playing tomorrow';
+        expect(find.text(localHeading), findsOneWidget);
         expect(find.text('Norway Chess'), findsOneWidget);
         await tester.tap(find.text('Upcoming'));
         await tester.pumpAndSettle();
         await tester.tap(find.text('Current'));
         await tester.pumpAndSettle();
-        expect(find.text('Playing later today (UTC)'), findsOneWidget);
+        expect(find.text(localHeading), findsOneWidget);
         expect(find.text('Live now'), findsOneWidget);
-        expect(find.text('Between rounds'), findsOneWidget);
+        // The last group can be below the small phone's layout cache.
+        expect(find.textContaining('(UTC)'), findsNothing);
         if (shots != null) {
           await capturePhoneShot(tester, shots, 'phone-live');
         }
@@ -463,9 +521,11 @@ void main() {
         expect(find.byType(EditableText), findsNothing);
         await tester.tap(find.text('Major Events'));
         await tester.pumpAndSettle();
-        await tester.tap(find.text('All FIDE Events'));
+        expect(find.text('Event Hub'), findsNothing);
+        await tester.tap(find.text('All Events'));
         await tester.pumpAndSettle();
         expect(requests.last.queryParameters['filter'], 'fide');
+        expect(requests.last.queryParameters['include'], 'broadcasts');
         expect(find.text('FIDE Open'), findsOneWidget);
         await tester.tap(find.text('Chess.com'));
         await tester.pump(const Duration(milliseconds: 240));
@@ -580,6 +640,12 @@ void main() {
       'stars and favorite players rank ahead of live broadcasts without a refetch',
       (tester) async {
         final container = await mount(tester, const Size(390, 760));
+        await tester.tap(
+          find.byWidgetPredicate(
+            (w) => w is PhoneGlassButton && w.label == 'Turn off Live first',
+          ),
+        );
+        await tester.pumpAndSettle();
         double top(String name) => tester.getTopLeft(find.text(name)).dy;
         expect(top('Norway Chess'), lessThan(top('Zurich Open')));
         container
@@ -603,9 +669,6 @@ void main() {
     ) async {
       final container = await mount(tester, const Size(1280, 800));
       if (shots != null) await capturePhoneShot(tester, shots, 'wide-current');
-      expect(find.text('Live now'), findsNothing);
-      await tester.tap(find.text('Live first'));
-      await tester.pumpAndSettle();
       expect(find.text('Live now'), findsOneWidget);
       expect(find.text('Between rounds'), findsOneWidget);
       await tester.tap(find.text('Live first'));
@@ -613,16 +676,18 @@ void main() {
       expect(find.text('Between rounds'), findsNothing);
       expect(requests, hasLength(1));
       expect(find.text('Major Events'), findsOneWidget);
-      expect(find.text('Full FIDE Calendar'), findsOneWidget);
+      expect(find.text('All Events'), findsOneWidget);
+      expect(find.text('Event Hub'), findsNothing);
       expect(find.text('Date'), findsNothing);
       expect(find.byType(EventMonthFilter), findsNothing);
-      await tester.tap(find.text('Event Hub'));
+      await tester.tap(find.text('All Events'));
       await tester.pumpAndSettle();
       await tester.tap(find.text('Upcoming'));
       await tester.pumpAndSettle();
       expect(find.byType(EventMonthFilter), findsOneWidget);
       expect(find.text('January 2027'), findsOneWidget);
-      expect(requests.last.queryParameters['filter'], 'hubs');
+      expect(requests.last.queryParameters['filter'], 'fide');
+      expect(requests.last.queryParameters['include'], 'broadcasts');
       expect(requests.last.queryParameters['status'], 'upcoming');
       expect(
         container.read(eventDirectoryByTabProvider)['directory']?.period,
@@ -640,7 +705,7 @@ void main() {
           '/events?filter=hubs&status=past&q=Open&month=2024-02&page=2';
       expect(
         eventDirectoryUri(parseEventDirectory(Uri.parse(path))).toString(),
-        path,
+        path.replaceFirst('filter=hubs', 'filter=all'),
       );
       for (final month in [
         '2024-13',

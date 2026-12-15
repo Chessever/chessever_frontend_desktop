@@ -140,7 +140,7 @@ class _PowerTipsList extends StatelessWidget {
     _PowerTipData(
       shortcut: 'Follow a tournament',
       text:
-          'Browse the Event Hub, Major Events, or the Full FIDE Calendar in Events. Open a tournament and choose Games, Standings, or Schedule when available. Game cards show each player’s clock when a time is available.',
+          'Browse Major Events or choose All Events to include the FIDE calendar. Open a tournament and choose Games, Standings, or Schedule when available. Game cards show each player’s clock when a time is available.',
     ),
     _PowerTipData(
       shortcut: 'Phone browsers',

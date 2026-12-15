@@ -3,7 +3,7 @@ const SECTIONS = {
   about: 'About', games: 'Games', players: 'Players', results: 'Results',
   schedule: 'Schedule', news: 'News',
 };
-const FILTERS = { hubs: 'Event Hub', all: 'Major Events', fide: 'Full FIDE Calendar' };
+const FILTERS = { all: 'Major Events', fide: 'All Events' };
 const STATES = { live: 'Live', upcoming: 'Upcoming', past: 'Past' };
 const PUBLIC_SITE = 'https://chessever.com';
 
@@ -15,15 +15,25 @@ export function eventDocument(request, url) {
   const path = url.pathname.replace(/\/$/, '');
   if (path === '/events') {
     const endpoint = new URL('/api/events/directory', PUBLIC_SITE);
-    const filter = query.get('filter');
-    if (filter === 'all' || filter === 'major') endpoint.searchParams.set('filter', 'all');
-    if (filter === 'fide') endpoint.searchParams.set('filter', 'fide');
-    if (query.get('status') === 'past') endpoint.searchParams.set('status', 'past');
+    const full = query.get('filter') === 'fide';
+    endpoint.searchParams.set('filter', full ? 'fide' : 'all');
+    endpoint.searchParams.set('view', 'timeline');
+    if (full) endpoint.searchParams.set('include', 'broadcasts');
     const search = Array.from((query.get('q') ?? '').trim()).slice(0, 100).join('');
     if (search) endpoint.searchParams.set('q', search);
     const date = query.get('date') ?? '';
     if (/^[1-9]\d{3}-\d{2}-\d{2}$/.test(date) && Number.isFinite(Date.parse(date)) &&
         new Date(date).toISOString().startsWith(date)) endpoint.searchParams.set('date', date);
+    const day = endpoint.searchParams.get('date');
+    const month = query.get('month') ?? '';
+    const validMonth = !day && /^[1-9]\d{3}-(0[1-9]|1[0-2])$/.test(month);
+    const today = new Date().toISOString().slice(0, 10);
+    let status = query.get('status') ?? query.get('tab');
+    if (status == null && day && day !== today) status = day < today ? 'past' : 'upcoming';
+    if (status == null && validMonth) status = month < today.slice(0, 7) ? 'past' : 'upcoming';
+    if (status !== 'past' && status !== 'upcoming') status = 'current';
+    endpoint.searchParams.set('status', status);
+    if (validMonth && status !== 'current') endpoint.searchParams.set('month', month);
     const page = query.get('page') ?? '';
     endpoint.searchParams.set('page', /^\d{1,4}$/.test(page) ? String(Number(page)) : '0');
     return { endpoint, section: null, canonical: `${PUBLIC_SITE}/events` };
@@ -81,28 +91,35 @@ function directory(data, query) {
   if (!Array.isArray(data?.groups)) return '';
   const href = (key, value) => {
     const next = new URLSearchParams(query);
-    next.delete('page');
+    for (const param of ['view', 'include', 'page']) next.delete(param);
+    if (key === 'status') {
+      next.delete('date');
+      next.delete('month');
+    }
     if (value) next.set(key, value);
     else next.delete(key);
     return next.size ? `events?${next}` : 'events';
   };
-  const filter = query.get('filter') ?? 'hubs';
-  const past = query.get('status') === 'past';
+  const filter = query.get('filter');
+  const status = query.get('status');
+  const periods = ['past', 'current', 'upcoming'].map(key =>
+    link(href('status', key), key[0].toUpperCase() + key.slice(1), key === status)).join('');
   const filters = Object.entries(FILTERS).map(([key, label]) =>
-    link(href('filter', key === 'hubs' ? '' : key), label, filter === key)).join('');
+    link(href('filter', key), label, filter === key)).join('');
   const groups = data.groups.map((group) => {
     const cards = list(group?.cards).map((card) => {
       const path = eventPath(card?.slug);
       return path ? `<li>${link(path, card.title)}${eventFacts(card, false)}</li>` : '';
     }).join('');
-    return cards ? `<section><h2>${escape(group.title)}</h2><ul>${cards}</ul></section>` : '';
+    // Only the browser can determine the visitor's day.
+    const heading = group.title === 'Playing later today' ? 'Scheduled rounds' : group.title;
+    return cards ? `<section><h2>${escape(heading)}</h2><ul>${cards}</ul></section>` : '';
   }).join('');
   const pages = [Number(query.get('page')) - 1, data.nextPage];
   const pagination = pages.map((page, index) => Number.isInteger(page) && page >= 0 && page <= 9999
     ? link(href('page', page), index === 0 ? 'Previous page' : 'Next page') : '').join('');
   return `<h1>Events</h1><nav aria-label="Event directories">${filters}</nav>` +
-    `<nav aria-label="Event status">${link(href('status', ''), 'Live and upcoming', !past)}` +
-    `${link(href('status', 'past'), 'Past', past)}</nav>${groups || '<p>No events found.</p>'}` +
+    `<nav aria-label="Event status">${periods}</nav>${groups || '<p>No events found.</p>'}` +
     (pagination ? `<nav aria-label="Event pages">${pagination}</nav>` : '');
 }
 

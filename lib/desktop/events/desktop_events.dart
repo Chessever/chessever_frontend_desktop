@@ -8,9 +8,9 @@ import 'package:chessever/desktop/events/event_players.dart';
 import 'package:chessever/desktop/state/desktop_tabs.dart';
 
 enum EventDirectoryFilter {
+  // Keep shared URLs compatible with existing /events links.
   all('Major Events'),
-  hubs('Event Hub'),
-  fide('Full FIDE Calendar');
+  fide('All Events');
 
   const EventDirectoryFilter(this.label);
   final String label;
@@ -76,7 +76,6 @@ EventDirectorySelection parseEventDirectory(Uri uri) {
   final rawPage = query['page'] ?? '';
   return (
     filter: switch (query['filter']) {
-      'hubs' => EventDirectoryFilter.hubs,
       'fide' => EventDirectoryFilter.fide,
       _ => EventDirectoryFilter.all,
     },
@@ -122,8 +121,10 @@ EventDirectorySelection? legacyEventDirectory(Uri uri) {
   final query = uri.queryParameters;
   final filter = switch (path) {
     '/events' => query['filter'],
-    '/event' || '/broadcast/hubs' => query['filter'] ?? 'hubs',
-    '/broadcast' || '/broadcasts' => query['filter'] ?? 'all',
+    '/event' ||
+    '/broadcast/hubs' ||
+    '/broadcast' ||
+    '/broadcasts' => query['filter'] ?? 'all',
     '/calendar' => 'fide',
     _ => null,
   };
@@ -375,6 +376,60 @@ class EventCardData {
   final DateTime? pinnedAt;
 }
 
+/// The server clock is UTC. Regroup after combining pages, using the device's
+/// calendar boundaries (including 23- and 25-hour days).
+Map<String, List<EventCardData>> currentEventGroups(
+  Iterable<EventCardData> cards,
+  DateTime now,
+) {
+  final local = now.toLocal();
+  final tomorrow = DateTime(local.year, local.month, local.day + 1);
+  final afterTomorrow = DateTime(local.year, local.month, local.day + 2);
+  final live = <EventCardData>[];
+  final today = <EventCardData>[];
+  final nextDay = <EventCardData>[];
+  final rest = <EventCardData>[];
+  for (final card in cards) {
+    if (card.state == 'live') {
+      live.add(card);
+      continue;
+    }
+    final next = DateTime.tryParse(card.nextRoundAt ?? '');
+    if (next == null || !next.isAfter(now) || !next.isBefore(afterTomorrow)) {
+      rest.add(card);
+    } else if (next.isBefore(tomorrow)) {
+      today.add(card);
+    } else {
+      nextDay.add(card);
+    }
+  }
+  // The timeline already orders the next starts, including across UTC midnight.
+  return {
+    if (live.isNotEmpty) 'Live now': live,
+    if (today.isNotEmpty) 'Playing later today': today,
+    if (nextDay.isNotEmpty) 'Playing tomorrow': nextDay,
+    if (rest.isNotEmpty) 'Between rounds': rest,
+  };
+}
+
+// Convert only an unambiguous timestamp. Editorial date-only entries and
+// venue-local schedule text must retain their original calendar dates.
+List<String> localScheduleCells(List<String> cells) {
+  if (cells.length < 2 ||
+      !RegExp(r'^\d{4}-\d{2}-\d{2}$').hasMatch(cells[0]) ||
+      !RegExp(r'^(?:[01]\d|2[0-3]):[0-5]\d UTC$').hasMatch(cells[1])) {
+    return cells;
+  }
+  final instant = DateTime.tryParse(
+    '${cells[0]}T${cells[1].substring(0, 5)}:00Z',
+  );
+  if (instant == null || !instant.toIso8601String().startsWith(cells[0])) {
+    return cells;
+  }
+  final local = instant.toLocal().toIso8601String();
+  return [local.substring(0, 10), local.substring(11, 16), ...cells.skip(2)];
+}
+
 class EventDirectoryPage {
   EventDirectoryPage(Map<String, dynamic> json)
     : groups = {
@@ -559,6 +614,8 @@ class DesktopEventsReader {
       {
         ...eventDirectoryQuery(selection),
         'view': 'timeline',
+        if (selection.filter == EventDirectoryFilter.fide)
+          'include': 'broadcasts',
         'status': selection.period.name,
         'page': '${selection.page}',
       },

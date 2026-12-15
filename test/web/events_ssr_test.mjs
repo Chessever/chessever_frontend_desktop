@@ -102,7 +102,7 @@ test('renders filtered directory links and pagination', async () => {
   }));
   const response = await worker.fetch(new Request(
     'https://app.chessever.com/events?filter=major&status=past&q=Open+Championship&date=2026-12-15&page=02'), env, ctx);
-  assert.equal(calls.api[0].url, 'https://chessever.com/api/events/directory?filter=all&status=past&q=Open+Championship&date=2026-12-15&page=2');
+  assert.equal(calls.api[0].url, 'https://chessever.com/api/events/directory?filter=all&view=timeline&q=Open+Championship&date=2026-12-15&status=past&page=2');
   const html = await response.text();
   assert.match(html, /<h1>Events<\/h1>/);
   assert.match(html, /href="events\/world-championship"/);
@@ -110,6 +110,24 @@ test('renders filtered directory links and pagination', async () => {
   assert.match(html, /page=1">Previous page/);
   assert.equal(response.headers.get('Link'), '<https://chessever.com/events>; rel="canonical"');
   assert.deepEqual(breadcrumbs(html).itemListElement.map(({ name }) => name), ['ChessEver', 'Chess Events']);
+});
+
+test('directory bootstrap matches Flutter and keeps API switches out of visitor links', async () => {
+  for (const query of ['', '?filter=hubs', '?filter=fide&status=upcoming&month=2027-02']) {
+    const { calls, env } = fixture(() => Response.json({ groups: [] }));
+    const response = await worker.fetch(new Request('https://app.chessever.com/events' + query), env, ctx);
+    const html = await response.text();
+    const full = query.includes('fide');
+    assert.deepEqual(Object.fromEntries(new URL(calls.api[0].url).searchParams), {
+      filter: full ? 'fide' : 'all', view: 'timeline', page: '0',
+      status: full ? 'upcoming' : 'current',
+      ...(full ? { include: 'broadcasts', month: '2027-02' } : {}),
+    });
+    assert.match(html, /Major Events/);
+    assert.match(html, /All Events/);
+    assert.match(html, /Upcoming/);
+    assert.doesNotMatch(html, /Event Hub|Full FIDE Calendar|href="events[^"]*(?:include=|view=)/);
+  }
 });
 
 test('keeps the Flutter shell when the event API fails', async () => {
