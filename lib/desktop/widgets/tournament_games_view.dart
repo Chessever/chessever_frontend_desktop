@@ -65,6 +65,7 @@ import 'package:chessever/desktop/widgets/desktop_header_action_button.dart';
 import 'package:chessever/desktop/widgets/desktop_header_icon_button.dart'
     as header_icon;
 import 'package:chessever/desktop/widgets/desktop_keyboard_action.dart';
+import 'package:chessever/desktop/widgets/collapsing_header.dart';
 import 'package:chessever/desktop/widgets/desktop_search_field.dart';
 import 'package:chessever/desktop/widgets/desktop_quick_list_toggles.dart';
 import 'package:chessever/desktop/widgets/desktop_segmented_tabs.dart';
@@ -1363,214 +1364,231 @@ class _TournamentGamesViewState extends ConsumerState<TournamentGamesView> {
             ? ref.read(eventBoardTimingProvider)
             : null;
     final tabId = widget.tabId;
-    final content = Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        if (!phoneHeader && header != null) header,
-        if (grouped.loadError != null)
-          Expanded(
-            child: TournamentGamesLoadError(
-              onRetry: () => unawaited(_retryTournamentGames()),
-            ),
-          )
-        else if ((watchedGrouped.isLoading || isRestoringSearch) &&
-            _lastStableGrouped == null)
-          const Expanded(child: _LoadingState())
-        else ...[
-          if (buildHeader == null && !widget.preview) ...[
-            Padding(
-              padding: EdgeInsets.fromLTRB(gutter, compact ? 8 : 12, gutter, 4),
-              child: Row(
-                spacing: 8,
-                children: [
-                  Expanded(child: search),
-                  if (roundActions != null) roundActions,
-                ],
+    // An event header folds away while the boards scroll (the shared Home
+    // fold); any other header stacks above them as before.
+    final content = CollapsingHeaderLayout.wrap(
+      header: phoneHeader ? null : header,
+      body: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          if (grouped.loadError != null)
+            Expanded(
+              child: TournamentGamesLoadError(
+                onRetry: () => unawaited(_retryTournamentGames()),
               ),
-            ),
-            const SizedBox(height: 4),
-          ],
-          if (displayRounds.isEmpty && grouped.matchFormatHeader == null)
-            Expanded(
-              child:
-                  _searchController.text.trim().isNotEmpty
-                      ? _NoSearchResults(query: _searchController.text.trim())
-                      : TournamentGamesEmptyState(liveOnly: liveOnly),
             )
-          else
-            Expanded(
-              // Rebuilds only when the card column count changes, not on every
-              // resize frame; the grid itself still re-lays out at the new width.
-              child: BucketedLayoutBuilder<int>(
-                bucket:
-                    (constraints) =>
-                        compact
-                            ? PhoneCardMetrics.columnsFor(
-                              viewMode,
-                              constraints.maxWidth - gutter * 2,
-                            )
-                            : DesktopGameCardsFlow.columnCountForWidth(
-                              layout,
-                              (constraints.maxWidth - gutter * 2)
-                                  .clamp(0, double.infinity)
-                                  .toDouble(),
-                            ),
-                builder: (context, cardColumns) {
-                  // Row stride for ArrowUp/ArrowDown must match the on-screen
-                  // grid. Grid/list/compact rounds all render at the same column
-                  // count (the ListView eats 24px of padding on each side).
-                  // Match/knockout/team rounds aren't a uniform grid, so keep the
-                  // flat single-step walk there.
-                  final isMatchStyle =
-                      (grouped.isKnockoutTournament &&
-                          knockoutPresentation ==
-                              DesktopKnockoutGamesPresentation.matchSeries) ||
-                      isTeamEvent;
-                  final keyboardColumns = isMatchStyle ? 1 : cardColumns;
-                  return DesktopGroupedGameKeyboardFocus(
-                    scopeId: tournamentScopeId,
-                    groups: keyboardGroups,
-                    scrollController: _scrollController,
-                    resolveColumnCount: (_) => keyboardColumns,
-                    resolveVerticalGameIndex:
-                        combinedData == null
-                            ? null
-                            : (id, index, columns, forward) =>
-                                combinedVerticalGameIndex(
-                                  combinedData
-                                      .sourcesFor(id)
-                                      .where(
-                                        (source) =>
-                                            sourceExpansion[source.roundId] ??
-                                            true,
-                                      )
-                                      .toList(),
-                                  index,
-                                  columns,
-                                  forward,
-                                ),
-                    onActivateGroup: toggleRound,
-                    onActivateGame:
-                        (game) => openTournamentGameTab(
-                          ref,
-                          game,
-                          tournamentTitle,
-                          eventGames: grouped.allGames,
-                          roundNameById: roundNameById,
-                        ),
-                    builder:
-                        (
-                          context,
-                          selection,
-                          selectGroup,
-                          selectGame,
-                          keyForGroup,
-                          keyForGame,
-                        ) => _TournamentGamesScope(
-                          keysByGameId: liveBatchKeyByGameId,
-                          eventId: widget.preview ? null : widget.tournamentId,
-                          onBoardPaint:
-                              timing != null && timing.isPending(tabId)
-                                  ? () => timing.boardBuilt(tabId)
-                                  : null,
-                          child: NotificationListener<ScrollNotification>(
-                            onNotification: _handleScrollNotification,
-                            child: CustomScrollView(
-                              key: PageStorageKey<String>(
-                                compact ? phonePage : page,
+          else if ((watchedGrouped.isLoading || isRestoringSearch) &&
+              _lastStableGrouped == null)
+            const Expanded(child: _LoadingState())
+          else ...[
+            if (buildHeader == null && !widget.preview) ...[
+              Padding(
+                padding: EdgeInsets.fromLTRB(
+                  gutter,
+                  compact ? 8 : 12,
+                  gutter,
+                  4,
+                ),
+                child: Row(
+                  spacing: 8,
+                  children: [
+                    Expanded(child: search),
+                    if (roundActions != null) roundActions,
+                  ],
+                ),
+              ),
+              const SizedBox(height: 4),
+            ],
+            if (displayRounds.isEmpty && grouped.matchFormatHeader == null)
+              Expanded(
+                child:
+                    _searchController.text.trim().isNotEmpty
+                        ? _NoSearchResults(query: _searchController.text.trim())
+                        : TournamentGamesEmptyState(liveOnly: liveOnly),
+              )
+            else
+              Expanded(
+                // Rebuilds only when the card column count changes, not on every
+                // resize frame; the grid itself still re-lays out at the new width.
+                child: BucketedLayoutBuilder<int>(
+                  bucket:
+                      (constraints) =>
+                          compact
+                              ? PhoneCardMetrics.columnsFor(
+                                viewMode,
+                                constraints.maxWidth - gutter * 2,
+                              )
+                              : DesktopGameCardsFlow.columnCountForWidth(
+                                layout,
+                                (constraints.maxWidth - gutter * 2)
+                                    .clamp(0, double.infinity)
+                                    .toDouble(),
                               ),
-                              controller: _scrollController,
-                              physics: const DesktopScrollPhysics(),
-                              // A small overscan keeps wheel/trackpad scrolling
-                              // smooth without mounting an entire 1,000-board
-                              // broadcast and its realtime subscriptions.
-                              // Flutter's sliver builder is the RecyclerView
-                              // equivalent. Keep a small prefetch band so a
-                              // fast wheel scroll stays smooth without eagerly
-                              // mounting several extra rows of chessboards.
-                              scrollCacheExtent:
-                                  const ScrollCacheExtent.viewport(0.15),
-                              slivers: [
-                                SliverPadding(
-                                  padding: EdgeInsets.fromLTRB(
-                                    gutter,
-                                    0,
-                                    gutter,
-                                    compact ? (offerLive ? 144 : 84) : 24,
+                  builder: (context, cardColumns) {
+                    // Row stride for ArrowUp/ArrowDown must match the on-screen
+                    // grid. Grid/list/compact rounds all render at the same column
+                    // count (the ListView eats 24px of padding on each side).
+                    // Match/knockout/team rounds aren't a uniform grid, so keep the
+                    // flat single-step walk there.
+                    final isMatchStyle =
+                        (grouped.isKnockoutTournament &&
+                            knockoutPresentation ==
+                                DesktopKnockoutGamesPresentation.matchSeries) ||
+                        isTeamEvent;
+                    final keyboardColumns = isMatchStyle ? 1 : cardColumns;
+                    return DesktopGroupedGameKeyboardFocus(
+                      scopeId: tournamentScopeId,
+                      groups: keyboardGroups,
+                      scrollController: _scrollController,
+                      resolveColumnCount: (_) => keyboardColumns,
+                      resolveVerticalGameIndex:
+                          combinedData == null
+                              ? null
+                              : (id, index, columns, forward) =>
+                                  combinedVerticalGameIndex(
+                                    combinedData
+                                        .sourcesFor(id)
+                                        .where(
+                                          (source) =>
+                                              sourceExpansion[source.roundId] ??
+                                              true,
+                                        )
+                                        .toList(),
+                                    index,
+                                    columns,
+                                    forward,
                                   ),
-                                  sliver: SliverMainAxisGroup(
-                                    slivers: [
-                                      // Match-format tournaments (e.g. "12-game Match" —
-                                      // Carlsen vs Nepo) get one summary above the rounds.
-                                      if (grouped.matchFormatHeader != null &&
-                                          knockoutPresentation ==
-                                              DesktopKnockoutGamesPresentation
-                                                  .matchSeries)
-                                        SliverToBoxAdapter(
-                                          child: _MatchHeaderBanner(
-                                            match: grouped.matchFormatHeader!,
-                                          ),
-                                        ),
-                                      for (final round in displayRounds)
-                                        _RoundSliverSection(
-                                          key: ValueKey<String>(round.id),
-                                          scopeId: tournamentScopeId,
-                                          selectedGameId:
-                                              compact
-                                                  ? recentGame?.gameId
-                                                  : selection?.groupId ==
-                                                      round.id
-                                                  ? selection?.gameId
-                                                  : null,
-                                          onSelectGame:
-                                              (gameId) =>
-                                                  selectGame(round.id, gameId),
-                                          keyForGame:
-                                              (gameId) =>
-                                                  keyForGame(round.id, gameId),
-                                          selectedHeader:
-                                              selection?.isGroup == true &&
-                                              selection?.groupId == round.id,
-                                          onSelectHeader: selectGroup,
-                                          headerKey: keyForGroup(round.id),
-                                          round: round,
-                                          expanded: isRoundExpanded(round),
-                                          onToggle:
-                                              compact &&
-                                                      persistedQuery.isNotEmpty
-                                                  ? null
-                                                  : () => toggleRound(round.id),
-                                          games: orderedGames[round.id]!,
-                                          sources:
-                                              sources[round.id] ?? const [],
-                                          eventGames: grouped.allGames,
-                                          tournamentTitle: tournamentTitle,
-                                          layout: layout,
-                                          columns: cardColumns,
-                                          isKnockout:
-                                              grouped.isKnockoutTournament &&
-                                              knockoutPresentation ==
-                                                  DesktopKnockoutGamesPresentation
-                                                      .matchSeries,
-                                          isTeamEvent: isTeamEvent,
-                                          roundStartsAtById: roundStartsAtById,
-                                          roundNameById: roundNameById,
-                                          streamingEnabled:
-                                              cardStreamingEnabled,
-                                        ),
-                                    ],
-                                  ),
+                      onActivateGroup: toggleRound,
+                      onActivateGame:
+                          (game) => openTournamentGameTab(
+                            ref,
+                            game,
+                            tournamentTitle,
+                            eventGames: grouped.allGames,
+                            roundNameById: roundNameById,
+                          ),
+                      builder:
+                          (
+                            context,
+                            selection,
+                            selectGroup,
+                            selectGame,
+                            keyForGroup,
+                            keyForGame,
+                          ) => _TournamentGamesScope(
+                            keysByGameId: liveBatchKeyByGameId,
+                            eventId:
+                                widget.preview ? null : widget.tournamentId,
+                            onBoardPaint:
+                                timing != null && timing.isPending(tabId)
+                                    ? () => timing.boardBuilt(tabId)
+                                    : null,
+                            child: NotificationListener<ScrollNotification>(
+                              onNotification: _handleScrollNotification,
+                              child: CustomScrollView(
+                                key: PageStorageKey<String>(
+                                  compact ? phonePage : page,
                                 ),
-                              ],
+                                controller: _scrollController,
+                                physics: const DesktopScrollPhysics(),
+                                // A small overscan keeps wheel/trackpad scrolling
+                                // smooth without mounting an entire 1,000-board
+                                // broadcast and its realtime subscriptions.
+                                // Flutter's sliver builder is the RecyclerView
+                                // equivalent. Keep a small prefetch band so a
+                                // fast wheel scroll stays smooth without eagerly
+                                // mounting several extra rows of chessboards.
+                                scrollCacheExtent:
+                                    const ScrollCacheExtent.viewport(0.15),
+                                slivers: [
+                                  SliverPadding(
+                                    padding: EdgeInsets.fromLTRB(
+                                      gutter,
+                                      0,
+                                      gutter,
+                                      compact ? (offerLive ? 144 : 84) : 24,
+                                    ),
+                                    sliver: SliverMainAxisGroup(
+                                      slivers: [
+                                        // Match-format tournaments (e.g. "12-game Match" —
+                                        // Carlsen vs Nepo) get one summary above the rounds.
+                                        if (grouped.matchFormatHeader != null &&
+                                            knockoutPresentation ==
+                                                DesktopKnockoutGamesPresentation
+                                                    .matchSeries)
+                                          SliverToBoxAdapter(
+                                            child: _MatchHeaderBanner(
+                                              match: grouped.matchFormatHeader!,
+                                            ),
+                                          ),
+                                        for (final round in displayRounds)
+                                          _RoundSliverSection(
+                                            key: ValueKey<String>(round.id),
+                                            scopeId: tournamentScopeId,
+                                            selectedGameId:
+                                                compact
+                                                    ? recentGame?.gameId
+                                                    : selection?.groupId ==
+                                                        round.id
+                                                    ? selection?.gameId
+                                                    : null,
+                                            onSelectGame:
+                                                (gameId) => selectGame(
+                                                  round.id,
+                                                  gameId,
+                                                ),
+                                            keyForGame:
+                                                (gameId) => keyForGame(
+                                                  round.id,
+                                                  gameId,
+                                                ),
+                                            selectedHeader:
+                                                selection?.isGroup == true &&
+                                                selection?.groupId == round.id,
+                                            onSelectHeader: selectGroup,
+                                            headerKey: keyForGroup(round.id),
+                                            round: round,
+                                            expanded: isRoundExpanded(round),
+                                            onToggle:
+                                                compact &&
+                                                        persistedQuery
+                                                            .isNotEmpty
+                                                    ? null
+                                                    : () =>
+                                                        toggleRound(round.id),
+                                            games: orderedGames[round.id]!,
+                                            sources:
+                                                sources[round.id] ?? const [],
+                                            eventGames: grouped.allGames,
+                                            tournamentTitle: tournamentTitle,
+                                            layout: layout,
+                                            columns: cardColumns,
+                                            isKnockout:
+                                                grouped.isKnockoutTournament &&
+                                                knockoutPresentation ==
+                                                    DesktopKnockoutGamesPresentation
+                                                        .matchSeries,
+                                            isTeamEvent: isTeamEvent,
+                                            roundStartsAtById:
+                                                roundStartsAtById,
+                                            roundNameById: roundNameById,
+                                            streamingEnabled:
+                                                cardStreamingEnabled,
+                                          ),
+                                      ],
+                                    ),
+                                  ),
+                                ],
+                              ),
                             ),
                           ),
-                        ),
-                  );
-                },
+                    );
+                  },
+                ),
               ),
-            ),
+          ],
         ],
-      ],
+      ),
     );
     if (widget.preview) return PhoneTournamentCards(child: content);
     if (memory == null || header == null) return content;

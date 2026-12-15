@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:dartchess/dartchess.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -26,6 +28,10 @@ import 'package:chessever/desktop/state/play_session.dart';
 import 'package:chessever/desktop/state/play_setup.dart';
 import 'package:chessever/desktop/widgets/desktop_paywall_dialog.dart';
 import 'package:chessever/revenue_cat_service/subscribe_state.dart';
+import 'package:chessever/desktop/widgets/desktop_segmented_tabs.dart';
+import 'package:chessever/desktop/widgets/play_setup_layout.dart';
+
+import 'support/phone_screenshots.dart';
 
 Future<void> _tap(WidgetTester tester, Finder target) async {
   await tester.ensureVisible(target);
@@ -137,7 +143,7 @@ void main() {
       tester,
     ) async {
       final container = await pumpPlay(tester, membership: membership);
-      expect(find.text('Play vs bot'), findsOneWidget);
+      expect(find.text('Time control'), findsOneWidget);
       expect(find.byType(DesktopAccessLockedSurface), findsNothing);
       expect(find.byType(DesktopPaywallView), findsNothing);
 
@@ -181,7 +187,7 @@ void main() {
     expect(container.read(playSessionArgsByTabIdProvider), isEmpty);
     Navigator.of(tester.element(find.byType(DesktopPaywallView))).pop();
     await tester.pumpAndSettle();
-    expect(find.text('Play vs bot'), findsOneWidget);
+    expect(find.text('Time control'), findsOneWidget);
     expect(container.read(playSetupProvider).color, PlayColorChoice.black);
     expect(tester.takeException(), isNull);
   });
@@ -196,7 +202,7 @@ void main() {
       await _tap(tester, find.text('Tournaments'));
       // Set up on the page like a single game. Help is chosen in the
       // game's tool rail, not on the setup page.
-      expect(find.text('Tournament'), findsOneWidget);
+      expect(find.text('Start tournament'), findsOneWidget);
       expect(find.text('Live help'), findsNothing);
       expect(find.text('Start tournament'), findsOneWidget);
       expect(find.byType(DesktopPaywallView), findsNothing);
@@ -300,7 +306,7 @@ void main() {
         expect(onScreen(find.text('Bot')), isTrue);
         expectNoMidPaneScrollbar();
         final tabs = tester.getRect(find.text('Single game'));
-        final title = tester.getTopLeft(find.text('Play vs bot'));
+        final title = tester.getTopLeft(find.text('Play'));
         final firstCard = tester.getTopLeft(find.text('Time control'));
         final startRight = tester.getRect(find.text('Play now'));
 
@@ -313,7 +319,7 @@ void main() {
         await tester.pumpAndSettle();
         expect(onScreen(find.text('Start tournament')), isTrue);
         expect(tester.getRect(find.text('Single game')), tabs);
-        expect(tester.getTopLeft(find.text('Tournament')), title);
+        expect(tester.getTopLeft(find.text('Play')), title);
         expect(tester.getTopLeft(find.text('Event')).dx, firstCard.dx);
         expect(tester.getTopLeft(find.text('Event')).dy, firstCard.dy);
         expectNoMidPaneScrollbar();
@@ -322,6 +328,94 @@ void main() {
         await tester.pump(const Duration(milliseconds: 300));
         await tester.pumpAndSettle();
         expect(tester.getRect(find.text('Single game')), tabs);
+        expect(tester.takeException(), isNull);
+      },
+    );
+  }
+
+  // One page grid: the Play title, the segmented control, the cards and
+  // the start bar share both edges at every width (no second gutter or
+  // second title), and the two setup columns end on one line.
+  for (final size in const [
+    Size(1280, 800),
+    Size(1920, 1000),
+    Size(900, 800),
+    Size(768, 900),
+    Size(375, 760),
+  ]) {
+    testWidgets(
+      'Play sits on one page grid at ${size.width.toInt()}px',
+      semanticsEnabled: false,
+      (tester) async {
+        final shots = Platform.environment['PLAY_SHOTS_DIR'];
+        if (shots != null) await tester.runAsync(loadPhoneFonts);
+        await pumpPlay(
+          tester,
+          size: size,
+          child: RepaintBoundary(
+            key: phoneShotKey,
+            child: const ColoredBox(
+              color: Color(0xff141416),
+              child: PlayPane(tabId: 'play'),
+            ),
+          ),
+        );
+        final name = '${size.width.toInt()}';
+        if (shots != null) await capturePhoneShot(tester, shots, '$name-play');
+        expect(find.text('Play vs bot'), findsNothing);
+        final title = tester.getRect(find.text('Play'));
+        final card = tester.getRect(
+          find.ancestor(
+            of: find.text('Time control'),
+            matching: find.byType(PlaySetupCard),
+          ),
+        );
+        final start = tester.getRect(find.byType(PlaySetupStartBar));
+        expect(title.left, closeTo(card.left, 0.5));
+        expect(start.left, closeTo(card.left, 0.5));
+        final tabs = tester.getRect(
+          find.byType(DesktopSegmentedTabs<PlayPaneTab>),
+        );
+        expect(tabs.left, greaterThanOrEqualTo(card.left - 0.5));
+        expect(tabs.right, lessThanOrEqualTo(start.right + 0.5));
+        if (size.width >= 1100) {
+          // Wide: tabs on the title row, flush with the grid's end edge.
+          expect(tabs.right, closeTo(start.right, 0.5));
+          expect(tabs.center.dy, lessThan(card.top));
+          final bot = tester.getRect(
+            find.ancestor(
+              of: find.text('Bot'),
+              matching: find.byType(PlaySetupCard),
+            ),
+          );
+          final color = tester.getRect(
+            find.ancestor(
+              of: find.text('Color'),
+              matching: find.byType(PlaySetupCard),
+            ),
+          );
+          expect(bot.right, closeTo(start.right, 0.5));
+          expect(bot.top, closeTo(card.top, 0.5));
+          expect(color.bottom, closeTo(bot.bottom, 0.5));
+        }
+        for (final face in ['Tournaments', 'Events']) {
+          await tester.tap(find.text(face));
+          await tester.pump(const Duration(milliseconds: 300));
+          await tester.pumpAndSettle();
+          expect(tester.getRect(find.text('Play')), title);
+          // One title-row height on every face: the tabs never move.
+          expect(
+            tester.getRect(find.byType(DesktopSegmentedTabs<PlayPaneTab>)),
+            tabs,
+          );
+          if (shots != null) {
+            await capturePhoneShot(
+              tester,
+              shots,
+              '$name-${face.toLowerCase()}',
+            );
+          }
+        }
         expect(tester.takeException(), isNull);
       },
     );

@@ -18,6 +18,8 @@ import 'package:chessever/desktop/widgets/botvinnik/botvinnik_launch_button.dart
 import 'package:chessever/desktop/widgets/desktop_team_standings_view.dart';
 import 'package:chessever/desktop/state/active_tournament.dart';
 import 'package:chessever/desktop/state/desktop_tabs.dart';
+import 'package:chessever/desktop/widgets/collapsed_header_bar.dart';
+import 'package:chessever/desktop/widgets/collapsing_header.dart';
 import 'package:chessever/desktop/widgets/cursor_mode.dart';
 import 'package:chessever/desktop/widgets/desktop_scroll_controller.dart';
 import 'package:chessever/desktop/widgets/desktop_spinner.dart';
@@ -147,7 +149,6 @@ class _TournamentDetailContent extends HookConsumerWidget {
     final selectedBroadcast = ref.watch(selectedBroadcastModelProvider);
     final selectedBroadcastId = selectedBroadcast?.id;
     final detailState = ref.watch(tourDetailScreenProvider);
-    final gamesHeaderCollapsed = useState(false);
     final bodyFocusNode = useFocusNode(debugLabel: 'tournament-detail-body');
     final bodyKey = useMemoized(
       () => GlobalKey(debugLabel: 'tournament-detail-body-root'),
@@ -306,10 +307,6 @@ class _TournamentDetailContent extends HookConsumerWidget {
               ),
         );
 
-    final collapseTopChrome =
-        !compact &&
-        effectiveSegment == TournamentDetailSegment.games &&
-        gamesHeaderCollapsed.value;
     final gamesControls =
         effectiveSegment == TournamentDetailSegment.games
             ? TournamentGamesHeaderControls(
@@ -344,7 +341,6 @@ class _TournamentDetailContent extends HookConsumerWidget {
           phoneStandings
               ? (action) => buildEmbeddedHeader(null, null, action)
               : null,
-      onHeaderCollapsed: (collapsed) => gamesHeaderCollapsed.value = collapsed,
       gamesHeaderBuilder:
           buildEmbeddedHeader == null
               ? null
@@ -355,6 +351,85 @@ class _TournamentDetailContent extends HookConsumerWidget {
               ),
     );
 
+    // The desktop tab's own header: event, dates and Botvinnik above the
+    // segment tabs. It folds into the tabs while a segment scrolls, the
+    // same fold Home uses, so the list gets the pane.
+    Widget? desktopHeader() {
+      if (embedded || compact) return null;
+      _SegmentBar segmentBar({bool bordered = true}) => _SegmentBar(
+        bordered: bordered,
+        segments: visibleSegments,
+        selected: effectiveSegment,
+        compact: compact,
+        info:
+            !compact && effectiveSegment == TournamentDetailSegment.games
+                ? const TournamentGamesCountLabel()
+                : null,
+        trailing: gamesControls,
+        onSelect:
+            (next) =>
+                ref
+                    .read(
+                      tournamentDetailSegmentByTabIdProvider(tabId).notifier,
+                    )
+                    .state = next,
+      );
+      return CollapsibleHeader(
+        collapsed: _DetailCollapsedBar(
+          title: tournament.title,
+          tabs: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              for (final s in visibleSegments)
+                _SegmentTab(
+                  label: s.label,
+                  selected: s == effectiveSegment,
+                  compact: false,
+                  onTap:
+                      () =>
+                          ref
+                              .read(
+                                tournamentDetailSegmentByTabIdProvider(
+                                  tabId,
+                                ).notifier,
+                              )
+                              .state = s,
+                ),
+            ],
+          ),
+          controls: gamesControls,
+        ),
+        expanded: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            _DetailHeader(
+              title: tournament.title,
+              dates: tournament.dates,
+              compact: compact,
+              writerLabel: writerLabel,
+              botvinnikContext: botvinnikTournamentScreenContext(
+                eventId: tournament.id,
+                eventName: tournament.title,
+                tournamentId: selectedTourId,
+                // An event with no tours carries a placeholder
+                // tour ("No Tournament") with an empty id; that
+                // name is not a subject.
+                tournamentName:
+                    (selectedTourId?.isNotEmpty ?? false)
+                        ? detailState.valueOrNull?.aboutTourModel.name
+                        : null,
+              ),
+            ),
+            segmentBar(),
+          ],
+        ),
+      );
+    }
+
+    final embeddedHeader =
+        buildEmbeddedHeader != null && gamesControls == null && !phoneStandings
+            ? buildEmbeddedHeader(null, null, null)
+            : null;
     final content = Container(
       color: kBackgroundColor,
       child: Column(
@@ -369,149 +444,98 @@ class _TournamentDetailContent extends HookConsumerWidget {
             onScreen: ownsSelectedContext,
             child: const SizedBox.shrink(),
           ),
-          if (!embedded && !compact)
-            ClipRect(
-              child: AnimatedSize(
-                duration: const Duration(milliseconds: 140),
-                curve: Curves.easeOut,
-                alignment: Alignment.topCenter,
-                child:
-                    collapseTopChrome
-                        ? const SizedBox.shrink()
-                        : Column(
-                          crossAxisAlignment: CrossAxisAlignment.stretch,
-                          children: [
-                            _DetailHeader(
-                              title: tournament.title,
-                              dates: tournament.dates,
-                              compact: compact,
-                              writerLabel: writerLabel,
-                              botvinnikContext: botvinnikTournamentScreenContext(
-                                eventId: tournament.id,
-                                eventName: tournament.title,
-                                tournamentId: selectedTourId,
-                                // An event with no tours carries a placeholder
-                                // tour ("No Tournament") with an empty id; that
-                                // name is not a subject.
-                                tournamentName:
-                                    (selectedTourId?.isNotEmpty ?? false)
-                                        ? detailState
-                                            .valueOrNull
-                                            ?.aboutTourModel
-                                            .name
-                                        : null,
-                              ),
-                            ),
-                            _SegmentBar(
-                              segments: visibleSegments,
-                              selected: effectiveSegment,
-                              compact: compact,
-                              info:
-                                  !compact &&
-                                          effectiveSegment ==
-                                              TournamentDetailSegment.games
-                                      ? const TournamentGamesCountLabel()
-                                      : null,
-                              trailing: gamesControls,
-                              onSelect:
-                                  (next) =>
-                                      ref
-                                          .read(
-                                            tournamentDetailSegmentByTabIdProvider(
-                                              tabId,
-                                            ).notifier,
-                                          )
-                                          .state = next,
-                            ),
-                          ],
-                        ),
-              ),
-            ),
           if (embedded && buildEmbeddedHeader == null && gamesControls != null)
             gamesControls,
-          if (buildEmbeddedHeader != null &&
-              gamesControls == null &&
-              !phoneStandings)
-            buildEmbeddedHeader(null, null, null),
           Expanded(
-            child: Focus(
-              focusNode: bodyFocusNode,
-              autofocus: true,
-              canRequestFocus: true,
-              onKeyEvent: (node, event) {
-                if (event is! KeyDownEvent && event is! KeyRepeatEvent) {
-                  return KeyEventResult.ignored;
-                }
-                final key = event.logicalKey;
-                final isPageDown = key == LogicalKeyboardKey.pageDown;
-                final isPageUp = key == LogicalKeyboardKey.pageUp;
-                final isHome = key == LogicalKeyboardKey.home;
-                final isEnd = key == LogicalKeyboardKey.end;
-                final isArrowDown = key == LogicalKeyboardKey.arrowDown;
-                final isArrowUp = key == LogicalKeyboardKey.arrowUp;
-                if (!isPageDown &&
-                    !isPageUp &&
-                    !isHome &&
-                    !isEnd &&
-                    !isArrowDown &&
-                    !isArrowUp) {
-                  return KeyEventResult.ignored;
-                }
-                final scrollable = _findFirstScrollable(bodyKey.currentContext);
-                if (scrollable == null) {
-                  return KeyEventResult.ignored;
-                }
-                final pos = scrollable.position;
-                final viewport = pos.viewportDimension;
-                double target;
-                if (isHome) {
-                  target = pos.minScrollExtent;
-                } else if (isEnd) {
-                  target = pos.maxScrollExtent;
-                } else if (isArrowDown) {
-                  target = pos.pixels + 60;
-                } else if (isArrowUp) {
-                  target = pos.pixels - 60;
-                } else {
-                  final delta = viewport * 0.9;
-                  target = isPageDown ? pos.pixels + delta : pos.pixels - delta;
-                }
-                target = target.clamp(pos.minScrollExtent, pos.maxScrollExtent);
-                pos.animateTo(
-                  target,
-                  duration: const Duration(milliseconds: 220),
-                  curve: Curves.easeOut,
-                );
-                return KeyEventResult.handled;
-              },
-              child: Listener(
-                behavior: HitTestBehavior.translucent,
-                onPointerDown: (_) {
-                  // Body owns keyboard scroll. After any pointer-down inside
-                  // the segment body, hand focus back to bodyFocusNode so the
-                  // next ArrowDown / PageDown reaches the key handler above.
-                  // TextField taps still claim focus on pointer-up after this,
-                  // so search / inputs keep working.
-                  if (bodyFocusNode.canRequestFocus &&
-                      FocusManager.instance.primaryFocus != bodyFocusNode) {
-                    bodyFocusNode.requestFocus();
+            child: CollapsingHeaderLayout.wrap(
+              resetKey: effectiveSegment,
+              header: desktopHeader() ?? embeddedHeader,
+              body: Focus(
+                focusNode: bodyFocusNode,
+                autofocus: true,
+                canRequestFocus: true,
+                onKeyEvent: (node, event) {
+                  if (event is! KeyDownEvent && event is! KeyRepeatEvent) {
+                    return KeyEventResult.ignored;
                   }
+                  final key = event.logicalKey;
+                  final isPageDown = key == LogicalKeyboardKey.pageDown;
+                  final isPageUp = key == LogicalKeyboardKey.pageUp;
+                  final isHome = key == LogicalKeyboardKey.home;
+                  final isEnd = key == LogicalKeyboardKey.end;
+                  final isArrowDown = key == LogicalKeyboardKey.arrowDown;
+                  final isArrowUp = key == LogicalKeyboardKey.arrowUp;
+                  if (!isPageDown &&
+                      !isPageUp &&
+                      !isHome &&
+                      !isEnd &&
+                      !isArrowDown &&
+                      !isArrowUp) {
+                    return KeyEventResult.ignored;
+                  }
+                  final scrollable = _findFirstScrollable(
+                    bodyKey.currentContext,
+                  );
+                  if (scrollable == null) {
+                    return KeyEventResult.ignored;
+                  }
+                  final pos = scrollable.position;
+                  final viewport = pos.viewportDimension;
+                  double target;
+                  if (isHome) {
+                    target = pos.minScrollExtent;
+                  } else if (isEnd) {
+                    target = pos.maxScrollExtent;
+                  } else if (isArrowDown) {
+                    target = pos.pixels + 60;
+                  } else if (isArrowUp) {
+                    target = pos.pixels - 60;
+                  } else {
+                    final delta = viewport * 0.9;
+                    target =
+                        isPageDown ? pos.pixels + delta : pos.pixels - delta;
+                  }
+                  target = target.clamp(
+                    pos.minScrollExtent,
+                    pos.maxScrollExtent,
+                  );
+                  pos.animateTo(
+                    target,
+                    duration: const Duration(milliseconds: 220),
+                    curve: Curves.easeOut,
+                  );
+                  return KeyEventResult.handled;
                 },
-                child: KeyedSubtree(
-                  key: bodyKey,
-                  child:
-                      compact
-                          ? effectiveSegment == TournamentDetailSegment.games ||
-                                  phoneStandings
-                              ? segmentContent
-                              : PhoneEventBody(child: segmentContent)
-                          : AnimatedSwitcher(
-                            duration: const Duration(milliseconds: 120),
-                            child: KeyedSubtree(
-                              key: ValueKey(effectiveSegment),
-                              child: segmentContent,
+                child: Listener(
+                  behavior: HitTestBehavior.translucent,
+                  onPointerDown: (_) {
+                    // Body owns keyboard scroll. After any pointer-down inside
+                    // the segment body, hand focus back to bodyFocusNode so the
+                    // next ArrowDown / PageDown reaches the key handler above.
+                    // TextField taps still claim focus on pointer-up after this,
+                    // so search / inputs keep working.
+                    if (bodyFocusNode.canRequestFocus &&
+                        FocusManager.instance.primaryFocus != bodyFocusNode) {
+                      bodyFocusNode.requestFocus();
+                    }
+                  },
+                  child: KeyedSubtree(
+                    key: bodyKey,
+                    child:
+                        compact
+                            ? effectiveSegment ==
+                                        TournamentDetailSegment.games ||
+                                    phoneStandings
+                                ? segmentContent
+                                : PhoneEventBody(child: segmentContent)
+                            : AnimatedSwitcher(
+                              duration: const Duration(milliseconds: 120),
+                              child: KeyedSubtree(
+                                key: ValueKey(effectiveSegment),
+                                child: segmentContent,
+                              ),
                             ),
-                          ),
+                  ),
                 ),
               ),
             ),
@@ -944,8 +968,11 @@ class _SegmentBar extends StatelessWidget {
     required this.compact,
     this.info,
     this.trailing,
+    this.bordered = true,
   });
 
+  /// False inside the folded bar, which draws the page edge itself.
+  final bool bordered;
   final List<TournamentDetailSegment> segments;
   final TournamentDetailSegment selected;
   final ValueChanged<TournamentDetailSegment> onSelect;
@@ -964,9 +991,12 @@ class _SegmentBar extends StatelessWidget {
     // older flat pill style was easy to mistake for empty header chrome,
     // which is why About / Standings looked "missing" (#461 feedback).
     return Container(
-      decoration: const BoxDecoration(
+      decoration: BoxDecoration(
         color: kBackgroundColor,
-        border: Border(bottom: BorderSide(color: kDividerColor)),
+        border:
+            bordered
+                ? const Border(bottom: BorderSide(color: kDividerColor))
+                : null,
       ),
       child: TournamentSegmentBarLayout(
         compact: compact,
@@ -1189,4 +1219,29 @@ class _EmptyState extends StatelessWidget {
       ),
     );
   }
+}
+
+/// The desktop tab header folded while a segment scrolls: the event name,
+/// the segment tabs and, where the bar has room, the Games controls.
+class _DetailCollapsedBar extends StatelessWidget {
+  const _DetailCollapsedBar({
+    required this.title,
+    required this.tabs,
+    this.controls,
+  });
+
+  final String title;
+  final Widget tabs;
+  final Widget? controls;
+
+  @override
+  Widget build(BuildContext context) => CollapsedHeaderBar(
+    title: title,
+    revealLabel: 'Show event details',
+    horizontalPadding: 20,
+    titleMaxWidth: 280,
+    navigation: tabs,
+    trailing: [if (controls case final controls?) controls],
+    trailingMinWidth: 1180,
+  );
 }

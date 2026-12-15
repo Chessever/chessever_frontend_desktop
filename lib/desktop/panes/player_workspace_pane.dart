@@ -75,6 +75,8 @@ import 'package:chessever/desktop/widgets/cursor_mode.dart';
 import 'package:chessever/desktop/widgets/library/local_chess_files_view.dart';
 import 'package:chessever/desktop/widgets/player_source_selector.dart';
 import 'package:chessever/desktop/widgets/player_stats_dashboard.dart';
+import 'package:chessever/desktop/widgets/collapsed_header_bar.dart';
+import 'package:chessever/desktop/widgets/collapsing_header.dart';
 import 'package:chessever/desktop/widgets/desktop_dialog_button.dart';
 import 'package:chessever/desktop/widgets/deferred_pointer_state.dart';
 import 'package:chessever/desktop/widgets/desktop_header_action_button.dart';
@@ -478,13 +480,9 @@ class PlayerWorkspacePane extends HookConsumerWidget {
       tab.value = _PlayerWorkspaceTab.games;
     }
 
-    final body = ColoredBox(
-      color: kBackgroundColor,
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          if (selected == null && pinnedPlayerId == null && !compact)
-            _Header(
+    final listHeader =
+        selected == null && pinnedPlayerId == null && !compact
+            ? _Header(
               onAddPlayer:
                   () => unawaited(
                     _showAddPlayerDialog(
@@ -493,13 +491,24 @@ class PlayerWorkspacePane extends HookConsumerWidget {
                       onOpenPlayer: openPlayer,
                     ),
                   ),
-            ),
+            )
+            : null;
+    // The saved-players list folds this header with its own toolbar; only
+    // the loading state still stacks it.
+    final listHeaderFolds = !isLoading && selected == null;
+    final body = ColoredBox(
+      color: kBackgroundColor,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          if (listHeader != null && !listHeaderFolds) listHeader,
           Expanded(
             child:
                 isLoading || (selected == null && pinnedPlayerId != null)
                     ? const Center(child: DesktopSpinner(color: kPrimaryColor))
                     : selected == null
                     ? _PlayerLibraryHome(
+                      header: listHeader,
                       players: players,
                       error: error,
                       isActive: isActiveTab,
@@ -706,6 +715,7 @@ class _Header extends StatelessWidget {
 
 class _PlayerLibraryHome extends HookWidget {
   const _PlayerLibraryHome({
+    this.header,
     required this.players,
     required this.error,
     required this.onAddPlayer,
@@ -716,6 +726,9 @@ class _PlayerLibraryHome extends HookWidget {
     required this.onRemovePlayer,
   });
 
+  /// The pane's title row, folded away with the metrics and search while
+  /// the saved players scroll.
+  final Widget? header;
   final List<PlayerWorkspacePlayer> players;
   final String? error;
   final VoidCallback onAddPlayer;
@@ -730,6 +743,7 @@ class _PlayerLibraryHome extends HookWidget {
   Widget build(BuildContext context) {
     if (isCompactWebLayout(context)) return _PhonePrepHome(home: this);
     final searchController = useTextEditingController();
+    final searchFocus = useFocusNode(debugLabel: 'players-search');
     final query = useState('');
     final adding = useState(false);
     final addError = useState<String?>(null);
@@ -758,55 +772,85 @@ class _PlayerLibraryHome extends HookWidget {
             .toList()
           ..sort((a, b) => b.createdAtMs.compareTo(a.createdAtMs));
 
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(24, 0, 24, 24),
-      child: Column(
+    // The title, metrics and search fold into one bar while the saved
+    // players scroll, as Home's header does.
+    return CollapsingHeaderLayout(
+      header: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          if (error != null) ...[
-            _LibraryErrorBanner(message: error!),
-            const SizedBox(height: 12),
-          ],
-          _PlayerLibraryToolbar(
-            players: players,
-            controller: searchController,
-            onSearchChanged: (value) {
-              addError.value = null;
-              query.value = value;
-            },
-          ),
-          const SizedBox(height: 12),
-          if (addError.value case final message?) ...[
-            _LibraryErrorBanner(message: message),
-            const SizedBox(height: 12),
-          ],
-          Expanded(
-            child:
-                filtered.isNotEmpty
-                    ? _PlayerLibraryList(
-                      players: filtered,
-                      onOpenPlayer: onOpenPlayer,
-                      onRenamePlayer: onRenamePlayer,
-                      onRemovePlayer: onRemovePlayer,
-                    )
-                    : cleanQuery.isEmpty
-                    ? _EmptyPlayerWorkspace(onAddPlayer: onAddPlayer)
-                    : cleanQuery.length < 2
-                    ? const _InlineEmpty(
-                      icon: Icons.search_outlined,
-                      title: 'No saved match',
-                      subtitle:
-                          'Type at least two characters to search ChessEver.',
-                    )
-                    : !isActive
-                    ? const SizedBox.shrink()
-                    : _ChessEverLibrarySearch(
-                      key: ValueKey(cleanQuery),
-                      query: cleanQuery,
-                      onAdd: adding.value ? null : addFromSearch,
-                    ),
+          if (header case final header?) header,
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 24),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                if (error != null) ...[
+                  _LibraryErrorBanner(message: error!),
+                  const SizedBox(height: 12),
+                ],
+                _PlayerLibraryToolbar(
+                  players: players,
+                  controller: searchController,
+                  focusNode: searchFocus,
+                  onSearchChanged: (value) {
+                    addError.value = null;
+                    query.value = value;
+                  },
+                ),
+                const SizedBox(height: 12),
+                if (addError.value case final message?) ...[
+                  _LibraryErrorBanner(message: message),
+                  const SizedBox(height: 12),
+                ],
+              ],
+            ),
           ),
         ],
+      ),
+      collapsedBar: CollapsedHeaderBar(
+        title: 'Players',
+        leading: const Icon(
+          Icons.person_search_outlined,
+          size: 18,
+          color: kPrimaryColor,
+        ),
+        trailing: [
+          DesktopHeaderActionButton(
+            label: 'Add player',
+            icon: Icons.person_add_alt_1_outlined,
+            accented: true,
+            onPress: onAddPlayer,
+          ),
+        ],
+        searchFocus: searchFocus,
+        searchTooltip: 'Search players',
+        revealLabel: 'Show players overview',
+      ),
+      body: Padding(
+        padding: const EdgeInsets.fromLTRB(24, 0, 24, 24),
+        child:
+            filtered.isNotEmpty
+                ? _PlayerLibraryList(
+                  players: filtered,
+                  onOpenPlayer: onOpenPlayer,
+                  onRenamePlayer: onRenamePlayer,
+                  onRemovePlayer: onRemovePlayer,
+                )
+                : cleanQuery.isEmpty
+                ? _EmptyPlayerWorkspace(onAddPlayer: onAddPlayer)
+                : cleanQuery.length < 2
+                ? const _InlineEmpty(
+                  icon: Icons.search_outlined,
+                  title: 'No saved match',
+                  subtitle: 'Type at least two characters to search ChessEver.',
+                )
+                : !isActive
+                ? const SizedBox.shrink()
+                : _ChessEverLibrarySearch(
+                  key: ValueKey(cleanQuery),
+                  query: cleanQuery,
+                  onAdd: adding.value ? null : addFromSearch,
+                ),
       ),
     );
   }
@@ -817,11 +861,13 @@ class _PlayerLibraryToolbar extends StatelessWidget {
     required this.players,
     required this.controller,
     required this.onSearchChanged,
+    this.focusNode,
   });
 
   final List<PlayerWorkspacePlayer> players;
   final TextEditingController controller;
   final ValueChanged<String> onSearchChanged;
+  final FocusNode? focusNode;
 
   @override
   Widget build(BuildContext context) {
@@ -872,6 +918,7 @@ class _PlayerLibraryToolbar extends StatelessWidget {
           builder: (context, constraints) {
             final search = DesktopSearchField(
               controller: controller,
+              focusNode: focusNode,
               hintText: 'Search players',
               maxWidth: constraints.maxWidth < 920 ? double.infinity : 360,
               onChanged: onSearchChanged,
@@ -3060,7 +3107,7 @@ Color _sourceLabelColor(PlayerWorkspaceSource source) {
   };
 }
 
-class _PlayerWorkspaceMain extends ConsumerWidget {
+class _PlayerWorkspaceMain extends HookConsumerWidget {
   const _PlayerWorkspaceMain({
     required this.selectedTab,
     required this.onTabChanged,
@@ -3093,63 +3140,68 @@ class _PlayerWorkspaceMain extends ConsumerWidget {
         selectedTab != _PlayerWorkspaceTab.accounts &&
         decision != null &&
         !decision.isAllowed;
-    return DecoratedBox(
-      decoration: BoxDecoration(
-        color: kBlack2Color,
-        borderRadius: BorderRadius.circular(8),
-        border: Border.all(color: kDividerColor),
-      ),
+    Future<void> select(_PlayerWorkspaceTab next) async {
+      if (kIsWeb &&
+          next != _PlayerWorkspaceTab.accounts &&
+          !await showDesktopPremiumPaywall(
+            context,
+            accessContext: webPrepContentAccess,
+            surface: 'prep_${next.name}',
+          )) {
+        return;
+      }
+      if (context.mounted) onTabChanged(next);
+    }
+
+    Widget tabs({required bool expand}) =>
+        DesktopSegmentedTabs<_PlayerWorkspaceTab>(
+          expand: expand,
+          selected: selectedTab,
+          onChanged: select,
+          tabs: _kPlayerWorkspaceTabs,
+        );
+
+    // The tab strip keeps its element (and the focus of a tab chosen with
+    // the keyboard) when the Games tab moves it into its folding header.
+    final tabStripKey = useMemoized(GlobalKey.new);
+    final tabStrip = KeyedSubtree(
+      key: tabStripKey,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           Padding(
             padding: const EdgeInsets.fromLTRB(16, 14, 16, 12),
-            child: Row(
-              children: [
-                Expanded(
-                  child: DesktopSegmentedTabs<_PlayerWorkspaceTab>(
-                    expand: true,
-                    selected: selectedTab,
-                    onChanged: (next) async {
-                      if (kIsWeb &&
-                          next != _PlayerWorkspaceTab.accounts &&
-                          !await showDesktopPremiumPaywall(
-                            context,
-                            accessContext: webPrepContentAccess,
-                            surface: 'prep_${next.name}',
-                          )) {
-                        return;
-                      }
-                      if (context.mounted) onTabChanged(next);
-                    },
-                    tabs: const [
-                      DesktopSegmentedTab(
-                        value: _PlayerWorkspaceTab.overview,
-                        label: 'Overview',
-                        icon: Icons.dashboard_outlined,
-                      ),
-                      DesktopSegmentedTab(
-                        value: _PlayerWorkspaceTab.accounts,
-                        label: 'Accounts',
-                        icon: Icons.link_outlined,
-                      ),
-                      DesktopSegmentedTab(
-                        value: _PlayerWorkspaceTab.games,
-                        label: 'Games',
-                        icon: Icons.table_chart_outlined,
-                      ),
-                      DesktopSegmentedTab(
-                        value: _PlayerWorkspaceTab.buildTree,
-                        label: 'Build Tree',
-                        icon: Icons.account_tree_outlined,
-                      ),
-                    ],
-                  ),
-                ),
-              ],
-            ),
+            child: Row(children: [Expanded(child: tabs(expand: true))]),
           ),
           const Divider(height: 1, color: kDividerColor),
+        ],
+      ),
+    );
+    final Widget content;
+    if (!contentLocked && selectedTab == _PlayerWorkspaceTab.games) {
+      // Games folds the tabs and its source row into one bar while the
+      // table scrolls; the table's own search row stays.
+      content = _GamesTab(
+        player: player,
+        gamesFilter: gamesFilter,
+        preferredSourcePath: gamesSourcePath,
+        filterNonce: gamesFilterNonce,
+        onFilterChanged: onGamesFilterChanged,
+        header: tabStrip,
+        collapsedBar: CollapsedHeaderBar(
+          title: playerWorkspaceDisplayName(player),
+          leading: _PlayerAvatar(player: player, size: 24),
+          navigation: tabs(expand: false),
+          horizontalPadding: 16,
+          titleMaxWidth: 240,
+          revealLabel: 'Show sources and tabs',
+        ),
+      );
+    } else {
+      content = Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          tabStrip,
           Expanded(
             child:
                 contentLocked
@@ -3193,10 +3245,50 @@ class _PlayerWorkspaceMain extends ConsumerWidget {
                     },
           ),
         ],
+      );
+    }
+    const radius = BorderRadius.all(Radius.circular(8));
+    // The border is drawn over the content, which is clipped to the card,
+    // so a folding header's fill and bar keep the card's edge and corners.
+    return DecoratedBox(
+      decoration: const BoxDecoration(
+        color: kBlack2Color,
+        borderRadius: radius,
+      ),
+      child: DecoratedBox(
+        position: DecorationPosition.foreground,
+        decoration: BoxDecoration(
+          borderRadius: radius,
+          border: Border.all(color: kDividerColor),
+        ),
+        child: ClipRRect(borderRadius: radius, child: content),
       ),
     );
   }
 }
+
+const _kPlayerWorkspaceTabs = [
+  DesktopSegmentedTab(
+    value: _PlayerWorkspaceTab.overview,
+    label: 'Overview',
+    icon: Icons.dashboard_outlined,
+  ),
+  DesktopSegmentedTab(
+    value: _PlayerWorkspaceTab.accounts,
+    label: 'Accounts',
+    icon: Icons.link_outlined,
+  ),
+  DesktopSegmentedTab(
+    value: _PlayerWorkspaceTab.games,
+    label: 'Games',
+    icon: Icons.table_chart_outlined,
+  ),
+  DesktopSegmentedTab(
+    value: _PlayerWorkspaceTab.buildTree,
+    label: 'Build Tree',
+    icon: Icons.account_tree_outlined,
+  ),
+];
 
 /// Landing tab: the rich, locally-computed statistics dashboard. Pulls metrics
 /// from the selected source database via fast GROUP BY aggregates and renders
@@ -3409,10 +3501,17 @@ class _GamesTab extends HookConsumerWidget {
     required this.preferredSourcePath,
     required this.filterNonce,
     required this.onFilterChanged,
+    this.header,
+    this.collapsedBar,
   });
 
   final PlayerWorkspacePlayer player;
   final LocalChessGameFilter gamesFilter;
+
+  /// The profile's tab strip. Given, it sits above the source row and both
+  /// fold into [collapsedBar] while the games table scrolls.
+  final Widget? header;
+  final Widget? collapsedBar;
   final VoidCallback? onGoToAccounts;
   final ValueChanged<String>? onChooseSource;
   final String? event;
@@ -3426,12 +3525,18 @@ class _GamesTab extends HookConsumerWidget {
     if (isCompactWebLayout(context)) return _PhonePrepGames(tab: this);
     final sources = _statsSources(player);
     if (sources.isEmpty) {
-      return const _InlineEmpty(
+      const empty = _InlineEmpty(
         icon: Icons.table_chart_outlined,
         title: 'No games to browse yet',
         subtitle:
             'Connect an account and download games, or build the combined '
             'database, to browse every merged game here — indexed and searchable.',
+      );
+      final header = this.header;
+      if (header == null) return empty;
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [header, const Expanded(child: empty)],
       );
     }
     final selected = useState(0);
@@ -3450,62 +3555,73 @@ class _GamesTab extends HookConsumerWidget {
     ]);
     useEffect(() => saveController.dispose, [saveController]);
     final aliases = _statsAliases(player);
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        Padding(
-          padding: const EdgeInsets.fromLTRB(18, 16, 18, 10),
-          child: Row(
-            // Buttons line up with the first row of sources, not with the
-            // middle of the sources plus their caption.
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Expanded(
-                child: PlayerSourceSelector(
-                  sources: sources,
-                  selectedIndex: index,
-                  onSelected: (i) => selected.value = i,
+    final sourceRow = Padding(
+      padding: const EdgeInsets.fromLTRB(18, 16, 18, 10),
+      child: Row(
+        // Buttons line up with the first row of sources, not with the
+        // middle of the sources plus their caption.
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Expanded(
+            child: PlayerSourceSelector(
+              sources: sources,
+              selectedIndex: index,
+              onSelected: (i) => selected.value = i,
+            ),
+          ),
+          const SizedBox(width: 12),
+          DesktopToolbarPillButton(
+            label: 'Open',
+            icon: Icons.open_in_new_rounded,
+            onPress:
+                () => openDatabaseWorkspaceTab(
+                  ref,
+                  DatabaseWorkspaceArgs.local(
+                    localPath: source.path,
+                    title: source.description,
+                  ),
                 ),
-              ),
-              const SizedBox(width: 12),
-              DesktopToolbarPillButton(
-                label: 'Open',
-                icon: Icons.open_in_new_rounded,
-                onPress:
-                    () => openDatabaseWorkspaceTab(
-                      ref,
-                      DatabaseWorkspaceArgs.local(
-                        localPath: source.path,
-                        title: source.description,
-                      ),
-                    ),
-              ),
-              const SizedBox(width: 8),
-              DesktopToolbarPillButton(
-                label: 'Save to cloud',
-                icon: Icons.library_add_outlined,
-                tone: DesktopToolbarPillTone.primary,
-                onPress:
-                    source.gameCount <= 0
-                        ? null
-                        : saveController.saveVisibleGamesToCloud,
-              ),
-            ],
           ),
-        ),
-        Expanded(
-          child: _EmbeddedLocalGames(
-            key: ValueKey<String>('${source.path}#$filterNonce'),
-            path: source.path,
-            revision: source.gameCount,
-            initialFilter: gamesFilter,
-            onFilterChanged: onFilterChanged,
-            playerFideId: player.fideId,
-            playerAliases: aliases,
-            controller: saveController,
+          const SizedBox(width: 8),
+          DesktopToolbarPillButton(
+            label: 'Save to cloud',
+            icon: Icons.library_add_outlined,
+            tone: DesktopToolbarPillTone.primary,
+            onPress:
+                source.gameCount <= 0
+                    ? null
+                    : saveController.saveVisibleGamesToCloud,
           ),
-        ),
-      ],
+        ],
+      ),
+    );
+    final games = _EmbeddedLocalGames(
+      key: ValueKey<String>('${source.path}#$filterNonce'),
+      path: source.path,
+      revision: source.gameCount,
+      initialFilter: gamesFilter,
+      onFilterChanged: onFilterChanged,
+      playerFideId: player.fideId,
+      playerAliases: aliases,
+      controller: saveController,
+    );
+    final header = this.header;
+    if (header == null) {
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [sourceRow, Expanded(child: games)],
+      );
+    }
+    return CollapsingHeaderLayout(
+      // Another source is a new table, read from its top.
+      resetKey: source.path,
+      backgroundColor: kBlack2Color,
+      header: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [header, sourceRow],
+      ),
+      collapsedBar: collapsedBar,
+      body: games,
     );
   }
 }

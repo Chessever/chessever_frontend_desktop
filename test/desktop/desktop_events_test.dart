@@ -974,7 +974,8 @@ void main() {
       await tester.pump(const Duration(minutes: 1));
       await tester.pumpAndSettle();
       expect(requests, hasLength(2));
-      await tester.tap(find.text('Past'));
+      // Scrolled, the periods sit in the folded bar.
+      await tester.tap(find.text('Past').hitTestable());
       await tester.pumpAndSettle();
       await tester.pump(const Duration(minutes: 1));
       await tester.pumpAndSettle();

@@ -14,6 +14,9 @@ import 'package:chessever/desktop/state/active_tournament.dart';
 import 'package:chessever/desktop/state/desktop_tabs.dart';
 import 'package:chessever/desktop/state/player_workspace.dart';
 import 'package:chessever/desktop/widgets/botvinnik/botvinnik_launch_button.dart';
+import 'package:chessever/desktop/widgets/collapsed_header_bar.dart';
+import 'package:chessever/desktop/widgets/collapsing_header.dart';
+import 'package:chessever/desktop/widgets/desktop_header_action_button.dart';
 import 'package:chessever/desktop/widgets/phone_profile_performance.dart';
 import 'package:chessever/desktop/widgets/player_profile_view.dart';
 import 'package:chessever/providers/favorite_players_provider.dart';
@@ -664,6 +667,80 @@ void main() {
       expect(find.text(message), findsOneWidget);
       expect(tester.takeException(), isNull);
     }
+  });
+
+  testWidgets('the desktop header folds into a bar while a section scrolls', (
+    tester,
+  ) async {
+    await _profile(tester, const Size(1280, 640), []);
+    final reveal = find.byKey(const ValueKey('collapsed-header-reveal'));
+    final bar = find.byType(CollapsedHeaderBar);
+    CollapsingHeaderPhase phase() =>
+        CollapsingHeaderController.maybeOf(
+          tester.element(find.byType(BotvinnikLaunchButton)),
+        )!.phase;
+    expect(bar, findsNothing);
+    expect(phase(), CollapsingHeaderPhase.expanded);
+
+    final overview =
+        Scrollable.of(
+          tester.element(find.byType(DesktopPlayerProfileResultSummary)),
+        ).position;
+    overview.jumpTo(200);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(phase(), CollapsingHeaderPhase.collapsed);
+    expect(reveal.hitTestable(), findsOneWidget);
+    // The bar keeps the player, the tabs and the favorite.
+    expect(
+      find.descendant(of: bar, matching: find.text('Magnus Carlsen')),
+      findsOneWidget,
+    );
+    expect(find.descendant(of: bar, matching: find.text('GM')), findsOneWidget);
+    expect(
+      find.descendant(of: bar, matching: find.byType(DesktopFavoriteButton)),
+      findsOneWidget,
+    );
+    // The header's own actions are folded away.
+    expect(find.text('Build Tree').hitTestable(), findsNothing);
+
+    // Reveal drops the full header over the still list.
+    final scrolled = overview.pixels;
+    expect(scrolled, greaterThan(24));
+    await tester.tap(reveal);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(phase(), CollapsingHeaderPhase.peeking);
+    expect(find.text('Build Tree').hitTestable(), findsOneWidget);
+    expect(overview.pixels, scrolled);
+
+    // Scrolling folds the peek again; a tab picked in the bar then opens
+    // the header for the new section.
+    overview.jumpTo(scrolled - 10);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(phase(), CollapsingHeaderPhase.collapsed);
+    await tester.tap(find.descendant(of: bar, matching: find.text('Events')));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(find.text('Invitational'), findsWidgets);
+    expect(bar, findsNothing);
+    expect(find.text('Build Tree').hitTestable(), findsOneWidget);
+
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('the phone profile keeps its rating header in view', (
+    tester,
+  ) async {
+    await _profile(tester, const Size(390, 664), []);
+    final overview =
+        Scrollable.of(tester.element(find.text('Rating history'))).position;
+    overview.jumpTo(overview.maxScrollExtent);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(find.byType(CollapsedHeaderBar), findsNothing);
+    expect(find.text('2880').hitTestable(), findsOneWidget);
   });
 
   testWidgets('wide profile keeps desktop actions and rating cards', (

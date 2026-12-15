@@ -45,6 +45,8 @@ import 'package:chessever/desktop/state/player_workspace.dart';
 import 'package:chessever/desktop/utils/event_game_card_keyboard_navigation.dart';
 import 'package:chessever/desktop/widgets/bucketed_layout_builder.dart';
 import 'package:chessever/desktop/widgets/cursor_mode.dart';
+import 'package:chessever/desktop/widgets/collapsed_header_bar.dart';
+import 'package:chessever/desktop/widgets/collapsing_header.dart';
 import 'package:chessever/desktop/widgets/default_games_table.dart';
 import 'package:chessever/desktop/widgets/desktop_context_menu.dart';
 import 'package:chessever/desktop/widgets/desktop_dialog_button.dart';
@@ -683,32 +685,24 @@ class _PlayerProfileViewState extends ConsumerState<PlayerProfileView> {
 
     return Container(
       color: kBackgroundColor,
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          header,
-          const Divider(height: 1, thickness: 1, color: kDividerColor),
-          Expanded(
-            child: _RightPane(
-              overview: overview,
-              games: games,
-              events: events,
-              requestedTab: selectedTab,
-              onSelectTab: _setTab,
-              hasActiveFilter: hasActiveFilter,
-              isTwicLoading: isTwicLoading,
-              filteredGameCount: filteredGameCount,
-              isGameCountLoading: isGameCountLoading,
-              activeKey: activeKey,
-              fideId: effectiveFideId,
-              playerName: effectiveName,
-              playerTitle: effectiveTitle,
-              birthday: birthday,
-              editorial: editorial,
-              memorialSourceIdentity: widget.args.memorialSourceIdentity,
-            ),
-          ),
-        ],
+      child: _RightPane(
+        header: header,
+        overview: overview,
+        games: games,
+        events: events,
+        requestedTab: selectedTab,
+        onSelectTab: _setTab,
+        hasActiveFilter: hasActiveFilter,
+        isTwicLoading: isTwicLoading,
+        filteredGameCount: filteredGameCount,
+        isGameCountLoading: isGameCountLoading,
+        activeKey: activeKey,
+        fideId: effectiveFideId,
+        playerName: effectiveName,
+        playerTitle: effectiveTitle,
+        birthday: birthday,
+        editorial: editorial,
+        memorialSourceIdentity: widget.args.memorialSourceIdentity,
       ),
     );
   }
@@ -809,8 +803,7 @@ class _Header extends StatelessWidget {
     if (isCompactWebLayout(context)) return _PhonePlayerHeader(this);
     final countryCode =
         federation == null ? '' : CountryUtils.toIso2Code(federation!);
-    final showFlag =
-        (federation?.toUpperCase() == 'FID') || countryCode.isNotEmpty;
+    final flag = _federationMark(context, federation);
     return Container(
       constraints: const BoxConstraints(minHeight: 98),
       padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
@@ -865,34 +858,10 @@ class _Header extends StatelessWidget {
                   runSpacing: 4,
                   crossAxisAlignment: WrapCrossAlignment.center,
                   children: [
-                    if (showFlag)
+                    if (flag != null)
                       _HeaderMeta(
                         label: federation?.toUpperCase() ?? countryCode,
-                        child:
-                            federation?.toUpperCase() == 'FID'
-                                ? Image.asset(
-                                  PngAsset.fideLogo,
-                                  height: 14,
-                                  width: 20,
-                                  cacheWidth:
-                                      (20 *
-                                              MediaQuery.devicePixelRatioOf(
-                                                context,
-                                              ))
-                                          .round(),
-                                  cacheHeight:
-                                      (14 *
-                                              MediaQuery.devicePixelRatioOf(
-                                                context,
-                                              ))
-                                          .round(),
-                                )
-                                : FederationFlag(
-                                  federation: countryCode,
-                                  height: 14,
-                                  width: 20,
-                                  borderRadius: BorderRadius.circular(2),
-                                ),
+                        child: flag,
                       ),
                     if (fideId != null && fideId! > 0)
                       _HeaderMeta(label: 'FIDE $fideId'),
@@ -956,6 +925,29 @@ class _Header extends StatelessWidget {
           ],
         ],
       ),
+    );
+  }
+
+  /// The federation's flag, or FIDE's logo for FIDE-flagged players.
+  static Widget? _federationMark(BuildContext context, String? federation) {
+    final countryCode =
+        federation == null ? '' : CountryUtils.toIso2Code(federation);
+    if (federation?.toUpperCase() == 'FID') {
+      final ratio = MediaQuery.devicePixelRatioOf(context);
+      return Image.asset(
+        PngAsset.fideLogo,
+        height: 14,
+        width: 20,
+        cacheWidth: (20 * ratio).round(),
+        cacheHeight: (14 * ratio).round(),
+      );
+    }
+    if (countryCode.isEmpty) return null;
+    return FederationFlag(
+      federation: countryCode,
+      height: 14,
+      width: 20,
+      borderRadius: BorderRadius.circular(2),
     );
   }
 
@@ -2180,8 +2172,14 @@ String _ratingMonthLabel(DateTime month, bool yearOnly) {
 // Right pane (tabs + body)
 // ---------------------------------------------------------------------
 
+/// The profile's header and tab strip above the selected section. On
+/// desktop the header folds into a [CollapsedHeaderBar] (player, tabs and
+/// the favorite) while the section's list scrolls. The phone keeps its
+/// header in place: its rating cards filter the games and pick the history
+/// series, so they stay in view.
 class _RightPane extends ConsumerWidget {
   const _RightPane({
+    required this.header,
     required this.overview,
     required this.games,
     required this.events,
@@ -2200,6 +2198,7 @@ class _RightPane extends ConsumerWidget {
     required this.memorialSourceIdentity,
   });
 
+  final _Header header;
   final Widget overview;
   final Widget games;
   final Widget events;
@@ -2247,61 +2246,134 @@ class _RightPane extends ConsumerWidget {
       if (id != null) ref.invalidate(playerEditorialProvider(id));
     }
 
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        _TabStrip(
-          current: currentTab,
-          onSelect: onSelectTab,
-          gameCount: filteredGameCount,
-          gameCountLoading: isGameCountLoading,
-          hasActiveFilter: hasActiveFilter,
-          newsCount: newsCount,
-          sections: sections,
-        ),
-        _IndicatorBar(
-          hasActiveFilter: hasActiveFilter,
-          isLoading: isTwicLoading,
-        ),
-        Expanded(
-          child: PersistentIndexedStack(
-            index: sections.indexOf(currentTab),
-            sizing: StackFit.expand,
-            children: [
-              for (final section in sections)
-                KeyedSubtree(
-                  key: ValueKey(section),
-                  child: switch (section) {
-                    PlayerProfileSection.about =>
-                      isMemorial
-                          ? MemorialPlayerAboutView(
-                            sourceIdentity: memorialIdentity!,
-                            playerName: playerName,
-                            playerKey: activeKey,
-                          )
-                          : biography != null
-                          ? PlayerBiographyView(
-                            biography: biography,
-                            title: playerTitle,
-                            birthday: birthday,
-                          )
-                          : PlayerEditorialStatus(
-                            loading: editorial?.isLoading == true,
-                            message: 'Could not load the player biography.',
-                            onRetry: retryEditorial,
-                          ),
-                    PlayerProfileSection.overview => overview,
-                    PlayerProfileSection.games => games,
-                    PlayerProfileSection.events => events,
-                    PlayerProfileSection.news => PlayerRelatedNewsView(
-                      playerName: _Header._formatDisplayName(playerName),
-                      editorial: editorial!,
-                      onRetry: retryEditorial,
-                    ),
-                  },
-                ),
-            ],
+    _TabStrip tabStrip({bool inBar = false}) => _TabStrip(
+      current: currentTab,
+      onSelect: onSelectTab,
+      gameCount: filteredGameCount,
+      gameCountLoading: isGameCountLoading,
+      hasActiveFilter: hasActiveFilter,
+      newsCount: newsCount,
+      sections: sections,
+      inBar: inBar,
+    );
+
+    final phone = isCompactWebLayout(context);
+    return CollapsingHeaderLayout(
+      enabled: !phone,
+      resetKey: currentTab,
+      header: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          header,
+          const Divider(height: 1, thickness: 1, color: kDividerColor),
+          tabStrip(),
+        ],
+      ),
+      collapsedBar:
+          phone
+              ? null
+              : _ProfileCollapsedBar(
+                profile: header,
+                tabs: tabStrip(inBar: true),
+              ),
+      body: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          _IndicatorBar(
+            hasActiveFilter: hasActiveFilter,
+            isLoading: isTwicLoading,
           ),
+          Expanded(
+            child: PersistentIndexedStack(
+              index: sections.indexOf(currentTab),
+              sizing: StackFit.expand,
+              children: [
+                for (final section in sections)
+                  KeyedSubtree(
+                    key: ValueKey(section),
+                    child: switch (section) {
+                      PlayerProfileSection.about =>
+                        isMemorial
+                            ? MemorialPlayerAboutView(
+                              sourceIdentity: memorialIdentity!,
+                              playerName: playerName,
+                              playerKey: activeKey,
+                            )
+                            : biography != null
+                            ? PlayerBiographyView(
+                              biography: biography,
+                              title: playerTitle,
+                              birthday: birthday,
+                            )
+                            : PlayerEditorialStatus(
+                              loading: editorial?.isLoading == true,
+                              message: 'Could not load the player biography.',
+                              onRetry: retryEditorial,
+                            ),
+                      PlayerProfileSection.overview => overview,
+                      PlayerProfileSection.games => games,
+                      PlayerProfileSection.events => events,
+                      PlayerProfileSection.news => PlayerRelatedNewsView(
+                        playerName: _Header._formatDisplayName(playerName),
+                        editorial: editorial!,
+                        onRetry: retryEditorial,
+                      ),
+                    },
+                  ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// The desktop profile header folded to one line: the player, the section
+/// tabs and the favorite. The rest is one click away.
+class _ProfileCollapsedBar extends StatelessWidget {
+  const _ProfileCollapsedBar({required this.profile, required this.tabs});
+
+  final _Header profile;
+  final Widget tabs;
+
+  @override
+  Widget build(BuildContext context) {
+    final flag = _Header._federationMark(context, profile.federation);
+    final title = profile.title?.trim() ?? '';
+    return CollapsedHeaderBar(
+      title: _Header._formatDisplayName(profile.name),
+      revealLabel: 'Show player details',
+      horizontalPadding: 20,
+      titleMaxWidth: 300,
+      leading:
+          flag == null && title.isEmpty
+              ? null
+              : Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  if (flag != null) flag,
+                  if (flag != null && title.isNotEmpty)
+                    const SizedBox(width: 8),
+                  if (title.isNotEmpty)
+                    Text(
+                      title,
+                      style: const TextStyle(
+                        color: kPrimaryColor,
+                        fontSize: 14,
+                        fontWeight: FontWeight.w900,
+                        letterSpacing: 0.25,
+                      ),
+                    ),
+                ],
+              ),
+      navigation: tabs,
+      scrollNavigation: false,
+      trailingMinWidth: 720,
+      trailing: [
+        DesktopFavoriteButton(
+          selected: profile.isFavorite,
+          onPress: profile.onToggleFavorite,
         ),
       ],
     );
@@ -2317,6 +2389,7 @@ class _TabStrip extends StatelessWidget {
     required this.hasActiveFilter,
     required this.newsCount,
     required this.sections,
+    this.inBar = false,
   });
   final PlayerProfileSection current;
   final ValueChanged<PlayerProfileSection> onSelect;
@@ -2325,6 +2398,10 @@ class _TabStrip extends StatelessWidget {
   final bool hasActiveFilter;
   final int newsCount;
   final List<PlayerProfileSection> sections;
+
+  /// Laid out inside the folded header bar, which brings its own border and
+  /// padding.
+  final bool inBar;
 
   @override
   Widget build(BuildContext context) {
@@ -2356,10 +2433,13 @@ class _TabStrip extends StatelessWidget {
       );
     }
     return Container(
-      decoration: const BoxDecoration(
-        border: Border(bottom: BorderSide(color: kDividerColor)),
-      ),
-      padding: const EdgeInsets.symmetric(horizontal: 16),
+      decoration:
+          inBar
+              ? null
+              : const BoxDecoration(
+                border: Border(bottom: BorderSide(color: kDividerColor)),
+              ),
+      padding: EdgeInsets.symmetric(horizontal: inBar ? 0 : 16),
       child: SingleChildScrollView(
         scrollDirection: Axis.horizontal,
         child: Row(
@@ -4784,7 +4864,15 @@ class _GamesBodyState extends ConsumerState<_GamesBody> {
                   thickness: 1,
                   color: kDividerColor,
                 ),
-                SizedBox(width: 304, child: filters()),
+                // The rail's own scroll must not fold or unfold the
+                // profile header: only the games list drives it.
+                NotificationListener<ScrollNotification>(
+                  onNotification: (_) => true,
+                  child: NotificationListener<ScrollMetricsNotification>(
+                    onNotification: (_) => true,
+                    child: SizedBox(width: 304, child: filters()),
+                  ),
+                ),
               ],
             ],
           ),

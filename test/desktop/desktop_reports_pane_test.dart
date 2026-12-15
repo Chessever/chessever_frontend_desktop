@@ -1,5 +1,6 @@
 import 'dart:io';
 
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -12,6 +13,7 @@ import 'package:chessever/desktop/reports/report_game_type.dart';
 import 'package:chessever/desktop/reports/reports_providers.dart';
 import 'package:chessever/desktop/reports/reports_repository.dart';
 import 'package:chessever/desktop/shell/compact_web_layout.dart';
+import 'package:chessever/desktop/widgets/collapsing_header.dart';
 import 'package:chessever/desktop/widgets/desktop_game_card.dart';
 import 'package:chessever/desktop/widgets/phone_discovery.dart';
 import 'package:chessever/desktop/widgets/tournament_games_view.dart';
@@ -586,6 +588,80 @@ void main() {
     );
     expect(find.byType(LiveDesktopGameCard), findsNWidgets(2));
     expect(find.text('No more reports'), findsOneWidget);
+    await _settle(tester);
+  });
+
+  testWidgets('the report types fold into a bar while the list scrolls', (
+    tester,
+  ) async {
+    final (_, container) = await _pump(
+      tester,
+      pages: {
+        null: ReportsPage(
+          items: [for (var i = 0; i < 40; i++) _game('g$i', today)],
+        ),
+      },
+    );
+    container.read(reportsDateProvider.notifier).state = DateTime.utc(
+      today.year,
+      today.month,
+      today.day,
+    );
+    await tester.pump(const Duration(milliseconds: 300));
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(find.byType(CollapsingHeaderLayout), findsOneWidget);
+    final chip = find.text(reportGameTypeLabel(ReportGameType.brilliant));
+    final reveal = find.byKey(const ValueKey('collapsed-header-reveal'));
+    expect(chip.hitTestable(), findsOneWidget);
+    expect(reveal, findsNothing);
+
+    final pointer = TestPointer(1, PointerDeviceKind.mouse);
+    await tester.sendEventToBinding(pointer.hover(const Offset(720, 600)));
+    Future<void> wheel(double dy) async {
+      await tester.sendEventToBinding(pointer.scroll(Offset(0, dy)));
+      // The wheel eases the list; the fold starts once it passes 24 px.
+      for (var i = 0; i < 4; i++) {
+        await tester.pump(const Duration(milliseconds: 150));
+      }
+    }
+
+    await wheel(500);
+    // Folded: the bar names the type and keeps the pinned day and search.
+    expect(chip.hitTestable(), findsNothing);
+    expect(reveal.hitTestable(), findsOneWidget);
+    expect(tester.getRect(reveal).bottom, lessThan(80));
+    expect(
+      find
+          .descendant(
+            of: find.byKey(const ValueKey('reports_collapsed_type')),
+            matching: find.text('All'),
+          )
+          .hitTestable(),
+      findsOneWidget,
+    );
+    expect(
+      find.byKey(const ValueKey('reports_clear_date_collapsed')).hitTestable(),
+      findsOneWidget,
+    );
+
+    // Search drops the toolbar over the list with its field focused.
+    await tester.tap(find.byKey(const ValueKey('collapsed-header-search')));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(chip.hitTestable(), findsOneWidget);
+    expect(
+      tester.widget<EditableText>(find.byType(EditableText)).focusNode.hasFocus,
+      isTrue,
+    );
+
+    // Back at the top the toolbar opens in place.
+    FocusManager.instance.primaryFocus?.unfocus();
+    await wheel(-5000);
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(chip.hitTestable(), findsOneWidget);
+    expect(reveal, findsNothing);
+    expect(tester.takeException(), isNull);
     await _settle(tester);
   });
 

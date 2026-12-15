@@ -2594,8 +2594,6 @@ class _TournamentSetupScreenState
     return FTheme(
       data: FThemes.zinc.dark,
       child: PlaySetupPage(
-        title: 'Tournament',
-        subtitle: 'Run a local event against bots, with or without you.',
         left: [
           PlaySetupCard(
             title: 'Event',

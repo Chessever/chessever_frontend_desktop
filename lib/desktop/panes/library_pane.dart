@@ -1,5 +1,7 @@
 import 'package:chessever/web/web_analytics.dart';
 import 'package:chessever/desktop/auth/web_account.dart';
+import 'package:chessever/desktop/widgets/collapsed_header_bar.dart';
+import 'package:chessever/desktop/widgets/collapsing_header.dart';
 import 'package:chessever/desktop/widgets/desktop_compact_player_identity.dart';
 import 'package:chessever/desktop/widgets/desktop_scroll_controller.dart';
 import 'package:chessever/desktop/auth/web_pgn_access.dart';
@@ -12991,6 +12993,9 @@ class _FolderDatabaseWorkspace extends HookConsumerWidget {
     final shortcutsFocusNode = useFocusNode(
       debugLabel: 'database-workspace-folder-${args.folderId}',
     );
+    final searchFocusNode = useFocusNode(
+      debugLabel: 'database-workspace-folder-search-${args.folderId}',
+    );
 
     // The realtime revision, the post-write nonce and the local paging nonce
     // all ask for a fresh fetch. They refresh the rows in place: treating a
@@ -13311,84 +13316,96 @@ class _FolderDatabaseWorkspace extends HookConsumerWidget {
                     () => setSelectedPly(selectedPlyCount),
               },
             ),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            _DatabaseWorkspaceHeader(
-              title: args.title,
-              subtitle: '${all.length} ${all.length == 1 ? 'game' : 'games'}',
-              badge: args.isSubscribed ? 'Subscribed database' : 'My database',
-              trailing:
-                  !args.isSubscribed &&
-                          publicationFolder != null &&
-                          libraryFolderCanPublish(publicationFolder)
-                      ? DesktopDialogIconButton(
-                        icon: Icons.publish_rounded,
-                        tooltip: 'Publish / edit collection',
-                        onPress:
-                            () => showLibraryBookDialog(
-                              context,
-                              folder: publicationFolder,
-                            ),
-                      )
-                      : null,
-            ),
-            const FDivider(),
-            _DatabaseWorkspaceToolbar(
-              controller: searchController,
-              hintText: 'Search this database — players, events, openings, ECO',
-              onSearchChanged: (v) => query.value = v,
-              onSearchClear: () => query.value = '',
-            ),
-            const FDivider(),
-            Expanded(
-              child:
-                  analyses.isInitialLoading
-                      ? const Center(
-                        child: SizedBox(
-                          width: 18,
-                          height: 18,
-                          child: DesktopSpinner(
-                            strokeWidth: 2,
-                            valueColor: AlwaysStoppedAnimation(kPrimaryColor),
-                          ),
-                        ),
-                      )
-                      : filtered.isEmpty
-                      ? _LibraryEmpty(
-                        icon: Icons.search_off_rounded,
-                        title:
-                            query.value.trim().isEmpty
-                                ? 'This database is empty'
-                                : 'No games match "${query.value}"',
-                        message: 'Try another term or clear the search.',
-                      )
-                      : _DatabaseSavedGamesTable(
-                        rows: filtered,
-                        sort: sort.value,
-                        selectedId: selectedId.value,
-                        selectedIds: clampedSelectedIds,
-                        scrollController: listScrollController,
-                        onSortChange:
-                            (next) => _gateCloudSort(
-                              context,
-                              next,
-                              () => sort.value = next,
-                            ),
-                        onRangeSelect: rangeSelectSavedIndex,
-                        onSelect: (analysis) {
-                          final index = filtered.indexWhere(
-                            (row) => row.id == analysis.id,
-                          );
-                          if (index >= 0) selectSavedIndex(index);
-                        },
-                        onOpen: openSelected,
-                        canWrite: !args.isSubscribed,
-                        onContextMenuSelect: selectSavedRowForContextMenu,
-                        onGameAction: handleSavedRowAction,
+        child: CollapsingHeaderLayout(
+          resetKey: args.folderId,
+          collapsedBar: CollapsedHeaderBar(
+            title: args.title,
+            leading: const _DatabaseWorkspaceBarIcon(),
+            searchFocus: searchFocusNode,
+            searchTooltip: 'Search this database',
+            horizontalPadding: 18,
+          ),
+          header: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              _DatabaseWorkspaceHeader(
+                title: args.title,
+                subtitle: '${all.length} ${all.length == 1 ? 'game' : 'games'}',
+                badge:
+                    args.isSubscribed ? 'Subscribed database' : 'My database',
+                trailing:
+                    !args.isSubscribed &&
+                            publicationFolder != null &&
+                            libraryFolderCanPublish(publicationFolder)
+                        ? DesktopDialogIconButton(
+                          icon: Icons.publish_rounded,
+                          tooltip: 'Publish / edit collection',
+                          onPress:
+                              () => showLibraryBookDialog(
+                                context,
+                                folder: publicationFolder,
+                              ),
+                        )
+                        : null,
+              ),
+              const FDivider(),
+              _DatabaseWorkspaceToolbar(
+                controller: searchController,
+                focusNode: searchFocusNode,
+                hintText:
+                    'Search this database — players, events, openings, ECO',
+                onSearchChanged: (v) => query.value = v,
+                onSearchClear: () => query.value = '',
+              ),
+              const FDivider(),
+            ],
+          ),
+          body:
+              analyses.isInitialLoading
+                  ? const Center(
+                    child: SizedBox(
+                      width: 18,
+                      height: 18,
+                      child: DesktopSpinner(
+                        strokeWidth: 2,
+                        valueColor: AlwaysStoppedAnimation(kPrimaryColor),
                       ),
-            ),
-          ],
+                    ),
+                  )
+                  : filtered.isEmpty
+                  ? _LibraryEmpty(
+                    icon: Icons.search_off_rounded,
+                    title:
+                        query.value.trim().isEmpty
+                            ? 'This database is empty'
+                            : 'No games match "${query.value}"',
+                    message: 'Try another term or clear the search.',
+                  )
+                  : _DatabaseSavedGamesTable(
+                    rows: filtered,
+                    sort: sort.value,
+                    selectedId: selectedId.value,
+                    selectedIds: clampedSelectedIds,
+                    scrollController: listScrollController,
+                    onSortChange:
+                        (next) => _gateCloudSort(
+                          context,
+                          next,
+                          () => sort.value = next,
+                        ),
+                    onRangeSelect: rangeSelectSavedIndex,
+                    onSelect: (analysis) {
+                      final index = filtered.indexWhere(
+                        (row) => row.id == analysis.id,
+                      );
+                      if (index >= 0) selectSavedIndex(index);
+                    },
+                    onOpen: openSelected,
+                    canWrite: !args.isSubscribed,
+                    onContextMenuSelect: selectSavedRowForContextMenu,
+                    onGameAction: handleSavedRowAction,
+                  ),
         ),
       ),
     );
@@ -13424,6 +13441,9 @@ class _WideTwicDatabaseWorkspace extends HookConsumerWidget {
     final plyIndex = useState<int>(0);
     final shortcutsFocusNode = useFocusNode(
       debugLabel: 'database-workspace-twic',
+    );
+    final searchFocusNode = useFocusNode(
+      debugLabel: 'database-workspace-twic-search',
     );
     final searchQuery = useState<String>('');
     final filter = useState<GamebaseFilter>(GamebaseFilter());
@@ -13620,6 +13640,30 @@ class _WideTwicDatabaseWorkspace extends HookConsumerWidget {
                 : 'System database')
             : '${formatCompactCount(totalCount)} games';
 
+    // The header's Filters button, and a second instance for the bar the
+    // header folds into (which also shows how many are active).
+    Widget filtersButton({bool compact = false}) => DesktopTooltip(
+      message:
+          filterCount == 0
+              ? 'Filter this database'
+              : '$filterCount filter${filterCount == 1 ? '' : 's'} active',
+      child: FButton(
+        style:
+            filterCount == 0 ? FButtonStyle.outline() : FButtonStyle.primary(),
+        onPress: openFilters,
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const Icon(Icons.tune_rounded, size: 13),
+            const SizedBox(width: 6),
+            Text(
+              compact && filterCount > 0 ? 'Filters · $filterCount' : 'Filters',
+            ),
+          ],
+        ),
+      ),
+    );
+
     void copySelectedTwic() {
       if (!admitDesktopAction(
         ProviderScope.containerOf(context, listen: false),
@@ -13668,79 +13712,63 @@ class _WideTwicDatabaseWorkspace extends HookConsumerWidget {
                     () => setSelectedTwicPly(selectedPlyCount),
               },
             ),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            _DatabaseWorkspaceHeader(
-              title: 'ChessEver',
-              subtitle: subtitle,
-              badge: 'System database',
-            ),
-            const FDivider(),
-            _DatabaseWorkspaceToolbar(
-              controller: searchController,
-              hintText: 'Search this database — players, events, openings…',
-              onSearchChanged: onSearchChanged,
-              onSearchClear: () {
-                debounce.value?.cancel();
-                searchQuery.value = '';
-              },
-              trailing: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  DesktopTooltip(
-                    message:
-                        filterCount == 0
-                            ? 'Filter this database'
-                            : '$filterCount filter${filterCount == 1 ? '' : 's'} active',
-                    child: FButton(
-                      style:
-                          filterCount == 0
-                              ? FButtonStyle.outline()
-                              : FButtonStyle.primary(),
-                      onPress: openFilters,
-                      child: const Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Icon(Icons.tune_rounded, size: 13),
-                          SizedBox(width: 6),
-                          Text('Filters'),
-                        ],
-                      ),
-                    ),
-                  ),
-                ],
+        child: CollapsingHeaderLayout(
+          collapsedBar: CollapsedHeaderBar(
+            title: 'ChessEver',
+            leading: const _DatabaseWorkspaceBarIcon(),
+            searchFocus: searchFocusNode,
+            searchTooltip: 'Search this database',
+            horizontalPadding: 18,
+            trailing: [filtersButton(compact: true)],
+          ),
+          header: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              _DatabaseWorkspaceHeader(
+                title: 'ChessEver',
+                subtitle: subtitle,
+                badge: 'System database',
               ),
-            ),
-            const FDivider(),
-            Expanded(
-              child: _TwicGamesTable(
-                state: paginationState,
-                scrollController: scrollController,
-                selectedGameId: selectedId.value,
-                selectedGameIds: clampedSelectedIds,
-                onRangeSelect: rangeSelectTwicIndex,
-                onTapGame: (game) {
-                  final index = games.indexWhere(
-                    (row) => row.gameId == game.gameId,
-                  );
-                  if (index >= 0) selectTwicIndex(index);
+              const FDivider(),
+              _DatabaseWorkspaceToolbar(
+                controller: searchController,
+                focusNode: searchFocusNode,
+                hintText: 'Search this database — players, events, openings…',
+                onSearchChanged: onSearchChanged,
+                onSearchClear: () {
+                  debounce.value?.cancel();
+                  searchQuery.value = '';
                 },
-                onOpenGame:
-                    (game) =>
-                        openBoardGameTab(ref, _buildTwicBoardArgs(ref, game)),
-                onContextMenuGame:
-                    (game, position) => unawaited(
-                      _showTwicGameContextMenu(
-                        context: context,
-                        ref: ref,
-                        position: position,
-                        game: game,
-                      ),
-                    ),
+                trailing: filtersButton(),
               ),
-            ),
-          ],
+              const FDivider(),
+            ],
+          ),
+          body: _TwicGamesTable(
+            state: paginationState,
+            scrollController: scrollController,
+            selectedGameId: selectedId.value,
+            selectedGameIds: clampedSelectedIds,
+            onRangeSelect: rangeSelectTwicIndex,
+            onTapGame: (game) {
+              final index = games.indexWhere(
+                (row) => row.gameId == game.gameId,
+              );
+              if (index >= 0) selectTwicIndex(index);
+            },
+            onOpenGame:
+                (game) => openBoardGameTab(ref, _buildTwicBoardArgs(ref, game)),
+            onContextMenuGame:
+                (game, position) => unawaited(
+                  _showTwicGameContextMenu(
+                    context: context,
+                    ref: ref,
+                    position: position,
+                    game: game,
+                  ),
+                ),
+          ),
         ),
       ),
     );
@@ -13844,6 +13872,7 @@ class _DatabaseWorkspaceToolbar extends StatelessWidget {
     required this.onSearchChanged,
     required this.onSearchClear,
     this.trailing,
+    this.focusNode,
   });
 
   final TextEditingController controller;
@@ -13851,6 +13880,9 @@ class _DatabaseWorkspaceToolbar extends StatelessWidget {
   final ValueChanged<String> onSearchChanged;
   final VoidCallback onSearchClear;
   final Widget? trailing;
+
+  /// The search field's focus, so a folded header's bar can bring it back.
+  final FocusNode? focusNode;
 
   @override
   Widget build(BuildContext context) {
@@ -13861,6 +13893,7 @@ class _DatabaseWorkspaceToolbar extends StatelessWidget {
           Expanded(
             child: DesktopSearchField(
               controller: controller,
+              focusNode: focusNode,
               hintText: hintText,
               onChanged: onSearchChanged,
               onClear: onSearchClear,
@@ -13871,6 +13904,27 @@ class _DatabaseWorkspaceToolbar extends StatelessWidget {
       ),
     );
   }
+}
+
+/// The icon well of [_DatabaseWorkspaceHeader], sized for the bar the
+/// header folds into while the table scrolls.
+class _DatabaseWorkspaceBarIcon extends StatelessWidget {
+  const _DatabaseWorkspaceBarIcon();
+
+  static const IconData icon = Icons.table_chart_outlined;
+
+  @override
+  Widget build(BuildContext context) => Container(
+    width: 26,
+    height: 26,
+    alignment: Alignment.center,
+    decoration: BoxDecoration(
+      color: kPrimaryColor.withValues(alpha: 0.12),
+      borderRadius: BorderRadius.circular(6),
+      border: Border.all(color: kPrimaryColor.withValues(alpha: 0.35)),
+    ),
+    child: Icon(icon, color: kPrimaryColor, size: 14),
+  );
 }
 
 /// Shared row decoration for every desktop library database table

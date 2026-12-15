@@ -23,7 +23,6 @@ import 'package:chessever/widgets/raster_country_flag.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
-import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_hooks/flutter_hooks.dart';
 import 'package:forui/forui.dart';
@@ -33,6 +32,8 @@ import 'package:chessever/desktop/widgets/desktop_scroll_controller.dart';
 import 'package:chessever/desktop/auth/desktop_event_discovery_access.dart';
 import 'package:chessever/desktop/shell/compact_web_layout.dart';
 import 'package:chessever/desktop/shell/compact_web_chrome.dart';
+import 'package:chessever/desktop/widgets/collapsed_header_bar.dart';
+import 'package:chessever/desktop/widgets/collapsing_header.dart';
 import 'package:chessever/desktop/shell/desktop_pane.dart';
 import 'package:chessever/desktop/shell/phone_web_home.dart';
 import 'package:chessever/desktop/widgets/phone_today_cards.dart';
@@ -258,15 +259,13 @@ class TournamentsPane extends HookConsumerWidget {
       selectedTournamentId.value = null;
       return null;
     }, [selectedCategory, globalSearchQuery]);
-    final discoveryFolded = useValueNotifier(false);
+    // Home v3's fold, now the shared CollapsingHeaderLayout. The toolbar
+    // dock listens to it; the pane never rebuilds for a fold.
+    final discoveryFold = useMemoized(CollapsingHeaderController.new);
+    useEffect(() => discoveryFold.dispose, [discoveryFold]);
     // Keeps the list body's state when the compact toolbar swaps for the
     // Discovery fold. A new key under the signed-out scope remounts it there.
     final bodyKey = useMemoized(GlobalKey.new, [readOnlyPresentation]);
-    // A new list opens at its top, with Discovery unfolded above it.
-    useEffect(() {
-      discoveryFolded.value = false;
-      return null;
-    }, [selectedCategory, globalSearchQuery]);
 
     Future<void> openTournament(GroupEventCardModel tournament) async {
       if (readOnlyPresentation) return;
@@ -402,24 +401,6 @@ class TournamentsPane extends HookConsumerWidget {
       ),
       [discoveryActions],
     );
-
-    // Home v3: the Discovery grid folds into the toolbar dock once the list
-    // below scrolls, and unfolds back at its top. Only the header listens.
-    bool onBodyScroll(ScrollUpdateNotification notification) {
-      if (notification.depth != 0 ||
-          notification.metrics.axis != Axis.vertical) {
-        return false;
-      }
-      final metrics = notification.metrics;
-      discoveryFolded.value = nextDiscoveryFolded(
-        folded: discoveryFolded.value,
-        pixels: metrics.pixels,
-        minScrollExtent: metrics.minScrollExtent,
-        maxScrollExtent: metrics.maxScrollExtent,
-        foldRoom: desktopDiscoveryGridHeight(metrics.viewportDimension),
-      );
-      return false;
-    }
 
     final showLiveFirst =
         access.isAllowed && shouldShowTournamentLiveFirst(selectedCategory);
@@ -582,9 +563,8 @@ class TournamentsPane extends HookConsumerWidget {
     );
 
     // The list body, under either toolbar.
-    final body = NotificationListener<ScrollUpdateNotification>(
+    final body = KeyedSubtree(
       key: bodyKey,
-      onNotification: onBodyScroll,
       child: DesktopEventDiscoveryGate(
         category: selectedCategory,
         builder:
@@ -775,6 +755,32 @@ class TournamentsPane extends HookConsumerWidget {
                     ),
       );
     } else if (compact) {
+      // The category tabs again, sized for the folded bar.
+      final barCategories = Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          FTheme(
+            data: FThemes.zinc.dark,
+            child: SizedBox(
+              height: 40,
+              child: FButton(
+                style: desktopSegmentButtonStyle(selected: forYou),
+                selected: forYou,
+                mainAxisSize: MainAxisSize.min,
+                onPress: () => selectCategory(ge.GroupEventCategory.forYou),
+                child: const Text('For You'),
+              ),
+            ),
+          ),
+          const SizedBox(width: 6),
+          DesktopSegmentedTabs<ge.GroupEventCategory>(
+            tabs: _compactCategoryTabs,
+            selected: selectedCategory,
+            height: 40,
+            onChanged: selectCategory,
+          ),
+        ],
+      );
       content = Column(
         children: [
           if (phone != null)
@@ -784,46 +790,71 @@ class TournamentsPane extends HookConsumerWidget {
               onSearch: phone.onSearch,
               onMenu: phone.onProfile,
             ),
-          Padding(
-            padding: const EdgeInsets.fromLTRB(12, 8, 12, 4),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                categories,
-                if (showFormats) ...[const SizedBox(height: 6), formats],
-                const SizedBox(height: 6),
-                Wrap(
-                  spacing: 6,
-                  runSpacing: 4,
-                  crossAxisAlignment: WrapCrossAlignment.center,
+          // The tabs, formats and actions fold into one line of tabs while
+          // the list scrolls, as on the wide Home. A new list (category,
+          // search) opens with them shown.
+          Expanded(
+            child: CollapsingHeaderLayout(
+              resetKey: (selectedCategory, globalSearchQuery),
+              header: Padding(
+                padding: const EdgeInsets.fromLTRB(12, 8, 12, 4),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    if (access.isAllowed) filters,
-                    if (showLiveFirst)
-                      const TournamentLiveFirstToggle(height: 44),
-                    SizedBox(
-                      height: 44,
-                      child: FTheme(
-                        data: FThemes.zinc.dark,
-                        child: FButton(
-                          style: desktopSegmentButtonStyle(selected: false),
-                          onPress: readOnlyPresentation ? null : openExplore,
-                          prefix: const Icon(Icons.explore_outlined),
-                          child: const Text('Explore'),
+                    categories,
+                    if (showFormats) ...[const SizedBox(height: 6), formats],
+                    const SizedBox(height: 6),
+                    Wrap(
+                      spacing: 6,
+                      runSpacing: 4,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      children: [
+                        if (access.isAllowed) filters,
+                        if (showLiveFirst)
+                          const TournamentLiveFirstToggle(height: 44),
+                        SizedBox(
+                          height: 44,
+                          child: FTheme(
+                            data: FThemes.zinc.dark,
+                            child: FButton(
+                              style: desktopSegmentButtonStyle(selected: false),
+                              onPress:
+                                  readOnlyPresentation ? null : openExplore,
+                              prefix: const Icon(Icons.explore_outlined),
+                              child: const Text('Explore'),
+                            ),
+                          ),
                         ),
-                      ),
-                    ),
-                    const BotvinnikLaunchButton(
-                      screenContext: botvinnikHomeScreenContext,
-                      variant: BotvinnikLaunchVariant.icon,
-                      toolbarHeight: 44,
-                      tooltip: 'Ask Botvinnik about live chess',
+                        const BotvinnikLaunchButton(
+                          screenContext: botvinnikHomeScreenContext,
+                          variant: BotvinnikLaunchVariant.icon,
+                          toolbarHeight: 44,
+                          tooltip: 'Ask Botvinnik about live chess',
+                        ),
+                      ],
                     ),
                   ],
                 ),
-              ],
+              ),
+              collapsedBar: CollapsedHeaderBar(
+                title: hasQuery ? 'Search' : 'Tournaments',
+                horizontalPadding: 12,
+                revealLabel: 'Show event filters',
+                navigation: barCategories,
+                trailingMinWidth: 560,
+                trailing: [
+                  if (access.isAllowed)
+                    _DesktopEventFilterButton(
+                      activeCount: activeFilterCount,
+                      onPressed: openFilters,
+                      height: 40,
+                    ),
+                ],
+              ),
+              body: body,
             ),
           ),
-          Expanded(child: body),
           if (phone != null)
             PhoneRootDock(
               section: PhoneDockSection.home,
@@ -860,11 +891,11 @@ class TournamentsPane extends HookConsumerWidget {
                       constraints.maxWidth < DesktopDiscoveryDock.width + 24
                           ? const SizedBox.shrink()
                           : Center(
-                            child: ValueListenableBuilder<bool>(
-                              valueListenable: discoveryFolded,
+                            child: ListenableBuilder(
+                              listenable: discoveryFold,
                               builder:
-                                  (context, folded, _) => DesktopDiscoveryDock(
-                                    visible: folded,
+                                  (context, _) => DesktopDiscoveryDock(
+                                    visible: discoveryFold.collapsed,
                                     actions: discoveryActions,
                                   ),
                             ),
@@ -876,18 +907,17 @@ class TournamentsPane extends HookConsumerWidget {
       );
       // Keep the discovery shortcuts mounted above all category bodies.
       // The fold slides the toolbar and list down by paint only, so the
-      // list viewport keeps one height for the whole transition.
+      // list viewport keeps one height for the whole transition. A new
+      // list (category, search) opens at its top, Discovery unfolded.
       content = Padding(
         padding: const EdgeInsets.only(top: 14),
-        child: ValueListenableBuilder<bool>(
-          valueListenable: discoveryFolded,
-          builder:
-              (context, folded, foldBody) => _DiscoveryFold(
-                folded: folded,
-                grid: discoveryGrid,
-                body: foldBody!,
-              ),
-          child: Column(
+        child: CollapsingHeaderLayout(
+          controller: discoveryFold,
+          resetKey: (selectedCategory, globalSearchQuery),
+          // A folded Home builds no tiles (and none of the mosaic's faces).
+          keepHeaderMounted: false,
+          header: discoveryGrid,
+          body: Column(
             children: [
               Padding(
                 padding: const EdgeInsets.fromLTRB(20, 0, 20, 8),
@@ -1029,7 +1059,10 @@ class _SearchResultsBody extends StatelessWidget {
       child: LayoutBuilder(
         builder: (context, constraints) {
           final horizontalPadding = compact ? 12.0 : 20.0;
-          final width = math.max(0.0, constraints.maxWidth - horizontalPadding * 2);
+          final width = math.max(
+            0.0,
+            constraints.maxWidth - horizontalPadding * 2,
+          );
           final playerCols =
               compact && width < 480
                   ? 1
@@ -5629,213 +5662,6 @@ class _ForYouScorePill extends StatelessWidget {
   }
 }
 
-/// Folds the Discovery grid away (Home v3): the visible part of the grid
-/// eases to nothing and the toolbar and list below follow it up. The grid
-/// leaves the tree once folded, so a scrolled Home builds no tiles.
-///
-/// The fold moves [body] by paint only. While it runs, [body] is laid out at
-/// the full height, so the list viewport inside it changes size once when a
-/// fold starts and once when an unfold ends, never on each animation frame.
-class _DiscoveryFold extends StatelessWidget {
-  const _DiscoveryFold({
-    required this.folded,
-    required this.grid,
-    required this.body,
-  });
-
-  final bool folded;
-  final Widget grid;
-  final Widget body;
-
-  @override
-  Widget build(BuildContext context) {
-    final reduceMotion = MediaQuery.disableAnimationsOf(context);
-    // Each layer keeps its own picture, so a fold frame repaints neither the
-    // tiles (and their art masks) nor the list.
-    final gridLayer = RepaintBoundary(
-      key: const ValueKey<String>('discovery-grid'),
-      child: grid,
-    );
-    final bodyLayer = RepaintBoundary(
-      key: const ValueKey<String>('discovery-body'),
-      child: body,
-    );
-    return TweenAnimationBuilder<double>(
-      tween: Tween<double>(end: folded ? 0 : 1),
-      duration:
-          reduceMotion ? Duration.zero : const Duration(milliseconds: 220),
-      curve: Curves.easeOutCubic,
-      builder:
-          (context, open, _) => _DiscoveryFoldLayout(
-            open: open,
-            children: [
-              if (open <= 0) const SizedBox.shrink() else gridLayer,
-              bodyLayer,
-            ],
-          ),
-    );
-  }
-}
-
-/// Lays out the Discovery grid at its natural height on top and the body
-/// below the part of the grid that [open] reveals (0 folded, 1 open).
-class _DiscoveryFoldLayout extends MultiChildRenderObjectWidget {
-  const _DiscoveryFoldLayout({required this.open, required super.children})
-    : assert(children.length == 2);
-
-  final double open;
-
-  @override
-  _RenderDiscoveryFold createRenderObject(BuildContext context) =>
-      _RenderDiscoveryFold(open: open);
-
-  @override
-  void updateRenderObject(
-    BuildContext context,
-    _RenderDiscoveryFold renderObject,
-  ) {
-    renderObject.open = open;
-  }
-}
-
-class _DiscoveryFoldParentData extends ContainerBoxParentData<RenderBox> {}
-
-class _RenderDiscoveryFold extends RenderBox
-    with
-        ContainerRenderObjectMixin<RenderBox, _DiscoveryFoldParentData>,
-        RenderBoxContainerDefaultsMixin<RenderBox, _DiscoveryFoldParentData> {
-  _RenderDiscoveryFold({required double open}) : _open = open;
-
-  double _open;
-  set open(double value) {
-    if (value == _open) return;
-    _open = value;
-    // Cheap: the children keep their constraints, so only this box lays out
-    // again and moves the body. The body itself is laid out anew only when
-    // the fold leaves or reaches fully open.
-    markNeedsLayout();
-  }
-
-  /// Height of the grid left showing; the body starts here.
-  double _shown = 0;
-  double _gridHeight = 0;
-  double _bodyHeight = 0;
-
-  final LayerHandle<ClipRectLayer> _gridClip = LayerHandle<ClipRectLayer>();
-  final LayerHandle<ClipRectLayer> _bodyClip = LayerHandle<ClipRectLayer>();
-
-  RenderBox get _grid => firstChild!;
-  RenderBox get _body => lastChild!;
-
-  @override
-  void setupParentData(RenderBox child) {
-    if (child.parentData is! _DiscoveryFoldParentData) {
-      child.parentData = _DiscoveryFoldParentData();
-    }
-  }
-
-  // Its size never depends on the children, so a fold frame lays out this
-  // box alone.
-  @override
-  bool get sizedByParent => true;
-
-  @override
-  Size computeDryLayout(covariant BoxConstraints constraints) =>
-      constraints.biggest;
-
-  @override
-  void performLayout() {
-    final grid = _grid;
-    final body = _body;
-    grid.layout(
-      BoxConstraints.tightFor(width: size.width),
-      parentUsesSize: true,
-    );
-    _gridHeight = grid.size.height;
-    final open = _open.clamp(0.0, 1.0);
-    _shown = _gridHeight * open;
-    // Fully open, the body fits below the grid. Otherwise it keeps the full
-    // height and the part pushed below the bottom edge is clipped.
-    _bodyHeight =
-        open >= 1 ? math.max(0.0, size.height - _gridHeight) : size.height;
-    body.layout(BoxConstraints.tight(Size(size.width, _bodyHeight)));
-    (body.parentData! as _DiscoveryFoldParentData).offset = Offset(0, _shown);
-  }
-
-  bool get _gridClipped => _shown < _gridHeight;
-
-  bool get _bodyClipped => _shown + _bodyHeight > size.height;
-
-  @override
-  void paint(PaintingContext context, Offset offset) {
-    final grid = _grid;
-    if (_shown <= 0) {
-      _gridClip.layer = null;
-    } else if (_gridClipped) {
-      _gridClip.layer = context.pushClipRect(
-        needsCompositing,
-        offset,
-        Offset.zero & Size(size.width, _shown),
-        (context, offset) => context.paintChild(grid, offset),
-        oldLayer: _gridClip.layer,
-      );
-    } else {
-      _gridClip.layer = null;
-      context.paintChild(grid, offset);
-    }
-
-    final body = _body;
-    final bodyOffset = Offset(0, _shown);
-    if (_bodyClipped) {
-      _bodyClip.layer = context.pushClipRect(
-        needsCompositing,
-        offset,
-        Offset.zero & size,
-        (context, offset) => context.paintChild(body, offset + bodyOffset),
-        oldLayer: _bodyClip.layer,
-      );
-    } else {
-      _bodyClip.layer = null;
-      context.paintChild(body, offset + bodyOffset);
-    }
-  }
-
-  @override
-  bool hitTestChildren(BoxHitTestResult result, {required Offset position}) {
-    final body = _body;
-    if (position.dy >= _shown) {
-      final hit = result.addWithPaintOffset(
-        offset: Offset(0, _shown),
-        position: position,
-        hitTest:
-            (result, transformed) =>
-                body.hitTest(result, position: transformed),
-      );
-      if (hit) return true;
-    }
-    if (position.dy < _shown) {
-      return _grid.hitTest(result, position: position);
-    }
-    return false;
-  }
-
-  @override
-  Rect? describeApproximatePaintClip(RenderObject child) {
-    if (child == _grid && _gridClipped) {
-      return Offset.zero & Size(size.width, _shown);
-    }
-    if (child == _body && _bodyClipped) return Offset.zero & size;
-    return null;
-  }
-
-  @override
-  void dispose() {
-    _gridClip.layer = null;
-    _bodyClip.layer = null;
-    super.dispose();
-  }
-}
-
 /// Whether Home's Discovery grid should be folded into the toolbar dock
 /// after the list below scrolls to [pixels] (Home v3).
 ///
@@ -5850,7 +5676,10 @@ bool nextDiscoveryFolded({
   required double minScrollExtent,
   required double maxScrollExtent,
   required double foldRoom,
-}) {
-  if (folded) return pixels > minScrollExtent;
-  return pixels > minScrollExtent + 24 && maxScrollExtent > foldRoom + 24;
-}
+}) => CollapsingHeaderPolicy.nextCollapsed(
+  collapsed: folded,
+  pixels: pixels,
+  minScrollExtent: minScrollExtent,
+  maxScrollExtent: maxScrollExtent,
+  foldRoom: foldRoom,
+);

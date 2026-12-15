@@ -8,6 +8,9 @@ import 'package:hooks_riverpod/hooks_riverpod.dart';
 
 import 'package:chessever/desktop/state/current_user_profile.dart'
     show openMyGamesTab, playProfileShowPrepRequestProvider;
+import 'package:chessever/desktop/widgets/collapsed_header_bar.dart';
+import 'package:chessever/desktop/widgets/collapsing_header.dart';
+import 'package:chessever/desktop/widgets/page_scaffold.dart';
 import 'package:chessever/desktop/widgets/scroll_edge_arrows.dart';
 import 'package:chessever/desktop/models/player_workspace_models.dart';
 import 'package:chessever/desktop/panes/play_pane.dart'
@@ -77,7 +80,6 @@ const _kTimeControls = <RatedTimeControl>[
 
 /// Page gutter. Matches the Players workspace's own padding so the pinned
 /// Prep view lines up with the header above it.
-const double _kGutter = 24;
 
 /// A raised surface: one tonal step above the page, no outline.
 BoxDecoration _surface({bool raised = false}) => BoxDecoration(
@@ -121,6 +123,16 @@ class _PlayProfilePaneState extends ConsumerState<PlayProfilePane> {
   RatedTimeControl? _chartTc;
   DesktopAccountProvider? _busyProvider;
   String? _signInError;
+
+  /// The Games view's search and filters. They sit in the folding header,
+  /// so they live here rather than in the list below them.
+  final _GamesFilter _gamesFilter = _GamesFilter();
+
+  @override
+  void dispose() {
+    _gamesFilter.dispose();
+    super.dispose();
+  }
 
   Future<void> _signIn(DesktopAccountProvider provider) async {
     if (_busyProvider != null) return;
@@ -186,117 +198,167 @@ class _PlayProfilePaneState extends ConsumerState<PlayProfilePane> {
     final profileAsync = ref.watch(playUserProfileProvider);
     final achievements = ref.watch(playAchievementsProvider);
     final gamesAsync = ref.watch(playRecentGamesProvider);
+    final signIn =
+        isPermanent
+            ? null
+            : DesktopProfileSignIn(
+              busyProvider: _busyProvider,
+              error: _signInError,
+              onSignIn: _signIn,
+            );
+    // Before the play profile is in, the page is the sign-in card (for a
+    // guest) over Prep or a spinner, as it always was.
+    Widget withSignIn(Widget child) => Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [if (signIn != null) signIn, Expanded(child: child)],
+    );
     return FTheme(
       data: FThemes.zinc.dark,
       child: ColoredBox(
         color: kBackgroundColor,
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            if (!isPermanent)
-              DesktopProfileSignIn(
-                busyProvider: _busyProvider,
-                error: _signInError,
-                onSignIn: _signIn,
+        child: profileAsync.when(
+          // My Games (Prep) never waits on the bot-play profile: its
+          // games and downloads show at once (hub import-progress
+          // contract 5.3).
+          loading:
+              () => withSignIn(
+                _section == _ProfileSection.prep
+                    ? _PrepSection(
+                      hostTabId: widget.hostTabId ?? widget.playTabId,
+                    )
+                    : const _Loading(),
               ),
-            Expanded(
-              child: profileAsync.when(
-                // My Games (Prep) never waits on the bot-play profile: its
-                // games and downloads show at once (hub import-progress
-                // contract 5.3).
-                loading:
-                    () =>
-                        _section == _ProfileSection.prep
-                            ? _PrepSection(
-                              hostTabId: widget.hostTabId ?? widget.playTabId,
-                            )
-                            : const _Loading(),
-                error:
-                    (e, _) =>
-                        _section == _ProfileSection.prep
-                            ? _PrepSection(
-                              hostTabId: widget.hostTabId ?? widget.playTabId,
-                            )
-                            : _ErrorState(
-                              message: 'Profile could not load: $e',
-                              onRetry:
-                                  () => ref.invalidate(playUserProfileProvider),
-                            ),
-                data: (profile) {
-                  final games =
-                      gamesAsync.valueOrNull ?? const <PlayGameRecord>[];
-                  final chartTc = _chartTc ?? profile.headlineTimeControl;
-                  return Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
+          error:
+              (e, _) => withSignIn(
+                _section == _ProfileSection.prep
+                    ? _PrepSection(
+                      hostTabId: widget.hostTabId ?? widget.playTabId,
+                    )
+                    : _ErrorState(
+                      message: 'Profile could not load: $e',
+                      onRetry: () => ref.invalidate(playUserProfileProvider),
+                    ),
+              ),
+          data: (profile) {
+            final games = gamesAsync.valueOrNull ?? const <PlayGameRecord>[];
+            final chartTc = _chartTc ?? profile.headlineTimeControl;
+            final onGames =
+                _section == _ProfileSection.play &&
+                _playView == _PlayView.games;
+            // The page grid's inset, shared with Play's title row when the
+            // profile is a Play face, so both start on the same edge.
+            return LayoutBuilder(
+              builder: (context, constraints) {
+                final gutter = PageGrid.inset(constraints.maxWidth);
+                final header = Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    if (signIn != null) signIn,
+                    Padding(
+                      padding: EdgeInsets.fromLTRB(gutter, 16, gutter, 0),
+                      child: _IdentityHeader(
+                        profile: profile,
+                        achievements: achievements,
+                        playTabId: widget.playTabId,
+                        selectedTc:
+                            _section == _ProfileSection.play &&
+                                    _playView == _PlayView.overview
+                                ? chartTc
+                                : null,
+                        onRatingTap: _showRating,
+                      ),
+                    ),
+                    const SizedBox(height: 12),
+                    Padding(
+                      padding: EdgeInsets.symmetric(horizontal: gutter),
+                      child: _SectionBar(
+                        section: _section,
+                        onChanged: (s) => setState(() => _section = s),
+                        playView: _playView,
+                        onPlayViewChanged: _showPlay,
+                      ),
+                    ),
+                    const SizedBox(height: 12),
+                    if (onGames)
                       Padding(
-                        padding: const EdgeInsets.fromLTRB(
-                          _kGutter,
-                          16,
-                          _kGutter,
-                          0,
-                        ),
-                        child: _IdentityHeader(
+                        padding: EdgeInsets.symmetric(horizontal: gutter),
+                        child: _GamesFilterControls(filter: _gamesFilter),
+                      ),
+                  ],
+                );
+                return CollapsingHeaderLayout(
+                  // Prep is the Players workspace, with its own rail and tabs
+                  // side by side: its lists do not fold this header.
+                  enabled: _section == _ProfileSection.play,
+                  resetKey: (_section, _playView),
+                  header: header,
+                  collapsedBar: CollapsedHeaderBar(
+                    horizontalPadding: gutter,
+                    title: _profileDisplayName(
+                      profile,
+                      isPermanent: isPermanent,
+                    ),
+                    leading: DesktopUserAvatar(
+                      size: 28,
+                      displayName: _profileDisplayName(
+                        profile,
+                        isPermanent: isPermanent,
+                      ),
+                      borderRadius: 8,
+                    ),
+                    navigation: _SectionLinks(
+                      section: _section,
+                      onChanged: (s) => setState(() => _section = s),
+                      playView: _playView,
+                      onPlayViewChanged: _showPlay,
+                    ),
+                    searchFocus: onGames ? _gamesFilter.searchFocus : null,
+                    searchTooltip: 'Search games',
+                  ),
+                  body: PageInset(
+                    value: gutter,
+                    child: PersistentIndexedStack(
+                      index: _section.index,
+                      sizing: StackFit.expand,
+                      children: [
+                        _PlayStatsSection(
                           profile: profile,
                           achievements: achievements,
-                          playTabId: widget.playTabId,
-                          selectedTc:
-                              _section == _ProfileSection.play &&
-                                      _playView == _PlayView.overview
-                                  ? chartTc
+                          games: games,
+                          gamesFilter: _gamesFilter,
+                          historyLoading: gamesAsync.isLoading,
+                          historyError:
+                              gamesAsync.hasError
+                                  ? '${gamesAsync.error}'
                                   : null,
-                          onRatingTap: _showRating,
+                          view: _playView,
+                          chartTc: chartTc,
+                          onChartTc: (tc) => setState(() => _chartTc = tc),
+                          onViewChanged: _showPlay,
                         ),
-                      ),
-                      const SizedBox(height: 12),
-                      Padding(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: _kGutter,
+                        _PrepSection(
+                          hostTabId: widget.hostTabId ?? widget.playTabId,
                         ),
-                        child: _SectionBar(
-                          section: _section,
-                          onChanged: (s) => setState(() => _section = s),
-                          playView: _playView,
-                          onPlayViewChanged: _showPlay,
-                        ),
-                      ),
-                      const SizedBox(height: 12),
-                      Expanded(
-                        child: PersistentIndexedStack(
-                          index: _section.index,
-                          sizing: StackFit.expand,
-                          children: [
-                            _PlayStatsSection(
-                              profile: profile,
-                              achievements: achievements,
-                              games: games,
-                              historyLoading: gamesAsync.isLoading,
-                              historyError:
-                                  gamesAsync.hasError
-                                      ? '${gamesAsync.error}'
-                                      : null,
-                              view: _playView,
-                              chartTc: chartTc,
-                              onChartTc: (tc) => setState(() => _chartTc = tc),
-                              onViewChanged: _showPlay,
-                            ),
-                            _PrepSection(
-                              hostTabId: widget.hostTabId ?? widget.playTabId,
-                            ),
-                          ],
-                        ),
-                      ),
-                    ],
-                  );
-                },
-              ),
-            ),
-          ],
+                      ],
+                    ),
+                  ),
+                );
+              },
+            );
+          },
         ),
       ),
     );
   }
 }
+
+/// The name the profile goes by: a guest who never named themselves is
+/// "Guest player".
+String _profileDisplayName(PlayUserProfile p, {required bool isPermanent}) =>
+    !isPermanent && p.displayName == 'ChessEver Player'
+        ? 'Guest player'
+        : p.displayName;
 
 // ---------------------------------------------------------------------------
 // Identity header: one band with who you are, your level and your four
@@ -400,10 +462,7 @@ class _IdentityHeaderState extends ConsumerState<_IdentityHeader> {
   Widget build(BuildContext context) {
     final p = widget.profile;
     final isPermanent = ref.watch(desktopAccountIdentityProvider).isPermanent;
-    final displayName =
-        !isPermanent && p.displayName == 'ChessEver Player'
-            ? 'Guest player'
-            : p.displayName;
+    final displayName = _profileDisplayName(p, isPermanent: isPermanent);
     final level = widget.achievements.level;
     final joined = p.createdAt;
     final meta = [
@@ -639,35 +698,22 @@ class _SectionBar extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final linkedId = ref.watch(myPrepPlayerIdIfPresentProvider);
-    return SizedBox(
-      height: 40,
+    return ConstrainedBox(
+      constraints: const BoxConstraints(minHeight: 40),
       child: Row(
         children: [
-          DesktopSegmentedTabs<_ProfileSection>(
-            selected: section,
-            onChanged: onChanged,
-            tabs: const [
-              DesktopSegmentedTab(
-                value: _ProfileSection.play,
-                label: 'Stats',
-                icon: Icons.insights_outlined,
+          // Wraps onto a second line on a phone instead of overflowing.
+          Expanded(
+            child: Align(
+              alignment: AlignmentDirectional.centerStart,
+              child: _SectionLinks(
+                section: section,
+                onChanged: onChanged,
+                playView: playView,
+                onPlayViewChanged: onPlayViewChanged,
               ),
-              DesktopSegmentedTab(
-                value: _ProfileSection.prep,
-                label: 'Prep',
-                icon: Icons.person_search_outlined,
-              ),
-            ],
+            ),
           ),
-          const SizedBox(width: 18),
-          if (section == _ProfileSection.play)
-            for (final v in _PlayView.values)
-              _ViewLink(
-                label: v.label,
-                selected: v == playView,
-                onTap: () => onPlayViewChanged(v),
-              ),
-          const Spacer(),
           if (section == _ProfileSection.prep && linkedId != null)
             _QuietButton(
               label: 'Use another prep profile',
@@ -679,6 +725,56 @@ class _SectionBar extends ConsumerWidget {
             ),
         ],
       ),
+    );
+  }
+}
+
+/// Stats | Prep and, on Stats, its views. Built once in the full header
+/// and again in the bar it folds into.
+class _SectionLinks extends StatelessWidget {
+  const _SectionLinks({
+    required this.section,
+    required this.onChanged,
+    required this.playView,
+    required this.onPlayViewChanged,
+  });
+
+  final _ProfileSection section;
+  final ValueChanged<_ProfileSection> onChanged;
+  final _PlayView playView;
+  final ValueChanged<_PlayView> onPlayViewChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    return Wrap(
+      crossAxisAlignment: WrapCrossAlignment.center,
+      runSpacing: 6,
+      children: [
+        DesktopSegmentedTabs<_ProfileSection>(
+          selected: section,
+          onChanged: onChanged,
+          tabs: const [
+            DesktopSegmentedTab(
+              value: _ProfileSection.play,
+              label: 'Stats',
+              icon: Icons.insights_outlined,
+            ),
+            DesktopSegmentedTab(
+              value: _ProfileSection.prep,
+              label: 'Prep',
+              icon: Icons.person_search_outlined,
+            ),
+          ],
+        ),
+        const SizedBox(width: 18),
+        if (section == _ProfileSection.play)
+          for (final v in _PlayView.values)
+            _ViewLink(
+              label: v.label,
+              selected: v == playView,
+              onTap: () => onPlayViewChanged(v),
+            ),
+      ],
     );
   }
 }
@@ -854,7 +950,12 @@ class _PrepSetup extends ConsumerWidget {
       builder:
           (context, constraints) => ScrollEdgeArrows(
             child: SingleChildScrollView(
-              padding: const EdgeInsets.fromLTRB(_kGutter, 32, _kGutter, 32),
+              padding: EdgeInsets.fromLTRB(
+                PageInset.of(context),
+                32,
+                PageInset.of(context),
+                32,
+              ),
               child: ConstrainedBox(
                 constraints: BoxConstraints(
                   minHeight: (constraints.maxHeight - 64).clamp(
@@ -1171,6 +1272,7 @@ class _PlayStatsSection extends ConsumerWidget {
     required this.profile,
     required this.achievements,
     required this.games,
+    required this.gamesFilter,
     required this.historyLoading,
     required this.view,
     required this.chartTc,
@@ -1182,6 +1284,7 @@ class _PlayStatsSection extends ConsumerWidget {
   final PlayUserProfile profile;
   final PlayAchievementsState achievements;
   final List<PlayGameRecord> games;
+  final _GamesFilter gamesFilter;
   final bool historyLoading;
   final String? historyError;
   final _PlayView view;
@@ -1202,7 +1305,7 @@ class _PlayStatsSection extends ConsumerWidget {
     }
 
     return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: _kGutter),
+      padding: EdgeInsets.symmetric(horizontal: PageInset.of(context)),
       child: PersistentIndexedStack(
         index: view.index,
         sizing: StackFit.expand,
@@ -1218,6 +1321,7 @@ class _PlayStatsSection extends ConsumerWidget {
           ),
           _GamesBody(
             games: games,
+            filter: gamesFilter,
             loading: historyLoading,
             error: historyError,
           ),
@@ -2084,32 +2188,45 @@ extension on _SourceFilter {
   }
 }
 
-class _GamesBody extends StatefulWidget {
-  const _GamesBody({required this.games, required this.loading, this.error});
+/// What the Games view shows: the search and the chip filters. Owned by
+/// the pane, because the controls sit in its folding header while the list
+/// they filter sits below it.
+class _GamesFilter extends ChangeNotifier {
+  _GamesFilter() {
+    search.addListener(notifyListeners);
+  }
 
-  final List<PlayGameRecord> games;
-  final bool loading;
-  final String? error;
-
-  @override
-  State<_GamesBody> createState() => _GamesBodyState();
-}
-
-class _GamesBodyState extends State<_GamesBody> {
   RatedTimeControl? _tc;
   _GameResultFilter _result = _GameResultFilter.all;
   _GameSort _sort = _GameSort.newest;
   _SourceFilter _source = _SourceFilter.all;
   Side? _color;
-  final TextEditingController _search = TextEditingController();
+  final TextEditingController search = TextEditingController();
+  final FocusNode searchFocus = FocusNode(
+    debugLabel: 'play-profile-games-search',
+  );
 
-  @override
-  void dispose() {
-    _search.dispose();
-    super.dispose();
+  RatedTimeControl? get tc => _tc;
+  set tc(RatedTimeControl? value) => _set(() => _tc = value);
+
+  _GameResultFilter get result => _result;
+  set result(_GameResultFilter value) => _set(() => _result = value);
+
+  _GameSort get sort => _sort;
+  set sort(_GameSort value) => _set(() => _sort = value);
+
+  _SourceFilter get source => _source;
+  set source(_SourceFilter value) => _set(() => _source = value);
+
+  Side? get color => _color;
+  set color(Side? value) => _set(() => _color = value);
+
+  void _set(VoidCallback change) {
+    change();
+    notifyListeners();
   }
 
-  RatedTimeControl? _tcOf(PlayGameRecord g) {
+  static RatedTimeControl? _tcOf(PlayGameRecord g) {
     final fromCat = ratedTimeControlFromString(g.timeCategory);
     if (fromCat != null) return fromCat;
     if (g.baseSeconds != null && g.baseSeconds! > 0) {
@@ -2118,7 +2235,7 @@ class _GamesBodyState extends State<_GamesBody> {
     return null;
   }
 
-  bool _matchesQuery(PlayGameRecord g, String q) {
+  static bool _matchesQuery(PlayGameRecord g, String q) {
     if (q.isEmpty) return true;
     final hay =
         '${g.whiteName} ${g.blackName} '
@@ -2128,9 +2245,9 @@ class _GamesBodyState extends State<_GamesBody> {
     return hay.contains(q);
   }
 
-  List<PlayGameRecord> _filter() {
-    final q = _search.text.trim().toLowerCase();
-    Iterable<PlayGameRecord> it = widget.games;
+  List<PlayGameRecord> apply(List<PlayGameRecord> games) {
+    final q = search.text.trim().toLowerCase();
+    Iterable<PlayGameRecord> it = games;
     if (_tc != null) it = it.where((g) => _tcOf(g) == _tc);
     it = it.where(_source.matches);
     if (_color != null) {
@@ -2169,79 +2286,129 @@ class _GamesBodyState extends State<_GamesBody> {
   }
 
   @override
+  void dispose() {
+    search.dispose();
+    searchFocus.dispose();
+    super.dispose();
+  }
+}
+
+/// The Games view's search and chip filters, in the folding header.
+class _GamesFilterControls extends StatelessWidget {
+  const _GamesFilterControls({required this.filter});
+
+  final _GamesFilter filter;
+
+  @override
   Widget build(BuildContext context) {
-    final filtered = _filter();
+    return ListenableBuilder(
+      listenable: filter,
+      builder: (context, _) {
+        final f = filter;
+        return Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            FTextField(
+              controller: f.search,
+              focusNode: f.searchFocus,
+              hint: 'Search by player, opening, ECO or source',
+            ),
+            const SizedBox(height: 10),
+            Wrap(
+              spacing: 2,
+              runSpacing: 6,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              children: [
+                _FilterChip(
+                  label: 'All',
+                  selected: f.tc == null,
+                  onTap: () => f.tc = null,
+                ),
+                for (final tc in _kTimeControls)
+                  _FilterChip(
+                    label: tc.displayName,
+                    selected: f.tc == tc,
+                    onTap: () => f.tc = tc,
+                  ),
+                const SizedBox(width: 14),
+                for (final r in _GameResultFilter.values)
+                  _FilterChip(
+                    label: r.label,
+                    selected: r == f.result,
+                    onTap: () => f.result = r,
+                  ),
+                const SizedBox(width: 14),
+                _FilterChip(
+                  label: 'Any color',
+                  selected: f.color == null,
+                  onTap: () => f.color = null,
+                ),
+                _FilterChip(
+                  label: 'White',
+                  selected: f.color == Side.white,
+                  onTap: () => f.color = Side.white,
+                ),
+                _FilterChip(
+                  label: 'Black',
+                  selected: f.color == Side.black,
+                  onTap: () => f.color = Side.black,
+                ),
+                const SizedBox(width: 14),
+                for (final s in _SourceFilter.values)
+                  _FilterChip(
+                    label: s.label,
+                    selected: s == f.source,
+                    onTap: () => f.source = s,
+                  ),
+                const SizedBox(width: 14),
+                ..._GameSort.values.map(
+                  (s) => _FilterChip(
+                    label: s.label,
+                    selected: s == f.sort,
+                    onTap: () => f.sort = s,
+                  ),
+                ),
+              ],
+            ),
+          ],
+        );
+      },
+    );
+  }
+}
+
+/// The Games view's list, filtered by [filter] (whose controls are in the
+/// header above).
+class _GamesBody extends StatelessWidget {
+  const _GamesBody({
+    required this.games,
+    required this.filter,
+    required this.loading,
+    this.error,
+  });
+
+  final List<PlayGameRecord> games;
+  final _GamesFilter filter;
+  final bool loading;
+  final String? error;
+
+  @override
+  Widget build(BuildContext context) {
+    return ListenableBuilder(listenable: filter, builder: _build);
+  }
+
+  Widget _build(BuildContext context, Widget? _) {
+    final filtered = filter.apply(games);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        FTextField(
-          controller: _search,
-          hint: 'Search by player, opening, ECO or source',
-          onChange: (_) => setState(() {}),
-        ),
-        const SizedBox(height: 10),
-        Wrap(
-          spacing: 2,
-          runSpacing: 6,
-          crossAxisAlignment: WrapCrossAlignment.center,
-          children: [
-            _FilterChip(
-              label: 'All',
-              selected: _tc == null,
-              onTap: () => setState(() => _tc = null),
-            ),
-            for (final tc in _kTimeControls)
-              _FilterChip(
-                label: tc.displayName,
-                selected: _tc == tc,
-                onTap: () => setState(() => _tc = tc),
-              ),
-            const SizedBox(width: 14),
-            for (final r in _GameResultFilter.values)
-              _FilterChip(
-                label: r.label,
-                selected: r == _result,
-                onTap: () => setState(() => _result = r),
-              ),
-            const SizedBox(width: 14),
-            _FilterChip(
-              label: 'Any color',
-              selected: _color == null,
-              onTap: () => setState(() => _color = null),
-            ),
-            _FilterChip(
-              label: 'White',
-              selected: _color == Side.white,
-              onTap: () => setState(() => _color = Side.white),
-            ),
-            _FilterChip(
-              label: 'Black',
-              selected: _color == Side.black,
-              onTap: () => setState(() => _color = Side.black),
-            ),
-            const SizedBox(width: 14),
-            for (final s in _SourceFilter.values)
-              _FilterChip(
-                label: s.label,
-                selected: s == _source,
-                onTap: () => setState(() => _source = s),
-              ),
-            const SizedBox(width: 14),
-            ..._GameSort.values.map(
-              (s) => _FilterChip(
-                label: s.label,
-                selected: s == _sort,
-                onTap: () => setState(() => _sort = s),
-              ),
-            ),
-          ],
-        ),
         Padding(
           padding: const EdgeInsets.fromLTRB(2, 10, 2, 6),
           child: Text(
-            widget.loading
+            loading
                 ? 'Loading games…'
-                : '${filtered.length} of ${widget.games.length} games',
+                : '${filtered.length} of ${games.length} games',
             style: const TextStyle(
               color: kSecondaryTextColor,
               fontSize: 11,
@@ -2252,15 +2419,15 @@ class _GamesBodyState extends State<_GamesBody> {
         Expanded(
           child: Builder(
             builder: (context) {
-              if (widget.loading) {
+              if (loading) {
                 return const Center(
                   child: DesktopSpinner(color: kPrimaryColor),
                 );
               }
-              if (widget.error != null) {
+              if (error != null) {
                 return Center(
                   child: Text(
-                    widget.error!,
+                    error!,
                     style: const TextStyle(color: kRedColor, fontSize: 12),
                   ),
                 );

@@ -14,6 +14,10 @@ class DesktopEventsPane extends HookConsumerWidget {
         defaultEventDirectory;
     final search = useTextEditingController(text: selection.query);
     final focus = useFocusNode();
+    // Drives the header fold below, so the floating search can bring a
+    // folded header back with its field focused.
+    final fold = useMemoized(CollapsingHeaderController.new);
+    useEffect(() => fold.dispose, [fold]);
     final searching = useState(selection.query.isNotEmpty);
     final storage = PageStorage.maybeOf(context);
     final liveKey = (tabId, 'currentByActivity');
@@ -152,7 +156,12 @@ class DesktopEventsPane extends HookConsumerWidget {
             compact && !searchVisible
                 ? () {
                   searching.value = true;
-                  focus.requestFocus();
+                  if (fold.phase == CollapsingHeaderPhase.expanded) {
+                    focus.requestFocus();
+                  } else {
+                    // A folded header excludes focus: show it, then focus.
+                    fold.reveal(focus: focus);
+                  }
                 }
                 : null,
       );
@@ -165,11 +174,59 @@ class DesktopEventsPane extends HookConsumerWidget {
       onFilter: (filter) => apply(change(filter: filter)),
       onMonth: selectMonth,
     );
-    final list = Expanded(
-      child:
-          compact
-              ? PhoneEventBody(child: results(selection))
-              : results(selection),
+    final list =
+        compact
+            ? PhoneEventBody(child: results(selection))
+            : results(selection);
+    // The pinned strip of the phone's three lists. The full header and the
+    // bar it folds into each build their own.
+    Widget phoneTitles() => Builder(
+      builder: (context) {
+        final motion = PhoneEventSwipe.maybeOf(context)!;
+        return PhoneSectionTitles(
+          controller: motion.page,
+          labels: [for (final period in EventPeriod.values) period.label],
+          selected: selection.period.index,
+          position: () => motion.page.value,
+          onTap: (index) {
+            WebEvent.sectionSelect.track(WebPlacement.event);
+            focus.unfocus();
+            motion.select(index);
+          },
+        );
+      },
+    );
+    Widget periods() => Wrap(
+      spacing: 8,
+      crossAxisAlignment: WrapCrossAlignment.center,
+      children: [
+        _EventTabGroup(
+          options: {for (final p in EventPeriod.values) p: p.label},
+          value: selection.period,
+          onChange: (period) => apply(switchTo(period)),
+        ),
+        if (selection.period == EventPeriod.current)
+          _EventTextButton(
+            label: 'Live first',
+            selected: byActivity.value,
+            onPress: toggleLive,
+          ),
+      ],
+    );
+    // Categories, periods and search fold into one line while the list
+    // scrolls, as Home's Discovery grid folds into its toolbar. A new list
+    // (another period, filter, month or search) opens with them shown.
+    Widget folding({
+      required Widget header,
+      required Widget bar,
+      required Widget body,
+    }) => CollapsingHeaderLayout(
+      controller: fold,
+      resetKey: selection,
+      backgroundColor: kBlackColor,
+      header: header,
+      collapsedBar: bar,
+      body: body,
     );
     final phone =
         compact
@@ -183,48 +240,42 @@ class DesktopEventsPane extends HookConsumerWidget {
                     preview: (_) => results(switchTo(period), preview: true),
                   ),
               ],
-              child: Column(
-                children: [
-                  Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 8),
-                    child: Builder(
-                      builder: (context) {
-                        final motion = PhoneEventSwipe.maybeOf(context)!;
-                        return PhoneSectionTitles(
-                          controller: motion.page,
-                          labels: [
-                            for (final period in EventPeriod.values)
-                              period.label,
-                          ],
-                          selected: selection.period.index,
-                          position: () => motion.page.value,
-                          onTap: (index) {
-                            WebEvent.sectionSelect.track(WebPlacement.event);
-                            focus.unfocus();
-                            motion.select(index);
-                          },
-                        );
-                      },
+              child: folding(
+                header: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 8),
+                      child: phoneTitles(),
                     ),
-                  ),
-                  Padding(
-                    padding: const EdgeInsets.fromLTRB(12, 5, 12, 6),
-                    child: Column(
-                      children: [
-                        if (!searchVisible ||
-                            MediaQuery.viewInsetsOf(context).bottom == 0)
-                          categories,
-                        if (searchVisible)
-                          Padding(
-                            key: const ValueKey('directory-search'),
-                            padding: const EdgeInsets.only(top: 6),
-                            child: searchField,
-                          ),
-                      ],
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(12, 5, 12, 6),
+                      child: Column(
+                        children: [
+                          if (!searchVisible ||
+                              MediaQuery.viewInsetsOf(context).bottom == 0)
+                            categories,
+                          if (searchVisible)
+                            Padding(
+                              key: const ValueKey('directory-search'),
+                              padding: const EdgeInsets.only(top: 6),
+                              child: searchField,
+                            ),
+                        ],
+                      ),
                     ),
-                  ),
-                  list,
-                ],
+                  ],
+                ),
+                bar: CollapsedHeaderBar(
+                  title: 'Events',
+                  horizontalPadding: 12,
+                  revealLabel: 'Show event filters',
+                  navigation: phoneTitles(),
+                  scrollNavigation: false,
+                  searchFocus: searchVisible ? focus : null,
+                  searchTooltip: 'Search events',
+                ),
+                body: list,
               ),
             )
             : null;
@@ -238,62 +289,55 @@ class DesktopEventsPane extends HookConsumerWidget {
               alignment: Alignment.topCenter,
               child: ConstrainedBox(
                 constraints: const BoxConstraints(maxWidth: 1220),
-                child: Padding(
-                  padding: const EdgeInsets.fromLTRB(20, 18, 20, 0),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      categories,
-                      const SizedBox(height: 10),
-                      LayoutBuilder(
-                        builder: (context, box) {
-                          final periods = Wrap(
-                            spacing: 8,
-                            crossAxisAlignment: WrapCrossAlignment.center,
-                            children: [
-                              _EventTabGroup(
-                                options: {
-                                  for (final p in EventPeriod.values)
-                                    p: p.label,
-                                },
-                                value: selection.period,
-                                onChange: (period) => apply(switchTo(period)),
-                              ),
-                              if (selection.period == EventPeriod.current)
-                                _EventTextButton(
-                                  label: 'Live first',
-                                  selected: byActivity.value,
-                                  onPress: toggleLive,
-                                ),
-                            ],
-                          );
-                          if (box.maxWidth < 650) {
-                            return Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
+                child: folding(
+                  header: Padding(
+                    padding: const EdgeInsets.fromLTRB(20, 18, 20, 12),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        categories,
+                        const SizedBox(height: 10),
+                        LayoutBuilder(
+                          builder: (context, box) {
+                            if (box.maxWidth < 650) {
+                              return Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  periods(),
+                                  const SizedBox(height: 8),
+                                  searchField,
+                                ],
+                              );
+                            }
+                            return Row(
                               children: [
-                                periods,
-                                const SizedBox(height: 8),
-                                searchField,
+                                Expanded(
+                                  child: Align(
+                                    alignment: AlignmentDirectional.centerStart,
+                                    child: periods(),
+                                  ),
+                                ),
+                                const SizedBox(width: 12),
+                                SizedBox(width: 264, child: searchField),
                               ],
                             );
-                          }
-                          return Row(
-                            children: [
-                              Expanded(
-                                child: Align(
-                                  alignment: AlignmentDirectional.centerStart,
-                                  child: periods,
-                                ),
-                              ),
-                              const SizedBox(width: 12),
-                              SizedBox(width: 264, child: searchField),
-                            ],
-                          );
-                        },
-                      ),
-                      const SizedBox(height: 12),
-                      list,
-                    ],
+                          },
+                        ),
+                      ],
+                    ),
+                  ),
+                  bar: CollapsedHeaderBar(
+                    title: 'Events',
+                    horizontalPadding: 20,
+                    revealLabel: 'Show event filters',
+                    navigation: periods(),
+                    searchFocus: focus,
+                    searchTooltip: 'Search events',
+                  ),
+                  body: Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 20),
+                    child: list,
                   ),
                 ),
               ),

@@ -33,6 +33,8 @@ import 'package:chessever/desktop/auth/desktop_access_context.dart';
 import 'package:chessever/desktop/state/active_board_game.dart';
 import 'package:chessever/desktop/state/local_chess_library.dart';
 import 'package:chessever/desktop/state/tournament_games.dart';
+import 'package:chessever/desktop/widgets/collapsed_header_bar.dart';
+import 'package:chessever/desktop/widgets/collapsing_header.dart';
 import 'package:chessever/desktop/widgets/deferred_pointer_state.dart';
 import 'package:chessever/desktop/widgets/desktop_context_menu.dart';
 import 'package:chessever/desktop/widgets/desktop_dialog_button.dart';
@@ -183,6 +185,9 @@ class LocalChessFilesView extends ConsumerWidget {
     final source = state.source;
     final node = source?.nodeForPath(selectedPath);
     final searchController = useTextEditingController();
+    final searchFocusNode = useFocusNode(
+      debugLabel: 'local-chess-files-search',
+    );
     final query = useState<String>('');
     final gameFilter = useState<LocalChessGameFilter>(
       initialFilter ?? LocalChessGameFilter(),
@@ -839,6 +844,181 @@ class LocalChessFilesView extends ConsumerWidget {
       );
     }
 
+    Future<void> openFilterDialog() async {
+      final next = await showDesktopGameFilterDialog(
+        context: context,
+        currentFilter: gameFilter.value.base,
+        showFormatFilter: true,
+      );
+      if (next == null || !context.mounted) return;
+      final merged = gameFilter.value.applyingDialog(next);
+      gameFilter.value = merged;
+      onFilterChanged?.call(merged);
+    }
+
+    // The database header and its search row fold away while the table
+    // scrolls, leaving a bar with the title, search and Filters.
+    final headerChildren = <Widget>[
+      if (showDatabaseHeader)
+        _LocalHeader(
+          source: source,
+          node: node,
+          showCountMeta: showCountMeta,
+          onOpenFolder: pickFolder,
+          onOpenFiles: pickFiles,
+          onRefresh: () {
+            if (onRefreshOverride != null) {
+              unawaited(onRefreshOverride!());
+              return;
+            }
+            unawaited(ref.read(localChessLibraryProvider.notifier).refresh());
+          },
+          onSave: filtered.isEmpty ? null : saveVisible,
+          treeBuildProgress: treeBuildProgress,
+          backgroundImportProgress: backgroundImportProgress,
+          onOpenTree: openableTreeIndex == null ? null : openDatabaseTree,
+          onBuildTree:
+              selectedDatabase == null || openableTreeIndex != null
+                  ? null
+                  : rebuildDatabaseTree,
+          onCancelTreeBuild:
+              treeBuildProgress?.isActive == true
+                  ? cancelDatabaseTreeBuild
+                  : null,
+          onSelectPath: selectLocalPath,
+          onShowInFolder:
+              selectedDatabase == null
+                  ? null
+                  : () => unawaited(
+                    revealLocalDatabasePath(context, selectedDatabase.path),
+                  ),
+          onRevealFolder:
+              node is LocalChessFolderNode
+                  ? () => unawaited(revealLocalFolderPath(context, node.path))
+                  : null,
+        ),
+      if (!isBrowsingFolder)
+        DecoratedBox(
+          decoration: BoxDecoration(
+            border: Border(
+              bottom: BorderSide(color: kDividerColor.withValues(alpha: 0.75)),
+            ),
+          ),
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(14, 8, 12, 8),
+            child: Row(
+              children: [
+                Expanded(
+                  child: DesktopSearchField(
+                    controller: searchController,
+                    focusNode: searchFocusNode,
+                    hintText:
+                        'Search this database — players, events, openings, ECO',
+                    onChanged: (value) => query.value = value,
+                    onClear: () => query.value = '',
+                  ),
+                ),
+                const SizedBox(width: 8),
+                DesktopGameFilterButton(
+                  key: const ValueKey<String>(
+                    'local-chess-files-filter-button',
+                  ),
+                  filter: gameFilter.value.base,
+                  // Include player-outcome (Overview W/D/L handoff)
+                  // so the badge reflects filters not stored on base.
+                  activeCountOverride: gameFilter.value.activeFilterCount,
+                  onPress: () => unawaited(openFilterDialog()),
+                ),
+                if (gameFilter.value.hasActiveFilters) ...[
+                  const SizedBox(width: 6),
+                  ClearDesktopGameFiltersButton(
+                    key: const ValueKey<String>(
+                      'local-chess-files-clear-filters',
+                    ),
+                    onPress: () {
+                      final cleared = LocalChessGameFilter();
+                      gameFilter.value = cleared;
+                      onFilterChanged?.call(cleared);
+                    },
+                  ),
+                ],
+                if (query.value.trim().isNotEmpty ||
+                    gameFilter.value.hasActiveFilters) ...[
+                  const SizedBox(width: 8),
+                  DesktopToolbarCountPill(
+                    key: const ValueKey<String>(
+                      'local-chess-files-loaded-count',
+                    ),
+                    label: _localDatabaseCountLabel(
+                      totalFilteredCount: totalFilteredCount,
+                      databaseEntryCount: databaseEntryCount,
+                      isFiltered: true,
+                    ),
+                  ),
+                ],
+              ],
+            ),
+          ),
+        ),
+    ];
+    final bodyChildren = <Widget>[
+      if (isBrowsingFolder && node.children.isNotEmpty)
+        _LocalChildrenStrip(
+          folder: node,
+          selectedPath: selectedPath,
+          onSelect: selectLocalPath,
+        ),
+      if (pageLoader?.errors.containsKey(0) == true && databaseRows == null)
+        Row(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            const Text('Could not load database rows. '),
+            FButton(
+              style: FButtonStyle.ghost(),
+              onPress: () => pageLoader?.retry(0),
+              child: const Text('Retry'),
+            ),
+          ],
+        ),
+      Expanded(
+        child:
+            isBrowsingFolder
+                ? _LocalFolderBrowseState(folder: node)
+                : databaseEntryCount == 0
+                ? _LocalNodeEmpty(node: node)
+                : filtered.isEmpty && isLoadingDatabasePage
+                ? const _LocalLoading()
+                : filtered.isEmpty
+                ? _LocalEmpty(
+                  icon: Icons.search_off_rounded,
+                  title: 'No local entries match "$query"',
+                  message: 'Try another player, event, opening, or file.',
+                  onOpenFolder: pickFolder,
+                  onOpenFiles: pickFiles,
+                )
+                : _LocalGamesTable(
+                  databaseTitle: databaseTitle,
+                  database: selectedDatabase,
+                  games: filtered,
+                  databaseGames: boardContextGames,
+                  boardSource: boardSource,
+                  sort: sort.value,
+                  onSortChange: (next) => sort.value = next,
+                  onRefresh: onRefreshOverride,
+                  onPaste: pasteIntoLocalDatabase,
+                  onSaveToCloud: () => unawaited(saveVisible()),
+                  onSelectPath: onSelectPath,
+                  totalCount: totalFilteredCount,
+                  virtualRows: databaseRows,
+                  pageSize: _kLocalDatabaseGameQueryPageSize,
+                  onRequestPage: (page) => pageLoader?.request(page),
+                  onDemandPages: (pages) => pageLoader?.demand(pages),
+                  pageErrors: pageLoader?.errors.keys.toSet() ?? const {},
+                  onRetryPage: (page) => pageLoader?.retry(page),
+                  compactPadding: compactTablePadding,
+                ),
+      ),
+    ];
     return CallbackShortcuts(
       bindings: <ShortcutActivator, VoidCallback>{
         const SingleActivator(LogicalKeyboardKey.keyV, control: true):
@@ -852,193 +1032,43 @@ class LocalChessFilesView extends ConsumerWidget {
           data: FThemes.zinc.dark,
           child: Container(
             color: kBackgroundColor,
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                if (showDatabaseHeader)
-                  _LocalHeader(
-                    source: source,
-                    node: node,
-                    showCountMeta: showCountMeta,
-                    onOpenFolder: pickFolder,
-                    onOpenFiles: pickFiles,
-                    onRefresh: () {
-                      if (onRefreshOverride != null) {
-                        unawaited(onRefreshOverride!());
-                        return;
-                      }
-                      unawaited(
-                        ref.read(localChessLibraryProvider.notifier).refresh(),
-                      );
-                    },
-                    onSave: filtered.isEmpty ? null : saveVisible,
-                    treeBuildProgress: treeBuildProgress,
-                    backgroundImportProgress: backgroundImportProgress,
-                    onOpenTree:
-                        openableTreeIndex == null ? null : openDatabaseTree,
-                    onBuildTree:
-                        selectedDatabase == null || openableTreeIndex != null
-                            ? null
-                            : rebuildDatabaseTree,
-                    onCancelTreeBuild:
-                        treeBuildProgress?.isActive == true
-                            ? cancelDatabaseTreeBuild
-                            : null,
-                    onSelectPath: selectLocalPath,
-                    onShowInFolder:
-                        selectedDatabase == null
-                            ? null
-                            : () => unawaited(
-                              revealLocalDatabasePath(
-                                context,
-                                selectedDatabase.path,
-                              ),
-                            ),
-                    onRevealFolder:
-                        node is LocalChessFolderNode
-                            ? () => unawaited(
-                              revealLocalFolderPath(context, node.path),
-                            )
-                            : null,
-                  ),
-                if (!isBrowsingFolder)
-                  DecoratedBox(
-                    decoration: BoxDecoration(
-                      border: Border(
-                        bottom: BorderSide(
-                          color: kDividerColor.withValues(alpha: 0.75),
-                        ),
-                      ),
-                    ),
-                    child: Padding(
-                      padding: const EdgeInsets.fromLTRB(14, 8, 12, 8),
-                      child: Row(
-                        children: [
-                          Expanded(
-                            child: DesktopSearchField(
-                              controller: searchController,
-                              hintText:
-                                  'Search this database — players, events, openings, ECO',
-                              onChanged: (value) => query.value = value,
-                              onClear: () => query.value = '',
-                            ),
-                          ),
-                          const SizedBox(width: 8),
+            child:
+                showDatabaseHeader
+                    ? CollapsingHeaderLayout(
+                      resetKey: selectedPath,
+                      enabled: !isBrowsingFolder,
+                      collapsedBar: CollapsedHeaderBar(
+                        title: node.name.isEmpty ? source.label : node.name,
+                        leading: _LocalBarIcon(icon: _iconFor(node)),
+                        searchFocus: searchFocusNode,
+                        searchTooltip: 'Search this database',
+                        horizontalPadding: 14,
+                        trailing: [
                           DesktopGameFilterButton(
                             key: const ValueKey<String>(
-                              'local-chess-files-filter-button',
+                              'local-chess-files-bar-filter-button',
                             ),
                             filter: gameFilter.value.base,
-                            // Include player-outcome (Overview W/D/L handoff)
-                            // so the badge reflects filters not stored on base.
                             activeCountOverride:
                                 gameFilter.value.activeFilterCount,
-                            onPress: () async {
-                              final next = await showDesktopGameFilterDialog(
-                                context: context,
-                                currentFilter: gameFilter.value.base,
-                                showFormatFilter: true,
-                              );
-                              if (next == null || !context.mounted) return;
-                              final merged = gameFilter.value.applyingDialog(
-                                next,
-                              );
-                              gameFilter.value = merged;
-                              onFilterChanged?.call(merged);
-                            },
+                            onPress: () => unawaited(openFilterDialog()),
                           ),
-                          if (gameFilter.value.hasActiveFilters) ...[
-                            const SizedBox(width: 6),
-                            ClearDesktopGameFiltersButton(
-                              key: const ValueKey<String>(
-                                'local-chess-files-clear-filters',
-                              ),
-                              onPress: () {
-                                final cleared = LocalChessGameFilter();
-                                gameFilter.value = cleared;
-                                onFilterChanged?.call(cleared);
-                              },
-                            ),
-                          ],
-                          if (query.value.trim().isNotEmpty ||
-                              gameFilter.value.hasActiveFilters) ...[
-                            const SizedBox(width: 8),
-                            DesktopToolbarCountPill(
-                              key: const ValueKey<String>(
-                                'local-chess-files-loaded-count',
-                              ),
-                              label: _localDatabaseCountLabel(
-                                totalFilteredCount: totalFilteredCount,
-                                databaseEntryCount: databaseEntryCount,
-                                isFiltered: true,
-                              ),
-                            ),
-                          ],
                         ],
                       ),
-                    ),
-                  ),
-                if (isBrowsingFolder && node.children.isNotEmpty)
-                  _LocalChildrenStrip(
-                    folder: node,
-                    selectedPath: selectedPath,
-                    onSelect: selectLocalPath,
-                  ),
-                if (pageLoader?.errors.containsKey(0) == true &&
-                    databaseRows == null)
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    children: [
-                      const Text('Could not load database rows. '),
-                      FButton(
-                        style: FButtonStyle.ghost(),
-                        onPress: () => pageLoader?.retry(0),
-                        child: const Text('Retry'),
+                      header: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: headerChildren,
                       ),
-                    ],
-                  ),
-                Expanded(
-                  child:
-                      isBrowsingFolder
-                          ? _LocalFolderBrowseState(folder: node)
-                          : databaseEntryCount == 0
-                          ? _LocalNodeEmpty(node: node)
-                          : filtered.isEmpty && isLoadingDatabasePage
-                          ? const _LocalLoading()
-                          : filtered.isEmpty
-                          ? _LocalEmpty(
-                            icon: Icons.search_off_rounded,
-                            title: 'No local entries match "$query"',
-                            message:
-                                'Try another player, event, opening, or file.',
-                            onOpenFolder: pickFolder,
-                            onOpenFiles: pickFiles,
-                          )
-                          : _LocalGamesTable(
-                            databaseTitle: databaseTitle,
-                            database: selectedDatabase,
-                            games: filtered,
-                            databaseGames: boardContextGames,
-                            boardSource: boardSource,
-                            sort: sort.value,
-                            onSortChange: (next) => sort.value = next,
-                            onRefresh: onRefreshOverride,
-                            onPaste: pasteIntoLocalDatabase,
-                            onSaveToCloud: () => unawaited(saveVisible()),
-                            onSelectPath: onSelectPath,
-                            totalCount: totalFilteredCount,
-                            virtualRows: databaseRows,
-                            pageSize: _kLocalDatabaseGameQueryPageSize,
-                            onRequestPage: (page) => pageLoader?.request(page),
-                            onDemandPages: (pages) => pageLoader?.demand(pages),
-                            pageErrors:
-                                pageLoader?.errors.keys.toSet() ?? const {},
-                            onRetryPage: (page) => pageLoader?.retry(page),
-                            compactPadding: compactTablePadding,
-                          ),
-                ),
-              ],
-            ),
+                      body: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: bodyChildren,
+                      ),
+                    )
+                    : Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [...headerChildren, ...bodyChildren],
+                    ),
           ),
         ),
       ),
@@ -3943,6 +3973,26 @@ GameStatus _statusFromResult(String result) {
     default:
       return GameStatus.unknown;
   }
+}
+
+/// The header's icon well, sized for the bar it folds into.
+class _LocalBarIcon extends StatelessWidget {
+  const _LocalBarIcon({required this.icon});
+
+  final IconData icon;
+
+  @override
+  Widget build(BuildContext context) => Container(
+    width: 24,
+    height: 24,
+    alignment: Alignment.center,
+    decoration: BoxDecoration(
+      color: kPrimaryColor.withValues(alpha: 0.12),
+      borderRadius: BorderRadius.circular(6),
+      border: Border.all(color: kPrimaryColor.withValues(alpha: 0.38)),
+    ),
+    child: Icon(icon, color: kPrimaryColor, size: 13),
+  );
 }
 
 IconData _iconFor(LocalChessNode node) {
