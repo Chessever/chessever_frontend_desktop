@@ -6,6 +6,7 @@ import 'package:chessever/desktop/services/billing/desktop_pricing.dart';
 import 'package:chessever/desktop/services/billing/site_premium_checkout.dart';
 import 'package:chessever/desktop/site_pages/content/premium.dart';
 import 'package:chessever/desktop/site_pages/site_page_view.dart';
+import 'package:chessever/desktop/site_pages/widgets/lifetime_seat_board.dart';
 import 'package:chessever/desktop/site_pages/widgets/site_premium_plans.dart';
 import 'package:chessever/desktop/site_pages/widgets/site_premium_prices.dart';
 import 'package:chessever/desktop/shell/compact_web_layout.dart';
@@ -26,6 +27,7 @@ void main() {
     Size size, {
     DateTime Function()? time,
     SitePremiumCheckout? checkout,
+    Future<int> Function()? inventory,
     int tier = 1,
     bool fail = false,
     double textSize = 1,
@@ -39,6 +41,9 @@ void main() {
     await tester.pumpWidget(
       ProviderScope(
         overrides: [
+          lifetimeSeatsProvider.overrideWith(
+            (_) async => inventory == null ? 91 : await inventory(),
+          ),
           if (checkout != null)
             sitePremiumCheckoutProvider.overrideWithValue(checkout),
           sitePremiumClockProvider.overrideWithValue(
@@ -100,6 +105,52 @@ void main() {
     await tester.pumpAndSettle();
     expect(tester.takeException(), isNull);
   }
+
+  testWidgets('Sold-out Lifetime seats disable only that purchase', (t) async {
+    final checkout = _Checkout();
+    await show(
+      t,
+      const Size(390, 760),
+      inventory: () async => 0,
+      checkout: checkout,
+    );
+    expect(find.text('Sold out'), findsOneWidget);
+    await tap(t, 'Lifetime');
+    expect(
+      find.bySemanticsLabel('0 of 100 founding seats left'),
+      findsOneWidget,
+    );
+    await tap(t, 'Lifetime sold out');
+    expect(checkout.requests, isEmpty);
+    await tap(t, 'Monthly');
+    expect(find.byType(LifetimeSeatBoard), findsNothing);
+    await tap(t, 'Upgrade to Premium');
+    expect(checkout.requests, hasLength(1));
+  });
+
+  testWidgets('Missing inventory shows no invented seats and retry recovers', (
+    t,
+  ) async {
+    var attempts = 0;
+    await show(
+      t,
+      const Size(320, 760),
+      textSize: 1.4,
+      inventory: () async {
+        if (++attempts == 1) throw const FormatException();
+        return 100;
+      },
+    );
+    await tap(t, 'Lifetime');
+    expect(find.text('Seat count unavailable'), findsOneWidget);
+    expect(find.byType(LifetimeSeatBoard), findsNothing);
+    await tap(t, 'Retry');
+    expect(find.text('100 left'), findsOneWidget);
+    expect(
+      t.widget<LifetimeSeatBoard>(find.byType(LifetimeSeatBoard)).remaining,
+      100,
+    );
+  });
 
   const plans = {'year': 'Annual', 'month': 'Monthly', 'lifetime': 'Lifetime'};
   for (final plan in plans.entries) {
@@ -271,6 +322,17 @@ void main() {
       await tap(t, 'Lifetime');
       expect(find.text(r'$499.99'), findsOneWidget);
       expect(find.textContaining('your first year'), findsNothing);
+      expect(find.text('91 left'), findsOneWidget);
+      expect(find.text('Founding seats'), findsOneWidget);
+      expect(
+        t.widget<LifetimeSeatBoard>(find.byType(LifetimeSeatBoard)).remaining,
+        91,
+      );
+      await Scrollable.ensureVisible(
+        t.element(find.text('Lifetime').first),
+        alignment: 0.07,
+      );
+      await t.pumpAndSettle();
       await shot(t, '$width-lifetime');
       expect(links, isEmpty);
       await tap(t, 'Check Lifetime availability');

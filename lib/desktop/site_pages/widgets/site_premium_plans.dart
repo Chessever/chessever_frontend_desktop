@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:chessever/desktop/auth/desktop_guest_upgrade_dialog.dart';
 import 'package:chessever/desktop/services/billing/site_premium_checkout.dart';
 import 'package:chessever/desktop/site_pages/site_page_model.dart';
+import 'package:chessever/desktop/site_pages/widgets/lifetime_seat_board.dart';
 import 'package:chessever/desktop/site_pages/widgets/site_premium_prices.dart';
 import 'package:chessever/desktop/site_pages/widgets/site_premium_scene.dart';
 import 'package:chessever/desktop/site_pages/widgets/site_rich_text.dart';
@@ -79,6 +80,7 @@ class _PlansState extends ConsumerState<SitePremiumPlans> {
     _lifecycle = AppLifecycleListener(
       onResume: () {
         _refresh();
+        ref.invalidate(lifetimeSeatsProvider);
         _retryPrices();
       },
       onShow: _retryPrices,
@@ -203,6 +205,7 @@ class _PlansState extends ConsumerState<SitePremiumPlans> {
       clearPendingPremiumPlan();
       WebEvent.checkoutError.track(WebPlacement.premium);
       if (mounted) {
+        if (_plan == _Plan.lifetime) ref.invalidate(lifetimeSeatsProvider);
         _problem =
             error is PremiumCheckoutProblem
                 ? error.message
@@ -229,6 +232,7 @@ class _PlansState extends ConsumerState<SitePremiumPlans> {
   @override
   Widget build(BuildContext context) {
     final prices = ref.watch(sitePremiumPricesProvider);
+    final seats = ref.watch(lifetimeSeatsProvider);
     final now = ref.watch(sitePremiumClockProvider)();
     final phase = HolidayPhase.at(now);
     final sale = phase == HolidayPhase.sale && !_attribution.hasPromo;
@@ -252,7 +256,12 @@ class _PlansState extends ConsumerState<SitePremiumPlans> {
             final stacked =
                 width < 776 || MediaQuery.textScalerOf(context).scale(14) > 18;
             final free = _card(paid: false, prices: prices, sale: sale);
-            final premium = _card(paid: true, prices: prices, sale: sale);
+            final premium = _card(
+              paid: true,
+              prices: prices,
+              sale: sale,
+              seats: seats,
+            );
             return Padding(
               padding: EdgeInsets.fromLTRB(
                 phone ? 16 : 32,
@@ -305,7 +314,7 @@ class _PlansState extends ConsumerState<SitePremiumPlans> {
                     _Coupon(onLink: widget.onLink),
                   ],
                   const SizedBox(height: 36),
-                  _selector(),
+                  _selector(seats),
                   const SizedBox(height: 24),
                   ConstrainedBox(
                     constraints: BoxConstraints(maxWidth: stacked ? 490 : 896),
@@ -342,87 +351,96 @@ class _PlansState extends ConsumerState<SitePremiumPlans> {
     );
   }
 
-  Widget _selector() => Container(
-    constraints: const BoxConstraints(maxWidth: 420),
-    color: kBlackColor,
-    padding: const EdgeInsets.all(4),
-    child: Row(
-      children: [
-        for (final plan in _Plan.values)
-          Expanded(
-            flex: plan == _Plan.annual ? 14 : 11,
-            child: Semantics(
-              selected: plan == _plan,
-              child: DesktopKeyboardAction(
-                label: plan.title,
-                focusRingRadius: 2,
-                onPress:
-                    _busy
-                        ? null
-                        : () => setState(() {
-                          _plan = plan;
-                          _problem = null;
-                        }),
-                child: ColoredBox(
-                  color: plan == _plan ? _cyan : kBlackColor,
-                  child: Container(
-                    alignment: Alignment.center,
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 3,
-                      vertical: 7,
-                    ),
-                    constraints: const BoxConstraints(minHeight: 42),
-                    child: Wrap(
-                      spacing: 6,
-                      runSpacing: 2,
-                      alignment: WrapAlignment.center,
-                      crossAxisAlignment: WrapCrossAlignment.center,
-                      children: [
-                        Text(
-                          plan.title,
-                          style: TextStyle(
-                            fontSize: 13,
-                            fontWeight: FontWeight.w600,
-                            color: plan == _plan ? kBlackColor : _muted,
-                          ),
-                        ),
-                        if (plan == _Plan.annual)
-                          Container(
-                            color:
-                                plan == _plan
-                                    ? const Color(0x22000000)
-                                    : const Color(0xff082029),
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 5,
-                              vertical: 2,
+  Widget _selector(AsyncValue<int> seats) {
+    final badge = switch (seats.valueOrNull) {
+      0 => 'Sold out',
+      final int n => '$n left',
+      null => seats.isLoading ? 'Checking…' : 'Unavailable',
+    };
+    return Container(
+      constraints: const BoxConstraints(maxWidth: 420),
+      color: kBlackColor,
+      padding: const EdgeInsets.all(4),
+      child: Row(
+        children: [
+          for (final plan in _Plan.values)
+            Expanded(
+              flex: plan == _Plan.annual ? 14 : 11,
+              child: Semantics(
+                selected: plan == _plan,
+                child: DesktopKeyboardAction(
+                  label: plan.title,
+                  focusRingRadius: 2,
+                  onPress:
+                      _busy
+                          ? null
+                          : () => setState(() {
+                            _plan = plan;
+                            _problem = null;
+                          }),
+                  child: ColoredBox(
+                    color: plan == _plan ? _cyan : kBlackColor,
+                    child: Container(
+                      alignment: Alignment.center,
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 3,
+                        vertical: 7,
+                      ),
+                      constraints: const BoxConstraints(minHeight: 42),
+                      child: Wrap(
+                        spacing: 6,
+                        runSpacing: 2,
+                        alignment: WrapAlignment.center,
+                        crossAxisAlignment: WrapCrossAlignment.center,
+                        children: [
+                          Text(
+                            plan.title,
+                            style: TextStyle(
+                              fontSize: 13,
+                              fontWeight: FontWeight.w600,
+                              color: plan == _plan ? kBlackColor : _muted,
                             ),
-                            child: Text(
-                              'BEST VALUE',
-                              style: TextStyle(
-                                fontSize: 9,
-                                fontWeight: FontWeight.w700,
-                                color: plan == _plan ? kBlackColor : _cyan,
+                          ),
+                          if (plan != _Plan.monthly)
+                            Container(
+                              color:
+                                  plan == _plan
+                                      ? const Color(0x22000000)
+                                      : const Color(0xff082029),
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 5,
+                                vertical: 2,
+                              ),
+                              child: Text(
+                                plan == _Plan.annual ? 'BEST VALUE' : badge,
+                                style: TextStyle(
+                                  fontSize: 9,
+                                  fontWeight: FontWeight.w700,
+                                  color: plan == _plan ? kBlackColor : _cyan,
+                                ),
                               ),
                             ),
-                          ),
-                      ],
+                        ],
+                      ),
                     ),
                   ),
                 ),
               ),
             ),
-          ),
-      ],
-    ),
-  );
+        ],
+      ),
+    );
+  }
 
   Widget _card({
+    AsyncValue<int>? seats,
     required bool paid,
     required AsyncValue<SitePremiumPrices> prices,
     required bool sale,
   }) {
     final lifetime = _plan == _Plan.lifetime;
     final yearly = _plan == _Plan.annual;
+    final soldOut = lifetime && seats?.valueOrNull == 0;
     final features =
         paid
             ? [
@@ -493,6 +511,30 @@ class _PlansState extends ConsumerState<SitePremiumPlans> {
                 const SizedBox(height: 6),
                 const Text('No card required', style: _note),
               ],
+              if (lifetime && seats != null) ...[
+                const SizedBox(height: 28),
+                if (seats.valueOrNull case final int count)
+                  LifetimeSeatBoard(remaining: count)
+                else if (seats.isLoading)
+                  const Text('Checking founding seats…', style: _note)
+                else
+                  Wrap(
+                    spacing: 12,
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    children: [
+                      const Text('Seat count unavailable', style: _note),
+                      DesktopKeyboardAction(
+                        label: 'Retry seat count',
+                        focusRingRadius: 4,
+                        onPress: () => ref.invalidate(lifetimeSeatsProvider),
+                        child: const Padding(
+                          padding: EdgeInsets.symmetric(vertical: 8),
+                          child: Text('Retry', style: TextStyle(color: _cyan)),
+                        ),
+                      ),
+                    ],
+                  ),
+              ],
               const SizedBox(height: 32),
               Text(
                 !paid
@@ -549,15 +591,17 @@ class _PlansState extends ConsumerState<SitePremiumPlans> {
                 paid
                     ? (_busy && !_signingIn
                         ? 'Opening checkout…'
+                        : soldOut
+                        ? 'Lifetime sold out'
                         : lifetime
                         ? 'Check Lifetime availability'
                         : 'Upgrade to Premium')
                     : 'Get the app',
-                paid ? _cyan : const Color(0xff2b2d30),
+                paid && !soldOut ? _cyan : const Color(0xff2b2d30),
                 paid
-                    ? (_busy ? null : _upgrade)
+                    ? (_busy || soldOut ? null : _upgrade)
                     : () => widget.onLink('/apps#download'),
-                darkText: paid,
+                darkText: paid && !soldOut,
               ),
               if (paid && _problem != null)
                 Padding(

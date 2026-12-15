@@ -7,6 +7,29 @@ import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 
 void main() {
+  test('Lifetime inventory accepts only validated counts', () async {
+    Future<int> readSeats(Object count, {int total = 100, int status = 200}) {
+      final client = MockClient((request) async {
+        expect(request.url.path, '/api/lifetime-seats');
+        expect(request.method, 'GET');
+        return http.Response(
+          jsonEncode({'remaining': count, 'total': total}),
+          status,
+        );
+      });
+      addTearDown(client.close);
+      return fetchLifetimeSeats(client);
+    }
+
+    expect(await readSeats(0), 0);
+    expect(await readSeats(100), 100);
+    for (final bad in [-1, 101, 2.5, '42']) {
+      await expectLater(readSeats(bad), throwsFormatException);
+    }
+    await expectLater(readSeats(3, total: 64), throwsFormatException);
+    await expectLater(readSeats(0, status: 503), throwsStateError);
+  });
+
   const quote = {
     'tier': 3,
     'currency': 'USD',

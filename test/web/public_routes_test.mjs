@@ -392,3 +392,14 @@ test('the normal app deploy leaves apex takeover disabled', async () => {
   assert.equal(checkout.status, 307);
   assert.equal(checkout.headers.get('Location'), apex + '/premium?action=checkout');
 });
+
+test('Lifetime inventory uses the website service on all web hosts', async () => {
+  for (const origin of [apex, 'https://uat.app.chessever.com', 'https://legacy-app.chessever.com']) {
+    const env = environment({ website: async input => {
+      assert.equal(input.url, apex + '/api/lifetime-seats');
+      return Response.json({ total: 100, remaining: 63 });
+    }});
+    const response = await worker.fetch(request('/api/lifetime-seats', { origin }), env);
+    assert.deepEqual(await response.json(), { total: 100, remaining: 63 });
+  }
+});
