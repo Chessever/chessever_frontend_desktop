@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:chessever/desktop/site_pages/widgets/site_premium_prices.dart';
@@ -53,6 +54,83 @@ void main() {
       }
     },
   );
+
+  group('retry', () {
+    MockClient answers(List<Object> replies, List<int> calls) =>
+        MockClient((request) async {
+          final reply = replies[calls.length.clamp(0, replies.length - 1)];
+          calls.add(calls.length);
+          if (reply is Exception) throw reply;
+          if (reply == 'slow') return Completer<http.Response>().future;
+          if (reply is String) return http.Response(reply, 403);
+          return http.Response(jsonEncode(reply), reply == quote ? 200 : 503);
+        });
+
+    test(
+      'a challenge page, a server error and a timeout are retried',
+      () async {
+        final calls = <int>[];
+        final client = answers([
+          '<!DOCTYPE html><title>Just a moment...</title>',
+          'slow',
+          {'error': 'busy'},
+          quote,
+        ], calls);
+        addTearDown(client.close);
+        final prices = await fetchSitePremiumPricesWithRetry(
+          client,
+          delays: const [Duration.zero, Duration.zero, Duration.zero],
+          timeout: const Duration(milliseconds: 20),
+        );
+        expect(prices.annual, 31.99);
+        expect(calls, hasLength(4));
+      },
+    );
+
+    test(
+      'gives up after the last attempt so the page can show Retry',
+      () async {
+        final calls = <int>[];
+        final client = answers([
+          {'error': 'busy'},
+        ], calls);
+        addTearDown(client.close);
+        await expectLater(
+          fetchSitePremiumPricesWithRetry(
+            client,
+            delays: const [Duration.zero, Duration.zero],
+          ),
+          throwsStateError,
+        );
+        expect(calls, hasLength(3));
+      },
+    );
+
+    test('a closed page stops retrying', () async {
+      final calls = <int>[];
+      final client = answers([
+        {'error': 'busy'},
+      ], calls);
+      addTearDown(client.close);
+      var alive = true;
+      final load = fetchSitePremiumPricesWithRetry(
+        client,
+        alive: () => alive,
+        delays: const [Duration(milliseconds: 30), Duration.zero],
+      );
+      await Future<void>.delayed(const Duration(milliseconds: 10));
+      alive = false;
+      await expectLater(load, throwsStateError);
+      expect(calls, hasLength(1));
+    });
+
+    test('the request limit covers the measured slow answers', () {
+      expect(
+        sitePremiumPriceTimeout,
+        greaterThanOrEqualTo(const Duration(seconds: 11)),
+      );
+    });
+  });
 
   test('holiday discount rounds in cents on the first full invoice', () {
     expect(SitePremiumPrices.holidayPrice(4.49), 3.28);
