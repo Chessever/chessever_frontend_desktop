@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'package:chessever/desktop/widgets/collapsing_header.dart';
 import 'package:chessever/theme/app_theme.dart';
 import 'package:flutter/rendering.dart';
 import 'package:chessever/repository/sqlite/app_database.dart';
@@ -28,7 +29,6 @@ import 'package:chessever/screens/chessboard/analysis/chess_game.dart';
 import 'package:chessever/desktop/widgets/desktop_spinner.dart';
 
 void main() {
-
   testWidgets('pending cache preview cannot become a truncated Board source', (
     tester,
   ) async {
@@ -54,18 +54,23 @@ void main() {
           ...desktopPremiumTestOverrides,
           localChessDatabaseRepositoryProvider.overrideWithValue(repository),
         ],
-        child: FTheme(data: FThemes.zinc.dark, child: FToaster(child: MaterialApp(
-          home: Scaffold(
-            body: LocalChessFilesView(
-              selectedPath: source.root.files.single.path,
-              onSelectPath: (_) {},
-              stateOverride: LocalChessLibraryState(
-                source: source,
-                selectedPath: source.root.files.single.path,
+        child: FTheme(
+          data: FThemes.zinc.dark,
+          child: FToaster(
+            child: MaterialApp(
+              home: Scaffold(
+                body: LocalChessFilesView(
+                  selectedPath: source.root.files.single.path,
+                  onSelectPath: (_) {},
+                  stateOverride: LocalChessLibraryState(
+                    source: source,
+                    selectedPath: source.root.files.single.path,
+                  ),
+                ),
               ),
             ),
           ),
-        ))),
+        ),
       ),
     );
     await tester.pump();
@@ -1030,6 +1035,10 @@ void main() {
     expect(find.text('Load more'), findsNothing);
     expect(find.text('2500 entries'), findsWidgets);
 
+    // Scrolled to the end, the header has folded into its bar; the bar's
+    // search button brings the search field back.
+    await tester.tap(find.byKey(const ValueKey('collapsed-header-search')));
+    await tester.pumpAndSettle();
     await tester.enterText(find.byType(TextField), 'database 2');
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 50));
@@ -1038,6 +1047,106 @@ void main() {
     expect(repository.queries.last.pageNumber, 0);
     expect(repository.queries.last.pageSize, 200);
   });
+
+  testWidgets(
+    'local database header folds into a bar with search and Filters while the table scrolls',
+    (tester) async {
+      final source = _sourceWithGame(
+        _localGame(
+          id: 'fallback',
+          white: 'Fallback',
+          black: 'Player',
+          sourcePath: '/tmp/view.pgn',
+        ),
+        gameCount: 300,
+      );
+      final repository = _FakeLocalChessDatabaseRepository(
+        pageForQuery: (query) {
+          final start = query.pageNumber * query.pageSize;
+          final count = (300 - start).clamp(0, query.pageSize);
+          return LocalChessGameQueryPage(
+            games: List<LocalChessGame>.generate(count, (i) {
+              final index = start + i;
+              return _localGame(
+                id: 'database-$index',
+                white: 'Database $index',
+                black: 'Player',
+                sourcePath: '/tmp/view.pgn',
+                indexInFile: index,
+              );
+            }),
+            totalCount: 300,
+            pageNumber: query.pageNumber,
+            pageSize: query.pageSize,
+          );
+        },
+      );
+
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            appDatabaseProvider.overrideWithValue(_GridPreferences()),
+            localChessDatabaseRepositoryProvider.overrideWithValue(repository),
+            localChessLibraryProvider.overrideWith(
+              (ref) => LocalChessLibraryNotifier(),
+            ),
+          ],
+          child: MaterialApp(
+            home: Scaffold(
+              body: SizedBox(
+                width: 1100,
+                height: 700,
+                child: LocalChessFilesView(
+                  selectedPath: source.root.path,
+                  onSelectPath: (_) {},
+                  stateOverride: LocalChessLibraryState(
+                    source: source,
+                    selectedPath: source.root.path,
+                  ),
+                  onRefreshOverride: () async {},
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 50));
+
+      final list = find.byKey(const ValueKey('local-games-table-list'));
+      CollapsingHeaderPhase phase() =>
+          CollapsingHeaderController.maybeOf(tester.element(list))!.phase;
+      final barFilters = find.byKey(
+        const ValueKey<String>('local-chess-files-bar-filter-button'),
+      );
+      expect(find.byType(CollapsingHeaderLayout), findsOneWidget);
+      expect(phase(), CollapsingHeaderPhase.expanded);
+      expect(barFilters, findsNothing);
+      final openTop = tester.getTopLeft(list).dy;
+
+      final table = tester.state<ScrollableState>(
+        find.descendant(of: list, matching: find.byType(Scrollable)),
+      );
+      table.position.jumpTo(600);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+
+      expect(phase(), CollapsingHeaderPhase.collapsed);
+      expect(barFilters.hitTestable(), findsOneWidget);
+      expect(
+        find.byKey(const ValueKey('collapsed-header-search')).hitTestable(),
+        findsOneWidget,
+      );
+      // The table gains the room the header and search row gave up.
+      expect(tester.getTopLeft(list).dy, lessThan(openTop - 30));
+
+      table.position.jumpTo(0);
+      await tester.pump();
+      await tester.pumpAndSettle();
+      expect(phase(), CollapsingHeaderPhase.expanded);
+      expect(barFilters, findsNothing);
+    },
+  );
 
   testWidgets(
     'Tree button opens a board tab scoped to the local database tree',
@@ -1381,7 +1490,6 @@ void main() {
     await tester.pump(const Duration(seconds: 1));
     expect(built, isFalse);
   });
-
 }
 
 class _FakeLocalChessDatabaseRepository extends LocalChessDatabaseRepository {
