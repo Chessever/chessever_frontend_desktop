@@ -5,6 +5,7 @@ import 'package:hooks_riverpod/hooks_riverpod.dart';
 
 import 'package:chessever/desktop/auth/web_account.dart';
 import 'package:chessever/desktop/shell/desktop_tab_bar.dart';
+import 'package:chessever/desktop/widgets/desktop_user_profile_button.dart';
 import 'package:chessever/providers/engine_settings_provider.dart';
 import 'package:chessever/desktop/state/active_board_game.dart';
 import 'package:chessever/desktop/state/desktop_tabs.dart';
@@ -20,29 +21,27 @@ class _GaugeSettings extends EngineSettingsNotifierNew {
 }
 
 void main() {
-  testWidgets('signed-out web tab bar offers explicit sign-in', (tester) async {
-    var opened = 0;
-    await tester.pumpWidget(
-      ProviderScope(
-        overrides: [webVisitorProvider.overrideWithValue(true)],
-        child: MaterialApp(
-          home: Scaffold(
-            body: SizedBox(
-              height: 46,
-              child: DesktopTabBar(onOpenUserProfile: () => opened++),
+  testWidgets(
+    'tab bar stays solely for tabs with no profile or sign-in button',
+    (tester) async {
+      for (final visitor in [true, false]) {
+        await tester.pumpWidget(
+          ProviderScope(
+            overrides: [webVisitorProvider.overrideWithValue(visitor)],
+            child: const MaterialApp(
+              home: Scaffold(
+                body: SizedBox(height: 46, child: DesktopTabBar()),
+              ),
             ),
           ),
-        ),
-      ),
-    );
-    expect(opened, 0);
-    expect(find.text('Continue as guest'), findsNothing);
-    await tester.tap(find.text('Sign in'));
-    // Let forui's press timer expire even when no animation requests a frame.
-    await tester.pump(const Duration(milliseconds: 250));
-    await tester.pumpAndSettle();
-    expect(opened, 1);
-  });
+        );
+        await tester.pump();
+        expect(find.text('Sign in'), findsNothing);
+        expect(find.text('Continue as guest'), findsNothing);
+        expect(find.byType(DesktopUserProfileButton), findsNothing);
+      }
+    },
+  );
 
   testWidgets('game tab eval strip never starts Stockfish fallback', (
     tester,

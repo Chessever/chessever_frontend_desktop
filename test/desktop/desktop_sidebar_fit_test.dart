@@ -3,6 +3,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
 import 'package:chessever/chat/botvinnik_provider.dart';
+import 'package:chessever/desktop/auth/web_account.dart';
 import 'package:chessever/desktop/services/billing/desktop_billing_service.dart';
 import 'package:chessever/desktop/services/desktop_web_location.dart';
 import 'package:chessever/desktop/services/editorial/inbox_provider.dart';
@@ -11,6 +12,7 @@ import 'package:chessever/desktop/shell/desktop_pane.dart';
 import 'package:chessever/desktop/shell/desktop_sidebar.dart';
 import 'package:chessever/desktop/state/desktop_tabs.dart';
 import 'package:chessever/desktop/widgets/desktop_sidebar_download_button.dart';
+import 'package:chessever/desktop/widgets/desktop_user_profile_button.dart';
 import 'package:chessever/providers/app_version_provider.dart';
 
 /// Trello #1247: on a laptop at Windows 125 % scaling the sidebar's Settings
@@ -48,6 +50,116 @@ void main() {
       expect(container.read(desktopTabsProvider).active?.id, tab.id);
     });
   }
+
+  testWidgets(
+    'signed-out expanded sidebar shows Sign in at the top-left corner',
+    (tester) async {
+      var opened = 0;
+      await _pumpSidebar(
+        tester,
+        height: 760,
+        expanded: true,
+        pro: false,
+        web: true,
+        webVisitor: true,
+        onOpenUserProfile: () => opened++,
+        onSelect: (_) {},
+      );
+      final signIn = find.text('Sign in');
+      expect(signIn, findsOneWidget);
+      expect(find.text('Continue as guest'), findsNothing);
+      final signInRect = tester.getRect(signIn);
+      final toggleRect = tester.getRect(
+        find.byType(DesktopSidebarToggleButton),
+      );
+      expect(signInRect.top, lessThan(kDesktopChromeBarHeight));
+      expect(signInRect.right, lessThan(toggleRect.left));
+      await tester.tap(signIn);
+      await tester.pump(const Duration(milliseconds: 250));
+      await tester.pumpAndSettle();
+      expect(opened, 1);
+    },
+  );
+
+  testWidgets(
+    'signed-in sidebar places profile avatar in header when expanded and top rail when collapsed',
+    (tester) async {
+      var opened = 0;
+      await _pumpSidebar(
+        tester,
+        height: 728,
+        expanded: true,
+        pro: false,
+        web: true,
+        onOpenUserProfile: () => opened++,
+        onSelect: (_) {},
+      );
+      final expandedProfile = find.byType(DesktopUserProfileButton);
+      expect(expandedProfile, findsOneWidget);
+      final headerProfileRect = tester.getRect(expandedProfile);
+      final toggleRect = tester.getRect(
+        find.byType(DesktopSidebarToggleButton),
+      );
+      expect(
+        headerProfileRect.bottom,
+        lessThanOrEqualTo(kDesktopChromeBarHeight),
+      );
+      expect(headerProfileRect.right, lessThan(toggleRect.left));
+      await tester.tap(expandedProfile);
+      await tester.pump(const Duration(milliseconds: 250));
+      expect(opened, 1);
+
+      // Collapsed rail keeps the profile action in the top of the rail without
+      // clipping Settings or the version footer on a 728 px laptop window.
+      await _pumpSidebar(
+        tester,
+        height: 728,
+        expanded: false,
+        pro: false,
+        web: true,
+        onOpenUserProfile: () => opened++,
+        onSelect: (_) {},
+      );
+      final collapsedProfile = find.byType(DesktopUserProfileButton);
+      expect(collapsedProfile, findsOneWidget);
+      expect(
+        tester.getRect(collapsedProfile).top,
+        greaterThanOrEqualTo(kDesktopChromeBarHeight),
+      );
+      expect(
+        tester.getRect(find.text('v$version')).bottom,
+        lessThanOrEqualTo(728),
+      );
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'collapsed signed-out sidebar exposes compact Sign in icon without overflow',
+    (tester) async {
+      var opened = 0;
+      await _pumpSidebar(
+        tester,
+        height: 640,
+        expanded: false,
+        pro: false,
+        web: true,
+        webVisitor: true,
+        onOpenUserProfile: () => opened++,
+        onSelect: (_) {},
+      );
+      final signInIcon = find.byIcon(Icons.login_rounded);
+      expect(signInIcon, findsOneWidget);
+      expect(
+        tester.getRect(find.text('v$version')).bottom,
+        lessThanOrEqualTo(640),
+      );
+      await tester.tap(signInIcon);
+      await tester.pump(const Duration(milliseconds: 250));
+      expect(opened, 1);
+      expect(tester.takeException(), isNull);
+    },
+  );
 
   const windowHeights = <String, double>{
     '1920x1080 at 100 % maximized': 1040,
@@ -372,6 +484,8 @@ Future<void> _pumpSidebar(
   required bool expanded,
   required bool pro,
   bool web = false,
+  bool webVisitor = false,
+  VoidCallback? onOpenUserProfile,
   DesktopPane? current,
   required void Function(DesktopPane pane) onSelect,
 }) async {
@@ -385,6 +499,7 @@ Future<void> _pumpSidebar(
         appVersionProvider.overrideWith((ref) async => '22.13.6'),
         inboxHasUnreadProvider.overrideWithValue(false),
         botvinnikEnabledProvider.overrideWith(_BotvinnikOn.new),
+        webVisitorProvider.overrideWithValue(webVisitor),
       ],
       child: MaterialApp(
         home: Scaffold(
@@ -400,6 +515,7 @@ Future<void> _pumpSidebar(
                 onToggleExpanded: () {},
                 onSearch: () {},
                 onHowToUse: () {},
+                onOpenUserProfile: onOpenUserProfile,
                 loadEntitlement:
                     () async =>
                         pro ? const EntitlementSnapshot(isActive: true) : null,

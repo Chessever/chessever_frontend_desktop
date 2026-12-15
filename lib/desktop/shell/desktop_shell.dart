@@ -1113,6 +1113,8 @@ class DesktopShell extends HookConsumerWidget {
                                   onSearch:
                                       () => unawaited(openCommandPalette()),
                                   onHowToUse: openHelp,
+                                  onOpenUserProfile:
+                                      () => openCurrentUserProfileTab(ref),
                                   onSelect: handleSidebarSelect,
                                   feedbackScreenshotKey: feedbackScreenshotKey,
                                 ),
@@ -1140,9 +1142,6 @@ class DesktopShell extends HookConsumerWidget {
                                   else if (!compactWeb && !boardFocusActive)
                                     RepaintBoundary(
                                       child: DesktopTabBar(
-                                        onOpenUserProfile:
-                                            () =>
-                                                openCurrentUserProfileTab(ref),
                                         showSidebarToggle:
                                             hostIsMacOS && !sidebarExpanded,
                                         sidebarAutoCollapsed: autoCollapsed,
@@ -1541,10 +1540,7 @@ Widget resolveDesktopTabContent(
       // Keep one mounted BoardPane per tab across browser Back/Forward so the
       // games rail, engine, and live video iframe survive history jumps;
       // BoardPane observes desktopWebBoardRestorationEpochProvider in place.
-      return BoardPane(
-        key: ValueKey('desktop-board:${tab.id}'),
-        tabId: tab.id,
-      );
+      return BoardPane(key: ValueKey('desktop-board:${tab.id}'), tabId: tab.id);
     case TabKind.tournaments:
       return TournamentsPane(tabId: tab.id);
     case TabKind.events:

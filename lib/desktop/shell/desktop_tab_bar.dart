@@ -1,6 +1,4 @@
 import 'package:chessever/web/web_analytics.dart';
-import 'package:chessever/desktop/auth/web_account.dart';
-import 'package:chessever/desktop/widgets/desktop_dialog_button.dart';
 import 'dart:async';
 import 'dart:math' as math;
 
@@ -34,7 +32,6 @@ import 'package:chessever/desktop/widgets/board_unsaved_analysis_dialog.dart';
 import 'package:chessever/desktop/widgets/deferred_pointer_state.dart';
 import 'package:chessever/desktop/widgets/desktop_tooltip.dart';
 import 'package:chessever/desktop/widgets/desktop_update_chip.dart';
-import 'package:chessever/desktop/widgets/desktop_user_profile_button.dart';
 import 'package:chessever/desktop/widgets/desktop_window_frame.dart';
 import 'package:chessever/desktop/widgets/game_tab_drag_payload.dart';
 import 'package:chessever/desktop/widgets/spring_tokens.dart';
@@ -69,14 +66,12 @@ import '../widgets/motion_translate.dart';
 class DesktopTabBar extends ConsumerStatefulWidget {
   const DesktopTabBar({
     super.key,
-    this.onOpenUserProfile,
     this.showSidebarToggle = false,
     this.sidebarAutoCollapsed = false,
     this.onToggleSidebar,
     this.readOnlyPresentation = false,
   });
 
-  final VoidCallback? onOpenUserProfile;
   final bool showSidebarToggle;
   final bool sidebarAutoCollapsed;
   final VoidCallback? onToggleSidebar;
@@ -554,20 +549,6 @@ class _DesktopTabBarState extends ConsumerState<DesktopTabBar>
                 if (_hoverLabel != null)
                   _DropPlaceholderChip(label: _hoverLabel!),
                 if (!widget.readOnlyPresentation) const DesktopUpdateChip(),
-                if (widget.onOpenUserProfile != null) ...[
-                  const SizedBox(width: 8),
-                  if (ref.watch(webVisitorProvider))
-                    DesktopDialogButton(
-                      label: 'Sign in',
-                      onPress: widget.onOpenUserProfile,
-                    )
-                  else
-                    DesktopUserProfileButton(
-                      size: 30,
-                      tooltip: 'Open my player profile',
-                      onPress: widget.onOpenUserProfile,
-                    ),
-                ],
                 const SizedBox(width: 8),
                 if (hostIsWindows || hostIsLinux)
                   const SizedBox(width: kDesktopWindowControlsWidth),

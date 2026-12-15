@@ -12,10 +12,12 @@ import 'package:window_manager/window_manager.dart';
 
 import 'package:chessever/chat/botvinnik_provider.dart';
 import 'package:chessever/chat/chat_api.dart';
+import 'package:chessever/desktop/auth/web_account.dart';
 import 'package:chessever/desktop/services/billing/desktop_billing_service.dart';
 import 'package:chessever/desktop/state/botvinnik_dock.dart';
 import 'package:chessever/desktop/site_pages/site_page_model.dart';
 import 'package:chessever/desktop/services/desktop_web_navigation.dart';
+import 'package:chessever/desktop/widgets/desktop_dialog_button.dart';
 import 'package:chessever/desktop/widgets/desktop_keyboard_action.dart';
 import 'package:chessever/desktop/shell/desktop_chrome_metrics.dart';
 import 'package:chessever/desktop/shell/desktop_main_routes.dart';
@@ -27,6 +29,7 @@ import 'package:chessever/desktop/widgets/desktop_feedback_dialog.dart';
 import 'package:chessever/desktop/widgets/desktop_sidebar_download_button.dart';
 import 'package:chessever/desktop/widgets/desktop_sidebar_premium_button.dart';
 import 'package:chessever/desktop/widgets/desktop_tooltip.dart';
+import 'package:chessever/desktop/widgets/desktop_user_profile_button.dart';
 import 'package:chessever/desktop/widgets/spring_tokens.dart';
 import 'package:chessever/providers/app_version_provider.dart';
 import 'package:chessever/desktop/shell/desktop_activity_row.dart';
@@ -64,6 +67,7 @@ class DesktopSidebarDensity {
   );
 
   static const double versionLineHeight = 14;
+  static const double collapsedProfileHeight = kDesktopChromeBarHeight;
 
   /// The expanded Get Premium button keeps its designed 36 px height unless
   /// the row is shorter.
@@ -121,7 +125,9 @@ class DesktopSidebarDensity {
     required bool showPremium,
     bool showDownload = false,
     bool showActivity = false,
+    bool showCollapsedProfile = false,
   }) =>
+      (showCollapsedProfile ? collapsedProfileHeight : 0) +
       navExtent(navRows) +
       footerExtent(
         showPremium: showPremium,
@@ -156,6 +162,7 @@ DesktopSidebarDensity desktopSidebarDensityFor({
   required bool showPremium,
   bool showDownload = false,
   bool showActivity = false,
+  bool showCollapsedProfile = false,
 }) {
   for (
     var rowHeight = DesktopSidebarDensity.maxRowHeight;
@@ -169,6 +176,7 @@ DesktopSidebarDensity desktopSidebarDensityFor({
           showPremium: showPremium,
           showDownload: showDownload,
           showActivity: showActivity,
+          showCollapsedProfile: showCollapsedProfile,
         )) {
       return density;
     }
@@ -199,6 +207,7 @@ class DesktopSidebar extends StatelessWidget {
     required this.onToggleExpanded,
     required this.onSearch,
     required this.onHowToUse,
+    this.onOpenUserProfile,
     this.expanded = true,
     this.autoCollapsed = false,
     this.loadEntitlement = _loadCurrentEntitlement,
@@ -216,6 +225,7 @@ class DesktopSidebar extends StatelessWidget {
   final VoidCallback onToggleExpanded;
   final VoidCallback onSearch;
   final VoidCallback onHowToUse;
+  final VoidCallback? onOpenUserProfile;
   final bool expanded;
   final bool autoCollapsed;
 
@@ -267,6 +277,7 @@ class DesktopSidebar extends StatelessWidget {
                 expanded: expanded,
                 autoCollapsed: autoCollapsed,
                 onToggleExpanded: onToggleExpanded,
+                onOpenUserProfile: readOnlyPreview ? null : onOpenUserProfile,
               ),
             ),
           ),
@@ -278,6 +289,7 @@ class DesktopSidebar extends StatelessWidget {
               onSearch: onSearch,
               onHowToUse: onHowToUse,
               onToggleExpanded: onToggleExpanded,
+              onOpenUserProfile: readOnlyPreview ? null : onOpenUserProfile,
               feedbackScreenshotKey: feedbackScreenshotKey,
               loadEntitlement: loadEntitlement,
               readOnlyPreview: readOnlyPreview,
@@ -301,6 +313,7 @@ class _SidebarBody extends ConsumerStatefulWidget {
     required this.onSearch,
     required this.onHowToUse,
     required this.onToggleExpanded,
+    required this.onOpenUserProfile,
     required this.feedbackScreenshotKey,
     required this.loadEntitlement,
     required this.readOnlyPreview,
@@ -313,6 +326,7 @@ class _SidebarBody extends ConsumerStatefulWidget {
   final VoidCallback onSearch;
   final VoidCallback onHowToUse;
   final VoidCallback onToggleExpanded;
+  final VoidCallback? onOpenUserProfile;
   final GlobalKey feedbackScreenshotKey;
   final Future<EntitlementSnapshot?> Function() loadEntitlement;
   final bool readOnlyPreview;
@@ -342,9 +356,10 @@ class _SidebarBodyState extends ConsumerState<_SidebarBody> {
     // window only: other windows never build the jobs).
     final activityVisible =
         !widget.readOnlyPreview &&
-        ProviderScope.containerOf(context, listen: false).exists(
-          importJobsProvider,
-        ) &&
+        ProviderScope.containerOf(
+          context,
+          listen: false,
+        ).exists(importJobsProvider) &&
         ref.watch(importJobsProvider.select((s) => s.visible.isNotEmpty));
     return FutureBuilder<EntitlementSnapshot?>(
       future: _entitlementFuture,
@@ -352,6 +367,8 @@ class _SidebarBodyState extends ConsumerState<_SidebarBody> {
         final showPremium = !(snapshot.data?.isActive ?? false);
         final showDownload = widget.showDownloadButton;
         final showActivity = !widget.readOnlyPreview && activityVisible;
+        final showCollapsedProfile =
+            !widget.expanded && widget.onOpenUserProfile != null;
         // Rebuilds only when the density tier flips, not on every frame of a
         // window resize.
         return BucketedLayoutBuilder<DesktopSidebarDensity>(
@@ -362,11 +379,22 @@ class _SidebarBodyState extends ConsumerState<_SidebarBody> {
                 showPremium: true,
                 showDownload: showDownload,
                 showActivity: showActivity,
+                showCollapsedProfile: showCollapsedProfile,
               ),
           builder:
               (context, density) => Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
+                  if (showCollapsedProfile)
+                    SizedBox(
+                      height: DesktopSidebarDensity.collapsedProfileHeight,
+                      child: Center(
+                        child: _SidebarProfileAction(
+                          onPress: widget.onOpenUserProfile!,
+                          compact: true,
+                        ),
+                      ),
+                    ),
                   Expanded(
                     child: _SidebarNavViewport(
                       child: Padding(
@@ -422,11 +450,10 @@ class _SidebarBodyState extends ConsumerState<_SidebarBody> {
                     expanded: widget.expanded,
                     density: density,
                     selected: widget.current == DesktopPane.settings,
-                    onTap:
-                        ({required bool inNewTab}) {
-                          WebEvent.navigationClick.track(WebPlacement.sidebar);
-                          widget.onSelect(DesktopPane.settings, inNewTab: inNewTab);
-                        },
+                    onTap: ({required bool inNewTab}) {
+                      WebEvent.navigationClick.track(WebPlacement.sidebar);
+                      widget.onSelect(DesktopPane.settings, inNewTab: inNewTab);
+                    },
                   ),
                   SizedBox(height: density.versionTopGap),
                   _VersionFooter(expanded: widget.expanded),
@@ -680,11 +707,13 @@ class _SidebarHeader extends StatelessWidget {
     required this.expanded,
     required this.autoCollapsed,
     required this.onToggleExpanded,
+    required this.onOpenUserProfile,
   });
 
   final bool expanded;
   final bool autoCollapsed;
   final VoidCallback onToggleExpanded;
+  final VoidCallback? onOpenUserProfile;
 
   @override
   Widget build(BuildContext context) {
@@ -696,19 +725,77 @@ class _SidebarHeader extends StatelessWidget {
       return const DragToMoveArea(child: SizedBox.expand());
     }
 
-    return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 12),
-      child: Row(
-        children: [
-          if (hostIsMacOS) const SizedBox(width: 64),
-          const Expanded(child: DragToMoveArea(child: SizedBox.expand())),
-          DesktopSidebarToggleButton(
-            expanded: expanded,
-            autoCollapsed: autoCollapsed,
-            onTap: onToggleExpanded,
+    final minWidthForProfile = hostIsMacOS ? 220.0 : 160.0;
+    return BucketedLayoutBuilder<bool>(
+      bucket: (constraints) => constraints.maxWidth >= minWidthForProfile,
+      builder: (context, fitsProfile) {
+        final showProfile =
+            expanded && onOpenUserProfile != null && fitsProfile;
+        return Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 12),
+          child: Row(
+            children: [
+              if (hostIsMacOS) const SizedBox(width: 64),
+              Expanded(
+                child: LayoutBuilder(
+                  builder:
+                      (context, slot) => Stack(
+                        alignment: Alignment.centerLeft,
+                        children: [
+                          const DragToMoveArea(child: SizedBox.expand()),
+                          if (showProfile)
+                            ConstrainedBox(
+                              constraints: BoxConstraints(
+                                maxWidth: math.max(0, slot.maxWidth - 4),
+                              ),
+                              child: FittedBox(
+                                fit: BoxFit.scaleDown,
+                                alignment: Alignment.centerLeft,
+                                child: _SidebarProfileAction(
+                                  onPress: onOpenUserProfile!,
+                                  compact: false,
+                                ),
+                              ),
+                            ),
+                        ],
+                      ),
+                ),
+              ),
+              DesktopSidebarToggleButton(
+                expanded: expanded,
+                autoCollapsed: autoCollapsed,
+                onTap: onToggleExpanded,
+              ),
+            ],
           ),
-        ],
-      ),
+        );
+      },
+    );
+  }
+}
+
+class _SidebarProfileAction extends ConsumerWidget {
+  const _SidebarProfileAction({required this.onPress, required this.compact});
+
+  final VoidCallback onPress;
+  final bool compact;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    if (ref.watch(webVisitorProvider)) {
+      return compact
+          ? DesktopDialogIconButton(
+            icon: Icons.login_rounded,
+            tooltip: 'Sign in',
+            tone: DesktopDialogButtonTone.secondary,
+            onPress: onPress,
+          )
+          : DesktopDialogButton(label: 'Sign in', onPress: onPress);
+    }
+    return DesktopUserProfileButton(
+      size: 30,
+      tooltip: 'Open my player profile',
+      onPress: onPress,
     );
   }
 }
