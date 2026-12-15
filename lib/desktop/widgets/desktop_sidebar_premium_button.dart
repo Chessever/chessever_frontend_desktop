@@ -7,7 +7,6 @@ import 'package:forui/forui.dart';
 import 'package:chessever/web/web_analytics.dart';
 import 'package:chessever/desktop/widgets/desktop_tooltip.dart';
 import 'package:chessever/theme/app_theme.dart';
-import 'package:chessever/web/browser_tab.dart';
 import 'package:chessever/web/web_black_friday_offer.dart';
 
 class DesktopSidebarPremiumButton extends StatelessWidget {
@@ -48,11 +47,7 @@ class DesktopSidebarPremiumButton extends StatelessWidget {
             ? null
             : () {
               WebEvent.premiumClick.track(WebPlacement.sidebar);
-              if (showOffer) {
-                _openOffer();
-              } else {
-                onPress?.call();
-              }
+              onPress?.call();
             };
     // Padding is derived from the box so the glyph stays centred at every
     // sidebar density.
@@ -107,14 +102,6 @@ class DesktopSidebarPremiumButton extends StatelessWidget {
         ),
       ),
     );
-  }
-
-  void _openOffer() {
-    if (DateTime.now().isBefore(WebBlackFridayOffer.endsAt)) {
-      openInBrowserTab('https://chessever.com/premium');
-    } else {
-      onPress?.call();
-    }
   }
 }
 

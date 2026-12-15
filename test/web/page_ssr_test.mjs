@@ -42,10 +42,12 @@ test('renders the workspace shell with no account lookup or private identifiers'
 });
 
 test('rebuilds the public preview from text and JSON-LD without copying upstream scripts', async () => {
+  assert.equal(document('/premium'), null);
   const blocks = [
     ['h1', 'h1', 'Chess &amp; players'],
     ['main h2,', 'p', 'Games from the world&#8217;s leading players.'],
     ['main a,', 'a', 'Chess News', '/news?campaign=private'],
+    ['main a,', 'a', 'View plans', '/premium?campaign=private'],
     ['script[', 'script', JSON.stringify({ '@context': 'https://schema.org', '@type': 'CollectionPage', name: 'Chess players' })],
   ];
   const previous = globalThis.HTMLRewriter;
@@ -80,6 +82,7 @@ test('rebuilds the public preview from text and JSON-LD without copying upstream
     assert.match(html, /<h1>Chess &amp; players<\/h1>/);
     assert.match(html, /Games from the world’s leading players/);
     assert.match(html, /href="news">Chess News/);
+    assert.match(html, /href="premium">View plans/);
     assert.match(html, /"@type":"CollectionPage"/);
     assert.doesNotMatch(html, /alert\("unsafe"\)|private@example.org|campaign=private/);
   } finally {

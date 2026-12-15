@@ -36,7 +36,7 @@ test('document routes run the Worker first on app and staging within the route l
     assert.ok(routes.length <= 100);
     const matches = (path) => routes.some((route) => new RegExp(
       `^${route.replaceAll('.', '\\.').replaceAll('*', '.*')}$`).test(path));
-    for (const path of [...listedPages, '/player/magnus-carlsen/1503014/overview', '/games/game1234',
+    for (const path of [...listedPages, '/premium', '/premium/', '/player/magnus-carlsen/1503014/overview', '/games/game1234',
       '/news/123/a-story', '/chess-players/country/india', '/watch/creators/language/english']) {
       assert.ok(matches(path), `${file} skips ${path}`);
     }
@@ -118,14 +118,15 @@ test('search headers survive revalidation and stay off other games and errors', 
   }
 });
 
-test('every carried SitePage loads Flutter on its exact public path', async () => {
+test('every carried SitePage except the native Premium overview loads Flutter on its exact public path', async () => {
   const model = readFileSync(new URL(
     '../../lib/desktop/site_pages/site_page_model.dart', import.meta.url,
   ), 'utf8');
   const paths = [...model.matchAll(/^  \w+\('([^']+)', /gm)].map(match => match[1]);
   assert.ok(paths.includes('/watch/about'));
   assert.ok(paths.includes('/events/chesscom'));
-  for (const path of [...paths, '/', '/download/app', '/use-cases/chess-opening-training',
+  assert.ok(paths.includes('/premium'));
+  for (const path of [...paths.filter(path => path !== '/premium'), '/', '/download/app', '/use-cases/chess-opening-training',
     '/events/chesscom/titled-tuesday', '/events/chesscom/results',
     '/events/chesscom/earnings', '/events/chesscom/thursday/results?year=all',
     '/events/chesscom/titled-tuesday/earnings?q=Nakamura',
@@ -150,8 +151,52 @@ test('every carried SitePage loads Flutter on its exact public path', async () =
   }
 });
 
+test('Premium serves the complete website response and keeps its original request', async () => {
+  for (const method of ['GET', 'HEAD']) {
+    for (const path of [
+      '/premium', '/premium/', '/premium?utm_source=chess&utm_source=club',
+      '/premium?interval=lifetime', '/premium/?view=plans&currency=EUR',
+      '/premium?action=checkout&interval=year&promo_code=A%2BB&return_to=desktop',
+    ]) {
+      const incoming = new Request(apex + path, { method, headers: { Cookie: 'visitor=example' } });
+      const body = method === 'HEAD' ? null : '<main id="plans"></main><script src="/plans.js"></script>';
+      const original = new Response(body, { headers: { 'Content-Type': 'text/html', 'Cache-Control': 'private' } });
+      const res = await worker.fetch(incoming, environment({
+        assets: () => assert.fail('Premium must bypass Flutter assets'),
+        website: input => {
+          assert.equal(input.url, apex + path);
+          assert.equal(input.method, method);
+          assert.equal(input.headers.get('Cookie'), 'visitor=example');
+          return original;
+        },
+      }));
+      assert.equal(res, original);
+      assert.equal(await res.text(), body ?? '');
+    }
+  }
+});
+
+test('app and mounted Premium links reach the canonical page with their query', async () => {
+  const query = '?interval=year&promo=A%2BB&ref=1&ref=2';
+  for (const method of ['GET', 'HEAD']) {
+    for (const [origin, prefix, cutover, status] of [
+      [app, '', false, 307],
+      [apex, '/webapp', false, 307],
+      [apex, '/webapp', true, 308],
+    ]) {
+      for (const suffix of ['', query]) {
+        const res = await worker.fetch(request(prefix + '/premium' + suffix, { origin, method }),
+          environment({ cutover, assets: () => assert.fail('Unexpected Flutter page') }));
+        assert.equal(res.status, status);
+        assert.equal(new URL(res.headers.get('Location'), origin).href, apex + '/premium' + suffix);
+      }
+    }
+  }
+});
+
 test('legacy links redirect with their query intact on both app hosts', async () => {
   const urls = [
+    ['/pricing', '/premium'],
     ['/pricing?interval=year&promo_code=WINTER', '/premium?interval=year&promo_code=WINTER'],
     ['/watch-live-chess?q=World+Cup', '/watch?q=World+Cup'],
     ['/watch/streamers/', '/watch/creators'],

@@ -88,8 +88,12 @@ promotes a desktop option. The Apple Silicon and Intel DMGs stay separate.
 The four public installer links keep HTTPS and bypass the desktop updater.
 
 More in the sidebar and compact menu opens Watch, Chess Creators, How to use,
-and Feedback. Premium has a separate sidebar entry. Learn, Chess.com Events,
-and Premium also open app pages from Important links. Watch uses the website's
+and Feedback. Learn and Chess.com Events open app pages from Important links.
+The browser opens the complete Premium page in the same tab from the sidebar,
+menu and Important links. The website serves `/premium` directly, keeping
+the illustrated header, plan comparison, videos, regional pricing, checkout
+and structured data together. Native desktop keeps its own overview and
+store-specific billing. Watch uses the website's
 section tabs, language filter, and expandable thumbnail cards. The public
 broadcast index supplies videos as results arrive and the website supplies
 event artwork where available. The expanded cards open the in-app player at

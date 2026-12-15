@@ -28,14 +28,17 @@ void main() {
     expect(SitePage.ofPath('/news'), isNull);
   });
 
-  test('public page URLs round-trip to their own app tabs', () async {
+  test('native public pages round-trip to their own app tabs', () async {
     final container = ProviderContainer();
     addTearDown(container.dispose);
     for (final page in SitePage.values) {
       final uri = page.webAppUri;
       expect(uri.origin, 'https://app.chessever.com');
       expect(uri.path, page.path);
-      expect(await openDesktopWebLocation(uri, container), isTrue);
+      expect(
+        await openDesktopWebLocation(uri, container, isWeb: false),
+        isTrue,
+      );
       final tab = container.read(desktopTabsProvider).active!;
       expect(tab.kind, TabKind.sitePage);
       expect(container.read(desktopWebLocationProvider), uri.path);
@@ -51,6 +54,68 @@ void main() {
           .where((tab) => tab.kind == TabKind.sitePage),
       hasLength(SitePage.values.length),
     );
+  });
+
+  test('browser Premium links leave the current workspace intact', () async {
+    final container = ProviderContainer();
+    addTearDown(container.dispose);
+    final website = <Uri>[];
+    Future<bool> open(Uri uri) async {
+      website.add(uri);
+      return true;
+    }
+
+    Future<bool> go(Uri uri) =>
+        openDesktopWebLocation(uri, container, isWeb: true, openWebsite: open);
+    expect(await go(SitePage.about.webAppUri), isTrue);
+    final previous = container.read(desktopTabsProvider);
+    expect(previous.active?.title, 'About');
+    expect(website, isEmpty);
+
+    const selection = '?interval=year&promo_code=A%2BB&ref=1&ref=2#plans';
+    for (final (link, suffix) in [
+      (SitePage.premium.webAppUri, ''),
+      (Uri.parse('/premium/'), ''),
+      (Uri.parse('/premium#features'), '#features'),
+      (Uri.parse('/premium?view=plans'), '?view=plans'),
+      (Uri.parse('/pricing$selection'), selection),
+      (Uri.parse('/premium/$selection'), selection),
+    ]) {
+      expect(await go(link), isTrue, reason: link.toString());
+      expect(website.single.toString(), 'https://chessever.com/premium$suffix');
+      website.clear();
+      expect(container.read(desktopTabsProvider), same(previous));
+      expect(container.read(desktopWebLocationProvider), '/about');
+    }
+  });
+
+  test('only trusted Premium links hand off from browser content', () {
+    const path = '/premium?ref=1&ref=2#plans';
+    for (final origin in [
+      'https://chessever.com',
+      'https://www.chessever.com',
+      'https://app.chessever.com',
+      'https://chessever.com/webapp',
+    ]) {
+      expect(
+        desktopAttachmentLocation(Uri.parse('$origin$path'), isWeb: true),
+        (location: Uri.parse('https://chessever.com$path'), website: true),
+      );
+    }
+    for (final origin in [
+      'https://unrelated.example',
+      'https://chessever.com:444',
+    ]) {
+      expect(
+        desktopAttachmentLocation(Uri.parse('$origin$path'), isWeb: true),
+        isNull,
+      );
+    }
+    final gift = SitePage.gift.websiteUri;
+    expect(desktopAttachmentLocation(gift, isWeb: true), (
+      location: gift,
+      website: false,
+    ));
   });
 
   test(

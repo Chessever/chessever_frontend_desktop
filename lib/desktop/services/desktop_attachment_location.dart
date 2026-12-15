@@ -2,6 +2,7 @@ import 'package:chessever/desktop/rankings/rankings_location.dart';
 import 'package:chessever/desktop/services/desktop_build_identity.dart';
 import 'package:chessever/desktop/site_pages/site_page_model.dart';
 import 'package:chessever/web/web_mount.dart';
+import 'package:flutter/foundation.dart' show kIsWeb;
 
 final _shortIdSegment = RegExp(r'^[A-Za-z0-9]{8}$');
 
@@ -25,17 +26,20 @@ bool isDesktopAttachmentOrigin(Uri uri) {
       }.contains(uri.host);
 }
 
-DesktopAttachment? desktopAttachmentLocation(Uri original) {
+DesktopAttachment? desktopAttachmentLocation(
+  Uri original, {
+  bool isWeb = kIsWeb,
+}) {
   // Uri decodes path segments and query values lazily; malformed UTF-8 in
   // a published link must not interrupt the next delivered URI.
   try {
-    return _attachmentLocation(original);
+    return _attachmentLocation(original, isWeb: isWeb);
   } on FormatException {
     return null;
   }
 }
 
-DesktopAttachment? _attachmentLocation(Uri original) {
+DesktopAttachment? _attachmentLocation(Uri original, {required bool isWeb}) {
   if (!isDesktopAttachmentOrigin(original)) return null;
   final uri = normalizeChesseverComWebAppUri(original);
   final schemeLink = uri.scheme != 'https';
@@ -91,6 +95,18 @@ DesktopAttachment? _attachmentLocation(Uri original) {
   // report type for the navigator to select.
   if (root == 'news' || root == 'auxnews') {
     return local(page);
+  }
+  // A browser always opens the full pricing page, even without a selected
+  // plan. Keep repeated campaign parameters and the section fragment intact.
+  // Native desktop retains its overview tab and existing billing routes.
+  if (isWeb && !prefixed && (page == 'premium' || page == 'pricing')) {
+    return (
+      location: SitePage.premium.websiteUri.replace(
+        query: uri.hasQuery ? uri.query : null,
+        fragment: uri.hasFragment ? uri.fragment : null,
+      ),
+      website: true,
+    );
   }
   // The website's content pages (About, FAQ, legal, marketing) open in a
   // site-page tab.

@@ -3,7 +3,7 @@
 const SITE_PAGES = new Set([
   '/about', '/faq', '/privacy-policy', '/terms-of-use', '/apps',
   '/followchess-alternative', '/chessbase-alternative', '/watch',
-  '/watch/about', '/watch/creators', '/learn', '/events/chesscom', '/premium',
+  '/watch/about', '/watch/creators', '/learn', '/events/chesscom',
   '/gift', '/desktop', '/mobile', '/download', '/download/app',
   '/fide-chess-player-profiles', '/use-cases/chess-opening-training',
   '/use-cases/game-analysis', '/mcp/setup', '/tui',
@@ -229,13 +229,14 @@ export function isApexAppPage(url) {
     /^\/app\/(?:games|collections)\/[^/]+$/.test(path);
 }
 
-// Pricing and player-provider fallbacks use the currently published site.
+// The overview and checkout are one server-rendered page. A bare link
+// should show the same plans as a campaign or preselected interval.
+export function isPremiumPath(path) {
+  return path === '/premium' || path === '/premium/';
+}
+
 export function requiresWebsite(path, query) {
-  if (path === '/premium') {
-    return query.get('view') === 'plans' ||
-      ['action', 'interval', 'return_to', 'promo_code', 'af_sub2', 'currency']
-        .concat(PROMO_QUERY).some(key => query.has(key));
-  }
+  if (isPremiumPath(path)) return true;
   if (path === '/apps') {
     return [...PROMO_QUERY, 'affiliate_code', 'af_sub1'].some(key => query.has(key));
   }
