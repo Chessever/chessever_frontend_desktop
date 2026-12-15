@@ -28,6 +28,8 @@ import 'package:chessever/desktop/state/broadcast_video_streams_provider.dart';
 import 'package:chessever/desktop/state/active_tournament.dart';
 import 'package:chessever/desktop/panes/tournament_detail_pane.dart';
 import 'package:chessever/desktop/widgets/phone_standing_row.dart';
+import 'package:chessever/desktop/widgets/desktop_quick_list_toggles.dart';
+import 'package:chessever/desktop/widgets/desktop_search_field.dart';
 import 'package:chessever/desktop/widgets/tournament_games_view.dart';
 import 'package:chessever/screens/tour_detail/games_tour/providers/live_tour_id_provider.dart';
 import 'package:chessever/desktop/services/desktop_web_location.dart';
@@ -813,9 +815,7 @@ void main() {
       'About',
       'Games',
       'Standings',
-      'Players',
       'Bracket',
-      'Results',
       'Schedule',
       'Board Prizes',
       'News',
@@ -828,7 +828,6 @@ void main() {
       expect(next.edition, '2026');
       expect(next.round, next.section == EventSection.games ? 'R1' : null);
       if (tab.label == 'About') expect(next.section, EventSection.about);
-      if (tab.label == 'Players') expect(next.section, EventSection.players);
       if (tab.label == 'Games') expect(next.coverage, isNull);
       if (tab.label == 'Standings') expect(next.coverage, 'standings');
     }
@@ -1349,7 +1348,7 @@ void main() {
       http.Response(
         jsonEncode({
           'card': {'slug': 'league', 'title': 'League', 'state': 'live'},
-          'sections': ['about', 'games'],
+          'sections': ['about', 'games', 'players', 'results', 'schedule'],
           'coverage': ['standings', 'players'],
           'initialSection': 'games',
           'edition': '2026',
@@ -1379,7 +1378,7 @@ void main() {
         'About',
         'Games',
         'Standings',
-        'Players',
+        'Schedule',
       ]);
       expect(find.text('About').hitTestable(), findsOneWidget);
       expect(find.text('Players').hitTestable(), findsNothing);
@@ -1396,7 +1395,7 @@ void main() {
       );
       await tester.pump(const Duration(milliseconds: 190));
       await tester.pump();
-      expect(find.text('Players').hitTestable(), findsOneWidget);
+      expect(find.text('Schedule').hitTestable(), findsOneWidget);
       expect(tester.getCenter(find.text('Standings')).dx, closeTo(160, 1));
       final rows = find.byType(PhoneStandingRow);
       expect(rows, findsNWidgets(2));
@@ -1478,6 +1477,53 @@ void main() {
       expect(board.hitTestable(), findsOneWidget);
       expect(tester.getCenter(find.text('Games')).dx, closeTo(160, 1));
       expect(find.text('About').hitTestable(), findsOneWidget);
+    } else {
+      final toggle = find.byType(DesktopLiveGamesButton);
+      final field = find.byType(DesktopSearchField);
+      final magnifier = find.byKey(const ValueKey('event-games-search'));
+      expect(find.text('All'), findsNothing);
+      expect(find.text('Players'), findsNothing);
+      expect(find.text('Results'), findsNothing);
+      expect(field, findsOneWidget);
+      expect(
+        tester.getCenter(toggle).dy,
+        lessThan(tester.getTopLeft(find.text('Games')).dy),
+      );
+      expect(
+        tester.getCenter(toggle).dx,
+        greaterThan(tester.getCenter(find.text('League')).dx),
+      );
+      for (final pressed in [true, false]) {
+        await tester.tap(toggle);
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 100));
+        expect(tester.widget<DesktopLiveGamesButton>(toggle).pressed, pressed);
+      }
+      await tester.binding.setSurfaceSize(const Size(1060, 800));
+      await tester.pump();
+      expect(magnifier, findsOneWidget);
+      await tester.tap(magnifier);
+      await tester.pump();
+      await tester.pump();
+      expect(
+        tester.widget<DesktopSearchField>(field).focusNode!.hasFocus,
+        isTrue,
+      );
+      final input = find.descendant(
+        of: field,
+        matching: find.byType(TextField),
+      );
+      await tester.enterText(input, 'Early');
+      await tester.binding.setSurfaceSize(const Size(1440, 900));
+      await tester.pump();
+      await tester.binding.setSurfaceSize(const Size(1060, 800));
+      await tester.pump();
+      expect(tester.widget<DesktopSearchField>(field).controller.text, 'Early');
+      await tester.enterText(input, '');
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pump();
+      await tester.pump();
+      expect(magnifier, findsOneWidget);
     }
     await unmountBoards();
   }
@@ -1495,7 +1541,7 @@ void main() {
     (tester) => verifyEarlyBoards(tester, phone: true),
   );
 
-  testWidgets('event tabs stay on one line above responsive controls', (
+  testWidgets('event selectors share the hero and tabs stay on one line', (
     tester,
   ) async {
     await tester.binding.setSurfaceSize(const Size(1280, 800));
@@ -1576,6 +1622,7 @@ void main() {
     );
     await tester.pumpAndSettle();
     expect(find.text('Players'), findsNothing);
+    expect(find.text('Results'), findsNothing);
     expect(find.text('Standings'), findsOneWidget);
     expect(
       container.read(eventLocationByTabProvider)[tabId]?.coverage,
@@ -1606,7 +1653,7 @@ void main() {
     }
 
     for (final label in ['Edition', 'Section', 'Round']) {
-      expect(tester.getCenter(find.text(label)).dy, greaterThan(games.dy));
+      expect(tester.getCenter(find.text(label)).dy, lessThan(games.dy));
     }
     expect(find.text('Selected section'), findsNothing);
     expect(find.text('Combined'), findsNothing);
@@ -1617,7 +1664,7 @@ void main() {
     expectBorderLabels();
     final narrowGames = tester.getCenter(find.text('Games'));
     final narrowRound = tester.getCenter(roundPicker);
-    expect(narrowRound.dy, greaterThan(narrowGames.dy));
+    expect(narrowRound.dy, lessThan(narrowGames.dy));
     final news = find.text('News');
     expect(tester.getCenter(news).dy, closeTo(narrowGames.dy, 2));
     expect(news.hitTestable(), findsNothing);

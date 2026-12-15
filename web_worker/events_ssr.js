@@ -136,15 +136,47 @@ function detail(data, event) {
   const selected = sections.includes(event.section) ? event.section : data.initialSection;
   const selection = new URLSearchParams(event.endpoint.searchParams);
   for (const key of ['slug', 'section', 'round', 'tab']) selection.delete(key);
-  const tabs = sections.filter((key) => key !== 'players' || !list(data.coverage).includes('standings'))
-    .map((key) => link(`${path}/${key}${selection.size ? `?${selection}` : ''}`, SECTIONS[key], key === selected))
-    .join('');
-  const entries = list(data.entries).map((item) => typeof item?.title === 'string'
-    ? `<li><strong>${escape(item.title)}</strong>${item.description ? `<p>${escape(item.description)}</p>` : ''}</li>` : '').join('');
+  const href = (key, extra = {}) => {
+    const query = new URLSearchParams(selection);
+    for (const [name, value] of Object.entries(extra)) query.set(name, value);
+    return `${path}/${key}${query.size ? `?${query}` : ''}`;
+  };
+  // Coverage is only populated on Games. Other sections still carry the
+  // tour and rounds. Keep the public records linked outside the tab strip.
+  const standings = sections.includes('games') && (list(data.coverage).includes('standings') ||
+    (selected !== 'games' && data.tour && list(data.rounds).length > 0));
+  const active = selected === 'games' && standings && event.endpoint.searchParams.get('tab') === 'standings'
+    ? 'standings' : selected;
+  const records = [];
+  const tabs = sections.map((key) => {
+    if (standings && key === 'players') {
+      if (data.hasPlayerRoster) records.push(link(href(key), 'View roster', selected === key));
+      return '';
+    }
+    if (key === 'results' && (standings || (sections.includes('games') && data.card.state !== 'past'))) {
+      if (data.card.state !== 'upcoming' || data.isSeries) records.push(link(href(key), 'View results', selected === key));
+      return '';
+    }
+    const tab = link(href(key), SECTIONS[key], key === active);
+    return key === 'games' && standings
+      ? tab + link(href('games', { tab: 'standings' }), 'Standings', active === 'standings') : tab;
+  }).join('');
+  const entries = list(data.entries).map((item) => {
+    if (typeof item?.title !== 'string') return '';
+    const title = item.group === 'schedule' && item.round && sections.includes('games')
+      ? link(href('games', { round: item.round }), item.title) : escape(item.title);
+    const cells = list(item.cells);
+    const summary = item.group === 'standings' && cells.length === 3
+      ? `Rank ${cells[0]} · Points ${cells[2]}`
+      : cells.filter((value) => value !== item.title && value !== '').join(' · ');
+    const description = item.description || summary;
+    return `<li><strong>${title}</strong>${description ? `<p>${escape(description)}</p>` : ''}</li>`;
+  }).join('');
   return `<nav aria-label="Events">${link('events', 'All events')}</nav>` +
     `<h1>${escape(data.card.title)}</h1>${eventFacts(data.card)}` +
     `${data.selectedEditionLabel ? `<p>${escape(data.selectedEditionLabel)}</p>` : ''}` +
     (tabs ? `<nav aria-label="Event sections">${tabs}</nav>` : '') +
+    (records.length ? `<p>${records.join(' · ')}</p>` : '') +
     (entries ? `<ul>${entries}</ul>` : '');
 }
 

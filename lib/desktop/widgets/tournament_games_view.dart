@@ -63,7 +63,7 @@ import 'package:chessever/desktop/widgets/desktop_header_icon_button.dart'
     as header_icon;
 import 'package:chessever/desktop/widgets/desktop_keyboard_action.dart';
 import 'package:chessever/desktop/widgets/desktop_search_field.dart';
-import 'package:chessever/desktop/widgets/live_first_mark.dart';
+import 'package:chessever/desktop/widgets/desktop_quick_list_toggles.dart';
 import 'package:chessever/desktop/widgets/desktop_segmented_tabs.dart';
 import 'package:chessever/desktop/widgets/desktop_team_match_grouping.dart';
 import 'package:chessever/desktop/widgets/motion_translate.dart';
@@ -563,7 +563,7 @@ class _TournamentGamesViewState extends ConsumerState<TournamentGamesView> {
   bool _liveCardsPausedForScroll = false;
   bool _headerCollapsed = false;
   bool _phoneSearch = false;
-  final _phoneSearchFocus = FocusNode(debugLabel: 'phone-event-search');
+  final _searchFocus = FocusNode(debugLabel: 'tournament-game-search');
   GroupedGamesData? _lastStableGrouped;
   bool? _lastCombinedSelection;
   String? _searchReplayInFlight;
@@ -634,7 +634,7 @@ class _TournamentGamesViewState extends ConsumerState<TournamentGamesView> {
     }
     _pollingNotifiersByTourId.clear();
     _searchController.dispose();
-    _phoneSearchFocus.dispose();
+    _searchFocus.dispose();
     _scrollController.dispose();
     _setHeaderCollapsed(false);
     if (_liveCardsPausedForScroll) {
@@ -1232,7 +1232,9 @@ class _TournamentGamesViewState extends ConsumerState<TournamentGamesView> {
 
     final search = DesktopSearchField(
       controller: _searchController,
-      focusNode: compact ? _phoneSearchFocus : null,
+      focusNode: _searchFocus,
+      onDismissEmpty:
+          !compact && buildHeader != null ? _searchFocus.unfocus : null,
       hintText:
           buildHeader != null
               ? 'Search players or teams'
@@ -1561,7 +1563,7 @@ class _TournamentGamesViewState extends ConsumerState<TournamentGamesView> {
       liveFirst: memory.liveFirst,
       onSearch: () {
         setState(() => _phoneSearch = true);
-        _phoneSearchFocus.requestFocus();
+        _searchFocus.requestFocus();
       },
       onLiveFirst:
           offerLive
@@ -1644,8 +1646,6 @@ class _NoSearchResults extends StatelessWidget {
   }
 }
 
-enum _TournamentGamesQuickFilter { all, live }
-
 class TournamentGamesHeaderControls extends ConsumerWidget {
   const TournamentGamesHeaderControls({
     super.key,
@@ -1666,10 +1666,7 @@ class TournamentGamesHeaderControls extends ConsumerWidget {
             ? ref.watch(combinedTournamentDisplayModeProvider)
             : ref.watch(gamesTourScreenProvider).valueOrNull?.gameDisplayMode ??
                 GameDisplayMode.all;
-    final selectedQuickFilter =
-        displayMode == GameDisplayMode.hideFinishedGames
-            ? _TournamentGamesQuickFilter.live
-            : _TournamentGamesQuickFilter.all;
+    final liveOnly = displayMode == GameDisplayMode.hideFinishedGames;
     final knockoutPresentation =
         showKnockoutPresentation &&
                 !ref.watch(combinedTournamentSelectedProvider)
@@ -1678,40 +1675,20 @@ class TournamentGamesHeaderControls extends ConsumerWidget {
             )
             : null;
 
-    final filters = DesktopSegmentedTabs<_TournamentGamesQuickFilter>(
-      tabs: const [
-        DesktopSegmentedTab(
-          value: _TournamentGamesQuickFilter.all,
-          label: 'All',
-          icon: Icons.format_list_bulleted_rounded,
-        ),
-        DesktopSegmentedTab(
-          value: _TournamentGamesQuickFilter.live,
-          label: 'Live',
-          mark: LiveFirstMark(),
-        ),
-      ],
-      selected: selectedQuickFilter,
+    final filters = DesktopLiveGamesButton(
+      pressed: liveOnly,
       height: compact ? 44 : 38,
-      wrap: compact,
-      onChanged: (next) {
-        if (next == selectedQuickFilter) return;
+      onPress: () {
         if (combined) {
           ref.read(combinedTournamentDisplayModeProvider.notifier).state =
-              next == _TournamentGamesQuickFilter.live
-                  ? GameDisplayMode.hideFinishedGames
-                  : GameDisplayMode.all;
-          return;
-        }
-        switch (next) {
-          case _TournamentGamesQuickFilter.all:
-            unawaited(
-              ref.read(gamesTourScreenProvider.notifier).showAllGames(),
-            );
-          case _TournamentGamesQuickFilter.live:
-            unawaited(
-              ref.read(gamesTourScreenProvider.notifier).hideFinishedGames(),
-            );
+              liveOnly
+                  ? GameDisplayMode.all
+                  : GameDisplayMode.hideFinishedGames;
+        } else {
+          final notifier = ref.read(gamesTourScreenProvider.notifier);
+          unawaited(
+            liveOnly ? notifier.showAllGames() : notifier.hideFinishedGames(),
+          );
         }
       },
     );
@@ -4755,7 +4732,7 @@ class TournamentGamesEmptyState extends StatelessWidget {
             ? 'Tournament rounds will appear here once they\'re scheduled.'
             : PhoneTournamentCards.of(context)
             ? 'Open the event menu and choose Show all games.'
-            : 'Switch to All to browse completed and upcoming games.';
+            : 'Turn off Live to see all games.';
 
     return _gamesNotice(
       context,

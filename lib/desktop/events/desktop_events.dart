@@ -547,6 +547,36 @@ class EventDetails {
        ticketUrl = null,
        boardPrizes = null;
 
+  // The API only sends coverage on Games. Broadcasts with rounds always
+  // have standings, so keep the same destination on About and Schedule.
+  List<String> navigationCoverage(EventSection section) =>
+      section != EventSection.games &&
+              coverage.isEmpty &&
+              tour != null &&
+              rounds.isNotEmpty &&
+              sections.contains(EventSection.games)
+          ? const ['standings']
+          : coverage;
+
+  String activeTab(EventLocation location, EventSection section) {
+    final requested =
+        section == EventSection.games
+            ? location.coverage ?? 'games'
+            : section.name;
+    if (showTab(requested, section)) return requested;
+    return location.coverage == 'players' ? 'standings' : 'about';
+  }
+
+  bool showTab(String name, EventSection section) {
+    if (name != 'players' && name != 'results') return true;
+    if (navigationCoverage(section).contains('standings')) return false;
+    // The API also advertises Results for every scheduled broadcast.
+    return name != 'results' ||
+        !sections.contains(EventSection.games) ||
+        card.state == 'past' ||
+        section == EventSection.results && entries.isNotEmpty;
+  }
+
   final EventCardData card;
   final List<EventSection> sections;
   final EventSection initialSection;

@@ -375,10 +375,13 @@ Opening a board uses the existing event game list and access rules.
 ## Still open
 
 - Direct Events links now stream public directory listings, event headings,
-  section links and editorial entries as HTML while Flutter starts. Before
-  moving the public event pages to the web app, verify canonical metadata,
-  structured data and sitemap parity, plus crawlable standings and round
-  results on mobile.
+  section links and editorial entries as HTML while Flutter starts. The
+  event header groups duplicate tabs under Standings. Published rosters
+  and results remain linked as separate records. Direct Results pages
+  include rank and points, and schedule rows link to available rounds.
+  Before moving the public event pages to the web app, verify canonical
+  metadata, structured data and sitemap parity, plus mobile crawling of
+  live standings and individual round results.
 - The compact browser presents one board at a time. Open boards remain
   available under Menu. Simultaneous Round Wall viewing uses the wide layout.
 - The phone layouts have Chrome Wasm widget coverage. A signed-in release
