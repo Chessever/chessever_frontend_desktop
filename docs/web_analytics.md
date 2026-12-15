@@ -1,29 +1,80 @@
-# Browser-app Google Analytics
+# Browser app analytics
 
-`web/index.html` owns a browser-only GA4 bootstrap for **G-06TRX0SNEF**.
-It does not initialize Firebase or connect the native AnalyticsService.
+The Flutter document in `web/index.html` loads GA4 **G-06TRX0SNEF** once on
+eligible HTTPS visits to app.chessever.com, chessever.com, and the legacy
+chessever.com/webapp/ mount. The separate Next.js website keeps its own tag.
+Browser analytics has no connection to native Firebase, the Windows relay or
+account attribution. Shared controls call a typed Dart API with a native no-op.
 
-## Intentionally minimal coverage
+## Pages and privacy
 
-- One explicit `page_view` per eligible full page load, not per Flutter tab or
-  history transition. Initial automatic page views are disabled.
-- Location is always the mount root (`https://app.chessever.com/` or
-  `https://chessever.com/webapp/`), referrer always empty, title
-  always `ChessEver Web App`. No route, slug, game/player ID, chess content,
-  account identifier, search, campaign, query or fragment is provided.
-- Arrival URLs containing **any query or fragment** skip analytics entirely,
-  including OAuth/recovery callbacks and campaign links. Nothing rewrites the
-  browser URL, so the existing auth flow still receives its original values.
-  Collection does not start later on that same skipped document.
-- Production HTTPS origin only. Preview/localhost never load Google. GPC,
-  Do Not Track and the stream's `ga-disable-G-06TRX0SNEF` opt-out prevent loading.
-- One async loader even if the bootstrap is evaluated twice. Its script request
-  has `referrerPolicy=no-referrer`. There is no generic listener for clicks,
-  forms, titles, history changes, account storage or custom app events.
-- Google signals and advertising personalization disabled; advertising storage,
-  ad user data and ad personalization consent default denied. Campaign fields
-  are empty and URL passthrough is disabled. Analytics cookies are host-scoped
-  with an app-only prefix, not shared with the main website.
+The bootstrap counts one initial `page_view`, including a server-rendered
+preview. `WebUrlSync` then signals committed navigation and Back/Forward.
+Startup stamping, duplicate notifications, news slug corrections, automatic
+event redirects and moving or flipping on the same board do not count again.
+Switching tabs or selecting a different game or player can count even when
+the virtual page name stays the same. Local comparison keys never enter GA.
+
+The page name is also the destination. Examples include `home`,
+`home_current`, `home_past`, `home_upcoming`, `event_games`, `event_standings`,
+`game`, `analysis`, `opening_explorer`, `player_overview`, `collection_games`,
+`article`, `premium` and `gift`. Static names use underscores for separators.
+Unknown paths map to `other`. Virtual locations use only the mount root and
+fixed page name. Titles are fixed, and the referrer is empty. Do not treat
+these virtual paths as share links.
+
+- Only explicitly listed navigation queries qualify. Examples include
+  `/?tab=current`, `/events?filter=fide` and `/analysis?explorer=1`. All
+  fragments and other parameters, including position, move number, search,
+  campaign, code and payment data, suppress tracking. This excludes some
+  game, calendar, event and checkout activity from reports.
+- A blocked arrival never loads the tag on that document, even if Flutter
+  subsequently removes parameters. Eligibility applies to the URL delivered
+  to the browser after server redirects. The Worker can already strip some
+  campaign parameters before serving HTML. No analytics code rewrites URLs.
+- Recheck each event for the URL, Global Privacy Control, Do Not Track and
+  `ga-disable-G-06TRX0SNEF`. No generic DOM click, form or history collection.
+  No raw URLs, search terms, IDs, names, PGN/FEN, payment fields, account
+  attributes, timestamps from accounts or exception strings in payloads.
+- The app uses the `ce_web` cookie prefix, host scope and the current mount
+  path. Advertising consent defaults to denied. Signals, personalization,
+  campaign fields and URL passthrough remain disabled.
+
+## Event dictionary
+
+| Area | Events and interpretation |
+| --- | --- |
+| Navigation | `navigation_click` for sidebar or phone menu and dock actions, `tab_select` for tab controls and cycling shortcuts, `section_select` for in-page navigation. Use the following `page_view` to see where navigation landed. |
+| Search | `search_open` opens the palette, `search_submit` runs a debounced search or immediate keyboard submission, `search_result_select` activates a row, `search_no_results` means the settled palette has no matching rows. |
+| Broadcast | `event_select`, `round_select`, `game_select` measure selections. `live_game_view` requires a foreground board marked live. |
+| Analysis | `engine_enable` and `engine_disable` measure the toggle. `analysis_start` records a request to resume analysis, without guaranteeing engine output. `explorer_open` counts explorer page views. `game_report_generate` requires a completed report after a running state. |
+| Players | `player_select` records a player action, `player_follow` and `player_unfollow` follow successful favorites changes, `ranking_filter` records ranking view or filter changes. |
+| Library | `game_save`, `game_like`, `repertoire_save`, `pgn_import` and `pgn_export` follow successful app operations. `collection_open` counts opening a collection, excluding switches between its sections. |
+| Sharing | `share_click` opens board sharing or requests a system share. `share_complete` requires a successful system share result. `copy_link`, `copy_pgn` and `copy_fen` measure clipboard success separately. |
+| Play | `game_start` records starting a bot session, `rematch` records a replay request, `game_complete` requires a result and excludes aborts. |
+| Content | `news_select` measures story selection, `article_open` counts article page views including direct arrivals, `stream_open` measures a Watch stream link. |
+| Account | `sign_in_click` starts OAuth. In the initiating window a changed permanent session counts as `sign_up` if its server creation time falls inside the popup flow, otherwise `login`. Clock skew can undercount registrations. Restores and redirected callback documents do not count. `logout` follows successful sign-out. |
+| Revenue | `premium_click` includes pricing handoffs, `paywall_view` is a paywall presentation, `plan_select` is a choice, `begin_checkout` is an app checkout attempt and `checkout_error` indicates checkout failure. Premium website checkout is outside this stream. No purchase or revenue is inferred. |
+| Acquisition | `download_click` measures a store or installer link. `promotion_view`, `promotion_click` and `promotion_dismiss` measure the seasonal strip. |
+| Reliability | `web_app_ready` fires once after URL initialization. `feature_error` indicates a guarded web app error and carries no error text. |
+
+## GA4 reporting setup
+
+In the app property create event-scoped custom dimensions for `page_name`
+(destination or current screen), `source_page` (previous screen on navigation),
+`device_layout` (compact or wide), `placement` (control surface), `variant_id`
+and `platform` (phone invitation). Use the built-in hostname dimension to
+split the two hosts. Consider marking `sign_up`, `begin_checkout` and
+`download_click` as key events. Review these funnels in Explorations with
+indirect steps so intervening page views are allowed.
+
+1. Home page → event selection → game selection → analysis start.
+2. Search open → result selection → player view → follow.
+3. Game view → save, share request or copy link. Compare system share
+   completions only for supported placements.
+4. Premium click → paywall → plan selection → checkout attempt. Separate
+   website handoffs from app flows. A default plan may skip selection.
+5. App invitation impression → store click by variant and platform.
 
 ## Phone app invitation
 
@@ -42,14 +93,9 @@ are stored by the banner. Storage restrictions can reset the order.
 
 ## Consent precedent and limits
 
-Read-only inspection found no browser-app analytics consent UI or GA bootstrap
-in this source base. The sibling website's inspected `src/app/layout.tsx` at
-`a78381b32e1ca6d396cb0694e1d90fefde368172` loads its own GA tag unconditionally,
-without an analytics-consent gate. This patch preserves that basic-analytics
-precedent, does **not** fabricate a grant or create a new consent policy/UI, and
-adds privacy opt-outs and denied advertising consent. The two streams remain
-separate. Whether an explicit analytics opt-in is required is an owner/legal
-policy decision before release, not resolved by the website precedent.
+This change keeps the existing basic analytics behavior without adding
+a consent UI or asserting an analytics consent grant. Review any consent
+requirements separately before release.
 
 GA still uses its standard anonymous client/session identifiers and analytics
 cookies and may generate standard session/engagement events. This is not
@@ -91,9 +137,7 @@ headers/cookies, GA ingestion, or consent/legal approval. GA DebugView/Realtime
 and real browser network checks require a separately authorized release or
 controlled test plan; do not create production test hits from this suite.
 
-The owner authorized this browser-only integration for release as
-`22.23.3+559`. Use `scripts/build_web.sh` from the exact pushed source, then
-`scripts/deploy_web.sh`, and verify the active Worker and version assets.
-Release authorization is not certification of consent/legal compliance.
-Billing/auth behavior and native analytics remain unchanged. Deployment and
-browser/GA ingestion acceptance require actual release readbacks, not this file.
+Targeted Flutter tests cover the native no-op, navigation decisions, popup
+account classification and search actions. Also run the Worker routing and
+SSR tests. Production deployment, stream administration and live GA ingestion
+verification require separate authorization.

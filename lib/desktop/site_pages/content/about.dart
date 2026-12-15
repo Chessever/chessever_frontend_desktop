@@ -8,7 +8,7 @@ const kAboutPage = SitePageDocument(
   description:
       'ChessEver lets you watch live chess tournaments, follow your favorite players, and analyze games. Keep the board and commentary together when a stream is available, then come back to study the position that changed the game.',
   blocks: [
-    SiteCallToAction(label: 'Watch live chess', href: '/broadcast'),
+    SiteCallToAction(label: 'Watch live chess', href: '/?tab=current'),
     SiteCallToAction(label: 'Get the apps', href: '#download'),
     SiteParagraph([
       SiteSpan('Watching is free · Available on web, mobile, and desktop'),
@@ -26,7 +26,7 @@ const kAboutPage = SitePageDocument(
       ),
     ]),
     SiteLinks([
-      SiteLink(label: 'Live broadcasts', href: '/broadcast'),
+      SiteLink(label: 'Live broadcasts', href: '/?tab=current'),
       SiteLink(label: 'Explore the workspace', href: '/apps'),
     ]),
     SiteHeading('iPhone & Android', level: 3),
@@ -36,14 +36,8 @@ const kAboutPage = SitePageDocument(
       ),
     ]),
     SiteLinks([
-      SiteLink(
-        label: 'Download on the App Store',
-        href: mobileAppStoreUrl,
-      ),
-      SiteLink(
-        label: 'Get it on Google Play',
-        href: mobileGooglePlayUrl,
-      ),
+      SiteLink(label: 'Download on the App Store', href: mobileAppStoreUrl),
+      SiteLink(label: 'Get it on Google Play', href: mobileGooglePlayUrl),
     ]),
     SiteHeading('Desktop', level: 3),
     SiteParagraph([
@@ -83,7 +77,9 @@ const kAboutPage = SitePageDocument(
         'For supported rounds, choose a commentary stream and watch it alongside the game. Available languages and video depend on the event.',
       ),
     ]),
-    SiteLinks([SiteLink(label: 'Explore live broadcasts', href: '/broadcast')]),
+    SiteLinks([
+      SiteLink(label: 'Explore live broadcasts', href: '/?tab=current'),
+    ]),
     SiteHeading('Find the players and events you care about.', level: 3),
     SiteParagraph([
       SiteSpan(

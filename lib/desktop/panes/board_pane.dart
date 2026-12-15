@@ -1,3 +1,4 @@
+import 'package:chessever/web/web_analytics.dart';
 import 'package:chessever/desktop/auth/web_account.dart';
 import 'package:chessever/desktop/state/desktop_window_role.dart';
 import 'package:chessever/desktop/repertoire/repertoire_actions.dart'
@@ -3397,6 +3398,12 @@ class _BoardPaneContent extends HookConsumerWidget {
         pointer.value.first == mainlineLen - 1;
     final isLiveGame =
         chessGame.value.metadata[ChessGame.metadataIsLiveKey] == true;
+    useEffect(() {
+      if (isForegroundSurface && isLiveGame) {
+        WebEvent.liveGameView.track(WebPlacement.board);
+      }
+      return null;
+    }, [isForegroundSurface, isLiveGame, boardArgs?.gameId]);
     // The engine header's picture-in-picture control. In the browser it
     // needs Document Picture-in-Picture (Chrome, Edge); elsewhere it stays
     // hidden, as there is no window to float.
@@ -4281,6 +4288,7 @@ class _BoardPaneContent extends HookConsumerWidget {
         await Clipboard.setData(
           ClipboardData(text: toExternalCompatiblePgn(pgnLeavingBoard(pgn))),
         );
+        WebEvent.copyPgn.track(WebPlacement.board);
         showToast('PGN copied to clipboard');
       } catch (e) {
         showToast('Failed to copy PGN: $e', error: true);
@@ -4307,6 +4315,7 @@ class _BoardPaneContent extends HookConsumerWidget {
         )) {
           case BoardPgnPasteMode.loadIntoCurrentBoard:
             applyPgn(text, origin: 'clipboard', fromClipboard: true);
+            WebEvent.pgnImport.track(WebPlacement.board);
             showToast('PGN loaded from clipboard');
           case BoardPgnPasteMode.insertIntoCurrentNotation:
             ref
@@ -4329,6 +4338,7 @@ class _BoardPaneContent extends HookConsumerWidget {
         return;
       }
       await Clipboard.setData(ClipboardData(text: fen));
+      WebEvent.copyFen.track(WebPlacement.board);
       showToast('FEN copied to clipboard');
     }
 
@@ -4419,6 +4429,7 @@ class _BoardPaneContent extends HookConsumerWidget {
           destinationMode: LibrarySaveDestinationMode.cloudAndLocal,
         );
         if (!context.mounted || outcome == null || !outcome.didSave) return;
+        WebEvent.gameSave.track(WebPlacement.board);
         final committedGame = outcome.committedGame;
         if (committedGame != null) {
           // A moves-only copy is what was saved, not what the board shows:
@@ -4520,6 +4531,7 @@ class _BoardPaneContent extends HookConsumerWidget {
         // and the pane could have unmounted before the file write
         // completed (tab closed, navigation, etc.).
         if (!context.mounted) return;
+        WebEvent.pgnExport.track(WebPlacement.board);
         showToast('Saved to $withExt');
       } catch (e) {
         if (!context.mounted) return;
@@ -5017,6 +5029,10 @@ class _BoardPaneContent extends HookConsumerWidget {
     Future<void> toggleEngineAction() async {
       final next = !ref.read(boardAnalysisPreferencesProvider).paused;
       ref.read(boardAnalysisPreferencesProvider.notifier).setPaused(next);
+      (next ? WebEvent.engineDisable : WebEvent.engineEnable).track(
+        WebPlacement.board,
+      );
+      if (!next) WebEvent.analysisStart.track(WebPlacement.board);
       showToast(next ? 'Analysis paused' : 'Analysis resumed');
     }
 

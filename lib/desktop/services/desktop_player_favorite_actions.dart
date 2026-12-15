@@ -1,3 +1,4 @@
+import 'package:chessever/web/web_analytics.dart';
 import 'package:chessever/desktop/auth/web_account.dart';
 import 'package:chessever/desktop/state/desktop_account_identity.dart';
 import 'package:chessever/desktop/auth/desktop_access_policy.dart';
@@ -97,7 +98,7 @@ Future<void> setDesktopPlayerFavorite(
       !account.staleSession;
   await _favoriteActions.run(() async {
     if (!current()) return;
-    await runDesktopFavoriteMutation(
+    final changed = await runDesktopFavoriteMutation(
       adding: favorite,
       check: () async {
         final result = await container
@@ -161,5 +162,10 @@ Future<void> setDesktopPlayerFavorite(
             error: true,
           ),
     );
+    if (changed) {
+      (favorite ? WebEvent.playerFollow : WebEvent.playerUnfollow).track(
+        WebPlacement.player,
+      );
+    }
   });
 }

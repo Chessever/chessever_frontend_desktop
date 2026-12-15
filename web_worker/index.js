@@ -118,6 +118,24 @@ async function serveApex(request, url, env, ctx) {
 
   // A service binding bypasses the public apex route, including for sitemap,
   // robots, billing, embeds and older pages with no Flutter screen yet.
+  if (path === '/sitemap.xml' && request.method === 'GET') {
+    // The website owns the large dynamic inventory. Stream the two new
+    // app-only entries into its urlset without buffering the whole sitemap.
+    const headers = new Headers(request.headers);
+    headers.delete('If-None-Match');
+    headers.delete('If-Modified-Since');
+    const sitemap = await env.RANKINGS_SITE.fetch(new Request(request, { headers }));
+    if (sitemap.status !== 200 || !sitemap.headers.get('Content-Type')?.includes('xml')) return sitemap;
+    const result = new HTMLRewriter().on('urlset', {
+      element(element) {
+        element.prepend('<url><loc>https://chessever.com/</loc></url>' +
+          '<url><loc>https://chessever.com/?tab=current</loc></url>', { html: true });
+      },
+    }).transform(sitemap);
+    result.headers.delete('ETag');
+    result.headers.delete('Last-Modified');
+    return result;
+  }
   return env.RANKINGS_SITE.fetch(request);
 }
 
@@ -149,7 +167,8 @@ async function route(request, url, env, ctx) {
 async function serveAppDocument(request, url, env) {
   const event = env.RANKINGS_SITE && eventDocument(request, url);
   const player = !event && env.RANKINGS_SITE && playerDocument(request, url);
-  const page = !event && !player && pageDocument(request, url);
+  const page = !event && !player && pageDocument(
+    request.method === 'HEAD' ? new Request(url, { headers: request.headers }) : request, url);
   if (!event && !player && !page) return serveAsset(request, env, url.pathname.replace(/\/$/, ''));
 
   // The preview can change even when index.html itself is unchanged.
@@ -161,10 +180,23 @@ async function serveAppDocument(request, url, env) {
 
   // Only the app's small, fixed index.html asset is read here. Send the loader
   // as its own chunk so a slow catalog response cannot hold up Flutter startup.
-  const shell = await asset.text();
+  let shell = request.method === 'HEAD' ? '' : await asset.text();
+  if (page?.period) {
+    const title = page.canonical.endsWith('?tab=current')
+      ? 'Live Chess Tournaments, Games & Results | ChessEver'
+      : 'ChessEver | Live Chess, Games & Results';
+    shell = shell.replace('<title>ChessEver</title>',
+      `<title>${title}</title><link rel="canonical" href="${page.canonical}">`);
+  }
   const marker = '<div id="public-page-preview">';
   const offset = shell.indexOf(marker);
-  if (offset < 0) return new Response(shell, asset);
+  if (offset < 0 && request.method !== 'HEAD') return new Response(shell, asset);
+
+  const canonical = (event || player || page).canonical;
+  if (canonical && !asset.headers.has('Link')) asset.headers.append('Link', `<${canonical}>; rel="canonical"`);
+  if (page?.noindex) asset.headers.set('X-Robots-Tag', 'noindex, follow');
+  if (request.method === 'HEAD') return asset;
+
   const slot = offset + marker.length;
   const markup = event ? loadEventDocument(env.RANKINGS_SITE, event)
     : player ? loadPlayerDocument(env.RANKINGS_SITE, player)
@@ -181,9 +213,6 @@ async function serveAppDocument(request, url, env) {
   }), { status: asset.status, headers: asset.headers, encodeBody: 'manual' });
   // Avoid edge recompression buffering the loader chunk until the next write.
   response.headers.set('Cache-Control', 'no-store, no-transform');
-  const canonical = (event || player || page).canonical;
-  if (canonical && !response.headers.has('Link')) response.headers.append('Link', `<${canonical}>; rel="canonical"`);
-  if (page?.noindex && !response.headers.has('X-Robots-Tag')) response.headers.set('X-Robots-Tag', 'noindex, follow');
   for (const header of ['ETag', 'Last-Modified', 'Content-Length', 'Content-Encoding']) {
     response.headers.delete(header);
   }

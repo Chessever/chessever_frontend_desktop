@@ -1,4 +1,5 @@
 import 'dart:math' as math;
+import 'package:chessever/web/web_analytics.dart';
 import 'package:chessever/desktop/auth/desktop_guest_upgrade_dialog.dart';
 import 'package:chessever/desktop/auth/desktop_play_access.dart';
 
@@ -1321,6 +1322,7 @@ void _startGame(
   String tabId,
 ) {
   if (!admitDesktopPlay(ref)) return;
+  WebEvent.gameStart.track(WebPlacement.play);
   // Generate a fresh bot persona for this session — same seed produces the
   // same person if you replay, but each Start spawns a new one.
   final identity = BotIdentityGenerator().next(elo: config.elo);

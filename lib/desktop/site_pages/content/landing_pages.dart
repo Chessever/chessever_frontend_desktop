@@ -105,7 +105,7 @@ const kMobilePage = SitePageDocument(
       ),
     ]),
     SiteLinks([
-      SiteLink(label: 'Browse live tournaments', href: '/broadcast'),
+      SiteLink(label: 'Browse live tournaments', href: '/?tab=current'),
       SiteLink(label: 'Explore ChessEver Desktop', href: '/desktop'),
       SiteLink(label: 'Download ChessEver', href: '/download'),
     ]),
@@ -167,7 +167,7 @@ const kFidePlayerProfilesPage = SitePageDocument(
       ),
       SiteLink(
         label: 'Tournament broadcasts',
-        href: '/broadcast',
+        href: '/?tab=current',
         description: 'Connect player activity back to current chess events.',
       ),
     ]),

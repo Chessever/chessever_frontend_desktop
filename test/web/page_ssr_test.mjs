@@ -107,7 +107,7 @@ test('skips assets, OAuth callbacks, and unknown routes', () => {
 
 test('Home reads the public event timeline and renders event cards without credentials', async () => {
   const reads = [];
-  const response = await worker.fetch(request('/home?tab=past', { headers: { Cookie: 'private' } }), {
+  const response = await worker.fetch(request('/?tab=past', { headers: { Cookie: 'private' } }), {
     ASSETS: { fetch: () => new Response(shell, { headers: { 'Content-Type': 'text/html' } }) },
     RANKINGS_SITE: { fetch: req => {
       reads.push(req);
@@ -118,7 +118,7 @@ test('Home reads the public event timeline and renders event cards without crede
   assert.equal(reads[0].headers.get('Cookie'), null);
   assert.match(reads[0].url, /status=past/);
   assert.match(html, /href="events\/closed">Closed/);
-  assert.match(html, /href="home\?tab=past" aria-current="page"/);
+  assert.match(html, /href="\.\/\?tab=past" aria-current="page"/);
 });
 
 test('analysis board starts with the default pieces only on a clean URL', async () => {

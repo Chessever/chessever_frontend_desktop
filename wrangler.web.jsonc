@@ -6,11 +6,9 @@
 // the SPA fallback when a name is not in this deploy. Build with
 // scripts/build_web.sh, deploy with scripts/deploy_web.sh.
 //
-// The same deploy also serves chessever.com/webapp/: the chessever.com Worker
-// (chessever-web) reaches this one through a service binding, so it needs no
-// route here. "/webapp" and "/webapp/*" run the script first so a forwarded
-// request is never answered from assets before the mount is stripped
-// (web_worker/index.js serveMounted).
+// The apex Worker has its own config. Keep the legacy mount handler for
+// requests forwarded by old website deployments during rollback.
+
 {
   "$schema": "https://unpkg.com/wrangler/config-schema.json",
   "name": "chessever-app",

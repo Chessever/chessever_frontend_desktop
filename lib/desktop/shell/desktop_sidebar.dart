@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:math' as math;
+import 'package:chessever/web/web_analytics.dart';
 import 'package:chessever/desktop/widgets/desktop_scroll_controller.dart';
 import 'package:chessever/desktop/widgets/editorial/inbox_unread_anchor.dart';
 
@@ -422,10 +423,10 @@ class _SidebarBodyState extends ConsumerState<_SidebarBody> {
                     density: density,
                     selected: widget.current == DesktopPane.settings,
                     onTap:
-                        ({required bool inNewTab}) => widget.onSelect(
-                          DesktopPane.settings,
-                          inNewTab: inNewTab,
-                        ),
+                        ({required bool inNewTab}) {
+                          WebEvent.navigationClick.track(WebPlacement.sidebar);
+                          widget.onSelect(DesktopPane.settings, inNewTab: inNewTab);
+                        },
                   ),
                   SizedBox(height: density.versionTopGap),
                   _VersionFooter(expanded: widget.expanded),
@@ -480,6 +481,7 @@ class _SidebarBodyState extends ConsumerState<_SidebarBody> {
               : action == null && entry.pane == widget.current,
       onTap: ({required bool inNewTab}) {
         if (widget.readOnlyPreview) return;
+        WebEvent.navigationClick.track(WebPlacement.sidebar);
         if (action != null) {
           action();
           return;

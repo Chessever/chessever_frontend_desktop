@@ -1,3 +1,4 @@
+import 'package:chessever/web/web_analytics.dart';
 import 'package:chessever/desktop/auth/web_account.dart';
 import 'package:chessever/desktop/widgets/desktop_compact_player_identity.dart';
 import 'package:chessever/desktop/widgets/desktop_scroll_controller.dart';
@@ -469,6 +470,7 @@ class LibraryPane extends HookConsumerWidget {
       final path = await openLibraryPgnDatabasePaths(ref, paths);
       if (!context.mounted) return;
       if (path != null) {
+        WebEvent.pgnImport.track(WebPlacement.library);
         openLocalFullView(path);
         return;
       }

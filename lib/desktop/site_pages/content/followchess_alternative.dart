@@ -10,7 +10,7 @@ const SitePageDocument kFollowchessAlternativePage = SitePageDocument(
   description:
       'ChessEver gives chess fans a modern way to follow tournament broadcasts, players, standings, and mobile notifications.',
   blocks: <SitePageBlock>[
-    SiteCallToAction(label: 'See broadcasts', href: '/broadcast'),
+    SiteCallToAction(label: 'See broadcasts', href: '/?tab=current'),
     SiteCallToAction(label: 'Download ChessEver', href: '/apps#download'),
     SiteHeading('Built for today’s chess calendar'),
     SiteParagraph(<SiteSpan>[
@@ -53,7 +53,7 @@ const SitePageDocument kFollowchessAlternativePage = SitePageDocument(
       ),
       SiteLink(
         label: 'Broadcast index',
-        href: '/broadcast',
+        href: '/?tab=current',
         description: 'Open selected current and upcoming chess events.',
       ),
       SiteLink(

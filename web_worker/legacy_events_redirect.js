@@ -51,6 +51,7 @@ export async function legacyEventsRedirect(request, url, site, { apex = false } 
   const broadcast = BROADCAST.exec(path);
   if (!broadcast && !CALENDAR.test(path)) return null;
   const [, slug, id, round] = broadcast ?? [];
+  if (id === 'teams') return null;
   if (broadcast && (['editor', 'settings', 'signin'].includes(slug) ||
       (id ? ['game', 'view', 'embed', 'board'].some(key => query.has(key)) : query.size))) return null;
 

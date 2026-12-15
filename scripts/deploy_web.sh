@@ -1,8 +1,7 @@
 #!/usr/bin/env bash
-# Deploys build/web (from scripts/build_web.sh) to app.chessever.com as the
-# Cloudflare Worker described in wrangler.web.jsonc. The custom domain route
-# creates its DNS record and certificate on first deploy. The same deploy
-# serves chessever.com/webapp/, which the chessever.com Worker forwards here.
+# Publish the same release to the app subdomain and the apex router.
+# WEB_DEPLOY_TARGET=app is available during rollback. The first route
+# transfer is a separate operation (docs/web_build_feature_parity.md).
 #
 # Needs a wrangler login (or CLOUDFLARE_API_TOKEN) that can deploy Workers on
 # the account owning the chessever.com zone, named by CLOUDFLARE_ACCOUNT_ID.
@@ -26,4 +25,12 @@ fi
 
 # CI pins an exact release (WRANGLER_VERSION) because the deploy token sits in
 # this process's environment; a hand-run deploy takes the newest wrangler 4.
-npx --yes "wrangler@${WRANGLER_VERSION:-4}" deploy -c wrangler.web.jsonc "$@"
+case "${WEB_DEPLOY_TARGET:-both}" in
+  both) configs=(wrangler.web.jsonc wrangler.web.apex.jsonc) ;;
+  app) configs=(wrangler.web.jsonc) ;;
+  apex) configs=(wrangler.web.apex.jsonc) ;;
+  *) echo "Unknown WEB_DEPLOY_TARGET" >&2; exit 1 ;;
+esac
+for config in "${configs[@]}"; do
+  npx --yes "wrangler@${WRANGLER_VERSION:-4}" deploy -c "$config" "$@"
+done

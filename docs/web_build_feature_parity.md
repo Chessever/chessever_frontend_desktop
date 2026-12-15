@@ -1,4 +1,4 @@
-# Web build (app.chessever.com): feature parity and packages
+# Web build (chessever.com and app.chessever.com): feature parity and packages
 
 ## Required parity policy
 
@@ -9,16 +9,18 @@ and application version. Browser-native mechanisms may differ while preserving
 the capability. The limitations below remain work to close, not permanent
 exclusions. Keep this inventory current and report new gaps explicitly.
 
-This Flutter repository owns app.chessever.com (Worker `chessever-app`). The
-sibling `chessever_web_frontend` repository owns the separate Next.js site at
-chessever.com. Both `AGENTS.md` files carry the synchronized-update policy.
+This repository owns the primary router (`chessever-app-apex`) and the
+compatibility host (`chessever-app`). The sibling Next.js repository owns
+the bound `chessever-web` website that serves remaining pages and APIs.
 
 ## Browser app address
 
-Use `https://app.chessever.com/` for browser app links. The chessever.com
-Worker permanently redirects old bookmarks to the corresponding browser
-app path and retains query strings. The website's `/app` paths belong to the
-mobile app and its download redirect.
+Use `https://chessever.com/` for Home (For You). Other Home tabs use
+`/?tab=current`, `/?tab=past` and `/?tab=upcoming`. The Worker redirects
+`/home` and `/webapp/home` to the root, and `/broadcast` to Current.
+Old broadcast links with directory filters still open Events. The apex
+Worker streams both Home and Current into the website's sitemap.
+Keep the phone's `/app` destinations distinct from legacy `/webapp` links.
 
 Use `lib/web/web_mount.dart` for same-origin paths used by URL sync, OAuth,
 release checks, and the app's relays. Settings, IndexedDB, and local databases
@@ -212,7 +214,7 @@ and the browser's compositor-thread scrolling never applies:
 | Updates | Reload | Nothing to install: the tab compares its compiled `appBuildName`+`appBuildNumber` with the deploy's `/version.json` every 5 min and on refocus (`lib/web/web_release_watcher.dart`); a newer build shows the top-bar chip "New update available", and tapping it reloads the page. Settings has no Updates section on the web |
 | Google and Apple sign-in | OAuth with PKCE | Shared-session hosts use a separate window to preserve pending actions. Blocked popups and preview hosts use the same-tab redirect and restore the safe return path. |
 | Addresses and history | Shared paths and exact page state | Every shell surface has an explicit address; games, player sections, event rounds/scorecards, collections, calendar details and Likes mirror public paths (Miniatures is native-only, its web addresses land on Home). `WebUrlSync` owns Back/Forward, including same-tab game changes and board cursor/orientation. Flutter URL reporting stays off. See the Browser URL contract below |
-| Windows analytics account attribution | Windows relay carries signed-in account UUIDs | Guest events use only the installation ID. macOS Firebase SDK and the browser analytics bootstrap keep their existing behavior |
+| Windows analytics account attribution | Windows relay carries signed-in account UUIDs | Guest events use only the installation ID. macOS retains Firebase. [Browser analytics](web_analytics.md) counts eligible Flutter page views and fixed actions on both hosts without account attribution |
 | Startup page and How to use | Events at the bare domain; direct links keep their destination | Automatic How to use opens in a background tab on the web; native desktop onboarding keeps its existing focus behavior |
 | Events membership | Event lists, rounds and standings stay free. Recently finished boards stay free for three days, and older archived games require Premium in every edition. | Live and recently finished boards bypass event archive classification. Other event boards use canonical Past membership and broadcast dates. Games in current events remain free where their source allows, and restored boards recheck access. |
 | Guest sign-up | No anonymous accounts | Public browsing starts immediately. Only account actions and viewing limits prompt for login. |
@@ -490,9 +492,9 @@ Tests: `flutter test test/desktop/desktop_web_location_test.dart
 
 ## Public-domain cutover
 
-`wrangler.web.apex.jsonc` is the separate configuration for moving the
-migrated web app pages to `chessever.com`. The normal
-`scripts/deploy_web.sh` invocation still targets `app.chessever.com`. The
+`scripts/deploy_web.sh` publishes one release to both Workers using
+`wrangler.web.jsonc` and `wrangler.web.apex.jsonc`. Use
+`WEB_DEPLOY_TARGET=app` or `WEB_DEPLOY_TARGET=apex` for a single host. The
 apex route serves Flutter at the original public paths, including Watch
 About and playback, creator language pages, Learn, the Chess.com Events
 archive and detail pages, Premium, Give Premium, the News feed and articles,
@@ -523,14 +525,14 @@ App workspaces render a route-specific, non-indexable shell. Game previews
 show public summary information. Flutter loads boards and account data and
 handles in-app navigation.
 
-For the release, move the existing `chessever.com/*` route from
-`chessever-web` to the apex app Worker and remove that route from the old
-Worker's deployment config so a later website deploy cannot reclaim it.
-The existing `www` and Memorial host redirects can stay on the website
-Worker. Before moving production traffic, verify the apex OAuth return URL
-allowlist and check anonymous visits, sign-in return, and HTTP status and
-redirect chains for representative sitemap URLs. The current app and website
-hosts can continue to run during the cutover.
+Only `chessever-app-apex` should claim `chessever.com/*`. Leave `www` and
+Memorial on the website. For an initial cutover stage the apex Worker with
+an empty routes array and reassign the existing zone route in place after
+checking the OAuth allowlist and app release. To roll back, change that same
+route back to `chessever-web` and pause dual-host deployments. Keep the
+Current destination working for clients that cached the permanent redirect.
+Verify both `/version.json` responses, Home, Current, an event, a player,
+Discovery, Account and `/sitemap.xml` after a release.
 
 ## Local preview of an existing web build
 

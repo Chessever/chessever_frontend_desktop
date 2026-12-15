@@ -4,6 +4,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:web/web.dart' as web;
 import 'package:chessever/desktop/services/auth/desktop_auth_browser.dart';
 import 'package:chessever/web/shared_auth_cookie_jar.dart';
+import 'package:chessever/web/web_analytics.dart';
 
 /// Keep the initiating workspace alive. Only use this on hosts where
 /// SharedAuthSessionSync already observes the callback's session. No token
@@ -31,6 +32,8 @@ Future<Session?> _waitForAccount(
   String? scopes,
 ) async {
   final auth = Supabase.instance.client.auth;
+  final started = DateTime.now();
+  final previousUser = auth.currentUser?.id;
   try {
     final response = await auth.getOAuthSignInUrl(
       provider: provider,
@@ -42,7 +45,17 @@ Future<Session?> _waitForAccount(
     DateTime? closed;
     while (DateTime.now().isBefore(deadline)) {
       final session = auth.currentSession;
-      if (session != null && !session.user.isAnonymous) return session;
+      if (session != null && !session.user.isAnonymous) {
+        // Count only the initiating window's successful account transition.
+        if (session.user.id != previousUser) {
+          trackWebAccountResult(
+            started: started,
+            completed: DateTime.now(),
+            created: DateTime.tryParse(session.user.createdAt),
+          );
+        }
+        return session;
+      }
       if (popup.closed) {
         // Allow one last shared-cookie poll after a manual close.
         closed ??= DateTime.now();

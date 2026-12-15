@@ -40,7 +40,10 @@ test('one async loader, one explicit page view, exact new stream only', () => {
   assert.deepEqual(c.map(x => x[0]), ['consent', 'set', 'js', 'config', 'event']);
   assert.equal(c[3][1], id);
   assert.equal(c[3][2].send_page_view, false);
-  assert.deepEqual(c[4], ['event', 'page_view', { send_to: id, ...page }]);
+  assert.deepEqual(c[4], ['event', 'page_view', {
+    send_to: id, page_name: 'home', device_layout: 'wide', page_referrer: '',
+    page_title: 'ChessEver | home', page_location: page.page_location + 'home',
+  }]);
   b.rerun();
   assert.equal(b.scripts.length, 1);
   assert.equal(b.commands().length, 5);
@@ -49,9 +52,10 @@ test('one async loader, one explicit page view, exact new stream only', () => {
 test('fixed fields cannot leak arrival path, dynamic title, or referrer', () => {
   const b = boot('https://app.chessever.com/player/private-person/123456789');
   const c = b.commands();
-  for (const command of [c[1], c[3], c[4]]) {
+  for (const command of [c[1], c[3]]) {
     for (const [key, value] of Object.entries(page)) assert.equal(command.at(-1)[key], value);
   }
+  assert.equal(c[4][2].page_name, 'player_overview');
   const payload = JSON.stringify(c);
   for (const sensitive of ['private-person', '123456789', 'PRIVATE', 'Personal database']) {
     assert.equal(payload.includes(sensitive), false);
@@ -197,12 +201,120 @@ test('the chessever.com/webapp mount reports as itself, scoped to its path', () 
   assert.equal(JSON.stringify(c).includes('private-event'), false);
 });
 
-for (const url of ['https://chessever.com/', 'https://chessever.com/app/',
-  'https://chessever.com/webapps', 'https://www.chessever.com/webapp/']) {
-  test('website pages outside the mount stay disabled: ' + url, () => {
-    const b = boot(url);
-    assert.equal(b.scripts.length, 0);
-    assert.equal(b.window.chesseverAppOffer, undefined);
-    assert.deepEqual(b.commands(), []);
+const hits = b => b.commands().filter(x => x[0] === 'event');
+const views = b => hits(b).filter(x => x[1] === 'page_view').map(x => x[2].page_name);
+
+for (const root of ['https://chessever.com/', 'https://chessever.com/webapp/', 'https://app.chessever.com/']) {
+  test('Flutter document, SPA transitions and Back on ' + root, () => {
+    const b = boot(root + '?tab=current');
+    const send = b.window.chesseverWebEvent;
+    function go(path, mode = 'navigate') {
+      b.location.href = root + path;
+      send('page_view', mode);
+    }
+    go('?tab=current', 'sync');
+    go('?tab=current');
+    go('events/PRIVATE/games');
+    go('games/PRIVATE_A');
+    go('games/PRIVATE_A?flip=1', 'sync');
+    go('analysis?fen=PRIVATE', 'sync');
+    go('games/PRIVATE_A', 'sync');
+    go('games/PRIVATE_B');
+    go('player/PRIVATE_OLD/1234');
+    go('player/PRIVATE_NEW/1234/overview');
+    go('player/PRIVATE_OTHER/5678');
+    go('games/PRIVATE_B');
+    go('games/PRIVATE_B', 'new');
+    go('news/1234/PRIVATE');
+    go('news/1234/PRIVATE_OTHER');
+    go('analysis?explorer=1');
+    go('analysis?editor=1');
+    assert.deepEqual(views(b), ['home_current', 'event_games', 'game', 'game',
+      'player_overview', 'player_overview', 'game', 'game', 'article', 'opening_explorer', 'board_editor']);
+    assert.equal(hits(b)[1][2].source_page, 'home_current');
+    assert.equal(hits(b).filter(x => x[1] === 'article_open').length, 1);
+    assert.equal(hits(b).filter(x => x[1] === 'explorer_open').length, 1);
+    for (const [, , fields] of hits(b)) {
+      assert.equal(fields.page_location, root + fields.page_name);
+      assert.equal(fields.page_referrer, '');
+      assert.equal(fields.send_to, id);
+    }
+    assert.doesNotMatch(JSON.stringify(b.commands()), /PRIVATE|1234|5678/);
+  });
+
+  test('blocked arrivals stay disabled after cleanup on ' + root, () => {
+    for (const part of ['auth/callback', 'checkout/return', '?tab=current&code=PRIVATE',
+      '?tab=past&tab=past', '?tab=PRIVATE', 'events?q=PRIVATE', 'analysis?fen=PRIVATE',
+      '?utm_campaign=PRIVATE', 'analysis?explorer=1#PRIVATE', 'premium?view=plans']) {
+      const b = boot(root + part);
+      b.location.href = root;
+      assert.equal(b.window.chesseverWebEvent, undefined, part);
+      assert.equal(b.scripts.length, 0);
+      assert.deepEqual(b.commands(), []);
+    }
   });
 }
+
+test('only fixed Dart event and placement labels and responsive context reach GA', () => {
+  const b = boot('https://chessever.com/', { window: {innerWidth: 390, innerHeight: 780} });
+  const send = b.window.chesseverWebEvent;
+  const dart = readFileSync(new URL('../../lib/web/web_analytics.dart', import.meta.url), 'utf8');
+  const labels = Array.from(dart.matchAll(/\w+\('([a-z_]+)'\)/g), m => m[1]);
+  assert.ok(labels.length >= 50);
+  for (const name of labels) send(name, 'board', { user_id: 'PRIVATE' });
+  assert.deepEqual(hits(b).slice(1).map(x => x[1]), labels);
+  for (const [, , fields] of hits(b).slice(1)) {
+    assert.deepEqual(fields, { send_to: id, page_name: 'home', page_referrer: '',
+      page_title: 'ChessEver | home', page_location: 'https://chessever.com/home',
+      placement: 'board', device_layout: 'compact' });
+  }
+  const initial = b.commands();
+  send('web_app_ready', 'shell');
+  send('page_view', 'PRIVATE');
+  for (const bad of ['PRIVATE', null, ['board'], { toString: () => 'board' }]) {
+    send('game_select', bad);
+    send(bad, 'board');
+  }
+  b.location.search = '?q=PRIVATE';
+  send('game_select', 'board');
+  b.location.search = '';
+  b.navigator.globalPrivacyControl = true;
+  send('game_select', 'board');
+  assert.deepEqual(b.commands(), initial);
+  b.navigator.globalPrivacyControl = false;
+  b.window.innerWidth = 850;
+  b.window.innerHeight = 420;
+  send('search_open', 'dock');
+  assert.equal(hits(b).at(-1)[2].device_layout, 'compact');
+  b.window.innerWidth = 1440;
+  send('search_open', 'sidebar');
+  assert.equal(hits(b).at(-1)[2].device_layout, 'wide');
+  assert.equal(b.commands()[3][2].cookie_domain, 'none');
+});
+
+test('all migrated site pages have fixed virtual names', () => {
+  const model = readFileSync(new URL('../../lib/desktop/site_pages/site_page_model.dart', import.meta.url), 'utf8');
+  const paths = [...model.split('enum SitePage {')[1].split(';')[0].matchAll(/'(\/[^']+)'/g)];
+  assert.ok(paths.length >= 20);
+  for (const [, path] of paths) {
+    assert.deepEqual(views(boot('https://chessever.com' + path)), [path.slice(1).replace(/[-/]/g, '_')]);
+  }
+});
+
+test('other origins remain disabled', () => {
+  assert.deepEqual(boot('https://www.chessever.com/webapp/').commands(), []);
+});
+
+test('event panels, game rounds and collection sections are distinct from opens', () => {
+  const b = boot('https://chessever.com/events/PRIVATE/games');
+  for (const route of ['events/PRIVATE/games?tab=standings', 'events/PRIVATE/players?tab=roster',
+    'broadcast/PRIVATE/123', 'broadcast/PRIVATE/123/round/XYZ',
+    'collections/PRIVATE', 'collections/PRIVATE?tab=games', 'collections/SECOND?tab=games']) {
+    b.location.href = 'https://chessever.com/' + route;
+    b.window.chesseverWebEvent('page_view', 'navigate');
+  }
+  assert.deepEqual(views(b), ['event_games', 'event_standings', 'event_roster',
+    'event_games', 'collection', 'collection_games', 'collection_games']);
+  assert.equal(hits(b).filter(x => x[1] === 'collection_open').length, 2);
+  assert.doesNotMatch(JSON.stringify(b.commands()), /PRIVATE|123|XYZ|SECOND/);
+});

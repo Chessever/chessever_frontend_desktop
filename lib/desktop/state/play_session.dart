@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'package:chessever/web/web_analytics.dart';
 import 'package:chessever/desktop/auth/desktop_play_access.dart';
 import 'package:chessever/desktop/auth/desktop_access_admission.dart';
 import 'dart:math';
@@ -854,6 +855,9 @@ class PlaySessionNotifier extends StateNotifier<PlaySessionState> {
   }
 
   void _endGame(PlayEndReason reason, Outcome? outcome) {
+    if (outcome != null && state.endReason == PlayEndReason.none) {
+      WebEvent.gameComplete.track(WebPlacement.play);
+    }
     final (whiteMs, blackMs) = _clocksAt(DateTime.now());
     state = state.copyWith(
       whiteMillis: whiteMs,

@@ -29,11 +29,11 @@ BoardTabGameArgs game(String id) => BoardTabGameArgs(
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
-  test('every desktop surface owns a non-root URL', () {
+  test('only Home uses the root URL', () {
     for (final kind in TabKind.values) {
       final path = desktopWebBasePath(kind);
       expect(path, startsWith('/'), reason: kind.name);
-      expect(path, isNot('/'), reason: kind.name);
+      expect(path == '/', kind == TabKind.tournaments, reason: kind.name);
       expect(Uri.parse(path).hasFragment, false, reason: kind.name);
     }
   });
@@ -93,10 +93,6 @@ void main() {
     addTearDown(container.dispose);
     for (final entry
         in {
-          '/broadcast': '/events?filter=all',
-          '/broadcast?tab=current': '/events?filter=all',
-          '/broadcast?tab=upcoming': '/events?filter=all&status=upcoming',
-          '/broadcast?tab=past': '/events?filter=all&status=past',
           '/broadcast/hubs': '/events?filter=all',
           '/broadcasts': '/events?filter=all',
           '/calendar?mode=major&month=2001-11':
@@ -120,6 +116,20 @@ void main() {
         reason: entry.key,
       );
     }
+    for (final entry
+        in {
+          '/broadcast': '/?tab=current',
+          '/broadcast?tab=past': '/?tab=past',
+          '/broadcast?tab=upcoming': '/?tab=upcoming',
+          '/home?tab=for-you': '/',
+          '/': '/',
+        }.entries) {
+      expect(
+        await openDesktopWebLocation(Uri.parse(entry.key), container),
+        isTrue,
+      );
+      expect(container.read(desktopWebLocationProvider), entry.value);
+    }
     expect(
       await openDesktopWebLocation(Uri.parse('/?tab=current'), container),
       isTrue,
@@ -128,12 +138,12 @@ void main() {
       container.read(desktopTabsProvider).active?.kind,
       TabKind.tournaments,
     );
-    expect(container.read(desktopWebLocationProvider), '/home?tab=current');
+    expect(container.read(desktopWebLocationProvider), '/?tab=current');
     expect(
       await openDesktopWebLocation(Uri.parse('/home?tab=upcoming'), container),
       isTrue,
     );
-    expect(container.read(desktopWebLocationProvider), '/home?tab=upcoming');
+    expect(container.read(desktopWebLocationProvider), '/?tab=upcoming');
   });
 
   test('direct list URLs select their actual pane', () async {
@@ -285,11 +295,7 @@ void main() {
         );
         final active = container.read(desktopTabsProvider).active;
         expect(active?.kind, TabKind.tournaments, reason: path);
-        expect(
-          container.read(desktopWebLocationProvider),
-          startsWith('/home'),
-          reason: path,
-        );
+        expect(container.read(desktopWebLocationProvider), '/', reason: path);
       }
       expect(
         container

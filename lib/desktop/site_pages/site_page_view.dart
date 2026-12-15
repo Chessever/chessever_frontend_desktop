@@ -8,6 +8,7 @@ import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
+import 'package:chessever/web/web_analytics.dart';
 import 'package:chessever/desktop/services/broadcast_watch.dart';
 import 'package:chessever/desktop/news/news_rich_blocks.dart'
     show NewsLinkSurface, NewsOutArrow;
@@ -288,6 +289,23 @@ class _SitePageViewState extends ConsumerState<SitePageView> {
     if (uri == null) {
       showDesktopToast(context, "Couldn't open the link.", error: true);
       return;
+    }
+    if (uri.path.startsWith('/updates/desktop/downloads/') ||
+        (uri.host == 'apps.apple.com' && uri.path.contains('/app/')) ||
+        (uri.host == 'play.google.com' && uri.path == '/store/apps/details')) {
+      WebEvent.downloadClick.track(WebPlacement.site);
+    } else if (uri.path == '/premium') {
+      WebEvent.premiumClick.track(WebPlacement.site);
+      if (uri.queryParameters.containsKey('interval')) {
+        WebEvent.planSelect.track(WebPlacement.site);
+      }
+    } else if (uri.path.startsWith('/watch/') &&
+        const {
+          'tour',
+          'group',
+          'round',
+        }.contains(uri.pathSegments.elementAtOrNull(1))) {
+      WebEvent.streamOpen.track(WebPlacement.site);
     }
     // The Apps page also links to the public Miniatures site.
     if (widget.document.page == SitePage.apps &&

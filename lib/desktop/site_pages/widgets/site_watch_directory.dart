@@ -379,7 +379,7 @@ class SiteWatchDirectory extends HookConsumerWidget {
                       SiteRichText(
                         spans: const [
                           SiteSpan('Explore current tournaments in '),
-                          SiteSpan('Broadcasts', href: '/broadcast'),
+                          SiteSpan('Broadcasts', href: '/?tab=current'),
                           SiteSpan('.'),
                         ],
                         onLink: onLink,

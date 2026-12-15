@@ -36,6 +36,34 @@ test('document routes run the Worker first on app and staging within the route l
   }
 });
 
+test('Home redirects in one hop and advertises the final canonical on both hosts', async () => {
+  for (const method of ['GET', 'HEAD']) {
+    for (const origin of [apex, app]) {
+      for (const [alias, target] of [
+        ['/home', '/'], ['/home?tab=for-you', '/'], ['/?tab=for-you', '/'],
+        ['/broadcast', '/?tab=current'], ['/broadcast/', '/?tab=current'],
+        ['/broadcast?status=past&video=1', '/?video=1&tab=past'],
+        ['/home?tab=upcoming', '/?tab=upcoming'],
+        ...(origin === apex ? [['/webapp/home', '/'], ['/webapp/broadcast', '/?tab=current']] : []),
+      ]) {
+        const res = await worker.fetch(request(alias, { method, origin }), environment());
+        assert.equal(res.status, 308, alias);
+        assert.equal(res.headers.get('Location'), target, alias);
+      }
+      for (const path of ['/', '/?tab=current', '/?tab=past', '/?tab=upcoming']) {
+        const res = await worker.fetch(request(path, { method, origin }), environment({
+          assets: () => new Response(method === 'HEAD' ? null : '<div id="public-page-preview"></div>',
+            { headers: { 'Content-Type': 'text/html' } }),
+          website: () => Response.json({ groups: [] }),
+        }));
+        assert.equal(res.status, 200);
+        assert.equal(res.headers.get('Link'), `<${apex}${path}>; rel="canonical"`);
+        if (method === 'HEAD') assert.equal(await res.text(), '');
+      }
+    }
+  }
+});
+
 test('search documents keep their query and advertise the shared search canonical', async () => {
   const query = '?fen=8%2F8%2F4k3%2F8%2F8%2F4K3%2F8%2F8+w+-+-+0+1&referral=rookreview';
   for (const origin of [app, apex]) {
@@ -123,6 +151,9 @@ test('legacy links redirect with their query intact on both app hosts', async ()
     ['/chess-players/junior-watchlist', '/chess-players/classical-junior-prospects'],
     ['/chess-players/india-rating-leaders?list=rapid&scope=all',
       '/chess-players/country/india?list=rapid&scope=all'],
+    ['/player/chess-player/12345/classical', '/player/chess-player/12345'],
+    ['/player/chess-player/12345/rapid/', '/player/chess-player/12345'],
+    ['/player/chess-player/12345/blitz?ref=abc', '/player/chess-player/12345?ref=abc'],
     ['/board?flip=1', '/analysis?flip=1'],
     ['/app/books/token123', '/books/token123'],
     ['/app/games/game1234?tour=slug&round=round', '/games/game1234?tour=slug&round=round'],
@@ -223,7 +254,7 @@ test('website-only indexed pages, system files and transactions keep their origi
     '/watch/round/round-123/stream-456?view=website', '/watch/creators?view=website',
     '/embed/video/round/round-123/stream-456', '/events/chesscom/unknown-series',
     '/events/chesscom/titled-tuesday/unknown-view', '/events/chesscom/editions/invalid_id',
-    '/broadcast/name/tour1234?game=abcdefgh', '/broadcast/name/tour1234/teams',
+    '/broadcast/name/teams', '/broadcast/name/tour1234?game=abcdefgh', '/broadcast/name/tour1234/teams',
     '/news/123', '/news/partners/rookreview/456', '/auxnews/123/article', '/discovery', '/gift/claim?code=GIFT', '/gift/sent',
     '/download/macos', '/app', '/app/calendar?date=2026-12-14',
     '/premium?view=plans', '/premium?interval=month', '/account',

@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/widgets.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
+import 'package:chessever/web/web_analytics.dart';
 import 'package:chessever/desktop/auth/desktop_access_decision.dart';
 import 'package:chessever/desktop/auth/desktop_access_policy.dart';
 import 'package:chessever/desktop/repertoire/my_repertoire_provider.dart';
@@ -124,6 +125,7 @@ Future<String?> addRepertoireOpening(
   }
   if (!context.mounted) return lastId;
   if (saved > 0) {
+    WebEvent.repertoireSave.track(WebPlacement.library);
     showDesktopToast(
       context,
       saved == 1 ? 'Opening added' : '$saved openings added',
@@ -189,6 +191,7 @@ Future<String?> addRepertoirePosition(
   if (!context.mounted) return null;
   switch (result) {
     case PositionSave.saved:
+      WebEvent.repertoireSave.track(WebPlacement.library);
       showDesktopToast(context, 'Position added to Repertoire');
       return position.id;
     case PositionSave.duplicate:

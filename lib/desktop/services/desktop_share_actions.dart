@@ -4,6 +4,7 @@ import 'package:flutter/services.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:share_plus/share_plus.dart';
 
+import 'package:chessever/web/web_analytics.dart';
 import 'package:chessever/desktop/events/desktop_events.dart';
 import 'package:chessever/desktop/widgets/board_share_dialog.dart';
 import 'package:chessever/desktop/widgets/desktop_toast.dart';
@@ -268,13 +269,20 @@ Future<void> shareDesktopEvent({
   required WidgetRef ref,
   required GroupEventCardModel event,
 }) async {
+  WebEvent.shareClick.track(WebPlacement.event);
   final url = await resolveDesktopEventShareUrl(ref: ref, event: event);
   if (!context.mounted) return;
   if (url == null || url.isEmpty) {
     _toast(context, 'This event has no shareable broadcast link.', error: true);
     return;
   }
-  await Share.share(url, sharePositionOrigin: _shareOrigin(context));
+  final result = await Share.share(
+    url,
+    sharePositionOrigin: _shareOrigin(context),
+  );
+  if (result.status == ShareResultStatus.success) {
+    WebEvent.shareComplete.track(WebPlacement.event);
+  }
 }
 
 /// `https://chessever.com/collections/<slug>`. The web page there previews
@@ -288,12 +296,19 @@ String? buildDesktopCollectionShareUrl(String? slug) {
 
 /// The system share sheet with [slug]'s collection link.
 Future<void> shareDesktopCollection(BuildContext context, String slug) async {
+  WebEvent.shareClick.track(WebPlacement.collection);
   final url = buildDesktopCollectionShareUrl(slug);
   if (url == null) {
     _toast(context, 'This collection has no shareable link.', error: true);
     return;
   }
-  await Share.share(url, sharePositionOrigin: _shareOrigin(context));
+  final result = await Share.share(
+    url,
+    sharePositionOrigin: _shareOrigin(context),
+  );
+  if (result.status == ShareResultStatus.success) {
+    WebEvent.shareComplete.track(WebPlacement.collection);
+  }
 }
 
 Future<void> copyDesktopShareUrl(
@@ -308,6 +323,7 @@ Future<void> copyDesktopShareUrl(
     return;
   }
   await Clipboard.setData(ClipboardData(text: text));
+  WebEvent.copyLink.track(WebPlacement.shell);
   if (!context.mounted) return;
   _toast(context, copiedLabel);
 }

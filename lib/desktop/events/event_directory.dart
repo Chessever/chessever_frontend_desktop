@@ -81,6 +81,7 @@ class DesktopEventsPane extends HookConsumerWidget {
     }
 
     void open(EventCardData card) {
+      WebEvent.eventSelect.track(WebPlacement.event);
       focus.unfocus();
       openEventLocation(ProviderScope.containerOf(context, listen: false), (
         slug: card.slug,
@@ -196,6 +197,7 @@ class DesktopEventsPane extends HookConsumerWidget {
                           selected: selection.period.index,
                           position: () => motion.page.value,
                           onTap: (index) {
+                            WebEvent.sectionSelect.track(WebPlacement.event);
                             focus.unfocus();
                             motion.select(index);
                           },

@@ -1,3 +1,4 @@
+import 'package:chessever/web/web_analytics.dart';
 import 'package:chessever/desktop/repertoire/repertoire_entry.dart'
     show repertoireReplayFenForPgn;
 import 'package:chessever/desktop/combined/combined_group_expansion.dart';
@@ -3377,6 +3378,7 @@ Future<void> openTournamentGameTab(
   // Show the game's report as soon as it loads (Discovery › Reports).
   bool revealReportOnOpen = false,
 }) async {
+  WebEvent.gameSelect.track(WebPlacement.event);
   // Capture the ProviderContainer up front. `ref` belongs to the widget
   // that owns the tap (often a LiveDesktopGameCard whose live-stream
   // rebuild can dispose the card while we await the PGN fetch below),
@@ -4629,6 +4631,7 @@ void _openEventGamePlayer(
 }
 
 void _openGamePlayerProfile(WidgetRef ref, PlayerCard player) {
+  WebEvent.playerSelect.track(WebPlacement.event);
   final name = player.name.trim();
   if (name.isEmpty) return;
   openPlayerProfile(

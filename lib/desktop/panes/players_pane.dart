@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:math' as math;
 
+import 'package:chessever/web/web_analytics.dart';
 import 'package:chessever/desktop/events/phone_event_header.dart';
 import 'package:chessever/desktop/news/news_cover.dart';
 import 'package:chessever/desktop/news/news_links.dart';
@@ -53,8 +54,10 @@ class RankingsPane extends ConsumerWidget {
         ) ??
         rankingsHome;
     final container = ProviderScope.containerOf(context, listen: false);
-    void navigate(RankingsLocation next) =>
-        setRankingsLocation(container, tabId, next);
+    void navigate(RankingsLocation next) {
+      if (next != location) WebEvent.rankingFilter.track(WebPlacement.player);
+      setRankingsLocation(container, tabId, next);
+    }
 
     final content = switch (location.page) {
       RankingsPage.hub => _RankingsHub(
@@ -1248,6 +1251,7 @@ class _PlayerRow extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final name = stripDesktopPlayerTitlePrefix(player.name, player.title);
     void open() {
+      WebEvent.playerSelect.track(WebPlacement.player);
       final path = player.profilePath;
       if (path != null) {
         final uri = Uri.tryParse(path);

@@ -5,6 +5,7 @@ import 'package:forui/forui.dart';
 import 'package:intl/intl.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
+import 'package:chessever/web/web_analytics.dart';
 import 'package:chessever/desktop/services/billing/gift_checkout.dart';
 import 'package:chessever/desktop/services/desktop_supabase_init.dart';
 import 'package:chessever/desktop/services/desktop_web_link_launcher.dart';
@@ -134,6 +135,7 @@ class _GiftComposer extends HookWidget {
             DesktopSupabaseInit.isInitialized
                 ? Supabase.instance.client.auth.currentSession
                 : null;
+        WebEvent.beginCheckout.track(WebPlacement.gift);
         final uri = await createGiftCheckout(
           draft,
           accessToken:
@@ -141,11 +143,14 @@ class _GiftComposer extends HookWidget {
         );
         if (!context.mounted) return;
         if (!await launchDesktopAttachmentWebsite(uri) && context.mounted) {
+          WebEvent.checkoutError.track(WebPlacement.gift);
           error.value = 'Could not open Stripe Checkout.';
         }
       } on GiftCheckoutException catch (failure) {
+        WebEvent.checkoutError.track(WebPlacement.gift);
         if (context.mounted) error.value = failure.message;
       } catch (_) {
+        WebEvent.checkoutError.track(WebPlacement.gift);
         if (context.mounted) {
           error.value = 'Could not reach ChessEver. Try again in a moment.';
         }
