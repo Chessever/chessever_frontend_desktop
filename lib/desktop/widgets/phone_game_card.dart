@@ -46,8 +46,8 @@ class PhoneCardMetrics {
   }
 }
 
-/// Restrict the mobile cards to Today and tournament games. Other consumers
-/// of DesktopGameCard (including the in-game rail) keep desktop presentation.
+/// Only lists that opt into phone cards use their board and pairing layout.
+/// Other consumers (including the in-game rail) keep desktop presentation.
 class PhoneTournamentCards extends InheritedWidget {
   const PhoneTournamentCards({
     super.key,
@@ -214,6 +214,22 @@ class PhonePreviewGrid extends InheritedWidget {
   bool updateShouldNotify(PhonePreviewGrid oldWidget) => false;
 }
 
+/// Archive lists can name a finished game in the pairing's existing strip.
+/// Board previews and live pairings always keep their usual clocks.
+class PhonePairingFooter extends InheritedWidget {
+  const PhonePairingFooter({
+    super.key,
+    required this.footer,
+    required super.child,
+  });
+
+  final Widget footer;
+
+  @override
+  bool updateShouldNotify(PhonePairingFooter oldWidget) =>
+      oldWidget.footer != footer;
+}
+
 /// Both the desktop list and the phone pairing honour the same match order,
 /// custom scores and live eval policy. Only the presentation differs.
 class _PhonePairing extends StatelessWidget {
@@ -351,6 +367,12 @@ class _PhonePairing extends StatelessWidget {
             : data.hasStarted
             ? 'Live'
             : 'Upcoming';
+    final archiveFooter =
+        data.status.isFinished && lockedReason == null
+            ? context
+                .dependOnInheritedWidgetOfExactType<PhonePairingFooter>()
+                ?.footer
+            : null;
     Widget clock(bool white) => Expanded(
       child: Center(
         child: FittedBox(
@@ -408,26 +430,28 @@ class _PhonePairing extends StatelessWidget {
               ),
               SizedBox(
                 height: 22,
-                child: Row(
-                  children: [
-                    clock(left),
-                    Expanded(
-                      flex: 2,
-                      child: Text(
-                        footer,
-                        textAlign: TextAlign.center,
-                        overflow: TextOverflow.ellipsis,
-                        maxLines: 1,
-                        style: const TextStyle(
-                          color: kWhiteColor,
-                          fontSize: 11,
-                          fontWeight: FontWeight.w500,
+                child:
+                    archiveFooter ??
+                    Row(
+                      children: [
+                        clock(left),
+                        Expanded(
+                          flex: 2,
+                          child: Text(
+                            footer,
+                            textAlign: TextAlign.center,
+                            overflow: TextOverflow.ellipsis,
+                            maxLines: 1,
+                            style: const TextStyle(
+                              color: kWhiteColor,
+                              fontSize: 11,
+                              fontWeight: FontWeight.w500,
+                            ),
+                          ),
                         ),
-                      ),
+                        clock(!left),
+                      ],
                     ),
-                    clock(!left),
-                  ],
-                ),
               ),
             ],
           ),

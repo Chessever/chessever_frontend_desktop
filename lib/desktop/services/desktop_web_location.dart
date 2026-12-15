@@ -440,6 +440,8 @@ void Function() captureDesktopWebPage(ProviderContainer container) {
   final period = container.read(communityLikesPeriodProvider);
   final day = container.read(communityLikesDayProvider);
   final section = container.read(communityLikesSectionProvider);
+  final reportType = container.read(reportsGameTypeProvider);
+  final reportDate = container.read(reportsDateProvider);
   final category = container.read(selectedGroupCategoryProvider);
   final calendarMode = container.read(desktopCalendarModeProvider);
   final year = container.read(selectedYearProvider);
@@ -549,6 +551,10 @@ void Function() captureDesktopWebPage(ProviderContainer container) {
       container.read(communityLikesPeriodProvider.notifier).state = period;
       container.read(communityLikesDayProvider.notifier).state = day;
       container.read(communityLikesSectionProvider.notifier).state = section;
+    }
+    if (tab.kind == TabKind.reports) {
+      container.read(reportsGameTypeProvider.notifier).state = reportType;
+      container.read(reportsDateProvider.notifier).state = reportDate;
     }
     if (tab.kind == TabKind.tournaments) {
       container.read(selectedGroupCategoryProvider.notifier).state = category;

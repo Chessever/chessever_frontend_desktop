@@ -1,9 +1,11 @@
 import 'dart:async';
+import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
+import 'package:chessever/desktop/events/phone_event_header.dart';
 import 'package:chessever/desktop/panes/desktop_likes_pane.dart';
 import 'package:chessever/desktop/services/likes/community_likes_models.dart';
 import 'package:chessever/desktop/services/likes/community_likes_repository.dart';
@@ -16,7 +18,11 @@ import 'package:chessever/desktop/widgets/tournament_games_view.dart';
 import 'package:chessever/desktop/widgets/desktop_game_card.dart';
 import 'package:chessever/desktop/widgets/desktop_like_count_heart.dart';
 import 'package:chessever/desktop/widgets/game_view_mode_toggle.dart';
+import 'package:chessever/desktop/widgets/phone_discovery.dart';
+import 'package:chessever/desktop/widgets/phone_standing_row.dart';
 import 'package:chessever/providers/board_settings_provider_new.dart';
+import 'package:chessever/providers/favorite_players_provider.dart';
+import 'package:chessever/repository/favorites/models/favorite_player.dart';
 import 'package:chessever/providers/engine_settings_provider.dart';
 import 'package:chessever/repository/supabase/game/game_stream_repository.dart';
 import 'package:chessever/revenue_cat_service/subscribe_state.dart';
@@ -25,9 +31,15 @@ import 'package:chessever/screens/tour_detail/games_tour/providers/games_list_vi
 import 'package:chessever/utils/responsive_helper.dart';
 
 import 'support/collections_fakes.dart';
+import 'support/phone_screenshots.dart';
 
 const _kFen =
     'r1bqkbnr/pppp1ppp/2n5/4p3/4P3/5N2/PPPP1PPP/RNBQKB1R w KQkq - 2 3';
+
+class _NoFavorites extends FavoritePlayersNotifierNew {
+  @override
+  Future<List<FavoritePlayer>> build() async => const [];
+}
 
 class _FakeRepository implements CommunityLikesRepository {
   _FakeRepository(
@@ -115,15 +127,22 @@ class _NoGaugeEngineSettings extends EngineSettingsNotifierNew {
   }
 }
 
-PlayerCard _player(String name, int fideId) => PlayerCard(
-  name: name,
-  federation: 'NOR',
-  title: 'GM',
-  rating: 2800,
-  countryCode: 'NOR',
-  fideId: fideId,
-  team: null,
-);
+PlayerCard _player(String name, int fideId) {
+  final (federation, rating) = switch (fideId) {
+    2020009 => ('USA', 2792),
+    46616543 => ('IND', 2783),
+    _ => ('NOR', 2831),
+  };
+  return PlayerCard(
+    name: name,
+    federation: federation,
+    title: 'GM',
+    rating: rating,
+    countryCode: federation,
+    fideId: fideId,
+    team: null,
+  );
+}
 
 CommunityLikesEntry _entry(int rank, int likes, PlayerCard w, PlayerCard b) =>
     CommunityLikesEntry(
@@ -142,7 +161,22 @@ CommunityLikesEntry _entry(int rank, int likes, PlayerCard w, PlayerCard b) =>
         roundId: 'gamebase',
         tourId: 'Norway Chess',
         eventName: 'Norway Chess',
-        fen: _kFen,
+        openingName: switch (rank) {
+          2 => 'Queen’s Gambit',
+          3 => 'Caro-Kann Defense',
+          _ => 'King’s Knight Opening',
+        },
+        eco: switch (rank) {
+          2 => 'D06',
+          3 => 'B12',
+          _ => 'C40',
+        },
+        gameDay: DateTime.utc(2026, 6, 3),
+        fen: switch (rank) {
+          2 => 'rnbqkbnr/ppp1pppp/8/3p4/2PP4/8/PP2PPPP/RNBQKBNR b KQkq c3 0 2',
+          3 => 'rnbqkbnr/pp2pppp/2p5/3p4/3PP3/8/PPP2PPP/RNBQKBNR w KQkq d6 0 3',
+          _ => _kFen,
+        },
       ),
     );
 
@@ -157,11 +191,12 @@ Future<_FakeRepository> _pump(
   SubscriptionState? subscription,
   GamesListViewMode viewMode = GamesListViewMode.gamesCard,
   double width = 1440,
+  double height = 820,
   bool readOnlyPresentation = false,
 }) async {
   // Wide enough that the test font's full-em glyphs fit the compact
   // scorecards' rating rows, the column width every games list uses.
-  tester.view.physicalSize = Size(width, 820);
+  tester.view.physicalSize = Size(width, height);
   tester.view.devicePixelRatio = 1;
   addTearDown(tester.view.reset);
 
@@ -184,6 +219,7 @@ Future<_FakeRepository> _pump(
     ProviderScope(
       overrides: [
         communityLikesRepositoryProvider.overrideWithValue(repository),
+        favoritePlayersProviderNew.overrideWith(_NoFavorites.new),
         subscriptionProvider.overrideWith(
           (ref) => FakeSubscription(subscription ?? SubscriptionState()),
         ),
@@ -198,11 +234,14 @@ Future<_FakeRepository> _pump(
           builder: (context) {
             ResponsiveHelper.init(context);
             return Scaffold(
-              body: CompactWebLayout(
-                enabled: true,
-                child: DesktopLikesPane(
-                  tabId: 'likes-1',
-                  readOnlyPresentation: readOnlyPresentation,
+              body: RepaintBoundary(
+                key: phoneShotKey,
+                child: CompactWebLayout(
+                  enabled: true,
+                  child: DesktopLikesPane(
+                    tabId: 'likes-1',
+                    readOnlyPresentation: readOnlyPresentation,
+                  ),
                 ),
               ),
             );
@@ -469,6 +508,117 @@ void main() {
     await tester.pump(const Duration(seconds: 2));
   });
 
+  group('Phone discovery', () {
+    setUpAll(loadPhoneFonts);
+    final shots = Platform.environment['PHONE_SHOTS_DIR'];
+    Future<void> settle(WidgetTester tester) async {
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 330));
+      await tester.pump();
+    }
+
+    testWidgets(
+      'swiping between games, players and About keeps the ranking and filters by player',
+      (tester) async {
+        final repo = await _pump(tester, width: 390, height: 760);
+        expect(find.byType(PhoneGameSliver), findsOneWidget);
+        expect(find.byType(PhonePairingFooter), findsNWidgets(3));
+        expect(find.text('C40 King’s Knight Opening'), findsOneWidget);
+        if (shots != null) {
+          await capturePhoneShot(tester, shots, 'likes-pairings');
+        }
+        await tester.tap(find.byType(PhoneGameViewButton));
+        await settle(tester);
+        expect(find.byType(PhonePreviewGrid), findsOneWidget);
+        expect(find.byType(DesktopLikeCountHeart), findsNWidgets(3));
+        if (shots != null) {
+          await capturePhoneShot(tester, shots, 'likes-grid');
+          for (final period in ['Today', 'Month', 'Year', 'Week']) {
+            await tester.tap(find.text(period));
+            await settle(tester);
+            await capturePhoneShot(
+              tester,
+              shots,
+              'likes-${period.toLowerCase()}',
+            );
+          }
+          await tester.tap(find.byIcon(Icons.chevron_left_rounded));
+          await settle(tester);
+          await capturePhoneShot(tester, shots, 'likes-previous');
+          await tester.tap(find.byIcon(Icons.chevron_right_rounded));
+          await settle(tester);
+        }
+        await tester.tap(find.byType(PhoneGameViewButton));
+        await settle(tester);
+        expect(find.byType(PhonePreviewGrid), findsNothing);
+        expect(find.byType(DesktopLikeCountHeart), findsWidgets);
+        if (shots != null) {
+          await capturePhoneShot(tester, shots, 'likes-large');
+        }
+        await tester.tap(find.text('Week'));
+        await settle(tester);
+        expect(repo.queries.last.period, CommunityLikesPeriod.week);
+        await tester.dragFrom(const Offset(382, 400), const Offset(-220, 0));
+        await settle(tester);
+        expect(find.byType(PhoneGameSliver), findsOneWidget);
+        final drag = await tester.startGesture(const Offset(287, 390));
+        await drag.moveBy(const Offset(-163, 0));
+        await tester.pump();
+        expect(find.byType(PhoneStandingRow), findsWidgets);
+        expect(find.byType(PhoneGameSliver), findsOneWidget);
+        await drag.up();
+        await settle(tester);
+        expect(find.byType(PhoneStandingRow), findsNWidgets(3));
+        expect(repo.queries.last.period, CommunityLikesPeriod.week);
+        if (shots != null) {
+          await capturePhoneShot(tester, shots, 'likes-players');
+        }
+        await tester.tap(find.byType(PhoneStandingRow).first);
+        await settle(tester);
+        expect(find.text('All games'), findsOneWidget);
+        expect(
+          tester
+              .widget<PhoneGameSliver>(find.byType(PhoneGameSliver))
+              .itemCount,
+          2,
+        );
+        if (shots != null) {
+          await capturePhoneShot(tester, shots, 'likes-filter');
+        }
+        await tester.tap(find.text('All games'));
+        await settle(tester);
+        expect(
+          tester
+              .widget<PhoneGameSliver>(find.byType(PhoneGameSliver))
+              .itemCount,
+          3,
+        );
+        await tester.dragFrom(const Offset(75, 390), const Offset(210, 0));
+        await settle(tester);
+        expect(find.text('My Likes'), findsOneWidget);
+        if (shots != null) {
+          await capturePhoneShot(tester, shots, 'likes-about');
+        }
+        expect(tester.takeException(), isNull);
+      },
+    );
+    for (final size in [const Size(320, 568), const Size(740, 360)]) {
+      testWidgets('ranking fits $size', (tester) async {
+        await _pump(
+          tester,
+          width: size.width,
+          height: size.height,
+          viewMode: GamesListViewMode.chessBoardGrid,
+        );
+        expect(find.byType(PhoneGameSliver), findsOneWidget);
+        await tester.tap(find.text('Players'));
+        await settle(tester);
+        expect(find.byType(PhoneStandingRow), findsWidgets);
+        expect(tester.takeException(), isNull);
+      });
+    }
+  });
+
   testWidgets('phone Likes keeps dates, views, and players tappable', (
     tester,
   ) async {
@@ -486,21 +636,18 @@ void main() {
     await tester.pump(const Duration(milliseconds: 250));
     expect(repository.queries.last.isCurrent(DateTime.now()), isFalse);
 
-    final viewControl = find.descendant(
-      of: find.byType(GameViewModeToggle),
-      matching: find.byIcon(Icons.view_list_rounded),
-    );
-    await tester.tap(viewControl);
+    await tester.tap(find.byType(PhoneGameViewButton));
     await tester.pump();
     final container = ProviderScope.containerOf(
       tester.element(find.byType(DesktopLikesPane)),
     );
     expect(
       container.read(gamesListViewModeProvider),
-      GamesListViewMode.chessBoard,
+      GamesListViewMode.chessBoardGrid,
     );
-
     await tester.tap(find.text('Players'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 320));
     await tester.pump();
     expect(
       container.read(communityLikesSectionProvider),
@@ -785,9 +932,16 @@ void main() {
       result: const CommunityLikesResult.notLive(),
     );
     final heart = find.byWidgetPredicate(
-      (widget) => widget is Icon && widget.semanticLabel == 'My Likes',
+      (widget) => widget is PhoneEventButton && widget.label == 'My Likes',
     );
     expect(heart, findsOneWidget);
+    expect(
+      find.descendant(
+        of: heart,
+        matching: find.byIcon(Icons.favorite_outline_rounded),
+      ),
+      findsOneWidget,
+    );
     await tester.tap(heart);
     await tester.pump();
     expectMyLikesOpened(tester);

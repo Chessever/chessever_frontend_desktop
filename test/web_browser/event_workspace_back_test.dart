@@ -8,11 +8,15 @@ import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:web/web.dart' as web;
 
 import 'package:chessever/desktop/events/desktop_events.dart';
+import 'package:chessever/desktop/reports/report_game_type.dart';
+import 'package:chessever/desktop/reports/reports_providers.dart';
 import 'package:chessever/desktop/services/desktop_web_navigation.dart';
 import 'package:chessever/desktop/state/active_tournament.dart';
 import 'package:chessever/desktop/state/active_board_game.dart';
 import 'package:chessever/desktop/state/active_player.dart';
 import 'package:chessever/desktop/state/board_pane_session.dart';
+import 'package:chessever/desktop/state/community_likes_providers.dart';
+import 'package:chessever/desktop/widgets/collections/collection_actions.dart';
 import 'package:chessever/screens/chessboard/analysis/chess_game.dart';
 import 'package:chessever/desktop/state/desktop_tabs.dart';
 import 'package:chessever/screens/group_event/model/tour_event_card_model.dart';
@@ -242,6 +246,78 @@ void main() {
     expect(path(), '/events?filter=all');
     expect(parseEventDirectory(Uri.parse(path())), defaultEventDirectory);
   });
+
+  test(
+    'Likes and Reports arrows leave the workspace, browser Back restores filters',
+    () async {
+      await start('/collections');
+      final tabs = container.read(desktopTabsProvider.notifier);
+      tabs.open(TabKind.likes);
+      await flush();
+      container.read(communityLikesSectionProvider.notifier).state =
+          CommunityLikesSection.players;
+      await flush();
+      const players = '/app/likes/week?view=players';
+      expect(path(), players);
+      await visit('/app/reports/brilliant?date=2026-10-20');
+      container.read(reportsGameTypeProvider.notifier).state = null;
+      container.read(reportsDateProvider.notifier).state = null;
+      await flush();
+      expect(path(), '/app/reports');
+      await traverse(() => history.back());
+      expect(container.read(reportsGameTypeProvider), ReportGameType.brilliant);
+      expect(container.read(reportsDateProvider), DateTime.utc(2026, 10, 20));
+      await traverse(() => history.forward());
+      expect(container.read(reportsGameTypeProvider), isNull);
+      expect(container.read(reportsDateProvider), isNull);
+      await headerBack();
+      expect(path(), players);
+      await headerBack();
+      expect(path(), '/collections');
+      await traverse(() => history.forward());
+      expect(path(), '/app/likes/week');
+    },
+  );
+
+  test(
+    'a collection arrow skips sections but never a different book',
+    () async {
+      await start('/collections');
+      final tab = openCollectionWorkspaceTabFromContainer(
+        container,
+        slug: 'classics',
+        title: 'Classics',
+      );
+      await flush();
+      final section = container.read(
+        collectionWorkspaceSectionProvider(tab).notifier,
+      );
+      section.state = CollectionWorkspaceSection.players;
+      await flush();
+      expect(path(), '/collections/classics?tab=players');
+      container.read(collectionWorkspaceArgsByTabIdProvider.notifier).state = {
+        tab: const CollectionWorkspaceArgs(slug: 'endgames', title: 'Endgames'),
+      };
+      section.state = CollectionWorkspaceSection.about;
+      await flush();
+      expect(path(), '/collections/endgames?tab=about');
+      await headerBack();
+      expect(path(), '/collections/classics?tab=players');
+      await headerBack();
+      expect(path(), '/collections');
+    },
+  );
+
+  test(
+    'a shared report still has a Home fallback after changing filters',
+    () async {
+      await start('/app/reports/brilliant?date=2026-10-20');
+      container.read(reportsDateProvider.notifier).state = null;
+      await flush();
+      expect(path(), '/app/reports/brilliant');
+      expect(WebUrlSync.goBackFromWorkspace(), isFalse);
+    },
+  );
 
   for (final filter in ['date=2025-12-03', 'month=2025-12']) {
     test(

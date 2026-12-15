@@ -4,10 +4,15 @@ import 'package:flutter/material.dart';
 import 'package:forui/forui.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:intl/intl.dart';
+import 'package:share_plus/share_plus.dart';
 
+import 'package:chessever/desktop/events/phone_event_header.dart';
 import 'package:chessever/desktop/reports/report_game_type.dart';
 import 'package:chessever/desktop/reports/reports_open.dart';
 import 'package:chessever/desktop/reports/reports_providers.dart';
+import 'package:chessever/desktop/services/desktop_share_actions.dart';
+import 'package:chessever/desktop/services/time_control_classifier.dart';
+import 'package:chessever/desktop/shell/compact_web_layout.dart';
 import 'package:chessever/desktop/state/desktop_tabs.dart';
 import 'package:chessever/desktop/widgets/desktop_game_card.dart';
 import 'package:chessever/desktop/widgets/desktop_game_keyboard_focus.dart';
@@ -20,7 +25,9 @@ import 'package:chessever/desktop/widgets/desktop_toolbar_pill_button.dart';
 import 'package:chessever/desktop/widgets/desktop_tooltip.dart';
 import 'package:chessever/desktop/widgets/game_view_mode_toggle.dart';
 import 'package:chessever/desktop/widgets/live_cards_scroll_pause.dart';
+import 'package:chessever/desktop/widgets/phone_discovery.dart';
 import 'package:chessever/desktop/widgets/spring_scroll_physics.dart';
+import 'package:chessever/desktop/widgets/tempo_icon.dart';
 import 'package:chessever/desktop/widgets/tournament_games_view.dart'
     show LiveDesktopGameCard;
 import 'package:chessever/screens/chessboard/provider/chess_board_screen_provider_new.dart'
@@ -28,6 +35,8 @@ import 'package:chessever/screens/chessboard/provider/chess_board_screen_provide
 import 'package:chessever/screens/tour_detail/games_tour/models/games_tour_model.dart';
 import 'package:chessever/screens/tour_detail/games_tour/providers/games_list_view_mode_provider.dart';
 import 'package:chessever/theme/app_theme.dart';
+
+part 'phone_reports.dart';
 
 /// Distance from the end at which the next page is asked for.
 const double _kLoadAheadExtent = 900;
@@ -59,6 +68,7 @@ class _DesktopReportsPaneState extends ConsumerState<DesktopReportsPane>
   final ScrollController _scroll = DesktopScrollController();
   final TextEditingController _search = TextEditingController();
   String _query = '';
+  double? _beforeSearch;
   int _columns = 1;
   bool _opening = false;
   bool _loadCheckScheduled = false;
@@ -100,11 +110,18 @@ class _DesktopReportsPaneState extends ConsumerState<DesktopReportsPane>
   void _searchFor(String value) {
     final query = value.trim();
     if (query == _query) return;
+    if (_query.isEmpty && _scroll.hasClients && isCompactWebLayout(context)) {
+      _beforeSearch = _scroll.offset;
+    }
+    final restore = query.isEmpty ? _beforeSearch : null;
     setState(() {
-      if (query.isEmpty) _searchFolded.clear();
+      if (query.isEmpty) {
+        _searchFolded.clear();
+        _beforeSearch = null;
+      }
       _query = query;
     });
-    _jumpToTop();
+    _jumpTo(restore ?? 0);
   }
 
   void _clearSearch() {
@@ -127,9 +144,11 @@ class _DesktopReportsPaneState extends ConsumerState<DesktopReportsPane>
     _scheduleLoadCheck();
   }
 
-  void _jumpToTop() {
+  void _jumpTo(double offset) {
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted && _scroll.hasClients) _scroll.jumpTo(0);
+      if (mounted && _scroll.hasClients) {
+        _scroll.jumpTo(offset.clamp(0.0, _scroll.position.maxScrollExtent));
+      }
     });
   }
 
@@ -198,22 +217,89 @@ class _DesktopReportsPaneState extends ConsumerState<DesktopReportsPane>
 
   @override
   Widget build(BuildContext context) {
-    ref.listen(reportsGameTypeProvider, (previous, next) {
+    void resetList(Object? previous, Object? next) {
       if (previous == next) return;
       // Another type is another list: it starts at its top, unfolded.
       _folded.clear();
       _searchFolded.clear();
-      _jumpToTop();
-    });
+      _beforeSearch = null;
+      _jumpTo(0);
+    }
+
+    ref.listen<ReportGameType?>(reportsGameTypeProvider, resetList);
+    ref.listen<DateTime?>(reportsDateProvider, resetList);
+    final phone = isCompactWebLayout(context);
     final gameType = ref.watch(reportsGameTypeProvider);
+    final pinnedDay = ref.watch(reportsDateProvider);
     final reports = ref.watch(reportsPaginationProvider);
-    final layout = ref.watch(gamesListViewModeProvider).desktopLayout;
+    final mode = ref.watch(gamesListViewModeProvider);
     final days = _groupByDay(ref.watch(reportsGamesProvider));
     final active = ref.watch(
       desktopTabsProvider.select((tabs) => tabs.activeId == widget.tabId),
     );
     _scheduleLoadCheck();
 
+    // A shared day still filters the server query when it has no games.
+    // Keep the way back to all dates outside the list and its empty state.
+    final dateFilter =
+        pinnedDay == null
+            ? null
+            : Align(
+              alignment: Alignment.centerLeft,
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(16, 4, 16, 4),
+                child: DesktopToolbarPillButton(
+                  key: const ValueKey('reports_clear_date'),
+                  label: DateFormat.yMMMd('en_US').format(pinnedDay.toUtc()),
+                  tooltip: 'Show all dates',
+                  icon: FIcons.x,
+                  tone: DesktopToolbarPillTone.primary,
+                  height: phone ? 44 : 34,
+                  onPress:
+                      () => ref.read(reportsDateProvider.notifier).state = null,
+                ),
+              ),
+            );
+
+    final body = _buildBody(
+      context,
+      phone: phone,
+      gameType: gameType,
+      reports: reports,
+      layout: phone ? mode.phoneLayout : mode.desktopLayout,
+      days: days,
+      active: active,
+    );
+    if (phone) {
+      return FTheme(
+        data: FThemes.zinc.dark,
+        child: PhoneDiscoveryPage(
+          title: 'Reports',
+          icon: Icons.assessment_rounded,
+          trailing: const PhoneGameViewButton(),
+          controls: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              _ReportTypeChips(selected: gameType, onSelect: _selectType),
+              if (dateFilter != null) dateFilter,
+            ],
+          ),
+          searchController: _search,
+          searchHint: 'Search players',
+          onSearch: _searchFor,
+          pageBuilder:
+              (_, _) => RefreshIndicator(
+                onRefresh:
+                    () =>
+                        ref.read(reportsPaginationProvider.notifier).refresh(),
+                color: kPrimaryColor,
+                backgroundColor: kBlack2Color,
+                child: body,
+              ),
+        ),
+      );
+    }
     return ColoredBox(
       color: kBackgroundColor,
       child: Column(
@@ -230,16 +316,8 @@ class _DesktopReportsPaneState extends ConsumerState<DesktopReportsPane>
                   ref.read(reportsPaginationProvider.notifier).refresh(),
                 ),
           ),
-          Expanded(
-            child: _buildBody(
-              context,
-              gameType: gameType,
-              reports: reports,
-              layout: layout,
-              days: days,
-              active: active,
-            ),
-          ),
+          if (dateFilter != null) dateFilter,
+          Expanded(child: body),
         ],
       ),
     );
@@ -247,6 +325,7 @@ class _DesktopReportsPaneState extends ConsumerState<DesktopReportsPane>
 
   Widget _buildBody(
     BuildContext context, {
+    required bool phone,
     required ReportGameType? gameType,
     required ReportsPaginationState reports,
     required DesktopCardLayout layout,
@@ -255,7 +334,7 @@ class _DesktopReportsPaneState extends ConsumerState<DesktopReportsPane>
   }) {
     final notifier = ref.read(reportsPaginationProvider.notifier);
     final searching = _query.isNotEmpty;
-    if (days.isEmpty) {
+    Widget emptyState() {
       if (reports.error != null) {
         // Retrying a type filter the backend cannot run would fail the same
         // way every time; offer the list that does load instead.
@@ -305,6 +384,22 @@ class _DesktopReportsPaneState extends ConsumerState<DesktopReportsPane>
       );
     }
 
+    if (days.isEmpty) {
+      if (!phone) return emptyState();
+      return CustomScrollView(
+        physics: const AlwaysScrollableScrollPhysics(),
+        slivers: [
+          SliverFillRemaining(
+            hasScrollBody: false,
+            child: Padding(
+              padding: const EdgeInsets.only(bottom: 72),
+              child: emptyState(),
+            ),
+          ),
+        ],
+      );
+    }
+
     // The keyboard walks what is on screen: folded days are skipped.
     final folds = _folds;
     final shown = <GamesTourModel>[
@@ -316,57 +411,89 @@ class _DesktopReportsPaneState extends ConsumerState<DesktopReportsPane>
 
     return DesktopGameKeyboardFocus(
       scopeId: 'reports-${widget.tabId}-${gameType?.key ?? 'all'}',
+      ensureInitialSelectionVisible: !phone,
       games: shown,
       scrollController: _scroll,
       resolveColumnCount: () => _columns,
       onActivateGame: (game) => unawaited(_open(game, allShown)),
       builder: (context, selectedId, select, keyFor) {
+        Widget cards(_ReportDay day) {
+          void columns(int count) => _columns = count;
+          Widget item(BuildContext context, int index) {
+            final game = day.games[index];
+            final card = LiveDesktopGameCard(
+              game: game,
+              tournamentTitle: game.eventName ?? game.tourName ?? 'Reports',
+              layout: layout,
+              selected: !phone && selectedId == game.gameId,
+              viewSource: ChessboardView.forYou,
+              // Every report is a finished game: nothing to stream.
+              streamingEnabled: false,
+              allowStockfishFallback: active,
+              onTap: () => unawaited(_open(game, allShown)),
+            );
+            return DesktopGameKeyboardItem(
+              itemKey: keyFor(game.gameId),
+              gameId: game.gameId,
+              onSelect: select,
+              child:
+                  phone && layout == DesktopCardLayout.compact
+                      ? _reportPairing(game, card)
+                      : card,
+            );
+          }
+
+          final key = ValueKey('reports_cards_${day.key}');
+          return phone
+              ? PhoneGameSliver(
+                key: key,
+                itemCount: day.games.length,
+                itemBuilder: item,
+                onColumnsResolved: columns,
+              )
+              : DesktopGameCardsSliverFlow(
+                key: key,
+                layout: layout,
+                itemCount: day.games.length,
+                padding: const EdgeInsets.fromLTRB(20, 2, 20, 18),
+                onColumnsResolved: columns,
+                itemBuilder: item,
+              );
+        }
+
         return CustomScrollView(
           controller: _scroll,
-          physics: const DesktopScrollPhysics(),
+          physics:
+              phone
+                  ? const AlwaysScrollableScrollPhysics(
+                    parent: DesktopScrollPhysics(),
+                  )
+                  : const DesktopScrollPhysics(),
           slivers: [
-            const SliverToBoxAdapter(child: SizedBox(height: 4)),
+            SliverToBoxAdapter(child: SizedBox(height: phone ? 12 : 4)),
             for (final day in days) ...[
               SliverToBoxAdapter(
                 key: ValueKey('reports_day_${day.key}'),
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 14),
-                  child: _DayHeader(
-                    label: _dayLabel(day.date, now),
-                    count: day.games.length,
-                    expanded: !folds.contains(day.key),
-                    onToggle: () => _toggleDay(day.key),
-                  ),
-                ),
+                child:
+                    phone
+                        ? _PhoneReportDay(
+                          label: _dayLabel(day.date, now, phone: true),
+                          date: day.date,
+                          type: gameType,
+                          expanded: !folds.contains(day.key),
+                          onToggle: () => _toggleDay(day.key),
+                        )
+                        : Padding(
+                          padding: const EdgeInsets.symmetric(horizontal: 14),
+                          child: _DayHeader(
+                            label: _dayLabel(day.date, now),
+                            count: day.games.length,
+                            expanded: !folds.contains(day.key),
+                            onToggle: () => _toggleDay(day.key),
+                          ),
+                        ),
               ),
-              if (!folds.contains(day.key))
-                DesktopGameCardsSliverFlow(
-                  key: ValueKey('reports_cards_${day.key}'),
-                  layout: layout,
-                  itemCount: day.games.length,
-                  padding: const EdgeInsets.fromLTRB(20, 2, 20, 18),
-                  onColumnsResolved: (columns) => _columns = columns,
-                  itemBuilder: (context, index) {
-                    final game = day.games[index];
-                    return DesktopGameKeyboardItem(
-                      itemKey: keyFor(game.gameId),
-                      gameId: game.gameId,
-                      onSelect: select,
-                      child: LiveDesktopGameCard(
-                        game: game,
-                        tournamentTitle:
-                            game.eventName ?? game.tourName ?? 'Reports',
-                        layout: layout,
-                        selected: selectedId == game.gameId,
-                        viewSource: ChessboardView.forYou,
-                        // Every report is a finished game: nothing to stream.
-                        streamingEnabled: false,
-                        allowStockfishFallback: active,
-                        onTap: () => unawaited(_open(game, allShown)),
-                      ),
-                    );
-                  },
-                ),
+              if (!folds.contains(day.key)) cards(day),
             ],
             SliverToBoxAdapter(
               child: _ListEnd(
@@ -374,6 +501,7 @@ class _DesktopReportsPaneState extends ConsumerState<DesktopReportsPane>
                 onRetry: () => unawaited(notifier.retry()),
               ),
             ),
+            if (phone) const SliverToBoxAdapter(child: SizedBox(height: 72)),
           ],
         );
       },
@@ -381,7 +509,7 @@ class _DesktopReportsPaneState extends ConsumerState<DesktopReportsPane>
   }
 }
 
-String _dayLabel(DateTime? date, DateTime now) {
+String _dayLabel(DateTime? date, DateTime now, {bool phone = false}) {
   if (date == null) return 'Unknown date';
   final utc = date.toUtc();
   final day = DateTime.utc(utc.year, utc.month, utc.day);
@@ -390,7 +518,7 @@ String _dayLabel(DateTime? date, DateTime now) {
   if (daysAgo == 0) return 'Today';
   if (daysAgo == 1) return 'Yesterday';
   return DateFormat(
-    day.year == today.year ? 'EEEE, MMM d' : 'EEEE, MMM d, y',
+    !phone && day.year == today.year ? 'EEEE, MMM d' : 'EEEE, MMM d, y',
   ).format(day);
 }
 

@@ -21,6 +21,8 @@ import 'package:chessever/desktop/site_pages/site_page_model.dart';
 import 'package:chessever/web/web_mount.dart';
 import 'package:chessever/desktop/state/desktop_tabs.dart';
 import 'package:chessever/desktop/state/active_tournament.dart';
+import 'package:chessever/desktop/widgets/collections/collection_actions.dart'
+    show collectionWorkspaceArgsByTabIdProvider;
 import 'package:chessever/screens/tour_detail/games_tour/providers/games_app_bar_provider.dart';
 
 class _HistoryPage {
@@ -28,14 +30,14 @@ class _HistoryPage {
     this.tabId,
     this.path,
     this.workspaceStart,
-    this.event,
+    this.workspace,
     this.board,
     this.restore,
   );
   final String? tabId;
   final String path;
   final int workspaceStart;
-  final (TabKind, String)? event;
+  final (TabKind, String)? workspace;
   final ({String? game, String? selection})? board;
   final void Function() restore;
 }
@@ -66,7 +68,7 @@ class WebUrlSync {
   static String _mount = '/';
 
   /// Return from the current workspace using the browser entries we own.
-  /// Browser Back and Forward keep event sections and game changes.
+  /// Browser Back and Forward keep sections, filters and game changes.
   /// Wide layouts also keep individual positions.
   /// The compact header returns to the preceding workspace in one tap.
   static bool goBackFromWorkspace() {
@@ -197,21 +199,26 @@ class WebUrlSync {
         container.read(eventLocationByTabProvider)[tabs.activeId]?.slug,
       TabKind.tournamentDetail =>
         container.read(tournamentByTabIdProvider)[tabs.activeId]?.id,
+      TabKind.collectionWorkspace =>
+        container
+            .read(collectionWorkspaceArgsByTabIdProvider)[tabs.activeId]
+            ?.slug,
+      TabKind.likes || TabKind.reports => tabs.activeId,
       _ => null,
     };
-    // A search can reuse the current tab to open a different event. Only
-    // group consecutive entries for the same event in that tab.
-    final event = kind != null && id != null ? (kind, id) : null;
+    // Group sections and filters for the header's Back action. A tab may
+    // be reused for another event or book, which starts its own workspace.
+    final workspace = kind != null && id != null ? (kind, id) : null;
     final continues =
         previous != null &&
         previous.tabId == tabs.activeId &&
-        ((event != null && event == previous.event) ||
+        ((workspace != null && workspace == previous.workspace) ||
             (_isBoardPath(previous.path) && _isBoardPath(path)));
     return _HistoryPage(
       tabs.activeId,
       path,
       continues ? previous.workspaceStart : workspaceStart,
-      event,
+      workspace,
       _boardIdentity(container),
       captureDesktopWebPage(container),
     );

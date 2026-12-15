@@ -87,9 +87,15 @@ class PhoneStandingRow extends HookWidget {
     required this.rank,
     required this.onOpenScoreCard,
     this.photoResolver,
+    this.trailing,
+    this.semanticsLabel,
   });
 
   final PlayerStandingModel player;
+
+  /// A different numeric ranking, such as a community like count.
+  final Widget? trailing;
+  final String? semanticsLabel;
   final int rank;
   final VoidCallback onOpenScoreCard;
   final Future<String?> Function(String? fideId)? photoResolver;
@@ -122,16 +128,18 @@ class PhoneStandingRow extends HookWidget {
 
     return PhoneStandingFrame(
       rank: rank,
-      semanticsLabel: [
-        'Rank $rank',
-        if (title.isNotEmpty) title,
-        player.name,
-        if (showFlag) federation,
-        if (rating > 0) 'Rating $rating',
-        if (change != 0) 'Rating change $delta',
-        if (points.isNotEmpty) '$points points',
-        'Open scorecard',
-      ].join(', '),
+      semanticsLabel:
+          semanticsLabel ??
+          [
+            'Rank $rank',
+            if (title.isNotEmpty) title,
+            player.name,
+            if (showFlag) federation,
+            if (rating > 0) 'Rating $rating',
+            if (change != 0) 'Rating change $delta',
+            if (points.isNotEmpty) '$points points',
+            'Open scorecard',
+          ].join(', '),
       onOpen: onOpenScoreCard,
       avatar:
           (size) => MediaQuery.withNoTextScaling(
@@ -230,15 +238,17 @@ class PhoneStandingRow extends HookWidget {
           ],
         ],
       ),
-      score: Text(
-        points.isEmpty ? '–' : points,
-        style: const TextStyle(
-          color: kWhiteColor,
-          fontSize: 18,
-          fontWeight: FontWeight.w700,
-          fontFeatures: [FontFeature.tabularFigures()],
-        ),
-      ),
+      score:
+          trailing ??
+          Text(
+            points.isEmpty ? '–' : points,
+            style: const TextStyle(
+              color: kWhiteColor,
+              fontSize: 18,
+              fontWeight: FontWeight.w700,
+              fontFeatures: [FontFeature.tabularFigures()],
+            ),
+          ),
     );
   }
 }
