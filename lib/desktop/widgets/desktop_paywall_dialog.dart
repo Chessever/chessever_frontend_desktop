@@ -16,7 +16,10 @@ import 'package:chessever/desktop/auth/desktop_access_providers.dart';
 import 'package:chessever/desktop/auth/desktop_entitlement_snapshot.dart';
 import 'package:chessever/desktop/auth/desktop_paywall_copy.dart';
 import 'package:chessever/desktop/services/billing/desktop_billing_service.dart';
-import 'package:chessever/desktop/services/billing/web_premium_navigation.dart';
+import 'package:chessever/desktop/services/billing/site_premium_checkout.dart';
+import 'package:chessever/desktop/services/desktop_web_navigation.dart';
+import 'package:chessever/desktop/site_pages/site_page_model.dart';
+import 'package:chessever/web/premium_plan_memory.dart';
 import 'package:chessever/desktop/services/billing/web_intro_offer.dart';
 import 'package:chessever/desktop/services/billing/desktop_pricing.dart';
 import 'package:chessever/desktop/services/billing/desktop_pricing_provider.dart';
@@ -359,31 +362,34 @@ class _DesktopPaywallViewState extends ConsumerState<DesktopPaywallView> {
     }
   }
 
-  Future<void> _openWebPremiumPage() async {
-    setState(() {
-      _phase = _PaywallPhase.openingCheckout;
-      _error = null;
-    });
-    try {
-      // Navigate before any auth/network round trip. The Premium website owns
-      // sign-in and payment; this action only opens the selected plan page.
-      WebEvent.premiumClick.track(WebPlacement.premium);
-      await openWebPremiumPage(interval: _interval);
-    } catch (_) {
-      WebEvent.featureError.track(WebPlacement.premium);
-      DesktopAccessAnalytics.operationalError(
-        widget.decision,
-        context: widget.accessContext,
-        surface: widget.surface,
-        stage: 'premium_page_open',
-      );
-      if (mounted) {
-        setState(
-          () => _error = 'The Premium page could not be opened. Try again.',
-        );
-      }
-    } finally {
-      if (mounted) setState(() => _phase = _PaywallPhase.idle);
+  /// The browser buys on the Premium page: it shows the visitor's regional
+  /// price and any running sale, and its checkout service charges exactly
+  /// that. The selected plan stays selected there; the buyer stays signed in.
+  void _openPlansInApp() {
+    WebEvent.premiumClick.track(WebPlacement.premium);
+    DesktopAccessAnalytics.upgradeStarted(
+      widget.decision,
+      context: widget.accessContext,
+      surface: widget.surface,
+      interval: _interval,
+    );
+    rememberPendingPremiumPlan(_interval);
+    final container = ProviderScope.containerOf(context, listen: false);
+    _close();
+    unawaited(openDesktopWebLocation(SitePage.premium.webAppUri, container));
+  }
+
+  /// Refresh the quote after checkout turned the offer down, and stop quoting
+  /// it to this account when checkout said it will never grant it.
+  void _introOfferRefused(DesktopIntroOfferException error) {
+    if (!mounted) return;
+    if (error.refused) {
+      ref.read(webIntroOfferRefusedProvider.notifier).state =
+          ref.read(desktopEntitlementProvider).accountId;
+    }
+    if (error.refreshOffer) {
+      final tier = ref.read(desktopPricingProvider).valueOrNull?.pricing.tier;
+      if (tier != null) ref.invalidate(webIntroOfferProvider(tier));
     }
   }
 
@@ -433,10 +439,8 @@ class _DesktopPaywallViewState extends ConsumerState<DesktopPaywallView> {
       );
     } on DesktopIntroOfferException catch (error) {
       if (!mounted) return;
-      if (error.refreshOffer) {
-        ref.invalidate(webIntroOfferProvider(pricing.pricing.tier));
-        ref.invalidate(desktopPricingProvider);
-      }
+      _introOfferRefused(error);
+      if (error.refreshOffer) ref.invalidate(desktopPricingProvider);
       setState(() {
         _phase = _PaywallPhase.idle;
         _error =
@@ -691,8 +695,16 @@ class _DesktopPaywallViewState extends ConsumerState<DesktopPaywallView> {
       ];
     }
     final pendingTrial = _pendingTrialCheckout;
+    // The browser buys on the Premium page, whose checkout has no first-month
+    // offer, so the browser never quotes one (docs/web_build_feature_parity.md).
+    final browserCheckout = ref.watch(sitePremiumCheckoutProvider) != null;
+    // Checkout already refused the offer to this account; never quote it again.
+    final refused = ref.watch(webIntroOfferRefusedProvider);
     final introState =
-        pricing == null
+        pricing == null ||
+                browserCheckout ||
+                (refused != null &&
+                    refused == ref.watch(desktopEntitlementProvider).accountId)
             ? null
             : ref.watch(webIntroOfferProvider(pricing.pricing.tier));
     final intro = introState?.valueOrNull;
@@ -744,12 +756,14 @@ class _DesktopPaywallViewState extends ConsumerState<DesktopPaywallView> {
                 ? intro!.requiresSignIn
                     ? 'Check my first-month offer'
                     : r'Start first month for $0.99'
+                : browserCheckout
+                ? 'Continue'
                 : 'Continue to checkout',
         onPress:
             !canCheckout
                 ? null
-                : kIsWeb
-                ? _openWebPremiumPage
+                : browserCheckout
+                ? _openPlansInApp
                 : () =>
                     _purchase(pricing, introOffer: monthlyIntro ? intro : null),
       ),

@@ -146,16 +146,37 @@ void main() {
         );
         expect(request.followRedirects, isFalse);
         expect(request.headers['authorization'], 'Bearer example');
+        // Dec 15 is inside the holiday sale: monthly and annual ask
+        // checkout for HOLIDAYS27, Lifetime never does.
         expect(jsonDecode(request.body), {
           'interval': plan.key,
           'return_to': 'web',
           'currency': 'usd',
           'cancel_url': 'https://chessever.com/premium',
+          if (plan.key != 'lifetime') 'promo_code': 'holidays27',
         });
         expect(checkout.opened.single.toString(), _Checkout.destination);
       },
     );
   }
+
+  testWidgets('After the sale, checkout carries no campaign code', (t) async {
+    final checkout = _Checkout();
+    await show(
+      t,
+      const Size(1240, 880),
+      checkout: checkout,
+      time: () => DateTime.utc(2027, 1, 2),
+    );
+    await tap(t, 'Upgrade to Premium');
+    expect(
+      (jsonDecode(checkout.requests.single.body) as Map).containsKey(
+        'promo_code',
+      ),
+      isFalse,
+    );
+    expect(checkout.opened, hasLength(1));
+  });
 
   testWidgets('Guest Upgrade from a wide page does not open the old site', (
     t,
