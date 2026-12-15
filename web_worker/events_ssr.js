@@ -46,12 +46,13 @@ export function eventDocument(request, url) {
   const endpoint = new URL('/api/events/detail', PUBLIC_SITE);
   endpoint.searchParams.set('slug', slug);
   if (section) endpoint.searchParams.set('section', section);
-  for (const key of ['edition', 'tour', ...(section === 'games' ? ['round', 'tab'] : [])]) {
+  for (const key of ['edition', 'tour', ...(section === 'games' ? ['round', 'tab'] : section === 'players' ? ['round'] : [])]) {
     const value = query.get(key);
     if (value !== null && value.length <= 200) endpoint.searchParams.set(key, value);
   }
   const suffix = section && section !== 'about' ? `/${section}` : '';
-  return { endpoint, section, canonical: `${PUBLIC_SITE}/events/${slug}${suffix}` };
+  return { endpoint, section, roster: section === 'players' && query.get('tab') === 'roster',
+    canonical: `${PUBLIC_SITE}/events/${slug}${suffix}` };
 }
 
 const escape = (value) => String(value ?? '').replace(/[&<>"']/g, (char) => ({
@@ -64,6 +65,15 @@ const link = (href, title, selected = false) =>
   `<a href="${escape(href)}"${selected ? ' aria-current="page"' : ''}>${escape(title)}</a>`;
 const scriptJson = (value) => JSON.stringify(value).replaceAll('<', '\\u003c');
 
+function hasStandings(data) {
+  return list(data.sections).includes('games') && (list(data.coverage).includes('standings') ||
+    Boolean(data.tour && list(data.rounds).length));
+}
+
+function participantsLabel(data) {
+  return hasStandings(data) && ['live', 'past'].includes(data.card.state) ? 'Standings' : 'Players';
+}
+
 function eventBreadcrumbs(data, event) {
   const trail = [
     { name: 'ChessEver', item: `${PUBLIC_SITE}/` },
@@ -73,8 +83,10 @@ function eventBreadcrumbs(data, event) {
   if (data.card) {
     const item = `${PUBLIC_SITE}/${eventPath(data.card.slug)}`;
     trail.push({ name: data.card.title, item });
-    if (event.section && event.section !== 'about' && data.sections.includes(event.section)) {
-      trail.push({ name: SECTIONS[event.section], item: `${item}/${event.section}` });
+    if (event.section && event.section !== 'about' && (data.sections.includes(event.section) ||
+        (event.section === 'players' && hasStandings(data)))) {
+      const name = event.section === 'players' && !event.roster ? participantsLabel(data) : SECTIONS[event.section];
+      trail.push({ name, item: `${item}/${event.section}` });
     }
   }
   const schema = {
@@ -129,7 +141,7 @@ function eventFacts(card, showState = true) {
   return facts.length ? `<p>${facts.map(escape).join(' · ')}</p>` : '';
 }
 
-function detail(data, event) {
+function detail(data, event, scores) {
   const path = eventPath(data?.card?.slug);
   if (!path || typeof data.card.title !== 'string' || !Array.isArray(data.sections)) return '';
   const sections = data.sections.filter((key) => Object.hasOwn(SECTIONS, key));
@@ -143,14 +155,14 @@ function detail(data, event) {
   };
   // Coverage is only populated on Games. Other sections still carry the
   // tour and rounds. Keep the public records linked outside the tab strip.
-  const standings = sections.includes('games') && (list(data.coverage).includes('standings') ||
-    (selected !== 'games' && data.tour && list(data.rounds).length > 0));
-  const active = selected === 'games' && standings && event.endpoint.searchParams.get('tab') === 'standings'
+  const standings = hasStandings(data);
+  const label = participantsLabel(data);
+  const active = standings && (event.section === 'players' || (selected === 'games' && event.endpoint.searchParams.get('tab') === 'standings'))
     ? 'standings' : selected;
   const records = [];
   const tabs = sections.map((key) => {
     if (standings && key === 'players') {
-      if (data.hasPlayerRoster) records.push(link(href(key), 'View roster', selected === key));
+      if (data.hasPlayerRoster && label === 'Standings') records.push(link(href(key, { tab: 'roster' }), 'View roster', event.roster));
       return '';
     }
     if (key === 'results' && (standings || (sections.includes('games') && data.card.state !== 'past'))) {
@@ -159,9 +171,9 @@ function detail(data, event) {
     }
     const tab = link(href(key), SECTIONS[key], key === active);
     return key === 'games' && standings
-      ? tab + link(href('games', { tab: 'standings' }), 'Standings', active === 'standings') : tab;
+      ? tab + link(href('players'), label, active === 'standings' && !event.roster) : tab;
   }).join('');
-  const entries = list(data.entries).map((item) => {
+  const entries = (scores?.length ? scores : list(data.entries)).map((item) => {
     if (typeof item?.title !== 'string') return '';
     const title = item.group === 'schedule' && item.round && sections.includes('games')
       ? link(href('games', { round: item.round }), item.title) : escape(item.title);
@@ -190,8 +202,30 @@ export async function loadEventDocument(site, event) {
       return '';
     }
     const data = await response.json();
+    // The public API keeps the roster and scores in separate sections. Only
+    // a direct visit to the running event's participant page needs scores.
+    // Leave the original bootstrap intact for Flutter and fall back to the
+    // published field when the results feed is late.
+    let scores;
+    if (event.section === 'players' && !event.roster && participantsLabel(data) === 'Standings' &&
+        data.sections.includes('results')) {
+      const url = new URL(event.endpoint);
+      url.searchParams.set('section', 'results');
+      if (data.tour) url.searchParams.set('tour', data.tour);
+      try {
+        const result = await site.fetch(new Request(url, {
+          headers: { Accept: 'application/json' }, redirect: 'manual', signal: AbortSignal.timeout(1200),
+        }));
+        if (result.ok) {
+          const table = await result.json();
+          if (table.card?.slug === data.card.slug && table.tour === data.tour && table.edition === data.edition) {
+            scores = list(table.entries).filter((row) => row?.group === 'standings');
+          }
+        } else await result.body?.cancel();
+      } catch { /* The roster is still useful. */ }
+    }
     const markup = event.endpoint.pathname.endsWith('/directory')
-      ? directory(data, event.endpoint.searchParams) : detail(data, event);
+      ? directory(data, event.endpoint.searchParams) : detail(data, event, scores);
     if (!markup) return '';
 
     // JSON is public API data. Prevent it from closing the inert script tag.

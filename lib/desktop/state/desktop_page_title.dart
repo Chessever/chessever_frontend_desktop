@@ -5,17 +5,25 @@ import 'package:chessever/desktop/state/desktop_tabs.dart';
 
 /// The active workspace's page title for Flutter's application switcher
 /// description, which also sets the browser tab title.
-final desktopPageTitleProvider = Provider<String?>((ref) {
+final desktopPageTitleProvider = Provider.autoDispose<String?>((ref) {
   final tab = ref.watch(desktopTabsProvider.select((tabs) => tabs.active));
   if (tab == null || tab.id == desktopHomeTabId) return null;
   if (tab.kind == TabKind.events) return 'Chess Events';
   if (tab.kind != TabKind.eventDetail) return tab.title;
 
-  final section = ref.watch(
-    eventLocationByTabProvider.select(
-      (locations) => locations[tab.id]?.section,
-    ),
+  final location = ref.watch(
+    eventLocationByTabProvider.select((locations) => locations[tab.id]),
   );
+  final section = location?.section;
+  if (location != null &&
+      section == EventSection.players &&
+      location.coverage != 'roster') {
+    final event =
+        ref.watch(eventDetailsProvider(detailsForEvent(location))).valueOrNull;
+    if (event != null && ref.watch(eventStandingsReadyProvider(event))) {
+      return '${tab.title} Standings';
+    }
+  }
   if (section == null ||
       section == EventSection.about ||
       tab.title == TabKind.eventDetail.defaultTitle) {

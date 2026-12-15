@@ -324,9 +324,10 @@ precedence on both. Older saved settings keep their stored palette.
 ## Phone events
 
 Event pages and direct broadcast links use the Home breakpoint. The first
-three headings are About, Games and Standings when available. Tap a heading
-or drag the page to move the content and tab strip together. Selecting
-Standings reveals Players where available. A canceled swipe keeps the
+three headings are About, Games and Players when available. Players becomes
+Standings once the broadcast starts, keeping the same `/events/<slug>/players`
+address. A recorded move keeps Standings available between rounds. Tap a heading
+or drag the page to move the content and tab strip together. A canceled swipe keeps the
 current URL and selection. Horizontal lists and tables keep
 their own gestures. The event swipe ignores multi-touch and drags that
 start within 24 logical pixels of either edge. Tap the title to choose
@@ -376,8 +377,10 @@ Opening a board uses the existing event game list and access rules.
 
 - Direct Events links now stream public directory listings, event headings,
   section links and editorial entries as HTML while Flutter starts. The
-  event header groups duplicate tabs under Standings. Published rosters
-  and results remain linked as separate records. Direct Results pages
+  event header uses one Players or Standings tab. The initial HTML uses
+  the catalog status and includes scores when available. Flutter also
+  checks live broadcasts and move history. Published rosters and results
+  remain linked as separate records. Direct Results pages
   include rank and points, and schedule rows link to available rounds.
   Before moving the public event pages to the web app, verify canonical
   metadata, structured data and sitemap parity, plus mobile crawling of

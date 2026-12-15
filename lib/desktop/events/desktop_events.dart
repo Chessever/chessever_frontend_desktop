@@ -6,6 +6,8 @@ import 'package:http/http.dart' as http;
 
 import 'package:chessever/desktop/events/event_players.dart';
 import 'package:chessever/desktop/state/desktop_tabs.dart';
+import 'package:chessever/repository/supabase/round/round_repository.dart';
+import 'package:chessever/screens/tour_detail/games_tour/providers/live_tour_id_provider.dart';
 
 enum EventDirectoryFilter {
   // Keep shared URLs compatible with existing /events links.
@@ -213,9 +215,14 @@ EventLocation? parseEventLocation(Uri uri) {
     section: section,
     edition: query['edition'],
     tour: query['tour'],
-    round: section == EventSection.games ? query['round'] : null,
+    round:
+        section == EventSection.games || section == EventSection.players
+            ? query['round']
+            : null,
     coverage:
-        section == EventSection.games &&
+        section == EventSection.players && coverage == 'roster'
+            ? 'roster'
+            : section == EventSection.games &&
                 const {
                   'standings',
                   'bracket',
@@ -252,9 +259,37 @@ EventLocation selectEventSection(
   section: section,
   edition: location.edition,
   tour: location.tour,
-  round: section == EventSection.games ? location.round : null,
+  round:
+      section == EventSection.games || section == EventSection.players
+          ? location.round
+          : null,
   coverage: null,
   combined: section == EventSection.games && location.combined,
+);
+
+// Keep one shareable address throughout the event. The broadcast panel
+// uses a Games location internally, never as a replacement history entry.
+EventLocation eventCoverageLocation(EventLocation location, String tab) => (
+  slug: location.slug,
+  section:
+      tab == 'standings' || tab == 'roster'
+          ? EventSection.players
+          : EventSection.games,
+  edition: location.edition,
+  tour: location.tour,
+  round: tab == 'roster' ? null : location.round,
+  coverage: tab == 'standings' ? null : tab,
+  combined: false,
+);
+
+EventLocation standingsPanel(EventLocation location) => (
+  slug: location.slug,
+  section: EventSection.games,
+  edition: location.edition,
+  tour: location.tour,
+  round: location.round,
+  coverage: 'standings',
+  combined: false,
 );
 
 final eventDirectoryByTabProvider =
@@ -549,16 +584,28 @@ class EventDetails {
 
   // The API only sends coverage on Games. Broadcasts with rounds always
   // have standings, so keep the same destination on About and Schedule.
-  List<String> navigationCoverage(EventSection section) =>
-      section != EventSection.games &&
-              coverage.isEmpty &&
-              tour != null &&
-              rounds.isNotEmpty &&
-              sections.contains(EventSection.games)
-          ? const ['standings']
+  List<String> get navigationCoverage =>
+      hasStandings && !coverage.contains('standings')
+          ? ['standings', ...coverage]
           : coverage;
 
+  bool get hasStandings =>
+      sections.contains(EventSection.games) &&
+      (coverage.contains('standings') || (tour != null && rounds.isNotEmpty));
+
+  bool get started => const {'live', 'past'}.contains(card.state);
+
+  EventSection sectionFor(EventLocation location) =>
+      location.section == EventSection.players && hasStandings
+          ? EventSection.players
+          : sections.contains(location.section)
+          ? location.section!
+          : initialSection;
+
   String activeTab(EventLocation location, EventSection section) {
+    if (section == EventSection.players && hasStandings) {
+      return location.coverage == 'roster' ? 'about' : 'standings';
+    }
     final requested =
         section == EventSection.games
             ? location.coverage ?? 'games'
@@ -569,7 +616,7 @@ class EventDetails {
 
   bool showTab(String name, EventSection section) {
     if (name != 'players' && name != 'results') return true;
-    if (navigationCoverage(section).contains('standings')) return false;
+    if (hasStandings) return false;
     // The API also advertises Results for every scheduled broadcast.
     return name != 'results' ||
         !sections.contains(EventSection.games) ||
@@ -713,3 +760,52 @@ final eventDetailsProvider = FutureProvider.autoDispose
     .family<EventDetails?, EventDetailsRequest>(
       (ref, request) => ref.watch(desktopEventsReaderProvider).details(request),
     );
+
+EventDetailsRequest detailsForEvent(EventLocation location) => (
+  slug: location.slug,
+  section: location.section,
+  edition: location.edition,
+  tour: location.tour,
+  round: location.round,
+  coverage: location.coverage == 'board-prizes' ? 'board-prizes' : null,
+);
+
+// The live feed drops a tour between rounds. Remember positive evidence
+// for as long as this event is open, including through section changes.
+final eventTourStartedProvider = FutureProvider.autoDispose
+    .family<bool, String>((ref, tour) {
+      final result = Completer<bool>();
+      void started() {
+        if (!result.isCompleted) result.complete(true);
+      }
+
+      ref.listen(liveTourIdProvider, (_, next) {
+        if (next.valueOrNull?.contains(tour) == true) started();
+      }, fireImmediately: true);
+      ref.onDispose(() {
+        if (!result.isCompleted) result.complete(false);
+      });
+      // A direct visit in a break may never have seen a live update.
+      if (!result.isCompleted) {
+        unawaited(() async {
+          try {
+            final round = await ref
+                .read(roundRepositoryProvider)
+                .getLatestRoundByLastMove(tour);
+            if (round != null) started();
+          } catch (_) {
+            // A failed history read leaves the live subscription in charge.
+          }
+        }());
+      }
+      return result.future;
+    });
+
+final eventStandingsReadyProvider = Provider.autoDispose
+    .family<bool, EventDetails>((ref, event) {
+      if (!event.hasStandings) return false;
+      final tour = event.tour;
+      return event.started ||
+          (tour != null &&
+              ref.watch(eventTourStartedProvider(tour)).valueOrNull == true);
+    });

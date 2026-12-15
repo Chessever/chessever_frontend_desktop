@@ -18,15 +18,16 @@ List<PhoneEventTab> phoneCatalogTabs({
   required EventDetails details,
   required EventLocation location,
   required ValueChanged<EventLocation> navigate,
+  bool? started,
   Widget Function(EventLocation location)? preview,
 }) {
-  final section = location.section ?? details.initialSection;
+  final section = details.sectionFor(location);
   final games = details.sections.contains(EventSection.games);
   final active = details.activeTab(location, section);
-  const labels = <String, String>{
+  final labels = <String, String>{
     'about': 'About',
     'games': 'Games',
-    'standings': 'Standings',
+    'standings': (started ?? details.started) ? 'Standings' : 'Players',
     'players': 'Players',
     'bracket': 'Bracket',
     'results': 'Results',
@@ -39,21 +40,8 @@ List<PhoneEventTab> phoneCatalogTabs({
       item.name: selectEventSection(location, item),
   };
   if (games) {
-    for (final tab in details.navigationCoverage(section)) {
-      destinations.putIfAbsent(
-        tab,
-        () => (
-          slug: location.slug,
-          section: EventSection.games,
-          // Keep an implicit edition implicit. Changing it while switching
-          // panels would request the same catalog again and flash a loader.
-          edition: location.edition,
-          tour: location.tour,
-          round: location.round,
-          coverage: tab,
-          combined: false,
-        ),
-      );
+    for (final tab in details.navigationCoverage) {
+      destinations.putIfAbsent(tab, () => eventCoverageLocation(location, tab));
     }
   }
   return [
@@ -98,6 +86,7 @@ class PhoneCatalogHeader extends ConsumerWidget {
     final section = location.section ?? details.initialSection;
     final hasTours = const {
       EventSection.games,
+      EventSection.players,
       EventSection.schedule,
       EventSection.results,
     }.contains(section);

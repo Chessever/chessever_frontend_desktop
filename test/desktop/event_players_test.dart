@@ -149,7 +149,12 @@ Future<ProviderContainer> _event(
             'slug': 'invitational',
             'title': 'Winter Invitational',
             'location': 'London, England',
-            'state': load == null ? 'upcoming' : 'current',
+            'state':
+                fromGames
+                    ? 'live'
+                    : load == null
+                    ? 'upcoming'
+                    : 'current',
           },
           if (load != null) 'tour': 'Other001',
           if (load != null)
@@ -386,7 +391,7 @@ void main() {
         eventLocationUri(
           container.read(eventLocationByTabProvider)[id]!,
         ).toString(),
-        '/events/invitational/players?edition=2026',
+        '/events/invitational/players?edition=2026&tab=roster',
       );
     },
   );

@@ -89,8 +89,8 @@ for (const [name, origin, mount, apex] of [
         { '@type': 'ListItem', position: 4, name: 'Games', item: 'https://chessever.com/events/world-championship/games' },
       ],
     });
-    assert.match(html, /href="events\/world-championship\/games\?edition=2026&amp;tour=qfkdt8mn&amp;tab=standings" aria-current="page">Standings/);
-    assert.doesNotMatch(html, /href="events\/world-championship\/players|<script>alert\(1\)/);
+    assert.match(html, /href="events\/world-championship\/players\?edition=2026&amp;tour=qfkdt8mn" aria-current="page">Standings/);
+    assert.doesNotMatch(html, />Players<\/a>|<script>alert\(1\)/);
     assert.ok(html.indexOf('{{flutter_bootstrap_js}}') < html.indexOf('<h1>World'));
     assert.deepEqual(JSON.parse(html.match(/id="events-bootstrap"[^>]*>([^<]+)<\/script>/)[1]), detail);
   });
@@ -116,13 +116,13 @@ for (const [name, origin, mount, apex] of [
     const html = await read('');
     const tabs = html.match(/<nav aria-label="Event sections">(.*?)<\/nav>/)[1];
     assert.match(tabs, />Standings</);
-    assert.doesNotMatch(tabs, /\/players|\/results/);
-    assert.match(html, /\/players\?edition=2026&amp;tour=Open">View roster/);
+    assert.doesNotMatch(tabs, />Players<|\/results/);
+    assert.match(html, /\/players\?edition=2026&amp;tour=Open&amp;tab=roster">View roster/);
     assert.match(html, /\/results\?edition=2026&amp;tour=Open">View results/);
-    assert.match(await read('/players'), /A &amp; B<\/strong><p>2580/);
+    assert.match(await read('/players'), /A &amp; B<\/strong><p>Rank 1 · Points 7½/);
     assert.match(await read('/results'), /A &amp; B<\/strong><p>Rank 1 · Points 7½/);
     assert.match(await read('/schedule'), /\/games\?edition=2026&amp;tour=Open&amp;round=R2">Round 2<\/a><\/strong><p>2026-12-15 · 12:00 UTC/);
-    assert.equal(calls.api.length, 4);
+    assert.equal(calls.api.length, 5);
   });
 }
 
@@ -168,11 +168,48 @@ test('a scheduled broadcast does not advertise an empty result or a duplicate pl
   const url = 'https://chessever.com/events/world-championship';
   const response = await worker.fetch(new Request(url), env, ctx);
   const html = await response.text();
-  assert.match(html, /href="events\/world-championship\/games\?tab=standings">Standings/);
-  assert.doesNotMatch(html, /href="events\/world-championship\/(players|results)/);
+  assert.match(html, /href="events\/world-championship\/players">Players/);
+  assert.doesNotMatch(html, /href="events\/world-championship\/results|>Standings</);
   const direct = await worker.fetch(new Request(url + '/results'), env, ctx);
   assert.equal(direct.status, 200);
   assert.equal(direct.headers.get('Link'), `<${url}/results>; rel="canonical"`);
+});
+
+test('one participant URL follows the broadcast and only shows matching scores', async () => {
+  const url = 'https://chessever.com/events/world-championship/players';
+  for (const [state, roster, mismatch, label] of [
+    ['upcoming', false, false, 'Players'],
+    ['current', false, false, 'Players'],
+    ['live', false, false, 'Standings'],
+    ['past', false, false, 'Standings'],
+    ['live', false, true, 'Standings'],
+    ['live', true, false, 'Players'],
+  ]) {
+    const { env, calls } = fixture((request) => {
+      const results = new URL(request.url).searchParams.get('section') === 'results';
+      return Response.json({
+        ...detail, card: { ...detail.card, state }, sections: [...detail.sections, 'results'],
+        edition: '2026', tour: results && mismatch ? 'Challengers' : 'Open',
+        rounds: [{ id: 'R1' }], coverage: [], hasPlayerRoster: true,
+        entries: results ? [{ title: 'A', group: 'standings', cells: ['1', 'A', '1½'] }]
+          : [{ title: 'A', group: 'roster', description: '2500' }],
+      });
+    }, true);
+    const response = await worker.fetch(new Request(url + '?edition=2026&tour=Open' +
+      (roster ? '&tab=roster' : '')), env, ctx);
+    assert.equal(response.status, 200);
+    assert.equal(response.headers.get('Link'), '<' + url + '>; rel="canonical"');
+    const html = await response.text();
+    const main = html.match(/<main>([\s\S]*?)<\/main>/)[1];
+    assert.equal(breadcrumbs(html).itemListElement.at(-1).name, label);
+    assert.equal(main.match(/aria-current="page"/g)?.length, 1);
+    assert.equal(calls.api.length, label === 'Standings' ? 2 : 1);
+    if (label === 'Standings' && !mismatch) assert.match(main, /Rank 1 · Points 1½/);
+    else {
+      assert.match(main, /2500/);
+      assert.doesNotMatch(main, /Rank 1/);
+    }
+  }
 });
 
 test('keeps the Flutter shell when the event API fails', async () => {
