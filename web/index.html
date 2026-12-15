@@ -134,15 +134,24 @@
     #boot.message a { color: #f2f2f2; }
     body:has(#events-ssr main) #boot:not(.message),
     .flutter-ready #events-ssr, #events-ssr:empty { display: none; }
-    body:has(#events-ssr main) #boot.message { position: static; padding-block: 20px; }
+    body:has(#events-ssr main) #boot.message {
+      position: relative; z-index: 11; padding-block: 20px; background: #141416;
+    }
+    body:has(#boot.message) #events-ssr { position: relative; }
     #events-ssr {
+      /* The engine can mount its full-screen view before Flutter paints. Keep
+         public HTML above it until the first frame replaces the preview. */
+      position: fixed;
+      inset: 0;
+      z-index: 10;
+      overflow-y: auto;
       box-sizing: border-box;
-      max-width: 72rem;
-      margin: auto;
+      background: #141416;
       padding: clamp(20px, 5vw, 56px);
       color: #f2f2f2;
       font: 400 15px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif;
     }
+    #events-ssr main { max-width: 72rem; margin-inline: auto; }
     #events-ssr h1 { margin: 12px 0; font-size: clamp(26px, 5vw, 42px); line-height: 1.15; }
     #events-ssr h2 { font-size: 19px; }
     #events-ssr p { margin: 6px 0; color: #c1c1c6; overflow-wrap: anywhere; }

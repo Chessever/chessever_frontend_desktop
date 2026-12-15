@@ -5,6 +5,7 @@ const SECTIONS = {
 };
 const FILTERS = { hubs: 'Event Hub', all: 'Major Events', fide: 'Full FIDE Calendar' };
 const STATES = { live: 'Live', upcoming: 'Upcoming', past: 'Past' };
+const PUBLIC_SITE = 'https://chessever.com';
 
 export function eventDocument(request, url) {
   const accept = request.headers.get('Accept');
@@ -13,7 +14,7 @@ export function eventDocument(request, url) {
   const query = url.searchParams;
   const path = url.pathname.replace(/\/$/, '');
   if (path === '/events') {
-    const endpoint = new URL('https://chessever.com/api/events/directory');
+    const endpoint = new URL('/api/events/directory', PUBLIC_SITE);
     const filter = query.get('filter');
     if (filter === 'all' || filter === 'major') endpoint.searchParams.set('filter', 'all');
     if (filter === 'fide') endpoint.searchParams.set('filter', 'fide');
@@ -25,21 +26,22 @@ export function eventDocument(request, url) {
         new Date(date).toISOString().startsWith(date)) endpoint.searchParams.set('date', date);
     const page = query.get('page') ?? '';
     endpoint.searchParams.set('page', /^\d{1,4}$/.test(page) ? String(Number(page)) : '0');
-    return { endpoint, section: null };
+    return { endpoint, section: null, canonical: `${PUBLIC_SITE}/events` };
   }
 
   const match = /^\/events\/([^/]+)(?:\/([a-z]+))?$/.exec(path);
   if (!match) return null;
   const [, slug, section] = match;
   if (slug === 'chesscom' || !IDENTITY.test(slug) || (section && !Object.hasOwn(SECTIONS, section))) return null;
-  const endpoint = new URL('https://chessever.com/api/events/detail');
+  const endpoint = new URL('/api/events/detail', PUBLIC_SITE);
   endpoint.searchParams.set('slug', slug);
   if (section) endpoint.searchParams.set('section', section);
   for (const key of ['edition', 'tour', ...(section === 'games' ? ['round', 'tab'] : [])]) {
     const value = query.get(key);
     if (value !== null && value.length <= 200) endpoint.searchParams.set(key, value);
   }
-  return { endpoint, section };
+  const suffix = section && section !== 'about' ? `/${section}` : '';
+  return { endpoint, section, canonical: `${PUBLIC_SITE}/events/${slug}${suffix}` };
 }
 
 const escape = (value) => String(value ?? '').replace(/[&<>"']/g, (char) => ({
@@ -50,6 +52,30 @@ const eventPath = (slug) => typeof slug === 'string' && IDENTITY.test(slug) && s
   ? `events/${slug}` : '';
 const link = (href, title, selected = false) =>
   `<a href="${escape(href)}"${selected ? ' aria-current="page"' : ''}>${escape(title)}</a>`;
+const scriptJson = (value) => JSON.stringify(value).replaceAll('<', '\\u003c');
+
+function eventBreadcrumbs(data, event) {
+  const trail = [
+    { name: 'ChessEver', item: `${PUBLIC_SITE}/` },
+    { name: 'Chess Events', item: `${PUBLIC_SITE}/events` },
+  ];
+  // Use the catalog's canonical slug, including when a broadcast alias was read.
+  if (data.card) {
+    const item = `${PUBLIC_SITE}/${eventPath(data.card.slug)}`;
+    trail.push({ name: data.card.title, item });
+    if (event.section && event.section !== 'about' && data.sections.includes(event.section)) {
+      trail.push({ name: SECTIONS[event.section], item: `${item}/${event.section}` });
+    }
+  }
+  const schema = {
+    '@context': 'https://schema.org',
+    '@type': 'BreadcrumbList',
+    itemListElement: trail.map((entry, index) => ({
+      '@type': 'ListItem', position: index + 1, ...entry,
+    })),
+  };
+  return `<script type="application/ld+json">${scriptJson(schema)}</script>`;
+}
 
 function directory(data, query) {
   if (!Array.isArray(data?.groups)) return '';
@@ -108,7 +134,7 @@ function detail(data, event) {
 export async function loadEventDocument(site, event) {
   try {
     const response = await site.fetch(new Request(event.endpoint, {
-      headers: { Accept: 'application/json' }, redirect: 'manual', signal: AbortSignal.timeout(5000),
+      headers: { Accept: 'application/json' }, redirect: 'manual', signal: AbortSignal.timeout(8000),
     }));
     if (!response.ok) {
       await response.body?.cancel();
@@ -120,9 +146,9 @@ export async function loadEventDocument(site, event) {
     if (!markup) return '';
 
     // JSON is public API data. Prevent it from closing the inert script tag.
-    const json = JSON.stringify(data).replaceAll('<', '\\u003c');
-    return `<main>${markup}</main><script type="application/json" id="events-bootstrap"` +
-      ` data-api="${escape(event.endpoint.href)}" data-rendered-at="${Date.now()}">${json}</script>`;
+    return `<main>${markup}</main>${eventBreadcrumbs(data, event)}` +
+      `<script type="application/json" id="events-bootstrap" data-api="${escape(event.endpoint.href)}"` +
+      ` data-rendered-at="${Date.now()}">${scriptJson(data)}</script>`;
   } catch {
     // A missing event or failed API leaves the normal Flutter startup intact.
     return '';
